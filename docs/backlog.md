@@ -114,11 +114,11 @@ settled with the user.
   grey band, `tools/models/train.py`) wait for the user's review.
 - Traffic keeps off the motorway's rest areas: their branches in are stranded
   (`Network::stranded`, "Lanes, narrow parts and one-way roads"), rather than routed
-  through the service roads and back; cars still come out of their exits.
+  through the service roads and back; cars still come out of their exits, giving way
+  where one joins with no merge lane mapped (`motorway::join`).
 
 ## Known bugs
 
-- Autobahn corridor: a rest area's exit joins with no merge lane mapped ("Traffic").
 - Autobahn corridor, the map: the carriageways come under 1 m apart at one spot; the
   paint lies under the ground at two vertices; one two-way `highway=motorway` piece;
   short carriageway pieces fade a lane in fast ("Map editing").
@@ -167,9 +167,8 @@ settled with the user.
   run into: with one standing mid-carriageway in `motorway_run` about ten crashed in
   three minutes; one behind a car that moves over at the last moment can't stop in time
   (`traffic/motorway.rs`, `FOLLOW_RANGE`).
-- Traffic on the motorway: the crashes left come where a ramp joins with no merge lane
-  (near the north end) and at exits a driver learns of late (routes are planned only
-  `LOOKAHEAD` ahead, so it forces over at `FORCE_EXIT`) (`traffic/motorway.rs`).
+- Traffic on the motorway: a driver learns of its exit late (routes are planned only
+  `LOOKAHEAD` ahead, so it may force over at `FORCE_EXIT`) (`traffic/motorway.rs`).
 - Traffic at lights: a driver can still end up standing in a junction's box when the
   queue in its way out stops after it went in (the room rule judges only cars already
   standing, and only a car length past the junction's middle), e.g. queues reaching

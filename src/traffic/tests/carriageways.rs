@@ -810,7 +810,11 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
             } else {
                 temper.speed * network::MOTORWAY
             };
-            let s = 20.0;
+            // (Behind the line where a ramp joins with no merge lane, as traffic's spawns.)
+            let line = (network.next(leg))
+                .find_map(|next| motorway::join_line(&network, leg, next))
+                .unwrap_or(f32::INFINITY);
+            let s = (line - 2.0).clamp(0.0, 20.0);
             let p = network.lane(leg).point(s);
             let room = |p: Vec2| {
                 cars.iter()
@@ -1000,8 +1004,7 @@ impl MotorwayRun {
         let [merge, right, left] = self.lanes;
         // Health: nobody stands for long where nothing's wrecked, nobody for good (wrecks
         // go after `WRECK_GONE`, the queue behind clears), nobody waits to merge for
-        // long, nobody faces the wrong way, few crash (some still do where ramps join
-        // without a merge lane and at exits decided late: see the backlog).
+        // long, nobody faces the wrong way, hardly anyone crashes.
         assert!(
             self.stood < 10.0,
             "stood {:.1} s with no wreck about",
@@ -1010,7 +1013,7 @@ impl MotorwayRun {
         assert!(self.stood_at_all < 60.0, "stood {:.1} s", self.stood_at_all);
         assert!(self.waited < 20.0, "waited {:.1} s to merge", self.waited);
         assert_eq!(self.wrong_way, 0, "seen facing the wrong way");
-        assert!(self.crashed <= 5, "{} crashed", self.crashed);
+        assert!(self.crashed <= 1, "{} crashed", self.crashed);
         // It fills up a little (the ramps bring more than the exits take) but doesn't
         // pile up or drain.
         let fill = self.population.1 as f32 / self.population.0 as f32;
@@ -1294,4 +1297,81 @@ fn merged_drivers_dont_slow_for_the_merge_lanes_taper() {
     );
     assert!(measured > 10, "{measured} of {} ramps", ramps.len());
     assert!(worst < DROP, "slowed by {:.0} km/h", worst * 3.6);
+}
+
+/// Where a ramp joins a carriageway with no merge lane mapped (a rest area's way out),
+/// a driver coming up it into a dense stream (one every 1.6 s at 120 km/h, keeping their
+/// lane) gives way at the join, goes once there's room, and nobody crashes or brakes hard
+/// for it.
+#[test]
+fn a_driver_gives_way_where_a_ramp_joins_without_a_merge_lane() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let legs = (0..network.edges.len() as u32)
+        .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+    let (ramp, on) = legs
+        .filter(|&leg| network.legal(leg) && slip(&network, leg))
+        .find_map(|ramp| {
+            let on = network.next(ramp).find(|&on| {
+                network.edges[on.edge as usize].carriageway
+                    && path::choices(&network, &[ramp, on], None)[1] != LaneChoice::Right
+            })?;
+            Some((ramp, on))
+        })
+        .expect("a ramp joining with no merge lane");
+    let s = (network.lane(ramp).length() - 100.0).max(0.0);
+    let joiner = on_route(world, &[ramp, on], s, 7);
+    let speed = 120.0 / 3.6;
+    let temper = Temperament::keen(speed / network::MOTORWAY);
+    let mut cars = vec![joiner];
+    for (n, back) in (0..8).map(|k| (n_back(k), k)).map(|(b, k)| (k, b)) {
+        let (route, s) = upstream(&network, on, back).expect("a carriageway leading in");
+        let mut car = on_carriageway(world, 0, (&route, s, 0), temper, speed, 11 + n as u64);
+        car.driver.as_mut().unwrap().lanes.as_mut().unwrap().look = 1e9;
+        cars.push(car);
+    }
+    let (mut stood, mut crashed, mut hardest, mut joined) = (0.0, 0, 0.0f32, false);
+    let mut speeds: Vec<f32> = (cars.iter())
+        .map(|c| c.driver.as_ref().unwrap().speed)
+        .collect();
+    let dt = 1.0 / 60.0;
+    for _ in 0..60 * 60 {
+        crashed += step_all((&network, &terrain), &mut cars, &[], false, dt);
+        for (k, car) in cars.iter().enumerate() {
+            let Some(driver) = car.driver.as_ref() else {
+                continue;
+            };
+            if k > 0 {
+                hardest = hardest.max((speeds[k] - driver.speed) / dt);
+            }
+            speeds[k] = driver.speed;
+        }
+        let Some(driver) = cars[0].driver.as_ref() else {
+            break;
+        };
+        if driver.speed < CRAWLING {
+            stood += dt;
+        }
+        if driver.route[0] == on && !joined {
+            joined = true;
+        }
+        if joined && driver.speed > 20.0 {
+            break;
+        }
+    }
+    println!(
+        "stood {stood:.1} s, {crashed} crashed, the hardest braking {hardest:.1} m/s², \
+         joined {joined}"
+    );
+    assert_eq!(crashed, 0);
+    assert!(joined);
+    assert!(stood > 0.0 && stood < 30.0, "stood {stood} s");
+    assert!(hardest < 3.0);
+}
+
+/// How far before the join the stream's `k`th car is (m).
+fn n_back(k: usize) -> f32 {
+    40.0 + 55.0 * k as f32
 }

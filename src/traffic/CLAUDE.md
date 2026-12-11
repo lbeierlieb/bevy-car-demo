@@ -343,6 +343,12 @@ back right. MOBIL and the rest are assumptions.
   road, isn't merged out of (riding a closing lane put them among the through lane's
   cars). The longer it waits, the harder it lets the new follower brake, so nobody
   waits for good. Polite drivers move left for one merging (`COURTESY`).
+- A ramp joining with no merge lane mapped (a rest area's way out): the driver gives way
+  at a line before its path comes near the through lane (`motorway::join`,
+  `join_line`), going once it would come in with no one braking harder than its
+  `safe` (growing with waiting, as merging); no car appears past that line
+  (`JOIN_SPAWN`), and one appearing on a slip road starts no faster than its bends and
+  that line allow.
 - Exits: a driver keeps right from `EXIT_REACH` before its exit and moves over at the
   last moment (`FORCE_EXIT`) whatever. It moves into the right-hand lane only where that
   runs on into the exit: a merge lane closing before it (another ramp's) would have it

@@ -201,8 +201,7 @@ pub(super) fn drive(
         driver.lanes = Some(motorway::Lanes::new(lane));
     }
     driver.joining = slip(network, driver.route[0])
-        && (driver.route.get(1)).is_some_and(|&next| network.edges[next.edge as usize].carriageway)
-        && path.choices.get(1) == Some(&LaneChoice::Right);
+        && (driver.route.get(1)).is_some_and(|&next| network.edges[next.edge as usize].carriageway);
 
     // The narrow part ahead.
     let overhang = vehicles[me].half_length - wheelbase / 2.0;
@@ -249,6 +248,16 @@ pub(super) fn drive(
     let [allowed, passing] = allowed.map(|allowed| allowed.min(temper.top));
     // On a carriageway: keeping its lane or changing; merging, where it waits if it must.
     let merge_line = motorway::lanes(
+        network,
+        driver,
+        &path,
+        (vehicles, me),
+        wheelbase,
+        allowed,
+        dt,
+    );
+    // Up a ramp onto a carriageway with no merge lane mapped: giving way at the join.
+    let join_line = motorway::join(
         network,
         driver,
         &path,
@@ -360,6 +369,7 @@ pub(super) fn drive(
         driver.narrow.filter(|a| a.held).map(|a| a.to_line),
         driver.give.filter(|g| g.held).map(|g| g.to_line),
         merge_line,
+        join_line,
         driver.train,
         room,
     ];

@@ -387,6 +387,164 @@ fn merge_end(path: &Path, along: f32) -> Option<f32> {
         .map(|k| path.at[k] - along)
 }
 
+/// Where a slip road joins a carriageway with no merge lane mapped (`choices` takes its
+/// through lane on), a driver coming up it gives way as at a give-way line (`bare_join`'s
+/// line, before its path comes near the through lane): it goes once, when it would come
+/// into the lane (`JOIN_IN` past the line) at the speed it gets up to by then, no one
+/// there would have it brake harder than its `Temperament::safe` behind them, nor anyone
+/// have to behind it (others count as `someone`); the longer it's stood waiting, the
+/// harder it lets them brake (`MERGE_PATIENCE`), so nobody waits for good. Where it must
+/// wait, how far its front bumper is from the line (m), while it can still stop there
+/// (braking up to `JOIN_BRAKING` times its comfortable braking).
+pub(super) fn join(
+    network: &Network,
+    driver: &mut Driver,
+    path: &Path,
+    (vehicles, me): (&[Vehicle], usize),
+    wheelbase: f32,
+    allowed: f32,
+    dt: f32,
+) -> Option<f32> {
+    let Some((join, line)) = bare_join(network, &driver.route, path) else {
+        driver.join_waited = 0.0;
+        return None;
+    };
+    let mine = &vehicles[me];
+    let v = driver.speed;
+    let temper = driver.temper;
+    let overhang = mine.half_length - wheelbase / 2.0;
+    let to_join = join - driver.along;
+    let to_line = line - driver.along - overhang;
+    // Past the line (set down there, or going), it can still stop short of the lane.
+    let hard = 2.0 * JOIN_BRAKING * temper.braking;
+    let hold = to_line.max((v * v / hard).min(to_line + JOIN_IN / 2.0));
+    if to_join > JOIN_SEE || to_line + JOIN_IN / 2.0 < 0.0 {
+        return None;
+    }
+    if v < super::CRAWLING {
+        driver.join_waited += dt;
+    }
+    // When it comes into the through lane (`JOIN_IN` past its line), and how fast.
+    let into_lane = (line + JOIN_IN - driver.along).max(0.0);
+    let a = temper.acceleration.max(super::MERGE_ACCELERATION);
+    let t = ((v * v + 2.0 * a * into_lane).sqrt() - v) / a;
+    let at = (v + a * t).min(allowed);
+    // The carriageway's through lane, on along the route and back as far as it looks:
+    // each lane with where it starts from the join (m).
+    let into = driver.route[1];
+    let mut lanes = vec![(network.lane(into), 0.0)];
+    let mut far = 0.0;
+    for &leg in driver.route.iter().skip(2) {
+        far += lanes.last().unwrap().0.length();
+        if !network.edges[leg.edge as usize].carriageway || far > SEE_AHEAD {
+            break;
+        }
+        lanes.push((network.lane(leg), far));
+    }
+    let (mut leg, mut back) = (into, 0.0);
+    while back < JOIN_BEHIND && lanes.len() < 16 {
+        let node = network.start(leg);
+        let Some(before) = (network.nodes[node as usize].edges.iter())
+            .filter(|&&e| e != leg.edge && network.edges[e as usize].carriageway)
+            .map(|&edge| Leg {
+                edge,
+                forward: network.edges[edge as usize].ends[1] == node,
+            })
+            .find(|&before| network.legal(before))
+        else {
+            break;
+        };
+        back -= network.lane(before).length();
+        lanes.push((network.lane(before), back));
+        leg = before;
+    }
+    // Where along the through lane from the join that is.
+    let (point, u) = (
+        network.lane(into).point(0.0),
+        network.lane(into).direction(0.0),
+    );
+    let entering = (path.point(line + JOIN_IN).0 - point).dot(u);
+    let safe = temper.safe * (1.0 + driver.join_waited / MERGE_PATIENCE);
+    let clear = vehicles.iter().enumerate().all(|(j, other)| {
+        if j == me || other.realm != mine.realm {
+            return true;
+        }
+        // Where it is along the through lane from the join, and how far left of it.
+        let Some((x, side, u)) = (lanes.iter())
+            .filter_map(|&(lane, at)| beside_lane(lane, other.at).map(|b| (b, at)))
+            .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
+            .map(|((_, s, side, u), at)| (s + at - entering, side, u))
+        else {
+            return true;
+        };
+        let speed = other.velocity.dot(u);
+        if side.abs() > BAND || !(-JOIN_BEHIND..SEE_AHEAD).contains(&x) || speed < 0.0 {
+            return true;
+        }
+        let reach = other.half_length + mine.half_length;
+        let x = x + speed * t;
+        if x.abs() < reach + LEAST_GAP {
+            return false;
+        }
+        if x > 0.0 {
+            idm(&temper, at, allowed, Some((x - reach, speed))) >= -safe
+        } else {
+            idm(&someone(), speed, speed, Some((-x - reach, at))) >= -safe
+        }
+    });
+    let can_stop = v * v / hard <= hold;
+    (!clear && can_stop).then_some(hold)
+}
+
+/// Where a route on a slip road (its first leg) joins a carriageway with no merge lane
+/// (`choices` takes the through lane on), along its path (m), and the line before it
+/// where the path is still `JOIN_CLEAR` off the through lane's line (OSM's ramps meet the
+/// carriageway's middle).
+pub(super) fn bare_join(
+    network: &Network,
+    route: &std::collections::VecDeque<Leg>,
+    path: &Path,
+) -> Option<(f32, f32)> {
+    let line = join_line(network, route[0], *route.get(1)?)?;
+    let join = path.legs.get(1)?.0;
+    // (The path starts where the route's first leg is driven from.)
+    Some((join, (line - path.legs[0].1).max(0.0)))
+}
+
+/// Where the line is on a slip road's leg `leg` (along its lane, m) that joins the
+/// carriageway's leg `next` with no merge lane: the last point of its lane `JOIN_CLEAR` off
+/// the through lane's line (OSM's ramps meet the carriageway's middle). Spawns keep
+/// behind it.
+pub(super) fn join_line(network: &Network, leg: Leg, next: Leg) -> Option<f32> {
+    let bare = super::path::slip(network, leg)
+        && network.edges[next.edge as usize].carriageway
+        && super::path::choices(network, &[leg, next], None)[1] != LaneChoice::Right;
+    if !bare {
+        return None;
+    }
+    let (ramp, through) = (network.lane(leg), network.lane(next));
+    let (point, u) = (through.point(0.0), through.direction(0.0));
+    Some(
+        (0..ramp.points.len())
+            .rev()
+            .find(|&k| left(u).dot(ramp.points[k] - point).abs() >= JOIN_CLEAR)
+            .map_or(0.0, |k| ramp.at[k]),
+    )
+}
+
+/// How far before a join with no merge lane a driver up the ramp starts looking (m), and
+/// how much harder than comfortably it'd brake to wait there.
+const JOIN_SEE: f32 = 120.0;
+/// Its line is where its path is this far off the through lane's (m): a car's width and
+/// some room past the lane's half.
+const JOIN_CLEAR: f32 = 3.5;
+/// It comes into the through lane this far past its line (m).
+const JOIN_IN: f32 = 5.0;
+/// It looks this far back along the carriageway (m): those it'd come in in front of by the
+/// time it's there.
+const JOIN_BEHIND: f32 = 300.0;
+const JOIN_BRAKING: f32 = 1.5;
+
 /// A driver's step on a carriageway (`along` its path, liking `allowed`): keeps its lane
 /// or changes it, and moves on with a change it's making. Merging, where it must wait at
 /// the end of the merge lane (from the front axle, m), if it must.

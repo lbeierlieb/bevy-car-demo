@@ -97,6 +97,9 @@ const SPAWN_TIME: f32 = 2.5;
 const SLACK: usize = 10;
 /// Where cars may appear: a spot every so far along the roads (m).
 const SPAWN_STEP: f32 = 30.0;
+/// ... and on a slip road at least this far behind the line where it joins a carriageway
+/// with no merge lane (m).
+const JOIN_SPAWN: f32 = 2.0;
 /// Cars per km and lane driven at the day's level, by `density::Busy` (user's decision:
 /// the motorway the busiest, then the bigger roads, village streets few; the numbers are
 /// guesses), and the share of the rush hours' extra each gets.
@@ -506,8 +509,10 @@ struct Driver {
     came: Option<(Leg, LaneChoice)>,
     /// On a carriageway: its lane and the change it's making (`motorway.rs`).
     lanes: Option<motorway::Lanes>,
-    /// On a slip road onto a carriageway's merge lane.
+    /// On a slip road onto a carriageway (its merge lane, or where none is mapped its
+    /// through lane), and how long it's stood waiting at the join there (s).
     joining: bool,
+    join_waited: f32,
     /// Its horn (`horns`).
     honker: horns::Honker,
     /// What it drives: a lorry keeps to the carriageways, a tractor off the motorway
@@ -663,6 +668,7 @@ impl TrafficCar {
             came: None,
             lanes: None,
             joining: false,
+            join_waited: 0.0,
             honker: horns::Honker::new(seed),
             shifter,
             kind: car.kind,
@@ -682,6 +688,20 @@ impl TrafficCar {
             0.8
         };
         driver.speed = (share * temper.speed * lowest).min(temper.top);
+        // On a slip road no faster than its bends ahead let it, and able to stop at a
+        // join with no merge lane, where it may have to give way (`motorway::join`).
+        if path::slip(network, leg) {
+            let bends = (path.at.iter().zip(&path.bends))
+                .take_while(|&(&at, _)| at < 150.0)
+                .map(|(_, &bend)| temper.bend(bend))
+                .fold(f32::INFINITY, f32::min);
+            driver.speed = driver.speed.min(bends);
+            if let Some((_, line)) = motorway::bare_join(network, &driver.route, path) {
+                let overhang = car.hull.half.z - wheels.wheelbase / 2.0;
+                let room = (line - overhang).max(0.0);
+                driver.speed = driver.speed.min((2.0 * temper.braking * room).sqrt());
+            }
+        }
         driver.shifter.cruise(driver.speed);
         let (front, direction) = path.point(0.0);
         driver.rear = front - direction * wheels.wheelbase;

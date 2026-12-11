@@ -67,8 +67,14 @@ impl Spawner {
                     continue;
                 }
                 let lane = network.lane(leg);
-                let mut s = SPAWN_STEP / 2.0;
-                while s < lane.length() {
+                // Behind the line where a slip road joins a carriageway with no merge lane
+                // (`motorway::join`): a car there gives way, one past it wouldn't.
+                let line = (network.next(leg))
+                    .find_map(|next| motorway::join_line(network, leg, next))
+                    .map(|line| (line - JOIN_SPAWN).max(0.0));
+                let end = line.map_or(lane.length(), |line| line + 0.1);
+                let mut s = line.map_or(SPAWN_STEP / 2.0, |line| line.min(SPAWN_STEP / 2.0));
+                while s < end {
                     if !near_narrow(lane.point(s)) {
                         spots.push((leg, s, lane.point(s)));
                     }
