@@ -128,7 +128,11 @@ parameters, purchases).
 - **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued, away,
   stopped on a shop's or event's marker until off it (normal world only), in a lobby; a
   ghost stays one while it overlaps a car. The game decides its own `Ghost` for its
-  prediction (`client::haunt`, `WantsGhost`).
+  prediction (`client::haunt`, `WantsGhost`). **Every system writing `WantsGhost` is in
+  `client::Wishing`** (the shops' `arrive` clears it, the lobby's may set it again):
+  `haunt` runs after the set; read between them, the car flickered between a ghost and
+  not, frame by frame as the threads went (`leaving_a_race_by_a_parking_lot_puts_the_car_back_on_it_and_it_settles`
+  checks no system reads it unordered).
 - **Watching another player** (`follow.rs` the server's side, `following.rs` and
   `src/watching.rs` the game's). User's decisions: only from the normal world, outside
   every round and lobby; any time, driving or not; players only; the watched player is

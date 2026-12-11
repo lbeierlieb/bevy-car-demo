@@ -162,8 +162,12 @@ impl Plugin for ClientPlugin {
         .init_resource::<Prediction>()
         .init_resource::<WantsGhost>()
         .init_resource::<GhostPlayers>()
-        // After `take_your_car`, which may despawn our car (the Ghost would meet it gone).
-        .add_systems(Update, haunt.after(take_your_car).before(send))
+        // After `take_your_car`, which may despawn our car (the Ghost would meet it gone),
+        // and after all that says whether we want it (`Wishing`).
+        .add_systems(
+            Update,
+            haunt.after(take_your_car).after(Wishing).before(send),
+        )
         .add_systems(PreUpdate, forget_cars)
         .add_systems(
             FixedUpdate,
@@ -2094,6 +2098,13 @@ fn forget_cars(
 /// thrown apart.
 #[derive(Resource, Default)]
 pub struct WantsGhost(pub bool);
+
+/// The systems that write `WantsGhost` (the shops' `arrive`, then the events' lobby's,
+/// which may set again what the shops' cleared): `haunt` reads it only after them all.
+/// Unordered, the threads ran it between them on some frames and not others, and our car
+/// flickered between a ghost and not.
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Wishing;
 
 /// Whether the other players' cars are ghosts to ours (a race without contact): drawn half
 /// transparent, run into by nothing; traffic still counts. Their games do the same with

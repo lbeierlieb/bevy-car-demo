@@ -35,7 +35,7 @@ impl Plugin for LobbyPlugin {
             .init_resource::<crate::shops::Offer>()
             .add_systems(
                 Update,
-                (follow, barriers, arrive)
+                (follow, barriers, arrive.in_set(crate::net::client::Wishing))
                     .chain()
                     .after(crate::shops::arrive)
                     .in_set(crate::menu::nav::MenuSet::Windows)

@@ -300,7 +300,13 @@ impl Plugin for ShopsPlugin {
             .init_resource::<SceneBack>()
             .add_systems(
                 Update,
-                (place, (scene_back, arrive).chain().in_set(MenuSet::Windows)).chain(),
+                (
+                    place,
+                    (scene_back, arrive.in_set(crate::net::client::Wishing))
+                        .chain()
+                        .in_set(MenuSet::Windows),
+                )
+                    .chain(),
             )
             .add_systems(EguiPrimaryContextPass, (labels, offer));
     }

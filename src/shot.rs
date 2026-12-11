@@ -27,7 +27,10 @@ impl Plugin for ShotPlugin {
             app.add_systems(Last, (frame_times, census));
             app.add_systems(PreUpdate, rejoin);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
-            app.add_systems(Update, ghost.after(crate::shops::arrive));
+            app.add_systems(
+                Update,
+                (ghost.after(crate::shops::arrive)).in_set(crate::net::client::Wishing),
+            );
             // STEP="seconds[,seconds@frame…]": every frame moves the game on by exactly that
             // (lavapipe's few frames a second otherwise make it run on in jumps of up to
             // 0.25 s), from that frame on by the next (e.g. `0.03,0.25@120`: a long wait).

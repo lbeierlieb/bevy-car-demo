@@ -73,7 +73,7 @@ fn racer(listener: &LoopbackListener, name: &str, x: f32) -> App {
 }
 
 /// Drives a player's car (by hand) along the course from `from` to `to` metres, a few
-/// frames every 8 m, everyone's games running.
+/// frames every 8 m (as high over the ground as it was), everyone's games running.
 fn drive_along(
     all: &mut [&mut App],
     who: usize,
@@ -85,8 +85,13 @@ fn drive_along(
     while s < to {
         s = (s + 8.0).min(to);
         let (p, forward, _) = course.point(s % course.length());
+        // (As high over the ground there as it is where it is.)
+        let here = car(all[who]).body.position.xz();
+        let terrain = all[who].world().resource::<Terrain>();
+        let ground = |at: Vec2| terrain.ground(at.x, at.y, f32::INFINITY).height;
+        let rise = ground(p) - ground(here);
         teleport(all[who], move |car| {
-            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+            car.body.position = Vec3::new(p.x, car.body.position.y + rise, p.y);
             car.body.velocity = Vec3::new(forward.x, 0.0, forward.y) * 20.0;
         });
         run(all, 3);
@@ -1215,4 +1220,154 @@ fn the_host_orders_the_grid() {
             Ai(_) => assert!(bots(all[0]).contains(&running.grid[i])),
         }
     }
+}
+
+/// The user's case: a server whose spawn is on REWE Baunach's parking lot, by the races'
+/// marker, and a game whose shops' `arrive` writes `WantsGhost` before the lobby's, as in
+/// the game. Into the race from the lot; Ben leaves it under way, Anna finishes and is
+/// back in the lobby: both are put back on the lot (not in the road's lanes in front),
+/// and over the seconds after, where each car is and whether it's a ghost (in its game
+/// and on the server) settle and stay, the game's and the server's alike.
+#[test]
+fn leaving_a_race_by_a_parking_lot_puts_the_car_back_on_it_and_it_settles() {
+    use crate::events::race::{Course, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    use crate::looks::Ghost;
+    let terrain = Terrain::baked();
+    let mut events = crate::events::parse(CLIMB).unwrap();
+    crate::events::resolve(&mut events, &terrain).unwrap();
+    events[0].at = Vec2::new(-73.0, 2290.0);
+    let marker = events[0].at;
+    let lot = terrain
+        .lot_at(marker)
+        .expect("the marker on the lot")
+        .clone();
+    let listener = LoopbackListener::default();
+    let mut server = app_on(Terrain::baked());
+    let mut with = Server::new(listener.clone()).with_spawn(Spawn {
+        at: Vec2::new(-80.0, 2280.0),
+        heading: None,
+    });
+    with.trust_placements = true;
+    with.set_events(events.clone());
+    server
+        .add_plugins((ServerPlugin, crate::traffic::NetworkPlugin))
+        .insert_resource(with);
+    let racer = |name: &str, at: Vec2| {
+        let mut app = player_on(&listener, name, at, Terrain::baked());
+        app.add_plugins(LobbyPlugin)
+            .init_resource::<crate::car::Held>()
+            .init_resource::<crate::shops::Shops>()
+            .init_resource::<crate::shops::AtShop>()
+            .init_resource::<crate::menu::nav::MenuInput>()
+            .add_systems(
+                Update,
+                crate::shops::arrive.in_set(crate::menu::nav::MenuSet::Windows),
+            )
+            .insert_resource(choosing())
+            .insert_resource(Events {
+                list: vec![Placed {
+                    event: events[0].listed(),
+                    marker,
+                }],
+            });
+        app
+    };
+    let mut anna = racer("Anna", marker);
+    let mut ben = racer("Ben", marker + Vec2::new(0.0, 5.0));
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    // Our car's `haunt` reads `WantsGhost` after every system that writes it (else the
+    // game's threads run it before, between or after them, a different way each frame,
+    // and the car flickers between a ghost and not).
+    let racing = &*all[1];
+    let update = racing.world().resource::<Schedules>().get(Update).unwrap();
+    let wants = (racing.world().component_id::<crate::net::WantsGhost>()).unwrap();
+    let names: std::collections::HashMap<_, _> = (update.systems().unwrap())
+        .map(|(key, system)| (key, system.name().to_string()))
+        .collect();
+    let unordered: Vec<(&String, &String)> = (update.graph().conflicting_systems().iter())
+        .filter(|(.., on)| on.contains(&wants))
+        .map(|(a, b, _)| (&names[a], &names[b]))
+        .collect();
+    assert!(unordered.is_empty(), "{unordered:?}");
+    act(all[1], Action::Lobby(0));
+    run(&mut all, 5);
+    act(all[2], Action::Lobby(0));
+    run(&mut all, 5);
+    assert_eq!(round(all[1]).unwrap().players.len(), 2, "in the lobby");
+    let settings = Settings {
+        laps: 1,
+        collisions: false,
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(settings)));
+    run(&mut all, 5);
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    run(
+        &mut all,
+        (crate::events::race::COUNTDOWN / FRAME) as usize + 10,
+    );
+    // Each frame for three seconds: where each car is, and whether it's a ghost, in
+    // their game and on the server.
+    let watch = |all: &mut [&mut App; 3], who: usize, name: &str| {
+        let mut seen = Vec::new();
+        for _ in 0..180 {
+            run(all, 1);
+            let ghost = (all[who]
+                .world_mut()
+                .query_filtered::<Has<Ghost>, With<Car>>())
+            .single(all[who].world())
+            .unwrap();
+            let p = car(all[who]).body.position.xz();
+            let world = all[0].world_mut();
+            let on_server = (world.query::<&server::Peer>().iter(world))
+                .find(|peer| peer.name.as_deref() == Some(name))
+                .unwrap()
+                .ghost;
+            seen.push((p, ghost, on_server));
+        }
+        let (at, ..) = seen[0];
+        assert!(
+            lot.depth(at) >= crate::terrain::lots::LOT_IN,
+            "{name}: {at} not on the lot"
+        );
+        let settled = seen[30];
+        for &(p, ghost, on_server) in &seen[30..] {
+            assert!(p.distance(at) < 0.5, "{name} moved from {at} to {p}");
+            assert_eq!(
+                (ghost, on_server),
+                (settled.1, settled.2),
+                "{name}: {seen:?}"
+            );
+        }
+        settled
+    };
+    // Ben leaves under way: out of the event, no ghost.
+    let course = Course::new(&events[0].routes[0], 1);
+    drive_along(&mut all, 2, &course, 0.0, 100.0);
+    act(all[2], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(round(all[2]), None);
+    let (_, ghost, held) = watch(&mut all, 2, "Ben");
+    assert!(!ghost && !held, "Ben's a ghost");
+    // Anna through the finish: back in the lobby, a ghost there.
+    // (A sprint: its end is the finish.)
+    drive_along(&mut all, 1, &course, 0.0, course.length() - 0.1);
+    run(&mut all, 10);
+    assert!(
+        matches!(
+            round(all[1]).map(|r| r.phase),
+            Some(Phase::Lobby {
+                last: Some(Outcome::Race(_))
+            })
+        ),
+        "the race not over: {:?}",
+        round(all[1]).map(|r| r.phase)
+    );
+    let (_, ghost, held) = watch(&mut all, 1, "Anna");
+    assert!(ghost && held, "Anna isn't a ghost in the lobby");
 }
