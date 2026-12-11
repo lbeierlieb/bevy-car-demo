@@ -191,6 +191,14 @@ const CRACK: f32 = 2.5;
 const CRACKLE_CHANCE: f32 = 0.15;
 const CRACKLE: f32 = 0.5;
 const CRACK_BACK: f32 = 0.7;
+/// A carburettor on the overrun (no fuel cut: its lean mixture burns late, into the
+/// pipe): each firing pops by this chance at its most, as hard as up to `POP`, the most
+/// with the cylinders filling under the first `POP_FILL` and none over the second, and
+/// from none at the first `POP_REVS` (rpm) to the most at the second.
+const POP_CHANCE: f32 = 0.08;
+const POP: f32 = 1.5;
+const POP_FILL: (f32, f32) = (0.15, 0.3);
+const POP_REVS: (f32, f32) = (2500.0, 5000.0);
 /// Overall level before the soft limiter.
 const GAIN: f32 = 1.5;
 
@@ -407,6 +415,8 @@ pub struct ExhaustSound {
     pub turbos: f32,
     /// 1 with vented blow-off valves on the turbos, 0 with recirculating ones (or none).
     pub vented: f32,
+    /// 1 fed by a carburettor (it pops on the overrun), 0 injected.
+    pub carburetted: f32,
 }
 
 impl ExhaustSound {
@@ -437,6 +447,11 @@ impl ExhaustSound {
             vented: match hardware.turbo.and_then(|turbo| turbo.diverter) {
                 Some(valve) if valve.vents => 1.0,
                 _ => 0.0,
+            },
+            carburetted: if hardware.carburettor.is_some() {
+                1.0
+            } else {
+                0.0
             },
         }
     }
@@ -555,7 +570,7 @@ struct Targets {
     /// The engine's layout, as its place in `Layout::ALL`.
     layout: AtomicU32,
     /// `ExhaustSound`'s fields.
-    exhaust: [AtomicU32; 6],
+    exhaust: [AtomicU32; 7],
     /// Air the diverter valves let out (kg/s, all together).
     valve: AtomicU32,
     /// Turbo shaft speed (revolutions per second), and that relative to its limit.
@@ -635,6 +650,7 @@ impl Targets {
             sound.turbine,
             sound.turbos,
             sound.vented,
+            sound.carburetted,
         ];
         for (atomic, value) in self.exhaust.iter().zip(values) {
             store(atomic, value);
@@ -642,7 +658,8 @@ impl Targets {
     }
 
     fn exhaust(&self) -> ExhaustSound {
-        let [muffle, bore, header, turbine, turbos, vented] = self.exhaust.each_ref().map(read);
+        let [muffle, bore, header, turbine, turbos, vented, carburetted] =
+            self.exhaust.each_ref().map(read);
         ExhaustSound {
             muffle,
             bore,
@@ -650,6 +667,7 @@ impl Targets {
             turbine,
             turbos,
             vented,
+            carburetted,
         }
     }
 
@@ -1026,9 +1044,19 @@ impl EngineVoice {
 
     /// How hard a firing's exhaust bangs (0 for none), and whether the firing is missed:
     /// a dog box's ignition cut (`cut`) cracks as it starts, crackles while it lasts and
-    /// cracks again as the spark comes back.
+    /// cracks again as the spark comes back; a carburettor pops now and then on the
+    /// overrun at high revs.
     fn bang(&mut self, cut: bool) -> (f32, bool) {
         let was_cut = std::mem::replace(&mut self.was_cut, cut);
+        if !cut && !was_cut && self.exhaust.carburetted > 0.5 {
+            let share =
+                |x: f32, (none, most): (f32, f32)| ((x - none) / (most - none)).clamp(0.0, 1.0);
+            let chance =
+                POP_CHANCE * share(self.fill, (POP_FILL.1, POP_FILL.0)) * share(self.rpm, POP_REVS);
+            if chance > 0.0 && self.luck() < chance {
+                return (POP * (0.4 + 0.6 * self.luck()), false);
+            }
+        }
         let bang = match (was_cut, cut) {
             (false, true) => CRACK,
             (true, true) => {
@@ -1143,6 +1171,7 @@ impl EngineVoice {
         // A count and a kind: taken as they are.
         self.exhaust.turbos = exhaust.turbos.round().clamp(0.0, 12.0);
         self.exhaust.vented = exhaust.vented.round().clamp(0.0, 1.0);
+        self.exhaust.carburetted = exhaust.carburetted.round().clamp(0.0, 1.0);
         let (revolutions, share) = self.targets.turbo();
         glide(&mut self.turbo_speed, revolutions.max(0.0), GLIDE);
         glide(&mut self.turbo_share, share.clamp(0.0, 1.5), GLIDE);
@@ -1980,6 +2009,7 @@ mod tests {
             turbine: 1.0,
             turbos: 2.0,
             vented: 1.0,
+            carburetted: 1.0,
         };
         for (i, layout) in Layout::ALL.into_iter().enumerate() {
             targets.set_layout(layout);
@@ -2519,6 +2549,107 @@ mod tests {
             running(7000.0, if cut(at) { 0.0 } else { 1.0 })
         });
         assert!(uncut.iter().all(|firing| firing.bang == 0.0));
+    }
+
+    /// A carburettor pops now and then lifting off at high revs, fading as they drop; not
+    /// on the gas, not at idle, never with injection.
+    #[test]
+    fn a_carburettor_pops_on_the_overrun() {
+        let carburetted = ExhaustSound {
+            carburetted: 1.0,
+            ..ExhaustSound::default()
+        };
+        let pops = |exhaust: ExhaustSound, rpm: f32, fill: f32| {
+            let firings = firings_of(exhaust, 3.0, |_| running(rpm, fill));
+            assert!(firings.len() > 40);
+            let pops = firings.iter().filter(|firing| firing.bang > 0.0).count();
+            pops as f32 / firings.len() as f32
+        };
+        let lifting = pops(carburetted, 5000.0, 0.1);
+        assert!(
+            (lifting / POP_CHANCE - 1.0).abs() < 0.4,
+            "{lifting} of the firings"
+        );
+        let lower = pops(carburetted, 3500.0, 0.1);
+        assert!(lower > 0.0 && lower < 0.8 * lifting, "{lower} {lifting}");
+        assert_eq!(pops(carburetted, 5000.0, 0.8), 0.0);
+        assert_eq!(pops(carburetted, 900.0, 0.1), 0.0);
+        assert_eq!(pops(ExhaustSound::default(), 5000.0, 0.1), 0.0);
+    }
+
+    /// Renders the Corwin 4.7's carburetted V8 (the engine model itself, its throttle
+    /// driven) to `<POPS_WAV>/pops.wav` (default `pops-wav`): idling, a pull from 2500 to
+    /// 5500 rpm and lifting off there, coasting down to idle; then two blips to 5000 and
+    /// lifting; the same with injection as `pops-injected.wav`.
+    #[test]
+    #[ignore]
+    fn write_pops_wavs() {
+        use crate::physics::engine::Engine;
+        let dir = std::env::var("POPS_WAV").unwrap_or("pops-wav".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
+        let build = &setup.engine.build;
+        assert!(build.hardware.carburettor.is_some());
+        const TICK: f32 = 1.0 / 60.0;
+        const IDLE: f32 = 750.0;
+        type Segment = (f32, fn(f32) -> (f32, f32));
+        let program: [Segment; 6] = [
+            (1.0, |_| (IDLE, 0.0)),
+            (3.0, |t| (2500.0 + 1000.0 * t, 1.0)),
+            (4.0, |t| (5500.0 - 1200.0 * t, 0.0)),
+            (1.0, |_| (IDLE, 0.0)),
+            (1.5, |t| {
+                let t = t % 0.75;
+                if t < 0.25 {
+                    (IDLE + (5000.0 - IDLE) * t / 0.25, 1.0)
+                } else {
+                    (5000.0 + (IDLE - 5000.0) * ((t - 0.25) / 0.5), 0.0)
+                }
+            }),
+            (1.0, |_| (IDLE, 0.0)),
+        ];
+        let mut engine = Engine::default();
+        for _ in 0..240 {
+            engine.step(build, 0.0, IDLE, true, 1.0 / 120.0);
+        }
+        let mut runs = Vec::new();
+        for (length, at) in &program {
+            for tick in 0..(length / TICK) as usize {
+                let (rpm, throttle) = at(tick as f32 * TICK);
+                for _ in 0..2 {
+                    engine.step(build, throttle, rpm, true, TICK / 2.0);
+                }
+                let cycle = engine.cycle(build, rpm);
+                let fill = if cycle.indicated > 0.0 {
+                    cycle.load
+                } else {
+                    0.0
+                };
+                if throttle == 0.0 && tick % 30 == 0 {
+                    println!("{rpm:.0} rpm off the throttle: fill {fill:.3}");
+                }
+                runs.push(EngineRun {
+                    running: true,
+                    rpm,
+                    fill,
+                    ..EngineRun::default()
+                });
+            }
+        }
+        let character = crate::looks::Looks::of(&setup).engine;
+        let injected = EngineCharacter {
+            exhaust: ExhaustSound {
+                carburetted: 0.0,
+                ..character.exhaust
+            },
+            ..character
+        };
+        for (character, name) in [(character, "pops"), (injected, "pops-injected")] {
+            let path = std::path::Path::new(&dir).join(format!("{name}.wav"));
+            write_wav(&path, &render(&character, &runs));
+            println!("{}", path.display());
+        }
     }
 
     /// A dead cylinder's firing is missed, a puff where the others fire: the rhythm

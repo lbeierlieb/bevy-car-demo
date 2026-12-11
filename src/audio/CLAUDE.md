@@ -85,8 +85,10 @@ Rules:
   voice's own generator (`EngineVoice::luck`), so the rest sounds the same with them.
 - `EngineRun`'s bits (dead cylinders, running, cut) share one `u16` on the wire: a car's
   state has a byte budget (`a_state_is_small`).
-- No overrun pops (fuel cut leaves nothing to burn). A carburettor's intake roar isn't
-  modelled.
+- Overrun pops only from a carburettor (`ExhaustSound::carburetted`; injection's fuel cut
+  leaves nothing to burn): each firing with the cylinders barely filling (`POP_FILL`)
+  pops by a chance growing with the revs (`POP_CHANCE`, `POP_REVS`), a bang as the cut's
+  are. A carburettor's intake roar isn't modelled.
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
   cross-plane V8's half orders (the burble) in the mono sum; it also puts a notch in the
   mono sum (measured in the reference).
@@ -136,7 +138,8 @@ sound around the camera. Client only, nothing sent.
 Ignored tests render to WAV, the same program every time, so renders before and after a
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
-`write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`, `write_dog_box_wav` (in
+`write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`, `write_pops_wavs`,
+`write_dog_box_wav` (in
 `sim/shifting.rs`, through `audio::write_heard`). How to run and measure them, and the
 levels to compare against: the reference.
 
