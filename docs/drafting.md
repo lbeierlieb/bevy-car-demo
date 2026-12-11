@@ -104,7 +104,11 @@ reckoning doesn't go wrong.
 
 ## Steps (a commit each)
 
-1. `sim/slipstream.rs`: `Air`, the geometry, unit tests.
+1. ~~`sim/slipstream.rs`: `Air`, the geometry, unit tests.~~ Done. Deviations: the
+   offset off the axis is split into sideways and up/down, the up/down part counting only
+   past what a taller leader covers (else a lorry's higher centre cut its own wake); by
+   the formula a car half overlapped at 10 m gets about 80 % of the tow, not 40 % (kept
+   the formula).
 2. `step_car_in` applying it; the physics tests.
 3. Server and game together: `step_shadows`, `sim::Wakes`, `reconcile`; the net test;
    `PROTOCOL` bump.

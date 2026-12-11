@@ -14,6 +14,7 @@ use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
 use crate::terrain::Terrain;
 
+pub mod slipstream;
 pub mod steering;
 
 pub const CHASSIS_HZ: f64 = 120.0;

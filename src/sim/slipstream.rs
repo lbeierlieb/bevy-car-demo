@@ -1,0 +1,309 @@
+//! Drafting: the air a car meets in other cars' wakes. A car moving leaves slower air
+//! behind it; a car in that wake meets less drag, less downforce and less air through its
+//! radiator and onto its brakes, and the car in front gains a little from one close
+//! behind (its base pressure recovers). All of it from where the cars are and how fast
+//! they go, as the step starts (no state): the server and the game work it out alike
+//! (`air`), from the bodies and boxes every car is known by.
+//!
+//! The wake's size comes from the leader's box (its frontal area against the follower's),
+//! not its drag: the game knows no remote car's Cd. Its axis runs back against the
+//! leader's velocity (a sliding car's wake goes where it goes). The shares don't depend
+//! on speed; the forces go with its square, so a tow matters at motorway speeds.
+//! The numbers are from published road-car and platoon figures, to be tuned by driving.
+
+use bevy::prelude::*;
+
+use crate::physics::collision::Obb;
+use crate::physics::rigid_body::RigidBody;
+
+/// A car leaves a wake from this speed (m/s), fully from `WAKE_FULL`, the share growing
+/// in between.
+const WAKE_FROM: f32 = 5.0;
+const WAKE_FULL: f32 = 15.0;
+/// The most drag a wake saves right behind a leader of the follower's frontal area, and
+/// how its size scales with the leader's area against the follower's (the ratio held
+/// within these).
+const R_MOST: f32 = 0.40;
+const SIZE: (f32, f32) = (0.6, 1.5);
+/// The most drag all wakes together save.
+const R_CAP: f32 = 0.6;
+/// The wake fades along its length over twice the leader's length (e-folding), and ends
+/// `REACH` times that behind it; and nothing counts past `RANGE` (m) between the boxes'
+/// centres.
+const REACH: f32 = 5.0;
+pub const RANGE: f32 = 60.0;
+/// The wake's half width: the leader's half width and this share of the gap.
+const SPREAD: f32 = 0.1;
+/// The follower's heading against the wake's: none at or below this cosine, all of it
+/// going the same way.
+const ALIGNED: f32 = 0.7;
+/// The car in front: the most drag a car right behind it saves it, fading over half the
+/// follower's length.
+const R_LEAD: f32 = 0.10;
+/// Downforce lost per share of drag saved, front and rear: a winged front loses most.
+const DOWNFORCE_LOSS: [f32; 2] = [1.25, 0.6];
+/// Cooling: the airflow lost per share of drag saved, and at most.
+const COOLING_LOSS: f32 = 1.5;
+const COOLING_MOST: f32 = 0.8;
+/// The frontal area as a share of the box's width times height.
+const FRONTAL: f32 = 0.85;
+
+/// The air a car meets in a step, as factors on what it would meet alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Air {
+    /// On the drag.
+    pub drag: f32,
+    /// On the downforce over the front axle and the rear.
+    pub downforce: [f32; 2],
+    /// On the air through the radiator and onto the brakes.
+    pub cooling: f32,
+}
+
+impl Air {
+    /// Nobody about: as alone (all 1, so the step is bit-identical to one without air).
+    pub const CLEAR: Self = Self {
+        drag: 1.0,
+        downforce: [1.0, 1.0],
+        cooling: 1.0,
+    };
+}
+
+impl Default for Air {
+    fn default() -> Self {
+        Self::CLEAR
+    }
+}
+
+/// The air `own` (its body and box, not placed) meets among `others` (the same, its own
+/// not among them).
+pub fn air<'a>(
+    own: (&RigidBody, &Obb),
+    others: impl IntoIterator<Item = (&'a RigidBody, &'a Obb)>,
+) -> Air {
+    let own = Mover::of(own);
+    // What's left of the drag behind each car ahead, and in front of each behind.
+    let (mut towed, mut pushed) = (1.0, 1.0);
+    let mut any = false;
+    for other in others {
+        let other = Mover::of(other);
+        if own.hull.center.distance(other.hull.center) > RANGE {
+            continue;
+        }
+        if let Some(behind) = behind(&other, &own) {
+            let size = (other.area() / own.area()).clamp(SIZE.0, SIZE.1);
+            let length = 2.0 * other.hull.half.z;
+            let share = R_MOST * size * (-behind.gap / (2.0 * length)).exp();
+            towed *= 1.0 - (share * behind.reach).min(1.0);
+            any = true;
+        }
+        if let Some(behind) = behind(&own, &other) {
+            let length = 2.0 * other.hull.half.z;
+            let share = R_LEAD * (-behind.gap / (0.5 * length)).exp();
+            pushed *= 1.0 - share * behind.reach;
+            any = true;
+        }
+    }
+    if !any {
+        return Air::CLEAR;
+    }
+    let towed = (1.0 - towed).min(R_CAP);
+    let pushed = (1.0 - pushed).min(R_CAP);
+    Air {
+        drag: (1.0 - towed) * (1.0 - pushed),
+        downforce: DOWNFORCE_LOSS.map(|loss| (1.0 - loss * towed).max(0.0)),
+        cooling: (1.0 - (COOLING_LOSS * towed).min(COOLING_MOST)).sqrt(),
+    }
+}
+
+/// A car as the air sees it: its box placed, and its velocity.
+struct Mover {
+    hull: Obb,
+    velocity: Vec3,
+}
+
+impl Mover {
+    fn of((body, hull): (&RigidBody, &Obb)) -> Self {
+        Self {
+            hull: hull.placed(body.position, body.rotation),
+            velocity: body.velocity,
+        }
+    }
+
+    /// Its frontal area (m²).
+    fn area(&self) -> f32 {
+        FRONTAL * 4.0 * self.hull.half.x * self.hull.half.y
+    }
+
+    /// How far its box reaches from its centre along `along` (unit).
+    fn reach(&self, along: Vec3) -> f32 {
+        let hull = &self.hull;
+        (0..3)
+            .map(|i| hull.axes[i].dot(along).abs() * hull.half[i])
+            .sum()
+    }
+}
+
+/// Where `follower` is in `leader`'s wake.
+struct Behind {
+    /// From the leader's back to the follower's front, along the wake (m).
+    gap: f32,
+    /// How much of the wake at that gap reaches it: across, by its heading, and by the
+    /// leader's speed (0 to 1).
+    reach: f32,
+}
+
+/// Where `follower` is in `leader`'s wake, if it is.
+fn behind(leader: &Mover, follower: &Mover) -> Option<Behind> {
+    let speed = leader.velocity.length();
+    let fade = ((speed - WAKE_FROM) / (WAKE_FULL - WAKE_FROM)).clamp(0.0, 1.0);
+    if fade <= 0.0 {
+        return None;
+    }
+    let ahead = leader.velocity / speed;
+    let apart = leader.hull.center - follower.hull.center;
+    let along = apart.dot(ahead);
+    if along <= 0.0 {
+        return None;
+    }
+    let gap = (along - leader.reach(ahead) - follower.reach(ahead)).max(0.0);
+    let length = 2.0 * leader.hull.half.z;
+    if gap > REACH * 2.0 * length {
+        return None;
+    }
+    let facing = follower.velocity.normalize_or_zero().dot(ahead);
+    let facing = ((facing - ALIGNED) / (1.0 - ALIGNED)).clamp(0.0, 1.0);
+    if facing <= 0.0 {
+        return None;
+    }
+    // Off the axis sideways, and up or down past what a taller leader covers anyway (a
+    // car on a bridge above is in no wake).
+    let off = apart - ahead * along;
+    let up = off.y.abs();
+    let side = off.with_y(0.0).length();
+    let width = leader.hull.half.x + SPREAD * gap;
+    let over = (up - (leader.hull.half.y - follower.hull.half.y).max(0.0)).max(0.0);
+    let height = leader.hull.half.y + SPREAD * gap;
+    let across = (-(side / width).powi(2) - (over / height).powi(2)).exp();
+    Some(Behind {
+        gap,
+        reach: across * facing * fade,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A road car's box: 4.5 m long, 1.8 m wide, 1.4 m high, on the ground.
+    fn sedan() -> Obb {
+        boxed(4.5, 1.8, 1.4)
+    }
+
+    fn boxed(length: f32, width: f32, height: f32) -> Obb {
+        Obb {
+            center: Vec3::new(0.0, height / 2.0, 0.0),
+            axes: [Vec3::X, Vec3::Y, Vec3::Z],
+            half: Vec3::new(width / 2.0, height / 2.0, length / 2.0),
+        }
+    }
+
+    /// A car at `x`, `z` heading -z (yaw `yaw` off it) at `kmh`.
+    fn going(x: f32, z: f32, yaw: f32, kmh: f32) -> RigidBody {
+        let rotation = Quat::from_rotation_y(yaw);
+        let mut body = RigidBody::new(Vec3::new(x, 0.0, z), rotation, 1300.0, Vec3::ONE);
+        body.velocity = rotation * Vec3::new(0.0, 0.0, -kmh / 3.6);
+        body
+    }
+
+    /// The air a sedan at 150 km/h meets with `leader` (of box `hull`) where it is.
+    fn behind_of(leader: &RigidBody, hull: &Obb) -> Air {
+        let own = going(0.0, 0.0, 0.0, 150.0);
+        air((&own, &sedan()), [(leader, hull)])
+    }
+
+    /// The share of drag saved `gap` m behind a sedan's back, `off` m aside.
+    fn saved(gap: f32, off: f32) -> f32 {
+        let leader = going(off, -(4.5 + gap), 0.0, 150.0);
+        1.0 - behind_of(&leader, &sedan()).drag
+    }
+
+    #[test]
+    fn a_twin_tows_along_its_wake() {
+        let close = saved(4.5, 0.0);
+        let ten = saved(10.0, 0.0);
+        let far = saved(30.0, 0.0);
+        println!("drag saved: {close} one length, {ten} at 10 m, {far} at 30 m");
+        assert!((0.20..0.30).contains(&close), "{close}");
+        assert!((0.10..0.18).contains(&ten), "{ten}");
+        assert!(far < 0.03, "{far}");
+        assert_eq!(saved(60.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn one_lane_over_hardly_counts() {
+        let half = saved(10.0, 0.9);
+        let lane = saved(10.0, 3.5);
+        println!("drag saved at 10 m: {half} half overlapped, {lane} one lane over");
+        assert!(half < saved(10.0, 0.0) && half > 0.0);
+        assert!(lane < 0.03, "{lane}");
+        // Alongside: none.
+        assert_eq!(saved(-4.5, 3.5), 0.0);
+    }
+
+    #[test]
+    fn a_slow_or_oncoming_car_leaves_no_wake() {
+        let slow = going(0.0, -14.5, 0.0, 10.0);
+        assert_eq!(behind_of(&slow, &sedan()), Air::CLEAR);
+        let oncoming = going(0.0, -14.5, std::f32::consts::PI, 150.0);
+        assert_eq!(behind_of(&oncoming, &sedan()), Air::CLEAR);
+        let across = going(0.0, -14.5, std::f32::consts::FRAC_PI_2, 150.0);
+        assert_eq!(behind_of(&across, &sedan()), Air::CLEAR);
+    }
+
+    #[test]
+    fn the_car_in_front_gains_a_little() {
+        let lead = |gap: f32| {
+            let own = going(0.0, 0.0, 0.0, 150.0);
+            let follower = going(0.0, 4.5 + gap, 0.0, 150.0);
+            let air = air((&own, &sedan()), [(&follower, &sedan())]);
+            assert_eq!(air.downforce, [1.0; 2]);
+            assert_eq!(air.cooling, 1.0);
+            1.0 - air.drag
+        };
+        let (close, ten) = (lead(1.0), lead(10.0));
+        println!("the leader saves {close} with a car 1 m behind, {ten} at 10 m");
+        assert!((0.05..0.10).contains(&close), "{close}");
+        assert!(ten < 0.005, "{ten}");
+    }
+
+    #[test]
+    fn a_lorry_tows_more_than_a_car() {
+        let lorry = boxed(12.0, 2.5, 3.8);
+        let leader = going(0.0, -(2.25 + 1.5 + 6.0), 0.0, 100.0);
+        let car = 1.0 - behind_of(&going(0.0, -(4.5 + 1.5), 0.0, 100.0), &sedan()).drag;
+        let lorry = 1.0 - behind_of(&leader, &lorry).drag;
+        println!("drag saved 1.5 m behind: {car} a car, {lorry} a lorry");
+        assert!(lorry > car && lorry <= R_CAP, "{lorry} against {car}");
+        assert!(lorry > 0.4, "{lorry}");
+    }
+
+    #[test]
+    fn a_train_tows_better() {
+        let own = going(0.0, 0.0, 0.0, 150.0);
+        let first = going(0.0, -14.5, 0.0, 150.0);
+        let second = going(0.0, -29.0, 0.0, 150.0);
+        let one = air((&own, &sedan()), [(&first, &sedan())]);
+        let two = air((&own, &sedan()), [(&first, &sedan()), (&second, &sedan())]);
+        assert!(two.drag < one.drag, "{two:?} against {one:?}");
+    }
+
+    #[test]
+    fn a_tow_costs_the_front_more_downforce_and_some_cooling() {
+        let leader = going(0.0, -9.0, 0.0, 150.0);
+        let air = behind_of(&leader, &sedan());
+        println!("one length behind: {air:?}");
+        let [front, rear] = air.downforce;
+        assert!(front < rear && rear < 1.0, "{air:?}");
+        assert!((0.75..0.85).contains(&air.cooling), "{air:?}");
+    }
+}
