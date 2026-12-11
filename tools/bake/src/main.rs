@@ -4,7 +4,8 @@
 //!
 //! Usage (see `USAGE`): `bake import …` adds what OpenStreetMap has for a map's chunks or
 //! rectangle to the map file (`osm.rs`), which is then ours and edited in JOSM;
-//! `bake <map.osm> …` bakes from the map file.
+//! `bake route …` adds a train route and its tracks (`rails.rs`); `bake <map.osm> …` bakes
+//! from the map file.
 //!
 //! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
 //! administration (`Region`, picked from the map's centre), so this only works inside
@@ -30,6 +31,7 @@ mod motorway;
 #[path = "../../../src/osm.rs"]
 mod osm;
 mod profile;
+mod rails;
 mod roads;
 mod sidewalks;
 mod smooth;
@@ -401,6 +403,10 @@ impl Dgm1 {
 /// else (steps too).
 fn road_style(tags: &Tags) -> Option<(RoadKind, f64, bool)> {
     let tag = |k: &str| tags.get(k).map(String::as_str);
+    // Rails are paths of their own kind (`rails.rs`).
+    if rails::is_rail(tags) {
+        return Some((RoadKind::Ballast, rails::BED, true));
+    }
     if let Some(waterway) = tag("waterway") {
         let width = match waterway {
             "river" => 6.0,
@@ -872,6 +878,7 @@ const USAGE: &str = "usage:
   bake import <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <map.osm>
   bake retag <map.osm> [<extract.osm>]
   bake retag <map.osm> <lat> <lon> <map.chunks>
+  bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
@@ -882,6 +889,13 @@ fn main() -> Result<(), Error> {
         [command, map, extract] if command == "retag" => retag(map, Some(extract), None),
         [command, map, lat, lon, list] if command == "retag" => {
             retag(map, None, Some((lat, lon, list)))
+        }
+        [command, map, lat, lon, list, id] if command == "route" => {
+            let (center, chunks) = extent(lat, lon, list)?;
+            let frame = Frame::in_zone(center.0, center.1, Region::at(center)?.zone());
+            rails::route(map, id.parse()?, |lat, lon| {
+                chunks.has(frame.to_local(lat, lon))
+            })
         }
         [map, lat, lon, size, out] => bake(map, lat, lon, size, out),
         _ => Err(USAGE.into()),
@@ -1220,8 +1234,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 lot: lot.is_some(),
             });
         } else if let Some((kind, width, path)) = road_style(tags) {
-            // Culverts run under the roads.
-            if kind == RoadKind::Water && tags.contains_key("tunnel") {
+            // Culverts run under the roads; rails in tunnels aren't laid.
+            if matches!(kind, RoadKind::Water | RoadKind::Ballast) && tags.contains_key("tunnel") {
                 continue;
             }
             let bridge = tags.get("bridge").is_some_and(|b| b != "no");
@@ -1241,8 +1255,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             // bridges (decks at least `FOOT_BRIDGE_WIDTH` wide). Their other short bridges
             // and tunnels lie on the ground (footbridges over brooks, mostly; their ends
             // often meet steps), longer ones are left out (over rivers, beside tracks on
-            // the banks their decks couldn't clear).
-            let (bridge, tunnel, width) = if path {
+            // the banks their decks couldn't clear). A rail's bridge is a bridge.
+            let (bridge, tunnel, width) = if path && kind != RoadKind::Ballast {
                 let length: f64 = (refs.windows(2))
                     .filter_map(|w| Some((osm.nodes.get(&w[0])?, osm.nodes.get(&w[1])?)))
                     .map(|(a, b)| {
@@ -2003,7 +2017,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard;
     // under a parking lot the class beneath it),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
-    // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
+    // 4 dirt, 5 slabs, 6 red asphalt, 7 a railway's track bed), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
     // is a kerb, 16 a motorway carriageway with a hard shoulder on its right as driven, 32
     // its rightmost lane is a merge or exit lane in the shoulder's place, 64 a
@@ -2054,8 +2068,23 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // all high bytes) and their distances from the shore u8 in half metres (at most 255),
     // lot count u32, then per parking lot (`lots.rs`): kind u8 (as roads'), ring count u32,
     // per ring (closed: its first point again at its end; filled even-odd) point count
-    // u32, points (x, z) f32.
+    // u32, points (x, z) f32,
+    // railway line count u32, then per line a train runs on (`rails.rs`): point count
+    // u32, points (x, z, the bed's height above the lowest point) f32, stop count u32,
+    // stops' distances along it f32 (m, from its first point, in order).
     // Over the map's chunks only (the rest of the rectangle isn't written).
+    // The lines trains run on, along the rails as they now lie.
+    let lines = rails::lines(&osm, &roads, &road_ways);
+    for line in &lines {
+        let length: f64 = (line.points.windows(2))
+            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+            .sum();
+        eprintln!(
+            "a railway line {:.1} km long with {} stops",
+            length / 1000.0,
+            line.stops.len()
+        );
+    }
     let on_heights = || {
         (0..heights.len())
             .filter(|&v| chunks.vertex_on(v % n, v / n))
@@ -2073,7 +2102,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&33u32.to_le_bytes());
+    put(&34u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2290,6 +2319,19 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&(lot.rings.len() as u32).to_le_bytes());
         for ring in &lot.rings {
             polyline(&mut put, ring);
+        }
+    }
+    put(&(lines.len() as u32).to_le_bytes());
+    for line in &lines {
+        put(&(line.points.len() as u32).to_le_bytes());
+        for &(x, z, h) in &line.points {
+            for v in [x, z, h - base] {
+                put(&(v as f32).to_le_bytes());
+            }
+        }
+        put(&(line.stops.len() as u32).to_le_bytes());
+        for &s in &line.stops {
+            put(&(s as f32).to_le_bytes());
         }
     }
     let raw = bytes.len();

@@ -94,7 +94,7 @@ fn rank(kind: RoadKind) -> u8 {
         RoadKind::Cobbles => 3,
         RoadKind::Gravel => 2,
         RoadKind::Dirt => 1,
-        RoadKind::Water | RoadKind::Slabs | RoadKind::Track => 0,
+        RoadKind::Water | RoadKind::Slabs | RoadKind::Track | RoadKind::Ballast => 0,
     }
 }
 

@@ -89,6 +89,9 @@ settled with the user.
   ones too) and 50% of farm buildings with room in their yard (`FARM_SHARE`); beside the
   house nose to the street or in front of it, 70% nose in; factory paints only, lamps
   dark at night.
+- Railway ("Railway" in `src/rail/CLAUDE.md`): only the Ebern–Bamberg line's tracks
+  are on the map (OSM's route Ebern to Bamberg, one track through Breitengüßbach); the
+  main lines beside it there and elsewhere are left out; the bed 4.4 m of grey ballast.
 
 ## Known bugs
 
@@ -293,6 +296,10 @@ Traffic, events, the rest:
   fronts, not on the map's driveways (`service=driveway` is a road, so they keep off
   it), so some stand on a front lawn behind its garden fence; the drawn car's box is the
   chassis', but a spot keeps room for any car; drawn within `SHOW` of the camera only.
+- Railway: the rails are drawn only (no bump driving over them); paths mapped through
+  underpasses under the tracks at Breitengüßbach lie on the ground (as every short path
+  tunnel) and so cross the tracks on the level; roads and paths beside a track whose
+  edge overlaps its bed are tied to its height there (`tie_overlaps`).
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six

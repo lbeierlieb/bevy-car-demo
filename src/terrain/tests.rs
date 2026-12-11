@@ -18,8 +18,9 @@ fn roads_have_their_surface_and_the_land_its_own() {
         }
     }
     assert!(own as f32 > 0.97 * count as f32, "{own} of {count}");
-    // Asphalt, gravel, dirt, cobbles, and the sidewalks' slabs and cycle tracks.
-    assert_eq!(seen.len(), 6, "{seen:?}");
+    // Asphalt, gravel, dirt, cobbles, the sidewalks' slabs and cycle tracks, and the
+    // railway's bed.
+    assert_eq!(seen.len(), 7, "{seen:?}");
     // Away from the roads, the land use decides.
     let forest = (0..10_000)
         .map(|i| {

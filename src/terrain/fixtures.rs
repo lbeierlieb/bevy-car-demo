@@ -35,6 +35,7 @@ impl Terrain {
             corners: Vec::new(),
             lots: Vec::new(),
             lot_grid: Default::default(),
+            rail_lines: Vec::new(),
             plants: Vec::new(),
             junction_lines: Vec::new(),
             signals: Vec::new(),
@@ -81,7 +82,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&33u32.to_le_bytes());
+        out.extend_from_slice(&34u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
@@ -125,9 +126,9 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
-        // No features, junction lines, zebras, buildings, fences, corners, plants, lakes or
-        // parking lots.
-        out.extend_from_slice(&[0; 36]);
+        // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
+        // parking lots or railway lines.
+        out.extend_from_slice(&[0; 40]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 

@@ -20,12 +20,15 @@ pub enum RoadKind {
     Slabs,
     /// A cycle track's red asphalt.
     Track,
+    /// A railway's track bed (a path: see "Railway" in `src/rail/CLAUDE.md`).
+    Ballast,
 }
 
 impl RoadKind {
     /// Bottom to top, as the map draws them.
-    pub const ALL: [RoadKind; 7] = [
+    pub const ALL: [RoadKind; 8] = [
         RoadKind::Water,
+        RoadKind::Ballast,
         RoadKind::Dirt,
         RoadKind::Gravel,
         RoadKind::Slabs,
@@ -44,6 +47,7 @@ impl RoadKind {
             RoadKind::Dirt,
             RoadKind::Slabs,
             RoadKind::Track,
+            RoadKind::Ballast,
         ]
         .get(usize::from(byte))
         .copied()
@@ -67,7 +71,7 @@ impl RoadKind {
             RoadKind::Asphalt | RoadKind::Track => Surface::Asphalt,
             // Slabs grip as stones do.
             RoadKind::Cobbles | RoadKind::Slabs => Surface::Cobbles,
-            RoadKind::Gravel => Surface::Gravel,
+            RoadKind::Gravel | RoadKind::Ballast => Surface::Gravel,
             RoadKind::Dirt => Surface::Dirt,
             RoadKind::Water => Surface::Water,
         }
@@ -82,6 +86,7 @@ impl RoadKind {
             RoadKind::Slabs | RoadKind::Track => 0.008,
             RoadKind::Gravel => 0.006,
             RoadKind::Dirt => 0.003,
+            RoadKind::Ballast => 0.002,
             // (Never drawn as a ribbon: see `water_mesh`.)
             RoadKind::Water => 0.0,
         }
@@ -97,6 +102,7 @@ impl RoadKind {
             RoadKind::Water => [0.22, 0.42, 0.58, 1.0],
             RoadKind::Slabs => [0.50, 0.49, 0.47, 1.0],
             RoadKind::Track => [0.42, 0.16, 0.13, 1.0],
+            RoadKind::Ballast => [0.40, 0.38, 0.35, 1.0],
         }
     }
 }
@@ -336,6 +342,11 @@ impl Road {
     /// lines, a car put back on the road (R) and the shops' markers.
     pub fn for_cars(&self) -> bool {
         self.kind != RoadKind::Water && !self.path
+    }
+
+    /// A railway's track (its bed; a path too).
+    pub fn rail(&self) -> bool {
+        self.kind == RoadKind::Ballast
     }
 
     /// The widest the road gets.

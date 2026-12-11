@@ -64,6 +64,9 @@ markings, no parked cars, no traffic. The tags are in the mapping guide.
   crops, the map (M) go by it); `cell_class` is the file's.
 - Traffic keeps out (see "Traffic" in `src/traffic/CLAUDE.md`).
 
+**Railways**: rails are roads of their own kind (`RoadKind::Ballast`, paths), the lines
+trains run on chained from train routes: see "Railway" in `src/rail/CLAUDE.md`.
+
 **Road condition**: `relief.rs`, from OSM `smoothness` and `traffic_calming` and
 `hazard=pothole` nodes (see the mapping guide).
 

@@ -71,12 +71,14 @@ cd tools/bake && cargo build --release
 ./target/release/bake import <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../map/<name>.osm
 ./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
 ./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
+./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
 With a chunk list, `import` fetches OpenStreetMap for the listed chunks the map file has
 nothing for yet and the bake bakes exactly the listed chunks; with a size, both take a
-rectangle round the centre. Gerach is baked with `../../map/gerach.osm 50.0118569
+rectangle round the centre. `route` adds a train route relation of OpenStreetMap and its
+tracks on the map's chunks (the line a train runs on). Gerach is baked with `../../map/gerach.osm 50.0118569
 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
 same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
 have a lidar source.

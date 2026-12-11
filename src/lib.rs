@@ -59,6 +59,7 @@ pub mod paint;
 pub mod physics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod race_editor;
+pub mod rail;
 pub mod relief;
 pub mod rumble;
 pub mod saved;

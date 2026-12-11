@@ -92,6 +92,7 @@ struct Scenery {
     markings: Markings,
     buildings: Buildings,
     fences: Fences,
+    track: crate::rail::track::Track,
     forest: Forest,
     delineators: Delineators,
     ground_material: Handle<StandardMaterial>,
@@ -148,6 +149,7 @@ fn setup(
         markings: Markings::new(&terrain),
         buildings: Buildings::new(&terrain),
         fences: Fences::new(&terrain),
+        track: crate::rail::track::Track::new(&terrain),
         forest: Forest::new(&terrain),
         delineators: Delineators::new(&terrain),
         ground_material: materials.add(StandardMaterial {
@@ -232,6 +234,7 @@ fn reload(
     scenery.markings = Markings::new(&terrain);
     scenery.buildings = Buildings::new(&terrain);
     scenery.fences = Fences::new(&terrain);
+    scenery.track = crate::rail::track::Track::new(&terrain);
     scenery.forest = Forest::new(&terrain);
     scenery.delineators = Delineators::new(&terrain);
     scenery.outlines.clear();
@@ -408,6 +411,7 @@ fn build_chunk(
         },
     );
     scenery.fences.mesh(terrain, index, &mut objects);
+    scenery.track.mesh(index, &mut objects);
     let mut trees = TreeMesh::default();
     scenery.forest.mesh(terrain, index, &mut trees);
     let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());

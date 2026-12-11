@@ -54,6 +54,8 @@ pub enum RoadKind {
     Slabs = 5,
     /// A cycle track's red asphalt.
     Track = 6,
+    /// A railway's track bed (`rails.rs`).
+    Ballast = 7,
 }
 
 pub struct Road {
@@ -414,6 +416,7 @@ pub fn roughness(kind: RoadKind, smoothness: Option<&str>) -> f64 {
             RoadKind::Gravel => 128.0,
             RoadKind::Dirt => 512.0,
             RoadKind::Slabs | RoadKind::Track => 16.0,
+            RoadKind::Ballast => 128.0,
             RoadKind::Water => 0.0,
         },
     }
@@ -571,7 +574,7 @@ impl Road {
         match self.kind {
             RoadKind::Asphalt | RoadKind::Cobbles => 0.025,
             RoadKind::Gravel | RoadKind::Dirt => 0.03,
-            RoadKind::Water | RoadKind::Slabs | RoadKind::Track => 0.0,
+            RoadKind::Water | RoadKind::Slabs | RoadKind::Track | RoadKind::Ballast => 0.0,
         }
     }
 
@@ -581,6 +584,8 @@ impl Road {
             RoadKind::Asphalt if self.width >= 6.0 => 80.0,
             RoadKind::Asphalt => 45.0,
             RoadKind::Cobbles => 30.0,
+            // Railways climb and fall the gentlest.
+            RoadKind::Ballast => 120.0,
             _ => 25.0,
         }
     }

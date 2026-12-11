@@ -171,6 +171,11 @@ couple of degrees, a little drift when straddling the kerb).
   a `building` or a `layer` other than 0; their `surface` as roads' (untagged asphalt,
   `gravel_turf` gravel). `service=parking_aisle` is a flat aisle traffic keeps off
   (`tools/bake/src/lots.rs`).
+- **Railways**: `railway=rail` ways are rails (not in a `tunnel`; a `bridge` stays a
+  bridge), a 4.4 m bed of ballast (`tools/bake/src/rails.rs`); `type=route` +
+  `route=train` relations are the lines a train runs on: their member ways (role empty)
+  in order, stops the member nodes whose role starts with `stop`. `bake route` adds one
+  from OSM (README).
 - **Water**: `waterway=river` 6 m, `stream` and `canal` 1.5 m, `drain` and `ditch`
   0.8 m (culverts left out), drawn downstream; `natural=water`,
   `landuse=basin|reservoir` for lakes. All at most 0.5 m deep with gentle banks, so a

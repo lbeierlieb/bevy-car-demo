@@ -26,6 +26,7 @@ mod lots;
 #[cfg(test)]
 mod mask_tests;
 mod mesh;
+mod rails;
 mod ribbons;
 mod road;
 mod spots;
@@ -38,6 +39,7 @@ pub use corners::Corner;
 pub use file::fingerprint;
 pub use lots::Lot;
 pub use mesh::{FlatMesh, ground_color, hash};
+pub use rails::{LevelCrossing, RailLine};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
 pub use road::{
@@ -156,6 +158,8 @@ pub struct Terrain {
     /// The parking lots (`lots.rs`), and which reach into each chunk.
     pub lots: Vec<Lot>,
     lot_grid: lots::LotGrid,
+    /// The railway lines trains run on (`rails.rs`, `crate::rail`).
+    pub rail_lines: Vec<RailLine>,
     /// The bushes and small trees of the front gardens.
     pub plants: Vec<Plant>,
     /// Stop and give-way lines across the roads.

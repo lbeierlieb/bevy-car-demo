@@ -90,6 +90,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Wheel support | `src/input/CLAUDE.md` | `wheel_base.rs`, `rumble.rs` |
 | Events, Race editor | `src/events/CLAUDE.md` | `race_editor/` |
 | Helicopters | `src/heli/CLAUDE.md` | |
+| Railway | `src/rail/CLAUDE.md` | |
 | Traffic | `src/traffic/CLAUDE.md` | |
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |

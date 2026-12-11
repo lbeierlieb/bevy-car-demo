@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 33 {
+        if version != 34 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -514,6 +514,30 @@ impl Terrain {
             lots.push(Lot::new(kind, rings));
         }
         let lot_grid = lots::LotGrid::new(&lots, &layout);
+        // A railway line: its points (x, z, height), then its stops' distances along.
+        let count = r.count(4 + 2 * 12 + 4)?;
+        let mut rail_lines = Vec::with_capacity(count);
+        for _ in 0..count {
+            let points = r.count(12)?;
+            if points < 2 {
+                return Err(format!("a railway line of {points} points"));
+            }
+            let (mut at, mut heights) = (Vec::with_capacity(points), Vec::with_capacity(points));
+            for _ in 0..points {
+                at.push(r.point(&layout)?);
+                heights.push(r.f32()?);
+            }
+            let stops = (0..r.count(4)?)
+                .map(|_| r.f32())
+                .collect::<Result<Vec<f32>, String>>()?;
+            let line = RailLine::new(at, heights, stops);
+            let length = line.length();
+            let in_order = line.stops.windows(2).all(|w| w[0] <= w[1]);
+            if !in_order || line.stops.iter().any(|s| !(0.0..=length + 1.0).contains(s)) {
+                return Err(format!("a railway line's stops at {:?}", line.stops));
+            }
+            rail_lines.push(line);
+        }
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -529,6 +553,7 @@ impl Terrain {
             corners,
             lot_grid,
             lots,
+            rail_lines,
             plants,
             junction_lines,
             signals,
@@ -765,9 +790,9 @@ mod tests {
     /// and a parking lot.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, junction lines, zebras, buildings, fences, corners, plants, lakes or
-        // parking lots.
-        out.truncate(out.len() - 36);
+        // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
+        // parking lots or railway lines.
+        out.truncate(out.len() - 40);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -823,6 +848,12 @@ mod tests {
                 -40.0, -20.0, -10.0, -20.0, -10.0, 20.0, -40.0, 20.0, -40.0, -20.0,
             ],
         );
+        // A railway line across the road, with a stop on it.
+        u32s(&mut out, 1);
+        u32s(&mut out, 2);
+        floats(&mut out, &[-100.0, 40.0, 0.0, 100.0, 40.0, 0.0]);
+        u32s(&mut out, 1);
+        floats(&mut out, &[150.0]);
         out
     }
 
@@ -841,6 +872,12 @@ mod tests {
         assert_eq!(terrain.land_class(-25.0, 0.0), PAVED);
         assert_eq!(terrain.surface(-25.0, 0.0), Surface::Gravel);
         assert_eq!(terrain.surface(-45.0, 0.0), Surface::Asphalt);
+        // And the railway line.
+        let line = &terrain.rail_lines[0];
+        assert_eq!(
+            (line.length(), line.stops.as_slice()),
+            (200.0, &[150.0][..])
+        );
     }
 
     /// Reads a map's content as the game reads a server's: the file, the houses and trees
