@@ -462,3 +462,65 @@ fn a_driver_set_down_in_a_corner_drives_on() {
     }
     assert!(last > 0.0, "it drove on");
 }
+
+/// Parking lots are for drifting and meeting, not traffic (user's decision): no lane of
+/// the network lies in REWE Baunach's lot (the car hunt's marker is in its middle) and no
+/// parking aisle anywhere is in it; nowhere does a lane run deeper into a lot than a road
+/// passing it; and drivers spawned on the roads round the lot drive for two minutes
+/// without ever coming into it.
+#[test]
+fn traffic_keeps_out_of_parking_lots() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let rewe = Vec2::new(-87.0, 2286.0);
+    let lot = terrain.lot_at(rewe).expect("REWE Baunach's lot").clone();
+    let aisles = (terrain.roads.iter()).filter(|road| road.aisle).count();
+    assert!(
+        terrain.lots.len() > 50 && aisles > 50,
+        "{} lots, {aisles} aisles",
+        terrain.lots.len()
+    );
+    for edge in &network.edges {
+        let road = &terrain.roads[edge.road as usize];
+        assert!(!road.aisle, "a parking aisle in the network");
+        for lane in &edge.lanes {
+            for &p in &lane.points {
+                assert!(!lot.contains(p), "a lane at {p} in REWE Baunach's lot");
+                assert!(
+                    !terrain.in_lot(p, road.width / 2.0 + 4.0),
+                    "a lane at {p} deep in a parking lot"
+                );
+            }
+        }
+    }
+    let catalogue = crate::catalogue::builtin();
+    let spots: Vec<_> = (Spawner::new(&network).spots.into_iter())
+        .filter(|spot| spot.2.distance(rewe) < 400.0)
+        .collect();
+    assert!(spots.len() > 20, "{} spots round the lot", spots.len());
+    let mut rng = Rng(4242);
+    let mut cars: Vec<TrafficCar> = Vec::new();
+    for (k, &(leg, s, p)) in spots.iter().enumerate().step_by(3) {
+        if cars
+            .iter()
+            .all(|car| car.body.position.xz().distance(p) > SPAWN_GAP)
+        {
+            let temper = Temperament::roll(&mut rng);
+            let world = (&catalogue, &network, &terrain);
+            let mut car = TrafficCar::new(world, 0, 0, leg, s, temper, 900 + k as u64);
+            car.id = cars.len() as u32 + 1;
+            cars.push(car);
+        }
+    }
+    let dt = 1.0 / 30.0;
+    for _ in 0..120 * 30 {
+        step_all((&network, &terrain), &mut cars, &[], true, dt);
+        for car in cars.iter().filter(|car| !car.gone) {
+            let p = car.body.position.xz();
+            assert!(
+                !lot.contains(p),
+                "a traffic car at {p} in REWE Baunach's lot"
+            );
+        }
+    }
+}

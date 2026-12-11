@@ -174,6 +174,10 @@ Where the lanes lie is `network.rs`' header.
   priority, a group from one side goes until someone waits at the other end; players'
   cars and wrecks inside hold traffic at the line, but traffic doesn't hold back for a
   player driving in.
+- Parking lots are for drifting and meeting, not traffic (user's decision): parking
+  aisles (`Road::aisle`) aren't in the network, and other roads end where their whole
+  width is in a lot (`network::in_lot`); a road the lot's outline only reaches over
+  stays. Test: `traffic_keeps_out_of_parking_lots`.
 - One-way roads are driven their way only (user's decision): `Network::next` gives only
   legal legs, and spawns and join spots face the legal way (`Network::legal`). Where one
   ends with nothing legal on (the network ends `network::EDGE_IN` short of the map's

@@ -62,6 +62,7 @@ markings, no parked cars, no traffic. The tags are in the mapping guide.
 - The file's land use under a lot is the class beneath it (cells the outline cuts show
   that outside it); `Terrain::land_class` says paved anywhere inside a lot (trees,
   crops, the map (M) go by it); `cell_class` is the file's.
+- Traffic keeps out (see "Traffic" in `src/traffic/CLAUDE.md`).
 
 **Road condition**: `relief.rs`, from OSM `smoothness` and `traffic_calming` and
 `hazard=pothole` nodes (see the mapping guide).

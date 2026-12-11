@@ -39,6 +39,10 @@
 //! where the turn lane is closed, moving over into its middle as it opens (`open`, so over
 //! the taper or the opening). Which lane a driver takes is `traffic/path.rs`'s `choices`.
 //!
+//! Parking lots are no one's way through (user's decision): parking aisles are left out,
+//! and a road ends where its whole width goes into a lot (`in_lot`, clipped as at the
+//! map's edge), so no lane lies in one.
+//!
 //! Single-lane roads (`single_lane`: car roads narrower than `MIN_WIDTH`, of class
 //! residential and up; two-way ones chained end to end no longer than `LONG`, user's
 //! decision, one-way ones
@@ -104,6 +108,17 @@ const RESIDENTIAL_WIDTH: f32 = 5.5;
 /// traffic (a lane each way).
 pub fn lane_offset(width: f32) -> Option<f32> {
     (width >= MIN_WIDTH).then(|| (width / 4.0).clamp(LANE_LEAST, LANE_MOST))
+}
+
+/// How far inside a parking lot a road's centreline must be (m, beyond its half width)
+/// to count as in it: a road the lot's outline only reaches over (mapped up to its middle)
+/// passes it.
+const LOT_MARGIN: f32 = 1.0;
+
+/// Whether `p` on `road` is in a parking lot (traffic keeps out: user's decision): its
+/// whole width inside one, by `LOT_MARGIN` more.
+pub fn in_lot(terrain: &Terrain, road: &Road, p: Vec2) -> bool {
+    terrain.in_lot(p, road.width / 2.0 + LOT_MARGIN)
 }
 
 /// Which roads are single-lane roads for traffic: car roads narrower than `MIN_WIDTH` of
@@ -544,10 +559,16 @@ impl Network {
         // The roads for traffic: their centrelines, and how far along each point is.
         // They end `EDGE_IN` inside the edge barricades: clipped there, each part inside a
         // line of its own.
-        let inside = |p: Vec2| terrain.within(p, EDGE_BARRICADES + EDGE_IN);
+        // Nor do they run into a parking lot (`in_lot`): parking aisles aren't in it, and
+        // other roads end where they go into one (but those merely passing it).
         let roads: Vec<Line> = (terrain.roads.iter().enumerate())
-            .filter(|&(r, road)| road.for_cars() && (road.width >= MIN_WIDTH || single[r]))
+            .filter(|&(r, road)| {
+                road.for_cars() && !road.aisle && (road.width >= MIN_WIDTH || single[r])
+            })
             .flat_map(|(r, road)| {
+                let inside = |p: Vec2| {
+                    terrain.within(p, EDGE_BARRICADES + EDGE_IN) && !in_lot(terrain, road, p)
+                };
                 let (mut points, mut along) = (Vec::new(), Vec::new());
                 for (&p, &a) in road.points.iter().zip(&road.along) {
                     if points.last() != Some(&p) {

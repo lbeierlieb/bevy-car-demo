@@ -362,7 +362,9 @@ fn coming_into_a_roundabout_gives_way_to_the_ring() {
     let mut arrivals: Vec<(f32, Vec<Leg>, f32)> = (0..STREAM)
         .map(|k| (2.5 * k as f32, ring.clone(), t))
         .collect();
-    arrivals.push((3.0, entering, s));
+    // It comes while the stream is under way: the ring's first driver is near when it
+    // reaches its line.
+    arrivals.push((5.0, entering, s));
     let seen = at_junction(world, j, &arrivals, 60.0);
     let entered = seen.last().unwrap();
     let before = (seen[..STREAM].iter())

@@ -41,7 +41,8 @@ Each step leaves the game working.
    steps after.
 2. ~~Traffic density per road and by the clock.~~ Built: see "How busy the roads are"
    in `src/traffic/CLAUDE.md`.
-3. Parking lots as asphalt areas in the bake; out of traffic's network and spawns.
+3. ~~Parking lots as asphalt areas in the bake; out of traffic's network and spawns.~~
+   Built: see "Parking lots" in `src/editor/CLAUDE.md`.
 4. LKWs: model, motorway-only traffic.
 5. Tractors: model, on roads, working fields.
 6. Parked cars in driveways and yards.
