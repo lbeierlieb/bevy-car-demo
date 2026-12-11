@@ -588,6 +588,10 @@ pub struct Network {
     pub narrows: Narrows,
     /// Turns not taken (into, out of a junction): those slip lanes replace (`slip_turns`).
     pub dropped: HashSet<(Leg, Leg)>,
+    /// Legs whose every way on ends inside the map with nothing legal on (a rest area's
+    /// branch off the motorway into its service roads, which aren't in the network): no
+    /// one is routed or appears there (`stranded`).
+    pub stranded: HashSet<Leg>,
     /// Who gives way at the junctions (`junctions.rs`).
     pub junctions: Junctions,
 }
@@ -831,6 +835,7 @@ impl Network {
         rails(&mut network, terrain);
         network.narrows = Narrows::new(&network);
         network.dropped = slip_turns(&network);
+        network.stranded = stranded(&network, terrain);
         network.junctions = Junctions::new(&network, terrain);
         network
     }
@@ -911,10 +916,14 @@ impl Network {
 
     /// The legs a driver may take after `after`: those leaving the node it ends at, other
     /// than back the way it came (a loop's way round counts once), not against a one-way
-    /// road, nor a turn a slip lane replaces (`dropped`).
+    /// road, nor a turn a slip lane replaces (`dropped`), nor into a leg that only ends
+    /// inside the map (`stranded`).
     pub fn next(&self, after: Leg) -> impl Iterator<Item = Leg> + '_ {
-        (self.ways(after))
-            .filter(move |&leg| self.legal(leg) && !self.dropped.contains(&(after, leg)))
+        (self.ways(after)).filter(move |&leg| {
+            self.legal(leg)
+                && !self.dropped.contains(&(after, leg))
+                && !self.stranded.contains(&leg)
+        })
     }
 
     /// Back the way `after` came, at a dead end: where that's not against a one-way road.
@@ -943,6 +952,38 @@ impl Network {
                 edge,
                 forward: self.edges[edge as usize].ends[0] == node,
             })
+    }
+}
+
+/// The legs every way on from which ends with nothing legal on and no turning back inside
+/// the map (a one-way road's end more than `EDGE_IN` and a little inside the edge
+/// barricades): there a driver would be taken off in sight. On Gerach that's the branches
+/// into the motorway's rest areas, which run into service roads (not in the network).
+fn stranded(network: &Network, terrain: &Terrain) -> HashSet<Leg> {
+    let legs: Vec<Leg> = (0..network.edges.len() as u32)
+        .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+        .filter(|&leg| network.legal(leg))
+        .collect();
+    let mut stranded = HashSet::new();
+    loop {
+        let more: Vec<Leg> = (legs.iter().copied())
+            .filter(|leg| !stranded.contains(leg) && network.turn_back(*leg).is_none())
+            .filter(|&leg| {
+                let on: Vec<Leg> = (network.ways(leg))
+                    .filter(|&l| network.legal(l) && !network.dropped.contains(&(leg, l)))
+                    .collect();
+                if on.is_empty() {
+                    let end = *network.lane(leg).points.last().unwrap();
+                    terrain.within(end, EDGE_BARRICADES + EDGE_IN + 6.0)
+                } else {
+                    on.iter().all(|l| stranded.contains(l))
+                }
+            })
+            .collect();
+        if more.is_empty() {
+            return stranded;
+        }
+        stranded.extend(more);
     }
 }
 
@@ -1995,7 +2036,8 @@ mod tests {
     }
 
     /// One-way roads give only their legal legs, also where U-turns would be made; where
-    /// one ends with nothing legal on it's at the map's edge (printed: how many one-way
+    /// one ends with nothing legal on it's at the map's edge or stranded (a rest area's
+    /// branch: no one goes there; printed: how many one-way
     /// edges, such ends and nodes nobody may leave); the motorway's carriageways run along
     /// their points with the other way on their left (driving on the right); every turn a
     /// slip lane replaces (printed) is on its side, and Reckendorf's right turn from the
@@ -2075,8 +2117,11 @@ mod tests {
             // rest area's branch off the motorway.)
             let road = &terrain.roads[edges[leg.edge as usize].road as usize];
             let into = road.runs_into[usize::from(leg.forward)];
+            // No one is routed there or appears there (`stranded`), so no one is taken
+            // off in sight.
             if into.is_some_and(|(r, _)| terrain.roads[r].class == RoadClass::Service) {
                 eprintln!("  into a service road (a rest area)");
+                assert!(network.stranded.contains(&leg), "stranded");
                 rest_areas += 1;
                 continue;
             }
@@ -2087,6 +2132,12 @@ mod tests {
             );
         }
         assert!(rest_areas <= 3, "{rest_areas} one-way ends at rest areas");
+        // Only what leads there is stranded: the motorway's carriageways never are.
+        eprintln!("{} legs stranded", network.stranded.len());
+        assert!(network.stranded.len() <= 3 * rest_areas);
+        for &leg in &network.stranded {
+            assert!(!edges[leg.edge as usize].carriageway);
+        }
         // Nodes legal legs reach but none leaves (other than such ends) and nodes none
         // reaches though legs leave (drivers only spawn there).
         let (mut sinks, mut sources) = (0, 0);

@@ -222,7 +222,7 @@ fn motorway_drivers_keep_to_their_carriageway() {
         .collect();
     assert!(spots.iter().all(|spot| network.legal(spot.0)));
     let (mut ramps, mut gone, mut steps) = (0, 0, 0);
-    let every = (spots.len() / 16).max(1);
+    let every = (spots.len() / 40).max(1);
     for (n, &(leg, s, _)) in spots.iter().step_by(every).enumerate() {
         let mut car = TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 21 + n as u64);
         let mut took_ramp = false;

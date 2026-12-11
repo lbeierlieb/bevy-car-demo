@@ -112,12 +112,14 @@ settled with the user.
   at least 2 min at each end, its round fitted a whole number of times into a game day
   (by real time, not the game clock's pace); its model and livery (red under a light
   grey band, `tools/models/train.py`) wait for the user's review.
+- Traffic keeps off the motorway's rest areas: their branches in are stranded
+  (`Network::stranded`, "Lanes, narrow parts and one-way roads"), rather than routed
+  through the service roads and back; cars still come out of their exits.
 
 ## Known bugs
 
-- Autobahn corridor: three rest areas' branches run into service roads, which aren't in
-  traffic's network, so cars vanish there mid-map; a rest area's exit joins with no
-  merge lane mapped; two ramps slow traffic to a crawl just before the join ("Traffic").
+- Autobahn corridor: a rest area's exit joins with no merge lane mapped; two ramps slow
+  traffic to a crawl just before the join ("Traffic").
 - Autobahn corridor, the map: the carriageways come under 1 m apart at one spot; the
   paint lies under the ground at two vertices; one two-way `highway=motorway` piece;
   short carriageway pieces fade a lane in fast ("Map editing").

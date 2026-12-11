@@ -13,7 +13,8 @@ const CELL: f32 = 200.0;
 pub(super) struct Spawner {
     /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads the
     /// way they may be driven (not two-way single-lane ones, nor between them and their
-    /// waiting lines: someone may be coming the other way).
+    /// waiting lines: someone may be coming the other way; nor stranded legs,
+    /// `Network::stranded`).
     pub(super) spots: Vec<(Leg, f32, Vec2)>,
     /// Each spot's kind of road, and the cars its `SPAWN_STEP` of road wants at the day's
     /// level (its kind's `per_km` times the lanes there its way).
@@ -62,7 +63,7 @@ impl Spawner {
                     edge: e as u32,
                     forward,
                 };
-                if !network.legal(leg) {
+                if !network.legal(leg) || network.stranded.contains(&leg) {
                     continue;
                 }
                 let lane = network.lane(leg);

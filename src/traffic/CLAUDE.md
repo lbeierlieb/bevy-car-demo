@@ -289,7 +289,10 @@ Where the lanes lie is `network.rs`' header.
   legal legs, and spawns and join spots face the legal way (`Network::legal`). Where one
   ends with nothing legal on (the network ends `network::EDGE_IN` short of the map's
   edge barricades), the route ends and the car is removed there (`TrafficCar::gone`): no
-  turning round on a one-way road (user's decision).
+  turning round on a one-way road (user's decision). A leg that only leads to such an end
+  inside the map (the motorway's rest areas' branches, running into service roads) is
+  stranded (`Network::stranded`): `next` never gives it and no one appears on it, so no
+  car is taken off in sight (to confirm with the user).
 - A slip lane drops the corner turn it replaces at a junction of the same two roads
   within `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the
   slip lane.
