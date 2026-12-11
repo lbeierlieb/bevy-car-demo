@@ -524,3 +524,88 @@ fn traffic_keeps_out_of_parking_lots() {
         }
     }
 }
+
+#[test]
+fn traffic_waits_at_a_level_crossing_while_the_train_passes() {
+    // A driver 60 m before a crossing as the train, on its way out, is some 300 m short
+    // of it. The driver stops before the rails, waits while
+    // the train goes over, then drives on across.
+    use crate::net::daytime::GameClock;
+    use crate::rail::{LENGTH, Railway, Train};
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let railway = Railway::new(&terrain);
+    // A crossing with a lane 60 m up to it (the first along the line).
+    let lane_to = |crossing: &crate::terrain::LevelCrossing| {
+        (0..network.edges.len())
+            .flat_map(|e| {
+                [true, false].map(|forward| Leg {
+                    edge: e as u32,
+                    forward,
+                })
+            })
+            .find_map(|leg| {
+                // Where the lane passes the crossing.
+                let lane = network.lane(leg);
+                let (k, t) = (0..lane.points.len() - 1).find_map(|k| {
+                    let (a, b) = (lane.points[k], lane.points[k + 1]);
+                    let t = ((crossing.at - a).dot(b - a) / a.distance_squared(b).max(1e-6))
+                        .clamp(0.0, 1.0);
+                    (a.lerp(b, t).distance(crossing.at) < 15.0).then_some((k, t))
+                })?;
+                let at = lane.at[k] + t * (lane.at[k + 1] - lane.at[k]);
+                (at > 70.0).then_some((leg, at - 60.0))
+            })
+    };
+    let (crossing, (leg, s)) = (railway.crossings[0].iter())
+        .find_map(|c| Some((*c, lane_to(c)?)))
+        .expect("a crossing with a lane up to it");
+    let timetable = &railway.timetables[0];
+    let rate = GameClock::default().rate;
+    let coming = (0..7200)
+        .find(|&u| {
+            let pose = timetable.pose(f64::from(u) * rate, rate);
+            pose.speed > 0.0 && (crossing.along - pose.along - 300.0).abs() < 20.0
+        })
+        .expect("the train on its way to the crossing");
+    let clock = GameClock::new(120.0, f64::from(coming) * rate / 3600.0);
+    let world = (&catalogue, &network, &terrain);
+    let mut car = on_route(world, &[leg], s, 7);
+    let hull = Train::hull();
+    let dt = 1.0 / 60.0;
+    let (mut waited, mut across) = (0.0, false);
+    for step in 0..60 * 60 {
+        let time = f64::from(step) * f64::from(dt);
+        let closed = railway.closed(&terrain, &clock, time);
+        let train = &railway.trains(&terrain, &clock, time)[0];
+        let vehicles = [car.vehicle(None)];
+        let overhang = vehicles[0].half_length - car.wheels.wheelbase / 2.0;
+        let driver = car.driver.as_mut().expect("driving");
+        driver.train = driver.held_by_train(overhang, &closed);
+        drive(&mut car, 0, &vehicles, &network, &terrain, dt);
+        let placed = hull.placed(train.body.position, train.body.rotation);
+        assert!(
+            car.placed_hull().contact(&placed).is_none(),
+            "{time:.1} s: ran into the train"
+        );
+        let driver = car.driver.as_ref().expect("driving");
+        if driver.speed < 0.1 && !closed.is_empty() {
+            waited += dt;
+        }
+        // Over the rails only once the train is well past.
+        let over = car.body.position.xz().distance(crossing.at) < 3.0;
+        if over {
+            assert!(
+                (train.pose.along - crossing.along).abs() > LENGTH / 2.0,
+                "{time:.1} s: on the crossing with the train"
+            );
+            across = true;
+        }
+        if across && car.body.position.xz().distance(crossing.at) > 30.0 {
+            break;
+        }
+    }
+    assert!(waited > 5.0, "waited {waited} s");
+    assert!(across, "never went across");
+}

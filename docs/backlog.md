@@ -304,6 +304,10 @@ Traffic, events, the rest:
   underpasses under the tracks at Breitengüßbach lie on the ground (as every short path
   tunnel) and so cross the tracks on the level; roads and paths beside a track whose
   edge overlaps its bed are tied to its height there (`tie_overlaps`).
+- Level crossings: traffic doesn't look for room beyond one before going over, so a
+  queue may stand on the rails as the train comes (it crashes); AI racers and the
+  events' drivers don't wait for the train ("Level crossings" in
+  `src/traffic/CLAUDE.md`).
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six

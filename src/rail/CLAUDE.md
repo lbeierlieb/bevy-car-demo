@@ -49,6 +49,8 @@ level crossings without barriers, the rails flush with the road.
   time of our step (`client::trains_at`, in `push_off_remote_cars` and `reconcile`), a
   step's length as the server (not the paced fixed step). Ghosts pass. Traffic doesn't
   meet it (it waits for it, see below). Nothing of it goes into the drafting wakes.
+- **Traffic waits** at closed level crossings: see "Level crossings" in
+  `src/traffic/CLAUDE.md`.
 - `Terrain::level_crossings`: where roads for cars on the ground cross a line within
   a metre and a half of its height (bridges over it and under it aren't).
 - Tests: `a_car_driven_into_the_train_stops_at_it` (standing, passing, up to 60 m/s:

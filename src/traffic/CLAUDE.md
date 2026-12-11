@@ -26,7 +26,8 @@ file needs of them is `pub(super)`.
   `crossings_ahead`, `yielding`, `give_way`, `may_go`. `narrows.rs`: `approaching`,
   `admit`. `spawn.rs`: `Spawner`, `populate`. `density.rs`: `Busy`, `level`.
   `lorry.rs`: `TrafficCar::lorry`, `Temperament::lorry`, the lorry's figures and `Rig`.
-  `tractor.rs`: the same for tractors, `may_drive`, `among_fields`. `fields.rs`: field
+  `tractor.rs`: the same for tractors, `may_drive`, `among_fields`. `railway.rs`:
+  waiting at level crossings (`Driver::held_by_train`). `fields.rs`: field
   tractors (`Plot`, `plot`, `Work`, `work`, `due`). `parked.rs` (a `pub mod`, no glob):
   parked cars (`spots`, `cars`, `ParkedPlugin`, `ShowParkedPlugin`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
@@ -158,6 +159,20 @@ confirm (the backlog).
 - Tests: `parked_cars_keep_off_roads_lanes_and_lots`,
   `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,
   `a_parked_car_stops_a_car_here_and_on_the_server`.
+
+### Level crossings
+
+`railway.rs` (its header). User's decision: no barriers, traffic waits for the train (see
+"Railway" in `src/rail/CLAUDE.md`).
+
+- A crossing is closed while the train is on it or comes within `rail::WARN`
+  (`Railway::closed`, by the server's `Daytime` at `net::stamp`, as the players see
+  it). `step` works out the closed ones once per step and each driver whose path
+  crosses one ahead is held with its front `STOP_BACK` before the rails' middle
+  (`Driver::train`, one of `drive`'s lines), unless it's past the line or can't stop
+  comfortably any more. Without `Daytime` (tests without a server) nothing closes.
+- A traffic car touching a train crashes and only it is moved, as by a player's car.
+- Test: `traffic_waits_at_a_level_crossing_while_the_train_passes`.
 
 ### Temperaments
 

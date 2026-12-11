@@ -49,6 +49,7 @@ mod overtaking;
 pub mod parked;
 mod path;
 mod powertrain;
+mod railway;
 mod spawn;
 mod temperament;
 mod tractor;
@@ -479,6 +480,9 @@ struct Driver {
     indicators: Option<[bool; 2]>,
     /// The narrow part ahead, once it's near (`approaching`) until the route goes in.
     narrow: Option<Approach>,
+    /// Held before a level crossing the train is on or coming to (`railway.rs`): how far
+    /// its front is from the line (m).
+    train: Option<f32>,
     /// The junctions on the route ahead (`SEE`) and the one it's going through.
     crossings: Vec<JunctionAhead>,
     /// The junction ahead where it gives way, once it's near (`yielding`) until through.
@@ -645,6 +649,7 @@ impl TrafficCar {
             braking: false,
             indicators: None,
             narrow: None,
+            train: None,
             crossings: Vec::new(),
             give: None,
             overtake: None,
@@ -911,7 +916,12 @@ impl TrafficCar {
 fn step(
     mut commands: Commands,
     (time, real, fixed): (Res<Time>, Res<Time<Real>>, Res<Time<Fixed>>),
-    (terrain, network): (Res<Terrain>, Res<Network>),
+    (terrain, network, daytime, railway): (
+        Res<Terrain>,
+        Res<Network>,
+        Option<Res<crate::net::daytime::Daytime>>,
+        Option<Res<crate::rail::Railway>>,
+    ),
     mut traffic: Query<(Entity, &mut TrafficCar, Option<&Realm>)>,
     (visitors, honking): (
         Query<(&Visitor, Option<&Realm>)>,
@@ -946,8 +956,22 @@ fn step(
             dt,
         );
     }
+    // The trains (by the server's clock, as the players have them) and the level
+    // crossings closed for them, which drivers wait at (`railway.rs`).
+    let now = crate::net::stamp(&real, &fixed);
+    let (trains, closed) = match (daytime.as_deref(), railway.as_deref()) {
+        (Some(daytime), Some(railway)) => (
+            railway.trains(&terrain, &daytime.clock, now),
+            railway.closed(&terrain, &daytime.clock, now),
+        ),
+        _ => (Vec::new(), Vec::new()),
+    };
     let mut contacts = Vec::new();
     for (i, (entity, mut car, _)) in traffic.iter_mut().enumerate() {
+        let overhang = vehicles[i].half_length - car.wheels.wheelbase / 2.0;
+        if let Some(driver) = car.driver.as_mut() {
+            driver.train = driver.held_by_train(overhang, &closed);
+        }
         if car.driver.is_some() {
             drive(&mut car, i, &vehicles, &network, &terrain, dt);
         } else if car.work.is_some() {
@@ -1015,6 +1039,18 @@ fn step(
             if let Some(contact) = car.placed_hull().contact(&hull) {
                 // (Any knock crashes a traffic car.)
                 let mut other = visitor.body.clone();
+                collision::resolve(&mut car.body, Some(&mut other), &[contact], OBSTACLE, dt);
+                crash(&mut car);
+            }
+        }
+    }
+    // The trains: only the traffic car is moved (and crashes), as by a player's car.
+    let train_hull = crate::rail::Train::hull();
+    for train in &trains {
+        let hull = train_hull.placed(train.body.position, train.body.rotation);
+        for (_, mut car, _) in traffic.iter_mut().filter(|(_, car, _)| !car.gone) {
+            if let Some(contact) = car.placed_hull().contact(&hull) {
+                let mut other = train.body.clone();
                 collision::resolve(&mut car.body, Some(&mut other), &[contact], OBSTACLE, dt);
                 crash(&mut car);
             }

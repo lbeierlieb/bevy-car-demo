@@ -325,10 +325,12 @@ pub(super) fn drive(
         .map(|(_, gap, speed)| (gap, speed));
     // Held at a narrow part's waiting line: as for a car standing with its back there.
     // Or where it gives way at a junction.
+    // Or before a level crossing the train is on or coming to.
     let lines = [
         driver.narrow.filter(|a| a.held).map(|a| a.to_line),
         driver.give.filter(|g| g.held).map(|g| g.to_line),
         merge_line,
+        driver.train,
     ];
     let mut by_line = false;
     for to_line in lines.into_iter().flatten() {
