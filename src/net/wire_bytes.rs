@@ -101,6 +101,7 @@ fn motion() -> Motion {
             turbo_speed: 1234.0,
             diverted: 0.125,
             dead: 0b100,
+            cut: true,
         },
         lamps: Lamps {
             braking: true,

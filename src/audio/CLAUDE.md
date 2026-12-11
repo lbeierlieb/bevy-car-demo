@@ -78,6 +78,13 @@ Rules:
   without a turbo; a supercharger's bypass is silent.
 - Dead cylinders (`Damage::dead`, sent as `EngineRun::dead`, a bit each) miss their
   firings: a puff (`MISSED`) in their place, the cylinders counted in firing order.
+- A dog box's ignition cut (`Drivetrain::spark_cut`, sent as `EngineRun::cut`) misses
+  every firing and bangs in the exhaust (`Bank::bang`: a burst over `BANG_DECAY`, down
+  the bank's pipes): `CRACK` at its first firing, crackles by `CRACKLE_CHANCE` while it
+  lasts, `CRACK_BACK` at the first firing with the spark back. Bangs are drawn by the
+  voice's own generator (`EngineVoice::luck`), so the rest sounds the same with them.
+- `EngineRun`'s bits (dead cylinders, running, cut) share one `u16` on the wire: a car's
+  state has a byte budget (`a_state_is_small`).
 - No overrun pops (fuel cut leaves nothing to burn). A carburettor's intake roar isn't
   modelled.
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
@@ -129,8 +136,9 @@ sound around the camera. Client only, nothing sent.
 Ignored tests render to WAV, the same program every time, so renders before and after a
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
-`write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`. How to run and measure them,
-and the levels to compare against: the reference.
+`write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`, `write_dog_box_wav` (in
+`sim/shifting.rs`, through `audio::write_heard`). How to run and measure them, and the
+levels to compare against: the reference.
 
 ### Output gotchas
 

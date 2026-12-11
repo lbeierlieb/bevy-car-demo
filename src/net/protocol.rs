@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 195;
+pub const PROTOCOL: u32 = 196;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -610,15 +610,17 @@ impl Wire for WheelMotion {
     }
 }
 
-/// The numbers, then the dead cylinders' bits and whether it runs in one `u16` (a
-/// state's bytes count: `a_state_is_small`).
+/// The numbers, then the dead cylinders' bits, whether it runs and whether its ignition is
+/// cut in one `u16` (a state's bytes count: `a_state_is_small`).
 impl Wire for EngineRun {
     fn put(&self, out: &mut Vec<u8>) {
         self.rpm.put(out);
         self.fill.put(out);
         self.turbo_speed.put(out);
         self.diverted.put(out);
-        let bits = (self.dead & DEAD_BITS) | u16::from(self.running) << RUNNING_BIT;
+        let bits = (self.dead & DEAD_BITS)
+            | u16::from(self.running) << RUNNING_BIT
+            | u16::from(self.cut) << CUT_BIT;
         bits.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -635,14 +637,16 @@ impl Wire for EngineRun {
             turbo_speed,
             diverted,
             dead: bits & DEAD_BITS,
+            cut: bits & 1 << CUT_BIT != 0,
         })
     }
 }
 
 /// `EngineRun`'s bits: a dead cylinder's each (only those an engine can have), then
-/// whether it runs.
+/// whether it runs, then whether its ignition is cut.
 const DEAD_BITS: u16 = (1 << crate::physics::engine::damage::MAX_CYLINDERS) - 1;
 const RUNNING_BIT: u16 = crate::physics::engine::damage::MAX_CYLINDERS as u16;
+const CUT_BIT: u16 = RUNNING_BIT + 1;
 
 // Looks are checked when read: catalogue indices in range and sizes that make sense,
 // since they're turned into meshes and sound.

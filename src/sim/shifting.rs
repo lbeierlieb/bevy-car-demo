@@ -272,6 +272,35 @@ fn with_dogs(trim: &str) -> CarSetup {
     spec.setup()
 }
 
+/// The ignition cut as other cars hear it.
+fn heard_cut(car: &Car) -> bool {
+    crate::audio::EngineRun::of(&car.drivetrain).cut
+}
+
+/// Renders the formula car on the dog box flat out through the gears from standing (its
+/// ignition cut cracking at each shift) to `<DOG_BOX_WAV>/dog-box.wav` (default
+/// `dog-box-wav`), as heard from the chase camera.
+#[test]
+#[ignore]
+fn write_dog_box_wav() {
+    let dir = std::env::var("DOG_BOX_WAV").unwrap_or("dog-box-wav".into());
+    std::fs::create_dir_all(&dir).unwrap();
+    let setup = with_dogs("skerry.2-0");
+    let character = crate::looks::Looks::of(&setup).engine;
+    let mut runs = Vec::new();
+    let mut step = 0;
+    flat_out_through_the_gears(setup, false, 9.0, &mut |car| {
+        // (The game's frames: 60 a second.)
+        if step % 2 == 0 {
+            runs.push(crate::audio::EngineRun::of(&car.drivetrain));
+        }
+        step += 1;
+    });
+    let path = std::path::Path::new(&dir).join("dog-box.wav");
+    crate::audio::write_heard(&path, &character, &runs);
+    println!("{}", path.display());
+}
+
 /// What a run flat out through the gears did.
 #[derive(Debug)]
 struct Flat {
@@ -292,8 +321,14 @@ struct Flat {
 
 /// Flat out from standing for `seconds`, up a gear by a press near the redline without
 /// lifting or touching the clutch (from 1.5 s on); with a clutch `pedal` bound, it's let
-/// up over the first second to pull away and stays up after.
-fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Flat {
+/// up over the first second to pull away and stays up after. `watch` sees the car after
+/// every step.
+fn flat_out_through_the_gears(
+    setup: CarSetup,
+    pedal: bool,
+    seconds: f32,
+    watch: &mut dyn FnMut(&Car),
+) -> Flat {
     let terrain = Terrain::flat();
     let mut car = Car::standing(setup, &terrain);
     let engine = car.setup.engine.clone();
@@ -321,6 +356,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
         }
         car.drive(&input, DT);
         step_car(&mut car, &terrain, DT);
+        watch(&car);
         time += DT;
         since += DT;
         knock = knock.max(car.drivetrain.engine.knock);
@@ -361,8 +397,18 @@ fn the_dog_box_shifts_flat_out_in_the_formula_car() {
     let stock = CarSetup::of_trim(&crate::catalogue::builtin(), trim).unwrap();
     assert!(!stock.engine.dogs);
     for pedal in [false, true] {
-        let synchro = flat_out_through_the_gears(stock.clone(), pedal, 14.0);
-        let dog = flat_out_through_the_gears(dogs.clone(), pedal, 14.0);
+        // Heard: the ignition cut only on the dog box (`audio`'s crack).
+        let (mut synchro_cut, mut dog_cut) = (0u32, 0u32);
+        let synchro = flat_out_through_the_gears(stock.clone(), pedal, 14.0, &mut |car| {
+            synchro_cut += u32::from(heard_cut(car));
+        });
+        let dog = flat_out_through_the_gears(dogs.clone(), pedal, 14.0, &mut |car| {
+            dog_cut += u32::from(heard_cut(car));
+        });
+        assert_eq!(synchro_cut, 0);
+        // Some time cut each shift.
+        let cut = dog_cut as f32 * DT;
+        assert!(cut > 0.05 * f32::from(dog.gear - 1), "{cut} s");
         println!("pedal {pedal}: synchro {synchro:?}\n            dog {dog:?}");
         assert!(dog.gear >= 5 && dog.speed > synchro.speed, "{dog:?}");
         assert!(
@@ -396,8 +442,8 @@ fn dog_box_upshifts_leave_the_gears_unworn() {
         ..dogs.clone()
     };
     for pedal in [false, true] {
-        let run = flat_out_through_the_gears(dogs.clone(), pedal, 14.0);
-        let abused = flat_out_through_the_gears(weak.clone(), pedal, 14.0);
+        let run = flat_out_through_the_gears(dogs.clone(), pedal, 14.0, &mut |_| {});
+        let abused = flat_out_through_the_gears(weak.clone(), pedal, 14.0, &mut |_| {});
         println!("pedal {pedal}: {run:?}\n  rated 120 N·m: {abused:?}");
         assert!(run.gear >= 5 && run.gears == 0.0, "{run:?}");
         assert!(abused.gears > 1e-3, "{abused:?}");
@@ -520,7 +566,7 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
 fn the_supercharged_formula_car_holds_flat_out() {
     let setup = CarSetup::of_trim(&crate::catalogue::builtin(), "skerry.2-0s").unwrap();
     assert!(setup.engine.dogs && setup.engine.build.hardware.supercharger.is_some());
-    let run = flat_out_through_the_gears(setup, false, 60.0);
+    let run = flat_out_through_the_gears(setup, false, 60.0, &mut |_| {});
     println!("{run:?}");
     assert!(run.gear == 6 && run.speed > 250.0, "{run:?}");
     assert!(run.knock == 0.0 && run.engine < 0.01, "{run:?}");

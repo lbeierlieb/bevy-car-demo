@@ -665,6 +665,7 @@ fn show(
         turbo_speed: 0.0,
         diverted: 0.0,
         dead: 0,
+        cut: false,
     };
     for (entity, shown, looks, motion, mut transform, visibility) in &mut shown {
         match *shown {

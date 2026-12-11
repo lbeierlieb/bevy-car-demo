@@ -722,6 +722,11 @@ impl Drivetrain {
         self.load = firing_load(self.fill).min(1.0);
     }
 
+    /// The ignition is cut for a dog box's upshift.
+    pub fn spark_cut(&self) -> bool {
+        self.spark_cut
+    }
+
     /// The starter turning the engine over.
     pub fn cranking(&self) -> bool {
         self.cranking

@@ -1495,6 +1495,7 @@ mod tests {
                 turbo_speed: 0.0,
                 diverted: 0.0,
                 dead: 0,
+                cut: false,
             };
             targets.hear(&character, &run, 1.0);
             let mut voice = EngineVoice::new(targets);

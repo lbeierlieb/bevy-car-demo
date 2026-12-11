@@ -176,8 +176,21 @@ const CROSSFEED: f32 = 0.5;
 const CYLINDER: f32 = 0.0005;
 /// Strength of a firing off throttle, relative to full throttle.
 const IDLE_STRENGTH: f32 = 0.45;
-/// A dead cylinder's pulse, relative to a firing's: the air it pushes out unburnt.
+/// A missed firing's pulse (a dead cylinder's, or one with the ignition cut), relative to
+/// a fired one's: the air it pushes out unburnt.
 const MISSED: f32 = 0.12;
+/// A bang in the exhaust (unburnt mixture going off in the hot pipe): a burst of noise
+/// on a jump, falling over this long (s of the engine's time), with this much of a
+/// steady push (the rest the noise's).
+const BANG_DECAY: f32 = 0.004;
+const BANG_BODY: f32 = 0.5;
+/// A dog box's ignition cut: the first missed firing cracks this hard (relative to a
+/// firing at full load), each after it crackles by this chance at up to `CRACKLE` of
+/// that, and the first firing with the spark back cracks again at `CRACK_BACK` of it.
+const CRACK: f32 = 2.5;
+const CRACKLE_CHANCE: f32 = 0.15;
+const CRACKLE: f32 = 0.5;
+const CRACK_BACK: f32 = 0.7;
 /// Overall level before the soft limiter.
 const GAIN: f32 = 1.5;
 
@@ -360,6 +373,8 @@ pub struct EngineRun {
     pub diverted: f32,
     /// Its dead cylinders, a bit each (see `Damage::dead`): their firings are missed.
     pub dead: u16,
+    /// Its ignition is cut for a dog box's upshift (`Drivetrain::spark_cut`).
+    pub cut: bool,
 }
 
 impl EngineRun {
@@ -372,6 +387,7 @@ impl EngineRun {
             turbo_speed: drivetrain.engine.turbo_speed,
             diverted: drivetrain.engine.diverted,
             dead: drivetrain.engine.damage.dead(),
+            cut: drivetrain.spark_cut(),
         }
     }
 }
@@ -546,8 +562,9 @@ struct Targets {
     turbo: [AtomicU32; 2],
     /// A supercharger's whine in orders of the crank's speed.
     whine: AtomicU32,
-    /// The dead cylinders' bits (`EngineRun::dead`).
+    /// The dead cylinders' bits (`EngineRun::dead`), and the ignition cut (1) or not (0).
     dead: AtomicU32,
+    cut: AtomicU32,
     /// Where another car is heard from: the pan (-1 left to 1 right), the low-pass's
     /// cutoff (Hz; 0 for our own car: stereo, unfiltered) and the Doppler factor.
     place: [AtomicU32; 3],
@@ -777,6 +794,8 @@ struct Bank {
     /// and how hard that firing was.
     since: f32,
     strength: f32,
+    /// How hard that firing's exhaust bangs (0 for none; see `BANG_DECAY`).
+    bang: f32,
     /// How long a pulse takes to arrive.
     delay: f32,
     /// Resonances relative to the big V8's: from the layout's pipes, and this bank's side.
@@ -803,6 +822,7 @@ impl Bank {
         let mut bank = Self {
             since: 1.0,
             strength: 0.0,
+            bang: 0.0,
             delay,
             pipes,
             side,
@@ -855,7 +875,12 @@ impl Bank {
                 0.0
             };
             let combustion = 0.3 * shape.noise * noise * (-self.since / NOISE_DECAY).exp();
-            self.strength * (pulse + combustion)
+            let bang = if self.bang > 0.0 {
+                self.bang * (BANG_BODY + noise) * (-self.since / BANG_DECAY).exp()
+            } else {
+                0.0
+            };
+            self.strength * (pulse + combustion) + bang
         };
         self.since += dt;
         self.smeared += shape.smoothing * (excitation - self.smeared);
@@ -925,8 +950,12 @@ struct EngineVoice {
     cutoff: f32,
     doppler: f32,
     lowpass: f32,
-    /// State of the noise generator.
+    /// State of the noise generator, and of the one the exhaust's bangs are drawn by
+    /// (their own, so the rest sounds the same with or without them).
     seed: u32,
+    luck: u32,
+    /// The ignition was cut at the last firing.
+    was_cut: bool,
     /// The road's reflection per bank, and the cabin.
     grounds: [paths::Ground; 2],
     cabin: paths::Cabin,
@@ -971,6 +1000,8 @@ impl EngineVoice {
             doppler,
             lowpass: 0.0,
             seed: 0x2545_f491,
+            luck: 0x9e37_79b9,
+            was_cut: false,
             grounds: [paths::Ground::new(); 2],
             cabin: paths::Cabin::new(),
             right: None,
@@ -983,6 +1014,34 @@ impl EngineVoice {
         self.seed ^= self.seed >> 17;
         self.seed ^= self.seed << 5;
         self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// A draw from 0 to 1 for the exhaust's bangs (xorshift).
+    fn luck(&mut self) -> f32 {
+        self.luck ^= self.luck << 13;
+        self.luck ^= self.luck >> 17;
+        self.luck ^= self.luck << 5;
+        self.luck as f32 / u32::MAX as f32
+    }
+
+    /// How hard a firing's exhaust bangs (0 for none), and whether the firing is missed:
+    /// a dog box's ignition cut (`cut`) cracks as it starts, crackles while it lasts and
+    /// cracks again as the spark comes back.
+    fn bang(&mut self, cut: bool) -> (f32, bool) {
+        let was_cut = std::mem::replace(&mut self.was_cut, cut);
+        let bang = match (was_cut, cut) {
+            (false, true) => CRACK,
+            (true, true) => {
+                if self.luck() < CRACKLE_CHANCE {
+                    CRACK * CRACKLE * self.luck()
+                } else {
+                    0.0
+                }
+            }
+            (true, false) => CRACK * CRACK_BACK,
+            (false, false) => 0.0,
+        };
+        (bang, cut)
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -1113,8 +1172,10 @@ impl EngineVoice {
         if self.cycle.floor() != before.floor() {
             let firing = self.cycle.floor() as usize % firings;
             let (own_strength, own_late) = CYLINDERS[firing % CYLINDERS.len()];
-            // A dead cylinder only puffs out the air it took in: its firing is missed.
+            // A dead cylinder only puffs out the air it took in: its firing is missed, as
+            // under an ignition cut.
             let dead = self.targets.dead.load(Ordering::Relaxed) & 1 << firing != 0;
+            let (bang, cut) = self.bang(self.targets.cut.load(Ordering::Relaxed) != 0);
             let jitter = JITTER_IDLE + (JITTER_LOAD - JITTER_IDLE) * self.load;
             // The gas a firing pushes out: the cylinder's size, and how full it got (more
             // on boost).
@@ -1124,13 +1185,15 @@ impl EngineVoice {
                 * (IDLE_STRENGTH + (1.0 - IDLE_STRENGTH) * fired)
                 * (1.0 + CYLINDER_STRENGTH * own_strength)
                 * (1.0 + jitter * self.noise())
-                * if dead { MISSED } else { 1.0 };
+                * if dead || cut { MISSED } else { 1.0 };
             // Seconds of the engine's time between firings.
             let interval = 120.0 / (self.rpm.max(100.0) * firings as f32);
             let late = (CYLINDER_LATE * (own_late + 1.0) + self.sound.late[firing]) * interval;
             let bank = &mut self.banks[usize::from(self.sound.banks[firing])];
             bank.since = -bank.delay - late;
             bank.strength = strength;
+            // (A bang is as hard whatever the load: it's the mixture the cut left.)
+            bank.bang = bang * cylinder;
         }
 
         let load = self.load;
@@ -1328,6 +1391,7 @@ impl Targets {
         self.set_turbo(run.turbo_speed / TAU, share);
         self.set_valve(run.diverted);
         self.dead.store(u32::from(run.dead), Ordering::Relaxed);
+        self.cut.store(u32::from(run.cut), Ordering::Relaxed);
     }
 }
 
@@ -1541,6 +1605,33 @@ fn write_wav(path: impl AsRef<std::path::Path>, frames: &[(f32, f32)]) {
     std::fs::write(path, wav).unwrap();
 }
 
+/// Renders `runs` (one each 1/60 s) of an engine sounding like `character` as heard
+/// from the chase camera, outside, with half a second of silence after.
+#[cfg(test)]
+fn render(character: &EngineCharacter, runs: &[EngineRun]) -> Vec<(f32, f32)> {
+    let targets = Arc::new(Targets::new());
+    targets.set_ground(paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0)));
+    let mut voice = EngineVoice::new(targets.clone());
+    let per_tick = SAMPLE_RATE as usize / 60;
+    let mut frames = Vec::new();
+    for run in runs {
+        targets.hear(character, run, 1.0);
+        frames.extend((0..per_tick).map(|_| voice.frame()));
+    }
+    frames.extend((0..SAMPLE_RATE as usize / 2).map(|_| (0.0, 0.0)));
+    frames
+}
+
+/// Writes `runs` rendered (`render`) to the WAV file at `path`.
+#[cfg(test)]
+pub(crate) fn write_heard(
+    path: impl AsRef<std::path::Path>,
+    character: &EngineCharacter,
+    runs: &[EngineRun],
+) {
+    write_wav(path, &render(character, runs));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1590,6 +1681,7 @@ mod tests {
                         turbo_speed: spool * character.turbo_limit,
                         diverted: 0.0,
                         dead: 0,
+                        cut: false,
                     }
                 };
                 // Engine speed and load over time (seconds since the segment began).
@@ -1776,6 +1868,7 @@ mod tests {
                         turbo_speed: engine.turbo_speed,
                         diverted: engine.diverted,
                         dead: 0,
+                        cut: false,
                     });
                 }
             }
@@ -2139,6 +2232,7 @@ mod tests {
             turbo_speed: 0.0,
             diverted: 0.0,
             dead: 0,
+            cut: false,
         };
         targets.hear(&character, &run, 1.0);
         let mut voice = EngineVoice::new(targets);
@@ -2264,22 +2358,6 @@ mod tests {
         assert!(right > 0.05 && left < 0.01 * right, "{left} {right}");
     }
 
-    /// Renders `runs` (one each 1/60 s) of an engine sounding like `character` as heard
-    /// from the chase camera, outside, with half a second of silence after.
-    fn render(character: &EngineCharacter, runs: &[EngineRun]) -> Vec<(f32, f32)> {
-        let targets = Arc::new(Targets::new());
-        targets.set_ground(paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0)));
-        let mut voice = EngineVoice::new(targets.clone());
-        let per_tick = SAMPLE_RATE as usize / 60;
-        let mut frames = Vec::new();
-        for run in runs {
-            targets.hear(character, run, 1.0);
-            frames.extend((0..per_tick).map(|_| voice.frame()));
-        }
-        frames.extend((0..SAMPLE_RATE as usize / 2).map(|_| (0.0, 0.0)));
-        frames
-    }
-
     /// The engine sound of `trim`'s factory engine.
     fn character_of(trim: &str) -> EngineCharacter {
         let catalogue = crate::catalogue::builtin();
@@ -2318,38 +2396,129 @@ mod tests {
         }
     }
 
-    /// The strength of each firing over a second of a four at 1500 rpm with `dead`
-    /// cylinders, by its place in the cycle.
-    fn firings(dead: u16) -> Vec<(usize, f32)> {
+    /// A firing heard: when (s), its place in the cycle, its strength and its bang.
+    #[derive(Debug)]
+    struct Firing {
+        at: f32,
+        cylinder: usize,
+        strength: f32,
+        bang: f32,
+    }
+
+    /// The firings of a four over `seconds`, running as `run` says at each time (s; the
+    /// targets set 60 times a second), from the second second on.
+    fn firings_of(
+        exhaust: ExhaustSound,
+        seconds: f32,
+        run: impl Fn(f32) -> EngineRun,
+    ) -> Vec<Firing> {
+        let character = EngineCharacter {
+            layout: Layout::Inline4,
+            exhaust,
+            turbo_limit: 0.0,
+            displacement: EngineHardware::default().displacement(),
+            whine: 0.0,
+        };
         let targets = Arc::new(Targets::new());
-        targets.set_layout(Layout::Inline4);
-        targets.hear(
-            &EngineCharacter {
-                layout: Layout::Inline4,
-                exhaust: ExhaustSound::default(),
-                turbo_limit: 0.0,
-                displacement: EngineHardware::default().displacement(),
-                whine: 0.0,
-            },
-            &EngineRun {
-                running: true,
-                rpm: 1500.0,
-                fill: 0.5,
-                dead,
-                ..EngineRun::default()
-            },
-            1.0,
-        );
-        let mut voice = EngineVoice::new(targets);
+        let mut voice = EngineVoice::new(targets.clone());
         let mut firings = Vec::new();
-        for i in 0..2 * SAMPLE_RATE {
+        let per_tick = SAMPLE_RATE / 60;
+        for i in 0..(seconds * SAMPLE_RATE as f32) as u32 {
+            let at = i as f32 / SAMPLE_RATE as f32;
+            if i % per_tick == 0 {
+                targets.hear(&character, &run(at), 1.0);
+            }
             let before = voice.cycle.floor();
             voice.frame();
-            if i >= SAMPLE_RATE && voice.cycle.floor() != before {
-                firings.push((voice.cycle.floor() as usize, voice.banks[0].strength));
+            if at >= 1.0 && voice.cycle.floor() != before {
+                let bank = &voice.banks[0];
+                firings.push(Firing {
+                    at,
+                    cylinder: voice.cycle.floor() as usize,
+                    strength: bank.strength,
+                    bang: bank.bang,
+                });
             }
         }
         firings
+    }
+
+    /// A four running steadily at `rpm` and `fill`.
+    fn running(rpm: f32, fill: f32) -> EngineRun {
+        EngineRun {
+            running: true,
+            rpm,
+            fill,
+            ..EngineRun::default()
+        }
+    }
+
+    /// The strength of each firing over a second of a four at 1500 rpm with `dead`
+    /// cylinders, by its place in the cycle.
+    fn firings(dead: u16) -> Vec<(usize, f32)> {
+        let run = EngineRun {
+            dead,
+            ..running(1500.0, 0.5)
+        };
+        let firings = firings_of(ExhaustSound::default(), 2.0, |_| run);
+        assert!(
+            firings.iter().all(|firing| firing.bang == 0.0),
+            "{firings:?}"
+        );
+        (firings.iter())
+            .map(|firing| (firing.cylinder, firing.strength))
+            .collect()
+    }
+
+    /// A dog box's ignition cut cracks in the exhaust as it starts and as the spark comes
+    /// back, crackling a little between, its firings missed; without a cut nothing bangs.
+    #[test]
+    fn an_ignition_cut_cracks() {
+        let cut = |at: f32| (1.5..1.75).contains(&at);
+        let firings = firings_of(ExhaustSound::default(), 2.5, |at| EngineRun {
+            cut: cut(at),
+            ..running(7000.0, if cut(at) { 0.0 } else { 1.0 })
+        });
+        let full = CRACK * EngineHardware::default().displacement() / 4.0 / CYLINDER;
+        // The first firing cut and the first fired again crack (the targets come at 60
+        // a second, so within a tick of the cut's edges).
+        let start = firings.iter().find(|firing| firing.bang > 0.0).unwrap();
+        assert!((1.5..1.52).contains(&start.at), "{start:?}");
+        assert!((start.bang / full - 1.0).abs() < 1e-3, "{start:?}");
+        let back = (firings.iter())
+            .filter(|firing| firing.at > 1.75)
+            .find(|firing| firing.bang > 0.0)
+            .unwrap();
+        assert!(back.at < 1.77, "{back:?}");
+        assert!(
+            (back.bang / full / CRACK_BACK - 1.0).abs() < 1e-3,
+            "{back:?}"
+        );
+        // Between them a few crackles, the firings missed.
+        let during: Vec<&Firing> = (firings.iter())
+            .filter(|firing| firing.at > start.at && firing.at < back.at)
+            .collect();
+        let crackles = during.iter().filter(|firing| firing.bang > 0.0).count();
+        assert!(
+            crackles >= 2 && crackles < during.len() / 3,
+            "{crackles} of {}",
+            during.len()
+        );
+        let fired = firings
+            .iter()
+            .find(|firing| firing.at > 1.2)
+            .unwrap()
+            .strength;
+        assert!(during.iter().all(|firing| firing.strength < 0.2 * fired));
+        // Nothing else bangs: before, after, or without a cut at all.
+        assert_eq!(
+            firings.iter().filter(|firing| firing.bang > 0.0).count(),
+            crackles + 2
+        );
+        let uncut = firings_of(ExhaustSound::default(), 2.5, |at| {
+            running(7000.0, if cut(at) { 0.0 } else { 1.0 })
+        });
+        assert!(uncut.iter().all(|firing| firing.bang == 0.0));
     }
 
     /// A dead cylinder's firing is missed, a puff where the others fire: the rhythm

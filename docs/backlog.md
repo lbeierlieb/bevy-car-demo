@@ -28,8 +28,10 @@ settled with the user.
   ones' name tags are green ("Infected").
 - Infected's sting: its sound and level by ear (a falling tritone stab over a thump,
   `audio/sting.rs`).
-- Engine troubles heard: a dead cylinder's firing is a puff `MISSED` of a firing's,
-  heard from other cars too (`EngineRun::dead`, "Engine pulses" in "Audio").
+- Engine troubles heard, all levels by ear: a dead cylinder's firing is a puff `MISSED`
+  of a firing's; a dog box's ignition cut cracks as it starts and as the spark comes back
+  with a few crackles between (`CRACK`, `CRACKLE_CHANCE`, `CRACK_BACK`); heard from other
+  cars too (`EngineRun::dead`, `EngineRun::cut`; "Engine pulses" in "Audio").
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
@@ -303,8 +305,7 @@ Cars and handling:
 - Automatic gearbox: no manual mode in S, no high-stall converters, no transmission
   temperature, no launch control or line lock; only the Harlow and the Corwin have one;
   one converter for both Harlows stalls the D23T too low off boost ("Cars").
-- Dog boxes: worn dogs never jump out of gear; the ignition cut's crack isn't heard
-  ("Cars", dog boxes).
+- Dog boxes: worn dogs never jump out of gear ("Cars", dog boxes).
 - Drive shafts: `SHAFT_WEAR` isn't tuned to the pedal clutch (a clutch dump wears them
   little) ("Drive shafts").
 - Harlow: slower to 100 km/h than the real cars; the gap is accepted (user's decision),
