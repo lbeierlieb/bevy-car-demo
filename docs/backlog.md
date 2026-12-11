@@ -44,8 +44,6 @@ settled with the user.
   re-pinning many numbers (the user's call).
 - Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
-- Net tests place cars by `ToServer::Put` (`net/tests/mod.rs`'s `teleport`); moving them
-  from the server side would test the production path (the user's call).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 

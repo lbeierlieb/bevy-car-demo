@@ -85,7 +85,7 @@ fn drive_along(
     while s < to {
         s = (s + 8.0).min(to);
         let (p, forward, _) = course.point(s % course.length());
-        teleport(all[who], |car| {
+        teleport(all[who], move |car| {
             car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
             car.body.velocity = Vec3::new(forward.x, 0.0, forward.y) * 20.0;
         });
@@ -582,7 +582,7 @@ fn grid_cost(lobbies: usize, humans: usize, ai: usize, traffic: bool, seconds: f
     for player in &mut all[1..] {
         assert!(round(player).unwrap().running());
         // Parked by the marker, off the course.
-        teleport(player, |car| {
+        teleport(player, move |car| {
             *car = Car::spawn_at(
                 car.setup.clone(),
                 &Terrain::baked(),
@@ -851,8 +851,8 @@ fn a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back() {
     };
     let mut anna = racer("Anna", 0.0);
     let mut ben = racer("Ben", 3.0);
-    teleport(&mut anna, |car| car.refuel(0.5));
-    teleport(&mut ben, |car| car.refuel(0.3));
+    teleport(&mut anna, move |car| car.refuel(0.5));
+    teleport(&mut ben, move |car| car.refuel(0.3));
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 20);
     act(all[1], Action::Lobby(0));

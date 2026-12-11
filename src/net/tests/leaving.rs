@@ -60,7 +60,6 @@ fn leaving_and_joining_again_leaves_nothing_behind() {
     let mut server = server(&listener);
     let mut ben = driver_at(&listener, "Ben", Vec2::new(-10.0, 0.0));
     let mut anna = driver_at(&listener, "Anna", Vec2::new(10.0, 0.0));
-    let start = anna.world().resource::<PutCar>().0.clone();
     run(&mut [&mut server, &mut ben, &mut anna], 120);
     for round in 0..3 {
         assert!(joined(&anna).is_some(), "round {round}: joined");
@@ -90,7 +89,7 @@ fn leaving_and_joining_again_leaves_nothing_behind() {
         // And in again.
         let connection = Connection::new(listener.connect(), "Anna", &Terrain::flat());
         anna.insert_resource(connection)
-            .insert_resource(PutCar(start.clone()));
+            .insert_resource(Placing::at(Vec2::new(10.0, 0.0), 0.0));
         run(&mut [&mut server, &mut ben, &mut anna], 120);
     }
     assert!(joined(&anna).is_some());

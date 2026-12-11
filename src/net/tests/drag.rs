@@ -66,17 +66,18 @@ fn until_green(all: &mut [&mut App], after: f64) {
 fn drive_strip(all: &mut [&mut App], who: usize, lane: usize, to: f32) {
     let strip = drag_strip();
     let mut front = strip.front(&car(all[who]));
+    let front_z = car(all[who]).setup.front_z;
     while front < to {
         front = (front + 8.0).min(to);
-        teleport(all[who], |car| {
-            let (p, _) = strip.stage(lane, car.setup.front_z + front + 0.3);
+        let (p, _) = strip.stage(lane, front_z + front + 0.3);
+        teleport(all[who], move |car| {
             car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
             car.body.velocity = Vec3::NEG_Z * 20.0;
         });
         run(all, 3);
     }
     // (Stopped past the line.)
-    teleport(all[who], |car| car.body.velocity = Vec3::ZERO);
+    teleport(all[who], move |car| car.body.velocity = Vec3::ZERO);
     run(all, 3);
 }
 

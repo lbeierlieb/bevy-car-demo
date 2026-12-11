@@ -112,13 +112,13 @@ fn players_far_apart_see_each_other_once_near() {
     run(&mut [&mut server, &mut anna, &mut ben], 60);
     assert_eq!(connection(&anna).players.len(), 1, "knows who's there");
     assert!(remote(&mut anna).is_empty() && remote(&mut ben).is_empty());
-    teleport(&mut ben, |car| car.body.position.x = -300.0);
+    teleport(&mut ben, move |car| car.body.position.x = -300.0);
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     let seen = remote(&mut anna);
     assert_eq!(seen.len(), 1);
     assert!(seen[0].2.is_some(), "with looks");
     // Far apart again: the proxy goes.
-    teleport(&mut ben, |car| car.body.position.x = 480.0);
+    teleport(&mut ben, move |car| car.body.position.x = 480.0);
     run(&mut [&mut server, &mut anna, &mut ben], 180);
     assert!(remote(&mut anna).is_empty());
 }
@@ -135,7 +135,7 @@ fn the_server_decides_who_is_on_the_map() {
         run(&mut [&mut server, &mut anna, &mut ben], 90);
         let now = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
         let far: Vec<_> = connection(&anna).on_map(now).collect();
-        teleport(&mut ben, |car| car.body.position.x = 100.0);
+        teleport(&mut ben, move |car| car.body.position.x = 100.0);
         run(&mut [&mut server, &mut anna, &mut ben], 90);
         let now = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
         let near: Vec<_> = connection(&anna).on_map(now).collect();
@@ -205,14 +205,14 @@ fn a_stale_web_page_is_told_to_reload() {
 fn a_new_car_comes_with_half_a_tank() {
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
-    // A player whose game puts no state of its own on the car (`player` does).
+    // A player the test doesn't place (`player` does): the car as the server starts it.
     let terrain = Terrain::flat();
     let connection = Connection::new(listener.connect(), "Anna", &terrain);
     let mut anna = app_on(terrain);
-    anna.add_systems(Update, (crate::looks::show_cars, put_car))
+    anna.add_systems(Update, crate::looks::show_cars)
         .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
         .init_resource::<crate::input::WheelInput>()
-        .insert_resource(PutCar(None))
+        .init_resource::<Placing>()
         .insert_resource(connection);
     run(&mut [&mut server, &mut anna], 120);
     let mut peers = server.world_mut().query::<&crate::net::server::Peer>();

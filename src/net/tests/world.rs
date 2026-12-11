@@ -154,7 +154,7 @@ fn cars_that_overlap_each_push_themselves_off() {
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     // Ben's car is put right beside Anna's, overlapping it by half a metre.
     let width = 2.0 * Looks::of(&car(&mut anna).setup).hull.half.x;
-    teleport(&mut ben, |car| car.body.position.x = width - 0.5);
+    teleport(&mut ben, move |car| car.body.position.x = width - 0.5);
     run(&mut [&mut server, &mut anna, &mut ben], 60);
     // Pushed apart, each the other way, here and on the server.
     let (a, b) = (
@@ -192,7 +192,7 @@ fn ghosts_run_into_nothing_until_clear() {
     anna.insert_resource(crate::car::Away(true));
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     let width = 2.0 * Looks::of(&car(&mut anna).setup).hull.half.x;
-    teleport(&mut ben, |car| car.body.position.x = width - 0.5);
+    teleport(&mut ben, move |car| car.body.position.x = width - 0.5);
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     assert_eq!(ghosts(&mut anna), 1, "Anna's car is a ghost");
     assert_eq!(ghosts(&mut ben), 1, "and Ben sees it as one");
@@ -207,7 +207,7 @@ fn ghosts_run_into_nothing_until_clear() {
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     assert_eq!(ghosts(&mut anna), 1, "still a ghost on top of Ben");
     // Ben drives off.
-    teleport(&mut ben, |car| car.body.position.x = 30.0);
+    teleport(&mut ben, move |car| car.body.position.x = 30.0);
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     assert_eq!(ghosts(&mut anna), 0, "clear of Ben, no ghost");
     assert_eq!(ghosts(&mut ben), 0);

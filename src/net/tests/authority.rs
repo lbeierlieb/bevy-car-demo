@@ -445,9 +445,8 @@ fn players_near_each_other_see_each_other() {
     );
     // Ben drives off along x at 10 m/s.
     for _ in 0..60 {
-        teleport(&mut ben, |car| {
-            car.body.velocity = Vec3::new(10.0, 0.0, 0.0);
-            car.body.position.x += 10.0 * FRAME as f32;
+        teleport(&mut ben, move |car| {
+            car.body.velocity = Vec3::new(10.0, 0.0, 0.0)
         });
         run(&mut [&mut server, &mut anna, &mut ben], 1);
     }
@@ -457,10 +456,9 @@ fn players_near_each_other_see_each_other() {
     let (_, at, looks, tag) = &seen[0];
     assert_eq!(looks.as_ref(), Some(&Looks::of(&car(&mut ben).setup)));
     assert_eq!(tag.as_deref(), Some("Ben"), "his car shows his name");
-    // Predicted to where he is by now, short only of the frame or two on the way.
+    // Predicted to where he is by now.
     let behind = ben_at.x - at.x;
     println!("Anna sees Ben {behind:.2} m behind where he is");
-    // (His moves reach the server a frame after his game made them.)
     assert!((-0.1..0.8).contains(&behind), "{behind}");
     assert_eq!(remote(&mut ben).len(), 1);
 }
@@ -565,7 +563,7 @@ fn a_car_comes_with_its_engine_off_and_it_goes_off_in_a_shop() {
     let mut server = server(&listener);
     let mut anna = player(&listener, "Anna", 0.0);
     // Where the server starts it, as it starts it.
-    anna.world_mut().resource_mut::<PutCar>().0 = None;
+    anna.insert_resource(Placing::default());
     run(&mut [&mut server, &mut anna], 60);
     let running = |server: &mut App, anna: &mut App| {
         let mut peers = server.world_mut().query::<&crate::net::server::Peer>();

@@ -35,7 +35,7 @@ fn a_players_car_is_kept_between_sessions() {
     run(&mut [&mut server, &mut anna], 30);
     let build = repaint(&mut anna);
     run(&mut [&mut server, &mut anna], 30);
-    teleport(&mut anna, |car| {
+    teleport(&mut anna, move |car| {
         car.drivetrain.engine.damage.head_gasket = 0.25
     });
     run(&mut [&mut server, &mut anna], 30);
@@ -193,7 +193,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     set_shops(&mut server, shops.clone());
     // Driven nearly dry.
     let tank = car(&mut anna).setup.tank.litres;
-    teleport(&mut anna, |car| car.refuel(5.0 / tank));
+    teleport(&mut anna, move |car| car.refuel(5.0 / tank));
     run(&mut [&mut server, &mut anna], 60);
     assert_eq!(
         car(&mut anna).setup.engine.differentials[0],

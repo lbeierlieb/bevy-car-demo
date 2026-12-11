@@ -201,11 +201,11 @@ fn a_hunter_tags_the_hunted() {
     for i in [h, k] {
         all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
     }
-    teleport(all[k], |car| car.body.position.x += 30.0);
+    teleport(all[k], move |car| car.body.position.x += 30.0);
     run(&mut all, 30);
     assert!(round(all[k]).unwrap().running(), "nobody touched yet");
     let at = car(all[h]).body.position;
-    teleport(all[k], |car| car.body.position = at + Vec3::X * 1.5);
+    teleport(all[k], move |car| car.body.position = at + Vec3::X * 1.5);
     run(&mut all, 20);
     let after = round(all[h]).unwrap();
     let Phase::Lobby {
@@ -234,7 +234,7 @@ fn a_hunt_lends_cars_and_gives_them_back() {
     let mut server = hunt_server(&listener);
     let mut anna = hunter(&listener, "Anna", 0.0);
     let mut ben = hunter(&listener, "Ben", 3.0);
-    teleport(&mut anna, |car| car.refuel(0.5));
+    teleport(&mut anna, move |car| car.refuel(0.5));
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 30);
     let annas_fuel = car(all[1]).fuel.litres();
@@ -456,10 +456,10 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     for i in [1, 2] {
         all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
     }
-    teleport(all[1], |car| {
+    teleport(all[1], move |car| {
         car.body.position = Vec3::new(1000.0, 0.0, 0.0)
     });
-    teleport(all[2], |car| {
+    teleport(all[2], move |car| {
         car.body.position = Vec3::new(1004.0, 0.0, 0.0)
     });
     run(&mut all, 60);

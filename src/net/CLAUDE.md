@@ -101,7 +101,7 @@ parameters, purchases).
   `tools/dev/shot.sh` sets; the tests' server sets it) for `ToServer::Put` (a whole state
   put on the car), `ToServer::PutSpec` (the car built anew of any `CarSpec`,
   `stash::drive`) and buying a car away from a dealer (`stash::buy`). Screenshots and
-  tests only; the game itself never sends `Put` or `PutSpec`.
+  tests only (the tests never send `Put`); the game itself never sends `Put` or `PutSpec`.
 - **Remote cars on our car's timeline**: our car runs ahead of the server's states, so
   remote cars are carried to the server's time of our step (`Connection::step_time`,
   `meet_time`), not to `now`. Bodies are placed per step (`place_bodies`, before
@@ -179,8 +179,11 @@ from.
   render and audio libraries at runtime.
 - Tests in `net/tests/` (the harness in its `mod.rs`) step time by hand. Every test
   player is a full game whose car the server gives like any (none for the first frames:
-  `car(app)` needs a few `run` first), started where the test puts it by a `Put`, moved
-  with `teleport`. `wire.rs` checks everything on reading (finite floats, catalogue
+  `car(app)` needs a few `run` first). A test places cars from the server's side, as the
+  server moves them (user's decision): its `Placing` (where the car starts, and the
+  changes `teleport` asks) is done on the server's car (`Shadow::put`,
+  `Shadow::change`) by `run`, so the player's game has it only a frame or two later,
+  taken up as a move. `wire.rs` checks everything on reading (finite floats, catalogue
   indices, sane sizes).
 - **What others see and hear** of a car: `Looks` (chassis, paint, wheels, ride height,
   body parts, a sound description), which the server works out from what the car is

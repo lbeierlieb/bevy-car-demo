@@ -49,10 +49,10 @@ fn a_state_overtaking_the_looks_still_shows_the_car() {
     let mut ben = app();
     let terrain = Terrain::flat();
     let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 30.0, 0.0, 0.0);
-    ben.add_systems(Update, (crate::looks::show_cars, put_car))
+    ben.add_systems(Update, crate::looks::show_cars)
         .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
         .init_resource::<crate::input::WheelInput>()
-        .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
+        .insert_resource(Placing::at(Vec2::new(30.0, 0.0), 0.0))
         .insert_resource(Connection::new(link, "Ben", &terrain));
     ben.world_mut().spawn((
         Transform::default(),
@@ -387,13 +387,13 @@ fn watched<L: link::Link + 'static>(
         terrain.clone(),
     );
     let mut ben = player_facing(listener.connect(), "Ben", (start, yaw), terrain.clone());
-    teleport(&mut ben, |car| {
+    teleport(&mut ben, move |car| {
         let engine = car.setup.engine.clone();
         car.drivetrain.shift_to(&engine, 1)
     });
     run(&mut [&mut server, &mut anna, &mut ben], 240);
     if drive == Drive::Fast {
-        teleport(&mut ben, |car| {
+        teleport(&mut ben, move |car| {
             let engine = car.setup.engine.clone();
             car.drivetrain.shift_to(&engine, 4);
             car.body.velocity = car.body.rotation * Vec3::NEG_Z * 30.0;
@@ -744,7 +744,7 @@ fn slips_over_gaps(gap: usize) -> Slips {
     let mut ben = driver_at(&listener, "Ben", Vec2::new(90.0, 0.0));
     run(&mut [&mut server, &mut anna, &mut ben], 120);
     for app in [&mut anna, &mut ben] {
-        teleport(app, |car| {
+        teleport(app, move |car| {
             let engine = car.setup.engine.clone();
             car.drivetrain.shift_to(&engine, 3);
             car.body.velocity = car.body.rotation * Vec3::NEG_Z * 16.7;
@@ -818,7 +818,7 @@ fn a_handbrake_turn_smokes() {
     );
     let mut ben = driver(&listener, "Ben");
     run(&mut [&mut server, &mut anna, &mut ben], 120);
-    teleport(&mut ben, |car| {
+    teleport(&mut ben, move |car| {
         let engine = car.setup.engine.clone();
         car.drivetrain.shift_to(&engine, 3);
         car.body.velocity = car.body.rotation * Vec3::NEG_Z * 14.0;

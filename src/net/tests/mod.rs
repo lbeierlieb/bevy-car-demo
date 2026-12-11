@@ -72,38 +72,84 @@ fn server(listener: &LoopbackListener) -> App {
     app
 }
 
-/// A state a test put a player's car in (where it starts, moved by hand), to put on
-/// the server's (`ToServer::Put`, as the screenshots do).
-#[derive(Resource)]
-struct PutCar(Option<Vec<u8>>);
+/// Where a test puts a player's car and what it changes on it, done on the server's car
+/// as the server itself moves one (`Shadow::put`, `Shadow::change`), handed over by `run`
+/// once the server has let the player in (the changes once it has their car). Their
+/// game takes the car up as moved, as any the server moved.
+#[derive(Resource, Default)]
+struct Placing {
+    /// Where the car starts: as on an event round's grid (engine started, brake off).
+    start: Option<Vec2>,
+    yaw: f32,
+    changes: Vec<Change>,
+}
 
-fn put_car(mut put: ResMut<PutCar>, connection: Option<ResMut<Connection>>) {
-    if let Some(mut connection) = connection
-        && matches!(connection.status, Status::Joined { .. })
-        && let Some(state) = put.0.take()
-    {
-        connection.say(&protocol::ToServer::Put { state });
+/// A change `teleport` asks.
+type Change = Box<dyn FnOnce(&mut Car) + Send + Sync>;
+
+impl Placing {
+    /// The car starting at `at` (map x, z) facing `yaw`.
+    fn at(at: Vec2, yaw: f32) -> Self {
+        Self {
+            start: Some(at),
+            yaw,
+            changes: Vec::new(),
+        }
     }
 }
 
-/// Changes a player's car by hand (`change`), here and on the server. Before the
-/// server started it (the game has none then), the state it's to start in.
-fn teleport(app: &mut App, change: impl FnOnce(&mut Car)) {
-    let mut cars = app.world_mut().query::<&mut Car>();
-    let state = match cars.single_mut(app.world_mut()) {
-        Ok(mut car) => {
-            change(&mut car);
-            crate::snapshot::save(&*car)
+/// Changes a player's car by hand (`change`), on the server (see `Placing`): their game
+/// has it changed only after the next `run`'s frame or two.
+fn teleport(app: &mut App, change: impl FnOnce(&mut Car) + Send + Sync + 'static) {
+    (app.world_mut().resource_mut::<Placing>().changes).push(Box::new(change));
+}
+
+/// Hands what test players' `Placing` asks to the server's car (`apps[at]`).
+fn place(apps: &mut [&mut App], at: usize) {
+    let mut asked = Vec::new();
+    for (i, app) in apps.iter_mut().enumerate() {
+        if let Some(player) = joined(app)
+            && let Some(mut placing) = app.world_mut().get_resource_mut::<Placing>()
+            && (placing.start.is_some() || !placing.changes.is_empty())
+        {
+            let start = placing.start.take().map(|start| (start, placing.yaw));
+            asked.push((i, player, start, std::mem::take(&mut placing.changes)));
         }
-        Err(_) => {
-            let start = app.world().resource::<PutCar>().0.clone();
-            let mut car = Car::new(CarSetup::factory(0, 0), Vec3::ZERO, Quat::IDENTITY);
-            assert!(crate::snapshot::load(&mut car, &start.expect("a start")));
-            change(&mut car);
-            crate::snapshot::save(&car)
-        }
-    };
-    app.world_mut().resource_mut::<PutCar>().0 = Some(state);
+    }
+    let mut left = Vec::new();
+    apps[at]
+        .world_mut()
+        .resource_scope(|world, terrain: Mut<Terrain>| {
+            let mut peers = world.query::<&mut server::Peer>();
+            for (i, player, start, changes) in asked {
+                let Some(mut peer) = peers.iter_mut(world).find(|peer| peer.id == player) else {
+                    left.push((i, changes));
+                    continue;
+                };
+                if let Some((at, yaw)) = start {
+                    let spot = shadow::Spot {
+                        at,
+                        yaw,
+                        parked: false,
+                        hold: 0.0,
+                        start: true,
+                    };
+                    peer.shadow.put(&terrain, spot);
+                }
+                if peer.shadow.latest().is_none() {
+                    left.push((i, changes));
+                    continue;
+                }
+                for change in changes {
+                    peer.shadow.change(change);
+                }
+            }
+        });
+    for (i, mut changes) in left {
+        let mut placing = apps[i].world_mut().resource_mut::<Placing>();
+        changes.append(&mut placing.changes);
+        placing.changes = changes;
+    }
 }
 
 /// A player in the start car at (x, 0), joined to the server behind `listener`.
@@ -127,13 +173,12 @@ fn player_facing(
     (at, yaw): (Vec2, f32),
     terrain: Terrain,
 ) -> App {
-    let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, at.x, at.y, yaw);
     let connection = Connection::new(link, name, &terrain);
     let mut app = app_on(terrain);
-    app.add_systems(Update, (crate::looks::show_cars, put_car))
+    app.add_systems(Update, crate::looks::show_cars)
         .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
         .init_resource::<crate::input::WheelInput>()
-        .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
+        .insert_resource(Placing::at(at, yaw))
         .insert_resource(connection);
     app
 }
@@ -185,11 +230,12 @@ struct Asked(Vec<crate::events::round::Action>);
 #[derive(Resource, Default)]
 struct InRound(Option<crate::events::round::Round>);
 
-/// Hands what test players asked (`Asked`) to the server among the apps.
+/// Hands what test players asked (`Asked`, `Placing`) to the server among the apps.
 fn hand_over(apps: &mut [&mut App]) {
     let Some(at) = (apps.iter()).position(|app| app.world().contains_resource::<Server>()) else {
         return;
     };
+    place(apps, at);
     let mut asked = Vec::new();
     for app in apps.iter_mut() {
         if let Some(player) = joined(app)
@@ -284,10 +330,10 @@ fn account_driver(listener: &LoopbackListener, name: &str, password: &str) -> Ap
     let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     let connection = Connection::login(listener.connect(), name, password, &terrain);
     let mut app = app_on(terrain);
-    app.add_systems(Update, (crate::looks::show_cars, put_car))
+    app.add_systems(Update, crate::looks::show_cars)
         .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
         .init_resource::<crate::input::WheelInput>()
-        .insert_resource(PutCar(None))
+        .init_resource::<Placing>()
         .insert_resource(connection);
     app.world_mut().spawn((
         Transform::default(),
@@ -326,12 +372,11 @@ fn driver_at(listener: &LoopbackListener, name: &str, at: Vec2) -> App {
 /// The same, over `link`.
 fn driver_over(link: impl link::Link + 'static, name: &str, at: Vec2) -> App {
     // In first gear from the start.
-    let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, at.x, at.y, 0.0);
-    let engine = car.setup.engine.clone();
-    car.drivetrain.shift_to(&engine, 1);
-    let mut app = player_over(link, name, at, terrain);
-    app.world_mut().resource_mut::<PutCar>().0 = Some(crate::snapshot::save(&car));
+    let mut app = player_over(link, name, at, Terrain::flat());
+    teleport(&mut app, move |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 1);
+    });
     app
 }
 

@@ -88,7 +88,9 @@ fn infected_spreads_by_touch() {
     // R goes to the road spot inside nearest the car.
     assert!(matches!(rule(all[0], all[1]), ResetRule::Spot(..)));
     // A car over the fence is put back inside.
-    teleport(all[2], |car| car.body.position = Vec3::new(150.0, 0.5, 0.0));
+    teleport(all[2], move |car| {
+        car.body.position = Vec3::new(150.0, 0.5, 0.0)
+    });
     run(&mut all, 20);
     let at = car(all[2]).body.position.xz();
     assert!(
@@ -96,7 +98,7 @@ fn infected_spreads_by_touch() {
         "back inside: {at}"
     );
     // Apart for the spread time; then one of them is infected.
-    teleport(all[2], |car| {
+    teleport(all[2], move |car| {
         car.body.position = Vec3::new(-40.0, 0.5, 30.0);
         car.body.velocity = Vec3::ZERO;
     });
@@ -117,7 +119,7 @@ fn infected_spreads_by_touch() {
     assert_eq!(tag_color(all[sick]), CLEAN_COLOR);
     // The infected car into the clean one: everyone infected, it's over.
     let at = car(all[well]).body.position;
-    teleport(all[sick], |car| car.body.position = at + Vec3::X * 1.5);
+    teleport(all[sick], move |car| car.body.position = at + Vec3::X * 1.5);
     run(&mut all, 20);
     let after = round(all[1]).unwrap();
     let Phase::Lobby {
