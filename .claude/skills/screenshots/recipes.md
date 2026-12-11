@@ -10,12 +10,17 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 `TRIM` and the dressing ask for is there by frame ~30 (one with an engine the server
 must bake maps for a few seconds later).
 
-- The driver's view (cockpit) of any stock car: `PARKED=1 TRIM="chassis,0"`, 90
-  frames, keys `c`; `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
+- The driver's view (cockpit) of any stock car: `PARKED=1 TRIM="chassis,0"`, 120
+  frames, keys `c` with `KEYSHELD=80,121` (a menu holds the focus for some 70 frames
+  after the start, and pressed before that `c` does nothing); `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
   `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
   Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin, 7 Skerry, 8 Linnet,
   9 Pipit.
   (`TRIM`'s second number is the engine: an automatic trim isn't reachable that way.)
+- The cockpit far from the origin (the motorway, where layered parts flicker first, see
+  `tools/models/CLAUDE.md`): without `PARKED`, `TRIM=1,0 PLACE="11023,-8900,70;11023,-8900,95"
+  LOOK=0,-25 KEYSHELD=100,141`, 140 frames, keys `c` (placed twice: once alone it can
+  come before the trimmed car does).
 - A car's model as the game draws it, driving (not `PARKED`): `CARCAM="-4.2,1.8,3.2"`
   (front three-quarter), 150 frames in the start car (the Vireo), 170 with `CAR=n`, the
   chassis as above (`CAR=1` the Merrow, `CAR=2` the Tessel, `CAR=3` the Aldine, `CAR=4`
