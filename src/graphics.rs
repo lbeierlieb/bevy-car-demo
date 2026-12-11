@@ -114,6 +114,9 @@ impl ViewDistance {
 /// The colour grade's time of day (only with post-processing on).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimeOfDay {
+    /// The server's game clock (`net::daytime`), the same for everyone there; the default
+    /// (user's decision). Before a server has told it: the cycle.
+    Server,
     Day,
     Dusk,
     Night,
@@ -122,10 +125,17 @@ pub enum TimeOfDay {
 }
 
 impl TimeOfDay {
-    pub const ALL: [Self; 4] = [Self::Day, Self::Dusk, Self::Night, Self::Cycle];
+    pub const ALL: [Self; 5] = [
+        Self::Server,
+        Self::Day,
+        Self::Dusk,
+        Self::Night,
+        Self::Cycle,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Server => "Server time",
             Self::Day => "Day",
             Self::Dusk => "Dusk",
             Self::Night => "Night",
@@ -135,6 +145,7 @@ impl TimeOfDay {
 
     fn key(self) -> &'static str {
         match self {
+            Self::Server => "server",
             Self::Day => "day",
             Self::Dusk => "dusk",
             Self::Night => "night",
@@ -456,7 +467,7 @@ impl Graphics {
         show_fps: false,
         post: true,
         day_night: true,
-        time_of_day: TimeOfDay::Cycle,
+        time_of_day: TimeOfDay::Server,
         day_minutes: 24,
         particles: Particles::High,
         buildings: Buildings::Detailed,
@@ -1012,6 +1023,22 @@ mod tests {
         assert_eq!(Graphics::parse(&by_display.text()), by_display);
         let old = graphics.text() + "other_cars simulated\n";
         assert_eq!(Graphics::parse(&old), graphics);
+    }
+
+    /// The sky follows the server's clock unless a saved file chose otherwise.
+    #[test]
+    fn the_time_of_day_reads_back_and_defaults_to_the_servers() {
+        assert_eq!(Graphics::default().time_of_day, TimeOfDay::Server);
+        assert_eq!(Graphics::parse("").time_of_day, TimeOfDay::Server);
+        for time_of_day in TimeOfDay::ALL {
+            let graphics = Graphics {
+                time_of_day,
+                ..Graphics::NICEST
+            };
+            assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        }
+        assert_eq!(Graphics::parse("time cycle").time_of_day, TimeOfDay::Cycle);
+        assert_eq!(Graphics::parse("time night").time_of_day, TimeOfDay::Night);
     }
 
     /// A preset sets everything that costs frames and nothing that's taste; settings at a

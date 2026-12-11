@@ -1,6 +1,7 @@
 //! Post-processing and the time of day: a colour grade over the 3D view (one full-screen
 //! pass, `shaders/grade.wesl`) and the sun's and the sky light's colour and strength,
-//! for day, dusk, night, or a cycle through them with dawn, blended all the way.
+//! for day, dusk, night, or a cycle through them with dawn, blended all the way, at its
+//! own pace or by the server's game clock (`net::daytime`).
 //!
 //! The day is graded like a modern spy thriller: cool, teal shadows against warm
 //! highlights, crushed blacks, a firm S-curve, a little less saturation, a teal sky.
@@ -47,7 +48,8 @@ pub const AMBIENT: f32 = 250.0;
 
 /// How far through the day the cycle is (0..1: 0 sunrise, 0.25 noon, 0.5 sunset, 0.75
 /// midnight). Advanced by the frame's time over the day's length, so changing the length
-/// doesn't jump.
+/// doesn't jump; set by the server's clock while the sky follows it (`TimeOfDay::Server`,
+/// once told), so the cycle chosen after goes on from there.
 #[derive(Resource)]
 pub struct Clock(pub f32);
 
@@ -221,18 +223,19 @@ impl Look {
             TimeOfDay::Day => Self::DAY,
             TimeOfDay::Dusk => Self::DUSK,
             TimeOfDay::Night => Self::NIGHT,
-            TimeOfDay::Cycle => Self::cycle(phase),
+            TimeOfDay::Server | TimeOfDay::Cycle => Self::cycle(phase),
         }
     }
 }
 
-/// Runs the clock, puts the grade on the 3D camera (or takes it off with
+/// Runs the clock (or takes the server's), puts the grade on the 3D camera (or takes it off with
 /// post-processing off) and sets the lights.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn apply(
     mut commands: Commands,
     graphics: Res<Graphics>,
-    time: Res<Time>,
+    (time, real): (Res<Time>, Res<Time<Real>>),
+    connection: Option<Res<crate::net::Connection>>,
     away: Option<Res<crate::car::Away>>,
     mut clock: ResMut<Clock>,
     mut darkness: ResMut<Darkness>,
@@ -247,7 +250,13 @@ fn apply(
         With<crate::camera::ChaseCamera>,
     >,
 ) {
-    clock.0 = (clock.0 + time.delta_secs() / (graphics.day_minutes as f32 * 60.0)).fract();
+    let server = (connection.as_ref())
+        .and_then(|connection| connection.daytime)
+        .filter(|_| graphics.time_of_day == TimeOfDay::Server);
+    clock.0 = match server {
+        Some(daytime) => daytime.phase(real.elapsed_secs_f64()),
+        None => (clock.0 + time.delta_secs() / (graphics.day_minutes as f32 * 60.0)).fract(),
+    };
     let away = away.is_some_and(|away| away.0);
     let look = if graphics.post && graphics.day_night && !away {
         Look::of(graphics.time_of_day, clock.0)

@@ -5,8 +5,8 @@ description: Graphics settings and render resolution (src/graphics.rs), post-pro
 
 # Visuals
 
-All of this is local and cosmetic: nothing is sent to the server, the clock isn't shared
-online.
+All of this is local and cosmetic: nothing is sent to the server. Only the time of day
+can come from it ("Server time", below).
 
 In files of their own beside this one, read the one a task needs:
 
@@ -67,6 +67,12 @@ padding).
 
 Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
 (`DAY_LENGTHS`), `day_night on|off` (off: always day, still graded).
+
+- **Server time** (`time server`, `TimeOfDay::Server`; the default, user's decision):
+  the cycle's looks at the server's game clock (`Connection::daytime`, see "The game
+  clock" in `src/net/CLAUDE.md`), the same for everyone there; `grade::Clock` is set from
+  it each frame, so choosing Cycle after goes on from there. Before a server has told it
+  (the start menu) it runs the local cycle. A saved file keeps the time it names.
 
 - A `grade::Look` per time of day is the grade plus the sun's and the ambient light's
   colour and strength; the cycle (`grade::Clock`) blends them. A look also tints the sky
