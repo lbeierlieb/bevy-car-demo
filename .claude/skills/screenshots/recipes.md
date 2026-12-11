@@ -390,6 +390,13 @@ an orchard `EYE="1830,470,12,1745,505"`; streams' banks from above
 `CAMAT="2625,-825,70,18"`, from the bank `EYE="2560,-760,2.5,2625,-850"`. From higher
 than ~100 m the fog hides most of it.
 
+## Delineator posts
+
+A primary road south of a crossroads (`TRAFFIC=0`, posts every 50 m both sides): one
+close by day `EYE="2978.5,1094,1.0,2975.85,1100.69"` (60 frames; its rectangle faces
+southbound traffic); at night (the night config, see "Lamps") in the chase view with
+the next posts' reflectors ahead `PLACE="2982,1125,150"`, 220 frames.
+
 ## Bridges
 
 60 frames each, `PARKED=1`: the motorway under a road bridge (Bad Staffelstein)

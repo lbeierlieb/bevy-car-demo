@@ -1,7 +1,8 @@
 //! Streams the map's meshes: only chunks near the camera are built and kept on the GPU,
 //! so memory stays the same however big the map is. Each loaded chunk has a few meshes:
 //! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
-//! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
+//! `wind::SwayMaterial`), the crops' canopy (`crops`), water, and the delineator posts
+//! along the roads (`delineators`, near the camera only).
 //!
 //! Streaming (`stream`): chunks whose middle is within the view distance's reach
 //! (`ViewDistance::reach`) are built nearest first, within `BUILD_BUDGET` a frame (at
@@ -22,6 +23,7 @@ use bevy::render::renderer::RenderDevice;
 use bevy::transform::TransformSystems;
 
 use crate::buildings::{Buildings, HouseMeshes};
+use crate::delineators::Delineators;
 use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
 use crate::markings::Markings;
@@ -80,6 +82,10 @@ pub struct Reload;
 #[derive(Resource)]
 pub struct WindowGlow(pub Handle<StandardMaterial>);
 
+/// The material of the delineator posts' reflectors (`night` makes them glow in the dark).
+#[derive(Resource)]
+pub struct ReflectorGlow(pub Handle<StandardMaterial>);
+
 #[derive(Resource)]
 struct Scenery {
     roads: RoadRibbons,
@@ -87,12 +93,14 @@ struct Scenery {
     buildings: Buildings,
     fences: Fences,
     forest: Forest,
+    delineators: Delineators,
     ground_material: Handle<StandardMaterial>,
     road_material: Handle<StandardMaterial>,
     /// The road markings' (its own, so night or wet looks can change it alone).
     paint_material: Handle<StandardMaterial>,
     object_material: Handle<StandardMaterial>,
     window_material: Handle<StandardMaterial>,
+    reflector_material: Handle<StandardMaterial>,
     /// The houses' level of detail the loaded chunks were built with.
     detail: Detail,
     /// Whether detailed and simple houses crossfade (`crossfades`), else they switch.
@@ -130,12 +138,18 @@ fn setup(
         ..default()
     });
     commands.insert_resource(WindowGlow(window.clone()));
+    let reflector = materials.add(StandardMaterial {
+        perceptual_roughness: 0.3,
+        ..default()
+    });
+    commands.insert_resource(ReflectorGlow(reflector.clone()));
     commands.insert_resource(Scenery {
         roads: RoadRibbons::new(&terrain),
         markings: Markings::new(&terrain),
         buildings: Buildings::new(&terrain),
         fences: Fences::new(&terrain),
         forest: Forest::new(&terrain),
+        delineators: Delineators::new(&terrain),
         ground_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.95,
             ..default()
@@ -156,6 +170,7 @@ fn setup(
             ..default()
         }),
         window_material: window.clone(),
+        reflector_material: reflector,
         detail: Detail::Detailed,
         crossfade: false,
         canopy: true,
@@ -218,6 +233,7 @@ fn reload(
     scenery.buildings = Buildings::new(&terrain);
     scenery.fences = Fences::new(&terrain);
     scenery.forest = Forest::new(&terrain);
+    scenery.delineators = Delineators::new(&terrain);
     scenery.outlines.clear();
     scenery.loaded = vec![None; terrain.chunk_count()];
 }
@@ -394,6 +410,10 @@ fn build_chunk(
     scenery.fences.mesh(terrain, index, &mut objects);
     let mut trees = TreeMesh::default();
     scenery.forest.mesh(terrain, index, &mut trees);
+    let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());
+    scenery
+        .delineators
+        .mesh(terrain, index, &mut posts, &mut reflectors);
 
     // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
     // visible, and skipping it keeps the big meshes out of the shadow pass. They still
@@ -401,6 +421,7 @@ fn build_chunk(
     // ones beyond (`house_ranges`). The two are placed at the chunk's middle, as a range
     // is measured to the entity's origin.
     let (near, far) = house_ranges(scenery.crossfade);
+    let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
     let (lo, hi) = terrain.chunk_bounds(index);
     let middle = (lo + hi) / 2.0;
     let origin = Vec3::new(middle.x, terrain.sample(middle.x, middle.y).0, middle.y);
@@ -409,7 +430,7 @@ fn build_chunk(
         &Handle<StandardMaterial>,
         bool,
         Option<VisibilityRange>,
-    ); 7] = [
+    ); 9] = [
         (ground, &scenery.ground_material, false, None),
         (roads, &scenery.road_material, false, None),
         (paint, &scenery.paint_material, false, None),
@@ -422,6 +443,18 @@ fn build_chunk(
             detail.then_some(far),
         ),
         (detailed, &scenery.object_material, true, Some(near)),
+        (
+            posts,
+            &scenery.object_material,
+            true,
+            Some(posts_range.clone()),
+        ),
+        (
+            reflectors,
+            &scenery.reflector_material,
+            false,
+            Some(posts_range),
+        ),
     ];
     let mut entities = Vec::new();
     for (mesh, material, casts_shadows, range) in layers {

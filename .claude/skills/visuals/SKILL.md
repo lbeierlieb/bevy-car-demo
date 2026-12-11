@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), blended things (src/blended.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -123,6 +123,23 @@ players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` a
   (`PostUpdate` in `PlaceTags`), dimmed by `grade::Darkness`; its entity sits at the
   camera (vertices relative to it). `Graphics::particles` sets how many.
 - Shots: a burnout, in the `screenshots` skill's `recipes.md`.
+
+## Delineator posts (`src/delineators.rs`)
+
+White posts with a black band and reflectors ("Leitpfosten") on both sides of the main
+roads outside villages, `delineators::SPACING` apart, for the sense of speed. The
+module's header has the rules (which roads, where not, which reflector faces whom).
+- Scenery only (user's decision: no collision): found from the map's roads in the game
+  when the scenery is built (`Delineators::new`, with the other scenery, again on
+  `scenery::Reload`), never baked and not on the server. Deterministic.
+- Each chunk's posts and reflectors are two meshes of their own at the chunk's middle,
+  drawn within `delineators::RANGE` (an abrupt `VisibilityRange`: fine on the web).
+- Their sides' normals lean up (`lean`), so a post in its own shade still reads white
+  under the high sun.
+- At night the reflectors glow (`scenery::ReflectorGlow`, set by `night` with the
+  windows), everywhere alike: no light of ours reaches them but the head lamps, so the
+  glow stands in for being caught by them.
+- Shots: "Delineator posts" in the `screenshots` skill's `recipes.md`.
 
 ## Trees in the wind (`src/wind.rs`, `src/shaders/sway.wesl`)
 

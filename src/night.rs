@@ -1,10 +1,10 @@
 //! Lamps and lights: at night (as dark as the time of day makes it, `grade::Darkness`)
-//! every car's head and tail lamps glow, some of the houses' windows are lit, and our own
-//! car's head lamps light the road; day or night every car's brake lamps light while it
-//! brakes and its reverse lamps (the inner part of each tail lamp, `body::model::Lamps`)
-//! while it's in reverse (`looks::Lamps`), and its indicators (the outer edge of each head
-//! and tail lamp) blink amber while they're on; at night our car reversing lights the
-//! ground behind it. Bloom (on the camera with post-processing, `grade`) makes them shine.
+//! every car's head and tail lamps glow, some of the houses' windows are lit, the
+//! delineator posts' reflectors shine (`delineators`), and our own car's head lamps light
+//! the road; day or night every car's brake lamps light while it brakes and its reverse
+//! lamps (the inner part of each tail lamp, `body::model::Lamps`) while it's in reverse
+//! (`looks::Lamps`), and its indicators (the outer edge of each head and tail lamp) blink
+//! amber while they're on; at night our car reversing lights the ground behind it. Bloom (on the camera with post-processing, `grade`) makes them shine.
 //! Purely local and cosmetic: braking, reversing and the indicators come with each car's
 //! `Motion`; the blinking is each game's own.
 
@@ -13,12 +13,15 @@ use bevy::prelude::*;
 
 use crate::grade::Darkness;
 use crate::looks::{Ghost, Looks, Motion};
-use crate::scenery::WindowGlow;
+use crate::scenery::{ReflectorGlow, WindowGlow};
 
 /// How the lamps and windows glow at full dark (emissive, linear).
 const HEAD_GLOW: LinearRgba = LinearRgba::rgb(16.0, 15.0, 12.0);
 const TAIL_GLOW: LinearRgba = LinearRgba::rgb(3.0, 0.06, 0.03);
 const WINDOW_GLOW: LinearRgba = LinearRgba::rgb(2.2, 1.1, 0.35);
+/// The delineator posts' reflectors: no light finds them in the dark but ours, so they
+/// glow a little on their own, as if caught by the head lamps.
+const REFLECTOR_GLOW: LinearRgba = LinearRgba::rgb(3.2, 3.2, 2.9);
 /// How the brake and reverse lamps glow by day and at full dark (emissive, linear): by
 /// day bright enough to be seen in the sun, at night brighter than the tail lamps.
 const BRAKE_GLOW: (LinearRgba, LinearRgba) = (
@@ -132,11 +135,12 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>
     });
 }
 
-/// The lamps' and windows' glow, when the darkness changes.
+/// The lamps', windows' and reflectors' glow, when the darkness changes.
 fn glow(
     darkness: Res<Darkness>,
     glow: Option<Res<Glow>>,
     windows: Option<Res<WindowGlow>>,
+    reflectors: Option<Res<ReflectorGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut last: Local<Option<f32>>,
 ) {
@@ -160,6 +164,9 @@ fn glow(
     }
     if let Some(windows) = windows {
         set(&windows.0, WINDOW_GLOW * dark);
+    }
+    if let Some(reflectors) = reflectors {
+        set(&reflectors.0, REFLECTOR_GLOW * dark);
     }
 }
 

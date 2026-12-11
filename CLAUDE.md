@@ -98,7 +98,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Beginner help | this file | `help.rs` |
 | Screenshots | the `screenshots` skill | `shot.rs` |
 | The Windows build, the icon | the `windows-build` skill | `icon.rs` |
-| Graphics, day and night, water, crops | the `visuals` skill | `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`, `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`, `scenery.rs`, `visuals.rs`, `shaders/` |
+| Graphics, day and night, water, crops | the `visuals` skill | `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`, `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`, `scenery.rs`, `delineators.rs`, `visuals.rs`, `shaders/` |
 
 - No note of their own (their module docs say what they do): `debug.rs` (the gizmos),
   `local_time.rs` (the wall clock and time zone, no time zone crate; natively the C

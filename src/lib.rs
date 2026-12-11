@@ -21,6 +21,7 @@ pub mod crops;
 pub mod db;
 pub mod dealers;
 pub mod debug;
+pub mod delineators;
 pub mod dyno;
 pub mod ecu_ui;
 #[cfg(not(target_arch = "wasm32"))]
