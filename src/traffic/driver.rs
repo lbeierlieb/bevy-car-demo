@@ -435,8 +435,8 @@ pub(super) fn drive(
     let behind_standing = v < STANDING
         && driver.blocked
         && car_ahead.is_some_and(|(j, speed)| speed < CRAWLING && !vehicles[j].queued);
-    // (Lorries and tractors never honk.)
-    if driver.kind == Kind::Car {
+    // (Tractors never honk.)
+    if driver.kind.honks() {
         driver.honker.notice(
             &temper,
             (wanted, car_ahead.is_some() || left_leader.is_some()),

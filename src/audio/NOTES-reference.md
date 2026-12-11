@@ -41,7 +41,7 @@ headless browser.
   0.07, a pass at 40 m/s 30 m off 0.055, at 800 m 0.004; slapping hard the peaks reach 1
   (the effects' `tanh`). A tire bursting 0.12 over 0.5 s, peak 1.0; a flat flapping
   0.058 at 20 m/s, 0.003 at 3. Horns at 6 m (`write_horn_wavs`): single 0.21, dual 0.20,
-  low dual 0.19, classic 0.24, air 0.34. The relay: peak ~0.1, 0.008 over 50 ms. The
+  low dual 0.19, classic 0.24, air 0.34, the lorry's air horn 0.40. The relay: peak ~0.1, 0.008 over 50 ms. The
   wind's rush (`write_rush_wav`, per second): 0.005 at 50 km/h, 0.028 at 130 (0.017 from
   the default cabin), 0.042 at 150, 0.08 at 250; at 150 km/h with a quarter of the drag
   saved 0.019 (−7 dB; 15 % saved: −3.8 dB).

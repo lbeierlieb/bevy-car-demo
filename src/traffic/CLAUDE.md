@@ -93,8 +93,9 @@ own, made up, no brand (`tools/models/lorry.py`). The numbers are guesses (the b
 - Its route keeps to carriageways (`Driver::ways` by its `Kind`); it never turns back.
 - `Temperament::lorry`: `LORRY_SPEED` at most (`Temperament::top`, also how fast it
   appears), gentle (`LORRY_ACCELERATION`, `LORRY_BRAKING`, `LORRY_GAP`), never moving
-  left on the motorway (`Temperament::stays_right`), so it never passes. It never honks
-  nor answers a honk. Cars pass it by MOBIL as any slower car.
+  left on the motorway (`Temperament::stays_right`), so it never passes. It honks and
+  answers honks as traffic does, by its temperament (the calmest's chance), heard as a
+  lorry's air horn. Cars pass it by MOBIL as any slower car.
 - It appears on a carriageway spot (`Busy::Motorway`) while the lorries round the player
   are fewer than `LORRY_SHARE` of the motorway's cars wanted there.
 - Its sound and gears: `Powertrain::lorry` (a made-up big diesel six) and
@@ -114,8 +115,8 @@ backlog).
 
 - A tractor is a `TrafficCar` with a `Rig` and `Kind::Tractor`, as a lorry. Its route
   never goes onto the motorway or its ramps (`tractor::may_drive`); it turns back at a
-  dead end. `Temperament::tractor`: `TRACTOR_SPEED` at most, gentle; it never honks.
-  Cars pass it as any slow driver (`overtaking.rs`).
+  dead end. `Temperament::tractor`: `TRACTOR_SPEED` at most, gentle; it never honks nor
+  answers (`Kind::honks`). Cars pass it as any slow driver (`overtaking.rs`).
 - On the roads it appears instead of a car on a secondary, tertiary or unclassified
   road with fields or meadows beside it (`among_fields`), by `Spawner::tractor_share`
   (a hash, never the spawner's `Rng` numbers), while fewer than `ROAD_TRACTORS` are
@@ -264,8 +265,9 @@ reasonable behaviour; German lights, the numbers first guesses.
   sometimes when made to stop or slow down; answering honks nearby, a player's too, but
   no loop). The no-loop rules (keep all three): an answer is never answered; a driver
   honks at most once in `COOLDOWN` (answers too); a honk is answered by at most one car.
-  Wrecks don't honk; AI racers and drag bots aren't traffic and never honk. A car's horn
-  kind is its trim's (see "Horns" in `src/catalogue/CLAUDE.md`).
+  Wrecks and tractors don't honk; AI racers and drag bots aren't traffic and never honk.
+  A car's horn kind is its trim's (see "Horns" in `src/catalogue/CLAUDE.md`); a lorry's
+  is its air horn (`audio/horns.rs`).
 
 ### Lanes, narrow parts and one-way roads
 

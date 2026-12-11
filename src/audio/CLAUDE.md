@@ -21,7 +21,8 @@ by ear, and levels are measured from renders (see "Listening offline").
   (`audio/water.rs`, from `wading::Wade`), helicopters (`audio/heli.rs`, every `Heli` on
   screen), tires bursting (`audio/flats.rs`, from `Motion`'s wheels' `flat`) and horns
   (`audio/horns.rs`, from `Motion::lamps.horn`, the kind `items::Horn::of` the car's
-  `Looks`). The sting (`audio/sting.rs`): a car newly tinted by an event's round
+  `Looks`; a rig honking is a lorry, heard as its air horn, `horns::Kind::Lorry`, no
+  part in the catalogue). The sting (`audio/sting.rs`): a car newly tinted by an event's round
   (`looks::Tint`, an infected car), ours full wherever the camera is, others placed; a
   car first seen tinted doesn't sting, a tint going is silent.
 - The ambience (`audio/ambience.rs`), see "Ambience".

@@ -212,3 +212,50 @@ fn a_car_overtakes_a_lorry() {
     assert!(ahead > 50.0);
     assert!(slowest > LORRY_SPEED + 2.0, "it didn't wait behind");
 }
+
+/// A lorry honks as traffic does (its driver's chance is the calmest's): made to stand
+/// behind a wreck in its lane, a lorry driven aggressively honks, the server sending its
+/// horn in its rig's motion (heard as the lorry's air horn); a tractor never honks.
+#[test]
+fn a_lorry_honks_as_traffic_does() {
+    let calmest = horns::chance(&Temperament::keen(KEEN.0));
+    assert_eq!(horns::chance(&Temperament::lorry()), calmest);
+    assert!(Kind::Lorry.honks() && Kind::Car.honks() && !Kind::Tractor.honks());
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let leg = a_carriageway(&network);
+    let mut honked = 0;
+    let lorries = 6u64;
+    for seed in 0..lorries {
+        let mut lorry = TrafficCar::lorry((&network, &terrain), leg, 100.0, &mut Rng(seed));
+        let driver = lorry.driver.as_mut().unwrap();
+        driver.lanes = Some(motorway::Lanes::new(0));
+        driver.temper = Temperament {
+            aggressive: true,
+            ..Temperament::lorry()
+        };
+        let mut wreck = TrafficCar::new(world, 0, 0, leg, 400.0, Temperament::keen(1.0), 7);
+        crash(&mut wreck);
+        wreck.body.velocity = Vec3::ZERO;
+        let mut cars = vec![lorry, wreck];
+        let (mut toots, mut was) = (0, false);
+        for _ in 0..60 * 60 {
+            assert_eq!(
+                step_all((&network, &terrain), &mut cars, &[], false, 1.0 / 60.0),
+                0
+            );
+            let lorry = &cars[0];
+            let horn = lorry.rig_motion().lamps.horn;
+            assert_eq!(horn, lorry.driver.as_ref().unwrap().honker.honking());
+            toots += usize::from(horn && !was);
+            was = horn;
+        }
+        let driver = cars[0].driver.as_ref().unwrap();
+        assert!(driver.speed < STANDING, "stopped behind the wreck");
+        honked += u64::from(toots > 0);
+    }
+    println!("{honked} of {lorries} lorries honked");
+    assert!(honked >= lorries / 3, "{honked}");
+}

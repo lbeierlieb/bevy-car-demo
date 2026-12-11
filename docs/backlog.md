@@ -38,6 +38,10 @@ settled with the user.
 - Diesel clatter (traffic's lorries and tractors): its level, tones and how it follows
   revs and load, by ear (`KNOCK`, `KNOCK_TONES`, `KNOCK_HIGH`, `KNOCK_IDLE`; "Engine
   pulses" in "Audio"; `write_rig_wavs`).
+- Lorries honk and answer honks as traffic does, with the calmest driver's chance, by an
+  air horn of their own (two trumpets at 175 and 220 Hz, louder than any car's,
+  `horns::Kind::Lorry`); tractors never honk ("Lorries" in the traffic notes,
+  `write_horn_wavs`).
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
@@ -344,7 +348,7 @@ Traffic, events, the rest:
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six
-  with a diesel's clatter added; they have no horn; a player can't drive one ("Lorries" in
+  with a diesel's clatter added; a player can't drive one ("Lorries" in
   `src/traffic/CLAUDE.md`).
 - Field tractors (`traffic/fields.rs`): they work only fields beside two-way roads in
   traffic's network and come out across the field's edge onto the road, not along a

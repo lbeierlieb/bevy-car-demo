@@ -516,7 +516,7 @@ struct Driver {
     /// Its horn (`horns`).
     honker: horns::Honker,
     /// What it drives: a lorry keeps to the carriageways, a tractor off the motorway
-    /// (`ways`); neither honks.
+    /// (`ways`); a tractor never honks (`Kind::honks`).
     kind: Kind,
 }
 
@@ -527,6 +527,14 @@ pub(super) enum Kind {
     Car,
     Lorry,
     Tractor,
+}
+
+impl Kind {
+    /// Its driver honks and answers honks (by its temperament, `horns`): a car's and a
+    /// lorry's (its air horn), a tractor's never.
+    pub(super) fn honks(self) -> bool {
+        self != Kind::Tractor
+    }
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -1013,7 +1021,7 @@ fn step(
         for (_, car, realm) in &mut traffic {
             let at = car.body.position.xz();
             let car = car.into_inner();
-            if let Some(driver) = car.driver.as_mut().filter(|d| d.kind == Kind::Car) {
+            if let Some(driver) = car.driver.as_mut().filter(|d| d.kind.honks()) {
                 if driver.honker.started && !driver.honker.answer {
                     honks.push((at, Realm::of(realm), Some(listeners.len())));
                 }

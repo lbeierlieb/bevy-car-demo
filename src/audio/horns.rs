@@ -2,9 +2,10 @@
 //! seat as the car's other sounds.
 //!
 //! Every car honking around, ours too (`Motion`'s lamps say it honks, `Horn::of` its
-//! `Looks`' tree which horn; a car without one is silent): the nearest few, each in a slot
-//! of its own while it honks, placed as the other effects (panned from the camera,
-//! quieter and duller with distance).
+//! `Looks`' tree which horn; a car without one is silent), and traffic's lorries (a rig
+//! honking sounds the lorry's air horn, `Kind::Lorry`: only lorries honk of the rigs): the
+//! nearest few, each in a slot of its own while it honks, placed as the other effects
+//! (panned from the camera, quieter and duller with distance).
 //!
 //! A horn is a diaphragm driven against a stop: a tone rich in harmonics at its pitch
 //! (a sine driven into a soft clip, harder for the raspier ones) through the horn's own
@@ -21,7 +22,7 @@ use bevy::prelude::*;
 use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::items::Horn;
-use crate::looks::{Looks, Motion};
+use crate::looks::{Looks, Motion, Rig};
 
 /// Horns heard at once (the nearest), and how far (m) one is heard; as loud as our own
 /// car's within `NEAR` (m), falling with the distance beyond (faded out over the last
@@ -64,8 +65,57 @@ pub(super) struct Voice {
     buzz: (f32, f32),
 }
 
+/// What a horn sounding is: a car's (the kind fitted) or a lorry's air horn (no part in
+/// the catalogue).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Car(Horn),
+    Lorry,
+}
+
+impl Kind {
+    /// Every kind: the cars' in `Horn::ALL`'s order, then the lorry's.
+    pub(super) fn all() -> impl Iterator<Item = Kind> {
+        (Horn::ALL.into_iter().map(Kind::Car)).chain([Kind::Lorry])
+    }
+
+    /// A short name, for files and logs.
+    #[cfg(test)]
+    pub(super) fn slug(self) -> &'static str {
+        match self {
+            Kind::Car(horn) => horn.slug(),
+            Kind::Lorry => "lorry",
+        }
+    }
+
+    /// The horn of a car with these `looks`, or of a rig (traffic's lorry; none for a car
+    /// without one).
+    fn of(looks: Option<&Looks>, rig: Option<&Rig>) -> Option<Kind> {
+        match (looks, rig) {
+            (Some(looks), _) => Horn::of(&looks.build.catalogue, &looks.car).map(Kind::Car),
+            (None, Some(_)) => Some(Kind::Lorry),
+            (None, None) => None,
+        }
+    }
+}
+
 /// Each kind's voice.
-pub(super) fn voice(horn: Horn) -> &'static Voice {
+pub(super) fn voice(kind: Kind) -> &'static Voice {
+    let horn = match kind {
+        Kind::Car(horn) => horn,
+        // A lorry's air horn: two long trumpets a major third apart, deep and brassy,
+        // sliding up to pitch as the air gets the diaphragms going; the loudest.
+        Kind::Lorry => {
+            return &Voice {
+                tones: &[175.0, 220.0],
+                drive: 4.0,
+                resonance: (700.0, 1.4, 0.7),
+                level: 1.6,
+                rise: (0.88, 0.15),
+                buzz: (1.0, 0.0),
+            };
+        }
+    };
     match horn {
         // One disc, bright.
         Horn::Single => &Voice {
@@ -115,7 +165,7 @@ pub(super) fn voice(horn: Horn) -> &'static Voice {
     }
 }
 
-/// What each slot plays: the horn (its place in `Horn::ALL` + 1; 0 silent), its gain (the
+/// What each slot plays: the horn (its place in `Kind::all` + 1; 0 silent), its gain (the
 /// distance's volume) and pan, and its low-pass (Hz). Shared with the audio thread.
 #[derive(Default)]
 pub(super) struct Cues {
@@ -125,9 +175,9 @@ pub(super) struct Cues {
 impl Cues {
     /// Slot `slot` honking with `horn` (none: silent) at `gain` from `pan` (-1..1), dulled
     /// to `cutoff` (Hz).
-    pub(super) fn set(&self, slot: usize, horn: Option<Horn>, gain: f32, pan: f32, cutoff: f32) {
+    pub(super) fn set(&self, slot: usize, horn: Option<Kind>, gain: f32, pan: f32, cutoff: f32) {
         let kind = horn.map_or(0.0, |horn| {
-            (Horn::ALL.iter().position(|&h| h == horn).unwrap_or(0) + 1) as f32
+            (Kind::all().position(|k| k == horn).unwrap_or(0) + 1) as f32
         });
         for (atomic, value) in self.slots[slot].iter().zip([kind, gain, pan, cutoff]) {
             store(atomic, value);
@@ -142,23 +192,24 @@ pub(super) fn heard(distance: f32) -> (f32, f32) {
 
 /// Every car honking within `HEARD` of the camera, the nearest `SLOTS`: each keeps its
 /// slot while it honks.
+#[allow(clippy::type_complexity)]
 pub(super) fn cue(
     effects: Res<super::effects::Effects>,
     (engine, sound): (Res<super::EngineAudio>, Res<super::SoundSettings>),
     cameras: Query<&GlobalTransform, With<Camera3d>>,
-    cars: Query<(Entity, &Looks, &Motion, &GlobalTransform)>,
+    cars: Query<(Entity, AnyOf<(&Looks, &Rig)>, &Motion, &GlobalTransform)>,
     mut playing: Local<[Option<Entity>; SLOTS]>,
 ) {
     let cues = effects.horns();
     let camera = cameras.single().ok();
     let quiet = sound.master() == 0.0 || engine.hushed;
-    let mut honking: Vec<(Entity, Horn, f32, Vec3)> = Vec::new();
+    let mut honking: Vec<(Entity, Kind, f32, Vec3)> = Vec::new();
     if let (Some(camera), false) = (camera, quiet) {
-        for (entity, looks, motion, transform) in &cars {
+        for (entity, (looks, rig), motion, transform) in &cars {
             if !motion.lamps.horn {
                 continue;
             }
-            let Some(horn) = Horn::of(&looks.build.catalogue, &looks.car) else {
+            let Some(horn) = Kind::of(looks, rig) else {
                 continue;
             };
             let at = transform.translation();
@@ -193,7 +244,7 @@ pub(super) fn cue(
 #[derive(Clone, Copy, Default)]
 struct Sounding {
     /// The kind playing (or dying), and its envelope (0..1).
-    horn: Option<Horn>,
+    horn: Option<Kind>,
     envelope: f32,
     /// How long since it started (s).
     age: f32,
@@ -239,7 +290,7 @@ impl HornsVoice {
         for s in 0..SLOTS {
             let [kind, gain, pan, cutoff] = cues.slots[s].each_ref().map(read);
             let asked = (kind >= 1.0)
-                .then(|| Horn::ALL.get(kind as usize - 1).copied())
+                .then(|| Kind::all().nth(kind as usize - 1))
                 .flatten();
             let slot = &mut self.slots[s];
             if asked.is_none() && slot.envelope <= 0.0 {
@@ -316,7 +367,7 @@ mod tests {
     use super::*;
 
     /// The voice playing `horn` for `on` seconds then silent for `off`, near: the frames.
-    fn render(horn: Horn, on: f32, off: f32) -> Vec<(f32, f32)> {
+    fn render(horn: Kind, on: f32, off: f32) -> Vec<(f32, f32)> {
         let cues = Cues::default();
         let mut voice = HornsVoice::new();
         let mut frames = Vec::new();
@@ -353,7 +404,7 @@ mod tests {
     #[test]
     fn each_horn_sounds_its_tones_only_while_it_honks() {
         let rate = SAMPLE_RATE as f32;
-        for horn in Horn::ALL {
+        for horn in Kind::all() {
             let frames = render(horn, 1.0, 0.5);
             // Settled (the classic's rise done): its tones stand out of the spectrum, below
             // them (away from the classic's buzz an octave down) hardly anything.
@@ -395,7 +446,7 @@ mod tests {
     fn write_horn_wavs() {
         let dir = std::env::var("HORN_WAVS").unwrap_or(".".into());
         let rate = SAMPLE_RATE as f32;
-        for horn in Horn::ALL {
+        for horn in Kind::all() {
             let cues = Cues::default();
             let mut voice = HornsVoice::new();
             let mut frames = Vec::new();
@@ -418,6 +469,23 @@ mod tests {
             super::super::write_wav(&path, &frames);
             println!("{path}");
         }
+    }
+
+    /// The lorry's air horn is deeper than any car's, and the loudest.
+    #[test]
+    fn a_lorrys_air_horn_is_deep_and_loud() {
+        let rate = SAMPLE_RATE as f32;
+        let held = |horn: Kind| rms(&render(horn, 1.0, 0.0)[(0.3 * rate) as usize..]);
+        let lorry = held(Kind::Lorry);
+        let lowest = |horn: Kind| voice(horn).tones.iter().copied().fold(f32::MAX, f32::min);
+        for horn in Horn::ALL.map(Kind::Car) {
+            let car = held(horn);
+            println!("{}: RMS {car:.3}, lorry {lorry:.3}", horn.slug());
+            assert!(lorry > car, "{horn:?}: {car} vs {lorry}");
+            assert!(lowest(Kind::Lorry) < 0.6 * lowest(horn), "{horn:?}");
+        }
+        // A chord: two tones.
+        assert_eq!(voice(Kind::Lorry).tones.len(), 2);
     }
 
     #[test]
