@@ -2950,6 +2950,9 @@ mod tests {
                 racer.rescues,
             );
         }
+        if cars.len() > 1 {
+            println!("{route}: {} overtakes", raced.overtakes);
+        }
         if !raced.contacts.is_empty() {
             // Each run of contacts (steps less than 0.5 s apart): when it began, how long.
             let mut runs: Vec<(f32, f32)> = Vec::new();
@@ -3433,11 +3436,13 @@ mod tests {
         }
     }
 
-    /// What happened as `field` raced: the contacts between racers (pairs of slots), and
-    /// how long it took (s).
+    /// What happened as `field` raced: the contacts between racers (pairs of slots), how
+    /// often one went past another after the green (by their progress, a few metres
+    /// either way), and how long it took (s).
     #[derive(Debug, Default)]
     struct Raced {
         contacts: Vec<(usize, usize, f32)>,
+        overtakes: u32,
         time: f32,
         thought: std::time::Duration,
         thinks: u32,
@@ -3446,7 +3451,8 @@ mod tests {
     /// Races `field` round `course` (resets as `resets` says, cars colliding as `collide`
     /// says) until `done` says so or `most` seconds pass (a failure), stepping it as the
     /// server does: each brain thinks, R calls the rescue (to the last gate passed), the
-    /// cars are stepped, meet, the rescues fly; gates judged as the server does.
+    /// cars are stepped (in each other's air, if they collide), meet, the rescues fly;
+    /// gates judged as the server does.
     fn race_field(
         terrain: &Terrain,
         course: &Course,
@@ -3458,6 +3464,7 @@ mod tests {
         use crate::heli::rescue::fly;
         let mut raced = Raced::default();
         let mut step = 0u64;
+        let mut ahead_of = vec![vec![None; field.len()]; field.len()];
         while !done(raced.time, field) {
             let all: Vec<Other> = (field.iter())
                 .map(|r| Other::of(&r.car.body, &r.car.setup.hull))
@@ -3486,7 +3493,10 @@ mod tests {
                 raced.thinks += 1;
             }
             let befores: Vec<Vec2> = field.iter().map(|r| r.car.body.position.xz()).collect();
-            for (racer, input) in field.iter_mut().zip(inputs) {
+            let bodies: Vec<_> = (field.iter())
+                .map(|r| (r.car.body.clone(), r.car.setup.hull))
+                .collect();
+            for (i, (racer, input)) in field.iter_mut().zip(inputs).enumerate() {
                 if racer.car.pressed(&input).any(Button::Reset) && !racer.rescue.busy() {
                     let rule = if resets {
                         let (p, yaw) = course.reset_spot(racer.passed, racer.slot);
@@ -3502,7 +3512,15 @@ mod tests {
                     ..input
                 };
                 racer.car.drive(&input, STEP);
-                crate::sim::step_car(&mut racer.car, terrain, STEP);
+                let air = if collide && !input.away {
+                    let others = (bodies.iter().enumerate())
+                        .filter(|&(j, _)| j != i)
+                        .map(|(_, (body, hull))| (body, hull));
+                    crate::sim::slipstream::air((&racer.car.body, &racer.car.setup.hull), others)
+                } else {
+                    crate::sim::Air::CLEAR
+                };
+                crate::sim::step_car_in(&mut racer.car, terrain, None, air, STEP);
             }
             if collide {
                 for i in 0..field.len() {
@@ -3569,6 +3587,29 @@ mod tests {
                 if racer.passed < course.total() && !racer.parked {
                     let racing = (&racer.car, &racer.brain, &racer.rescue);
                     racer.log.watch(terrain, course, racing, raced.time);
+                }
+            }
+            if raced.time > COUNTDOWN as f32 {
+                // Who's ahead of whom, a few metres either way, among those racing.
+                let progress: Vec<Option<f32>> = (field.iter())
+                    .map(|r| {
+                        let racing = !r.rescue.has_car() && !r.parked;
+                        (racing && r.passed < course.total()).then(|| r.progress(course))
+                    })
+                    .collect();
+                for i in 0..field.len() {
+                    for j in i + 1..field.len() {
+                        let (Some(a), Some(b)) = (progress[i], progress[j]) else {
+                            continue;
+                        };
+                        if (a - b).abs() > 3.0 {
+                            let ahead = a > b;
+                            if ahead_of[i][j].is_some_and(|was| was != ahead) {
+                                raced.overtakes += 1;
+                            }
+                            ahead_of[i][j] = Some(ahead);
+                        }
+                    }
                 }
             }
             assert!(

@@ -288,9 +288,11 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 - Hairpins tighter than a car's lock turns: it runs wide there. The route tests allow
   its middle past the ground the line may use at such bends (`HAIRPIN_SHARE`), and the
   rest of that run until it's back.
-- Measuring: `drive_route` (every route test goes through it) prints laps, edge
+- Measuring: the tests' `race_field` steps the cars as the server does, in each other's
+  air (see "Slipstream" in `src/sim/CLAUDE.md`) where they collide. `drive_route`
+  (every route test goes through it) prints laps, edge
   distance, steps off the road's surface and past the ground the line may use, touches,
-  rescues and contacts, and asserts a clean run (every lap, no touch, never stuck or
+  rescues, contacts and overtakes, and asserts a clean run (every lap, no touch, never stuck or
   rescued, never past that ground). `measure_routes` (ignored) does it for chosen routes
   and cars without asserting, against the line kept on the road (`AI_CUT=0`,
   `Path::on_the_road`): the before and after of a change to the line. The ignored long

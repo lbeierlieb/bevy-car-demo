@@ -162,7 +162,14 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
       bots backed into each other;
     - the room taken over the whole 20 m ahead, and a hard offset limit with it;
     - aiming where the offset will be;
-    - crawling at hairpins and steering in earlier.
+    - crawling at hairpins and steering in earlier;
+    - seeking the tow: on a straight (the profile no lower for 4–8 s at its speed), the
+      nearest car ahead within 40 m going about as fast lined up behind (out of its wake
+      costing 1, followed at 0.15–0.25 s instead of `FOLLOW_TIME`), pulling out to pass
+      when within 3 m of that gap, easing off or with the straight running out: eight
+      cars on Autobahn Kurz were no quicker (most 1–4 s slower), passed no more often,
+      and touched each other where they hadn't (and the Merrow a fence, once). The
+      tow is worth only a few percent of drag at the gaps they follow at.
 - **Recovery** (`Recovery`): stuck means slow with throttle for `SLOW_TIME`, far off the
   road for `OFF_TIME`, facing back for `WRONG_TIME`, or no `PROGRESS` in `NO_PROGRESS`.
   Then R if the race allows (`Reset`; if no helicopter comes within `RESET_WAIT` it

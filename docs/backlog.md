@@ -142,6 +142,9 @@ settled with the user.
 - AI drivers: eight cars leaving a grid on a narrow on-ramp (the Güßbach loop's,
   Autobahn Kurz's) bump into each other at the start, now and then one into the fence
   (two stuck and rescued on Autobahn Kurz; `measure_routes`, `AI_TOGETHER=1`).
+- AI drivers: eight cars racing Autobahn Lang (`measure_routes`, `AI_TOGETHER=1`)
+  don't finish: those behind the first finishers get stuck just short of the finish and
+  are rescued again and again (in their air or not).
 - AI drivers: braking through a quick S-bend a car weaves up to a metre off the line,
   more than `KEEP_OFF` leaves beside a fence (grazes on Autobahn Lang's last bends).
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
@@ -439,8 +442,8 @@ Never measured:
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: a top-class formula car with an engine family of its own, after the Skerry
   (user's decision: later; "The cars and engines", Skerry).
-- Drafting, what's left ("Slipstream"): AI drivers seeking the tow; buffeting in a
-  wake; the intercooler losing effect with less airflow (no airflow input to
+- Drafting, what's left ("Slipstream"): AI drivers seeking the tow (a first try
+  wasn't kept: "AI drivers: how a bot drives", tried and dropped); buffeting in a wake; the intercooler losing effect with less airflow (no airflow input to
   `Intercooler`); traffic feeling the tow. Net tests not written: a traffic car ahead towing, a ghost
   ahead not.
 - Water: lapping at lakes and streams near the camera in the ambience's synth
