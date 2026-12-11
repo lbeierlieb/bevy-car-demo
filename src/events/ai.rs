@@ -2344,26 +2344,40 @@ impl Brain {
     }
 
     /// The offsets from the path (m, left) the car's middle can be at `s` and over the
-    /// next stretch: within the road, `SIDE_MARGIN` from its edges, and as far from the
-    /// houses, trees and fences as the line keeps (`Path::clear`) from a little behind to
+    /// next stretch: within the road, `SIDE_MARGIN` from its edges (as they close in ahead,
+    /// no farther out than it can come back from in time), and as far from the houses,
+    /// trees and fences as the line keeps (`Path::clear`) from a little behind to
     /// `ROOM_AHEAD` ahead (and `WALLS_TIME` at its speed); the line itself always.
     fn room(&self, path: &Path, s: f32, car: &Car) -> Room {
         let half = car.setup.hull.half.x;
         let ahead = s + ROOM_AHEAD;
-        // (Narrower by as much as the road narrows ahead.)
-        let narrows = ((path.width(s) - path.width(ahead)) / 2.0).max(0.0);
-        // (And by the edges a little ahead: the line crosses the road, so they move across
+        // (The edges a little ahead count too: the line crosses the road, so they move across
         // it as the car goes on.)
         let (mut right, mut left) = path.edges_at(s);
-        let reach = EDGES_TIME * car.forward_speed().max(0.0);
+        let speed = car.forward_speed().max(0.0);
+        let reach = EDGES_TIME * speed;
         for i in 1..=(reach / SPACING).ceil() as usize {
             let (r, l) = path.edges_at(s + (i as f32 * SPACING).min(reach));
             (right, left) = (right.max(r), left.min(l));
         }
-        let (road_right, road_left) = (
-            right + half + SIDE_MARGIN + narrows,
-            left - half - SIDE_MARGIN - narrows,
-        );
+        // (And where the road narrows farther ahead, as from a junction's mouth into a
+        // lane: no farther out than it can come back from by the time it gets there, at
+        // the rate its offset moves across and the car following it `FOLLOWS_LATE`.
+        // Where the road is narrowest within `MERGE_TIME` is what two side by side have.)
+        let mut narrowest = left - right;
+        if speed > 1.0 {
+            let most = (SIDEWAYS.0 + SIDEWAYS.1 * speed).min(SIDEWAYS.2);
+            for i in 1..=(NARROWS_TIME * speed / SPACING).ceil() as usize {
+                let d = i as f32 * SPACING;
+                let can = across(d / speed - FOLLOWS_LATE, most);
+                let (r, l) = path.edges_at(s + d);
+                (right, left) = (right.max(r - can), left.min(l + can));
+                if d < MERGE_TIME * speed {
+                    narrowest = narrowest.min(l - r);
+                }
+            }
+        }
+        let (road_right, road_left) = (right + half + SIDE_MARGIN, left - half - SIDE_MARGIN);
         // (The houses, trees and fences ahead as far as it takes to move across in time.)
         let walls_ahead = ahead + WALLS_TIME * car.forward_speed().max(0.0);
         let (right, left) = path.clear_between(s - car.setup.hull.half.z, walls_ahead);
@@ -2384,6 +2398,7 @@ impl Brain {
             right: road_right.max(walls.0).min(0.0) * open,
             left: road_left.min(walls.1).max(0.0) * open,
             walls,
+            narrowest: narrowest - 2.0 * (half + SIDE_MARGIN),
         }
     }
 
@@ -2485,13 +2500,25 @@ impl Brain {
             }
             cost + SLOWER_COST * (wanting - can).max(0.0)
         };
+        // Beside a car ahead at speed where the road narrows soon (no room for both there):
+        // it drops back behind it. (Slowly, as off the grid, they squeeze by.)
+        let mut most = f32::INFINITY;
+        for seen in &self.seen {
+            let clear = me.half_width + seen.across + clearance(seen);
+            let reach = me.half_length + seen.along + 1.0;
+            if speed >= CLEARANCE_SPEED
+                && (0.0..reach).contains(&seen.ahead)
+                && room.narrowest < clear
+            {
+                most = most.min((seen.speed - DROP_BACK).max(0.0));
+            }
+        }
         let spread = (0..OFFSETS)
             .map(|i| wide.right + (wide.left - wide.right) * i as f32 / (OFFSETS - 1) as f32);
         let (best, least) = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
             .map(|o| (o, cost(o)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap_or((0.0, 0.0));
-        let mut most = f32::INFINITY;
         if least >= THROUGH_COST {
             // Beside a car where the room narrows (every offset through it): where it is,
             // dropping back behind it if it's the one behind.
@@ -2582,6 +2609,9 @@ struct Room {
     /// How far right and left the houses, trees and fences leave room (m; infinite where
     /// nothing stands near): the verge goes no farther.
     walls: (f32, f32),
+    /// How far apart two cars' middles can be where the road is narrowest within
+    /// `MERGE_TIME` (m).
+    narrowest: f32,
 }
 
 impl Room {
@@ -2601,11 +2631,31 @@ impl Room {
 
 /// The road's edges count over this long ahead at its speed (s).
 const EDGES_TIME: f32 = 0.8;
+/// And where they close in, over this long, less how far across it moves meanwhile (s),
+/// the car following its offset this late (s).
+const NARROWS_TIME: f32 = 3.0;
+const FOLLOWS_LATE: f32 = 0.5;
+/// Beside a car where the road ahead within this long (s) has no room for both, the one
+/// behind drops back.
+const MERGE_TIME: f32 = 2.5;
+
+/// How far across the road (m) the offset moves in `t` s, from standing to standing (at
+/// `SIDEWAYS_ACCEL`, `most` m/s at most), as `Brain::think` moves it.
+fn across(t: f32, most: f32) -> f32 {
+    let t = t.max(0.0);
+    let speeding = most / SIDEWAYS_ACCEL;
+    if t < 2.0 * speeding {
+        SIDEWAYS_ACCEL * t * t / 4.0
+    } else {
+        most * (t - speeding)
+    }
+}
+
 /// A bend within `CORNERS_AHEAD` sharper than the first (1/m) shuts the room across the
 /// road towards the line, one as sharp as the second down to it.
 const BEND_SHUTS: (f32, f32) = (0.02, 0.06);
-/// The room across the road is the least over this far ahead (m); for the houses, trees
-/// and fences, farther by this long at its speed (s).
+/// The houses, trees and fences count over this far ahead (m) and this long more at its
+/// speed (s).
 const ROOM_AHEAD: f32 = 20.0;
 const WALLS_TIME: f32 = 1.5;
 /// Looking for another car's place along the path: this far either side of where it's

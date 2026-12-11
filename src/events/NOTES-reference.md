@@ -68,9 +68,10 @@ backlog.
 Eight cars racing each other (`AI_TOGETHER=1`,
 `AI_CARS=Corwin,Vireo,Aldine,Tessel,Bothy,Linnet,Harlow,Merrow`, the slower drivers in
 front): clean on the Hillclimb, the Grubenholz-Schleife, the Dorfrunde, the Waldrunde,
-the Rattelsdorfer Runde and the Rattelsdorf-Ebing-Sprint. On the Güßbach loop they
-tangle at the junction of its fourth checkpoint (one stuck and rescued): the backlog.
-The RING's grid isn't made for eight (they tangle right after the start).
+the Rattelsdorfer Runde, the Rattelsdorf-Ebing-Sprint and the Güßbach loop (its fourth
+checkpoint is where a wide junction's mouth narrows into a one-lane road at 120 km/h:
+the merge below). The RING's grid isn't made for eight (they tangle right after the
+start).
 
 The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`
 prints each: 40 ms the Grubenholz-Schleife, 460 ms Autobahn Lang). A bot's step
@@ -133,12 +134,18 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   through one, the verge past a slow car); it follows at `FOLLOW_GAP` + `FOLLOW_TIME`.
   - **Passing is conservative** (user's decision, after overtaking on narrow routes put
     cars on the grass). The room (`Brain::room`) is the road's `edges` a little ahead
-    (`EDGES_TIME`; narrower as the road narrows within `ROOM_AHEAD`) less the car and
-    `SIDE_MARGIN`, within the obstacle limits (looked for `WALLS_TIME` farther), and
+    (`EDGES_TIME`) less the car and `SIDE_MARGIN`; where they close in farther ahead
+    (within `NARROWS_TIME`), no farther out than the offset can come back from by then
+    (`across`, the car following it `FOLLOWS_LATE`: a room that shut only 20 m ahead
+    snapped the offsets of cars two abreast onto the line and they collided); within the
+    obstacle limits (looked for `ROOM_AHEAD` and `WALLS_TIME` farther), and
     shut towards the line through bends ahead (`BEND_SHUTS`) in proportion to speed; the
     line itself is always inside. No room beside the car ahead: it follows. The offset
     moves smoothly (`SIDEWAYS`, `SIDEWAYS_ACCEL`), never outside the room. Beside a car
-    with every offset through it, the one behind drops back (`DROP_BACK`). The pursuit
+    with every offset through it, the one behind drops back (`DROP_BACK`); so it does
+    at speed (from `CLEARANCE_SPEED`) where the road within `MERGE_TIME` has no room for
+    both (`Room::narrowest`: the merge into a lane; not slower, or cars side by side on
+    a grid wait for each other and back off). The pursuit
     target is kept on the road (`road_at`).
   - **Round a car standing in the road**: once a car in its way has stood `STOOD`, a bot
     swings out slowly (`SWING_SPEED`) if two arcs `SWING` times as wide as its lock
