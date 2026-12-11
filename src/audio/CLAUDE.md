@@ -76,6 +76,8 @@ Rules:
   (`Engine::diverted`, sent as `EngineRun::diverted`; traffic and the showroom send
   none) and their kind (`ExhaustSound::vented`). Nothing with the throttle open, nothing
   without a turbo; a supercharger's bypass is silent.
+- Dead cylinders (`Damage::dead`, sent as `EngineRun::dead`, a bit each) miss their
+  firings: a puff (`MISSED`) in their place, the cylinders counted in firing order.
 - No overrun pops (fuel cut leaves nothing to burn). A carburettor's intake roar isn't
   modelled.
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
@@ -127,8 +129,8 @@ sound around the camera. Client only, nothing sent.
 Ignored tests render to WAV, the same program every time, so renders before and after a
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
-`write_rush_wav`, `write_sting_wav`. How to run and measure them, and the levels to
-compare against: the reference.
+`write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`. How to run and measure them,
+and the levels to compare against: the reference.
 
 ### Output gotchas
 

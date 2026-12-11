@@ -161,6 +161,7 @@ pub(super) fn idling() -> EngineRun {
         fill: crate::physics::drivetrain::fill_for(0.0),
         turbo_speed: 0.0,
         diverted: 0.0,
+        dead: 0,
     }
 }
 

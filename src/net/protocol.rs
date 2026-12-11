@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 194;
+pub const PROTOCOL: u32 = 195;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -610,23 +610,39 @@ impl Wire for WheelMotion {
     }
 }
 
-fields!(EngineRun {
-    running,
-    rpm,
-    fill: fill,
-    turbo_speed,
-    diverted: diverted
-});
-
-/// How full the cylinders get: up to 4.
-fn fill(r: &mut Reader) -> Option<f32> {
-    Some(r.get::<f32>()?.clamp(0.0, 4.0))
+/// The numbers, then the dead cylinders' bits and whether it runs in one `u16` (a
+/// state's bytes count: `a_state_is_small`).
+impl Wire for EngineRun {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.rpm.put(out);
+        self.fill.put(out);
+        self.turbo_speed.put(out);
+        self.diverted.put(out);
+        let bits = (self.dead & DEAD_BITS) | u16::from(self.running) << RUNNING_BIT;
+        bits.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let rpm = r.get()?;
+        // How full the cylinders get: up to 4; air let out: up to 10 kg/s.
+        let fill = r.get::<f32>()?.clamp(0.0, 4.0);
+        let turbo_speed = r.get()?;
+        let diverted = r.get::<f32>()?.clamp(0.0, 10.0);
+        let bits: u16 = r.get()?;
+        Some(Self {
+            running: bits & 1 << RUNNING_BIT != 0,
+            rpm,
+            fill,
+            turbo_speed,
+            diverted,
+            dead: bits & DEAD_BITS,
+        })
+    }
 }
 
-/// Air let out: up to 10 kg/s.
-fn diverted(r: &mut Reader) -> Option<f32> {
-    Some(r.get::<f32>()?.clamp(0.0, 10.0))
-}
+/// `EngineRun`'s bits: a dead cylinder's each (only those an engine can have), then
+/// whether it runs.
+const DEAD_BITS: u16 = (1 << crate::physics::engine::damage::MAX_CYLINDERS) - 1;
+const RUNNING_BIT: u16 = crate::physics::engine::damage::MAX_CYLINDERS as u16;
 
 // Looks are checked when read: catalogue indices in range and sizes that make sense,
 // since they're turned into meshes and sound.

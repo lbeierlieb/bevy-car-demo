@@ -28,6 +28,8 @@ settled with the user.
   ones' name tags are green ("Infected").
 - Infected's sting: its sound and level by ear (a falling tritone stab over a thump,
   `audio/sting.rs`).
+- Engine troubles heard: a dead cylinder's firing is a puff `MISSED` of a firing's,
+  heard from other cars too (`EngineRun::dead`, "Engine pulses" in "Audio").
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
@@ -234,8 +236,8 @@ Map, water, scenery:
 Sound:
 
 - Audio: propagation delay and occlusion for other cars; no overrun pops on a
-  carburettor, no four-barrel intake roar; no misfire sound for dead cylinders; a turbo
-  without a diverter valve (`NO_DIVERTER`) doesn't flutter on lifting ("Audio").
+  carburettor, no four-barrel intake roar; a turbo without a diverter valve
+  (`NO_DIVERTER`) doesn't flutter on lifting ("Audio").
 - Ambience: the traffic hum is the loudest busy road only, from the map's classes; no
   echo for the bells; nothing in tunnels or under bridges; in a shop's scene it plays
   what the map has there; the birds are a small synthesised repertoire ("Ambience").

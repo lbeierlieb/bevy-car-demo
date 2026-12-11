@@ -177,6 +177,13 @@ impl Damage {
         alive as f32 / cylinders as f32
     }
 
+    /// The dead cylinders (that don't fire), a bit each (cylinder `i` is bit `i`).
+    pub fn dead(&self) -> u16 {
+        (self.cylinders.iter().enumerate())
+            .filter(|(_, cylinder)| cylinder.failure().is_some())
+            .fold(0, |bits, (i, _)| bits | 1 << i)
+    }
+
     /// Broken beyond running: it won't turn over, or no cylinder fires.
     pub fn wrecked(&self, cylinders: usize) -> bool {
         let rods = self.cylinders.iter().any(|cylinder| cylinder.rod >= 1.0);

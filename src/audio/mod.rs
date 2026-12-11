@@ -176,6 +176,8 @@ const CROSSFEED: f32 = 0.5;
 const CYLINDER: f32 = 0.0005;
 /// Strength of a firing off throttle, relative to full throttle.
 const IDLE_STRENGTH: f32 = 0.45;
+/// A dead cylinder's pulse, relative to a firing's: the air it pushes out unburnt.
+const MISSED: f32 = 0.12;
 /// Overall level before the soft limiter.
 const GAIN: f32 = 1.5;
 
@@ -356,6 +358,8 @@ pub struct EngineRun {
     /// Air its turbos' diverter valves let out (kg/s, all together; see
     /// `Engine::diverted`).
     pub diverted: f32,
+    /// Its dead cylinders, a bit each (see `Damage::dead`): their firings are missed.
+    pub dead: u16,
 }
 
 impl EngineRun {
@@ -367,6 +371,7 @@ impl EngineRun {
             fill: drivetrain.fill,
             turbo_speed: drivetrain.engine.turbo_speed,
             diverted: drivetrain.engine.diverted,
+            dead: drivetrain.engine.damage.dead(),
         }
     }
 }
@@ -541,6 +546,8 @@ struct Targets {
     turbo: [AtomicU32; 2],
     /// A supercharger's whine in orders of the crank's speed.
     whine: AtomicU32,
+    /// The dead cylinders' bits (`EngineRun::dead`).
+    dead: AtomicU32,
     /// Where another car is heard from: the pan (-1 left to 1 right), the low-pass's
     /// cutoff (Hz; 0 for our own car: stereo, unfiltered) and the Doppler factor.
     place: [AtomicU32; 3],
@@ -1106,6 +1113,8 @@ impl EngineVoice {
         if self.cycle.floor() != before.floor() {
             let firing = self.cycle.floor() as usize % firings;
             let (own_strength, own_late) = CYLINDERS[firing % CYLINDERS.len()];
+            // A dead cylinder only puffs out the air it took in: its firing is missed.
+            let dead = self.targets.dead.load(Ordering::Relaxed) & 1 << firing != 0;
             let jitter = JITTER_IDLE + (JITTER_LOAD - JITTER_IDLE) * self.load;
             // The gas a firing pushes out: the cylinder's size, and how full it got (more
             // on boost).
@@ -1114,7 +1123,8 @@ impl EngineVoice {
             let strength = cylinder
                 * (IDLE_STRENGTH + (1.0 - IDLE_STRENGTH) * fired)
                 * (1.0 + CYLINDER_STRENGTH * own_strength)
-                * (1.0 + jitter * self.noise());
+                * (1.0 + jitter * self.noise())
+                * if dead { MISSED } else { 1.0 };
             // Seconds of the engine's time between firings.
             let interval = 120.0 / (self.rpm.max(100.0) * firings as f32);
             let late = (CYLINDER_LATE * (own_late + 1.0) + self.sound.late[firing]) * interval;
@@ -1317,6 +1327,7 @@ impl Targets {
         };
         self.set_turbo(run.turbo_speed / TAU, share);
         self.set_valve(run.diverted);
+        self.dead.store(u32::from(run.dead), Ordering::Relaxed);
     }
 }
 
@@ -1578,6 +1589,7 @@ mod tests {
                         fill: crate::physics::drivetrain::fill_for(load),
                         turbo_speed: spool * character.turbo_limit,
                         diverted: 0.0,
+                        dead: 0,
                     }
                 };
                 // Engine speed and load over time (seconds since the segment began).
@@ -1763,6 +1775,7 @@ mod tests {
                         },
                         turbo_speed: engine.turbo_speed,
                         diverted: engine.diverted,
+                        dead: 0,
                     });
                 }
             }
@@ -2125,6 +2138,7 @@ mod tests {
             fill: crate::physics::drivetrain::fill_for(0.12),
             turbo_speed: 0.0,
             diverted: 0.0,
+            dead: 0,
         };
         targets.hear(&character, &run, 1.0);
         let mut voice = EngineVoice::new(targets);
@@ -2248,6 +2262,113 @@ mod tests {
             right = right.max(r.abs());
         }
         assert!(right > 0.05 && left < 0.01 * right, "{left} {right}");
+    }
+
+    /// Renders `runs` (one each 1/60 s) of an engine sounding like `character` as heard
+    /// from the chase camera, outside, with half a second of silence after.
+    fn render(character: &EngineCharacter, runs: &[EngineRun]) -> Vec<(f32, f32)> {
+        let targets = Arc::new(Targets::new());
+        targets.set_ground(paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0)));
+        let mut voice = EngineVoice::new(targets.clone());
+        let per_tick = SAMPLE_RATE as usize / 60;
+        let mut frames = Vec::new();
+        for run in runs {
+            targets.hear(character, run, 1.0);
+            frames.extend((0..per_tick).map(|_| voice.frame()));
+        }
+        frames.extend((0..SAMPLE_RATE as usize / 2).map(|_| (0.0, 0.0)));
+        frames
+    }
+
+    /// The engine sound of `trim`'s factory engine.
+    fn character_of(trim: &str) -> EngineCharacter {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, trim).unwrap();
+        crate::looks::Looks::of(&setup).engine
+    }
+
+    /// `seconds` of an engine running steadily at `rpm` and `fill`.
+    fn steady(seconds: f32, run: EngineRun) -> Vec<EngineRun> {
+        vec![run; (seconds * 60.0) as usize]
+    }
+
+    /// Renders a four (the Vireo 2.0's) and a V8 (the Harlow 5.0's) with a dead cylinder
+    /// to `<MISFIRE_WAV>/misfire-<engine>.wav` (default `misfire-wav`): idling healthy,
+    /// idling with the cylinder dead, then at 3000 rpm on light throttle with it dead.
+    #[test]
+    #[ignore]
+    fn write_misfire_wavs() {
+        let dir = std::env::var("MISFIRE_WAV").unwrap_or("misfire-wav".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        for (trim, name) in [("vireo.2-0", "four"), ("harlow.5-0", "v8")] {
+            let character = character_of(trim);
+            let run = |rpm: f32, load: f32, dead: u16| EngineRun {
+                running: true,
+                rpm,
+                fill: crate::physics::drivetrain::fill_for(load),
+                dead,
+                ..EngineRun::default()
+            };
+            let mut runs = steady(1.5, run(850.0, 0.12, 0));
+            runs.extend(steady(2.5, run(850.0, 0.12, 0b10)));
+            runs.extend(steady(2.5, run(3000.0, 0.3, 0b10)));
+            let path = std::path::Path::new(&dir).join(format!("misfire-{name}.wav"));
+            write_wav(&path, &render(&character, &runs));
+            println!("{}", path.display());
+        }
+    }
+
+    /// The strength of each firing over a second of a four at 1500 rpm with `dead`
+    /// cylinders, by its place in the cycle.
+    fn firings(dead: u16) -> Vec<(usize, f32)> {
+        let targets = Arc::new(Targets::new());
+        targets.set_layout(Layout::Inline4);
+        targets.hear(
+            &EngineCharacter {
+                layout: Layout::Inline4,
+                exhaust: ExhaustSound::default(),
+                turbo_limit: 0.0,
+                displacement: EngineHardware::default().displacement(),
+                whine: 0.0,
+            },
+            &EngineRun {
+                running: true,
+                rpm: 1500.0,
+                fill: 0.5,
+                dead,
+                ..EngineRun::default()
+            },
+            1.0,
+        );
+        let mut voice = EngineVoice::new(targets);
+        let mut firings = Vec::new();
+        for i in 0..2 * SAMPLE_RATE {
+            let before = voice.cycle.floor();
+            voice.frame();
+            if i >= SAMPLE_RATE && voice.cycle.floor() != before {
+                firings.push((voice.cycle.floor() as usize, voice.banks[0].strength));
+            }
+        }
+        firings
+    }
+
+    /// A dead cylinder's firing is missed, a puff where the others fire: the rhythm
+    /// limps. With every cylinder alive all fire alike.
+    #[test]
+    fn a_dead_cylinder_misses_its_firings() {
+        let healthy = firings(0);
+        let weakest = healthy.iter().map(|f| f.1).fold(f32::MAX, f32::min);
+        assert!(healthy.len() > 40, "{}", healthy.len());
+        assert!(weakest > 0.5, "{healthy:?}");
+        let limping = firings(0b100);
+        for &(cylinder, strength) in &limping {
+            if cylinder == 2 {
+                assert!(strength < 0.3 * weakest, "{limping:?}");
+            } else {
+                assert!(strength > weakest * 0.8, "{limping:?}");
+            }
+        }
+        assert!(limping.iter().filter(|f| f.0 == 2).count() >= 10);
     }
 
     #[test]
