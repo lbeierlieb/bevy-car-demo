@@ -11,6 +11,12 @@
 //! Post-processing (`grade`): a colour grade for the time of day, which can be switched
 //! off (one full-screen pass, for slow GPUs and some browsers).
 //!
+//! Motion blur (off by default, user's decision): bevy's `MotionBlur` on the 3D camera,
+//! which adds the motion vector prepass. Blended things (water, smoke, name tags, ghost
+//! cars) write no motion vectors, so they take the blur of what's behind them. A frame
+//! the camera is put somewhere (a view changed, a rescue, a shop) isn't blurred
+//! (`skip_cuts`). In the browser (WebGL 2) only without MSAA (`Blur::drawn`).
+//!
 //! The web starts on the quick settings, native on the nice ones. Only the
 //! driving apps have them; the editors always draw at the nicest.
 
@@ -18,7 +24,9 @@ use std::sync::{Arc, Mutex};
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
+use bevy::core_pipeline::prepass::MotionVectorPrepass;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
+use bevy::post_process::motion_blur::MotionBlur;
 use bevy::prelude::*;
 use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::render::render_resource::{Extent3d, TextureFormat};
@@ -48,7 +56,11 @@ impl Plugin for GraphicsPlugin {
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
             )
             .add_systems(Update, size_view)
-            .add_systems(PostUpdate, (apply, save));
+            .add_systems(PostUpdate, (apply, save))
+            .add_systems(
+                PostUpdate,
+                skip_cuts.after(bevy::transform::TransformSystems::Propagate),
+            );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(PostUpdate, present)
             .add_systems(Last, limit_frame_rate);
@@ -159,6 +171,53 @@ impl Particles {
     }
 }
 
+/// Motion blur: how long the shutter is open, as a share of a frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Blur {
+    Off,
+    Low,
+    High,
+}
+
+impl Blur {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Low, Self::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Low => "Low",
+            Self::High => "High",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::High => "high",
+        }
+    }
+
+    /// Bevy's settings for it (none: off).
+    fn motion_blur(self) -> Option<MotionBlur> {
+        let (shutter_angle, samples) = match self {
+            Self::Off => return None,
+            Self::Low => (0.35, 2),
+            Self::High => (0.75, 3),
+        };
+        Some(MotionBlur {
+            shutter_angle,
+            samples,
+        })
+    }
+
+    /// Whether it's drawn with that antialiasing: WebGL 2 can't read a multisampled depth
+    /// texture, so in the browser not with MSAA.
+    pub fn drawn(self, antialiasing: Antialiasing) -> bool {
+        self != Self::Off && !(cfg!(target_arch = "wasm32") && antialiasing == Antialiasing::Msaa)
+    }
+}
+
 /// How much of the houses is drawn (`buildings`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Buildings {
@@ -220,7 +279,7 @@ impl Crops {
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
 /// in the wind), none of what's taste (vsync, the frame rate limit and showing it, day
-/// and night, the time of day, a day's length).
+/// and night, the time of day, a day's length, motion blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
     Lowest,
@@ -370,6 +429,8 @@ pub struct Graphics {
     pub trees_sway: bool,
     /// The crops in the fields (`crops`).
     pub crops: Crops,
+    /// Motion blur (taste: no preset sets it).
+    pub motion_blur: Blur,
 }
 
 impl Default for Graphics {
@@ -402,6 +463,7 @@ impl Graphics {
         water: Buildings::Detailed,
         trees_sway: true,
         crops: Crops::Tufts,
+        motion_blur: Blur::Off,
     };
 
     fn load() -> Self {
@@ -468,6 +530,11 @@ impl Graphics {
                         graphics.crops = c;
                     }
                 }
+                ("motion_blur", key) => {
+                    if let Some(&b) = Blur::ALL.iter().find(|b| b.key() == key) {
+                        graphics.motion_blur = b;
+                    }
+                }
                 ("trees_sway", "on") => graphics.trees_sway = true,
                 ("trees_sway", "off") => graphics.trees_sway = false,
                 ("vsync", "on") => graphics.vsync = true,
@@ -514,13 +581,14 @@ impl Graphics {
         let water = self.water.key();
         let sway = if self.trees_sway { "on" } else { "off" };
         let crops = self.crops.key();
+        let blur = self.motion_blur.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self.resolution.map_or("display".into(), |p| p.to_string());
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
              time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\ntrees_sway {sway}\ncrops {crops}\n"
+             water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n"
         )
     }
 }
@@ -664,7 +732,10 @@ fn apply(
     graphics: Res<Graphics>,
     mut shadow_map: ResMut<DirectionalLightShadowMap>,
     mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
-    cameras: Query<(Entity, Ref<Camera3d>, Option<&Fxaa>), With<crate::camera::ChaseCamera>>,
+    cameras: Query<
+        (Entity, Ref<Camera3d>, Option<&Fxaa>, Option<&MotionBlur>),
+        With<crate::camera::ChaseCamera>,
+    >,
     mut fogs: Query<&mut DistanceFog, With<crate::camera::ChaseCamera>>,
 ) {
     let changed = graphics.is_changed();
@@ -678,7 +749,7 @@ fn apply(
             *config = cascades(graphics.shadows);
         }
     }
-    for (entity, added, fxaa) in &cameras {
+    for (entity, added, fxaa, blur) in &cameras {
         if !(changed || added.is_added()) {
             continue;
         }
@@ -697,12 +768,60 @@ fn apply(
             }
             _ => {}
         }
+        let wanted = graphics.motion_blur;
+        match (wanted.drawn(graphics.antialiasing), blur.is_some()) {
+            (true, _) => {
+                camera.insert(wanted.motion_blur().unwrap());
+            }
+            // Its prepass goes too, so off costs nothing.
+            (false, true) => {
+                camera.remove::<(MotionBlur, MotionVectorPrepass)>();
+            }
+            (false, false) => {}
+        }
     }
     for mut fog in &mut fogs {
         if changed || fog.is_added() {
             let (start, end) = graphics.view.fog();
             fog.falloff = FogFalloff::Linear { start, end };
         }
+    }
+}
+
+/// How far the camera may move in a frame before it counts as put somewhere (m: this
+/// much plus `CUT_SPEED` times the frame's time), and turn (radians, plus `CUT_TURN` a
+/// second).
+const CUT_MOVE: f32 = 1.0;
+const CUT_SPEED: f32 = 150.0;
+const CUT_ANGLE: f32 = 0.5;
+const CUT_TURN: f32 = 6.0;
+
+/// No motion blur in a frame the 3D camera was put somewhere (the driver's view or the
+/// look back switched, a rescue, a shop's scene): the motion vectors would smear the whole
+/// picture over the jump.
+fn skip_cuts(
+    graphics: Res<Graphics>,
+    time: Res<Time<Real>>,
+    mut cameras: Query<(&GlobalTransform, &mut MotionBlur), With<crate::camera::ChaseCamera>>,
+    mut last: Local<Option<(Vec3, Quat)>>,
+) {
+    let Ok((transform, mut blur)) = cameras.single_mut() else {
+        *last = None;
+        return;
+    };
+    let (_, rotation, place) = transform.to_scale_rotation_translation();
+    let dt = time.delta_secs();
+    let cut = last.is_none_or(|(was, turned)| {
+        was.distance(place) > CUT_MOVE + CUT_SPEED * dt
+            || turned.angle_between(rotation) > CUT_ANGLE + CUT_TURN * dt
+    });
+    *last = Some((place, rotation));
+    let Some(wanted) = graphics.motion_blur.motion_blur() else {
+        return;
+    };
+    let shutter_angle = if cut { 0.0 } else { wanted.shutter_angle };
+    if blur.shutter_angle != shutter_angle {
+        blur.shutter_angle = shutter_angle;
     }
 }
 
@@ -862,6 +981,7 @@ mod tests {
             water: Buildings::Simple,
             trees_sway: false,
             crops: Crops::Off,
+            motion_blur: Blur::Low,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);
@@ -870,6 +990,15 @@ mod tests {
         for crops in Crops::ALL {
             let graphics = Graphics { crops, ..graphics };
             assert_eq!(Graphics::parse(&graphics.text()).crops, crops);
+        }
+        // Every level of motion blur reads back; it's off by default (user's decision).
+        assert_eq!(Graphics::default().motion_blur, Blur::Off);
+        for motion_blur in Blur::ALL {
+            let graphics = Graphics {
+                motion_blur,
+                ..graphics
+            };
+            assert_eq!(Graphics::parse(&graphics.text()).motion_blur, motion_blur);
         }
         assert_eq!(
             Graphics::parse("shadows purple\nnonsense"),
@@ -905,6 +1034,7 @@ mod tests {
             day_night: false,
             time_of_day: TimeOfDay::Dusk,
             day_minutes: 96,
+            motion_blur: Blur::High,
             ..Graphics::NICEST
         };
         for preset in Preset::ALL {
@@ -919,6 +1049,7 @@ mod tests {
                 day_night: false,
                 time_of_day: TimeOfDay::Dusk,
                 day_minutes: 96,
+                motion_blur: Blur::High,
                 ..graphics
             };
             assert_eq!(back, graphics, "{preset:?} changed a matter of taste");

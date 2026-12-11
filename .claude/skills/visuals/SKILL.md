@@ -21,8 +21,8 @@ In files of their own beside this one, read the one a task needs:
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing and the time of day, tire smoke and dirt
-(`particles`), buildings, water, trees in the wind (`trees_sway`), crops, natively vsync
-and a frame rate limit, and "Show frame rate" (`fps`).
+(`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
+natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
 - Vsync, the limit and "Show frame rate" are on the central menu's Display screen but
   kept in `Graphics` (user's decision).
@@ -37,6 +37,20 @@ and a frame rate limit, and "Show frame rate" (`fps`).
   reads back as whatever preset it matches (`Preset::of`), else "Custom".
 - Comparing settings: `PRESET=… FRAMETIMES=60` in shots. On lavapipe MSAA is most of
   High's cost and shadows cost little; on a real GPU the ratios differ.
+- **Motion blur** (`motion_blur off|low|high`, `graphics::Blur`; off by default, user's
+  decision; taste, so no preset sets it): bevy's `MotionBlur` on the `ChaseCamera`, which
+  brings the motion vector prepass (off: both removed, the image as without it). It
+  runs before bloom, so before tonemapping and the grade. A frame the camera jumps
+  (view switched, look back, rescue, shop) isn't blurred (`skip_cuts`). Blended things
+  write no motion vectors and take the blur of what's behind them (a car's shadow on
+  the road smears a little too). In the browser only without MSAA (WebGL 2 can't read a
+  multisampled depth texture: `Blur::drawn`, the menu hides it then; it ran under
+  `WGPU_SETTINGS_PRIO=webgl2`). Its cost is the prepass (every opaque mesh drawn
+  twice): on lavapipe a lot with FXAA, lost in the noise beside MSAA.
+- Custom vertex shaders (`sway.wesl`, `crop.wesl`) serve the prepass too and set
+  `previous_world_position` to this frame's place: their meshes don't move, so the
+  camera's motion is blurred right and their sway isn't blurred. A new material that
+  moves vertices must do the same (or move them by last frame's too).
 - Render resolution: the 3D camera (`ChaseCamera`) always draws into an image (`View`;
   its `ImageRenderTarget::scale_factor` is the window's × the resolution, so
   `world_to_viewport` still gives window points). egui sits on a `Camera2d` of its own

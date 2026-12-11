@@ -16,7 +16,7 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles,
+    Antialiasing, Blur, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles,
     Preset as GraphicsPreset, RESOLUTIONS, Shadows, TimeOfDay, ViewDistance,
 };
 use crate::input::{
@@ -1204,6 +1204,12 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     kit::pick(ui, "Crops", &mut new.crops, &Crops::ALL, |c| {
         c.name().into()
     });
+    // In the browser not with MSAA (`Blur::drawn`).
+    if !(cfg!(target_arch = "wasm32") && new.antialiasing == Antialiasing::Msaa) {
+        kit::pick(ui, "Motion blur", &mut new.motion_blur, &Blur::ALL, |b| {
+            b.name().into()
+        });
+    }
     kit::toggle(ui, "Post-processing", &mut new.post);
     if new.post {
         kit::toggle(ui, "Day and night", &mut new.day_night);
@@ -1231,7 +1237,7 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         "Shadows, multisampling, a far view and a high resolution cost the most. FXAA \
          smooths edges cheaply. Post-processing (the time of day's colours and light) \
          is one cheap pass; switch it off if the browser struggles (it's then always \
-         day).",
+         day). Motion blur blurs what moves past fast; in the browser not with MSAA.",
     );
     if new != **graphics {
         **graphics = new;

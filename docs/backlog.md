@@ -44,6 +44,8 @@ settled with the user.
   re-pinning many numbers (the user's call).
 - Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
+- Motion blur counts as taste (no preset sets it, so High leaves it off); its Low and
+  High strengths (`graphics::Blur`).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 
@@ -308,6 +310,9 @@ On real hardware, by ear, by eye:
 - Editors: the map editor and the race editor were only tried headless.
 - Graphics presets were picked by frame times on lavapipe, never on a real GPU or in a
   browser ("Graphics settings" in the `visuals` skill).
+- Motion blur: only seen in shots on lavapipe, never on a real GPU or in a browser
+  (WebGL 2 without MSAA); its strengths (`Blur::motion_blur`) wait for the user's eye
+  ("Graphics settings" in the `visuals` skill).
 
 In a browser, on other systems:
 

@@ -205,6 +205,14 @@ or `detailed` (the graphics setting, saved: pass it each time).
   python3.withPackages (p: [p.pillow])'`): crowns' and shadows' edges change, trunk feet
   don't. WebGL 2: the same with `WGPU_SETTINGS_PRIO=webgl2` and `view near`.
 
+## Motion blur
+
+A config dir whose `graphics.cfg` says `motion_blur low` (or `high`, `off` to compare),
+on the motorway at 120 km/h, coasting: `STEP=0.03 TRAFFIC=0
+PLACE="4695.18,1486.42,100,0,33"`, 140 frames (placed earlier, the car isn't there yet):
+the guard rail and the lane dashes blur, the car stays sharp. Frame times without
+`STEP`, with `PRESET` and `FRAMETIMES`.
+
 ## Crops
 
 - Ripe grain both sides of a track: `STEP=0.05 EYE="1604,-1052,2.5,1640,-1064,1"`, 100
