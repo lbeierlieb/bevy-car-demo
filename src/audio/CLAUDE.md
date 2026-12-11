@@ -21,7 +21,9 @@ by ear, and levels are measured from renders (see "Listening offline").
   (`audio/water.rs`, from `wading::Wade`), helicopters (`audio/heli.rs`, every `Heli` on
   screen), tires bursting (`audio/flats.rs`, from `Motion`'s wheels' `flat`) and horns
   (`audio/horns.rs`, from `Motion::lamps.horn`, the kind `items::Horn::of` the car's
-  `Looks`).
+  `Looks`). The sting (`audio/sting.rs`): a car newly tinted by an event's round
+  (`looks::Tint`, an infected car), ours full wherever the camera is, others placed; a
+  car first seen tinted doesn't sting, a tint going is silent.
 - The ambience (`audio/ambience.rs`), see "Ambience".
 
 Rules:
@@ -33,8 +35,8 @@ Rules:
   (user's decision: real sound is late too).
 - `hear_others` runs in `PostUpdate` after transform propagation (shot cameras move in
   `PostUpdate`). Other cars' engines are placed by `Targets::place`.
-- The effects, water, helicopters, bursts and horns are **mixed in before the cabin**,
-  so they're softer from the driver's seat like the rest.
+- The effects, water, helicopters, bursts, horns and stings are **mixed in before the
+  cabin**, so they're softer from the driver's seat like the rest.
 - **The indicator relay is our car's only and heard from the driver's view only**
   (user's decision): `effects::relay` follows the lamps as `night` blinks them
   (`blink_lit`), added after the cabin. It follows outside too, so taking the seat
@@ -125,8 +127,8 @@ sound around the camera. Client only, nothing sent.
 Ignored tests render to WAV, the same program every time, so renders before and after a
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
-`write_rush_wav`. How to run and measure them, and the levels to compare against: the
-reference.
+`write_rush_wav`, `write_sting_wav`. How to run and measure them, and the levels to
+compare against: the reference.
 
 ### Output gotchas
 

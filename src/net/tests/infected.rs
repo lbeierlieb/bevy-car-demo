@@ -42,10 +42,17 @@ fn tints(app: &mut App) -> (Option<Rgba>, Option<Rgba>) {
     (ours[0], others[0])
 }
 
+/// How many stings a player's game played.
+fn stung(app: &App) -> u32 {
+    app.world()
+        .resource::<crate::audio::effects::Effects>()
+        .stung()
+}
+
 /// A round of Infected: two players in the lobby, the start inside the area, the fence
 /// solid on the server, a car out of the area put back in, R to a road inside; after the
 /// spread time one infected at random (their name tags coloured, their car tinted in
-/// every game), and touching the other infects them: everyone infected, it's over (no
+/// every game, a sting heard in both), and touching the other infects them: everyone infected, it's over (no
 /// tints left). Then again, and the infected one
 /// leaving: the clean one won.
 #[test]
@@ -59,6 +66,14 @@ fn infected_spreads_by_touch() {
     (server.world_mut().resource_mut::<Server>()).set_events(infected_events());
     let mut anna = player(&listener, "Anna", 0.0);
     let mut ben = player(&listener, "Ben", 6.0);
+    // Their stings counted, heard from a camera by the area's middle.
+    for app in [&mut anna, &mut ben] {
+        app.insert_resource(crate::audio::effects::Effects::unheard())
+            .init_resource::<crate::audio::SoundSettings>()
+            .add_systems(PostUpdate, crate::audio::sting::cue);
+        app.world_mut()
+            .spawn((Camera3d::default(), GlobalTransform::default()));
+    }
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 20);
     let id = |app: &App| match connection(app).status {
@@ -91,6 +106,7 @@ fn infected_spreads_by_touch() {
     // server.
     assert_eq!(tag_color(all[1]), Rgba::WHITE);
     assert_eq!(tints(all[1]), (None, None));
+    assert_eq!((stung(all[1]), stung(all[2])), (0, 0));
     let view = connection(all[1]).view.clone().unwrap();
     assert!(view.rules.private && view.rules.held_until.is_none());
     let fence = infected_events()[0].area.as_ref().unwrap().fence.len();
@@ -139,6 +155,8 @@ fn infected_spreads_by_touch() {
     let sick_tint = Some(INFECTED_TINT);
     assert_eq!(tints(all[sick]), (sick_tint, None));
     assert_eq!(tints(all[well]), (None, sick_tint));
+    // The infected hears it in their car, the other from theirs 50 m off.
+    assert_eq!((stung(all[1]), stung(all[2])), (1, 1));
     // The infected car into the clean one: everyone infected, it's over.
     let at = car(all[well]).body.position;
     teleport(all[sick], move |car| car.body.position = at + Vec3::X * 1.5);

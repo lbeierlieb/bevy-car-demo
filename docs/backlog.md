@@ -23,6 +23,8 @@ settled with the user.
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`infected.rs`, "Infected").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
   ones' name tags are green ("Infected").
+- Infected's sting: its sound and level by ear (a falling tritone stab over a thump,
+  `audio/sting.rs`).
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Road markings' looks wait for the user's judgement (a country road, a village
@@ -342,7 +344,7 @@ Traffic, events, the rest:
 - Events: a car hunt's own chat lines ("Car Hunt"); races: saving best times, rolling
   starts, a minimap ("Races and time trials").
 - Infected: never played by people (balance of the spread time and duration untried);
-  traffic drives through the fence; no sound for an infection ("Infected").
+  traffic drives through the fence ("Infected").
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on
   downforce (user's decision: later) (`ai.rs`).
 - AI drivers' line off the road: chosen for one reference car, not per car; least

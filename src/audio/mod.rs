@@ -52,6 +52,7 @@ mod horns;
 mod paths;
 mod placing;
 mod rush;
+pub(crate) mod sting;
 mod water;
 
 use placing::Reach;

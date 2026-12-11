@@ -24,6 +24,7 @@
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
 //!
 //! - **Flats**: any car's tire bursting, ours flapping on its flat (`flats`).
+//! - **Stings**: a car tinted by an event's round (infected), ours or one around (`sting`).
 //! - **Horns**: every car honking around, ours too (`horns`).
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
 //! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
@@ -244,6 +245,8 @@ struct Cues {
     flats: super::flats::Cues,
     /// The horns honking around.
     horns: super::horns::Cues,
+    /// Cars tinted (infected).
+    stings: super::sting::Cues,
     /// The wind rushing past our car.
     rush: super::rush::Cues,
 }
@@ -333,6 +336,16 @@ impl Effects {
         &self.cues.flats
     }
 
+    pub(super) fn stings(&self) -> &super::sting::Cues {
+        &self.cues.stings
+    }
+
+    /// How many stings were asked for so far, for tests.
+    #[cfg(test)]
+    pub fn stung(&self) -> u32 {
+        self.cues.stings.count()
+    }
+
     pub(super) fn horns(&self) -> &super::horns::Cues {
         &self.cues.horns
     }
@@ -367,6 +380,7 @@ pub(super) fn build(app: &mut App) {
                 super::heli::cue,
                 super::flats::cue,
                 super::horns::cue,
+                super::sting::cue,
                 super::rush::cue,
             )
                 .after(bevy::transform::TransformSystems::Propagate),
@@ -798,6 +812,7 @@ struct EffectsVoice {
     heli: super::heli::HeliVoice,
     flats: super::flats::FlatsVoice,
     horns: super::horns::HornsVoice,
+    sting: super::sting::StingVoice,
     rush: super::rush::RushVoice,
     seed: u32,
     right: Option<f32>,
@@ -914,6 +929,7 @@ impl EffectsVoice {
             heli: super::heli::HeliVoice::new(),
             flats: super::flats::FlatsVoice::new(&cues.flats),
             horns: super::horns::HornsVoice::new(),
+            sting: super::sting::StingVoice::new(&cues.stings),
             rush: super::rush::RushVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
@@ -1230,6 +1246,9 @@ impl EffectsVoice {
         let (horns_left, horns_right) = self.horns.frame(&self.cues.horns);
         left += horns_left;
         right += horns_right;
+        let (sting_left, sting_right) = self.sting.frame(&self.cues.stings);
+        left += sting_left;
+        right += sting_right;
         let (rush_left, rush_right) = self.rush.frame(&self.cues.rush);
         left += rush_left;
         right += rush_right;
