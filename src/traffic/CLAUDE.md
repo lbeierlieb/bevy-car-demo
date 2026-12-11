@@ -341,4 +341,6 @@ back right. MOBIL and the rest are assumptions.
   cars). The longer it waits, the harder it lets the new follower brake, so nobody
   waits for good. Polite drivers move left for one merging (`COURTESY`).
 - Exits: a driver keeps right from `EXIT_REACH` before its exit and moves over at the
-  last moment (`FORCE_EXIT`) whatever.
+  last moment (`FORCE_EXIT`) whatever. It moves into the right-hand lane only where that
+  runs on into the exit: a merge lane closing before it (another ramp's) would have it
+  merge out again and stop at its end in the stream's way.

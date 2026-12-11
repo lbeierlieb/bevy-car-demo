@@ -406,13 +406,12 @@ pub(super) fn lanes(
     let (across, _) = path.beside(along);
     let choice = path.choices.first().copied().unwrap_or_default();
     let exit = exit_ahead(network, driver, path).filter(|&d| d < EXIT_REACH);
-    // In the merge lane, going on in it to where it closes: merging. (Not in an exit
-    // lane, which goes on into the slip road: where the lane closes there, past the
-    // corner's start.)
-    let end = (state.lane < 0 && state.change.is_none())
-        .then(|| merge_end(path, along))
-        .flatten()
+    // Where the right-hand lane beside its path closes ahead (not an exit lane, which goes
+    // on into the slip road: where the lane closes there, past the corner's start).
+    let closes = merge_end(path, along)
         .filter(|&end| exit.is_none_or(|exit| end + 2.0 * super::CORNER < exit));
+    // In the merge lane, going on in it to where it closes: merging.
+    let end = closes.filter(|_| state.lane < 0 && state.change.is_none());
     state.merging = end.is_some();
     if state.merging && v < super::CRAWLING {
         state.waited += dt;
@@ -438,7 +437,9 @@ pub(super) fn lanes(
     }
     // A lane that ends (fewer lanes on): over to the right, whatever. So too into the exit
     // lane at the last moment.
-    let exit_lane = choice == LaneChoice::Right && across.open > OPEN;
+    // (Not a lane that closes before the exit: a merge lane on the way, which it would
+    // have to merge out of again, stopping at its end.)
+    let exit_lane = choice == LaneChoice::Right && across.open > OPEN && closes.is_none();
     let late = exit.is_some_and(|d| d < FORCE_EXIT) && exit_lane && state.lane >= 0;
     if state.lane > across.left as i8 || late {
         state.change = Some((state.lane, 0.0));
