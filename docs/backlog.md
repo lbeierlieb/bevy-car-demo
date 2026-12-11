@@ -321,9 +321,9 @@ Traffic, events, the rest:
   edge overlaps its bed are tied to its height there (`tie_overlaps`).
 - The train has no sound of its own: it rumbles as the ambience's traffic hum (no horn
   before crossings, no clatter over rail joints, no head lamps lit at night).
-- Level crossings: traffic doesn't look for room beyond one before going over, so a
-  queue may stand on the rails as the train comes (it crashes); AI racers and the
-  events' drivers don't wait for the train ("Level crossings" in
+- Level crossings: AI racers and the events' drivers don't wait for the train; traffic
+  held at a stop sign within a car's length past the rails stands on them, and one
+  that can't stop comfortably any more goes on whatever is ahead ("Level crossings" in
   `src/traffic/CLAUDE.md`).
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the

@@ -171,8 +171,14 @@ confirm (the backlog).
   crosses one ahead is held with its front `STOP_BACK` before the rails' middle
   (`Driver::train`, one of `drive`'s lines), unless it's past the line or can't stop
   comfortably any more. Without `Daytime` (tests without a server) nothing closes.
+- At every crossing, train or not, a driver doesn't go onto the rails without room past
+  them (`Driver::no_room_past_rails`, another of `drive`'s lines): where it would stop
+  for the car ahead (braking as hard as it can, `ROUND_GAP` behind one standing) or a
+  line it's held at (not a stop's before it has stood), its back must be `STOP_BACK`
+  past the rails' middle. Where the lanes cross rails is `Edge::rails` (the network's).
 - A traffic car touching a train crashes and only it is moved, as by a player's car.
-- Test: `traffic_waits_at_a_level_crossing_while_the_train_passes`.
+- Tests: `traffic_waits_at_a_level_crossing_while_the_train_passes`,
+  `a_queue_past_a_level_crossing_keeps_off_the_rails`.
 
 ### Temperaments
 

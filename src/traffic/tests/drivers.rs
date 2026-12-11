@@ -609,3 +609,166 @@ fn traffic_waits_at_a_level_crossing_while_the_train_passes() {
     assert!(waited > 5.0, "waited {waited} s");
     assert!(across, "never went across");
 }
+
+/// A queue backed up past a level crossing (a player's car standing a little way past
+/// it): the first driver fits beyond the rails and stops there, the next ones wait
+/// before them, and when the train comes over, nobody stands on the rails and nobody is
+/// hit; once the player's car is gone they drive on across.
+#[test]
+fn a_queue_past_a_level_crossing_keeps_off_the_rails() {
+    use crate::net::daytime::GameClock;
+    use crate::rail::{Railway, Train};
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let railway = Railway::new(&terrain);
+    // The lane over rails with the most room past them, and legs leading up to it
+    // for 150 m at least.
+    let legs = (0..network.edges.len() as u32)
+        .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+    let (leg, rails) = (legs.clone())
+        .filter(|&leg| network.legal(leg) && !network.edges[leg.edge as usize].single)
+        .filter_map(|leg| Some((leg, *network.rails(leg).first()?)))
+        .max_by(|a, b| {
+            let room = |(leg, r): (Leg, f32)| network.lane(leg).length() - r;
+            room(*a).total_cmp(&room(*b))
+        })
+        .expect("a lane over rails");
+    let mut route = vec![leg];
+    let mut before = rails;
+    while before < 150.0 {
+        let first = route[0];
+        let back = (legs.clone())
+            .filter(|&p| p.edge != first.edge && !network.edges[p.edge as usize].single)
+            .find(|&p| network.next(p).any(|n| n == first))
+            .expect("a way up to it");
+        before += network.lane(back).length();
+        route.insert(0, back);
+    }
+    // Where `d` before the rails is: on which leg of the route, how far along its lane.
+    let before_rails = |d: f32| {
+        let mut left = before - d;
+        for (i, &leg) in route.iter().enumerate() {
+            let length = network.lane(leg).length();
+            if left < length {
+                return (i, left);
+            }
+            left -= length;
+        }
+        unreachable!()
+    };
+    let lane = network.lane(leg);
+    let crossing = (railway.crossings[0].iter())
+        .min_by(|a, b| {
+            let d = |c: &crate::terrain::LevelCrossing| c.at.distance(lane.point(rails));
+            d(a).total_cmp(&d(b))
+        })
+        .copied()
+        .unwrap();
+    // The player's car, its back far enough past the rails for one car.
+    let world = (&catalogue, &network, &terrain);
+    let mut cars: Vec<TrafficCar> = (0..3)
+        .map(|k| {
+            let (i, s) = before_rails(60.0 + 25.0 * k as f32);
+            on_route(world, &route[i..], s, 3 + k)
+        })
+        .collect();
+    let length = 2.0 * cars[0].hull.half.z;
+    let visitor = {
+        let mut car = TrafficCar::parked(&catalogue, 0, 0);
+        let half = car.hull.half.z;
+        let at = rails + 4.5 + length + STANDSTILL_GAP + 3.0 + half;
+        let (p, d) = (lane.point(at), lane.direction(at));
+        let axle = car.wheels.wheelbase / 2.0;
+        car.body.position.y = f32::NEG_INFINITY;
+        car.place(&terrain, p + d * axle, p - d * axle, 0.0, 0.0);
+        Visitor {
+            body: car.body.clone(),
+            hull: car.hull,
+            horn: false,
+        }
+    };
+    // The train 80 s off the crossing when the cars set off.
+    let timetable = &railway.timetables[0];
+    let rate = GameClock::default().rate;
+    let arrives = |u: u32| {
+        let pose = timetable.pose(f64::from(u) * rate, rate);
+        (pose.along - crossing.along).abs() < 10.0
+    };
+    let at = (100..7200)
+        .find(|&u| arrives(u) && !(u - 80..u).any(arrives))
+        .expect("the train at the crossing");
+    let clock = GameClock::new(120.0, f64::from(at - 80) * rate / 3600.0);
+    let hull = Train::hull();
+    // Whether a car reaches onto the rails' bed (its box within 2.2 m of the line's
+    // middle there).
+    let (_, way) = terrain.rail_lines[0].at(crossing.along);
+    let on_rails = |car: &TrafficCar| {
+        let placed = car.placed_hull();
+        let across = way.perp();
+        let middle = (placed.center.xz() - crossing.at).dot(across);
+        let reach = (placed.axes.iter().zip(placed.half.to_array()))
+            .map(|(axis, half)| axis.xz().dot(across).abs() * half)
+            .sum::<f32>();
+        middle.abs() - reach < 2.2
+    };
+    let dt = 1.0 / 30.0;
+    let (mut waited, mut passed, mut across) = (0.0f32, false, 0);
+    for step in 0..150 * 30 {
+        let time = f64::from(step) * f64::from(dt);
+        let closed = railway.closed(&terrain, &clock, time);
+        let here = (closed.iter()).any(|c| c.at.distance(crossing.at) < 1.0);
+        passed |= here;
+        // The player's car drives off once the train's gone.
+        let visitors: &[Visitor] = if passed && !here {
+            &[]
+        } else {
+            std::slice::from_ref(&visitor)
+        };
+        let train = &railway.trains(&terrain, &clock, time)[0];
+        let vehicles: Vec<Vehicle> = (cars.iter().map(|car| car.vehicle(None)))
+            .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
+            .collect();
+        {
+            let mut refs: Vec<(&mut TrafficCar, Realm)> =
+                cars.iter_mut().map(|car| (car, Realm::NORMAL)).collect();
+            give_way(&network, &mut refs, &vehicles, time, dt);
+        }
+        for (i, car) in cars.iter_mut().enumerate() {
+            let overhang = vehicles[i].half_length - car.wheels.wheelbase / 2.0;
+            let driver = car.driver.as_mut().expect("driving");
+            driver.train = driver.held_by_train(overhang, &closed);
+            drive(car, i, &vehicles, &network, &terrain, dt);
+        }
+        let placed = hull.placed(train.body.position, train.body.rotation);
+        for (i, car) in cars.iter().enumerate() {
+            assert!(
+                car.placed_hull().contact(&placed).is_none(),
+                "{time:.1} s: car {i} ran into the train"
+            );
+            for other in &cars[i + 1..] {
+                assert!(car.placed_hull().contact(&other.placed_hull()).is_none());
+            }
+            if here {
+                assert!(!on_rails(car), "{time:.1} s: car {i} on the rails");
+            }
+        }
+        let standing = cars.iter().all(|c| c.driver.as_ref().unwrap().speed < 0.1);
+        if standing && here {
+            waited += dt;
+        }
+        across = (cars.iter())
+            .filter(|c| (c.body.position.xz() - crossing.at).dot(lane.direction(rails)) > 10.0)
+            .count();
+        if across == 3 {
+            break;
+        }
+    }
+    println!("the queue stood {waited:.1} s while the train came by; {across} across in the end");
+    assert!(passed, "the train came");
+    assert!(
+        waited > 5.0,
+        "the queue stood while the train came: {waited} s"
+    );
+    assert_eq!(across, 3, "all drove on across");
+}

@@ -336,12 +336,32 @@ pub(super) fn drive(
         .map(|(_, gap, speed)| (gap, speed));
     // Held at a narrow part's waiting line: as for a car standing with its back there.
     // Or where it gives way at a junction.
-    // Or before a level crossing the train is on or coming to.
+    // Or before a level crossing the train is on or coming to, or without room past it
+    // (where it would stop: the car ahead or a line it's held at, but a stop's, where it
+    // must stand first).
+    let held = [
+        driver.narrow.filter(|a| a.held).map(|a| a.to_line),
+        (driver.give)
+            .filter(|g| {
+                let junction = &network.junctions.list[g.junction as usize];
+                let rule = junction.entrances[junction.turns[g.turn].entrance].rule;
+                let stop = junction.lights.is_none() && rule == junctions::Rule::Stop;
+                g.held && (g.stood || !stop)
+            })
+            .map(|g| g.to_line),
+    ];
+    let room = driver.no_room_past_rails(
+        (network, &path),
+        (overhang, 2.0 * vehicles[me].half_length),
+        leader,
+        &held.into_iter().flatten().collect::<Vec<_>>(),
+    );
     let lines = [
         driver.narrow.filter(|a| a.held).map(|a| a.to_line),
         driver.give.filter(|g| g.held).map(|g| g.to_line),
         merge_line,
         driver.train,
+        room,
     ];
     let mut by_line = false;
     for to_line in lines.into_iter().flatten() {
