@@ -106,23 +106,25 @@ struct Particle {
 }
 
 /// A wheel on the ground this frame (see `tread`).
-struct Tread {
-    center: Vec3,
+pub(crate) struct Tread {
+    pub center: Vec3,
     /// How far it moved since the frame before, as drawn (m/s, world).
-    moved: Vec3,
+    pub moved: Vec3,
     /// Its speed over the ground (flattened on it, m/s), and what it rolls (m/s).
-    velocity: Vec3,
-    rolling: f32,
-    ground: crate::terrain::Ground,
+    pub velocity: Vec3,
+    pub rolling: f32,
+    /// Where it points, flattened on the ground (a unit vector, or zero).
+    pub forward: Vec3,
+    pub ground: crate::terrain::Ground,
 }
 
 /// What a wheel was doing the frame before.
 #[derive(Clone, Copy, Default)]
-struct WheelTrack {
+pub(crate) struct WheelTrack {
     center: Vec3,
     spin: f32,
     /// Its tread's speed over the ground (m/s, world), smoothed.
-    slip: Vec3,
+    pub slip: Vec3,
     /// Particles owed but not yet emitted (fractions carry over).
     owed: [f32; 2],
 }
@@ -371,7 +373,7 @@ fn particle(
 /// (its slip smoothed, reset where the car was put somewhere or the wheel is off the
 /// ground).
 #[allow(clippy::too_many_arguments)]
-fn tread(
+pub(crate) fn tread(
     track: &mut WheelTrack,
     fresh: bool,
     dt: f32,
@@ -418,6 +420,7 @@ fn tread(
         moved,
         velocity,
         rolling,
+        forward,
         ground,
     })
 }

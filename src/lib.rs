@@ -75,6 +75,7 @@ pub mod spec;
 pub mod spray;
 pub mod storage;
 pub mod terrain;
+pub mod tire_marks;
 pub mod trade;
 pub mod traffic;
 pub mod trees;
@@ -189,7 +190,7 @@ impl Plugin for CorePlugin {
                 traffic::lights::LightsPlugin,
                 traffic::parked::ShowParkedPlugin,
                 rail::show::ShowTrainsPlugin,
-                spray::SprayPlugin,
+                (spray::SprayPlugin, tire_marks::TireMarksPlugin),
                 blended::BlendedPlugin,
                 (wading::WadingPlugin, wake::WakePlugin),
             ),

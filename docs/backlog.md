@@ -27,6 +27,9 @@ settled with the user.
   `audio/sting.rs`).
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
+- Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
+  many), fading from 60 s to gone at 120 s, darkest at 55 % (`FADE`, `DARKEST`,
+  `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
 - Road markings' looks wait for the user's judgement (a country road, a village
   junction, the motorway, day and night).
 - Open country's density; avenue trees solid close to the road's edge; generated field
@@ -207,8 +210,9 @@ Map, water, scenery:
   stream; a car's body doesn't push water (visuals skill, "Wading: wake, wet cars").
 - Wading: the wet look is one line per car, the windows and lamps never get wet, no
   drips while drying.
-- Tire smoke and dirt: soft particles, dirt left on the cars, tire marks (`visuals`
-  skill).
+- Tire smoke and dirt: soft particles, dirt left on the cars (`visuals` skill).
+- Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
+  dirt (`tire_marks.rs`).
 - Widebody fenders and rear flares have model pieces only on the Pipit; the other
   models draw a widebody fender as the stock one and no flares ("Car models", "The
   chassis shop").

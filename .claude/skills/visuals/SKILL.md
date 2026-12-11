@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -20,8 +20,8 @@ In files of their own beside this one, read the one a task needs:
 (`Graphics::NICEST`). `Graphics` (`graphics.cfg`) holds the settings, all applied live:
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
-`graphics::by_display`), post-processing and the time of day, tire smoke and dirt
-(`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
+`graphics::by_display`), post-processing and the time of day, tire smoke, dirt and
+tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
 - Vsync, the limit and "Show frame rate" are on the central menu's Display screen but
@@ -106,6 +106,8 @@ bounding box's, in the world), farthest first, and write no depth.
   of the pipeline's depth bias again), as a chunk's water is sorted by the chunk's
   middle. So nothing blended is ever seen through the water: a ghost car's wheels under
   the surface show as if there were none.
+- Tire marks are drawn right after the water (`tire_marks::DRAWN`, half of
+  `DRAWN_FIRST`, likewise only the order).
 - The spray's and the wake's meshes are rebuilt every frame, so they're queued anew each
   time, by the middle of their quads (their entities sit at the camera, which doesn't
   count).
@@ -129,6 +131,25 @@ players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` a
   (`PostUpdate` in `PlaceTags`), dimmed by `grade::Darkness`; its entity sits at the
   camera (vertices relative to it). `Graphics::particles` sets how many.
 - Shots: a burnout, in the `screenshots` skill's `recipes.md`.
+
+## Tire marks (`src/tire_marks.rs`)
+
+`TireMarksPlugin` in `CorePlugin`: dark streaks where a wheel slides or spins on
+asphalt (cobbles fainter, nothing elsewhere), for every car the spray takes, from the
+same slip (`spray::tread`, so remote cars and traffic by their `Moving`). The module's
+header has the rules.
+- A ring of meshes of `BLOCK` segments each; the newest segment overwrites the oldest.
+  Only the block written to is uploaded again: the fade is the shader's
+  (`shaders/tire_marks.wesl`, from each end's time laid in the first UV and the clock
+  in the uniform), so a mark's look never needs the mesh changed.
+- `Graphics::particles` sets how many blocks (off: none, all marks gone); changing it
+  clears them (`Marks::resize`).
+- Lie `LIFT` over the physics' ground (over the asphalt's ribbon and its paint) with a
+  pipeline depth bias of their own (`BIAS`, set in `specialize`); the material's
+  `depth_bias` is only the order (`DRAWN`: after the water, before everything else
+  blended), so the smoke is always drawn over them.
+- Unlit near-black: blended, they darken whatever is under them, day or night.
+- Tests lay marks with `Marks::lay` from a `Contact` alone.
 
 ## Delineator posts (`src/delineators.rs`)
 
