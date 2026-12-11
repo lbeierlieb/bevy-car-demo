@@ -577,20 +577,28 @@ impl Shadow {
     /// Moves the car to `spot`, as it was otherwise (a rescue under way lets go). A car not
     /// started yet starts there.
     pub fn put(&mut self, terrain: &Terrain, spot: Spot) {
-        match &mut self.car {
-            Some(car) => {
-                if let Some((_, strapped)) = self.run.take() {
-                    strapped.undo(car);
-                }
-                spot.put(car, terrain);
-                // (Maybe another car, lent or given back: the state checked was the old one's.)
-                self.sound.clear();
-                self.rescue.let_go();
-                self.moved = self.moved.wrapping_add(1);
-                self.tell(self.done);
-            }
-            None => self.anchor = Some(spot),
+        if self.car.is_some() {
+            self.change(|car| spot.put(car, terrain));
+        } else {
+            self.anchor = Some(spot);
         }
+    }
+
+    /// Changes the car by `change` (off a dyno's rollers), as a move: a rescue under way
+    /// lets go, and the player's game takes up the car as it is now. Nothing without a car.
+    pub fn change(&mut self, change: impl FnOnce(&mut Car)) {
+        let Some(car) = &mut self.car else {
+            return;
+        };
+        if let Some((_, strapped)) = self.run.take() {
+            strapped.undo(car);
+        }
+        change(car);
+        // (Maybe another car, lent or given back: the state checked was the old one's.)
+        self.sound.clear();
+        self.rescue.let_go();
+        self.moved = self.moved.wrapping_add(1);
+        self.tell(self.done);
     }
 
     /// Where a car built while there's none (`take_car`) starts.
