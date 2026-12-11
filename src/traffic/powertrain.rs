@@ -157,6 +157,38 @@ impl Powertrain {
         }
     }
 
+    /// The lorry's (`lorry.rs`): a made-up turbo-diesel six of about 13 litres (its sound,
+    /// `lorry::ENGINE`) and a twelve-speed automated gearbox, cruising at about 1200 rpm.
+    pub fn lorry() -> Arc<Self> {
+        static LORRY: std::sync::OnceLock<Arc<Powertrain>> = std::sync::OnceLock::new();
+        LORRY
+            .get_or_init(|| {
+                Arc::new(Self {
+                    gears: vec![
+                        14.9, 11.6, 9.0, 7.0, 5.6, 4.4, 3.4, 2.6, 2.05, 1.6, 1.27, 1.0,
+                    ],
+                    final_drive: 2.85,
+                    radius: super::lorry::RADIUS,
+                    idle: super::lorry::IDLE,
+                    redline: 2100.0,
+                    shift_time: 0.8,
+                    drag_area: 6.0,
+                    turbo_limit: super::lorry::ENGINE.turbo_limit,
+                    torque: vec![
+                        (0.0, 0.0),
+                        (600.0, 1500.0),
+                        (1000.0, 2500.0),
+                        (1400.0, 2500.0),
+                        (1800.0, 2100.0),
+                        (2100.0, 1700.0),
+                        (2400.0, 0.0),
+                    ],
+                    automatic: false,
+                })
+            })
+            .clone()
+    }
+
     /// Most torque the engine makes at `rpm` (N·m).
     fn torque_at(&self, rpm: f32) -> f32 {
         curve(&self.torque, rpm)

@@ -33,7 +33,7 @@ use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading}
 use crate::catalogue::{Current, Shared};
 use crate::events::Listed;
 use crate::heli::HeliPose;
-use crate::looks::{Ghost, Looks, Motion, Moving, WheelMotion};
+use crate::looks::{Bulk, Ghost, Looks, Motion, Moving, Rig, WheelMotion};
 use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
@@ -449,6 +449,8 @@ pub struct Connection {
     timeline: Option<(u32, f64)>,
     /// What we've been told of each car (a state may overtake it, or come later).
     known: HashMap<CarId, Known>,
+    /// The body models of rigs we've asked the server for (`ToClient::Rig`).
+    models_asked: HashSet<u64>,
     /// The other players the server shows on our map, and when each was heard of (s).
     map: HashMap<PlayerId, (MapPlayer, f64)>,
     /// When we last said we're still here (`Here`) (s).
@@ -662,6 +664,7 @@ impl Connection {
             clock: ClockOffset::default(),
             timeline: None,
             known: HashMap::new(),
+            models_asked: HashSet::new(),
             map: HashMap::new(),
             sent: f64::NEG_INFINITY,
             unanswered: VecDeque::new(),
@@ -838,10 +841,12 @@ impl Connection {
     }
 }
 
-/// A car's looks and name as we were told, and when it was last heard of (s).
+/// A car's looks (or a rig's) and name as we were told, and when it was last heard of
+/// (s).
 #[derive(Default)]
 struct Known {
     looks: Option<Looks>,
+    rig: Option<Rig>,
     tag: Option<NameTag>,
     heard: f64,
 }
@@ -932,12 +937,12 @@ impl RemoteCar {
     fn body_at(
         &self,
         connection: &Connection,
-        looks: &Looks,
+        bulk: &Bulk,
         step: u32,
         heard: f64,
     ) -> Option<RigidBody> {
         let time = connection.meet_time(step, heard, self.id, self.states.back()?);
-        Some(body_of(&self.at(time).0, looks))
+        Some(body_of(&self.at(time).0, bulk))
     }
 
     /// Where it is at `time` (the server's clock), the state that's from and how long after
@@ -971,8 +976,8 @@ impl RemoteCar {
 }
 
 /// A body moving as `at`.
-fn body_of(at: &Kinematics, looks: &Looks) -> RigidBody {
-    let mut body = RigidBody::new(at.position, at.rotation, looks.mass, looks.inertia);
+fn body_of(at: &Kinematics, bulk: &Bulk) -> RigidBody {
+    let mut body = RigidBody::new(at.position, at.rotation, bulk.mass, bulk.inertia);
     body.velocity = at.velocity;
     body.angular_velocity = at.angular_velocity;
     body
@@ -1053,11 +1058,31 @@ fn receive(
             ToClient::Looks { car, looks } => {
                 for (entity, remote, shown, _) in &cars {
                     if remote.id == car && shown != Some(&*looks) && !gone.contains(&entity) {
-                        commands.entity(entity).try_insert((*looks).clone());
+                        let bulk = Bulk::of_looks(&looks);
+                        commands.entity(entity).try_insert(((*looks).clone(), bulk));
                     }
                 }
                 let known = connection.known.entry(car).or_default();
                 known.looks = Some(*looks);
+                known.heard = now;
+            }
+            ToClient::Rig { car, rig } => {
+                // Its body model, if we haven't got it (asked once).
+                if crate::body::Model::get(rig.model).is_none()
+                    && connection.models_asked.insert(rig.model)
+                {
+                    connection.say(&ToServer::Model {
+                        fingerprint: rig.model,
+                    });
+                }
+                for (entity, remote, ..) in &cars {
+                    if remote.id == car && !gone.contains(&entity) {
+                        let bulk = Bulk::of_rig(&rig);
+                        commands.entity(entity).try_insert(((*rig).clone(), bulk));
+                    }
+                }
+                let known = connection.known.entry(car).or_default();
+                known.rig = Some(*rig);
                 known.heard = now;
             }
             ToClient::Tag { car, tag } => {
@@ -1380,7 +1405,10 @@ fn receive(
         ));
         if let Some(known) = connection.known.get(&id) {
             if let Some(looks) = &known.looks {
-                entity.insert(looks.clone());
+                entity.insert((looks.clone(), Bulk::of_looks(looks)));
+            }
+            if let Some(rig) = &known.rig {
+                entity.insert((rig.clone(), Bulk::of_rig(rig)));
             }
             if let Some(tag) = &known.tag {
                 entity.insert(Tag(tag.clone()));
@@ -1421,19 +1449,28 @@ fn pace(
     }
 }
 
-/// Gives a remote car its looks and name once they're here: a state can overtake them
-/// (it comes as a datagram, they come over the stream) and spawn the car first.
+/// Gives a remote car its looks (or rig) and name once they're here: a state can
+/// overtake them (it comes as a datagram, they come over the stream) and spawn the car
+/// first.
+#[allow(clippy::type_complexity)]
 fn dress_cars(
     mut commands: Commands,
     connection: Res<Connection>,
-    cars: Query<(Entity, &RemoteCar, Has<Looks>, Has<Tag>)>,
+    cars: Query<(Entity, &RemoteCar, Has<Looks>, Has<Rig>, Has<Tag>)>,
 ) {
-    for (entity, car, has_looks, has_tag) in &cars {
+    for (entity, car, has_looks, has_rig, has_tag) in &cars {
         let Some(known) = connection.known.get(&car.id) else {
             continue;
         };
         if !has_looks && let Some(looks) = &known.looks {
-            commands.entity(entity).insert(looks.clone());
+            commands
+                .entity(entity)
+                .insert((looks.clone(), Bulk::of_looks(looks)));
+        }
+        if !has_rig && let Some(rig) = &known.rig {
+            commands
+                .entity(entity)
+                .insert((rig.clone(), Bulk::of_rig(rig)));
         }
         if !has_tag && let Some(tag) = &known.tag {
             commands.entity(entity).insert(Tag(tag.clone()));
@@ -1536,6 +1573,7 @@ type RemoteParts = (
     &'static mut Motion,
     &'static mut Moving,
     Option<&'static Looks>,
+    Option<&'static Bulk>,
     Has<Ghost>,
     Has<Tag>,
 );
@@ -1567,7 +1605,8 @@ fn move_cars(
     let dt = drawn_at.map_or(0.0, |before| (at - before).max(0.0) as f32);
     *drawn_at = Some(at);
     let step = connection.last_step();
-    for (entity, mut car, mut transform, mut motion, mut moving, looks, ghost, tagged) in &mut cars
+    for (entity, mut car, mut transform, mut motion, mut moving, looks, bulk, ghost, tagged) in
+        &mut cars
     {
         let car = &mut *car;
         let latest = car.states.back().unwrap();
@@ -1630,7 +1669,7 @@ fn move_cars(
             .drawn
             .stand(&terrain, pose, &mut motion.wheels, stance, dt);
         (transform.translation, transform.rotation) = pose;
-        car.body = looks.map(|looks| body_of(&by_now, looks));
+        car.body = bulk.map(|bulk| body_of(&by_now, bulk));
         car.met = time;
     }
 }
@@ -1641,7 +1680,7 @@ fn place_bodies(
     time: Res<Time<Real>>,
     fixed: Res<Time<Fixed>>,
     connection: Res<Connection>,
-    mut cars: Query<(&mut RemoteCar, &Looks)>,
+    mut cars: Query<(&mut RemoteCar, &Bulk)>,
 ) {
     let (Some(step), Some(heard)) = (
         connection.last_step(),
@@ -1649,8 +1688,8 @@ fn place_bodies(
     ) else {
         return;
     };
-    for (mut car, looks) in &mut cars {
-        car.body = car.body_at(&connection, looks, step, heard);
+    for (mut car, bulk) in &mut cars {
+        car.body = car.body_at(&connection, bulk, step, heard);
         if let Some(latest) = car.states.back() {
             car.met = connection.meet_time(step, heard, car.id, latest);
         }
@@ -2009,14 +2048,14 @@ fn haunt(
     mut commands: Commands,
     (wants, spectating): (Res<WantsGhost>, Option<Res<Spectating>>),
     cars: Query<(Entity, &Car, Has<Ghost>)>,
-    remote: Query<(&RemoteCar, &Looks)>,
+    remote: Query<(&RemoteCar, &Bulk)>,
 ) {
     if let Ok((entity, car, ghost)) = cars.single() {
         let overlapping = || {
             let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
-            (remote.iter()).any(|(other, looks)| {
+            (remote.iter()).any(|(other, bulk)| {
                 (other.body.as_ref()).is_some_and(|body| {
-                    let other = looks.hull.placed(body.position, body.rotation);
+                    let other = bulk.hull.placed(body.position, body.rotation);
                     hull.contact(&other).is_some()
                 })
             })
@@ -2034,7 +2073,7 @@ fn haunt(
 
 /// The remote cars that can be run into (not ghosts).
 pub(super) type SolidCars<'w, 's> =
-    Query<'w, 's, (&'static RemoteCar, &'static Looks), Without<Ghost>>;
+    Query<'w, 's, (&'static RemoteCar, &'static Bulk), Without<Ghost>>;
 
 /// Our car pushes itself off the remote cars it runs into. Those aren't moved for
 /// good (the other player's game pushes theirs off ours, the server its traffic), but are
@@ -2043,11 +2082,11 @@ pub(super) type SolidCars<'w, 's> =
 fn push_off_remote_cars(
     time: Res<Time>,
     mut cars: Query<&mut Car, (Without<Ghost>, Without<ServerDriven>)>,
-    mut remote: Query<(&mut RemoteCar, &Looks), Without<Ghost>>,
+    mut remote: Query<(&mut RemoteCar, &Bulk), Without<Ghost>>,
 ) {
     let dt = time.delta_secs();
     let others: Vec<(CarId, RigidBody, Obb)> = (remote.iter())
-        .filter_map(|(car, looks)| Some((car.id, car.body.clone()?, looks.hull)))
+        .filter_map(|(car, bulk)| Some((car.id, car.body.clone()?, bulk.hull)))
         .collect();
     if let Ok(mut car) = cars.single_mut() {
         for touch in push_off(&mut car, &others, dt) {
@@ -2106,9 +2145,9 @@ pub(super) fn others_at(
     remote: &SolidCars,
 ) -> Vec<(CarId, RigidBody, Obb)> {
     (remote.iter())
-        .filter_map(|(car, looks)| {
-            let body = car.body_at(connection, looks, step, heard)?;
-            Some((car.id, body, looks.hull))
+        .filter_map(|(car, bulk)| {
+            let body = car.body_at(connection, bulk, step, heard)?;
+            Some((car.id, body, bulk.hull))
         })
         .collect()
 }

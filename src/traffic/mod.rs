@@ -26,7 +26,8 @@
 //! Drivers come in temperaments (`Temperament`: calm to keen, some aggressive) and pass
 //! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`). On
 //! the motorway they keep right, change lanes to pass, merge and leave by the ramps
-//! (`motorway.rs`).
+//! (`motorway.rs`). Lorries (`lorry.rs`) drive the motorway's carriageways only, slower,
+//! in the right lane; they aren't catalogue cars, so others see them as a `Rig`.
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
@@ -37,6 +38,9 @@ mod driver;
 mod horns;
 pub mod junctions;
 pub mod lights;
+mod lorry;
+#[cfg(test)]
+pub(crate) use lorry::a_rig;
 mod motorway;
 mod narrows;
 pub mod network;
@@ -54,7 +58,7 @@ use bevy::prelude::*;
 use crate::body::Wheels;
 use crate::car::{CarSetup, body_box};
 use crate::catalogue::{Current, Shared};
-use crate::looks::{Lamps, Looks, Motion, WheelMotion};
+use crate::looks::{Lamps, Looks, Motion, Rig, WheelMotion};
 use crate::physics::GRAVITY;
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
@@ -214,6 +218,14 @@ const MERGE_ACCELERATION: f32 = 2.5;
 /// Passing, drivers speed up this hard (m/s², the intelligent driver model's; more than any
 /// car gives, so as hard as theirs can), with all the engine.
 const PASS_ACCELERATION: f32 = 8.0;
+/// Lorries (`lorry.rs`): the share of the cars on the motorway's carriageways that are
+/// lorries, their cruising speed (m/s; German lorries may go 80 km/h and mostly go a
+/// little more), acceleration and comfortable braking (m/s²) and time gap (s). Guesses.
+const LORRY_SHARE: f32 = 0.15;
+const LORRY_SPEED: f32 = 85.0 / 3.6;
+const LORRY_ACCELERATION: f32 = 0.5;
+const LORRY_BRAKING: f32 = 1.5;
+const LORRY_GAP: f32 = 2.0;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -357,24 +369,37 @@ impl FactoryLooks {
     }
 }
 
-/// Gives every traffic car the looks of its chassis, and shows how it moves: where its
-/// centre of mass is (its `Transform`, as for any car with `Looks`), its wheels rolling
-/// and steering on a suspension at rest, and its engine idling.
+/// Gives every traffic car the looks of its chassis (a lorry its rig), and shows how it
+/// moves: where its centre of mass is (its `Transform`, as for any car with `Looks`), its
+/// wheels rolling and steering on a suspension at rest, and its engine idling.
+#[allow(clippy::type_complexity)]
 fn show(
     mut commands: Commands,
     catalogue: Res<Current>,
     mut factory: ResMut<FactoryLooks>,
-    mut new: Query<(Entity, &TrafficCar, &mut Transform), Without<Looks>>,
+    mut new: Query<(Entity, &TrafficCar, &mut Transform), (Without<Looks>, Without<Rig>)>,
     mut cars: Query<(&TrafficCar, &Looks, &mut Transform, &mut Motion)>,
+    mut rigs: Query<(&TrafficCar, &Rig, &mut Transform, &mut Motion), Without<Looks>>,
 ) {
     for (entity, car, mut transform) in &mut new {
+        if let Some(rig) = &car.rig {
+            *transform = car.transform(rig.body_offset);
+            commands
+                .entity(entity)
+                .insert((car.rig_motion(), rig.clone()));
+            continue;
+        }
         let looks = factory.get(&catalogue, car.chassis, car.paint);
-        *transform = car.transform(&looks);
+        *transform = car.transform(looks.body_offset);
         commands.entity(entity).insert((car.motion(&looks), looks));
     }
     for (car, looks, mut transform, mut motion) in &mut cars {
-        *transform = car.transform(looks);
+        *transform = car.transform(looks.body_offset);
         *motion = car.motion(looks);
+    }
+    for (car, rig, mut transform, mut motion) in &mut rigs {
+        *transform = car.transform(rig.body_offset);
+        *motion = car.rig_motion();
     }
 }
 
@@ -390,9 +415,11 @@ pub struct TrafficCar {
     pub id: u32,
     /// Whether it crashed.
     pub crashed: bool,
-    /// What it looks like: its chassis and paint (in the catalogue).
+    /// What it looks like: its chassis and paint (in the catalogue), or the rig it is
+    /// (a lorry, `lorry.rs`).
     pub chassis: usize,
     pub paint: usize,
+    pub rig: Option<Rig>,
     /// Its reference point is the body's design origin (on the ground midway between the
     /// axles); the centre of mass is above it.
     pub body: RigidBody,
@@ -460,6 +487,8 @@ struct Driver {
     joining: bool,
     /// Its horn (`horns`).
     honker: horns::Honker,
+    /// A lorry's: it keeps to the carriageways (`ways`) and never honks.
+    lorry: bool,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -553,6 +582,31 @@ impl TrafficCar {
         // Someone drives it.
         let driver = crate::car::driver_place(&catalogue.chassis[chassis]);
         car.body.load(crate::car::DRIVER_MASS, driver);
+        let shifter = Shifter::new(
+            // Half the cars of a chassis with automatic trims are automatics (user's
+            // decision), by a bit of the driver's seed.
+            (seed >> 40 & 1 == 1)
+                .then(|| Powertrain::automatic(catalogue, chassis))
+                .flatten()
+                .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
+            temper.eager,
+        );
+        car.drive_off((network, terrain), (leg, s), temper, (seed, shifter), false);
+        car
+    }
+
+    /// Its driver sets off with its front axle `s` along `leg`'s lane at a little under
+    /// the limit (on the motorway at its speed), shifting with `shifter`; a lorry's
+    /// driver if `lorry`.
+    fn drive_off(
+        &mut self,
+        (network, terrain): (&Network, &Terrain),
+        (leg, s): (Leg, f32),
+        temper: Temperament,
+        (seed, shifter): (u64, Shifter),
+        lorry: bool,
+    ) {
+        let car = self;
         let wheels = car.wheels;
         let mut driver = Driver {
             route: VecDeque::from([leg]),
@@ -577,15 +631,8 @@ impl TrafficCar {
             lanes: None,
             joining: false,
             honker: horns::Honker::new(seed),
-            shifter: Shifter::new(
-                // Half the cars of a chassis with automatic trims are automatics (user's
-                // decision), by a bit of the driver's seed.
-                (seed >> 40 & 1 == 1)
-                    .then(|| Powertrain::automatic(catalogue, chassis))
-                    .flatten()
-                    .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
-                temper.eager,
-            ),
+            shifter,
+            lorry,
         };
         driver.plan(network);
         let path = &mut driver.path;
@@ -601,7 +648,7 @@ impl TrafficCar {
         } else {
             0.8
         };
-        driver.speed = share * temper.speed * lowest;
+        driver.speed = (share * temper.speed * lowest).min(temper.top);
         driver.shifter.cruise(driver.speed);
         let (front, direction) = path.point(0.0);
         driver.rear = front - direction * wheels.wheelbase;
@@ -613,7 +660,6 @@ impl TrafficCar {
         };
         car.place(terrain, front, driver.rear, driver.speed, 0.0);
         car.driver = Some(driver);
-        car
     }
 
     /// A car of `chassis` and `paint` (in `catalogue`) without a driver, at the origin.
@@ -641,6 +687,7 @@ impl TrafficCar {
             crashed: false,
             chassis,
             paint,
+            rig: None,
             body,
             hull,
             wheels,
@@ -652,10 +699,11 @@ impl TrafficCar {
         }
     }
 
-    /// Where its centre of mass is, for a car that `looks` so (its `Transform`).
-    pub fn transform(&self, looks: &Looks) -> Transform {
+    /// Where its centre of mass is, for a car whose design frame is `body_offset` from it
+    /// (its `Looks`' or `Rig`'s): its `Transform`.
+    pub fn transform(&self, body_offset: Vec3) -> Transform {
         let rotation = self.body.rotation;
-        Transform::from_translation(self.body.position - rotation * looks.body_offset)
+        Transform::from_translation(self.body.position - rotation * body_offset)
             .with_rotation(rotation)
     }
 
@@ -663,20 +711,40 @@ impl TrafficCar {
     /// steer, on a suspension at rest; the engine as the driver drives it (idling once
     /// crashed).
     pub fn motion(&self, looks: &Looks) -> Motion {
+        let axle = |i: usize| {
+            (
+                looks.axles[i].geometry.design_angle(),
+                looks.axles[i].radius,
+            )
+        };
+        self.motion_with([axle(0), axle(1)], || {
+            powertrain::idling(&looks.build.catalogue, self.chassis)
+        })
+    }
+
+    /// What moves on a rig (a lorry) as `motion` says for a car: its wheels all roll alike.
+    pub fn rig_motion(&self) -> Motion {
+        self.motion_with([(0.0, lorry::RADIUS); 2], lorry::idling)
+    }
+
+    /// What moves on it, the front and rear axles' arm angles at rest and tire radii as
+    /// `axles` says, its engine idling as `idling` says once crashed.
+    fn motion_with(
+        &self,
+        axles: [(f32, f32); 2],
+        idling: impl FnOnce() -> crate::audio::EngineRun,
+    ) -> Motion {
         Motion {
             wheels: std::array::from_fn(|corner| {
-                let axle = &looks.axles[corner / 2];
+                let (theta, radius) = axles[corner / 2];
                 WheelMotion {
-                    theta: axle.geometry.design_angle(),
+                    theta,
                     steer: if corner < 2 { self.steer } else { 0.0 },
-                    spin: self.rolled / axle.radius,
+                    spin: self.rolled / radius,
                     flat: false,
                 }
             }),
-            engine: (self.driver.as_ref()).map_or_else(
-                || powertrain::idling(&looks.build.catalogue, self.chassis),
-                |d| d.shifter.run(),
-            ),
+            engine: (self.driver.as_ref()).map_or_else(idling, |d| d.shifter.run()),
             // Traffic never reverses; a wreck's hazards blink until it goes.
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking),
@@ -694,10 +762,11 @@ impl TrafficCar {
         }
     }
 
-    /// How fast its centre of mass moves, for a car that `looks` so.
-    pub fn center_velocity(&self, looks: &Looks) -> Vec3 {
+    /// How fast its centre of mass moves, for a car whose design frame is `body_offset`
+    /// from it.
+    pub fn center_velocity(&self, body_offset: Vec3) -> Vec3 {
         let body = &self.body;
-        let arm = -(body.rotation * looks.body_offset);
+        let arm = -(body.rotation * body_offset);
         body.velocity + body.angular_velocity.cross(arm)
     }
 
@@ -851,7 +920,7 @@ fn step(
         for (_, car, realm) in &mut traffic {
             let at = car.body.position.xz();
             let car = car.into_inner();
-            if let Some(driver) = car.driver.as_mut() {
+            if let Some(driver) = car.driver.as_mut().filter(|d| !d.lorry) {
                 if driver.honker.started && !driver.honker.answer {
                     honks.push((at, Realm::of(realm), Some(listeners.len())));
                 }

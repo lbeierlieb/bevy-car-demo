@@ -10,6 +10,7 @@ mod density;
 mod drivers;
 mod giving_way;
 mod lanes;
+mod lorries;
 mod passing;
 
 /// A driver whose front axle is `s` along the first leg of `route` (planned on from

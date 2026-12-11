@@ -25,12 +25,13 @@ file needs of them is `pub(super)`.
   `corner`. `driver.rs`: `Driver::plan`, `ahead`, `drive`. `yielding.rs`:
   `crossings_ahead`, `yielding`, `give_way`, `may_go`. `narrows.rs`: `approaching`,
   `admit`. `spawn.rs`: `Spawner`, `populate`. `density.rs`: `Busy`, `level`.
+  `lorry.rs`: `TrafficCar::lorry`, `Temperament::lorry`, the lorry's figures and `Rig`.
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
   `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`.
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
-  `carriageways.rs` the motorway); helpers more than one of them uses are in
-  `tests/mod.rs`. The files aren't named after the modules they test: a
+  `carriageways.rs` the motorway, `lorries.rs`); helpers more than one of them uses
+  are in `tests/mod.rs`. The files aren't named after the modules they test: a
   `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
 
 ### Rules for all of it
@@ -72,6 +73,30 @@ server's clock (`net::daytime::Daytime`). The numbers and the curve's shape are 
   and the farthest car goes, as at night.
 - Without `Daytime` (tests without a server) the level is 1, the day's. Tests wanting a
   time insert a `Daytime`.
+
+### Lorries
+
+`lorry.rs` (its header). User's decisions: lorries spawn only on the motorway's
+carriageways and never leave them (no exit; they go where the carriageways end, as any
+route that ends: `Driver::ends_after`), slower than cars, keeping right; a model of their
+own, made up, no brand (`tools/models/lorry.py`). The numbers are guesses (the backlog).
+
+- A lorry is a `TrafficCar` with a `Rig` (no catalogue chassis): one rigid box the real
+  size (16.5 m), so crashes and the drafting wake take it whole. Its reference point is
+  the box's middle, with the front axle the steered one and the rear one as far behind
+  (`place` puts the body midway between the axles, and following gaps take the box as
+  centred there).
+- Its route keeps to carriageways (`Driver::ways`, `Driver::lorry`); it never turns back.
+- `Temperament::lorry`: `LORRY_SPEED` at most (`Temperament::top`, also how fast it
+  appears), gentle (`LORRY_ACCELERATION`, `LORRY_BRAKING`, `LORRY_GAP`), never moving
+  left on the motorway (`Temperament::stays_right`), so it never passes. It never honks
+  nor answers a honk. Cars pass it by MOBIL as any slower car.
+- It appears on a carriageway spot (`Busy::Motorway`) while the lorries round the player
+  are fewer than `LORRY_SHARE` of the motorway's cars wanted there.
+- Its sound and gears: `Powertrain::lorry` (a made-up big diesel six) and
+  `lorry::ENGINE`.
+- What others see: the server sends `ToClient::Rig` in `Looks`' place; see "What others
+  see and hear" in `src/net/CLAUDE.md`.
 
 ### Temperaments
 

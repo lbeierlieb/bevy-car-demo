@@ -593,6 +593,31 @@ mod tests {
         }
     }
 
+    /// A rig's model (the lorry's) reads, is the shell alone (drawn whole), lies within the
+    /// rig's box and has head and reverse lamps on both sides.
+    #[test]
+    fn the_rigs_models_read_and_fit_their_boxes() {
+        let rig = crate::traffic::a_rig();
+        for (name, text) in crate::catalogue::models::rigs() {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(model.pieces.iter().all(|p| p.part == Part::Shell), "{name}");
+            let triangles: usize = model.pieces.iter().map(|p| p.triangles.len()).sum();
+            assert!(triangles < 5000, "{name}: {triangles} triangles");
+            // The box in the design frame, with a little room for what stands proud (the
+            // mirrors).
+            let (centre, half) = (rig.hull.center - rig.body_offset, rig.hull.half);
+            for (t, _) in model.pieces.iter().flat_map(|p| &p.triangles) {
+                for v in t {
+                    let d = (*v - centre).abs() - half;
+                    assert!(d.max_element() < 0.2, "{name}: {v} outside its box");
+                }
+            }
+            let lamps = model.lamps();
+            assert_eq!(lamps.heads.len(), 2, "{name}");
+            assert_eq!(lamps.reversing.len(), 2, "{name}");
+        }
+    }
+
     #[test]
     fn every_models_tail_lamps_have_a_reverse_part_inside_on_both_sides() {
         for (name, text) in crate::catalogue::models::all() {

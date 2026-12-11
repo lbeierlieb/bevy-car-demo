@@ -201,7 +201,12 @@ from.
 - **What others see and hear** of a car: `Looks` (chassis, paint, wheels, ride height,
   body parts, a sound description), which the server works out from what the car is
   built of (`Looks::of`) and sends again when that changes; `Motion` (arms, steer, spin,
-  engine, lamps) goes with each state.
+  engine, lamps) goes with each state. A vehicle that isn't a catalogue car (traffic's
+  lorries) is sent a `looks::Rig` in `Looks`' place (`ToClient::Rig`: its body model,
+  asked for as a chassis' is, paint, axles, sound, box); the game draws it
+  (`visuals::add_rig_meshes`) and hears it. What our car runs into of a remote car is
+  its `looks::Bulk` (box, mass, inertia), put on with its `Looks` or `Rig`: code about
+  colliding with remote cars reads that, never `Looks`.
 - **Every car from the server alike** (user's decision, so players can hide in traffic):
   one counter (`traffic::CarNumbers`, `CarId`) for traffic and players' cars, never tied
   to a `PlayerId` on the wire. `ToClient::Cars` is unreliable; `Looks`, `Tag` (the name a

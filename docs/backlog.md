@@ -69,6 +69,11 @@ settled with the user.
 - Traffic passing: up to 10% over the limit while out (`overtaking::PASS_SHARE`), and
   stopping `ROUND_GAP` back behind a player's car or wreck standing where it might go
   round it (also behind a player waiting in a queue mid-street) are assumptions.
+- Lorries (`traffic/lorry.rs`, "Lorries" in the traffic notes): 85 km/h at most
+  (`LORRY_SPEED`), 15% of the motorway's cars day and night (`LORRY_SHARE`), never
+  passing (not even moving left for one merging), gentle acceleration and braking, 30 t;
+  the model (`tools/models/lorry.py`: a cab-over tractor with a box trailer, one paint
+  out of six neutral ones) waits for the user's review.
 
 ## Known bugs
 
@@ -269,6 +274,11 @@ Cars and handling:
 
 Traffic, events, the rest:
 
+- Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
+  bends the trailer swings out a few cm less than a real one's); their wheels are the
+  game's plain wheels on the rig's axles; their engine is a car's synth set to a big six
+  (no diesel clatter); they have no horn; a player can't drive one ("Lorries" in
+  `src/traffic/CLAUDE.md`).
 - Traffic: overtaking judges the view only along the planned path and straight ahead
   beyond, so drivers seldom pass at speed (`traffic/overtaking.rs`).
 - Traffic never reverses: one stopped closer than `ROUND_GAP` behind something standing

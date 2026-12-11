@@ -39,7 +39,7 @@ use bevy::prelude::*;
 
 use crate::camera::ChaseCamera;
 use crate::car::Car;
-use crate::looks::{Looks, Motion};
+use crate::looks::{Looks, Motion, Rig};
 use crate::physics::drivetrain::{Drivetrain, EngineSetup, firing_load};
 use crate::physics::engine::families::{Layout, relative_size};
 use crate::physics::engine::hardware::EngineHardware;
@@ -1406,7 +1406,7 @@ fn hear_others(
     mut synths: ResMut<Assets<EngineSynth>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     listening: Res<Listening>,
-    cars: Query<(Entity, &GlobalTransform, &Looks, &Motion), Without<Car>>,
+    cars: Query<(Entity, &GlobalTransform, AnyOf<(&Looks, &Rig)>, &Motion), Without<Car>>,
     mut voices: Query<(Entity, &mut Voice)>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -1451,8 +1451,14 @@ fn hear_others(
 
     let master = sound.master();
     for (distance, car) in heard {
-        let Ok((_, transform, looks, motion)) = cars.get(car) else {
+        let Ok((_, transform, shown, motion)) = cars.get(car) else {
             continue;
+        };
+        // (A rig, a lorry, sounds as its own says.)
+        let engine = match shown {
+            (Some(looks), _) => &looks.engine,
+            (None, Some(rig)) => &rig.engine,
+            (None, None) => continue,
         };
         let pan = pan(transform.translation() - ear, right);
         if let Some((_, mut voice)) = voices.iter_mut().find(|(_, voice)| voice.car == Some(car)) {
@@ -1462,9 +1468,7 @@ fn hear_others(
             }
             voice.distance = distance;
             let (volume, cutoff, doppler) = placed(distance, voice.closing);
-            voice
-                .targets
-                .hear(&looks.engine, &motion.engine, master * volume);
+            voice.targets.hear(engine, &motion.engine, master * volume);
             voice.targets.set_place(pan, cutoff, doppler);
             let ground = paths::ground_delay(transform.translation(), ear);
             voice.targets.set_ground(ground);
@@ -1473,7 +1477,7 @@ fn hear_others(
         // Newly heard: a voice of its own, set up before it starts.
         let (volume, cutoff, doppler) = placed(distance, 0.0);
         let targets = Arc::new(Targets::heard_by(listening.0.clone()));
-        targets.hear(&looks.engine, &motion.engine, master * volume);
+        targets.hear(engine, &motion.engine, master * volume);
         targets.set_place(pan, cutoff, doppler);
         targets.set_ground(paths::ground_delay(transform.translation(), ear));
         commands.spawn((

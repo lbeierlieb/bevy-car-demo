@@ -1,10 +1,11 @@
 //! The built-in catalogue's body models (`tools/models/`, see "Car models"): the server
 //! has them and sends them to players who ask (`ToServer::Model`); the game has none of
-//! its own.
+//! its own. Besides the chassis' bodies, the models of what isn't a catalogue car (the
+//! lorry, `looks::Rig`).
 
 use crate::body::model;
 
-/// The models by name (the script's).
+/// The chassis' models by name (the script's).
 const MODELS: &[(&str, &str)] = &[
     ("vireo", include_str!("models/vireo.model")),
     ("tessel", include_str!("models/tessel.model")),
@@ -18,9 +19,13 @@ const MODELS: &[(&str, &str)] = &[
     ("pipit", include_str!("models/pipit.model")),
 ];
 
-/// The fingerprint of the model called `name` (for `Body::model`).
+/// The models of rigs (traffic that isn't a catalogue car), by name: drawn whole, the
+/// shell only.
+const RIGS: &[(&str, &str)] = &[("lorry", include_str!("models/lorry.model"))];
+
+/// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`).
 pub fn fingerprint(name: &str) -> u64 {
-    let (_, text) = (MODELS.iter())
+    let (_, text) = (MODELS.iter().chain(RIGS))
         .find(|m| m.0 == name)
         .unwrap_or_else(|| panic!("no model {name}"));
     model::fingerprint(text)
@@ -28,13 +33,19 @@ pub fn fingerprint(name: &str) -> u64 {
 
 /// The model with `fingerprint`'s text, if it's one of these.
 pub fn text(fingerprint: u64) -> Option<&'static str> {
-    (MODELS.iter())
+    (MODELS.iter().chain(RIGS))
         .map(|m| m.1)
         .find(|text| model::fingerprint(text) == fingerprint)
 }
 
-/// All of them, by name.
+/// The chassis' models, by name.
 #[cfg(test)]
 pub fn all() -> impl Iterator<Item = (&'static str, &'static str)> {
     MODELS.iter().copied()
+}
+
+/// The rigs' models, by name.
+#[cfg(test)]
+pub fn rigs() -> impl Iterator<Item = (&'static str, &'static str)> {
+    RIGS.iter().copied()
 }

@@ -238,6 +238,7 @@ impl Around<'_> {
         let mut kept = Vec::new();
         let mut around = vec![0; centres.len()];
         let mut by_kind = vec![[0usize; Busy::ALL.len()]; centres.len()];
+        let mut lorries = vec![0usize; centres.len()];
         for &(entity, car) in self.cars {
             let p = car.body.position.xz();
             let reach = if car.driver.is_some() {
@@ -258,6 +259,7 @@ impl Around<'_> {
                     if let Some(busy) = busy {
                         by_kind[i][busy as usize] += 1;
                     }
+                    lorries[i] += usize::from(car.rig.is_some());
                 }
             }
             kept.push((entity, p));
@@ -331,7 +333,23 @@ impl Around<'_> {
             return true;
         }
         let rng = &mut spawner.rng;
-        let (leg, s, _) = spawner.spots[free[rng.pick(free.iter().map(|&i| spawner.wants[i]))]];
+        let spot = free[rng.pick(free.iter().map(|&i| spawner.wants[i]))];
+        let (leg, s, _) = spawner.spots[spot];
+        // On a carriageway a lorry, while they're fewer than their share of the
+        // motorway's cars there.
+        let motorway = Busy::Motorway as usize;
+        if spawner.busy[spot] == Busy::Motorway
+            && (lorries[lacking] as f32) < LORRY_SHARE * wanted[lacking].0[motorway]
+        {
+            let mut car = TrafficCar::lorry((network, terrain), leg, s, rng);
+            car.id = numbers.take();
+            commands.spawn((
+                Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
+                car,
+                self.realm,
+            ));
+            return false;
+        }
         let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
         // Mostly a dull factory paint (any, so that one chassis doesn't make all traffic
         // look alike), now and then one from a paint shop, as players' cars might be.

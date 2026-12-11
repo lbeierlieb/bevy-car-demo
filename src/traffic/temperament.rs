@@ -6,14 +6,16 @@ use super::*;
 /// `AGGRESSIVE`): rolled when it appears (`Temperament::roll`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Temperament {
-    /// The share of the limit it likes to go.
+    /// The share of the limit it likes to go, and the most it goes whatever the limit
+    /// (m/s; a lorry's).
     pub(super) speed: f32,
+    pub(super) top: f32,
     /// The intelligent driver model's time gap (s), acceleration and comfortable braking
     /// (m/s²), and how hard it takes bends (sideways, m/s²).
-    time_gap: f32,
+    pub(super) time_gap: f32,
     pub(super) acceleration: f32,
     pub(super) braking: f32,
-    cornering: f32,
+    pub(super) cornering: f32,
     /// How eagerly it shifts (`Shifter`: 0 the calmest, 1 the keenest, more aggressive).
     pub(super) eager: f32,
     /// Giving way at a junction: how long before someone with priority reaches where
@@ -38,6 +40,8 @@ pub(super) struct Temperament {
     pub(super) threshold: f32,
     pub(super) keep: f32,
     pub(super) change: f32,
+    /// It never moves left on the motorway (a lorry: keeps right, never passes).
+    pub(super) stays_right: bool,
     /// Aggressive (they honk the most: `horns::chance`).
     pub(super) aggressive: bool,
 }
@@ -50,6 +54,7 @@ impl Temperament {
         let k = ((speed - KEEN.0) / (KEEN.1 - KEEN.0)).clamp(0.0, 1.0);
         Self {
             speed,
+            top: f32::INFINITY,
             time_gap: TIME_GAP,
             acceleration: ACCELERATION,
             braking: COMFORT_BRAKING,
@@ -65,6 +70,7 @@ impl Temperament {
             threshold: 0.2 - 0.1 * k,
             keep: KEEP_RIGHT,
             change: 4.0 - 0.5 * k,
+            stays_right: false,
             aggressive: false,
         }
     }
@@ -75,6 +81,7 @@ impl Temperament {
         let lerp = |(a, b): (f32, f32)| a + (b - a) * t;
         Self {
             speed: lerp(AGGRESSIVE_SPEED),
+            top: f32::INFINITY,
             time_gap: AGGRESSIVE_GAP,
             acceleration: AGGRESSIVE_ACCELERATION,
             braking: AGGRESSIVE_BRAKING,
@@ -91,6 +98,7 @@ impl Temperament {
             threshold: AGGRESSIVE_THRESHOLD,
             keep: AGGRESSIVE_KEEP,
             change: AGGRESSIVE_CHANGE,
+            stays_right: false,
             aggressive: true,
         }
     }

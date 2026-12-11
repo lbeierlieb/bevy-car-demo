@@ -344,6 +344,13 @@ B-road junction from above, `PLACE="3350,3700,20" CAMAT="3080,3720,160,190"`;
 Reckendorf's slip lanes off the B 279, `PLACE="-1450,-2050,20"
 CAMAT="-1535,-2385,70,75"`. Cars in the frame are luck.
 
+## Lorries
+
+On the motorway with traffic, the nearest lorry from behind on its left:
+`XDG_CACHE_HOME=<fresh> TRAFFIC=60 STEP=0.05 PLACE="4695.18,1486.42,20" LORRY=1
+TRAFFICCAM="16,4,0,-9"`, 300 frames (`LORRY=1` keeps `TRAFFICCAM` to lorries; a fresh
+cache, so the model comes from the game's own server).
+
 ## Roundabouts and traffic lights
 
 A roundabout from above (Gerach's busiest, in the east), the car parked on a road off

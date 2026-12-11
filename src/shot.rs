@@ -939,13 +939,14 @@ fn proxy_cam(
 /// the server: playing alone is on the game's own) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
 /// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit),
-/// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards).
+/// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards), with
+/// LORRY=1 only lorries (`looks::Rig`).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
-        (&Transform, &crate::looks::Motion),
+        (&Transform, &crate::looks::Motion, Has<crate::looks::Rig>),
         (
             With<crate::net::client::RemoteCar>,
             Without<crate::net::client::Tag>,
@@ -962,10 +963,12 @@ fn traffic_cam(
     };
     let braking = std::env::var("BRAKING").is_ok();
     let signalling = std::env::var("SIGNALLING").is_ok();
+    let lorries = std::env::var("LORRY").is_ok();
     let mut near: Vec<&Transform> = (traffic.iter())
-        .filter(|(_, motion)| !braking || motion.lamps.braking)
-        .filter(|(_, motion)| !signalling || motion.lamps.indicators.contains(&true))
-        .map(|(t, _)| t)
+        .filter(|(_, motion, _)| !braking || motion.lamps.braking)
+        .filter(|(_, motion, _)| !signalling || motion.lamps.indicators.contains(&true))
+        .filter(|(.., rig)| !lorries || *rig)
+        .map(|(t, ..)| t)
         .collect();
     near.sort_by(|a, b| {
         a.translation

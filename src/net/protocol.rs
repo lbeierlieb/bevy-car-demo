@@ -29,7 +29,7 @@ use crate::events::Listed;
 use crate::events::view::Rgba;
 use crate::fitting::Work;
 use crate::heli::HeliPose;
-use crate::looks::{AxleLooks, Lamps, Looks, Motion, WheelMotion};
+use crate::looks::{AxleLooks, Lamps, Looks, Motion, Rig, RigAxle, WheelMotion};
 use crate::owned::{OwnedView, Stash};
 use crate::physics::collision::Obb;
 use crate::physics::suspension::ArmGeometry;
@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 190;
+pub const PROTOCOL: u32 = 191;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -204,6 +204,11 @@ pub enum ToClient {
     Looks {
         car: CarId,
         looks: Box<Looks>,
+    },
+    /// What a car that isn't a catalogue car (a lorry) looks like, in its `Looks`' place.
+    Rig {
+        car: CarId,
+        rig: Box<Rig>,
     },
     /// Where cars are and how they move.
     Cars(Vec<(CarId, CarState)>),
@@ -503,6 +508,7 @@ tagged!(ToClient {
     40 => EventView(view),
     41 => Retuned { ecu, why },
     42 => Clock(reading),
+    43 => Rig { car, rig },
 });
 
 fields!(NameTag { name, color });
@@ -773,6 +779,44 @@ impl Wire for EngineCharacter {
 
 fields!(Obb { center, axes, half });
 
+// A rig is checked as looks are: sizes that make sense (a lorry's), since it's turned
+// into meshes and sound.
+fields!(Rig {
+    model,
+    paint,
+    body_offset,
+    axles,
+    engine,
+    hull,
+    mass,
+    inertia,
+} check |rig| {
+    let sane = |x: f32, low: f32, high: f32| (low..=high).contains(&x);
+    sane(rig.body_offset.length(), 0.0, 10.0)
+        && rig.axles.len() <= 8
+        && rig.axles.iter().all(|a| {
+            sane(a.z.abs(), 0.0, 15.0)
+                && sane(a.track, 0.5, 3.0)
+                && sane(a.radius, 0.1, 1.0)
+                && sane(a.width, 0.05, 1.0)
+        })
+        && sane(rig.hull.half.max_element(), 0.1, 15.0)
+        && sane(rig.mass, 100.0, 60_000.0)
+        && sane(rig.inertia.min_element(), 1.0, 5e6)
+        && sane(rig.inertia.max_element(), 1.0, 5e6)
+        && sane(rig.engine.turbo_limit, 0.0, 1e5)
+        && sane(rig.engine.displacement, 1e-4, 0.02)
+});
+
+fields!(RigAxle {
+    z,
+    track,
+    radius,
+    width,
+    twin,
+    steered
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,6 +841,15 @@ mod tests {
             };
             assert_eq!(decode::<ToClient>(&encode(&reply)), Some(reply));
         }
+    }
+
+    #[test]
+    fn a_lorrys_rig_comes_through() {
+        let reply = ToClient::Rig {
+            car: 5,
+            rig: Box::new(crate::traffic::a_rig()),
+        };
+        assert_eq!(decode::<ToClient>(&encode(&reply)), Some(reply));
     }
 
     #[test]

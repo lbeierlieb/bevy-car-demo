@@ -87,6 +87,67 @@ impl Looks {
     }
 }
 
+/// What's seen and heard of a vehicle that isn't a catalogue car (traffic's lorries): a
+/// body model of its own drawn whole in one paint, its wheels on axles of its own, its
+/// sound, and its box, mass and inertia, for others to run into. The server sends it in
+/// a `Looks`' place (`ToClient::Rig`); its states are a car's (`Motion`: the first front
+/// wheel's steer and spin for the steered axle, the first rear wheel's spin for the
+/// others).
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct Rig {
+    /// The body model's fingerprint (`ToServer::Model`, as a chassis' `Body::model`).
+    pub model: u64,
+    /// Its paint (sRGB).
+    pub paint: [u8; 3],
+    /// Where the model's design frame is in the chassis frame (the centre of mass).
+    pub body_offset: Vec3,
+    pub axles: Vec<RigAxle>,
+    pub engine: EngineCharacter,
+    /// Its box in the chassis frame, its mass (kg) and moments of inertia (kg·m²).
+    pub hull: Obb,
+    pub mass: f32,
+    pub inertia: Vec3,
+}
+
+/// An axle of a rig: where (along the design frame's z), its track and its wheels' size
+/// (m), whether a pair of tires stands at each end, whether it steers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RigAxle {
+    pub z: f32,
+    pub track: f32,
+    pub radius: f32,
+    pub width: f32,
+    pub twin: bool,
+    pub steered: bool,
+}
+
+/// What another car seen here (a `RemoteCar`) is to run into: its box in the chassis
+/// frame, its mass (kg) and moments of inertia (kg·m²), from its `Looks` or `Rig`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Bulk {
+    pub hull: Obb,
+    pub mass: f32,
+    pub inertia: Vec3,
+}
+
+impl Bulk {
+    pub fn of_looks(looks: &Looks) -> Self {
+        Self {
+            hull: looks.hull,
+            mass: looks.mass,
+            inertia: looks.inertia,
+        }
+    }
+
+    pub fn of_rig(rig: &Rig) -> Self {
+        Self {
+            hull: rig.hull,
+            mass: rig.mass,
+            inertia: rig.inertia,
+        }
+    }
+}
+
 /// What moves on a car.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Motion {

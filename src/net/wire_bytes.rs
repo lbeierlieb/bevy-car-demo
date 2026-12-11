@@ -966,6 +966,13 @@ fn samples() -> Vec<Sample> {
         }),
     );
     data(
+        "ToClient.Rig",
+        Message::Down(ToClient::Rig {
+            car: 4,
+            rig: Box::new(crate::traffic::a_rig()),
+        }),
+    );
+    data(
         "ToClient.Catalogue",
         Message::Down(ToClient::Catalogue(catalogue.clone())),
     );

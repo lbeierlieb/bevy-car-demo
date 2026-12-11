@@ -1,5 +1,6 @@
 //! The cars' bodies (see `body`), and their wheels and suspension, made from each car's
-//! `Looks` and posed every frame from its `Motion`.
+//! `Looks` and posed every frame from its `Motion`; a rig's (a lorry's, `looks::Rig`)
+//! body model and wheels from its `Rig`.
 //!
 //! Every car mesh has a `CarMaterial`: the standard material, wet after wading (darker
 //! and glossier up to the water's line on the body and under it, all over the wheels and
@@ -16,7 +17,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
-use crate::looks::{Ghost, Looks, Motion};
+use crate::looks::{Ghost, Looks, Motion, Rig};
 use crate::night::{HeadLamp, Indicator, RearLamp};
 use crate::wading::Wade;
 
@@ -62,8 +63,10 @@ impl Plugin for VisualsPlugin {
                 (
                     redraw_when_models_come,
                     add_car_meshes,
+                    add_rig_meshes,
                     refinish,
                     pose_parts,
+                    pose_rig_wheels,
                 )
                     .chain()
                     // After the client's despawns (in `Placed`): these insert on cars.
@@ -174,16 +177,26 @@ struct Shared {
     /// Each chassis' lamp lenses: head, tail, reverse and the four indicators (lit by
     /// `night`).
     lamps: HashMap<(u64, usize), [Handle<Mesh>; 7]>,
+    /// Rigs' bodies by model and paint, and their lamp lenses by model.
+    rigs: HashMap<(u64, [u8; 3]), Handle<Mesh>>,
+    rig_lamps: HashMap<u64, [Handle<Mesh>; 7]>,
 }
 
 /// Every car's looks count as changed when a body model has come from the server, so the
 /// cars drawn without a body before it are drawn again (and their head lights placed).
-fn redraw_when_models_come(mut seen: Local<u32>, mut cars: Query<&mut Looks>) {
+fn redraw_when_models_come(
+    mut seen: Local<u32>,
+    mut cars: Query<&mut Looks>,
+    mut rigs: Query<&mut Rig>,
+) {
     let came = crate::body::Model::came();
     if *seen != came {
         *seen = came;
         for mut looks in &mut cars {
             looks.set_changed();
+        }
+        for mut rig in &mut rigs {
+            rig.set_changed();
         }
     }
 }
@@ -499,6 +512,179 @@ fn refinish(
             }
         }
         commands.entity(entity).insert(finish);
+    }
+}
+
+/// A rig's meshes (its body, lamps and wheels), which go when it changes.
+#[derive(Component)]
+struct RigMesh;
+
+/// A rig's wheel: its axle (in `Rig::axles`), how far right of the middle (m), and which
+/// part of it.
+#[derive(Component)]
+struct RigWheel {
+    axle: usize,
+    x: f32,
+    kind: PartKind,
+}
+
+/// The meshes of every rig that's new or changed (the old ones go): its body model in its
+/// paint, its lamps' lenses (lit by `night` as a car's) and its wheels, each a tire with a
+/// rim and spokes to see it roll.
+fn add_rig_meshes(
+    mut commands: Commands,
+    rigs: Query<(Entity, &Rig, Option<&Children>), Changed<Rig>>,
+    old: Query<(), With<RigMesh>>,
+    mut shared: ResMut<Shared>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<CarMaterial>>,
+    glow: Option<Res<crate::night::Glow>>,
+) {
+    let shared = &mut *shared;
+    if shared.wheel == Handle::default() {
+        shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
+        shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    }
+    for (entity, rig, children) in &rigs {
+        for &child in children.into_iter().flatten() {
+            if old.contains(child) {
+                commands.entity(child).despawn();
+            }
+        }
+        // No body until its model comes.
+        let model = crate::body::Model::get(rig.model);
+        let body = model.as_ref().map(|model| {
+            (shared.rigs.entry((rig.model, rig.paint)))
+                .or_insert_with(|| {
+                    let dress = crate::body::Dress {
+                        shell: rig.paint.map(|c| f32::from(c) / 255.0),
+                        pieces: Vec::new(),
+                        wing: false,
+                        wide: [false; 2],
+                        flares: None,
+                    };
+                    meshes.add(model.mesh(&dress))
+                })
+                .clone()
+        });
+        let lamps = (glow.as_ref().zip(model.as_ref())).map(|(glow, model)| {
+            let [head, tail, reverse, indicators @ ..] = (shared.rig_lamps)
+                .entry(rig.model)
+                .or_insert_with(|| {
+                    let lamps = model.lamps();
+                    let [fl, fr, rl, rr] = lamps.indicators;
+                    [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr].map(|m| meshes.add(m))
+                })
+                .clone();
+            let mut lenses = vec![
+                (head, glow.head.clone(), Lens::Head),
+                (tail, glow.tail.clone(), Lens::Rear(false)),
+                (reverse, glow.tail.clone(), Lens::Rear(true)),
+            ];
+            for (corner, mesh) in indicators.into_iter().enumerate() {
+                let material = if corner < 2 { &glow.head } else { &glow.tail };
+                lenses.push((mesh, material.clone(), Lens::Indicator(corner)));
+            }
+            lenses
+        });
+        let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
+        let m = shared.materials(&mut materials, Finish::default());
+        commands
+            .entity(entity)
+            .insert(Visibility::default())
+            .with_children(|parent| {
+                let mut shell = parent.spawn((
+                    RigMesh,
+                    MeshMaterial3d(m.paint.clone()),
+                    Transform::from_translation(rig.body_offset),
+                ));
+                if let Some(body) = body {
+                    shell.insert(Mesh3d(body));
+                }
+                shell.with_children(|body| {
+                    for (mesh, material, kind) in lamps.into_iter().flatten() {
+                        let mut lamp = body.spawn((
+                            RigMesh,
+                            Mesh3d(mesh),
+                            MeshMaterial3d(material),
+                            NotShadowCaster,
+                            crate::night::lamp_shown(false),
+                        ));
+                        let car = entity;
+                        match kind {
+                            Lens::Rear(inner) => lamp.insert(RearLamp { car, inner }),
+                            Lens::Head => lamp.insert(HeadLamp { car }),
+                            Lens::Indicator(corner) => lamp.insert(Indicator { car, corner }),
+                        };
+                    }
+                });
+                for (axle, a) in rig.axles.iter().enumerate() {
+                    // A twin's two tires side by side, a little apart.
+                    let tires: &[f32] = if a.twin {
+                        &[-0.5 - 0.02 / a.width, 0.5 + 0.02 / a.width]
+                    } else {
+                        &[0.0]
+                    };
+                    for side in [-1.0, 1.0] {
+                        for &tire in tires {
+                            let x = side * (a.track / 2.0 + tire * a.width);
+                            let mut part = |kind, mesh: &Handle<Mesh>| {
+                                parent.spawn((
+                                    RigMesh,
+                                    RigWheel { axle, x, kind },
+                                    Mesh3d(mesh.clone()),
+                                    MeshMaterial3d(m.of(Some(kind)).clone()),
+                                ));
+                            };
+                            part(PartKind::Tire, &wheel);
+                            part(PartKind::Rim, &wheel);
+                            part(PartKind::Spoke(0.0), &bar);
+                            part(PartKind::Spoke(FRAC_PI_2), &bar);
+                        }
+                    }
+                }
+            });
+    }
+}
+
+/// A rig's wheels roll as its `Motion` says (the steered axle's as the first front
+/// wheel, the others as the first rear one) and its steered ones steer.
+fn pose_rig_wheels(
+    rigs: Query<(&Rig, &Motion)>,
+    mut wheels: Query<(&RigWheel, &ChildOf, &mut Transform)>,
+) {
+    for (wheel, child_of, mut transform) in &mut wheels {
+        let Ok((rig, motion)) = rigs.get(child_of.parent()) else {
+            continue;
+        };
+        let Some(a) = rig.axles.get(wheel.axle) else {
+            continue;
+        };
+        let turning = if a.steered {
+            motion.wheels[0]
+        } else {
+            motion.wheels[2]
+        };
+        let steer = if a.steered { turning.steer } else { 0.0 };
+        let spinning = Quat::from_rotation_y(steer)
+            * Quat::from_rotation_x(-turning.spin)
+            * Quat::from_rotation_z(FRAC_PI_2);
+        let (radius, width) = (a.radius, a.width);
+        let rim = 0.62 * radius;
+        let (rotation, scale) = match wheel.kind {
+            PartKind::Tire => (spinning, Vec3::new(radius, width, radius)),
+            PartKind::Rim => (spinning, Vec3::new(rim, width + 0.01, rim)),
+            PartKind::Spoke(angle) => (
+                spinning * Quat::from_rotation_y(angle),
+                Vec3::new(1.9 * rim, width + 0.02, 0.22 * radius),
+            ),
+            _ => continue,
+        };
+        *transform = Transform {
+            translation: rig.body_offset + Vec3::new(wheel.x, radius, a.z),
+            rotation,
+            scale,
+        };
     }
 }
 

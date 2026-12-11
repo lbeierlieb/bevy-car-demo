@@ -15,10 +15,25 @@ impl Driver {
         (point + overtaking::left(direction) * offset, direction)
     }
 
+    /// The ways it may go on from `leg`: the legal ones, a lorry's only along carriageways
+    /// (it never leaves the motorway).
+    pub(super) fn ways(&self, network: &Network, leg: Leg) -> Vec<Leg> {
+        (network.next(leg))
+            .filter(|way| !self.lorry || network.edges[way.edge as usize].carriageway)
+            .collect()
+    }
+
+    /// Whether its route ends after `leg`: nowhere to go on and no turning back (a one-way
+    /// road's dead end at the map's edge, a lorry's carriageway's end).
+    pub(super) fn ends_after(&self, network: &Network, leg: Leg) -> bool {
+        self.ways(network, leg).is_empty() && (self.lorry || network.turn_back(leg).is_none())
+    }
+
     /// Plans the route at least `LOOKAHEAD` past the front axle, and past the last leg
     /// with turn lanes by `SIGNAL_CHORD` (so which lane it takes there is settled,
     /// `choices`): at each junction a way at random, wide roads more likely, turning
-    /// round at dead ends (the route ends at a one-way road's). Whether it planned more.
+    /// round at dead ends (the route ends at a one-way road's, and a lorry's where the
+    /// carriageways end). Whether it planned more.
     pub(super) fn plan(&mut self, network: &Network) -> bool {
         let mut planned = false;
         let mut ahead = -self.start - self.along;
@@ -40,9 +55,9 @@ impl Driver {
         };
         while ahead < LOOKAHEAD || (unsettled(&self.route) && self.route.len() < 64) {
             let last = *self.route.back().unwrap();
-            let ways: Vec<Leg> = network.next(last).collect();
+            let ways = self.ways(network, last);
             let next = if ways.is_empty() {
-                match network.turn_back(last) {
+                match network.turn_back(last).filter(|_| !self.lorry) {
                     Some(back) => back,
                     None => break,
                 }
@@ -151,11 +166,11 @@ pub(super) fn drive(
         path.build(network, &driver.route, driver.start, driver.came);
     }
 
-    // At the end of a route that ends (a one-way road's dead end): gone.
+    // At the end of a route that ends (a one-way road's dead end, a lorry's last
+    // carriageway): gone.
     if driver.along >= path.length()
         && driver.route.len() == 1
-        && network.next(driver.route[0]).next().is_none()
-        && network.turn_back(driver.route[0]).is_none()
+        && driver.ends_after(network, driver.route[0])
     {
         car.driver = None;
         car.gone = true;
@@ -221,7 +236,8 @@ pub(super) fn drive(
             *allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
         }
     }
-    let [allowed, passing] = allowed;
+    // (A lorry no faster than it goes whatever the limit.)
+    let [allowed, passing] = allowed.map(|allowed| allowed.min(temper.top));
     // On a carriageway: keeping its lane or changing; merging, where it waits if it must.
     let merge_line = motorway::lanes(
         network,
@@ -367,14 +383,17 @@ pub(super) fn drive(
     let behind_standing = v < STANDING
         && driver.blocked
         && car_ahead.is_some_and(|(j, speed)| speed < CRAWLING && !vehicles[j].queued);
-    driver.honker.notice(
-        &temper,
-        (wanted, car_ahead.is_some() || left_leader.is_some()),
-        behind_standing,
-        driver.give.filter(|g| g.held).map(|g| g.waited),
-        v > CRAWLING,
-        dt,
-    );
+    // (A lorry never honks.)
+    if !driver.lorry {
+        driver.honker.notice(
+            &temper,
+            (wanted, car_ahead.is_some() || left_leader.is_some()),
+            behind_standing,
+            driver.give.filter(|g| g.held).map(|g| g.waited),
+            v > CRAWLING,
+            dt,
+        );
+    }
     let acceleration = acceleration.min(driver.shifter.most_acceleration(mass, v, grade));
     driver.speed = (v + acceleration.max(-HARDEST_BRAKING) * dt).max(0.0);
     let acceleration = (driver.speed - v) / dt.max(1e-6);

@@ -508,6 +508,10 @@ pub(super) fn lanes(
         if to < -1 || (to < 0 && !into_exit) || to > across.left as i8 {
             continue;
         }
+        // A lorry never moves left (it keeps right and never passes).
+        if to > lane && temper.stays_right {
+            continue;
+        }
         // Merging or leaving, only to the left or the right.
         if (state.merging && to < lane) || (exit.is_some() && !state.merging && to > lane) {
             continue;

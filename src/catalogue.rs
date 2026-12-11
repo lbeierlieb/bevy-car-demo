@@ -33,6 +33,10 @@ pub mod models {
     pub fn text(_: u64) -> Option<&'static str> {
         None
     }
+    /// (No traffic is driven on the web: no rig is made there.)
+    pub fn fingerprint(_: &str) -> u64 {
+        0
+    }
 }
 #[cfg(test)]
 mod fixtures;

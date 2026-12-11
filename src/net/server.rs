@@ -39,7 +39,7 @@ use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
-use crate::looks::{Looks, Motion};
+use crate::looks::{Looks, Motion, Rig};
 use crate::owned::Owned;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
@@ -1780,13 +1780,14 @@ fn state_of(peer: &Peer, stamp: f64) -> Option<CarState> {
 /// they're new to them or changed), each as often as its distance asks for, the traffic's
 /// and the other players' alike; and every `1 / MAP_RATE` seconds the players on their
 /// map; and the game clock to a player let in, and again every `TELL_EVERY`.
+#[allow(clippy::type_complexity)]
 fn send(
     mut server: ResMut<Server>,
     time: Res<Time<Real>>,
     fixed: Res<Time<Fixed>>,
     rounds: Res<Rounds>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
-    traffic: Query<(&TrafficCar, &Looks, &Motion, Option<&Realm>)>,
+    traffic: Query<(&TrafficCar, AnyOf<(&Looks, &Rig)>, &Motion, Option<&Realm>)>,
 ) {
     let now = now(&time);
     if now - server.sent < 1.0 / SEND_RATE {
@@ -1836,7 +1837,8 @@ fn send(
     struct Car {
         id: CarId,
         state: CarState,
-        looks: Looks,
+        /// Its looks, or a rig's (a lorry's) in their place.
+        looks: Result<Looks, Rig>,
         revision: u32,
         tag: Option<NameTag>,
         /// Whose it is, for the map.
@@ -1851,7 +1853,7 @@ fn send(
             Some(Car {
                 id: peer.car,
                 state,
-                looks: peer.looks.clone()?,
+                looks: Ok(peer.looks.clone()?),
                 revision: peer.revision,
                 // In an event's round, everyone shows their name (an AI driver's marked).
                 // (Coloured as the round says.)
@@ -1865,22 +1867,31 @@ fn send(
                 realm: Realm::of(realm),
             })
         });
-    let traffic = traffic.iter().map(|(car, looks, motion, realm)| {
-        let at = car.transform(looks);
+    let traffic = traffic.iter().map(|(car, (looks, rig), motion, realm)| {
+        let looks = match (looks, rig) {
+            (Some(looks), _) => Ok(looks.clone()),
+            (None, Some(rig)) => Err(rig.clone()),
+            (None, None) => unreachable!("`AnyOf` has one"),
+        };
+        let body_offset = match &looks {
+            Ok(looks) => looks.body_offset,
+            Err(rig) => rig.body_offset,
+        };
+        let at = car.transform(body_offset);
         Car {
             id: car.id,
             state: CarState {
                 time: stamp,
                 position: at.translation,
                 rotation: at.rotation,
-                velocity: car.center_velocity(looks),
+                velocity: car.center_velocity(body_offset),
                 angular_velocity: car.body.angular_velocity,
                 motion: *motion,
                 ghost: false,
                 scripted: false,
                 heli: None,
             },
-            looks: looks.clone(),
+            looks,
             revision: 1,
             tag: None,
             player: None,
@@ -1951,9 +1962,15 @@ fn send(
                     });
                     if told.revision != car.revision {
                         told.revision = car.revision;
-                        messages.push(ToClient::Looks {
-                            car: car.id,
-                            looks: Box::new(car.looks.clone()),
+                        messages.push(match &car.looks {
+                            Ok(looks) => ToClient::Looks {
+                                car: car.id,
+                                looks: Box::new(looks.clone()),
+                            },
+                            Err(rig) => ToClient::Rig {
+                                car: car.id,
+                                rig: Box::new(rig.clone()),
+                            },
                         });
                     }
                     let tag = if ours { None } else { car.tag.clone() };
@@ -1985,21 +2002,21 @@ fn send(
 
         if map_due {
             let shown: Vec<MapPlayer> = (cars.iter())
-                .filter_map(|car| Some((car, car.player?)))
-                .filter(|&(car, player)| player != peer.id && car.realm == realm)
-                .filter(|(car, _)| match map {
+                .filter_map(|car| Some((car, car.player?, car.looks.as_ref().ok()?)))
+                .filter(|&(car, player, _)| player != peer.id && car.realm == realm)
+                .filter(|(car, ..)| match map {
                     MapPlayers::Nobody => false,
                     MapPlayers::Near(within) => car.state.position.distance(own_position) <= within,
                     MapPlayers::Everyone => true,
                 })
-                .map(|(car, player)| MapPlayer {
+                .map(|(car, player, looks)| MapPlayer {
                     id: player,
                     position: car.state.position.xz(),
                     velocity: car.state.velocity.xz(),
                     forward: (car.state.rotation * Vec3::NEG_Z)
                         .xz()
                         .normalize_or(Vec2::NEG_Y),
-                    paint: car.looks.build.paint,
+                    paint: looks.build.paint,
                 })
                 .collect();
             for chunk in shown.chunks(MAP_PER_MESSAGE) {
