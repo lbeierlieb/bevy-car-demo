@@ -166,8 +166,9 @@ struct Point {
 /// A wheel's mark being laid.
 #[derive(Clone, Copy, Default)]
 pub struct WheelMark {
-    /// The last point laid and where the wheel was then.
-    last: Option<(Point, Vec3)>,
+    /// Where the wheel was when it last laid a point, and that point (none at a mark's
+    /// start: its first point lies across the way the wheel goes from there).
+    last: Option<(Option<Point>, Vec3)>,
     /// How long since it laid anything (s).
     since: f32,
 }
@@ -300,21 +301,23 @@ impl Marks {
                 birth,
             }
         };
-        let Some((last, from)) = wheel.last else {
-            // A new mark starts faint.
-            wheel.last = Some((point(contact.at, contact.forward, 0.0), contact.at));
+        let Some((last, from)) = wheel
+            .last
+            .filter(|(_, from)| from.distance(contact.at) <= GAP)
+        else {
+            wheel.last = Some((None, contact.at));
             wheel.since = 0.0;
             return;
         };
         let way = contact.at - from;
         let gone = way.length();
-        if gone > GAP {
-            wheel.last = Some((point(contact.at, contact.forward, 0.0), contact.at));
-            wheel.since = 0.0;
-        } else if gone >= STEP {
-            let next = point(contact.at, way / gone, alpha);
+        if gone >= STEP {
+            let along = way / gone;
+            // A new mark starts faint.
+            let last = last.unwrap_or_else(|| point(from, along, 0.0));
+            let next = point(contact.at, along, alpha);
             self.segment(last, next);
-            wheel.last = Some((next, contact.at));
+            wheel.last = Some((Some(next), contact.at));
             wheel.since = 0.0;
         } else {
             wheel.since += dt;
