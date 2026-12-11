@@ -132,7 +132,8 @@ reckoning doesn't go wrong.
      over a 100 ms link, and Ben in another realm. Not covered: traffic towing, a ghost.
    - Traffic's boxes reach down to the ground, so a traffic car's wake is a little bigger
      than a player's car of the same body.
-4. The telemetry line.
+4. ~~The telemetry line.~~ Done (`sim::AirMet`, kept by `simulate`; the telemetry's
+   downforce and drag line counts the air met too).
 5. The wind rush and its drop in a tow.
 6. Notes ("Slipstream" in `src/sim/CLAUDE.md`, the prediction in `src/net/CLAUDE.md`);
    the backlog item replaced by what's left; this file deleted.

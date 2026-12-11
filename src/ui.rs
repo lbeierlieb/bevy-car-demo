@@ -14,7 +14,7 @@ use crate::debug::DebugView;
 use crate::physics::engine::AMBIENT_PRESSURE;
 use crate::physics::fuel;
 use crate::physics::tire::RIBS;
-use crate::sim::{CHASSIS_HZ, SUBSTEPS};
+use crate::sim::{Air, AirMet, CHASSIS_HZ, SUBSTEPS};
 use crate::wheels::Rim;
 
 const CORNER_NAMES: [&str; 4] = ["FL", "FR", "RL", "RR"];
@@ -102,7 +102,7 @@ impl Plugin for PanelPlugin {
     }
 }
 
-fn panel(mut contexts: EguiContexts, cars: Query<&Car>) -> Result {
+fn panel(mut contexts: EguiContexts, met: Res<AirMet>, cars: Query<&Car>) -> Result {
     let Ok(car) = cars.single() else {
         return Ok(());
     };
@@ -120,6 +120,8 @@ fn panel(mut contexts: EguiContexts, cars: Query<&Car>) -> Result {
             let gear = car.drivetrain.gear_label(&car.setup.engine);
             ui.label(format!("Gear {gear}    {:.0} rpm", car.drivetrain.rpm));
             drivetrain(ui, car);
+            ui.label(air(car, met.0));
+            ui.label(tow(met.0));
             engine(ui, car);
             fuel(ui, car);
             ui.label(format!(
@@ -186,9 +188,7 @@ pub fn engine(ui: &mut egui::Ui, car: &Car) {
     ));
 }
 
-/// How worn the clutch, the gears and the shafts (front, rear, prop) are; what the air
-/// does now: downforce front and rear (and as a share of the car's weight, and its
-/// balance) and drag.
+/// How worn the clutch, the gears and the shafts (front, rear, prop) are.
 fn drivetrain(ui: &mut egui::Ui, car: &Car) {
     let drivetrain = &car.drivetrain;
     let gears = car.setup.engine.gears.len().min(drivetrain.gear_wear.len());
@@ -202,13 +202,17 @@ fn drivetrain(ui: &mut egui::Ui, car: &Car) {
         drivetrain.clutch_wear * 100.0,
         gears.join(" "),
     ));
-    ui.label(air(car));
 }
 
-/// What the air does to `car` now: "downforce 2410 / 3390 N (90 % of its weight, 42 %
-/// front)    drag 2010 N".
-fn air(car: &Car) -> String {
+/// What the air does to `car` now, meeting `met`: "downforce 2410 / 3390 N (90 % of its
+/// weight, 42 % front)    drag 2010 N".
+fn air(car: &Car, met: Air) -> String {
     let ([front, rear], drag) = car.air();
+    let (front, rear, drag) = (
+        front * met.downforce[0],
+        rear * met.downforce[1],
+        drag * met.drag,
+    );
     let weight = car.setup.mass_with(car.fuel.litres()) * 9.81;
     let total = front + rear;
     let balance = if total > 1.0 {
@@ -219,6 +223,19 @@ fn air(car: &Car) -> String {
     format!(
         "downforce {front:.0} / {rear:.0} N ({:.0} % of its weight{balance})    drag {drag:.0} N",
         100.0 * total / weight
+    )
+}
+
+/// What other cars' wakes take off the air `met` (see `sim::slipstream`): "air: drag
+/// −23 %, downforce −30/−14 %, cooling −21 %".
+fn tow(met: Air) -> String {
+    let less = |factor: f32| (1.0 - factor) * 100.0;
+    format!(
+        "air: drag −{:.0} %, downforce −{:.0}/−{:.0} %, cooling −{:.0} %",
+        less(met.drag),
+        less(met.downforce[0]),
+        less(met.downforce[1]),
+        less(met.cooling),
     )
 }
 

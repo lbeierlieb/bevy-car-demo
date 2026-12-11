@@ -79,6 +79,7 @@ impl Plugin for SimPlugin {
         app.insert_resource(Time::<Fixed>::from_hz(CHASSIS_HZ))
             .init_resource::<Barriers>()
             .init_resource::<Wakes>()
+            .init_resource::<AirMet>()
             .add_systems(FixedUpdate, simulate);
     }
 }
@@ -102,15 +103,22 @@ impl Barriers {
 #[derive(Resource, Default)]
 pub struct Wakes(pub Vec<(RigidBody, Obb)>);
 
+/// The air the game's car met in its last step (see `slipstream`): for the telemetry and
+/// the wind's rush (`audio::effects`). The game's own, never sent.
+#[derive(Resource, Default, Clone, Copy)]
+pub struct AirMet(pub Air);
+
 /// A step of the game's car (the only one it simulates: what it runs into of other cars
 /// is the server's word, see `net::client`), in the other cars' wakes.
 pub fn simulate(
     (terrain, barriers, wakes): (Res<Terrain>, Res<Barriers>, Res<Wakes>),
+    mut met: ResMut<AirMet>,
     mut cars: Query<&mut Car, Without<crate::car::ServerDriven>>,
 ) {
     if let Ok(mut car) = cars.single_mut() {
         let others = wakes.0.iter().map(|(body, hull)| (body, hull));
         let air = slipstream::air((&car.body, &car.setup.hull), others);
+        met.0 = air;
         step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
     }
 }

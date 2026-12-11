@@ -202,6 +202,7 @@ impl Plugin for ClientPlugin {
                     reset::<crate::car::Correction>,
                     reset::<crate::sim::Barriers>,
                     reset::<crate::sim::Wakes>,
+                    reset::<crate::sim::AirMet>,
                 )
                     .in_set(Leaving::Reset),
             );
