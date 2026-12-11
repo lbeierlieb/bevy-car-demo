@@ -1605,6 +1605,7 @@ fn step_shadows(
     (mut contacts, mut load): (ResMut<Contacts>, ResMut<Load>),
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, rounds, lines): (Res<Terrain>, Res<Rounds>, Res<Lines>),
+    (daytime, railway): (Res<Daytime>, Option<Res<crate::rail::Railway>>),
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
@@ -1648,6 +1649,12 @@ fn step_shadows(
         }
     }
     let stepped = Instant::now();
+    // The trains as the step ends (in every realm: they're the map's), as the players'
+    // games have them (`crate::rail`).
+    let trains = (railway.as_deref())
+        .map(|railway| railway.trains(&terrain, &daytime.clock, end))
+        .unwrap_or_default();
+    let train_hull = crate::rail::Train::hull();
     let mut pairs = peers.iter_combinations_mut();
     while let Some([(_, mut a, ra, _), (_, mut b, rb, _)]) = pairs.fetch_next() {
         let realm = Realm::of(ra);
@@ -1668,7 +1675,8 @@ fn step_shadows(
         if let Some(car) = peer.shadow.car_mut().filter(|_| solid) {
             let near = (traffic.iter())
                 .filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
-                .map(|(other, _)| (&other.body, &other.hull));
+                .map(|(other, _)| (&other.body, &other.hull))
+                .chain(trains.iter().map(|train| (&train.body, &train_hull)));
             for (_, impulse, _) in crate::sim::push_off(car, near, crate::sim::STEP) {
                 car.knocks += impulse / car.body.mass;
             }

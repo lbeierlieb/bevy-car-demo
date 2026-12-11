@@ -80,6 +80,11 @@ impl Timetable {
         Self { stops, legs, run }
     }
 
+    /// Where it stands at the ends and stops (its middle, m along).
+    pub fn stops(&self) -> &[f32] {
+        &self.stops
+    }
+
     /// The real seconds there and back take at the least.
     fn natural(&self) -> f64 {
         2.0 * (self.run + TURN)
@@ -388,6 +393,63 @@ mod tests {
             .map(|t| timetable.pose(fast.at(t as f64), fast.rate).along)
             .collect();
         assert!(poses.contains(&first) && poses.contains(&last));
+    }
+
+    /// A car driving at the train's side at `speed` (m/s), the train standing or passing
+    /// at `train` (m/s) on a straight line on flat ground: where the car's middle gets
+    /// to across the line beside the train (m, negative before it), and the car's speed
+    /// towards it at the end.
+    fn into_the_train(speed: f32, train: f32) -> (f32, f32) {
+        use crate::car::Car;
+        use crate::sim::{STEP, push_off, step_car};
+        let terrain = Terrain::flat();
+        let line = RailLine::new(
+            vec![Vec2::new(-500.0, 0.0), Vec2::new(500.0, 0.0)],
+            vec![0.0, 0.0],
+            Vec::new(),
+        );
+        // Facing north (-z), 12 m south of the line.
+        let mut car = Car::spawn_at(crate::car::CarSetup::default(), &terrain, 0.0, 12.0, 0.0);
+        let forward = (car.body.rotation * Vec3::NEG_Z).normalize();
+        assert!(forward.z < -0.99, "{forward}");
+        car.body.velocity = forward * speed;
+        car.parking_brake = false;
+        let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
+        for corner in &mut car.corners {
+            corner.omega = speed / radii[usize::from(!corner.front)];
+        }
+        let hull = Train::hull();
+        let mut farthest = f32::MIN;
+        for k in 0..(4.0 / STEP) as usize {
+            let pose = Pose {
+                along: 500.0 + train * k as f32 * STEP,
+                speed: train,
+            };
+            let body = body(&line, pose);
+            step_car(&mut car, &terrain, STEP);
+            push_off(&mut car, [(&body, &hull)], STEP);
+            // (Once a passing train has gone by, the way is clear.)
+            if (car.body.position.x - body.position.x).abs() < LENGTH / 2.0 - 3.0 {
+                farthest = farthest.max(-car.body.position.z);
+            }
+        }
+        (farthest, car.body.velocity.dot(forward))
+    }
+
+    #[test]
+    fn a_car_driven_into_the_train_stops_at_it() {
+        // Standing and passing, at a walk and fast: never through it, nor into it more
+        // than a little.
+        for (speed, train) in [(5.0, 0.0), (40.0, 0.0), (60.0, 0.0), (30.0, SPEED)] {
+            let (farthest, after) = into_the_train(speed, train);
+            assert!(
+                farthest < -WIDTH / 2.0,
+                "{speed} m/s, train {train}: its middle got to {farthest} m"
+            );
+            if train == 0.0 {
+                assert!(after < 1.0, "{speed} m/s: still {after} m/s on");
+            }
+        }
     }
 
     #[test]

@@ -112,7 +112,7 @@ parameters, purchases).
   until a state from then on comes.
 - **Collisions** (`server::step_shadows`, after the cars' steps): players' cars push each
   other (same realm, neither a ghost, `Rounds::players_collide`) and push themselves off
-  traffic; traffic reacts to the server's car (`Visitor`). Contacts between players go to
+  traffic and the trains (in every realm; see "Railway" in `src/rail/CLAUDE.md`); traffic reacts to the server's car (`Visitor`). Contacts between players go to
   `server::Contacts` (the car hunt reads them). The game still pushes its car off remote
   cars, as its prediction.
 - **Drafting** (see "Slipstream" in `src/sim/CLAUDE.md`) is worked out on both sides

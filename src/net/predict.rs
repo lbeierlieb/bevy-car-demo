@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 
 use super::Connection;
-use super::client::{SolidCars, Status, meet_again, others_at, wakes_at};
+use super::client::{SolidCars, Status, meet_again, others_at, trains_at, wakes_at};
 use super::protocol::Yours;
 use crate::car::{Car, Correction, DriverInput, Spectating, StepInput};
 use crate::looks::Ghost;
@@ -167,6 +167,7 @@ pub fn reconcile(
     (terrain, time, fixed): (Res<Terrain>, Res<Time<Real>>, Res<Time<Fixed>>),
     (mut correction, barriers): (Option<ResMut<Correction>>, Res<crate::sim::Barriers>),
     (mut cars, remote): (Query<(&mut Car, Has<Ghost>)>, SolidCars),
+    railway: Option<Res<crate::rail::Railway>>,
 ) {
     let prediction = &mut *prediction;
     log(&mut prediction.report, time.elapsed_secs_f64());
@@ -252,7 +253,11 @@ pub fn reconcile(
         };
         crate::sim::step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {
-            meet_again(&mut car, &others_at(&connection, *step, heard, &remote));
+            let mut others = others_at(&connection, *step, heard, &remote);
+            if let Some(railway) = railway.as_deref() {
+                others.extend(trains_at(&connection, &terrain, railway, *step));
+            }
+            meet_again(&mut car, &others);
         }
         *kept = snapshot::save(&*car);
     }

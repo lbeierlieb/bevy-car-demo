@@ -953,3 +953,78 @@ fn a_parked_car_stops_a_car_here_and_on_the_server() {
     assert!(compared >= 5, "{compared} compared");
     assert_eq!(corrected, 0, "the server's copy went its own way");
 }
+
+#[test]
+fn a_car_driven_into_the_train_stops_here_and_on_the_server() {
+    use crate::net::daytime::GameClock;
+    use crate::rail::{RailPlugin, Railway, WIDTH};
+    let terrain = Terrain::baked();
+    let railway = Railway::new(&terrain);
+    let timetable = &railway.timetables[0];
+    // The clock set so the train has just stopped at Rentweinsdorf on its way out (it
+    // stands there long after the test).
+    let rate = GameClock::default().rate;
+    let stop = timetable.stops()[1];
+    let arrived = (0..7200)
+        .find(|&u| {
+            let pose = timetable.pose(f64::from(u) * rate, rate);
+            pose.speed == 0.0 && (pose.along - stop).abs() < 0.01
+        })
+        .expect("a stop at Rentweinsdorf");
+    let clock = GameClock::new(120.0, (f64::from(arrived) + 1.0) * rate / 3600.0);
+    let train = railway.trains(&terrain, &clock, 0.0)[0].body.clone();
+    let way = (train.rotation * Vec3::NEG_Z).xz().normalize();
+    // Her car 11 m beside its middle, on clear ground about as high, facing it.
+    let obstacles = crate::obstacles::build(&terrain);
+    let (start, towards) = [1.0, -1.0]
+        .into_iter()
+        .map(|side: f32| {
+            (
+                train.position.xz() + way.perp() * side * 11.0,
+                -way.perp() * side,
+            )
+        })
+        .find(|(start, towards)| {
+            (0..=8).all(|i| {
+                let p = *start + *towards * i as f32;
+                obstacles.near(p, 4.0).next().is_none()
+            }) && (terrain.land(start.x, start.y).0 - train.position.y).abs() < 1.0
+        })
+        .expect("clear ground beside the train");
+    let listener = LoopbackListener::default();
+    let mut server = app_on(Terrain::baked());
+    server
+        .add_plugins((crate::obstacles::ObstaclesPlugin, RailPlugin, ServerPlugin))
+        .insert_resource(Server::new(listener.clone()).with_clock(clock));
+    let yaw = (-towards.x).atan2(-towards.y);
+    let mut anna = player_facing(listener.connect(), "Anna", (start, yaw), Terrain::baked());
+    anna.add_plugins((crate::obstacles::ObstaclesPlugin, RailPlugin));
+    teleport(&mut anna, |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 1);
+    });
+    run(&mut [&mut server, &mut anna], 240);
+    anna.world_mut()
+        .resource_mut::<crate::input::WheelInput>()
+        .throttle = Some(0.6);
+    // How near her car's middle gets to the train's (m, across).
+    let mut nearest = f32::MAX;
+    for _ in 0..360 {
+        run(&mut [&mut server, &mut anna], 1);
+        let car = car(&mut anna);
+        let across = (car.body.position.xz() - train.position.xz())
+            .dot(way.perp())
+            .abs();
+        nearest = nearest.min(across);
+    }
+    println!("Anna's middle got {nearest:.2} m from the train's");
+    assert!(
+        nearest < WIDTH / 2.0 + 2.6,
+        "she didn't get there: {nearest}"
+    );
+    assert!(nearest > WIDTH / 2.0 + 0.5, "she drove into it: {nearest}");
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    let (corrected, compared) = prediction.corrections();
+    assert!(compared >= 5, "{compared} compared");
+    assert_eq!(corrected, 0, "the server's copy went its own way");
+}

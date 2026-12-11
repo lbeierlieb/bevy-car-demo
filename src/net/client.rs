@@ -38,6 +38,7 @@ use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::rigid_body::RigidBody;
+use crate::rail::Railway;
 use crate::shops::Shop;
 use crate::sim;
 use crate::spec::CarSpec;
@@ -2099,6 +2100,7 @@ pub(super) type SolidCars<'w, 's> =
 /// ours or theirs, run into nothing.
 fn push_off_remote_cars(
     time: Res<Time>,
+    (connection, terrain, railway): (Res<Connection>, Res<Terrain>, Option<Res<Railway>>),
     mut cars: Query<&mut Car, (Without<Ghost>, Without<ServerDriven>)>,
     mut remote: Query<(&mut RemoteCar, &Bulk), Without<Ghost>>,
 ) {
@@ -2106,6 +2108,17 @@ fn push_off_remote_cars(
     let others: Vec<(CarId, RigidBody, Obb)> = (remote.iter())
         .filter_map(|(car, bulk)| Some((car.id, car.body.clone()?, bulk.hull)))
         .collect();
+    // The trains, as the server meets them (a step's length: `pace` stretches ours).
+    if let (Some(step), Some(railway), Ok(mut car)) = (
+        connection.last_step(),
+        railway.as_deref(),
+        cars.single_mut(),
+    ) {
+        let trains = trains_at(&connection, &terrain, railway, step);
+        for touch in push_off(&mut car, &trains, sim::STEP) {
+            car.knocks += touch.impulse / car.body.mass;
+        }
+    }
     if let Ok(mut car) = cars.single_mut() {
         for touch in push_off(&mut car, &others, dt) {
             car.knocks += touch.impulse / car.body.mass;
@@ -2167,6 +2180,27 @@ pub(super) fn others_at(
             let body = car.body_at(connection, bulk, step, heard)?;
             Some((car.id, body, bulk.hull))
         })
+        .collect()
+}
+
+/// What stands for a train among the remote cars (`push_off`): no car has it, so no
+/// kick is kept for it.
+const TRAIN: CarId = CarId::MAX;
+
+/// The trains in our step `step`, where the server has them then (see `crate::rail`):
+/// solid as the remote cars, but never pushed.
+pub(super) fn trains_at(
+    connection: &Connection,
+    terrain: &Terrain,
+    railway: &Railway,
+    step: u32,
+) -> Vec<(CarId, RigidBody, Obb)> {
+    let (Some(clock), Some(time)) = (connection.server_clock, connection.step_time(step)) else {
+        return Vec::new();
+    };
+    let hull = crate::rail::Train::hull();
+    (railway.trains(terrain, &clock, time).into_iter())
+        .map(|train| (TRAIN, train.body, hull))
         .collect()
 }
 

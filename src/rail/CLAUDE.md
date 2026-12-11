@@ -42,9 +42,18 @@ level crossings without barriers, the rails flush with the road.
   looks like comes with the clock (`ToClient::Train`, `TrainLooks`: the model's
   fingerprint, asked for as any model, and its paint); the server has the model
   (`catalogue/models.rs`' `TRAINS`). `show.rs` draws it once the model has come.
+- **Solid** (user's decision): an immovable moving box (`Train::hull`, its body with
+  `MASS` and its velocity, never pushed), met by players' and AI drivers' cars alike in
+  every realm: the server's `step_shadows` pushes each solid car off the trains at the
+  step's end time with the traffic; the game pushes our car off them at the server's
+  time of our step (`client::trains_at`, in `push_off_remote_cars` and `reconcile`), a
+  step's length as the server (not the paced fixed step). Ghosts pass. Traffic doesn't
+  meet it (it waits for it, see below). Nothing of it goes into the drafting wakes.
 - `Terrain::level_crossings`: where roads for cars on the ground cross a line within
   a metre and a half of its height (bridges over it and under it aren't).
-- Tests: `rails_lie_along_the_line_to_ebern`, `the_train_runs_there_and_back_by_the_clock`,
+- Tests: `a_car_driven_into_the_train_stops_at_it` (standing, passing, up to 60 m/s:
+  never through it), `a_car_driven_into_the_train_stops_here_and_on_the_server` (no
+  correction), `rails_lie_along_the_line_to_ebern`, `the_train_runs_there_and_back_by_the_clock`,
   `the_trains_model_reads_and_fits_its_box`, the train in
   `a_joining_player_is_told_the_servers_time_of_day`.
 - Shots: `TRAINCAM="side,height,ahead"` looks at the train.
