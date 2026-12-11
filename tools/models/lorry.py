@@ -17,8 +17,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bmesh  # noqa: E402
-import bpy  # noqa: E402
 import car  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
@@ -50,30 +48,8 @@ def P(s, a, z):
     return (a, ORIGIN - s, z)
 
 
-def part(mesh, corners, tone):
-    """The convex hull of `corners` (s, a, z) as faces in `tone`, pointing out."""
-    bm = bmesh.new()
-    for c in corners:
-        bm.verts.new(P(*c))
-    bmesh.ops.convex_hull(bm, input=list(bm.verts))
-    # (What the hull left inside isn't part of it.)
-    loose = [v for v in bm.verts if not v.link_faces]
-    bmesh.ops.delete(bm, geom=loose, context="VERTS")
-    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-    for f in bm.faces:
-        mesh.face([tuple(v.co) for v in f.verts], tone)
-    bm.free()
-
-
-def block(mesh, s, a, z, tone):
-    """A box from s[0] to s[1], a[0] to a[1], z[0] to z[1]."""
-    part(mesh, [(x, y, w) for x in s for y in a for w in z], tone)
-
-
-def both(mesh, s, a, z, tone):
-    """A box on each side: `a` the right one's (both positive)."""
-    block(mesh, s, a, z, tone)
-    block(mesh, s, (-a[1], -a[0]), z, tone)
+HULLS = car.Hulls(P)
+part, block, both = HULLS.part, HULLS.block, HULLS.both
 
 
 def front_s(z):
@@ -175,18 +151,13 @@ def trailer(mesh):
 
 def preview_wheels():
     """The wheels for the renders (not written; the game draws its own)."""
+    wheels = []
     for s in (STEERED, DRIVEN, *TRAILER):
         tires = (-0.17, 0.17) if s in TWIN else (0.0,)
         for side in (1, -1):
             for off in tires:
-                a = side * (TRACKS[s] / 2 + off)
-                bpy.ops.mesh.primitive_cylinder_add(
-                    vertices=24, radius=RADIUS, depth=WIDTHS[s] - 0.02,
-                    location=P(s, a, RADIUS), rotation=(0, 1.5708, 0),
-                )
-                wheel = bpy.context.object
-                wheel.name = f"_wheel{s}{side}{off}"
-                wheel.data.materials.append(car.material("Dark"))
+                wheels.append((s, side * (TRACKS[s] / 2 + off), RADIUS, WIDTHS[s]))
+    car.rig_wheels(P, wheels)
 
 
 def build():

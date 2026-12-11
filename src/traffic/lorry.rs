@@ -81,7 +81,7 @@ impl TrafficCar {
         let mut car = parked(paint);
         let shifter = Shifter::new(Powertrain::lorry(), Temperament::lorry().eager);
         let world = (network, terrain);
-        car.drive_off(world, (leg, s), Temperament::lorry(), (seed, shifter), true);
+        car.drive_off(world, (leg, s), Temperament::lorry(), (seed, shifter));
         car
     }
 }
@@ -108,10 +108,12 @@ fn parked(paint: [u8; 3]) -> TrafficCar {
         chassis: 0,
         paint: 0,
         rig: Some(rig(paint, &hull, &body)),
+        kind: Kind::Lorry,
         body,
         hull,
         wheels,
         driver: None,
+        work: None,
         rolled: 0.0,
         steer: 0.0,
         still: 0.0,
@@ -121,7 +123,7 @@ fn parked(paint: [u8; 3]) -> TrafficCar {
 
 /// A lorry's rig in its first paint.
 #[cfg(test)]
-pub(crate) fn a_rig() -> Rig {
+pub(super) fn a_rig() -> Rig {
     parked(PAINTS[0].0).rig.expect("a lorry's")
 }
 

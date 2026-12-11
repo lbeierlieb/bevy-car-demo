@@ -48,7 +48,7 @@ fn a_lorry_stays_on_the_carriageways_to_the_motorways_end() {
         let Some(driver) = car.driver.as_ref() else {
             break;
         };
-        assert!(driver.lorry);
+        assert_eq!(driver.kind, Kind::Lorry);
         for &leg in &driver.route {
             assert!(
                 network.edges[leg.edge as usize].carriageway,
@@ -118,8 +118,8 @@ fn lorries_appear_only_on_the_motorway() {
             let Some(driver) = car.driver.as_ref() else {
                 continue;
             };
-            assert_eq!(car.rig.is_some(), driver.lorry);
-            if driver.lorry {
+            assert_eq!(car.rig.is_some(), driver.kind != Kind::Car);
+            if driver.kind == Kind::Lorry {
                 lorries.insert(car.id);
                 let edge = &network.edges[driver.route[0].edge as usize];
                 assert!(edge.carriageway, "a lorry off the motorway");
@@ -133,7 +133,7 @@ fn lorries_appear_only_on_the_motorway() {
     let near = (app.world_mut().query::<&TrafficCar>())
         .iter(app.world())
         .filter(|car| car.driver.is_some() && car.body.position.xz().distance(motorway) <= DESPAWN)
-        .filter(|car| car.rig.is_some())
+        .filter(|car| car.kind == Kind::Lorry)
         .count();
     println!(
         "{} lorries of {} cars seen, {near} round the player on the motorway, where it wants \

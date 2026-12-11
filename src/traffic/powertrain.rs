@@ -189,6 +189,36 @@ impl Powertrain {
             .clone()
     }
 
+    /// The tractor's (`tractor.rs`): a made-up turbo-diesel four of about 4.5 litres (its
+    /// sound, `tractor::ENGINE`) and an eight-speed powershift, 40 km/h at about 2000 rpm.
+    pub fn tractor() -> Arc<Self> {
+        static TRACTOR: std::sync::OnceLock<Arc<Powertrain>> = std::sync::OnceLock::new();
+        TRACTOR
+            .get_or_init(|| {
+                Arc::new(Self {
+                    gears: vec![5.0, 4.0, 3.2, 2.55, 2.0, 1.6, 1.25, 1.0],
+                    final_drive: 16.4,
+                    radius: super::tractor::RADIUS,
+                    idle: super::tractor::IDLE,
+                    redline: 2300.0,
+                    shift_time: 0.3,
+                    drag_area: 4.5,
+                    turbo_limit: super::tractor::ENGINE.turbo_limit,
+                    torque: vec![
+                        (0.0, 0.0),
+                        (800.0, 380.0),
+                        (1200.0, 560.0),
+                        (1500.0, 600.0),
+                        (1900.0, 540.0),
+                        (2300.0, 430.0),
+                        (2500.0, 0.0),
+                    ],
+                    automatic: false,
+                })
+            })
+            .clone()
+    }
+
     /// Most torque the engine makes at `rpm` (N·m).
     fn torque_at(&self, rpm: f32) -> f32 {
         curve(&self.torque, rpm)

@@ -26,11 +26,13 @@ file needs of them is `pub(super)`.
   `crossings_ahead`, `yielding`, `give_way`, `may_go`. `narrows.rs`: `approaching`,
   `admit`. `spawn.rs`: `Spawner`, `populate`. `density.rs`: `Busy`, `level`.
   `lorry.rs`: `TrafficCar::lorry`, `Temperament::lorry`, the lorry's figures and `Rig`.
+  `tractor.rs`: the same for tractors, `may_drive`, `among_fields`. `fields.rs`: field
+  tractors (`Plot`, `plot`, `Work`, `work`, `due`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
   `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`.
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
-  `carriageways.rs` the motorway, `lorries.rs`); helpers more than one of them uses
+  `carriageways.rs` the motorway, `lorries.rs`, `tractors.rs`); helpers more than one of them uses
   are in `tests/mod.rs`. The files aren't named after the modules they test: a
   `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
 
@@ -86,7 +88,7 @@ own, made up, no brand (`tools/models/lorry.py`). The numbers are guesses (the b
   the box's middle, with the front axle the steered one and the rear one as far behind
   (`place` puts the body midway between the axles, and following gaps take the box as
   centred there).
-- Its route keeps to carriageways (`Driver::ways`, `Driver::lorry`); it never turns back.
+- Its route keeps to carriageways (`Driver::ways` by its `Kind`); it never turns back.
 - `Temperament::lorry`: `LORRY_SPEED` at most (`Temperament::top`, also how fast it
   appears), gentle (`LORRY_ACCELERATION`, `LORRY_BRAKING`, `LORRY_GAP`), never moving
   left on the motorway (`Temperament::stays_right`), so it never passes. It never honks
@@ -97,6 +99,33 @@ own, made up, no brand (`tools/models/lorry.py`). The numbers are guesses (the b
   `lorry::ENGINE`.
 - What others see: the server sends `ToClient::Rig` in `Looks`' place; see "What others
   see and hear" in `src/net/CLAUDE.md`.
+
+### Tractors
+
+`tractor.rs`, `fields.rs` (their headers). User's decisions: rare; slow on the roads,
+other traffic overtaking them; now and then one works a field, slowly up and down in
+strips, driving through the crops (fields and crops stay as they are), then leaves onto
+the road; server-driven and solid as any traffic; a model of their own, made up, no
+brand (`tools/models/tractor.py`). The numbers, shares and times are guesses (the
+backlog).
+
+- A tractor is a `TrafficCar` with a `Rig` and `Kind::Tractor`, as a lorry. Its route
+  never goes onto the motorway or its ramps (`tractor::may_drive`); it turns back at a
+  dead end. `Temperament::tractor`: `TRACTOR_SPEED` at most, gentle; it never honks.
+  Cars pass it as any slow driver (`overtaking.rs`).
+- On the roads it appears instead of a car on a secondary, tertiary or unclassified
+  road with fields or meadows beside it (`among_fields`), by `Spawner::tractor_share`
+  (a hash, never the spawner's `Rng` numbers), while fewer than `ROAD_TRACTORS` are
+  round the player.
+- A field tractor (`TrafficCar::work`, no driver while it works) carries a cultivator
+  (another model) and keeps it. It isn't counted in the roads' density. `populate` tries
+  for one round a player every few seconds (`work_fields`) when `fields::due` (or
+  `Spawner::fields_always`: tests, the screenshots' `TRACTORS`) and none works round
+  them; plots are found once per spot (`Spawner::plots`). Its plot, strips, turns and
+  way out: `fields.rs`' header. Once on the lane it gets a driver (`drive_off`) and is
+  a road tractor.
+- Anything that checks whether a traffic car is driven looks at `work` too (`step`,
+  `crash`, `populate`'s reach, the tests' `step_all`).
 
 ### Temperaments
 

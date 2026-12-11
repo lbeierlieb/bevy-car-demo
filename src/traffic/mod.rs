@@ -27,7 +27,9 @@
 //! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`). On
 //! the motorway they keep right, change lanes to pass, merge and leave by the ramps
 //! (`motorway.rs`). Lorries (`lorry.rs`) drive the motorway's carriageways only, slower,
-//! in the right lane; they aren't catalogue cars, so others see them as a `Rig`.
+//! in the right lane; tractors (`tractor.rs`) are rare on country roads and slow, and
+//! now and then one works a field (`fields.rs`); neither is a catalogue car, so others
+//! see them as a `Rig`.
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
@@ -35,12 +37,11 @@
 
 mod density;
 mod driver;
+mod fields;
 mod horns;
 pub mod junctions;
 pub mod lights;
 mod lorry;
-#[cfg(test)]
-pub(crate) use lorry::a_rig;
 mod motorway;
 mod narrows;
 pub mod network;
@@ -49,6 +50,7 @@ mod path;
 mod powertrain;
 mod spawn;
 mod temperament;
+mod tractor;
 mod yielding;
 
 use std::collections::{HashMap, VecDeque};
@@ -226,6 +228,15 @@ const LORRY_SPEED: f32 = 85.0 / 3.6;
 const LORRY_ACCELERATION: f32 = 0.5;
 const LORRY_BRAKING: f32 = 1.5;
 const LORRY_GAP: f32 = 2.0;
+/// Tractors (`tractor.rs`): the chance a car appearing on a country road (secondary,
+/// tertiary, unclassified) with fields beside it is a tractor, the most of them on the
+/// roads round a player, and their speed (m/s; most go 40 km/h at most, many less).
+/// Guesses (user's decision: rare, slow).
+const TRACTOR_SHARE: f32 = 0.05;
+const ROAD_TRACTORS: usize = 1;
+const TRACTOR_SPEED: f32 = 32.0 / 3.6;
+const TRACTOR_ACCELERATION: f32 = 0.6;
+const TRACTOR_BRAKING: f32 = 1.5;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -416,10 +427,11 @@ pub struct TrafficCar {
     /// Whether it crashed.
     pub crashed: bool,
     /// What it looks like: its chassis and paint (in the catalogue), or the rig it is
-    /// (a lorry, `lorry.rs`).
+    /// (a lorry, a tractor).
     pub chassis: usize,
     pub paint: usize,
     pub rig: Option<Rig>,
+    kind: Kind,
     /// Its reference point is the body's design origin (on the ground midway between the
     /// axles); the centre of mass is above it.
     pub body: RigidBody,
@@ -428,6 +440,9 @@ pub struct TrafficCar {
     wheels: Wheels,
     /// Whoever drives it, until it crashes.
     driver: Option<Driver>,
+    /// A field tractor's work (`fields.rs`), until it's on the road (and drives) or
+    /// crashes.
+    work: Option<Box<fields::Work>>,
     /// How far the wheels have rolled (m), and the front wheels' steering angle (rad).
     rolled: f32,
     steer: f32,
@@ -487,8 +502,18 @@ struct Driver {
     joining: bool,
     /// Its horn (`horns`).
     honker: horns::Honker,
-    /// A lorry's: it keeps to the carriageways (`ways`) and never honks.
-    lorry: bool,
+    /// What it drives: a lorry keeps to the carriageways, a tractor off the motorway
+    /// (`ways`); neither honks.
+    kind: Kind,
+}
+
+/// What a traffic vehicle is: a catalogue car, or a rig of its own (`Rig`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Kind {
+    #[default]
+    Car,
+    Lorry,
+    Tractor,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -591,20 +616,19 @@ impl TrafficCar {
                 .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
             temper.eager,
         );
-        car.drive_off((network, terrain), (leg, s), temper, (seed, shifter), false);
+        car.drive_off((network, terrain), (leg, s), temper, (seed, shifter));
         car
     }
 
     /// Its driver sets off with its front axle `s` along `leg`'s lane at a little under
-    /// the limit (on the motorway at its speed), shifting with `shifter`; a lorry's
-    /// driver if `lorry`.
+    /// the limit (on the motorway at its speed), shifting with `shifter` (driving what the
+    /// car is, its `kind`).
     fn drive_off(
         &mut self,
         (network, terrain): (&Network, &Terrain),
         (leg, s): (Leg, f32),
         temper: Temperament,
         (seed, shifter): (u64, Shifter),
-        lorry: bool,
     ) {
         let car = self;
         let wheels = car.wheels;
@@ -632,7 +656,7 @@ impl TrafficCar {
             joining: false,
             honker: horns::Honker::new(seed),
             shifter,
-            lorry,
+            kind: car.kind,
         };
         driver.plan(network);
         let path = &mut driver.path;
@@ -688,10 +712,12 @@ impl TrafficCar {
             chassis,
             paint,
             rig: None,
+            kind: Kind::Car,
             body,
             hull,
             wheels,
             driver: None,
+            work: None,
             rolled: 0.0,
             steer: 0.0,
             still: 0.0,
@@ -722,9 +748,19 @@ impl TrafficCar {
         })
     }
 
-    /// What moves on a rig (a lorry) as `motion` says for a car: its wheels all roll alike.
+    /// What moves on a rig (a lorry, a tractor) as `motion` says for a car: its steered
+    /// axle's wheels as the front ones, the others as the rear ones.
     pub fn rig_motion(&self) -> Motion {
-        self.motion_with([(0.0, lorry::RADIUS); 2], lorry::idling)
+        let radius = |steered: bool| {
+            (self.rig.iter().flat_map(|rig| &rig.axles))
+                .find(|a| a.steered == steered)
+                .map_or(1.0, |a| a.radius)
+        };
+        let kind = self.kind;
+        self.motion_with([(0.0, radius(true)), (0.0, radius(false))], || match kind {
+            Kind::Tractor => tractor::idling(),
+            _ => lorry::idling(),
+        })
     }
 
     /// What moves on it, the front and rear axles' arm angles at rest and tire radii as
@@ -744,10 +780,16 @@ impl TrafficCar {
                     flat: false,
                 }
             }),
-            engine: (self.driver.as_ref()).map_or_else(idling, |d| d.shifter.run()),
-            // Traffic never reverses; a wreck's hazards blink until it goes.
+            engine: match (&self.driver, &self.work) {
+                (Some(d), _) => d.shifter.run(),
+                (None, Some(work)) => work.shifter.run(),
+                (None, None) => idling(),
+            },
+            // Traffic never reverses; a wreck's hazards blink until it goes. A field
+            // tractor signals left on its way out onto the road.
             lamps: Lamps {
-                braking: self.driver.as_ref().is_some_and(|d| d.braking),
+                braking: self.driver.as_ref().is_some_and(|d| d.braking)
+                    || self.work.as_ref().is_some_and(|w| w.braking),
                 reversing: false,
                 indicators: match &self.driver {
                     Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
@@ -755,6 +797,7 @@ impl TrafficCar {
                         .or(driver.indicators)
                         .unwrap_or_default(),
                     None if self.crashed => Lamps::HAZARDS,
+                    None if self.work.as_ref().is_some_and(|w| w.leaving()) => [true, false],
                     None => [false; 2],
                 },
                 horn: self.driver.as_ref().is_some_and(|d| d.honker.honking()),
@@ -906,6 +949,8 @@ fn step(
     for (i, (entity, mut car, _)) in traffic.iter_mut().enumerate() {
         if car.driver.is_some() {
             drive(&mut car, i, &vehicles, &network, &terrain, dt);
+        } else if car.work.is_some() {
+            fields::work(&mut car, i, &vehicles, &network, &terrain, dt);
         } else if !car.gone {
             tumble(&mut car, &terrain, &mut contacts, dt);
         }
@@ -920,7 +965,7 @@ fn step(
         for (_, car, realm) in &mut traffic {
             let at = car.body.position.xz();
             let car = car.into_inner();
-            if let Some(driver) = car.driver.as_mut().filter(|d| !d.lorry) {
+            if let Some(driver) = car.driver.as_mut().filter(|d| d.kind == Kind::Car) {
                 if driver.honker.started && !driver.honker.answer {
                     honks.push((at, Realm::of(realm), Some(listeners.len())));
                 }
@@ -987,6 +1032,7 @@ fn step(
 /// The driver's done: the car is a loose body from now on (and awake).
 fn crash(car: &mut TrafficCar) {
     car.driver = None;
+    car.work = None;
     car.crashed = true;
     car.still = 0.0;
 }
@@ -1018,6 +1064,22 @@ fn tumble(car: &mut TrafficCar, terrain: &Terrain, contacts: &mut Vec<Contact>, 
     body.integrate_position(dt);
     let forward = body.rotation * Vec3::NEG_Z;
     car.rolled += body.velocity.dot(forward) * dt;
+}
+
+/// The rigs' looks by name (their models'), for the models' and the wire's tests.
+#[cfg(test)]
+pub(crate) fn rigs() -> Vec<(&'static str, Rig)> {
+    vec![
+        ("lorry", lorry::a_rig()),
+        ("tractor", tractor::a_rig(false)),
+        ("tractor_cultivator", tractor::a_rig(true)),
+    ]
+}
+
+/// The lorry's rig.
+#[cfg(test)]
+pub(crate) fn a_rig() -> Rig {
+    lorry::a_rig()
 }
 
 #[cfg(test)]

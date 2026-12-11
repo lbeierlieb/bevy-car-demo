@@ -844,12 +844,14 @@ mod tests {
     }
 
     #[test]
-    fn a_lorrys_rig_comes_through() {
-        let reply = ToClient::Rig {
-            car: 5,
-            rig: Box::new(crate::traffic::a_rig()),
-        };
-        assert_eq!(decode::<ToClient>(&encode(&reply)), Some(reply));
+    fn the_rigs_come_through() {
+        for (name, rig) in crate::traffic::rigs() {
+            let reply = ToClient::Rig {
+                car: 5,
+                rig: Box::new(rig),
+            };
+            assert_eq!(decode::<ToClient>(&encode(&reply)), Some(reply), "{name}");
+        }
     }
 
     #[test]

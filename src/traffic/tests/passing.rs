@@ -5,7 +5,7 @@ use super::*;
 /// A straight stretch of a two-way road with a lane each way, `length` long within one
 /// edge (no junction on it), its limit no more than `top` (m/s): its leg, where it
 /// starts along its lane, and which way it goes.
-fn a_straight(network: &Network, length: f32, top: f32) -> (Leg, f32, Vec2) {
+pub(super) fn a_straight(network: &Network, length: f32, top: f32) -> (Leg, f32, Vec2) {
     let legs = (0..network.edges.len() as u32)
         .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
     for leg in legs {

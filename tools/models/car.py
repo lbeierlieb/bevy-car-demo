@@ -567,6 +567,51 @@ def export(path):
     print(f"wrote {path}: {len(pieces)} pieces, {count} triangles, {size // 1024} KiB")
 
 
+class Hulls:
+    """Parts made as convex hulls of their corners, for the rigs (`lorry.py`,
+    `tractor.py`): corners in a script's own building coordinates, turned into Blender's
+    by `to_blender`."""
+
+    def __init__(self, to_blender):
+        self.to_blender = to_blender
+
+    def part(self, mesh, corners, tone):
+        """The convex hull of `corners` as faces in `tone`, pointing out."""
+        bm = bmesh.new()
+        for c in corners:
+            bm.verts.new(self.to_blender(*c))
+        bmesh.ops.convex_hull(bm, input=list(bm.verts))
+        # (What the hull left inside isn't part of it.)
+        loose = [v for v in bm.verts if not v.link_faces]
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        for f in bm.faces:
+            mesh.face([tuple(v.co) for v in f.verts], tone)
+        bm.free()
+
+    def block(self, mesh, s, a, z, tone):
+        """A box from s[0] to s[1], a[0] to a[1], z[0] to z[1]."""
+        self.part(mesh, [(x, y, w) for x in s for y in a for w in z], tone)
+
+    def both(self, mesh, s, a, z, tone):
+        """A box on each side: `a` the right one's (both positive)."""
+        self.block(mesh, s, a, z, tone)
+        self.block(mesh, s, (-a[1], -a[0]), z, tone)
+
+
+def rig_wheels(to_blender, wheels):
+    """A rig's wheels for the renders (not written; the game draws its own): each (s,
+    across, radius, width) in the script's building coordinates."""
+    for i, (s, a, radius, width) in enumerate(wheels):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=24, radius=radius, depth=width - 0.02,
+            location=to_blender(s, a, radius), rotation=(0, 1.5708, 0),
+        )
+        wheel = bpy.context.object
+        wheel.name = f"_wheel{i}"
+        wheel.data.materials.append(material("Dark"))
+
+
 def preview_wheels(wheelbase, track, radius, width):
     """Dark wheels for the renders (not written): front and rear (track, radius, width)."""
     for axle, y in enumerate([wheelbase / 2, -wheelbase / 2]):

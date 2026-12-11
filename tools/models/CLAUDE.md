@@ -49,14 +49,16 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   and `target` to zoom in (from a scratch script calling the car's `build()`). Back
   faces render transparent, as the game culls them. Send the renders to the user for
   review.
-- **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`): a model of the
+- **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`; the tractor,
+  `tractor.py`, and with its cultivator, `tractor_cultivator.py`): a model of the
   `Shell` alone, drawn whole in the rig's paint, listed in `catalogue/models.rs`'
   `RIGS` (not `MODELS`, so the chassis' model tests leave it out;
-  `the_rigs_models_read_and_fit_their_boxes` checks it). Its origin is where
-  `traffic/lorry.rs` puts it, its axles are that file's (`AXLES`): change both
-  together. Parts are convex hulls of their corners (`part`), not lofts. The game draws
-  its wheels. The `ToClient.Rig` wire sample carries its fingerprint: re-record the wire
-  bytes after a rebuild.
+  `the_rigs_models_read_and_fit_their_boxes` checks each against `traffic::rigs`). Its
+  origin is where its traffic file puts it (`traffic/lorry.rs`, `traffic/tractor.rs`),
+  its axles are that file's: change both together. Parts are convex hulls of their
+  corners (`car.Hulls`), not lofts; `car.rig_wheels` puts wheels in the renders only.
+  The game draws its wheels. The `ToClient.Rig` wire sample carries the lorry's
+  fingerprint: re-record the wire bytes after a rebuild of it.
 - **In the game**: the `screenshots` skill and its `recipes.md` (the cars' `CAR`,
   `TRIM` and `CARCAM` values). Play alone with a fresh `XDG_CACHE_HOME`, so the model
   comes from the game's own server.

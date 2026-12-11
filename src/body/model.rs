@@ -593,12 +593,17 @@ mod tests {
         }
     }
 
-    /// A rig's model (the lorry's) reads, is the shell alone (drawn whole), lies within the
-    /// rig's box and has head and reverse lamps on both sides.
+    /// A rig's model (the lorry's, the tractor's) reads, is the shell alone (drawn whole),
+    /// lies within the rig's box and has head and reverse lamps on both sides.
     #[test]
     fn the_rigs_models_read_and_fit_their_boxes() {
-        let rig = crate::traffic::a_rig();
+        let rigs = crate::traffic::rigs();
+        assert_eq!(rigs.len(), crate::catalogue::models::rigs().count());
         for (name, text) in crate::catalogue::models::rigs() {
+            let (_, rig) = (rigs.iter())
+                .find(|r| r.0 == name)
+                .unwrap_or_else(|| panic!("no rig {name}"));
+            assert_eq!(rig.model, fingerprint(text), "{name}");
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(model.pieces.iter().all(|p| p.part == Part::Shell), "{name}");
             let triangles: usize = model.pieces.iter().map(|p| p.triangles.len()).sum();

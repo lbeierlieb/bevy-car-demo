@@ -74,6 +74,15 @@ settled with the user.
   passing (not even moving left for one merging), gentle acceleration and braking, 30 t;
   the model (`tools/models/lorry.py`: a cab-over tractor with a box trailer, one paint
   out of six neutral ones) waits for the user's review.
+- Tractors (`traffic/tractor.rs`, `traffic/fields.rs`, "Tractors" in the traffic
+  notes): 32 km/h at most on the road (`TRACTOR_SPEED`); on roads 5% of the cars
+  appearing on secondary, tertiary and unclassified roads with fields beside them
+  (`TRACTOR_SHARE`), at most one round a player (`ROAD_TRACTORS`); a field tractor
+  round a player in 35% of 10-minute windows (`fields::FIELD_CHANCE`), 7:00–20:00 by
+  the server's clock, at 10 km/h in strips 3 m apart (a 3 m cultivator, which it keeps
+  on on the road), bulb turns in 14 m headlands; the models (`tools/models/tractor.py`,
+  `tractor_cultivator.py`: about a 130 hp tractor, six farm paints) wait for the user's
+  review.
 
 ## Known bugs
 
@@ -279,6 +288,13 @@ Traffic, events, the rest:
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six
   (no diesel clatter); they have no horn; a player can't drive one ("Lorries" in
   `src/traffic/CLAUDE.md`).
+- Field tractors (`traffic/fields.rs`): they work only fields beside two-way roads in
+  traffic's network and come out across the field's edge onto the road, not along a
+  field track (single-lane tracks are narrow parts, and long ones aren't in the network
+  at all); a plot is a rectangle along the road, not the field's own outline; they
+  appear mid-work out of sight, never drive to a field; the following gaps take a
+  tractor's box (longer with the cultivator) as centred midway between its axles; plain
+  wheels without lugs; no horn.
 - Traffic: overtaking judges the view only along the planned path and straight ahead
   beyond, so drivers seldom pass at speed (`traffic/overtaking.rs`).
 - Traffic never reverses: one stopped closer than `ROUND_GAP` behind something standing

@@ -351,6 +351,14 @@ On the motorway with traffic, the nearest lorry from behind on its left:
 TRAFFICCAM="16,4,0,-9"`, 300 frames (`LORRY=1` keeps `TRAFFICCAM` to lorries; a fresh
 cache, so the model comes from the game's own server).
 
+Tractors: `TRACTORS=1` makes every car that may be a tractor on a country road one and
+starts a field tractor round the player at once (out of sight, 260–550 m off);
+`TRACTOR=1` keeps `TRAFFICCAM` to tractors, `TRACTOR=field` to those with the
+cultivator (field tractors, also once on the road). On a country road from behind:
+`XDG_CACHE_HOME=<fresh> TRAFFIC=30 TRACTORS=1 TRACTOR=1 STEP=0.05 PLACE="2781,-445,150"
+TRAFFICCAM="10,3.5,0,-7"`, 500 frames. In a field: the same with `TRACTOR=field
+PLACE="2838,1414,150" TRAFFICCAM="14,6,0,-12"`, 600 frames (in a stubble field).
+
 ## Roundabouts and traffic lights
 
 A roundabout from above (Gerach's busiest, in the east), the car parked on a road off

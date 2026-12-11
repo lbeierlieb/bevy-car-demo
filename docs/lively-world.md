@@ -45,6 +45,7 @@ Each step leaves the game working.
    Built: see "Parking lots" in `src/editor/CLAUDE.md`.
 4. ~~LKWs: model, motorway-only traffic.~~ Built: see "Lorries" in
    `src/traffic/CLAUDE.md`.
-5. Tractors: model, on roads, working fields.
+5. ~~Tractors: model, on roads, working fields.~~ Built: see "Tractors" in
+   `src/traffic/CLAUDE.md`.
 6. Parked cars in driveways and yards.
 7. Rails and the train.

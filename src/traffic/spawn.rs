@@ -22,6 +22,15 @@ pub(super) struct Spawner {
     /// The spots in each `CELL`.
     cells: HashMap<(i32, i32), Vec<u32>>,
     rng: Rng,
+    /// The chance a car appearing on a country road is a tractor (`TRACTOR_SHARE`; with
+    /// the screenshots' `TRACTORS`, every one).
+    pub(super) tractor_share: f32,
+    /// A field tractor works round every player as soon as it may (`fields::due` aside:
+    /// the screenshots' `TRACTORS`, tests).
+    pub(super) fields_always: bool,
+    /// The plots found by spots (`fields::plot`), and when it last looked for one (s).
+    plots: HashMap<u32, Option<fields::Plot>>,
+    fields_tried: f64,
     /// The first cars may appear nearer, before anything is seen.
     started: bool,
 }
@@ -85,6 +94,14 @@ impl Spawner {
             wants,
             cells,
             rng: Rng(0x2545_f491_4f6c_dd1d),
+            tractor_share: if cfg!(feature = "shot") && std::env::var("TRACTORS").is_ok() {
+                1.0
+            } else {
+                TRACTOR_SHARE
+            },
+            fields_always: cfg!(feature = "shot") && std::env::var("TRACTORS").is_ok(),
+            plots: HashMap::new(),
+            fields_tried: f64::NEG_INFINITY,
             started: false,
         }
     }
@@ -145,6 +162,7 @@ pub(super) fn populate(
     catalogue: Res<Current>,
     players: Query<(&Transform, Option<&Realm>), With<Anchor>>,
     others: Query<(Entity, &TrafficCar, Option<&Realm>)>,
+    time: Res<Time<Real>>,
 ) {
     // Each realm's players and cars.
     type Realms<'a> = HashMap<Realm, (Vec<Vec2>, Vec<(Entity, &'a TrafficCar)>)>;
@@ -182,6 +200,17 @@ pub(super) fn populate(
             &mut spawner,
             &mut numbers,
         );
+        let now = time.elapsed_secs_f64();
+        if around.most > 0 && now >= spawner.fields_tried + fields::FIELD_TRIES {
+            let hour = daytime.as_deref().map(|d| d.hour());
+            around.work_fields(
+                &mut commands,
+                (&network, &terrain),
+                &mut spawner,
+                &mut numbers,
+                (now, hour),
+            );
+        }
     }
     spawner.started |= started && !players.is_empty();
 }
@@ -239,15 +268,20 @@ impl Around<'_> {
         let mut around = vec![0; centres.len()];
         let mut by_kind = vec![[0usize; Busy::ALL.len()]; centres.len()];
         let mut lorries = vec![0usize; centres.len()];
+        let mut tractors = vec![0usize; centres.len()];
         for &(entity, car) in self.cars {
             let p = car.body.position.xz();
-            let reach = if car.driver.is_some() {
+            let reach = if car.driver.is_some() || car.work.is_some() {
                 DESPAWN
             } else {
                 DESPAWN_CRASHED
             };
             if nearest(p) > reach {
                 commands.entity(entity).despawn();
+                continue;
+            }
+            // (A field tractor isn't on the roads: `work_fields`.)
+            if car.work.is_some() {
                 continue;
             }
             let busy = (car.driver.as_ref())
@@ -259,7 +293,8 @@ impl Around<'_> {
                     if let Some(busy) = busy {
                         by_kind[i][busy as usize] += 1;
                     }
-                    lorries[i] += usize::from(car.rig.is_some());
+                    lorries[i] += usize::from(car.kind == Kind::Lorry);
+                    tractors[i] += usize::from(car.kind == Kind::Tractor);
                 }
             }
             kept.push((entity, p));
@@ -350,6 +385,31 @@ impl Around<'_> {
             ));
             return false;
         }
+        // On a country road with fields beside it now and then a tractor (by a hash, so
+        // the cars' rolls stay as they were), while there are fewer than `ROAD_TRACTORS`
+        // round the player.
+        let country = matches!(
+            spawner.busy[spot],
+            Busy::Secondary | Busy::Tertiary | Busy::Unclassified
+        );
+        if country
+            && tractors[lacking] < ROAD_TRACTORS
+            && crate::terrain::hash((rng.0 ^ rng.0 >> 32) as u32 ^ spot as u32)
+                < spawner.tractor_share
+            && tractor::among_fields(terrain, spawner.spots[spot].2, {
+                let lane = network.lane(leg);
+                lane.direction(s)
+            })
+        {
+            let mut car = TrafficCar::tractor((network, terrain), (leg, s), false, rng);
+            car.id = numbers.take();
+            commands.spawn((
+                Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
+                car,
+                self.realm,
+            ));
+            return false;
+        }
         let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
         // Mostly a dull factory paint (any, so that one chassis doesn't make all traffic
         // look alike), now and then one from a paint shop, as players' cars might be.
@@ -375,6 +435,83 @@ impl Around<'_> {
             self.realm,
         ));
         false
+    }
+}
+
+impl Around<'_> {
+    /// Field tractors (`fields.rs`): round a player for whom one is due (`fields::due`, by
+    /// the time `now`, the server's `hour`) with none working round them, one starts on a
+    /// plot by a spot in the ring cars appear in, out of everyone's sight.
+    fn work_fields(
+        &self,
+        commands: &mut Commands,
+        (network, terrain): (&Network, &Terrain),
+        spawner: &mut Spawner,
+        numbers: &mut CarNumbers,
+        (now, hour): (f64, Option<f64>),
+    ) {
+        spawner.fields_tried = now;
+        let centres = self.centres;
+        let nearest =
+            |p: Vec2| (centres.iter().map(|c| c.distance(p))).fold(f32::INFINITY, f32::min);
+        let Some(&center) = centres.iter().find(|&&c| {
+            let cell = (
+                (c / 1000.0).floor().as_ivec2().x,
+                (c / 1000.0).floor().as_ivec2().y,
+            );
+            (spawner.fields_always || fields::due(now, cell, hour))
+                && !(self.cars.iter()).any(|(_, car)| {
+                    car.work.is_some() && car.body.position.xz().distance(c) <= DESPAWN
+                })
+        }) else {
+            return;
+        };
+        // The spots in the ring, their plots found once each (a few new ones a try).
+        let mut new = 0;
+        let mut plots = Vec::new();
+        let ring: Vec<usize> = (spawner.near(center, SPAWN_FAR))
+            .filter(|&i| nearest(spawner.spots[i].2) > SPAWN_NEAR)
+            .collect();
+        for i in ring {
+            let plot = match spawner.plots.get(&(i as u32)) {
+                Some(plot) => *plot,
+                None if new < 40 => {
+                    new += 1;
+                    let (leg, s, _) = spawner.spots[i];
+                    let plot = fields::plot(network, terrain, leg, s);
+                    spawner.plots.insert(i as u32, plot);
+                    plot
+                }
+                None => continue,
+            };
+            if let Some(plot) = plot.filter(|plot| {
+                let middle = plot.middle();
+                nearest(middle) > SPAWN_NEAR
+                    && (self.cars.iter()).all(|(_, car)| {
+                        car.work
+                            .as_ref()
+                            .is_none_or(|w| w.plot.middle().distance(middle) > 100.0)
+                    })
+            }) {
+                plots.push(plot);
+            }
+        }
+        if plots.is_empty() {
+            return;
+        }
+        // (By a hash, so the cars' rolls stay as they were.)
+        let roll =
+            |k: u32| crate::terrain::hash(spawner.rng.0 as u32 ^ k.wrapping_mul(0x2c1b_3c6d));
+        let plot = plots[((roll(1) * plots.len() as f32) as usize).min(plots.len() - 1)];
+        let first = ((roll(2) * (plot.strips / 2) as f32) as usize).min(plot.strips - 1);
+        let mut rng = Rng(spawner.rng.0 ^ 0x5bd1_e995 | 1);
+        let mut car = TrafficCar::field_tractor((network, terrain), plot, first, &mut rng);
+        car.id = numbers.take();
+        commands.spawn((
+            Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
+            car,
+            self.realm,
+        ));
     }
 }
 

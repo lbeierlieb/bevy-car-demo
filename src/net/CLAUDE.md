@@ -202,7 +202,7 @@ from.
   body parts, a sound description), which the server works out from what the car is
   built of (`Looks::of`) and sends again when that changes; `Motion` (arms, steer, spin,
   engine, lamps) goes with each state. A vehicle that isn't a catalogue car (traffic's
-  lorries) is sent a `looks::Rig` in `Looks`' place (`ToClient::Rig`: its body model,
+  lorries and tractors) is sent a `looks::Rig` in `Looks`' place (`ToClient::Rig`: its body model,
   asked for as a chassis' is, paint, axles, sound, box); the game draws it
   (`visuals::add_rig_meshes`) and hears it. What our car runs into of a remote car is
   its `looks::Bulk` (box, mass, inertia), put on with its `Looks` or `Rig`: code about

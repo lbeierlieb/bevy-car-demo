@@ -1,7 +1,7 @@
 //! The built-in catalogue's body models (`tools/models/`, see "Car models"): the server
 //! has them and sends them to players who ask (`ToServer::Model`); the game has none of
 //! its own. Besides the chassis' bodies, the models of what isn't a catalogue car (the
-//! lorry, `looks::Rig`).
+//! lorry, the tractors, `looks::Rig`).
 
 use crate::body::model;
 
@@ -21,7 +21,14 @@ const MODELS: &[(&str, &str)] = &[
 
 /// The models of rigs (traffic that isn't a catalogue car), by name: drawn whole, the
 /// shell only.
-const RIGS: &[(&str, &str)] = &[("lorry", include_str!("models/lorry.model"))];
+const RIGS: &[(&str, &str)] = &[
+    ("lorry", include_str!("models/lorry.model")),
+    ("tractor", include_str!("models/tractor.model")),
+    (
+        "tractor_cultivator",
+        include_str!("models/tractor_cultivator.model"),
+    ),
+];
 
 /// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`).
 pub fn fingerprint(name: &str) -> u64 {

@@ -214,7 +214,8 @@ fn ghosts_run_into_nothing_until_clear() {
 }
 
 /// On a server, the traffic is the server's: a player sees its cars near them where
-/// the server has them, sent like any car (looks, no name), and none of their own.
+/// the server has them, sent like any car (looks or a rig, no name), and none of their
+/// own.
 #[test]
 fn players_see_the_servers_traffic() {
     use crate::traffic::{TrafficCar, TrafficPlugin};
@@ -227,10 +228,11 @@ fn players_see_the_servers_traffic() {
     let (spawn, _) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
     let mut anna = player_on(&listener, "Anna", spawn, terrain);
     run(&mut [&mut server, &mut anna], 120);
-    let on_server: Vec<(u32, Vec3, Looks)> = (server.world_mut())
-        .query::<(&TrafficCar, &Transform, &Looks)>()
+    // (A lorry or tractor has a rig in its looks' place.)
+    let on_server: Vec<(u32, Vec3, Option<Looks>)> = (server.world_mut())
+        .query::<(&TrafficCar, &Transform, Option<&Looks>)>()
         .iter(server.world())
-        .map(|(car, at, looks)| (car.id, at.translation, looks.clone()))
+        .map(|(car, at, looks)| (car.id, at.translation, looks.cloned()))
         .collect();
     let seen = remote(&mut anna);
     println!(
@@ -246,7 +248,7 @@ fn players_see_the_servers_traffic() {
     for (id, at, looks, tag) in &seen {
         let (_, there, factory) = on_server.iter().find(|(i, ..)| i == id).unwrap();
         assert!(at.distance(*there) < 5.0, "car {id} {at} is at {there}");
-        assert_eq!(looks.as_ref(), Some(factory));
+        assert_eq!(looks.as_ref(), factory.as_ref());
         assert_eq!(*tag, None);
     }
 }

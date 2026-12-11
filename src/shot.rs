@@ -940,13 +940,20 @@ fn proxy_cam(
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
 /// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit),
 /// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards), with
-/// LORRY=1 only lorries (`looks::Rig`).
+/// LORRY=1 only lorries, with TRACTOR=1 only tractors (TRACTOR=field: field ones, with
+/// the cultivator) (`looks::Rig`s of those models;
+/// with TRACTORS=1 every car on a country road that may be a tractor is one, and a field
+/// tractor works near the player as soon as it may: `traffic::spawn`).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
-        (&Transform, &crate::looks::Motion, Has<crate::looks::Rig>),
+        (
+            &Transform,
+            &crate::looks::Motion,
+            Option<&crate::looks::Rig>,
+        ),
         (
             With<crate::net::client::RemoteCar>,
             Without<crate::net::client::Tag>,
@@ -963,11 +970,27 @@ fn traffic_cam(
     };
     let braking = std::env::var("BRAKING").is_ok();
     let signalling = std::env::var("SIGNALLING").is_ok();
-    let lorries = std::env::var("LORRY").is_ok();
+    let model = |names: &[&str]| -> Vec<u64> {
+        (names.iter())
+            .map(|name| crate::catalogue::models::fingerprint(name))
+            .collect()
+    };
+    let wanted = if std::env::var("LORRY").is_ok() {
+        Some(model(&["lorry"]))
+    } else if let Ok(which) = std::env::var("TRACTOR") {
+        Some(match which.as_str() {
+            "field" => model(&["tractor_cultivator"]),
+            _ => model(&["tractor", "tractor_cultivator"]),
+        })
+    } else {
+        None
+    };
     let mut near: Vec<&Transform> = (traffic.iter())
         .filter(|(_, motion, _)| !braking || motion.lamps.braking)
         .filter(|(_, motion, _)| !signalling || motion.lamps.indicators.contains(&true))
-        .filter(|(.., rig)| !lorries || *rig)
+        .filter(|(.., rig)| {
+            (wanted.as_ref()).is_none_or(|models| rig.is_some_and(|r| models.contains(&r.model)))
+        })
         .map(|(t, ..)| t)
         .collect();
     near.sort_by(|a, b| {

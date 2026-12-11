@@ -12,6 +12,7 @@ mod giving_way;
 mod lanes;
 mod lorries;
 mod passing;
+mod tractors;
 
 /// A driver whose front axle is `s` along the first leg of `route` (planned on from
 /// there), in the first chassis.
@@ -163,6 +164,8 @@ fn step_all(
     for (i, car) in cars.iter_mut().enumerate() {
         if car.driver.is_some() {
             drive(car, i, &vehicles, network, terrain, dt);
+        } else if car.work.is_some() {
+            fields::work(car, i, &vehicles, network, terrain, dt);
         } else if !car.gone {
             tumble(car, terrain, &mut contacts, dt);
         }
@@ -176,7 +179,8 @@ fn step_all(
                 continue;
             }
             if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
-                crashed += usize::from(a.driver.is_some()) + usize::from(b.driver.is_some());
+                let driven = |car: &TrafficCar| car.driver.is_some() || car.work.is_some();
+                crashed += usize::from(driven(a)) + usize::from(driven(b));
                 crash(a);
                 crash(b);
                 collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
@@ -184,7 +188,9 @@ fn step_all(
         }
         for v in visitors {
             let hull = v.hull.placed(v.body.position, v.body.rotation);
-            if cars[i].driver.is_some() && cars[i].placed_hull().contact(&hull).is_some() {
+            if (cars[i].driver.is_some() || cars[i].work.is_some())
+                && cars[i].placed_hull().contact(&hull).is_some()
+            {
                 crashed += 1;
                 crash(&mut cars[i]);
             }
