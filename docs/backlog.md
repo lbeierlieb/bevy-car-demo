@@ -126,7 +126,7 @@ settled with the user.
 - AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose
   to a wall after the start; round a car on pole on the two sprints.
 - AI drivers: eight cars tangle at the Güßbach loop's fourth checkpoint, the junction at
-  (2810, 3716) (four stuck and rescued; `measure_routes`, `AI_TOGETHER=1`).
+  (2810, 3716) (one stuck and rescued; `measure_routes`, `AI_TOGETHER=1`).
 - AI drivers: the Güßbach loop's racing line zigzags where it passes under the bridge at
   (2381, 4294) (`clear` shut there, as if the bridge's railings stood on the road
   below; the reference car loses some 3 s a lap; `measure_routes`).

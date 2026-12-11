@@ -67,6 +67,10 @@ const YAW_DAMPING: f32 = 0.12;
 /// (speed + least))` of wheel angle (rad).
 const CROSS_TRACK: f32 = 1.5;
 const CROSS_TRACK_SPEED: f32 = 3.0;
+/// The cross-track term counts where the car will be this long ahead (s) at the speed it
+/// moves across the path (less the offset's own): moving across to another offset (round
+/// a car), it straightens up before it's there instead of running on past it.
+const DRIFT_LEAD: f32 = 0.5;
 /// The speed loop: throttle or brake per m/s off the target, the integral's gain (pedal
 /// per m/s off, per second) and its limit, and how far ahead (s at the car's speed) it
 /// reads the target, for the pedals' lag.
@@ -2054,7 +2058,9 @@ impl Brain {
         let back = if detour > 0.0 {
             0.0
         } else {
-            (CROSS_TRACK * (off_left - offset) / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan()
+            let drifting = car.body.velocity.xz().dot(side) - self.offset_rate;
+            let off = off_left - offset + DRIFT_LEAD * drifting;
+            (CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan()
                 * forward.dot(way).max(0.0)
         };
         let wheel = (wheelbase * curvature).atan() - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;

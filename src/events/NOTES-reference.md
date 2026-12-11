@@ -49,27 +49,28 @@ Grubenholz-Schleife 5–10 %).
 
 | Route | Vireo B16 | Merrow | the other six cars |
 |---|---|---|---|
-| RING (2382 m) | 133.5 s | 115.7 s | 124.7 (Harlow) to 136.5 s (Corwin) |
-| Wasserhäusle Hillclimb (1064 m) | 65.5 s | 55.8 s | 60.7 to 65.8 s |
-| Grubenholz-Schleife (1652 m) | 84.5 s | 73.0 s | 78.5 to 86.8 s |
-| Geracher Dorfrunde (2239 m) | 118.2 s | 104.1 s | 111.2 to 121.3 s |
-| Geracher Waldrunde (4895 m) | 276.8 s | 251.3 s | 267.9 to 292.8 s |
-| Rattelsdorfer Runde (3153 m) | 158.2 s | 137.0 s | 147.7 to 161.5 s |
-| Güßbach-Mitte-Nord-Schleife (3795 m) | 164.5 s | 139.8 s | 150.1 to 165.2 s |
-| Gerach-Rattelsdorf-Sprint (12199 m) | 389.0 s | 327.6 s | 353.8 to 387.8 s |
-| Rattelsdorf-Ebing-Sprint (2258 m) | 100.2 s | 83.3 s | 90.6 to 100.0 s |
-| Autobahn Kurz (4997 m) | 119.0 s | 85.6 s | 94.6 to 115.5 s |
-| Autobahn Lang (19686 m) | 448.1 s | 330.5 s | 366.0 to 441.4 s |
+| RING (2382 m) | 133.6 s | 115.8 s | 124.8 (Harlow) to 136.6 s (Corwin) |
+| Wasserhäusle Hillclimb (1064 m) | 65.5 s | 55.8 s | 61.2 to 65.8 s |
+| Grubenholz-Schleife (1652 m) | 84.9 s | 73.0 s | 78.9 to 86.8 s |
+| Geracher Dorfrunde (2239 m) | 118.3 s | 104.1 s | 111.2 to 121.4 s |
+| Geracher Waldrunde (4895 m) | 277.2 s | 251.6 s | 267.8 to 293.3 s |
+| Rattelsdorfer Runde (3153 m) | 158.3 s | 136.8 s | 147.5 to 161.5 s |
+| Güßbach-Mitte-Nord-Schleife (3795 m) | 164.6 s | 140.0 s | 150.2 to 165.5 s |
+| Gerach-Rattelsdorf-Sprint (12199 m) | 388.7 s | 325.8 s | 350.1 to 386.6 s |
+| Rattelsdorf-Ebing-Sprint (2258 m) | 100.3 s | 83.1 s | 90.4 to 100.1 s |
+| Autobahn Kurz (4997 m) | 118.8 s | 84.3 s | 92.8 to 115.3 s |
+| Autobahn Lang (19686 m) | 448.7 s | 328.3 s | 357.9 to 441.1 s |
 
-Not clean: on Autobahn Lang's last bends (hard braking through an S) a fast car grazes
-a fence for a step or two now and then (the Linnet on this line, the Harlow on the line
-kept on the road). The Skerry: the backlog.
+On Autobahn Lang's last bends (hard braking through an S) a fast car may graze a fence
+for a step or two now and then (none in these runs; the backlog). The Skerry: the
+backlog.
 
-Eight cars racing each other (`AI_TOGETHER=1`, the slower drivers in front): clean on
-the Hillclimb, the Grubenholz-Schleife and the Waldrunde; on the Dorfrunde and the
-Rattelsdorfer Runde one touches a house or fence for a fraction of a second, as on the
-line kept on the road, and nobody gets stuck. On the Güßbach loop they tangle at the
-junction of its fourth checkpoint (four stuck and rescued): the backlog.
+Eight cars racing each other (`AI_TOGETHER=1`,
+`AI_CARS=Corwin,Vireo,Aldine,Tessel,Bothy,Linnet,Harlow,Merrow`, the slower drivers in
+front): clean on the Hillclimb, the Grubenholz-Schleife, the Dorfrunde, the Waldrunde,
+the Rattelsdorfer Runde and the Rattelsdorf-Ebing-Sprint. On the Güßbach loop they
+tangle at the junction of its fourth checkpoint (one stuck and rescued): the backlog.
+The RING's grid isn't made for eight (they tangle right after the start).
 
 The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`
 prints each: 40 ms the Grubenholz-Schleife, 460 ms Autobahn Lang). A bot's step
@@ -112,7 +113,10 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   (`FEED_LEAD`), plus pure pursuit at `LOOK_TIME` × speed + `LOOK_LEAST` (farther while
   the arc is tighter than the lock turns) less the arc it would take on the path
   (pursuit alone cut the inside of bends), yaw damping (`YAW_DAMPING`; half of it let
-  the tall Bothy weave under braking) and Stanley's cross-track term.
+  the tall Bothy weave under braking) and Stanley's cross-track term, counted where the
+  car will be `DRIFT_LEAD` ahead at the speed it moves across the path less the
+  offset's (without it, moving out to pass, the Bothy ran on a metre past its offset
+  into a fence).
 - **Pedals and gears**: the throttle is eased by body slip and by yaw rate beyond what
   it steers for (`YAW_EASE`: the Merrow spun on the power); ABS and traction control
   on. `Brain::prepare(&mut car)` every step (the robot clutch; an automatic's lever in
