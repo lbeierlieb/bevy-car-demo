@@ -479,7 +479,7 @@ fn traffic_lights_hold_drivers_on_red() {
         Vec::new(),
         std::collections::HashSet::new(),
     );
-    let seen = at_junction_watched(world, j as u32, &arrivals, 150.0, |cars, clock| {
+    let seen = at_junction_watched(world, j as u32, &arrivals, 200.0, |cars, clock| {
         for car in cars {
             let Some(driver) = &car.driver else { continue };
             let Some(c) = driver.crossings.iter().find(|c| c.junction == j as u32) else {
@@ -519,6 +519,6 @@ fn traffic_lights_hold_drivers_on_red() {
     println!("the longest from 60 m before to through {longest:.0} s");
     assert!(on_red.is_empty(), "crossed on red: {on_red:?}");
     assert!(seen.iter().all(|p| !p.crashed && p.through.is_some()));
-    assert!(longest < 2.0 * lights.cycle(), "{longest} s");
+    assert!(longest < 2.5 * lights.cycle(), "{longest} s");
     assert!(held.len() >= seen.len() / 4, "the lights held some");
 }

@@ -30,7 +30,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 
 use super::lights::Lights;
-use super::network::{Leg, Network};
+use super::network::{Lane, LaneChoice, Leg, Network};
 use crate::terrain::{RoadClass, Terrain};
 
 /// Junction nodes joined by an edge no longer than this are one junction (m).
@@ -56,6 +56,12 @@ const WAIT_SHORT: f32 = 3.0;
 const NEAR_PASS: f32 = 1.9;
 /// No wait farther back than this before the end of the leg's lane (m).
 const MOST_WAIT: f32 = 15.0;
+/// A car waiting at a line: half its width (m); how far its front corners keep from the
+/// middle of another leg's lane in (m: that one's half width and a little); the step it
+/// waits farther back by until they do (m).
+const WAITING: f32 = 0.95;
+const BESIDE: f32 = 1.5;
+const WAIT_STEP: f32 = 0.5;
 
 /// What a leg into a junction has to do there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -483,6 +489,48 @@ impl Junction {
                 .min(MOST_WAIT)
                 .min(length - 1.0)
                 .max(0.0);
+        }
+        // Not waiting in the way of another leg in beside it (legs meeting at a sharp
+        // angle, or a turn lane running up beside another leg): back until the front
+        // corners of a car waiting in any of its lanes are clear of the other's lanes.
+        let lanes = |leg: Leg| {
+            [LaneChoice::Left, LaneChoice::Right]
+                .into_iter()
+                .filter_map(move |c| network.turn_lane(leg, c))
+                .chain([network.lane(leg)])
+        };
+        // How near `p` comes to the last `REACH` of `lane`.
+        let near = |lane: &Lane, p: Vec2| {
+            let length = lane.length();
+            (0..lane.points.len().saturating_sub(1))
+                .filter(|&i| lane.at[i + 1] >= length - REACH)
+                .map(|i| {
+                    let (a, b) = (lane.points[i], lane.points[i + 1]);
+                    let d = b - a;
+                    let t = ((p - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    p.distance(a + d * t)
+                })
+                .fold(f32::INFINITY, f32::min)
+        };
+        for k in 0..entrances.len() {
+            let leg = entrances[k].leg;
+            let clear = |wait: f32| {
+                lanes(leg).all(|lane| {
+                    let front = (lane.length() - wait).max(0.0);
+                    let (p, direction) = (lane.point(front), lane.direction(front));
+                    [-1.0, 1.0].into_iter().all(|side| {
+                        let corner = p + direction.perp() * side * WAITING;
+                        (entrances.iter().filter(|e| e.leg != leg))
+                            .all(|e| lanes(e.leg).all(|other| near(other, corner) > BESIDE))
+                    })
+                })
+            };
+            let most = MOST_WAIT.min(network.lane(leg).length() - 1.0);
+            let mut wait = entrances[k].wait;
+            while wait + WAIT_STEP <= most && !clear(wait) {
+                wait += WAIT_STEP;
+            }
+            entrances[k].wait = wait;
         }
         let lights = Lights::of(network, terrain, j, &entrances);
         Self {

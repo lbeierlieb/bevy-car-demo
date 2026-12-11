@@ -109,7 +109,8 @@ impl Path {
         (a.lerp(b, t) + direction * beyond, direction)
     }
 
-    /// Builds the path along `route`, from `start` along the first leg's lane (in each
+    /// Builds the path along `route`, from `start` along the first leg's lane (on into the
+    /// corner from there where `start` lies within the corner at its end; in each
     /// leg the lane `choices` picks; `came`: the leg before and the lane taken there).
     pub(super) fn build(
         &mut self,
@@ -134,7 +135,8 @@ impl Path {
         for (i, &leg) in route.iter().enumerate() {
             let lane = network.lane_in(leg, lanes[i]);
             let next = route.get(i + 1).copied();
-            let to = lane.length() - next.map_or(0.0, |next| corner(network, leg, next));
+            let to =
+                (lane.length() - next.map_or(0.0, |next| corner(network, leg, next))).max(from);
             self.legs.push((self.length(), from));
             // The lane's points, and more on long straights so that no change of the
             // limit goes unseen.

@@ -406,3 +406,49 @@ fn aggressive_drivers_go_faster() {
     assert!(wild.0 > 1.2 * calm.0, "faster");
     assert!(wild.1 > 1.2 * calm.1, "pulls away quicker");
 }
+
+/// A driver set down within the corner at its leg's end (spawn spots can lie there)
+/// drives on from where it is: its path starts there, heading the lane's way, and it
+/// never moves back against it.
+#[test]
+fn a_driver_set_down_in_a_corner_drives_on() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    // A two-way leg going on into another one, with a full corner between them.
+    let (leg, next) = (0..network.edges.len())
+        .filter(|&e| network.edges[e].oneway == 0 && !network.edges[e].single)
+        .map(|e| Leg {
+            edge: e as u32,
+            forward: true,
+        })
+        .find_map(|leg| {
+            let next = network.next(leg).next()?;
+            (next.edge != leg.edge && corner(&network, leg, next) == CORNER).then_some((leg, next))
+        })
+        .expect("a leg with a full corner after it");
+    let lane = network.lane(leg);
+    let s = lane.length() - CORNER / 2.0;
+    let mut car = on_route(world, &[leg, next], s, 3);
+    let path = &car.driver.as_ref().unwrap().path;
+    let start = path.points[0];
+    assert!(
+        start.distance(lane.point(s)) < 0.01,
+        "the path starts where it is"
+    );
+    let way = lane.direction(s);
+    let seen = drive_along(world, &mut car, &[], |car| {
+        car.driver.as_ref().is_none_or(|d| d.route[0] != leg)
+    });
+    let mut last = 0.0;
+    for &(_, _, front, _, _) in &seen {
+        let ahead = (front - start).dot(way);
+        assert!(
+            ahead >= last - 1e-3,
+            "it moved back ({ahead:.2} m after {last:.2} m)"
+        );
+        last = ahead;
+    }
+    assert!(last > 0.0, "it drove on");
+}

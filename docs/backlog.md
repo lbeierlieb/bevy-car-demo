@@ -113,10 +113,12 @@ settled with the user.
 - Traffic on the motorway: the crashes left come where a ramp joins with no merge lane
   (near the north end) and at exits a driver learns of late (routes are planned only
   `LOOKAHEAD` ahead, so it forces over at `FORCE_EXIT`) (`traffic/motorway.rs`).
-- Traffic: a car set down within the corner at a leg's end (spawn spots can lie there)
-  first drives back to where the corner begins, turning round (`Path::build`, `to`
-  before `from`); `to.max(from)` fixes that but left `traffic_lights_hold_drivers_on_red`
-  in a gridlock around Gerach's busiest signalled junction, to look into first.
+- Traffic at lights: a driver can still end up standing in a junction's box when the
+  queue in its way out stops after it went in (the room rule judges only cars already
+  standing, and only a car length past the junction's middle), e.g. queues reaching
+  back from the next lights at Gerach's busiest signalled junction; it clears with the
+  next green, but `traffic_lights_hold_drivers_on_red`'s slowest takes over two cycles
+  (`traffic/yielding.rs`, `may_go`).
 - Pedal clutch: a locked clutch drags the engine down to a stall when spinning wheels
   catch grip while traction control has the gas shut ("Cars").
 - The Corwin's automatic held in first, floored, without traction control spins the car

@@ -41,7 +41,12 @@ counts and times for Gerach come from them, not from the notes:
   be on every leg of its road).
 - Where a driver waits (`Entrance::wait`): before its lane's end by the crossed road's
   half width and a little, and before where its way first meets another's, within
-  `LEAST_WAIT` and `MOST_WAIT`.
+  `LEAST_WAIT` and `MOST_WAIT`; then farther back (`WAIT_STEP`s) until the front corners
+  of one waiting in any of the leg's lanes keep `BESIDE` from every other leg in's lanes
+  (legs meeting at a sharp angle, a turn lane running up beside another leg): at Gerach's
+  busiest signalled junction one waiting in a turn lane stood in the way of the leg
+  beside it, and with a queue reaching back through the unsignalled junction next to it
+  that was a gridlock.
 - Deciding (`give_way`, `may_go`): one giving way needs to be through each point (its
   back `CLEAR_BEHIND` past) its temperament's gap (more where ways merge, `MERGE_TIME`)
   before anyone with priority gets there. Those faster than `MOVING` are taken at their
@@ -61,7 +66,8 @@ counts and times for Gerach come from them, not from the notes:
 - Left turners waiting for an oncoming queue clear on amber (as people do) rather than
   wait a whole cycle more.
 - `traffic_lights_hold_drivers_on_red` is at the busiest junction because it has another
-  signalled junction and an unsignalled one close by: both rules came from it.
+  signalled junction and an unsignalled one close by: both rules came from it, and the
+  wait beside another leg.
 
 ## Overtaking
 
