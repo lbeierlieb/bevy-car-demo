@@ -17,8 +17,8 @@ use crate::car::{Button, CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::view::{
-    Act, Clock, Cue, HudLine, Lamp, MapMark, Menu, MenuAct, Object, ObjectKind, Piece, PieceKind,
-    Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TimerFormat, TreeLamp, View,
+    Act, Clock, Cue, HudLine, Lamp, MapMark, Menu, MenuAct, Moves, Object, ObjectKind, Piece,
+    PieceKind, Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TimerFormat, TreeLamp, View,
 };
 use crate::events::{EventKind, Listed};
 use crate::fitting::{Supply, Work};
@@ -195,6 +195,10 @@ fn event_view() -> View {
         id,
         enabled: id % 2 == 0,
         kind,
+        moves: (id % 3 == 1).then_some(Moves {
+            up: id > 1,
+            down: id < 7,
+        }),
     };
     let piece = |kind| Piece {
         color: Rgba::WHITE,
@@ -617,6 +621,8 @@ fn samples() -> Vec<Sample> {
         ("Toggle", Act::Toggle(true)),
         ("Choose", Act::Choose(3)),
         ("Slide", Act::Slide(42.5)),
+        ("Up", Act::Up),
+        ("Down", Act::Down),
     ] {
         up(
             &format!("EventAct.{name}"),

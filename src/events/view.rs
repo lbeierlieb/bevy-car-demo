@@ -205,12 +205,22 @@ impl Place {
 }
 
 /// A menu's row: its id (the focus stays on it when rows come and go; acts name it),
-/// whether it can be used, and what it is.
+/// whether it can be used, what it is, and whether it has arrows beside it to move it up
+/// or down a list (a race's grid).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: u16,
     pub enabled: bool,
     pub kind: RowKind,
+    pub moves: Option<Moves>,
+}
+
+/// A row's arrows to move it up a list (`Act::Up`) or down (`Act::Down`): each usable
+/// where it can go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moves {
+    pub up: bool,
+    pub down: bool,
 }
 
 /// Rows made shortly (the games' builders), enabled.
@@ -220,12 +230,19 @@ impl Row {
             id,
             enabled: true,
             kind,
+            moves: None,
         }
     }
 
     /// The row, usable only if `enabled`.
     pub fn enabled(self, enabled: bool) -> Self {
         Self { enabled, ..self }
+    }
+
+    /// The row with arrows to move it up (if `up`) or down (if `down`) a list.
+    pub fn movable(self, up: bool, down: bool) -> Self {
+        let moves = Some(Moves { up, down });
+        Self { moves, ..self }
     }
 
     pub fn section(id: u16, text: impl Into<String>) -> Self {
@@ -391,6 +408,9 @@ pub enum Act {
     Choose(u16),
     /// A slider set.
     Slide(f32),
+    /// A row moved a place up or down its list (its arrows, `Row::moves`).
+    Up,
+    Down,
 }
 
 /// A line of the bar at the top: pieces side by side (text, timers and distances run on as
@@ -791,7 +811,8 @@ fields!(Menu {
     rows
 } check |menu| menu.rows.len() <= MOST_ROWS && (100.0..=2000.0).contains(&menu.width));
 listed!(Place, Place::ALL);
-fields!(Row { id, enabled, kind } check |row| row.kind.sane());
+fields!(Row { id, enabled, kind, moves } check |row| row.kind.sane());
+fields!(Moves { up, down });
 tagged!(RowKind {
     0 => Section(text),
     1 => Note(text as LongText),
@@ -816,6 +837,8 @@ tagged!(Act {
     1 => Toggle(on),
     2 => Choose(index),
     3 => Slide(value),
+    4 => Up,
+    5 => Down,
 });
 fields!(HudLine { pieces, from, until } check |line| line.pieces.len() <= MOST_PIECES);
 fields!(Piece { color, size, kind } check |piece| (4.0..=96.0).contains(&piece.size)
@@ -868,6 +891,7 @@ mod tests {
             id: 1,
             enabled: true,
             kind,
+            moves: None,
         }
     }
 

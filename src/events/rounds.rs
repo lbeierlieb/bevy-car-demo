@@ -327,6 +327,7 @@ impl Live {
                 game,
                 phase: Phase::Lobby { last: None },
                 best: Vec::new(),
+                grid: Vec::new(),
                 ai_room: 0,
                 preparing: false,
             },
@@ -559,10 +560,11 @@ pub fn run_rounds(
                             settings.clamp_ai(most, catalogue.trims.len(), start_trim);
                             Game::Race(settings)
                         }
-                        // No AI drivers; a lent car one of the catalogue's trims.
+                        // No AI drivers, no grid; a lent car one of the catalogue's trims.
                         Game::Trial(settings) => {
                             let mut settings = settings.clamped(routes);
                             settings.clamp_ai(0, catalogue.trims.len(), start_trim);
+                            settings.grid = None;
                             Game::Trial(settings)
                         }
                         // An AI opponent only while the host is alone, if the server
@@ -584,6 +586,17 @@ pub fn run_rounds(
                 {
                     live.round.host = other;
                     live.host_name = name(other);
+                    live.changed = true;
+                }
+            }
+            Action::Shuffle => {
+                if let Some(live) = mine.map(|i| &mut rounds.list[i])
+                    && live.round.host == player
+                    && !live.round.running()
+                    && let Game::Race(settings) = &mut live.round.game
+                {
+                    let seed = now.to_bits() ^ u64::from(player).rotate_left(32);
+                    settings.shuffle(&live.round.players, seed);
                     live.changed = true;
                 }
             }
@@ -686,8 +699,9 @@ pub fn run_rounds(
                         }
                         let course = Course::new(route, settings.laps);
                         // The AI drivers, players of their own after the others, in their
-                        // trims' stock cars.
+                        // trims' stock cars (by their places in the settings).
                         let mut bots = Vec::new();
+                        let mut by_slot = vec![None; settings.ai.len()];
                         if ai > 0 {
                             let line = lines.get(live.round.event, settings.route).cloned();
                             let path = line.unwrap_or_else(|| {
@@ -713,9 +727,17 @@ pub fn run_rounds(
                                     name.clone(),
                                     bot,
                                 );
+                                by_slot[slot] = Some(id);
                                 bots.push((id, name));
                             }
                         }
+                        // Everyone on the grid in the host's order.
+                        live.round.grid = (settings.grid_order(&live.round.players).iter())
+                            .filter_map(|&entrant| match entrant {
+                                race::Entrant::Player(player) => Some(player),
+                                race::Entrant::Ai(slot) => *by_slot.get(usize::from(slot))?,
+                            })
+                            .collect();
                         live.round.players.extend(bots.iter().map(|(id, _)| *id));
                         live.bots = bots.iter().map(|(id, _)| *id).collect();
                         live.course = Some(course);
@@ -726,7 +748,7 @@ pub fn run_rounds(
                             Some((_, name)) => name.clone(),
                             None => name(player),
                         };
-                        Play::Race(standing(&live.round.players, &live.bots, &name, now))
+                        Play::Race(standing(&live.round.grid, &live.bots, &name, now))
                     }
                 };
                 rounds.realm += 1;
@@ -1026,6 +1048,15 @@ pub fn run_rounds(
                 if settings.ai.len() + humans > spots {
                     settings.ai.truncate(spots.saturating_sub(humans));
                     live.changed = true;
+                }
+                // The host's grid order of the racers there are now: who left gone (back
+                // at the bottom should they come again), who came since at the bottom.
+                if let Some(grid) = &settings.grid {
+                    let order = settings.grid_order(&live.round.players);
+                    if *grid != order {
+                        settings.grid = Some(order);
+                        live.changed = true;
+                    }
                 }
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }

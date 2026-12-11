@@ -275,6 +275,11 @@ opens with the focus on "Leave".
   `TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
   then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
   off, start), 348 frames.
+- The lobby's grid order (two AI drivers added, the focus on the second's arrow):
+  `PLACE_EXACT=1 PLACE="-73,2290,150"
+  TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowUp@234;ArrowUp@238;ArrowUp@242"`,
+  260 frames. With AI drivers in, the racers' arrows are stops of their own for the
+  arrow keys: recount the taps of the recipes here that go on past "Add AI driver".
 - The RING (with the RING race added to `assets/events.cfg`, not committed):
   `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
   TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;ArrowUp@256;Enter@258"`,

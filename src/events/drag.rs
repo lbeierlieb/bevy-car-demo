@@ -1454,6 +1454,7 @@ pub(crate) mod tests {
                 }),
             },
             best: Vec::new(),
+            grid: Vec::new(),
             ai_room: 0,
             preparing: false,
         };
@@ -1601,6 +1602,7 @@ pub(crate) mod tests {
                     }),
                 },
                 best: Vec::new(),
+                grid: Vec::new(),
                 ai_room: 0,
                 preparing: false,
             };

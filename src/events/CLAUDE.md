@@ -54,7 +54,11 @@ builds. Shops aren't done this way yet (user's decision).
   own and driving off doesn't leave; without it a view is a lobby or a question (our car
   a ghost, driving off leaves).
 - Menus (`menus.rs`): an edit shows at once and keeps our value until a menu acks it; an
-  older revision is dropped (`menus::Acks`). Every row is drawn in a scope of its own
+  older revision is dropped (`menus::Acks`). A row with `Row::moves` has arrows on its
+  right (`kit::mover`, `Act::Up`, `Act::Down`): never disabled, only drawn dim where it
+  can't go, so the focus stays on one as its row reaches an end of the list. With the
+  menu's buttons, down goes along the up arrows, right to the down arrow, left back to
+  the row (`the_arrows_are_reached_with_the_menu_buttons`). Every row is drawn in a scope of its own
   id, so the focus stays on a row when rows come and go above it: **the server must keep
   row ids stable**.
 - Objects (`objects.rs`): an id keeps its entity while only its looks change (a gate's
@@ -162,6 +166,23 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
 - On the marker the server asks (`race::shown::question`): a time trial
   (`Action::Trial`: a private round of one, never merged or joined) or a race
   (`Action::Lobby`; at most the route's grid spots; starts with two, AI drivers count).
+- **The grid's order is the lobby's list of racers** (user's decision: the one list,
+  players and AI drivers, pole at the top; no second list): the host moves a racer with
+  its row's arrows and puts it in a random order ("Random grid order",
+  `Action::Shuffle`, seeded by the server's clock); the others see the order without
+  arrows (as does a host alone). The server keeps it (`race::Settings::grid`,
+  `Entrant`) and checks it's the host's (`Action::Game`, `Action::Shuffle`);
+  `Settings::grid_order` is who stands where.
+  - Until the host moves someone it's the order there always was: the players as they
+    came, then the AI drivers. Once moved, a player coming or an AI driver added goes to
+    the bottom, someone leaving closes the gap (the server tidies `grid` every frame);
+    an AI driver removed keeps the others' places (`Settings::remove_ai`).
+  - The host leaving hands the lobby to the one who came first of the others (chosen,
+    not the next in the grid), the order kept.
+  - At the start `Round::grid` is everyone on the grid in that order (AI drivers by
+    their `Peer::bot`s); while it runs `Round::slot` is the place in it. Where the
+    route's slots stand is unchanged (`race::order_grid`, pole nearest the first
+    checkpoint).
 - Settings are `race::Settings`. No reverse option: a reverse race is a route of its own.
   Cars not colliding is `net::GhostPlayers` (traffic still collides). R goes to the last
   gate passed (`ResetRule::Spot`); time trials never reset, they start again
@@ -307,7 +328,8 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
   Tests that drive need `terrain.obstacles` built (`with_obstacles`: `Terrain::baked`
   has none).
 - Server (`rounds.rs`): `Action::Start` spawns each as a `Peer::bot` appended to
-  `Round::players`, despawned once the round isn't running. Only running races' AI
+  `Round::players` (on the grid where the host's order has it, `Round::grid`), despawned
+  once the round isn't running. Only running races' AI
   drivers count against `--ai-cars`: `Round::ai_room` is how many a lobby may have now,
   and a lobby with more can't start. A non-stock engine's maps are baked before the
   start.

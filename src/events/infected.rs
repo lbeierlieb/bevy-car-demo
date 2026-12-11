@@ -983,6 +983,7 @@ mod tests {
             game: Game::Infected(Settings::default()),
             phase,
             best: Vec::new(),
+            grid: Vec::new(),
             ai_room: 0,
             preparing: false,
         }
@@ -1159,6 +1160,7 @@ mod gerach {
                 play: Play::Infected(Spread::default()),
             },
             best: Vec::new(),
+            grid: Vec::new(),
             ai_room: 0,
             preparing: false,
         };

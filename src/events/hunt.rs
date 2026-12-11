@@ -203,6 +203,7 @@ pub mod shown {
                     game: Game::Hunt(Settings::default()),
                     phase: Phase::Lobby { last: None },
                     best: Vec::new(),
+                    grid: Vec::new(),
                     ai_room: 0,
                     preparing: false,
                 };
@@ -594,6 +595,7 @@ mod bar_tests {
                 play: Play::Hunt { slow: None },
             },
             best: Vec::new(),
+            grid: Vec::new(),
             ai_room: 0,
             preparing: false,
         };

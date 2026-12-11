@@ -113,6 +113,9 @@ pub struct Round {
     pub event: u16,
     /// Who's in, in the order they came (each starts at their own spot).
     pub players: Vec<PlayerId>,
+    /// A race's racers (its AI drivers too) in their grid's order while it runs, pole
+    /// first (`race::Settings::grid_order` at the start).
+    pub grid: Vec<PlayerId>,
     /// Who sets the options and starts it: in a hunt, the hunted.
     pub host: PlayerId,
     pub game: Game,
@@ -128,10 +131,15 @@ pub struct Round {
 }
 
 impl Round {
-    /// Where `player` starts: their place among the players (while a race runs, its AI
-    /// drivers are among them, after the players).
+    /// Where `player` starts: while a race runs, their place on its grid; else their
+    /// place among the players.
     pub fn slot(&self, player: PlayerId) -> usize {
-        self.players.iter().position(|&p| p == player).unwrap_or(0)
+        let on_grid = (self.running())
+            .then(|| self.grid.iter().position(|&p| p == player))
+            .flatten();
+        on_grid
+            .or_else(|| self.players.iter().position(|&p| p == player))
+            .unwrap_or(0)
     }
 
     pub fn running(&self) -> bool {
@@ -285,6 +293,8 @@ pub enum Action {
     Game(Game),
     /// The host hands their part (in a hunt, the hunted's) to this player.
     Host(PlayerId),
+    /// The host puts a race's grid in a random order.
+    Shuffle,
     /// The host starts the round.
     Start,
     /// A time trial at this event (stopped on its marker): a round of one.

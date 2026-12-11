@@ -437,6 +437,10 @@ In a browser, on other systems:
 - Web: only tried natively under `WGPU_SETTINGS_PRIO=webgl2`, never in a browser: the
   water's and wet cars' materials, Detailed houses (abrupt ranges), render resolution
   below 100 %; frame times in a village not measured there (`visuals` skill).
+- Races' grid order: until the host moves someone, a player coming after AI drivers
+  were added stands ahead of them (the order there always was); the host leaving hands
+  the lobby to the earliest-joined, not the next on the grid; with the menu's buttons
+  down goes along the racers' up arrows ("Races and time trials", "The game's side").
 - Web: the ambience's cost in an audio worklet; the voices of other cars on wasm (a slow
   page could lower `VOICES`).
 - Windows: never run on real Windows; playing alone not tried under wine; the ambience's
@@ -447,7 +451,9 @@ In a browser, on other systems:
 Never measured:
 
 - Events: the view is sent whole on every change (`run_rounds`); never measured with a
-  full grid ("The server's side: what each game shows").
+  full grid ("The server's side: what each game shows"). A race lobby's menu with a
+  sixteen-spot grid full of AI drivers and the last results may pass `MOST_ROWS` (two
+  rows per AI driver), and a client refuses such a view: never tried.
 - Tests: baking on fewer threads under `cfg(test)`, so the long `events::ai` laps don't
   share the cores with the engine bakes (`store::bake_once`).
 

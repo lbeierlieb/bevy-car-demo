@@ -1109,3 +1109,110 @@ fn a_time_trial_on_a_set_trim_lends_it() {
     assert!((back.1 - annas.1).abs() < 0.01, "as it was");
     assert_eq!(on_server(all[0]), annas.0);
 }
+
+/// The host orders the grid: the lobby's list of racers (players and AI drivers) is the
+/// grid's order, by default the players as they came, then the AI drivers; another
+/// player's move or shuffle is refused; the host's arrow moves a racer; a player coming
+/// later is at the bottom; "Random" shuffles it; the host leaving hands the lobby to the
+/// one who came first of the others, their order kept less the host; at the start
+/// everyone stands on the grid spot of their place.
+#[test]
+fn the_host_orders_the_grid() {
+    use crate::events::race::{AiDriver, Course, Entrant, Settings};
+    use crate::events::round::{Action, Game};
+    use crate::events::view::{Act, RowKind};
+    let mut event = race_event();
+    let spot = |x: f32, z: f32| crate::events::race::GridSpot {
+        at: Vec2::new(x, z),
+        heading: 90.0,
+    };
+    (event.routes[0].grid).extend([spot(-22.0, -198.5), spot(-28.0, -201.5)]);
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(vec![event.clone()]);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    let mut ben = racer(&listener, "Ben", 3.0);
+    let mut cleo = racer(&listener, "Cleo", 6.0);
+    let mut all = [&mut server, &mut anna, &mut ben, &mut cleo];
+    run(&mut all, 20);
+    act(all[1], Action::Lobby(0));
+    run(&mut all, 5);
+    act(all[2], Action::Lobby(0));
+    run(&mut all, 5);
+    let one = Settings {
+        ai: vec![AiDriver { trim: 0 }],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(one)));
+    run(&mut all, 5);
+    let (a, b) = match round(all[1]).unwrap().players[..] {
+        [a, b] => (a, b),
+        ref players => panic!("{players:?}"),
+    };
+    let order = |app: &App| {
+        let round = round(app).unwrap();
+        (round.game.race().unwrap()).grid_order(&round.players)
+    };
+    use Entrant::{Ai, Player};
+    assert_eq!(order(all[1]), [Player(a), Player(b), Ai(0)], "by default");
+    // Ben isn't the host: his arrow and shuffle are refused.
+    let theirs = menu(all[2]).unwrap();
+    let own = (theirs.rows.iter())
+        .find(|row| matches!(&row.kind, RowKind::Info { label, .. } if label == "2. Ben (you)"))
+        .expect("Ben's row, second");
+    assert!(own.moves.is_none(), "no arrows for Ben");
+    (all[2].world_mut().resource_mut::<Connection>()).menu_act(
+        theirs.id,
+        theirs.rev,
+        own.id,
+        Act::Up,
+    );
+    act(all[2], Action::Shuffle);
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[1]).grid, None, "refused");
+    // Anna moves Ben up to pole; Cleo comes and is at the bottom.
+    menu_act(all[1], "2. Ben: let them set it", Act::Up);
+    run(&mut all, 5);
+    assert_eq!(order(all[2]), [Player(b), Player(a), Ai(0)]);
+    act(all[3], Action::Lobby(0));
+    run(&mut all, 5);
+    let c = round(all[3]).unwrap().players[2];
+    assert_eq!(order(all[3]), [Player(b), Player(a), Ai(0), Player(c)]);
+    // Random: everyone still on it, once each.
+    press(all[1], "Random grid order");
+    run(&mut all, 5);
+    assert!(race_settings(all[1]).grid.is_some(), "shuffled");
+    let mut shuffled = order(all[1]);
+    let key = |e: &Entrant| format!("{e:?}");
+    shuffled.sort_by_key(key);
+    let mut everyone = vec![Player(a), Player(b), Player(c), Ai(0)];
+    everyone.sort_by_key(key);
+    assert_eq!(shuffled, everyone);
+    // Anna leaves: Ben, who came first of the others, hosts; the order stays less Anna.
+    let before = order(all[2]);
+    act(all[1], Action::Leave);
+    run(&mut all, 5);
+    let lobby = round(all[2]).unwrap();
+    assert_eq!(lobby.host, b);
+    let less: Vec<_> = (before.into_iter()).filter(|&e| e != Player(a)).collect();
+    assert_eq!(order(all[2]), less);
+    // Ben starts: each on the grid spot of their place.
+    act(all[2], Action::Start);
+    run(&mut all, 10);
+    let running = round(all[2]).unwrap();
+    assert!(running.running());
+    let course = Course::new(&event.routes[0], 3);
+    for (i, &entrant) in less.iter().enumerate() {
+        assert_eq!(running.slot(running.grid[i]), i);
+        match entrant {
+            Player(p) => {
+                assert_eq!(running.grid[i], p);
+                let who = if p == b { 2 } else { 3 };
+                let at = car(all[who]).body.position.xz();
+                let (spot, _) = course.grid(i);
+                assert!(at.distance(spot) < 0.5, "{at} isn't at {spot}");
+            }
+            Ai(_) => assert!(bots(all[0]).contains(&running.grid[i])),
+        }
+    }
+}

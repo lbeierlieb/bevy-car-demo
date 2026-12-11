@@ -81,10 +81,10 @@ impl Acks {
     }
 
     /// Our act on `row` of `menu` (as we saw it, revision `rev`), numbered: kept as an
-    /// edit unless it's a press.
+    /// edit unless it's a press or a move.
     pub fn act(&mut self, menu: u16, rev: u32, row: u16, act: Act) -> MenuAct {
         self.seq += 1;
-        if act != Act::Press {
+        if matches!(act, Act::Toggle(_) | Act::Choose(_) | Act::Slide(_)) {
             self.edits.insert((menu, row), (self.seq, act));
         }
         MenuAct {
@@ -231,10 +231,7 @@ pub fn show(ctx: &egui::Context, menu: &Menu, opened: &mut Opened) -> Done {
             for row in rows {
                 let id = egui::Id::new(("event menu", menu.id, &path, row.id));
                 ui.scope_builder(egui::UiBuilder::new().id(id), |ui| {
-                    if !row.enabled {
-                        ui.disable();
-                    }
-                    match draw(ui, &row.kind) {
+                    match draw_row(ui, row) {
                         Some(Drawn::Act(act)) if row.id == view::LEAVE => {
                             done.leave |= act == Act::Press;
                         }
@@ -261,10 +258,7 @@ pub fn rows_in(ui: &mut egui::Ui, rows: &[Row]) -> Vec<(u16, Act)> {
     for row in rows {
         let id = egui::Id::new(("event rows", row.id));
         ui.scope_builder(egui::UiBuilder::new().id(id), |ui| {
-            if !row.enabled {
-                ui.disable();
-            }
-            if let Some(Drawn::Act(act)) = draw(ui, &row.kind) {
+            if let Some(Drawn::Act(act)) = draw_row(ui, row) {
                 acts.push((row.id, act));
             }
         });
@@ -279,7 +273,39 @@ enum Drawn {
     Open(egui::Id),
 }
 
-/// Draws a row with the kit; what was done to it, if anything.
+/// Draws a row (greyed out unless it's enabled), with its arrows if it can be moved;
+/// what was done to it, if anything.
+fn draw_row(ui: &mut egui::Ui, row: &Row) -> Option<Drawn> {
+    if !row.enabled {
+        ui.disable();
+    }
+    let Some(moves) = row.moves else {
+        return draw(ui, &row.kind);
+    };
+    // The row narrowed, its arrows on the right as high as it is.
+    ui.horizontal(|ui| {
+        let gap = 4.0;
+        ui.spacing_mut().item_spacing.x = gap;
+        let width = (ui.available_width() - 2.0 * (kit::MOVER + gap)).max(kit::MOVER);
+        let size = egui::vec2(width, 0.0);
+        let layout = egui::Layout::top_down(egui::Align::Min);
+        let main = ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_width(width);
+            draw(ui, &row.kind)
+        });
+        let height = main.response.rect.height().max(1.0);
+        let mut drawn = main.inner;
+        for (up, live, act) in [(true, moves.up, Act::Up), (false, moves.down, Act::Down)] {
+            if kit::mover(ui, up, live, height).clicked() && live {
+                drawn = Some(Drawn::Act(act));
+            }
+        }
+        drawn
+    })
+    .inner
+}
+
+/// Draws a row's kind with the kit; what was done to it, if anything.
 fn draw(ui: &mut egui::Ui, kind: &RowKind) -> Option<Drawn> {
     match kind {
         RowKind::Section(text) => kit::section(ui, text),
@@ -377,6 +403,7 @@ mod tests {
             id,
             enabled: true,
             kind,
+            moves: None,
         }
     }
 

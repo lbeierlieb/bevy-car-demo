@@ -208,7 +208,12 @@ pub fn allocate(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response)
 
 /// The common part of a row: its rect and response (focusable), its background painted.
 fn row(ui: &mut Ui, height: f32, sense: Sense) -> (Rect, Response) {
-    let (rect, response) = allocate(ui, vec2(ui.available_width(), height), sense);
+    row_sized(ui, vec2(ui.available_width(), height), sense)
+}
+
+/// `row` of its own `size`.
+fn row_sized(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response) {
+    let (rect, response) = allocate(ui, size, sense);
     let fill = if focused(ui, &response) {
         ROW_FOCUS
     } else if response.hovered() && ui.is_enabled() {
@@ -558,6 +563,30 @@ fn arrow(painter: &egui::Painter, at: egui::Pos2, side: f32, live: bool) {
         color,
         Stroke::NONE,
     ));
+}
+
+/// How wide a `mover` is.
+pub const MOVER: f32 = 34.0;
+
+/// A small button `height` high with an arrow up (`up`) or down on it, for moving a row
+/// up or down a list; its arrow greyed where it can't go (not `live`: a press does
+/// nothing then). It stays enabled either way, so the focus stays on it when the row
+/// gets to the end of its list.
+pub fn mover(ui: &mut Ui, up: bool, live: bool, height: f32) -> Response {
+    let (rect, response) = row_sized(ui, vec2(MOVER, height), Sense::click());
+    let live = live && ui.is_enabled();
+    let color = if live { ACCENT } else { Color32::from_gray(70) };
+    let (c, side) = (rect.center(), if up { -1.0 } else { 1.0 });
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            c + vec2(0.0, side * 5.0),
+            c + vec2(6.0, -side * 4.0),
+            c + vec2(-6.0, -side * 4.0),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+    response
 }
 
 /// A row with a value and a bar: left and right step it by `step`, the mouse drags it.

@@ -443,10 +443,20 @@ pub struct Settings {
     pub resets: bool,
     /// The players' cars (a time trial's driver's: their own or a lent trim).
     pub cars: Cars,
-    /// The AI drivers on the grid after the players (races only), and how good they are
-    /// (an index into `DIFFICULTIES`).
+    /// The AI drivers (races only), and how good they are (an index into
+    /// `DIFFICULTIES`).
     pub ai: Vec<AiDriver>,
     pub ai_skill: u8,
+    /// The host's grid order, P1 first, once they changed it (`grid_order` says who
+    /// stands where).
+    pub grid: Option<Vec<Entrant>>,
+}
+
+/// Who stands on a race's grid: a player, or an AI driver (its place in `Settings::ai`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entrant {
+    Player(PlayerId),
+    Ai(u8),
 }
 
 impl Default for Settings {
@@ -460,6 +470,7 @@ impl Default for Settings {
             cars: Cars::Own,
             ai: Vec::new(),
             ai_skill: 1,
+            grid: None,
         }
     }
 }
@@ -492,6 +503,78 @@ impl Settings {
         match self.cars {
             Cars::Trim(trim) => trim,
             Cars::Own => start,
+        }
+    }
+
+    /// The grid's order, P1 first, of the lobby's `players` (in the order they came) and
+    /// the AI drivers: the host's (`grid`) as far as they're still in, then the others
+    /// (players who came since, AI drivers added since); before the host changed it, the
+    /// players in the order they came, then the AI drivers.
+    pub fn grid_order(&self, players: &[PlayerId]) -> Vec<Entrant> {
+        let ai = (0..self.ai.len().min(usize::from(u8::MAX) + 1)).map(|i| Entrant::Ai(i as u8));
+        let all: Vec<Entrant> = (players.iter().map(|&p| Entrant::Player(p)))
+            .chain(ai)
+            .collect();
+        let mut order: Vec<Entrant> = Vec::with_capacity(all.len());
+        for &entrant in self.grid.iter().flatten().chain(&all) {
+            if all.contains(&entrant) && !order.contains(&entrant) {
+                order.push(entrant);
+            }
+        }
+        order
+    }
+
+    /// `entrant` moved a place up the grid (`up`, towards pole) or down, if it can go
+    /// there: whether it moved.
+    pub fn move_entrant(&mut self, players: &[PlayerId], entrant: Entrant, up: bool) -> bool {
+        let mut order = self.grid_order(players);
+        let Some(at) = order.iter().position(|&e| e == entrant) else {
+            return false;
+        };
+        let to = if up { at.checked_sub(1) } else { Some(at + 1) };
+        let Some(to) = to.filter(|&to| to < order.len()) else {
+            return false;
+        };
+        order.swap(at, to);
+        self.grid = Some(order);
+        true
+    }
+
+    /// The grid in a random order, by `seed` (the server's clock).
+    pub fn shuffle(&mut self, players: &[PlayerId], seed: u64) {
+        let mut order = self.grid_order(players);
+        // Fisher-Yates on splitmix64.
+        let mut state = seed;
+        let mut next = || {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut x = state;
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            x ^ (x >> 31)
+        };
+        for i in (1..order.len()).rev() {
+            let j = (next() % (i as u64 + 1)) as usize;
+            order.swap(i, j);
+        }
+        self.grid = Some(order);
+    }
+
+    /// The AI driver at `slot` removed: off the host's grid too, the ones after it a
+    /// place on in `ai` (so each keeps its place on the grid).
+    pub fn remove_ai(&mut self, slot: usize) {
+        if slot >= self.ai.len() {
+            return;
+        }
+        self.ai.remove(slot);
+        if let Some(grid) = &mut self.grid {
+            grid.retain(|&e| e != Entrant::Ai(slot as u8));
+            for entrant in grid {
+                if let Entrant::Ai(i) = entrant
+                    && usize::from(*i) > slot
+                {
+                    *i -= 1;
+                }
+            }
         }
     }
 }
@@ -650,6 +733,7 @@ pub mod shown {
             pub const START: u16 = 3;
             pub const RESULTS: u16 = 20;
             pub const RACERS: u16 = 30;
+            pub const SHUFFLE: u16 = 31;
             pub const CARS: u16 = 40;
             pub const PLAYERS_DRIVE: u16 = 41;
             pub const LENT: u16 = 42;
@@ -803,6 +887,7 @@ pub mod shown {
                     game: Game::Race(Settings::default()),
                     phase: Phase::Lobby { last: None },
                     best: Vec::new(),
+                    grid: Vec::new(),
                     ai_room: 3,
                     preparing: false,
                 }
@@ -866,7 +951,8 @@ pub mod shown {
                 let traffic = |round: &Round| round.game.race().unwrap().traffic;
                 pass(&mut round, &[]);
                 pass(&mut round, &[]);
-                // Down past "Leave", "Players drive", "Add AI driver", "Route" and "Laps".
+                // Down past "Leave", "Players drive", "Add AI driver", "Route" and "Laps" (no
+                // arrows alone).
                 for _ in 0..5 {
                     pass(&mut round, &[Key::ArrowDown]);
                 }
@@ -911,7 +997,7 @@ pub mod shown {
                 assert!(ours.row(rows::ROUTE).unwrap().enabled);
                 assert!(matches!(
                     &ours.row(player_row(1)).unwrap().kind,
-                    RowKind::Info { label, .. } if label == "Anna (you)"
+                    RowKind::Info { label, .. } if label == "1. Anna (you)"
                 ));
                 let hand = act_on(&ours, player_row(2), Act::Press);
                 assert_eq!(act(&round, 1, &hand, &catalogue), Some(Action::Host(2)));
@@ -924,6 +1010,140 @@ pub mod shown {
                 assert_eq!(settings.ai, vec![AiDriver { trim: start }]);
                 let start = act_on(&ours, rows::START, Act::Press);
                 assert_eq!(act(&round, 1, &start, &catalogue), Some(Action::Start));
+            }
+
+            /// The racers are listed in the grid's order, AI drivers among them: the host
+            /// has arrows to move each (none past either end; none alone) and "Random"; the others
+            /// see the order only. An arrow moves a racer on the grid; "Random" asks the
+            /// server to shuffle it.
+            #[test]
+            fn the_host_orders_the_grid() {
+                use crate::events::race::Entrant;
+                use crate::events::view::Moves;
+                let events = crate::events::parse(crate::events::tests::RING).unwrap();
+                let catalogue = crate::catalogue::builtin();
+                let names = names();
+                let mut round = lobby(vec![1, 2]);
+                round.game = Game::Race(Settings {
+                    ai: vec![AiDriver { trim: 0 }],
+                    ..Settings::default()
+                });
+                let ai = rows::AI_ROWS;
+                let ours = viewing(&round, 1, &events, &names, &catalogue, menu).unwrap();
+                let racers: Vec<u16> = (ours.rows.iter())
+                    .filter(|row| row.moves.is_some())
+                    .map(|row| row.id)
+                    .collect();
+                assert_eq!(racers, [player_row(1), player_row(2), ai]);
+                let moves = |id| ours.row(id).unwrap().moves.unwrap();
+                assert_eq!(
+                    moves(player_row(1)),
+                    Moves {
+                        up: false,
+                        down: true
+                    }
+                );
+                assert_eq!(
+                    moves(ai),
+                    Moves {
+                        up: true,
+                        down: false
+                    }
+                );
+                assert!(matches!(
+                    &ours.row(ai).unwrap().kind,
+                    RowKind::Choice { label, .. } if label.starts_with("3. ")
+                ));
+                assert!(ours.row(rows::SHUFFLE).unwrap().enabled);
+                let theirs = viewing(&round, 2, &events, &names, &catalogue, menu).unwrap();
+                assert!(theirs.rows.iter().all(|row| row.moves.is_none()));
+                assert!(!theirs.row(rows::SHUFFLE).unwrap().enabled);
+                assert!(matches!(
+                    &theirs.row(player_row(2)).unwrap().kind,
+                    RowKind::Info { label, .. } if label == "2. Ben (you)"
+                ));
+                // The AI driver up a place: between Anna and Ben.
+                let up = act_on(&ours, ai, Act::Up);
+                let Some(Action::Game(Game::Race(settings))) = act(&round, 1, &up, &catalogue)
+                else {
+                    panic!("moved");
+                };
+                let order = settings.grid_order(&round.players);
+                assert_eq!(
+                    order,
+                    [Entrant::Player(1), Entrant::Ai(0), Entrant::Player(2)]
+                );
+                let top = act_on(&ours, player_row(1), Act::Up);
+                assert_eq!(act(&round, 1, &top, &catalogue), None, "pole already");
+                let random = act_on(&ours, rows::SHUFFLE, Act::Press);
+                assert_eq!(act(&round, 1, &random, &catalogue), Some(Action::Shuffle));
+            }
+
+            /// The arrows work with the menu's buttons alone: down the list goes down the
+            /// racers' up arrows (the host's own row isn't a button), right to the down
+            /// arrow, left back to the row (a player's button, an AI driver's car), and
+            /// choose moves the racer.
+            #[test]
+            fn the_arrows_are_reached_with_the_menu_buttons() {
+                let events = crate::events::parse(crate::events::tests::RING).unwrap();
+                let catalogue = crate::catalogue::builtin();
+                let names = names();
+                // From the first row (start), `down` times down, then `keys`, then choose:
+                // the acts.
+                let acts = |down: usize, keys: &[Key]| {
+                    let mut round = lobby(vec![1, 2]);
+                    round.game = Game::Race(Settings {
+                        ai: vec![AiDriver { trim: 0 }],
+                        ..Settings::default()
+                    });
+                    let built = viewing(&round, 1, &events, &names, &catalogue, menu).unwrap();
+                    let ctx = egui::Context::default();
+                    crate::menu::style(&ctx);
+                    crate::menu::nav::hook(&ctx);
+                    let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+                    let mut opened = Opened::default();
+                    let mut all = Vec::new();
+                    let mut pass = |key: Option<Key>| {
+                        let mut input = egui::RawInput::default();
+                        for pressed in [true, false] {
+                            input.events.extend(key.map(|key| egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed,
+                                repeat: false,
+                                modifiers: egui::Modifiers::NONE,
+                            }));
+                        }
+                        let mut done = Default::default();
+                        let _ =
+                            ctx.run_ui(input, |root| done = show(root.ctx(), &built, &mut opened));
+                        let crate::events::menus::Done { acts, .. } = done;
+                        all.extend(acts);
+                    };
+                    pass(None);
+                    pass(None);
+                    for _ in 0..down {
+                        pass(Some(Key::ArrowDown));
+                    }
+                    for &key in keys {
+                        pass(Some(key));
+                    }
+                    pass(Some(Key::Enter));
+                    all
+                };
+                let (ben, ai) = (player_row(2), rows::AI_ROWS);
+                // Start, leave, "Random", then the up arrows: Anna's (at pole: nothing),
+                // Ben's, the AI driver's.
+                assert_eq!(acts(2, &[]), [(rows::SHUFFLE, Act::Press)]);
+                assert_eq!(acts(3, &[]), []);
+                assert_eq!(acts(4, &[]), [(ben, Act::Up)]);
+                assert_eq!(acts(5, &[]), [(ai, Act::Up)]);
+                assert_eq!(acts(3, &[Key::ArrowRight]), [(player_row(1), Act::Down)]);
+                assert_eq!(acts(4, &[Key::ArrowRight]), [(ben, Act::Down)]);
+                assert_eq!(acts(4, &[Key::ArrowLeft]), [(ben, Act::Press)]);
+                assert!(
+                    matches!(acts(5, &[Key::ArrowLeft])[..], [(row, Act::Choose(_))] if row == ai)
+                );
             }
 
             /// On the marker: time trial or race, with the routes.
@@ -957,7 +1177,7 @@ pub mod shown {
     /// The window: a race's or time trial's lobby (with the last results and the best
     /// times), the host's to set.
     pub fn menu(viewer: &Viewer) -> Option<Menu> {
-        use super::{LAPS, clock};
+        use super::{Entrant, LAPS, clock};
         use crate::events::round::{Game, Outcome, Phase};
         use menus::{called, rows};
         let round = viewer.round;
@@ -1039,16 +1259,47 @@ pub mod shown {
             })
         };
         if !trial {
-            list.push(Row::section(rows::RACERS, "Racers"));
-            for &player in &round.players {
-                let id = menus::player_row(player);
-                list.push(if player == round.host {
-                    Row::info(id, called(viewer, player), "sets the race")
-                } else if host {
-                    Row::button(id, format!("{}: let them set it", called(viewer, player)))
-                } else {
-                    Row::info(id, called(viewer, player), "")
-                });
+            // The racers in their grid's order, pole first: the host moves them (each
+            // AI driver's car and its removal under it).
+            list.push(Row::section(rows::RACERS, "Racers (grid order)"));
+            let order = settings.grid_order(&round.players);
+            let shuffle = Row::button(rows::SHUFFLE, "Random grid order");
+            list.push(shuffle.enabled(host && order.len() > 1));
+            for (place, &entrant) in order.iter().enumerate() {
+                let moves = |row: Row| {
+                    if host && order.len() > 1 {
+                        row.movable(place > 0, place + 1 < order.len())
+                    } else {
+                        row
+                    }
+                };
+                match entrant {
+                    Entrant::Player(player) => {
+                        let id = menus::player_row(player);
+                        let name = format!("{}. {}", place + 1, called(viewer, player));
+                        list.push(moves(if player == round.host {
+                            Row::info(id, name, "sets the race")
+                        } else if host {
+                            Row::button(id, format!("{name}: let them set it"))
+                        } else {
+                            Row::info(id, name, "")
+                        }));
+                    }
+                    Entrant::Ai(slot) => {
+                        let slot = usize::from(slot);
+                        let Some(driver) = settings.ai.get(slot) else {
+                            continue;
+                        };
+                        let name = crate::events::ai::name(slot);
+                        let id = rows::AI_ROWS + 2 * slot as u16;
+                        let label = format!("{}. {}", place + 1, menus::marked(&name, true));
+                        let trim = usize::from(driver.trim);
+                        let car = Row::choice(id, label, menus::trims(catalogue), trim);
+                        let remove = Row::button_with(id + 1, "    Remove", name);
+                        list.push(moves(car.enabled(host)));
+                        list.push(remove.enabled(host));
+                    }
+                }
             }
             // The players' cars and the AI drivers.
             let mut more = vec![Row::section(rows::CARS, "Cars")];
@@ -1065,13 +1316,6 @@ pub mod shown {
                 let level = usize::from(settings.ai_skill);
                 let names = menus::difficulties();
                 more.push(Row::choice(rows::DIFFICULTY, "Difficulty", names, level));
-            }
-            for (slot, driver) in settings.ai.iter().enumerate() {
-                let name = crate::events::ai::name(slot);
-                let id = rows::AI_ROWS + 2 * slot as u16;
-                let (label, trim) = (menus::marked(&name, true), usize::from(driver.trim));
-                more.push(Row::choice(id, label, menus::trims(catalogue), trim));
-                more.push(Row::button_with(id + 1, "    Remove", name));
             }
             list.extend(theirs(more));
         } else {
@@ -1209,15 +1453,15 @@ pub mod shown {
     }
 
     /// What `player`'s act in the lobby (or the central menu) asks: start (a time trial
-    /// again), hand over setting the race, or the settings changed (the server checks it's
-    /// the host's to do).
+    /// again), hand over setting the race, the grid in a random order, or the settings
+    /// changed (a racer moved on the grid too; the server checks it's the host's to do).
     pub fn act(
         round: &Round,
         _player: PlayerId,
         act: &MenuAct,
         catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
-        use super::AiDriver;
+        use super::{AiDriver, Entrant};
         use crate::events::round::Game;
         use menus::rows;
         if act.menu == CENTRAL {
@@ -1230,6 +1474,18 @@ pub mod shown {
         let mut settings = round.game.race()?.clone();
         match (act.row, act.act) {
             (rows::START, Act::Press) => return Some(Action::Start),
+            (rows::SHUFFLE, Act::Press) => return Some(Action::Shuffle),
+            (row, act @ (Act::Up | Act::Down)) => {
+                let entrant = if (rows::AI_ROWS..rows::RESULT_ROWS).contains(&row) {
+                    Entrant::Ai(u8::try_from((row - rows::AI_ROWS) / 2).ok()?)
+                } else {
+                    let player = round.players.iter().find(|&&p| menus::player_row(p) == row);
+                    Entrant::Player(*player?)
+                };
+                if !settings.move_entrant(&round.players, entrant, act == Act::Up) {
+                    return None;
+                }
+            }
             (rows::PLAYERS_DRIVE, Act::Choose(i)) => settings.cars = menus::cars_chosen(i),
             (rows::ADD_AI, Act::Press) => settings.ai.push(AiDriver {
                 trim: settings.new_ai_trim(crate::events::ai::start_trim(catalogue)),
@@ -1244,9 +1500,7 @@ pub mod shown {
                 let slot = usize::from((row - rows::AI_ROWS) / 2);
                 match (row % 2, act) {
                     (0, Act::Choose(trim)) => settings.ai.get_mut(slot)?.trim = trim,
-                    (1, Act::Press) if slot < settings.ai.len() => {
-                        settings.ai.remove(slot);
-                    }
+                    (1, Act::Press) if slot < settings.ai.len() => settings.remove_ai(slot),
                     _ => return None,
                 }
             }
@@ -1725,6 +1979,65 @@ mod tests {
         settings.clamp_ai(0, 8, 3);
         assert!(settings.traffic && settings.ai.is_empty());
     }
+
+    /// The grid's order: by default the players as they came, then the AI drivers; the
+    /// host's once moved, who comes since at the bottom, who's gone out of it; an AI
+    /// driver removed keeps the others' places; nothing moves past either end.
+    #[test]
+    fn the_grid_is_in_the_hosts_order() {
+        use Entrant::{Ai, Player};
+        let mut settings = Settings {
+            ai: vec![AiDriver { trim: 0 }; 2],
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.grid_order(&[7, 3]),
+            [Player(7), Player(3), Ai(0), Ai(1)]
+        );
+        assert!(!settings.move_entrant(&[7, 3], Player(7), true), "pole");
+        assert!(!settings.move_entrant(&[7, 3], Ai(1), false), "last");
+        assert_eq!(settings.grid, None);
+        assert!(settings.move_entrant(&[7, 3], Ai(1), true));
+        assert!(settings.move_entrant(&[7, 3], Ai(1), true));
+        assert_eq!(
+            settings.grid_order(&[7, 3]),
+            [Player(7), Ai(1), Player(3), Ai(0)]
+        );
+        // Player 5 comes, 7 leaves: 5 at the bottom, everyone else up a place.
+        assert_eq!(
+            settings.grid_order(&[3, 5]),
+            [Ai(1), Player(3), Ai(0), Player(5)]
+        );
+        // The first AI driver removed: the second (now the first in the list) stays put.
+        settings.remove_ai(0);
+        assert_eq!(settings.grid_order(&[7, 3]), [Player(7), Ai(0), Player(3)]);
+    }
+
+    /// "Random" puts the grid in an order of the seed's: the same seed the same order,
+    /// every racer once.
+    #[test]
+    fn a_random_grid_follows_its_seed() {
+        let players = [1, 2, 3, 4, 5];
+        let settings = Settings {
+            ai: vec![AiDriver { trim: 0 }; 3],
+            ..Settings::default()
+        };
+        let shuffled = |seed| {
+            let mut settings = settings.clone();
+            settings.shuffle(&players, seed);
+            settings.grid.unwrap()
+        };
+        assert_eq!(shuffled(42), shuffled(42));
+        let orders: Vec<_> = (0..8).map(shuffled).collect();
+        assert!(orders.iter().any(|order| *order != orders[0]), "{orders:?}");
+        let mut sorted = shuffled(42);
+        let mut all = settings.grid_order(&players);
+        let key = |e: &Entrant| format!("{e:?}");
+        sorted.sort_by_key(key);
+        all.sort_by_key(key);
+        assert_eq!(sorted, all);
+        assert_ne!(shuffled(42), settings.grid_order(&players));
+    }
 }
 
 #[cfg(test)]
@@ -1765,6 +2078,7 @@ mod shown_tests {
                 }),
             },
             best: Vec::new(),
+            grid: Vec::new(),
             ai_room: 0,
             preparing: false,
         }
