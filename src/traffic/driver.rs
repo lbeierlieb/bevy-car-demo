@@ -152,6 +152,7 @@ pub(super) fn drive(
     let mass = car.body.mass;
     // The sine of the slope it's on.
     let grade = (car.body.rotation * Vec3::NEG_Z).y;
+    let level = car.body.position.y;
     let Some(driver) = car.driver.as_mut() else {
         return;
     };
@@ -296,8 +297,18 @@ pub(super) fn drive(
         pull: driver
             .shifter
             .floored_acceleration(mass, driver.speed, grade),
+        level,
     };
-    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, pace, dt);
+    let cap = overtaking::overtaking(
+        (network, terrain),
+        driver,
+        &path,
+        vehicles,
+        me,
+        leader,
+        pace,
+        dt,
+    );
     let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
     // Passing: along the line it's moving over on.
     let leader = match driver.overtake {

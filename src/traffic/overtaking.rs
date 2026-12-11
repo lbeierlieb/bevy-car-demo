@@ -8,11 +8,14 @@
 //! that has followed something slow for its patience (`Temperament::patience`; one
 //! standing or crawling: any driver, after `STANDING_PATIENCE`) pulls out into the
 //! oncoming lane: an offset left of its path (`Overtake`, on top of the path, which isn't
-//! rebuilt), signalling left. It does so only where the road ahead is clear for the
-//! distance it needs (no junction, narrow part or end of the road it's on within it),
-//! straight enough to see that far and its temperament's margin more
-//! (`Temperament::care`: aggressive ones may have less than nothing), and nothing coming
-//! the other way would reach it before it's back.
+//! rebuilt), signalling left. It does so only where the road is clear for the distance it
+//! needs (no junction, narrow part, level crossing or end of the road within it; its
+//! bends letting it go `FASTER` than what it passes), nothing coming the other way would
+//! reach it before it's back with its temperament's margin to spare
+//! (`Temperament::care`: aggressive ones may have less than nothing), and it sees the
+//! road ahead far enough that nobody it can't see could (`RoadAhead`: the road as it
+//! lies, whichever way its route turns; seen across bends only over open land, not over
+//! a crest).
 //!
 //! The offset moves over along the way it drives, not with time (`Swerve`: a quintic
 //! from where it is, level and straight at its end, over a distance growing with its
@@ -33,6 +36,7 @@ use bevy::prelude::*;
 
 use super::network::{Leg, Network};
 use super::{CORNERING, CRAWLING, Driver, Path, Vehicle};
+use crate::terrain::Terrain;
 
 /// A driver going round something standing or crawling waits this long first, at most
 /// (s), and passes it at a walk at no more than this (m/s), this far beside it (m, past
@@ -61,6 +65,9 @@ const TIGHTEST: f32 = 8.0;
 /// Squeezing out from too near behind something standing, the move over goes on at least
 /// this fast while it stands (m/s): it turns out on the spot.
 const CREEP: f32 = 0.3;
+/// Passing (not at a walk), a driver must be able to go this much faster than what it
+/// passes, as the bends where it passes let it (m/s).
+const FASTER: f32 = 5.0;
 /// Pulling out and back in takes about this long (s) on top of gaining on what it passes.
 const PULL_TIME: f32 = SWERVE_TIME;
 /// Passing, a driver goes up to this share of the limit (if its own is less), counting on
@@ -69,11 +76,19 @@ const PULL_TIME: f32 = SWERVE_TIME;
 pub(super) const PASS_SHARE: f32 = 1.1;
 const COUNT_ON: f32 = 0.8;
 pub(super) const SETTLE: f32 = 0.02;
-/// The view along the road ends where its path strays this far from straight ahead (m).
+/// The road where it passes strays no more than this from straight ahead, and the line of
+/// sight along the road ahead leaves it by no more than this but over open land (m).
 const SIGHT_WIDTH: f32 = 6.0;
-/// Drivers see cars coming beyond their path this far ahead, this near straight ahead
-/// (m), coming faster than the limit by this share.
-const SEE_FAR: f32 = 400.0;
+/// The road ahead is looked at this far (m), every `STEP` (m), on at a node along the
+/// way at most this far (the cosine) from straight on; the eyes are this high above it,
+/// and they see what's this high above it (m).
+const SEE_FAR: f32 = 800.0;
+const STEP: f32 = 10.0;
+const STRAIGHT_ON: f32 = 0.7;
+const EYE: f32 = 1.2;
+const SEE_OVER: f32 = 1.2;
+/// Drivers see cars coming this near the road ahead (m), faster than the limit by this
+/// share at most.
 const SEE_WIDE: f32 = 8.0;
 const SPEEDING: f32 = 1.1;
 /// A driver that decided not to pass looks again after this long, and one that passed or
@@ -88,13 +103,14 @@ const OWN_LANE: f32 = 1.2;
 /// No passing in a junction it's in, up to this far past where its leg in ended (m).
 const JUNCTION_BEHIND: f32 = 20.0;
 
-/// What a driver may go, its own speed and passing (m/s), and the most its car speeds up
-/// flooring it (m/s²).
+/// What a driver may go, its own speed and passing (m/s), the most its car speeds up
+/// flooring it (m/s²), and the height it's at (m).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Pace {
     pub own: f32,
     pub passing: f32,
     pub pull: f32,
+    pub level: f32,
 }
 
 /// A move across, left of the path (m): from where it was (offset, its slope along the
@@ -235,7 +251,7 @@ pub(super) fn left(direction: Vec2) -> Vec2 {
 /// may go while moving over or passing at a walk (m/s).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn overtaking(
-    network: &Network,
+    (network, terrain): (&Network, &Terrain),
     driver: &mut Driver,
     path: &Path,
     vehicles: &[Vehicle],
@@ -251,7 +267,16 @@ pub(super) fn overtaking(
     let (point, direction) = path.point(along);
     let length = 2.0 * mine.half_length;
     let Some(mut o) = driver.overtake else {
-        start(network, driver, path, vehicles, me, leader, pace, dt);
+        start(
+            (network, terrain),
+            driver,
+            path,
+            vehicles,
+            me,
+            leader,
+            pace,
+            dt,
+        );
         return None;
     };
     o.time += dt;
@@ -289,7 +314,7 @@ pub(super) fn overtaking(
         } else if ahead_of_it
             && (o.time > LONGEST
                 || coming(
-                    network,
+                    (network, terrain),
                     driver,
                     path,
                     vehicles,
@@ -298,6 +323,7 @@ pub(super) fn overtaking(
                     (o.target, o.slow),
                     pace,
                     0.0,
+                    false,
                 ))
         {
             // Something coming before it's alongside: drop back.
@@ -333,7 +359,7 @@ pub(super) fn overtaking(
 /// Whether a driver following `leader` starts passing it (`overtaking`).
 #[allow(clippy::too_many_arguments)]
 fn start(
-    network: &Network,
+    (network, terrain): (&Network, &Terrain),
     driver: &mut Driver,
     path: &Path,
     vehicles: &[Vehicle],
@@ -384,7 +410,7 @@ fn start(
         gap + 2.0 * other.half_length + 2.0 * mine.half_length + BACK_GAP + BACK_TIME * speed;
     let clear = |target: f32, slow: bool| {
         !coming(
-            network,
+            (network, terrain),
             driver,
             path,
             vehicles,
@@ -393,6 +419,7 @@ fn start(
             (target, slow),
             pace,
             temper.care,
+            true,
         )
     };
     // Into the other lane, flooring it, where it can; something standing also at a walk
@@ -446,14 +473,178 @@ fn time_to_gain(still: f32, faster: f32, pull: f32, most: f32) -> f32 {
     }
 }
 
+/// The road ahead of a driver as it lies, whichever way its route turns: its lane from
+/// where it is, on at each node along the straightest way (the only one at a joint),
+/// every `STEP` (m); where it meets the first junction and level crossing, how fast
+/// anyone may go along it at most (m/s), and whether it ends at a dead end (nothing
+/// comes from beyond).
+struct RoadAhead {
+    points: Vec<Vec2>,
+    at: Vec<f32>,
+    junction: f32,
+    rails: f32,
+    fastest: f32,
+    dead_end: bool,
+}
+
+impl RoadAhead {
+    /// From `s` along `leg`'s lane, `length` on (m).
+    fn new(network: &Network, leg: Leg, s: f32, length: f32) -> Self {
+        let mut ahead = Self {
+            points: Vec::new(),
+            at: Vec::new(),
+            junction: f32::INFINITY,
+            rails: f32::INFINITY,
+            fastest: 0.0,
+            dead_end: false,
+        };
+        let (mut leg, mut s) = (leg, s.max(0.0));
+        let mut done = 0.0f32;
+        for _ in 0..64 {
+            let lane = network.lane(leg);
+            let end = lane.length();
+            let from = s.min(end);
+            // (The rails here, ahead of where it starts on the lane.)
+            if let Some(&r) = network.rails(leg).iter().find(|&&r| r >= from) {
+                ahead.rails = ahead.rails.min(done + r - from);
+            }
+            let mut x = from;
+            loop {
+                ahead.points.push(lane.point(x));
+                ahead.at.push(done + x - from);
+                ahead.fastest = ahead.fastest.max(network.limit(leg, x));
+                if x >= end || done + x - from >= length {
+                    break;
+                }
+                x = (x + STEP).min(end);
+            }
+            done += end - from;
+            if done >= length {
+                break;
+            }
+            let node = &network.nodes[network.end(leg) as usize];
+            if node.edges.len() > 2 {
+                ahead.junction = ahead.junction.min(done);
+            }
+            let heading = lane.direction(end);
+            let ways: Vec<Leg> = network.ways(leg).collect();
+            if ways.is_empty() {
+                ahead.dead_end = true;
+                break;
+            }
+            let straightest = (ways.iter())
+                .map(|&way| (way, network.lane(way).direction(0.0).dot(heading)))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .filter(|&(_, along)| ways.len() == 1 || along > STRAIGHT_ON);
+            let Some((next, _)) = straightest else {
+                break;
+            };
+            // (Its first point is the last one's.)
+            ahead.points.pop();
+            ahead.at.pop();
+            (leg, s) = (next, 0.0);
+        }
+        ahead
+    }
+
+    fn length(&self) -> f32 {
+        self.at.last().copied().unwrap_or(0.0)
+    }
+
+    /// How far along it a driver at its start sees (m): every point up to there in view
+    /// from `EYE` over the road (`SEE_OVER` above it), the line of sight crossing no
+    /// crest, and where it strays more than `SIGHT_WIDTH` off the road only over open
+    /// land (fields, meadows, water, paved ground: not houses, gardens, yards, scrub or
+    /// woods). Looked at only as far as `wanted`; past a dead end it sees for good.
+    fn sight(&self, terrain: &Terrain, level: f32, wanted: f32) -> f32 {
+        let n = self.points.len();
+        if n < 2 {
+            return 0.0;
+        }
+        // The road's height at each point, following it from the driver's level.
+        let mut heights = Vec::with_capacity(n);
+        let mut y = level;
+        let eye = self.points[0];
+        for k in 0..n {
+            if k > 0 {
+                let target = self.points[k];
+                y = terrain.ground(target.x, target.y, y).height;
+                heights.push(y);
+                let (from, to) = (heights[0] + EYE, y + SEE_OVER);
+                let chord = target - eye;
+                let span = chord.length_squared().max(1e-6);
+                for j in 1..k {
+                    let p = self.points[j];
+                    let t = ((p - eye).dot(chord) / span).clamp(0.0, 1.0);
+                    let on = eye + chord * t;
+                    let line = from + (to - from) * t;
+                    let seen = if on.distance(p) <= SIGHT_WIDTH {
+                        heights[j] < line
+                    } else {
+                        let ground = terrain.ground(on.x, on.y, line).height;
+                        ground < line && open_land(terrain.land_class(on.x, on.y))
+                    };
+                    if !seen {
+                        return self.at[k - 1];
+                    }
+                }
+                if self.at[k] >= wanted {
+                    return self.at[k];
+                }
+            } else {
+                y = terrain.ground(eye.x, eye.y, y).height;
+                heights.push(y);
+            }
+        }
+        if self.dead_end {
+            f32::INFINITY
+        } else {
+            self.length()
+        }
+    }
+
+    /// Where `p` is beside it: how far along (m, from its start; none if behind it or
+    /// farther than `reach` off it), and how far left of it (m).
+    fn beside(&self, p: Vec2, reach: f32) -> Option<(f32, f32)> {
+        let mut best: Option<(f32, f32, f32)> = None;
+        for k in 0..self.points.len().saturating_sub(1) {
+            let (a, b) = (self.points[k], self.points[k + 1]);
+            let d = b - a;
+            let span = d.length_squared().max(1e-6);
+            let raw = (p - a).dot(d) / span;
+            if k == 0 && raw < 0.0 {
+                continue;
+            }
+            let t = raw.clamp(0.0, 1.0);
+            let off = (a + d * t).distance(p);
+            if off <= reach && best.is_none_or(|(o, _, _)| off < o) {
+                let side = left(d.normalize_or_zero()).dot(p - a);
+                best = Some((off, self.at[k] + t * (self.at[k + 1] - self.at[k]), side));
+            }
+        }
+        best.map(|(_, x, side)| (x, side))
+    }
+}
+
+/// Whether the land of `class` lets one see across it (nothing taller than the crops).
+fn open_land(class: u8) -> bool {
+    use crate::terrain::format::class::*;
+    matches!(class, 0 | FARMLAND..=MEADOW | WATER | PAVED)
+}
+
 /// Whether passing what's ahead of a driver (gaining `still` on it, going `speed`, out
-/// `target` left of its path, at a walk if `slow`, at `pace`) is out of the question: the road for the distance it needs isn't a
-/// two-way road with a lane each way without a junction or narrow part, or can't be seen
-/// for that and `care` (s) more, or something is in the way out there or coming the other
-/// way that would get there before it's back in, with `care` to spare.
+/// `target` left of its path, at a walk if `slow`, at `pace`) is out of the question.
+/// The road for the distance it needs must be a two-way road with a lane each way with
+/// no junction, narrow part or level crossing on it (nor a junction it's still in, nor
+/// its end), straight there (within `SIGHT_WIDTH` of straight ahead), and nothing in the
+/// way out there nor coming that would get there before it's back in, with `care` (s)
+/// to spare. Starting (`look`), it must also see the road ahead (`RoadAhead::sight`) as
+/// far as anyone coming at `SPEEDING` the road's highest limit could come from by then
+/// with its care to spare: no one it can't see can meet it (at a walk only as far as it
+/// needs and its care at that speed: one coming sees it and stops).
 #[allow(clippy::too_many_arguments)]
 fn coming(
-    network: &Network,
+    (network, terrain): (&Network, &Terrain),
     driver: &Driver,
     path: &Path,
     vehicles: &[Vehicle],
@@ -462,12 +653,11 @@ fn coming(
     (target, slow): (f32, bool),
     pace: Pace,
     care: f32,
+    look: bool,
 ) -> bool {
     let mine = &vehicles[me];
     let v = driver.speed;
     let along = driver.along;
-    let first = path.at.partition_point(|&a| a <= along);
-    let limit = path.limits[first.saturating_sub(1)];
     // How long it's out and how far it goes meanwhile: flooring it (at a walk, as it
     // speeds up anyway) up to what it may go passing.
     let (pass, pull) = if slow {
@@ -475,14 +665,29 @@ fn coming(
     } else {
         (pace.passing.max(v), COUNT_ON * pace.pull)
     };
-    let pass = pass.max(speed + 1.0);
-    let gain = time_to_gain(still, v - speed, pull, pass - speed);
-    let time = gain + PULL_TIME;
-    let needed = if slow {
-        still + 10.0
-    } else {
-        still + speed * gain + pass * PULL_TIME
+    // ... no faster than the bends where it passes let it (where they wouldn't let it
+    // go `FASTER` than what it passes, it doesn't pass).
+    let out = |pass: f32| {
+        let gain = time_to_gain(still, v - speed, pull, pass - speed);
+        let needed = if slow {
+            still + 10.0
+        } else {
+            still + speed * gain + pass * PULL_TIME
+        };
+        (gain + PULL_TIME, needed)
     };
+    let first = path.at.partition_point(|&a| a <= along);
+    let bends = |within: f32| {
+        (first..path.points.len())
+            .take_while(|&k| path.at[k] - along <= within)
+            .map(|k| driver.temper.bend(path.bends[k]))
+            .fold(f32::INFINITY, f32::min)
+    };
+    let pass = pass.min(bends(out(pass.max(speed + 1.0)).1));
+    if pass < speed + if slow { 1.0 } else { FASTER } {
+        return true;
+    }
+    let (time, needed) = out(pass);
     // The road it's on and goes on along.
     let mut left_to_check = needed + 10.0;
     for (i, &leg) in driver.route.iter().enumerate() {
@@ -504,39 +709,34 @@ fn coming(
     {
         return true;
     }
-    // The view ahead.
-    let (front, heading) = path.point(along);
-    let mut sight = path.length() - along;
-    for k in first..path.points.len() {
-        if heading.perp_dot(path.points[k] - front).abs() > SIGHT_WIDTH {
-            sight = path.at[k] - along;
-            break;
-        }
-    }
-    let speeding = SPEEDING * limit;
-    if sight < needed + (care * speeding).max(0.0) {
+    // The road ahead as it lies: no junction, level crossing or end within reach, and
+    // straight there.
+    let leg = driver.route[0];
+    let ahead = RoadAhead::new(network, leg, driver.start + along, SEE_FAR);
+    let reach = needed + 10.0;
+    if ahead.junction < reach || ahead.rails < reach || ahead.length() < reach {
         return true;
     }
-    // Anything out there in the way, or coming: along its path, and beyond it straight
-    // ahead where the path goes on straight to its end.
-    let straight = sight >= path.length() - along - 1.0;
+    let (front, heading) = (
+        ahead.points[0],
+        network.lane(leg).direction(driver.start + along),
+    );
+    // Anything out there in the way, or coming, along the road ahead.
     for (j, other) in vehicles.iter().enumerate() {
-        if j == me || other.realm != mine.realm {
+        if j == me || other.realm != mine.realm || other.at.distance(front) > SEE_FAR {
             continue;
         }
-        let to = other.at - front;
-        let x = to.dot(heading);
-        if x < 0.0 || x > SEE_FAR || (x > sight && !straight) {
+        let Some((x, side)) = ahead.beside(other.at, SEE_WIDE + target) else {
             continue;
-        }
-        let towards = -other.velocity.dot(heading);
-        let (p, d) = path.point(along + x);
-        let side = left(d).dot(other.at - p);
+        };
+        let k = (ahead.at.partition_point(|&a| a <= x)).clamp(1, ahead.points.len() - 1);
+        let d = (ahead.points[k] - ahead.points[k - 1]).normalize_or(heading);
+        let towards = -other.velocity.dot(d);
         // What's in its own lane, not coming, is what it passes.
         if side.abs() < OWN_LANE && towards <= 1.0 {
             continue;
         }
-        let wide = if x > sight { SEE_WIDE } else { IN_THE_WAY };
+        let wide = if x > reach { SEE_WIDE } else { IN_THE_WAY };
         if (side - target).abs() > wide {
             continue;
         }
@@ -545,12 +745,22 @@ fn coming(
             if x < needed + towards * (time + care).max(0.0) {
                 return true;
             }
-        } else if x < needed + 10.0 {
+        } else if x < reach {
             // Standing or going its way out there.
             return true;
         }
     }
-    false
+    if !look {
+        return false;
+    }
+    // The view: nobody it can't see may get there before it's back.
+    let speeding = SPEEDING * ahead.fastest;
+    let wanted = if slow {
+        needed + (care * speeding).max(0.0)
+    } else {
+        needed + speeding * (time + care).max(0.0)
+    };
+    wanted > SEE_FAR || ahead.sight(terrain, pace.level, wanted) < wanted
 }
 
 /// Whether a leg is on a two-way road with a lane each way (not one-way, not single-lane).

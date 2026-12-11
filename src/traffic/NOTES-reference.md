@@ -82,17 +82,30 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
   longer than `LONGEST`.
 - The distance needed: the time to gain the gap, both lengths and the room to pull back
   in (`BACK_GAP`, `BACK_TIME`), speeding up at `COUNT_ON` of what its car gives flooring
-  it (`Shifter::floored_acceleration`) up to `PASS_SHARE` of the limit (at a walk: its
-  temperament's acceleration up to `PASS_SLOW`), plus `PULL_TIME`; and the way it goes
-  meanwhile.
+  it (`Shifter::floored_acceleration`) up to `PASS_SHARE` of the limit and no faster than
+  the path's bends there allow (`Path::bends`; at a walk: its temperament's acceleration
+  up to `PASS_SLOW`), plus `PULL_TIME`; and the way it goes meanwhile. Where the bends
+  don't let it go `FASTER` than what it passes, no pass.
 - The road: two-way that far and a little more, no junction within it (nor one it's
-  still in), no narrow part near.
-- Sight: the path stays within `SIGHT_WIDTH` of straight ahead for that distance plus
-  the temperament's care at the limit. Cars are seen along the path, and beyond its end
-  straight ahead (`SEE_FAR`, `SEE_WIDE`) only if the path runs straight to its end.
-- Nothing in the way: anything near the oncoming line (`IN_THE_WAY`) standing or going
-  its way within the distance, or coming and there before it's back with its care to
-  spare, stops it.
+  still in), no narrow part near. The road ahead as it lies (`RoadAhead`, up to
+  `SEE_FAR`: its lane, on at each node along the straightest way within `STRAIGHT_ON`,
+  whatever the route): no junction, level crossing (`Edge::rails`) or end within the
+  distance.
+- Nothing in the way: anything near the road ahead's oncoming lane (`IN_THE_WAY`, past
+  the distance `SEE_WIDE`) standing or going its way within the distance, or coming and
+  there before it's back with its care to spare, stops it (looked at again every step
+  while out: it drops back).
+- Sight (only to start): the road ahead must be seen (`RoadAhead::sight`) for the
+  distance plus how far one coming at `SPEEDING` the road ahead's highest limit goes in
+  the time it's out plus its care, so nobody unseen can meet it. A point is seen when
+  every road point before it lies under the line from `EYE` to `SEE_OVER` above it, and
+  where that line leaves the road by more than `SIGHT_WIDTH` (across a bend) the ground
+  under it is lower and open land (fields, meadows, water, paved; not houses, gardens,
+  yards, scrub, woods). A dead end ahead is seen past. At a walk round something
+  standing the distance plus its care at that speed does (one coming sees it and
+  stops). Measured: `cars_get_past_tractors_on_country_roads` (the tractor test, with
+  cars coming the other way) prints how long cars stay behind tractors; most of the
+  rest is hills, woods and villages in the view, and junctions.
 - Out: the other way's lane (`network::lanes_apart`), flooring it (`PASS_ACCELERATION`,
   the engine limits it) up to `PASS_SHARE` of the limit; after, `Driver::boost` eases off
   at `SETTLE`. Something standing is passed so where that's clear (and its far side plus

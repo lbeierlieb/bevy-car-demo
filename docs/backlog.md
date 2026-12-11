@@ -75,6 +75,13 @@ settled with the user.
 - Traffic density: the cars per km by kind of road (`traffic::DENSITY`), the day's
   curve and rush hours (`DAY_LEVELS`, `RUSH`), and `DEFAULT_CARS` raised to 30 as the
   most round a player so the motorway can be busier ("How busy the roads are").
+- Traffic overtaking's view (`overtaking::RoadAhead`, "Overtaking" in
+  `src/traffic/NOTES-reference.md`): eyes and what's seen 1.2 m over the road; seen
+  across bends only over fields, meadows, water and paved land; anyone unseen counted on
+  as coming at 110% of the road ahead's highest limit, plus the driver's care; the view
+  ends at a junction with no way on within 45° of straight; a pass needs bends allowing
+  18 km/h more than what it passes. Behind tractors most cars now get past within a
+  minute or two; hills, woods and villages hold them longer.
 - Traffic passing: up to 10% over the limit while out (`overtaking::PASS_SHARE`), and
   stopping `ROUND_GAP` back behind a player's car or wreck standing where it might go
   round it (also behind a player waiting in a queue mid-street) are assumptions.
@@ -147,8 +154,9 @@ settled with the user.
   the tracks under its ends can't be cleared ("Roads", Paths).
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
-- Traffic: an oncoming car unseen when one pulled out makes both stop face to face, and
-  nothing resolves it until they despawn (never seen in tests) (`traffic/overtaking.rs`).
+- Traffic: an oncoming car coming faster than the view allows for when one pulled out (a
+  player's) makes both stop face to face, and nothing resolves it until they despawn
+  (never seen in tests) (`traffic/overtaking.rs`).
 - Traffic: on very narrow streets a car leaving a junction can touch one standing at
   its line on the leg it turns into (`junctions.rs`, `NEAR_PASS`).
 - Traffic: at a busy right-before-left crossing waits get long; the side with the
@@ -329,8 +337,9 @@ Traffic, events, the rest:
   appear mid-work out of sight, never drive to a field; the following gaps take a
   tractor's box (longer with the cultivator) as centred midway between its axles; plain
   wheels without lugs; no horn.
-- Traffic: overtaking judges the view only along the planned path and straight ahead
-  beyond, so drivers seldom pass at speed (`traffic/overtaking.rs`).
+- Traffic overtaking: the view ignores lone trees and rows along roads, buildings on
+  open land classes and the vehicle it passes; side roads beyond the passing distance
+  aren't looked into (`overtaking::RoadAhead`).
 - Traffic never reverses: one stopped closer than `ROUND_GAP` behind something standing
   turns out on the spot to go round it (`overtaking::CREEP`).
 - Traffic: single-lane stretches over `LONG` stay out of the network

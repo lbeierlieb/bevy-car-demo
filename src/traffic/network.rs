@@ -85,6 +85,10 @@ const SLIP_REACH: f32 = 150.0;
 /// Before a single-lane road, a wider road's through lanes move into the middle over this
 /// far (m): 1.6 m over 50 m is a bend drivers take at 100 km/h.
 const MERGE: f32 = 50.0;
+/// A lane passing a level crossing's middle this near (m, past the road's half width)
+/// crosses its rails.
+const RAILS_NEAR: f32 = 2.0;
+
 /// How far lanes are from the centreline: a quarter of the road's width, but enough for
 /// two cars to pass on a narrow road and no more than a lane on a wide one (m).
 const LANE_LEAST: f32 = 1.05;
@@ -216,6 +220,9 @@ pub struct Edge {
     /// are (m).
     pub road: u32,
     pub along: [f32; 2],
+    /// Where each way's lane (as `lanes`) crosses a railway's rails on the level (m
+    /// along it, in order): a level crossing (`rails`).
+    pub rails: [Vec<f32>; 2],
 }
 
 impl Edge {
@@ -529,6 +536,39 @@ fn smoothed(network: &Network, shapes: &[Shape], leg: Leg) -> Option<Vec<f32>> {
     Some(offsets)
 }
 
+/// Where the lanes cross railways on the level (`Edge::rails`): each level crossing on a
+/// lane of its road, where the lane passes nearest to it.
+fn rails(network: &mut Network, terrain: &Terrain) {
+    for line in &terrain.rail_lines {
+        for crossing in terrain.level_crossings(line) {
+            for edge in (network.edges.iter_mut()).filter(|e| e.road as usize == crossing.road) {
+                let reach = edge.width / 2.0 + RAILS_NEAR;
+                for d in 0..2 {
+                    let lane = &edge.lanes[d];
+                    let mut best = (f32::INFINITY, 0.0);
+                    for k in 0..lane.points.len().saturating_sub(1) {
+                        let (a, b) = (lane.points[k], lane.points[k + 1]);
+                        let span = a.distance_squared(b).max(1e-6);
+                        let t = ((crossing.at - a).dot(b - a) / span).clamp(0.0, 1.0);
+                        let off = a.lerp(b, t).distance(crossing.at);
+                        if off < best.0 {
+                            best = (off, lane.at[k] + t * (lane.at[k + 1] - lane.at[k]));
+                        }
+                    }
+                    if best.0 <= reach {
+                        edge.rails[d].push(best.1);
+                    }
+                }
+            }
+        }
+    }
+    for edge in &mut network.edges {
+        for rails in &mut edge.rails {
+            rails.sort_by(f32::total_cmp);
+        }
+    }
+}
+
 /// A junction or a dead end, and the stretches that meet there.
 pub struct Node {
     pub edges: Vec<u32>,
@@ -733,6 +773,7 @@ impl Network {
                     across: Default::default(),
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],
+                    rails: Default::default(),
                 });
             }
         }
@@ -787,6 +828,7 @@ impl Network {
             edge.across = across;
         }
         join_ramps(&mut network);
+        rails(&mut network, terrain);
         network.narrows = Narrows::new(&network);
         network.dropped = slip_turns(&network);
         network.junctions = Junctions::new(&network, terrain);
@@ -884,9 +926,14 @@ impl Network {
         self.legal(back).then_some(back)
     }
 
+    /// Where a leg's lane crosses rails on the level (m along it, in order).
+    pub fn rails(&self, leg: Leg) -> &[f32] {
+        &self.edges[leg.edge as usize].rails[usize::from(!leg.forward)]
+    }
+
     /// All legs leaving the node `after` ends at, other than back the way it came, legal
     /// or not: the roads as they lie (for the lanes' shapes).
-    fn ways(&self, after: Leg) -> impl Iterator<Item = Leg> + '_ {
+    pub(super) fn ways(&self, after: Leg) -> impl Iterator<Item = Leg> + '_ {
         let node = self.end(after);
         self.nodes[node as usize]
             .edges

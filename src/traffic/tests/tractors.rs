@@ -235,3 +235,165 @@ fn a_field_tractor_works_its_field_in_strips_and_leaves() {
     println!("{gone:.0} m on in 30 s");
     assert!(gone > 100.0, "drives on");
 }
+
+/// A route from `leg` on for `length` (m) as a tractor's would go (never onto the
+/// motorway, ways picked by `rng`), without turning back: none where it can't.
+fn a_tractors_route(network: &Network, leg: Leg, length: f32, rng: &mut Rng) -> Option<Vec<Leg>> {
+    let mut route = vec![leg];
+    let mut ahead = network.lane(leg).length();
+    while ahead < length {
+        let last = *route.last().unwrap();
+        let ways: Vec<Leg> = (network.next(last))
+            .filter(|way| tractor::may_drive(&network.edges[way.edge as usize]))
+            .filter(|way| network.edges[way.edge as usize].oneway == 0)
+            .collect();
+        if ways.is_empty() {
+            return None;
+        }
+        let weights = ways
+            .iter()
+            .map(|way| network.edges[way.edge as usize].width.powi(2));
+        let next = ways[rng.pick(weights)];
+        ahead += network.lane(next).length();
+        route.push(next);
+    }
+    Some(route)
+}
+
+/// Gives `car`'s driver `route` (its first leg the one it's on), its path built anew.
+fn give_route(network: &Network, car: &mut TrafficCar, route: &[Leg]) {
+    let driver = car.driver.as_mut().unwrap();
+    driver.route = route.iter().copied().collect();
+    driver
+        .path
+        .build(network, &driver.route, driver.start, None);
+}
+
+/// Cars coming up behind a tractor on country roads among fields (secondary, tertiary,
+/// unclassified roads), with cars coming the other way: how long each stays stuck
+/// behind it before it's past (from coming within `BEHIND` of it; a stretch counted
+/// for each that isn't past by the end): most get past, and nobody crashes.
+#[test]
+fn cars_get_past_tractors_on_country_roads() {
+    const BEHIND: f32 = 60.0;
+    const SECONDS: usize = 150;
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let spawner = Spawner::new(&network);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let mut rng = Rng(77);
+    let mut used: Vec<Vec2> = Vec::new();
+    let mut runs = Vec::new();
+    for &(leg, s, p) in spawner.spots.iter().step_by(7) {
+        if runs.len() == 16 {
+            break;
+        }
+        let edge = &network.edges[leg.edge as usize];
+        let lane = network.lane(leg);
+        let busy = Busy::of(edge);
+        if !matches!(busy, Busy::Secondary | Busy::Tertiary | Busy::Unclassified)
+            || edge.oneway != 0
+            || edge.single
+            || lane.length() - s < 150.0
+            || !tractor::among_fields(&terrain, p, lane.direction(s))
+            || used.iter().any(|q| q.distance(p) < 1500.0)
+        {
+            continue;
+        }
+        let Some(route) = a_tractors_route(&network, leg, 3000.0, &mut rng) else {
+            continue;
+        };
+        used.push(p);
+        runs.push((route, s));
+    }
+    println!("{} country roads", runs.len());
+    let dt = 1.0 / 60.0;
+    let (mut crashed, mut stuck) = (0, Vec::new());
+    for (n, (route, s)) in runs.iter().enumerate() {
+        let leg = route[0];
+        let mut tractor =
+            TrafficCar::tractor((&network, &terrain), (leg, s + 40.0), false, &mut Rng(3));
+        give_route(&network, &mut tractor, route);
+        let k = n as f32 / (runs.len() - 1).max(1) as f32;
+        let temper = Temperament::keen(KEEN.0 + (KEEN.1 - KEEN.0) * k);
+        let limit = network.limit(leg, *s);
+        let mut car = set_off(world, leg, *s, temper, 0.8 * limit, 5 + n as u64);
+        give_route(&network, &mut car, route);
+        let mut cars = vec![tractor, car];
+        // Others coming the other way, from 500 m apart ahead along the route.
+        let back: Vec<Leg> = (route.iter().rev())
+            .map(|leg| Leg {
+                edge: leg.edge,
+                forward: !leg.forward,
+            })
+            .collect();
+        let total: f32 = route.iter().map(|&leg| network.lane(leg).length()).sum();
+        for (m, ahead) in [700.0, 1200.0, 1700.0, 2200.0].into_iter().enumerate() {
+            // `ahead` m along the route from the car is `total - s - ahead` along the way back.
+            let mut left = total - s - ahead;
+            for (i, &leg) in back.iter().enumerate() {
+                let length = network.lane(leg).length();
+                if left < 0.0 {
+                    break;
+                }
+                if left < length - 10.0 {
+                    let limit = network.limit(leg, left);
+                    let mut other = set_off(
+                        world,
+                        leg,
+                        left,
+                        Temperament::keen(1.0),
+                        limit,
+                        40 + m as u64,
+                    );
+                    give_route(&network, &mut other, &back[i..]);
+                    cars.push(other);
+                    break;
+                }
+                left -= length;
+            }
+        }
+        let (mut since, mut passed) = (None::<f32>, None);
+        for step in 0..SECONDS * 60 {
+            crashed += step_all((&network, &terrain), &mut cars, &[], true, dt);
+            let t = step as f32 * dt;
+            let (Some(_), Some(driver)) = (cars[0].driver.as_ref(), cars[1].driver.as_ref()) else {
+                break;
+            };
+            let forward = (cars[0].body.rotation * Vec3::NEG_Z).xz().normalize();
+            let ahead = (cars[1].body.position - cars[0].body.position)
+                .xz()
+                .dot(forward);
+            if since.is_none() && ahead > -BEHIND {
+                since = Some(t);
+            }
+            if ahead > 10.0 && driver.overtake.is_none() {
+                passed = since.map(|since| t - since);
+                break;
+            }
+        }
+        println!(
+            "({:.0}, {:.0}) {:?}, {:.0} km/h: stuck {passed:?} s",
+            cars[0].body.position.x,
+            cars[0].body.position.z,
+            Busy::of(&network.edges[leg.edge as usize]),
+            limit * 3.6,
+        );
+        stuck.push(passed);
+    }
+    let got: Vec<f32> = stuck.iter().flatten().copied().collect();
+    let mean = got.iter().sum::<f32>() / got.len().max(1) as f32;
+    let all = (stuck.iter())
+        .map(|s| s.unwrap_or(SECONDS as f32))
+        .sum::<f32>()
+        / stuck.len() as f32;
+    println!(
+        "past {} of {} tractors within {SECONDS} s, {mean:.0} s behind them on average \
+         ({all:.0} s counting the others as {SECONDS}); {crashed} crashed",
+        got.len(),
+        stuck.len(),
+    );
+    assert_eq!(crashed, 0);
+    assert!(got.len() >= 12, "past {} of {}", got.len(), stuck.len());
+}

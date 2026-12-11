@@ -145,7 +145,7 @@ fn aggressive_drivers_pass_where_calm_ones_dont() {
 }
 
 /// Drivers behind slow ones along a long winding road: whenever one pulls out, the
-/// lane ahead runs straight (within 6 m of straight ahead) for 150 m.
+/// bends for 150 m ahead let it go well faster than the one it passes.
 #[test]
 fn nobody_passes_into_a_bend() {
     let terrain = Terrain::baked();
@@ -185,7 +185,6 @@ fn nobody_passes_into_a_bend() {
     assert!(!legs.is_empty(), "a long winding road");
     let (mut starts, mut steps) = (0, 0);
     for (n, &leg) in legs.iter().enumerate() {
-        let lane = network.lane(leg);
         let limit = network.limit(leg, 30.0);
         let mut cars = vec![
             set_off(
@@ -216,12 +215,21 @@ fn nobody_passes_into_a_bend() {
             let driver = cars[1].driver.as_ref().unwrap();
             if driver.overtake.is_some() && !was {
                 starts += 1;
-                let s = driver.start + driver.along;
-                let (a, d) = (lane.point(s), lane.direction(s));
-                for k in 0..15 {
-                    let p = lane.point(s + 10.0 * k as f32);
-                    assert!(d.perp_dot(p - a).abs() < 6.0, "pulled out into a bend");
-                }
+                // The bends for 150 m on let it go well faster than the one it passes.
+                let path = &driver.path;
+                let first = path.at.partition_point(|&a| a <= driver.along);
+                let slowest = (first..path.points.len())
+                    .take_while(|&k| path.at[k] - driver.along <= 150.0)
+                    .map(|k| driver.temper.bend(path.bends[k]))
+                    .fold(f32::INFINITY, f32::min);
+                let passed = cars[0].driver.as_ref().unwrap().speed;
+                println!(
+                    "pulled out at {:.0} km/h behind one at {:.0}, bends allowing {:.0}",
+                    driver.speed * 3.6,
+                    passed * 3.6,
+                    slowest * 3.6
+                );
+                assert!(slowest >= passed + 5.0, "pulled out into a bend");
             }
         }
     }
