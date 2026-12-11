@@ -101,7 +101,9 @@ sound around the camera. Client only, nothing sent.
 - What's around the camera is sampled by `around` (land classes, how open, height,
   buildings, the loudest busy road; every `SAMPLE_EVERY`, smoothed), and `layers` turns
   it into each layer's level: wind, leaves, birds, larks, crickets, the traffic hum. Day
-  and night come from `grade::Darkness` (`DUSK`, `NIGHT`).
+  and night come from `grade::Darkness` (`DUSK`, `NIGHT`). A train near (the drawn
+  ones, `rail::show::Shown`) is the hum's road where it's louder (`TRAIN`, by its speed):
+  its only sound (no horn).
 - `Places` (buildings, churches, points along busy roads) is rebuilt when `Terrain`
   changes (a server's map).
 - Crops rustle (`CROP_RUSTLE`, `crops::crop_of`) whatever the "Crops" graphics setting.

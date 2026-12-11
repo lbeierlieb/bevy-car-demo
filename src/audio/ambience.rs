@@ -17,7 +17,8 @@
 //!   its own, and larks high over the fields.
 //! - **Crickets** (`crickets`): at night in the grass, chirping out of step.
 //! - **Traffic**: near motorways and main roads, the distant hum of their traffic, low
-//!   and swelling as the cars come and go.
+//!   and swelling as the cars come and go. A train near rumbles the same way, louder
+//!   as it goes faster (`TRAIN`), wherever it's louder than the roads.
 //! - **Church bells** (`bells`): the nearest church within earshot strikes the quarters
 //!   and the hours by the game's clock (the server's; the local wall clock where
 //!   there's none), by day.
@@ -94,6 +95,10 @@ const HUM_EVERY: usize = 8;
 const HUM_CUTOFF: (f32, f32) = (250.0, 1100.0);
 const SWELL: (f32, f32) = (3.0, 0.3);
 const QUIET_NIGHT: f32 = 0.5;
+/// A train is heard as a road this loud (as `BUSY`) at full speed, this share of it
+/// standing (its engine idling).
+const TRAIN: f32 = 1.2;
+const TRAIN_IDLE: f32 = 0.3;
 /// From the driver's seat, what goes into the cabin (it takes out more, the highs most).
 const INSIDE: f32 = 0.5;
 /// How quickly the synth follows its cues (s) and the volume (s).
@@ -448,6 +453,7 @@ fn cue(
     (connection, real): (Option<Res<crate::net::Connection>>, Res<Time<Real>>),
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
+    trains: Query<(&GlobalTransform, &crate::rail::show::Shown)>,
     mut state: Local<(f32, Option<Around>, Around)>,
     mut struck: Local<Option<f64>>,
 ) {
@@ -469,6 +475,20 @@ fn cue(
     if heard.is_none() || *since >= SAMPLE_EVERY {
         *since = 0.0;
         *target = around(&terrain, &places, camera.translation());
+        // A train louder than the roads.
+        let centre = camera.translation().xz();
+        for (at, train) in &trains {
+            let (p, distance) = (
+                at.translation().xz(),
+                at.translation().xz().distance(centre),
+            );
+            let share = TRAIN_IDLE + (1.0 - TRAIN_IDLE) * train.speed / crate::rail::SPEED;
+            let fade = ((HUM_RANGE - distance) / (0.2 * HUM_RANGE)).clamp(0.0, 1.0);
+            let heard = TRAIN * share.min(1.0) * HUM_NEAR / distance.max(HUM_NEAR) * fade;
+            if heard > target.road.length() {
+                target.road = (p - centre).normalize_or(Vec2::X) * heard;
+            }
+        }
     }
     let heard = heard.get_or_insert(*target);
     heard.approach(target, (dt / SMOOTHING).min(1.0));

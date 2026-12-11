@@ -49,6 +49,8 @@ level crossings without barriers, the rails flush with the road.
   time of our step (`client::trains_at`, in `push_off_remote_cars` and `reconcile`), a
   step's length as the server (not the paced fixed step). Ghosts pass. Traffic doesn't
   meet it (it waits for it, see below). Nothing of it goes into the drafting wakes.
+- **Heard** as a rumble: the ambience's traffic hum, from the train where it's louder
+  than the roads (`TRAIN` in `audio/ambience.rs`); no horn (the backlog).
 - **Traffic waits** at closed level crossings: see "Level crossings" in
   `src/traffic/CLAUDE.md`.
 - `Terrain::level_crossings`: where roads for cars on the ground cross a line within

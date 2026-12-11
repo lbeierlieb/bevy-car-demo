@@ -304,6 +304,8 @@ Traffic, events, the rest:
   underpasses under the tracks at Breitengüßbach lie on the ground (as every short path
   tunnel) and so cross the tracks on the level; roads and paths beside a track whose
   edge overlaps its bed are tied to its height there (`tie_overlaps`).
+- The train has no sound of its own: it rumbles as the ambience's traffic hum (no horn
+  before crossings, no clatter over rail joints, no head lamps lit at night).
 - Level crossings: traffic doesn't look for room beyond one before going over, so a
   queue may stand on the rails as the train comes (it crashes); AI racers and the
   events' drivers don't wait for the train ("Level crossings" in

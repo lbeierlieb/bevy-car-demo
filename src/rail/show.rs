@@ -10,10 +10,12 @@ use super::Railway;
 use crate::net::client::{Connection, Leave, Leaving};
 use crate::terrain::Terrain;
 
-/// A train drawn: the line it's on.
+/// A train drawn: the line it's on, how fast it goes (m/s, either way; its rumble is
+/// the ambience's, `audio/ambience.rs`).
 #[derive(Component)]
 pub struct Shown {
     line: usize,
+    pub speed: f32,
 }
 
 pub struct ShowTrainsPlugin;
@@ -49,7 +51,7 @@ fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut made: Local<Option<(u64, [u8; 3], usize)>>,
-    mut trains: Query<(Entity, &Shown, &mut Transform)>,
+    mut trains: Query<(Entity, &mut Shown, &mut Transform)>,
 ) {
     let looks = connection.train.filter(|t| t.model != 0);
     let clock = connection.server_clock;
@@ -84,7 +86,7 @@ fn show(
         });
         for line in 0..count {
             commands.spawn((
-                Shown { line },
+                Shown { line, speed: 0.0 },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::default(),
@@ -95,8 +97,9 @@ fn show(
         return;
     }
     let placed = railway.trains(&terrain, &clock, time);
-    for (_, shown, mut transform) in &mut trains {
+    for (_, mut shown, mut transform) in &mut trains {
         if let Some(train) = placed.get(shown.line) {
+            shown.speed = train.pose.speed.abs();
             *transform =
                 Transform::from_translation(train.body.position).with_rotation(train.body.rotation);
         }
