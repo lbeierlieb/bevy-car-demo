@@ -56,6 +56,9 @@ settled with the user.
   `delineators::RANGE` (see "Delineator posts" in the `visuals` skill).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
+- The game clock: a day in 120 real minutes from 9:00 by default (`net::daytime`); the
+  church bells follow it (not the wall clock), so near a church the quarters ring every
+  75 s ("Ambience"); birds and crickets go by the sky's darkness.
 - Traffic passing: up to 10% over the limit while out (`overtaking::PASS_SHARE`), and
   stopping `ROUND_GAP` back behind a player's car or wreck standing where it might go
   round it (also behind a player waiting in a queue mid-street) are assumptions.

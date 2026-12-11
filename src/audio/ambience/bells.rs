@@ -1,4 +1,5 @@
-//! Church bells striking the time by the local wall clock: the quarters on a higher bell
+//! Church bells striking the time by the game's clock (the server's, `net::daytime`; the
+//! local wall clock where there's none): the quarters on a higher bell
 //! (one at a quarter past, two at half past, three at a quarter to, four at the full hour),
 //! and at the full hour the hours on the low bell after them, as many Franconian churches
 //! do. Silent at night. Heard from the nearest church (placed, dulled and quieter with the
@@ -80,21 +81,22 @@ pub(super) fn peal(hour: u32, minute: u32) -> Vec<(f32, Bell)> {
     strikes
 }
 
-/// The strikes due after `from` up to `to` (seconds into the local day): none if time went
-/// back or jumped on (a clock set, a long pause).
-pub(super) fn due(from: f64, to: f64) -> Vec<Bell> {
-    if to <= from || to - from > 10.0 {
+/// The strikes due after `from` up to `to` (seconds into the day on a clock running at
+/// `rate` times real time): none if time went back or jumped on (a clock set, a long
+/// pause). A peal's strikes keep their pace in real time, however fast the clock runs.
+pub(super) fn due(from: f64, to: f64, rate: f64) -> Vec<Bell> {
+    if to <= from || to - from > 10.0 * rate {
         return Vec::new();
     }
     // A peal lasts under a minute.
-    let first = ((from - 60.0) / 900.0).floor().max(0.0) as u32;
+    let first = ((from - 60.0 * rate) / 900.0).floor().max(0.0) as u32;
     let last = (to / 900.0).floor() as u32;
     let mut strikes = Vec::new();
     for quarter in first..=last {
         let start = f64::from(quarter) * 900.0;
         let (hour, minute) = (quarter / 4 % 24, quarter % 4 * 15);
         for (time, bell) in peal(hour, minute) {
-            let at = start + f64::from(time);
+            let at = start + f64::from(time) * rate;
             if at > from && at <= to {
                 strikes.push(bell);
             }
@@ -262,14 +264,32 @@ mod tests {
         let mut strikes = Vec::new();
         let mut t = start;
         while t < start + 60.0 {
-            strikes.extend(due(t, t + 1.0 / 60.0));
+            strikes.extend(due(t, t + 1.0 / 60.0, 1.0));
             t += 1.0 / 60.0;
         }
         assert_eq!(strikes.len(), 7);
         assert_eq!(strikes.iter().filter(|&&b| b == Bell::Hour).count(), 3);
-        assert!(due(23.0 * 3600.0 - 1.0, 23.0 * 3600.0 + 5.0).is_empty());
+        assert!(due(23.0 * 3600.0 - 1.0, 23.0 * 3600.0 + 5.0, 1.0).is_empty());
         // A jump strikes nothing.
-        assert!(due(15.0 * 3600.0 - 100.0, 15.0 * 3600.0 + 5.0).is_empty());
+        assert!(due(15.0 * 3600.0 - 100.0, 15.0 * 3600.0 + 5.0, 1.0).is_empty());
+        // On a game clock twelve times as fast, the same peal at the same pace in real
+        // time (its strikes 2.5 s apart, not 2.5 game s).
+        let rate = 12.0;
+        let mut struck = Vec::new();
+        for frame in 0..60 * 60u32 {
+            let t = start + f64::from(frame) / 60.0 * rate;
+            struck.extend(
+                due(t, t + rate / 60.0, rate)
+                    .into_iter()
+                    .map(|b| (frame, b)),
+            );
+        }
+        assert_eq!(struck.len(), 7);
+        // Four quarters 2.5 s apart, 4 s to the first hour, two more 2.5 s apart: the
+        // last 16.5 s (990 frames) after the first.
+        let (first, last) = (struck[0].0, struck[6].0);
+        assert!((last - first).abs_diff(990) <= 1, "{first} {last}");
+        assert!(due(15.0 * 3600.0 - 1000.0, 15.0 * 3600.0 + 5.0, rate).is_empty());
     }
 
     #[test]

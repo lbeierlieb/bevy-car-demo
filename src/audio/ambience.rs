@@ -19,7 +19,8 @@
 //! - **Traffic**: near motorways and main roads, the distant hum of their traffic, low
 //!   and swelling as the cars come and go.
 //! - **Church bells** (`bells`): the nearest church within earshot strikes the quarters
-//!   and the hours by the local wall clock, by day.
+//!   and the hours by the game's clock (the server's; the local wall clock where
+//!   there's none), by day.
 //!
 //! Day and night are the time of day's (`grade::Darkness`); with it off it's always day.
 //!
@@ -444,6 +445,7 @@ fn cue(
     terrain: Option<Res<Terrain>>,
     darkness: Option<Res<crate::grade::Darkness>>,
     wind: Option<Res<crate::wind::Wind>>,
+    (connection, real): (Option<Res<crate::net::Connection>>, Res<Time<Real>>),
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut state: Local<(f32, Option<Around>, Around)>,
@@ -475,8 +477,8 @@ fn cue(
     let road = Vec3::new(heard.road.x, 0.0, heard.road.y);
     ambience.cues.set_hum_pan(super::pan(road, camera.right()));
 
-    // The bells of the nearest church in earshot, striking by the wall clock, heard as
-    // late as the sound takes to come.
+    // The bells of the nearest church in earshot, striking by the server's game clock
+    // (the wall clock where there's none), heard as late as the sound takes to come.
     let ear = camera.translation();
     let church = places
         .churches
@@ -493,13 +495,15 @@ fn cue(
         None => (0.0, 1000.0, 0.0, 0.0),
     };
     ambience.cues.set_bells(gain, pan, cutoff);
-    if let Some(now) = bells::local_time() {
-        let heard = now - f64::from(late);
+    let server = (connection.and_then(|connection| connection.daytime))
+        .map(|daytime| (daytime.at(real.elapsed_secs_f64()), daytime.rate));
+    if let Some((now, rate)) = server.or_else(|| Some((bells::local_time()?, 1.0))) {
+        let heard = now - f64::from(late) * rate;
         if let Some(last) = *struck
             && church.is_some()
             && volume > 0.0
         {
-            for bell in bells::due(last, heard) {
+            for bell in bells::due(last, heard, rate) {
                 ambience.cues.strike(bell);
             }
         }

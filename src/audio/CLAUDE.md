@@ -107,10 +107,12 @@ sound around the camera. Client only, nothing sent.
 - Crops rustle (`CROP_RUSTLE`, `crops::crop_of`) whatever the "Crops" graphics setting.
 - The wind's gust is the game's `wind::Wind` (the one the trees sway in), sent as a cue.
   Without it (offline renders, tests: the cue is NaN) the synth walks a gust of its own.
-- **Bells ring by the local wall clock** (user's decision; `bells::local_time`, UTC if
-  there's none): the nearest church within `RANGE`, quarters and hours by `peal`, silent
-  at night. `due` hands out the strikes between two times, none if time went back or
-  jumped.
+- **Bells ring by the server's game clock** (`Connection::daytime`, see "The game clock"
+  in `src/net/CLAUDE.md`), whatever the sky shows; without one (the start menu) by the
+  local wall clock (`bells::local_time`, UTC if there's none). The nearest church within
+  `RANGE`, quarters and hours by `peal`, silent at night. `due` hands out the strikes
+  between two times on a clock running at a rate, none if time went back or jumped; a
+  peal keeps its pace in real time however fast the clock runs.
 - From the driver's seat: `INSIDE` of the level, then the car's `paths::Cabin`.
 - Cost: cues are read once per `BLOCK`, layers with nothing to do skip the block
   (`idle`). Measure a change with `ambience_cost` (ignored test; numbers in the
