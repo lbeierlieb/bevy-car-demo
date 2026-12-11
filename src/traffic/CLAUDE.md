@@ -98,7 +98,8 @@ own, made up, no brand (`tools/models/lorry.py`). The numbers are guesses (the b
 - It appears on a carriageway spot (`Busy::Motorway`) while the lorries round the player
   are fewer than `LORRY_SHARE` of the motorway's cars wanted there.
 - Its sound and gears: `Powertrain::lorry` (a made-up big diesel six) and
-  `lorry::ENGINE`.
+  `lorry::ENGINE` (a diesel: it clatters, see "Engine pulses" in `src/audio/CLAUDE.md`;
+  the tractor's too).
 - What others see: the server sends `ToClient::Rig` in `Looks`' place; see "What others
   see and hear" in `src/net/CLAUDE.md`.
 

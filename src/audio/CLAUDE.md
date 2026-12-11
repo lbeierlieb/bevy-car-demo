@@ -94,6 +94,12 @@ Rules:
   leaves nothing to burn): each firing with the cylinders barely filling (`POP_FILL`)
   pops by a chance growing with the revs (`POP_CHANCE`, `POP_REVS`), a bang as the cut's
   are. A carburettor's intake roar isn't modelled.
+- A diesel (`ExhaustSound::diesel`: traffic's rigs; the catalogue's engines are all
+  petrol) knocks at each firing it fires (`EngineVoice::clatter`): a short burst of noise
+  ringing the block's tones (`KNOCK_TONES`), from the block, not down the pipes, so the
+  silencer doesn't take it. The hardest at idle revs (`KNOCK_HIGH` from `KNOCK_REVS`
+  up), more under load (`KNOCK_IDLE`), none on the overrun's fuel cut (`KNOCK_CUT`) or a
+  missed firing. Its noise is drawn only for a diesel, so petrol engines sound the same.
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
   cross-plane V8's half orders (the burble) in the mono sum; it also puts a notch in the
   mono sum (measured in the reference).
@@ -144,8 +150,9 @@ Ignored tests render to WAV, the same program every time, so renders before and 
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
 `write_rush_wav`, `write_sting_wav`, `write_misfire_wavs`, `write_pops_wavs`,
-`write_flutter_wav`, `write_dog_box_wav` (in
-`sim/shifting.rs`, through `audio::write_heard`). How to run and measure them, and the
+`write_flutter_wav`, `write_dog_box_wav` (in `sim/shifting.rs`, through
+`audio::write_heard`), `write_rig_wavs` (the lorry's and the tractor's diesels, in
+`traffic/tests/rig_sound.rs`). How to run and measure them, and the
 levels to compare against: the reference.
 
 ### Output gotchas

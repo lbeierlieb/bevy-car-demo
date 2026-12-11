@@ -19,7 +19,8 @@
 //! a quiet, dull whoosh heard mostly from inside, a vented blow-off valve with a loud hiss,
 //! both as loud as the air they let out; without one the compressor surges, fluttering.
 //! A dead cylinder misses its firings; a dog box's ignition cut cracks in the exhaust, and
-//! a carburettor pops there on the overrun.
+//! a carburettor pops there on the overrun. A diesel (traffic's rigs) knocks at each
+//! firing, a clatter from the block over the exhaust's note.
 //!
 //! The cars around (other players' and traffic) are heard too, the nearest few within
 //! 150 m, each its own sound: one source panned to where it is from the camera, quieter
@@ -201,6 +202,22 @@ const POP_CHANCE: f32 = 0.08;
 const POP: f32 = 1.5;
 const POP_FILL: (f32, f32) = (0.15, 0.3);
 const POP_REVS: (f32, f32) = (2500.0, 5000.0);
+/// A direct-injection diesel's clatter (`ExhaustSound::diesel`): each firing knocks as its
+/// fuel lights all at once, a sharp tick from the block (not down the pipes: the silencer
+/// doesn't take it), a burst of noise dying over `KNOCK_DECAY` (s), partly as it is
+/// (`KNOCK_CLICK`), the rest ringing the block's tones (`KNOCK_TONES`: Hz, Q, share). As
+/// hard as `KNOCK` times the root of the cylinder's size (in `CYLINDER`s); the most at
+/// idle revs, `KNOCK_HIGH` of that from the second `KNOCK_REVS` (rpm) on; `KNOCK_IDLE` of
+/// it at idle load, all at full load; none on the overrun's fuel cut (the cylinders
+/// filling under the first `KNOCK_CUT`, all over the second).
+const KNOCK: f32 = 0.2;
+const KNOCK_DECAY: f32 = 0.0012;
+const KNOCK_CLICK: f32 = 0.35;
+const KNOCK_TONES: [(f32, f32, f32); 2] = [(1800.0, 5.0, 0.6), (3700.0, 4.0, 0.4)];
+const KNOCK_HIGH: f32 = 0.45;
+const KNOCK_REVS: (f32, f32) = (700.0, 2200.0);
+const KNOCK_IDLE: f32 = 0.6;
+const KNOCK_CUT: (f32, f32) = (0.1, 0.18);
 /// Overall level before the soft limiter.
 const GAIN: f32 = 1.5;
 
@@ -442,6 +459,8 @@ pub struct ExhaustSound {
     /// 1 with turbos and no diverter valve (`NO_DIVERTER`: their compressors surge,
     /// fluttering, when the throttle shuts on boost), else 0.
     pub surges: f32,
+    /// 1 a direct-injection diesel (each firing clatters, `KNOCK`), 0 petrol.
+    pub diesel: f32,
 }
 
 impl ExhaustSound {
@@ -482,6 +501,8 @@ impl ExhaustSound {
                 Some(turbo) if turbo.diverter.is_none() => 1.0,
                 _ => 0.0,
             },
+            // (The catalogue's engines are all petrol: only traffic's rigs are diesels.)
+            diesel: 0.0,
         }
     }
 }
@@ -599,7 +620,7 @@ struct Targets {
     /// The engine's layout, as its place in `Layout::ALL`.
     layout: AtomicU32,
     /// `ExhaustSound`'s fields.
-    exhaust: [AtomicU32; 8],
+    exhaust: [AtomicU32; 9],
     /// Air the diverter valves let out (kg/s, all together).
     valve: AtomicU32,
     /// Turbo shaft speed (revolutions per second), and that relative to its limit.
@@ -681,6 +702,7 @@ impl Targets {
             sound.vented,
             sound.carburetted,
             sound.surges,
+            sound.diesel,
         ];
         for (atomic, value) in self.exhaust.iter().zip(values) {
             store(atomic, value);
@@ -697,6 +719,7 @@ impl Targets {
             vented,
             carburetted,
             surges,
+            diesel,
         ] = self.exhaust.each_ref().map(read);
         ExhaustSound {
             muffle,
@@ -707,6 +730,7 @@ impl Targets {
             vented,
             carburetted,
             surges,
+            diesel,
         }
     }
 
@@ -1008,6 +1032,11 @@ struct EngineVoice {
     beat: f32,
     flutter_band: Resonator,
     flutter_tuned: f32,
+    /// A diesel's clatter: the last knock's burst (dying), the block's tones and the
+    /// Doppler factor they're tuned for.
+    knock: f32,
+    knock_tones: [Resonator; 2],
+    knock_tuned: f32,
     /// The supercharger's whine: where in its cycle it is (0..1).
     whine: f32,
     /// Where it's heard from (see `Targets::place`), gliding, and the low-pass's state.
@@ -1064,6 +1093,9 @@ impl EngineVoice {
             beat: 0.0,
             flutter_band: Resonator::default(),
             flutter_tuned: 0.0,
+            knock: 0.0,
+            knock_tones: Default::default(),
+            knock_tuned: 0.0,
             whine: 0.0,
             pan,
             cutoff,
@@ -1227,6 +1259,40 @@ impl EngineVoice {
         FLUTTER * self.flutter * beat * self.flutter_band.process(noise) / band
     }
 
+    /// A diesel's knock for a firing of a `cylinder` (in `CYLINDER`s) firing at `load`
+    /// (see `firing_load`): how hard its burst starts.
+    fn knock(&self, cylinder: f32, load: f32) -> f32 {
+        if self.exhaust.diesel < 0.5 {
+            return 0.0;
+        }
+        let share = |x: f32, (none, most): (f32, f32)| ((x - none) / (most - none)).clamp(0.0, 1.0);
+        let revs = 1.0 - (1.0 - KNOCK_HIGH) * share(self.rpm, KNOCK_REVS);
+        let load = KNOCK_IDLE + (1.0 - KNOCK_IDLE) * load.min(1.0);
+        KNOCK * cylinder.sqrt() * revs * load * share(self.fill, KNOCK_CUT)
+    }
+
+    /// A diesel's clatter: its next sample, `doppler` shifting its pitch and pace.
+    fn clatter(&mut self, doppler: f32) -> f32 {
+        if self.knock < 1e-6 {
+            self.knock = 0.0;
+            return 0.0;
+        }
+        let rate = SAMPLE_RATE as f32;
+        if (doppler / self.knock_tuned.max(1e-3) - 1.0).abs() > 0.005 {
+            for (tone, &(centre, q, _)) in self.knock_tones.iter_mut().zip(&KNOCK_TONES) {
+                tone.tune(centre * doppler, q);
+            }
+            self.knock_tuned = doppler;
+        }
+        let burst = self.knock * self.noise();
+        self.knock *= (-doppler / (KNOCK_DECAY * rate)).exp();
+        let mut out = KNOCK_CLICK * burst;
+        for (tone, &(_, q, share)) in self.knock_tones.iter_mut().zip(&KNOCK_TONES) {
+            out += share * q.sqrt() * tone.process(burst);
+        }
+        out
+    }
+
     /// The engine heard from outside (its valves' whoosh as heard from inside our car to
     /// the share `inside`).
     fn engine(&mut self, inside: f32) -> (f32, f32) {
@@ -1263,6 +1329,7 @@ impl EngineVoice {
         self.exhaust.vented = exhaust.vented.round().clamp(0.0, 1.0);
         self.exhaust.carburetted = exhaust.carburetted.round().clamp(0.0, 1.0);
         self.exhaust.surges = exhaust.surges.round().clamp(0.0, 1.0);
+        self.exhaust.diesel = exhaust.diesel.round().clamp(0.0, 1.0);
         let (revolutions, share) = self.targets.turbo();
         glide(&mut self.turbo_speed, revolutions.max(0.0), GLIDE);
         glide(&mut self.turbo_share, share.clamp(0.0, 1.5), GLIDE);
@@ -1314,6 +1381,13 @@ impl EngineVoice {
             bank.strength = strength;
             // (A bang is as hard whatever the load: it's the mixture the cut left.)
             bank.bang = bang * cylinder;
+            // A diesel knocks as its fuel lights (a missed firing has none burning).
+            if !(dead || cut) {
+                let knock = self.knock(cylinder, fired);
+                if knock > 0.0 {
+                    self.knock = knock * (1.0 + jitter * self.noise());
+                }
+            }
         }
 
         let load = self.load;
@@ -1409,7 +1483,8 @@ impl EngineVoice {
         // The diverter valves, heard alike on both sides.
         let valve = self.valve(doppler, inside);
         let flutter = self.flutter(doppler);
-        let whine = whine + valve + flutter;
+        let clatter = self.clatter(doppler);
+        let whine = whine + valve + flutter + clatter;
         // Each side's (a V's twin turbos one on each bank, each as loud there as one turbo),
         // and both together.
         let sides = if twins {
@@ -1729,7 +1804,7 @@ fn write_wav(path: impl AsRef<std::path::Path>, frames: &[(f32, f32)]) {
 /// Renders `runs` (one each 1/60 s) of an engine sounding like `character` as heard
 /// from the chase camera, outside, with half a second of silence after.
 #[cfg(test)]
-fn render(character: &EngineCharacter, runs: &[EngineRun]) -> Vec<(f32, f32)> {
+pub(crate) fn render(character: &EngineCharacter, runs: &[EngineRun]) -> Vec<(f32, f32)> {
     let targets = Arc::new(Targets::new());
     targets.set_ground(paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0)));
     let mut voice = EngineVoice::new(targets.clone());
@@ -2103,6 +2178,7 @@ mod tests {
             vented: 1.0,
             carburetted: 1.0,
             surges: 1.0,
+            diesel: 1.0,
         };
         for (i, layout) in Layout::ALL.into_iter().enumerate() {
             targets.set_layout(layout);
@@ -2519,13 +2595,15 @@ mod tests {
         }
     }
 
-    /// A firing heard: when (s), its place in the cycle, its strength and its bang.
+    /// A firing heard: when (s), its place in the cycle, its strength, its bang and its
+    /// knock (a diesel's).
     #[derive(Debug)]
     struct Firing {
         at: f32,
         cylinder: usize,
         strength: f32,
         bang: f32,
+        knock: f32,
     }
 
     /// The firings of a four over `seconds`, running as `run` says at each time (s; the
@@ -2560,6 +2638,7 @@ mod tests {
                     cylinder: voice.cycle.floor() as usize,
                     strength: bank.strength,
                     bang: bank.bang,
+                    knock: voice.knock,
                 });
             }
         }
@@ -2642,6 +2721,51 @@ mod tests {
             running(7000.0, if cut(at) { 0.0 } else { 1.0 })
         });
         assert!(uncut.iter().all(|firing| firing.bang == 0.0));
+    }
+
+    /// A diesel knocks at every firing it fires, the hardest at idle revs and under load,
+    /// never on the overrun's fuel cut nor at a missed firing; petrol never knocks.
+    #[test]
+    fn a_diesel_clatters_at_each_firing() {
+        let diesel = ExhaustSound {
+            diesel: 1.0,
+            ..ExhaustSound::default()
+        };
+        let idle = crate::physics::drivetrain::fill_for(0.0);
+        let full = crate::physics::drivetrain::fill_for(1.0);
+        let knocks = |exhaust: ExhaustSound, run: EngineRun| {
+            let firings = firings_of(exhaust, 2.0, |_| run);
+            assert!(firings.len() > 10);
+            let mean =
+                firings.iter().map(|firing| firing.knock).sum::<f32>() / firings.len() as f32;
+            (firings, mean)
+        };
+        let (firings, at_idle) = knocks(diesel, running(700.0, idle));
+        assert!(firings.iter().all(|firing| firing.knock > 0.0));
+        let (_, revving) = knocks(diesel, running(2500.0, idle));
+        assert!(
+            (revving / at_idle / KNOCK_HIGH - 1.0).abs() < 0.1,
+            "{revving} {at_idle}"
+        );
+        let (_, loaded) = knocks(diesel, running(700.0, full));
+        assert!(
+            (loaded / at_idle * KNOCK_IDLE - 1.0).abs() < 0.1,
+            "{loaded} {at_idle}"
+        );
+        let (_, overrun) = knocks(diesel, running(2500.0, 0.05));
+        assert_eq!(overrun, 0.0);
+        let dead = EngineRun {
+            dead: 0b10,
+            ..running(1500.0, idle)
+        };
+        let (firings, _) = knocks(diesel, dead);
+        for firing in &firings {
+            assert_eq!(firing.knock > 0.0, firing.cylinder != 1, "{firing:?}");
+        }
+        for run in [running(700.0, idle), running(2500.0, full)] {
+            let (_, petrol) = knocks(ExhaustSound::default(), run);
+            assert_eq!(petrol, 0.0);
+        }
     }
 
     /// A carburettor pops now and then lifting off at high revs, fading as they drop; not

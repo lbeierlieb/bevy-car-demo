@@ -35,6 +35,9 @@ settled with the user.
   diverter valve flutters lifting off boost (`FLUTTER`, `FLUTTER_RATE`, `FLUTTER_DECAY`);
   heard from other cars too (`EngineRun::dead`, `EngineRun::cut`,
   `ExhaustSound::carburetted`, `ExhaustSound::surges`; "Engine pulses" in "Audio").
+- Diesel clatter (traffic's lorries and tractors): its level, tones and how it follows
+  revs and load, by ear (`KNOCK`, `KNOCK_TONES`, `KNOCK_HIGH`, `KNOCK_IDLE`; "Engine
+  pulses" in "Audio"; `write_rig_wavs`).
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
@@ -341,7 +344,7 @@ Traffic, events, the rest:
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six
-  (no diesel clatter); they have no horn; a player can't drive one ("Lorries" in
+  with a diesel's clatter added; they have no horn; a player can't drive one ("Lorries" in
   `src/traffic/CLAUDE.md`).
 - Field tractors (`traffic/fields.rs`): they work only fields beside two-way roads in
   traffic's network and come out across the field's edge onto the road, not along a

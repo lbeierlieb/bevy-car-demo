@@ -27,6 +27,11 @@ headless browser.
   +15.6 dB; the first 0.2 s after lifting at 5500 rpm +15.1 vented, +6.0 recirculating
   (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the two differ by
   under 0.5 dB (the cabin's low-pass).
+- Diesel clatter (`rigs_clatter_as_diesels` prints, outside): the lorry idling RMS
+  0.2045 against 0.2026 as petrol (the clatter ~17 dB under the exhaust unweighted, near
+  it A-weighted: the exhaust's ~60 Hz loses ~20 dB), its second differences (above
+  ~2 kHz) 35–130× petrol's; at 1300 rpm near full load 0.739 (0.741). The tractor idling
+  0.0845 (0.0825), second differences 50×.
 - Dual exhausts: `RIGHT_DELAY`'s notch is at 500 Hz in the mono sum (half as deep per
   ear), where the firing order sits at the redline of the H50 (7500 rpm, 8 cylinders)
   and the R80 (6000, 10).
@@ -80,6 +85,10 @@ at 2 m/s to a plunge at 16, wading at four speeds and depths, and a stream cross
 36 km/h. `write_heli_wav` (ignored, `HELI_WAV=path`) renders the helicopter.
 `write_rush_wav` (ignored, `RUSH_WAV=path`) renders the wind's rush: 30 to 250 km/h,
 then at 150 into a tow and out, outside and then from the default cabin.
+`write_rig_wavs` (ignored, `RIG_WAV=dir`, default `rig-wav`) renders the lorry's and
+the tractor's diesels (lorry.wav, tractor.wav) and the same engines as petrol
+(-petrol.wav): the lorry idling, pulling through two gears, cruising, idling; the
+tractor idling, working at 1800 rpm, on the road at 2000.
 `write_horn_wavs` (ignored, `HORN_WAVS=dir`) renders `horn-<kind>.wav`: a toot and a
 long honk, at 15 m and 60 m.
 

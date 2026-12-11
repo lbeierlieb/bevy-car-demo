@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 198;
+pub const PROTOCOL: u32 = 199;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -786,6 +786,7 @@ impl Wire for EngineCharacter {
         (self.exhaust.vented > 0.5).put(out);
         (self.exhaust.carburetted > 0.5).put(out);
         (self.exhaust.surges > 0.5).put(out);
+        (self.exhaust.diesel > 0.5).put(out);
         self.turbo_limit.put(out);
         self.displacement.put(out);
         self.whine.put(out);
@@ -801,6 +802,7 @@ impl Wire for EngineCharacter {
             vented: if r.get::<bool>()? { 1.0 } else { 0.0 },
             carburetted: if r.get::<bool>()? { 1.0 } else { 0.0 },
             surges: if r.get::<bool>()? { 1.0 } else { 0.0 },
+            diesel: if r.get::<bool>()? { 1.0 } else { 0.0 },
         };
         Some(Self {
             layout,
