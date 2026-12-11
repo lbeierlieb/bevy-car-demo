@@ -3,7 +3,8 @@
 //! its wings' angle trading grip for top speed, and ride height feeding the floor.
 
 use super::handling::{slip_and_yaw, stopping_distance_from, time_to_hundred, top_speed};
-use super::{AIR_DENSITY, CHASSIS_HZ, step_car};
+use super::slipstream::driving::behind_its_twin;
+use super::{AIR_DENSITY, Air, CHASSIS_HZ, step_car, step_car_in};
 use crate::car::{Car, CarSetup};
 use crate::catalogue::builtin;
 use crate::items::{Kind, Panel};
@@ -47,8 +48,8 @@ fn speed_of_its_own_weight(setup: &CarSetup) -> f32 {
 /// The lateral acceleration (g) the car turns at, going round a left-hand circle on warm
 /// tires from `kmh`, the circle as tight as `asked` g would need: steering for the circle,
 /// the throttle for the speed, averaged over the last of three seconds; and its speed then
-/// against `kmh`. Short of `asked`, it ran wide.
-fn held(setup: CarSetup, kmh: f32, asked: f32) -> (f32, f32) {
+/// against `kmh`. Short of `asked`, it ran wide. All the way it meets `air`.
+fn held(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> (f32, f32) {
     let terrain = Terrain::flat();
     let speed = kmh / 3.6;
     let radius = speed * speed / (asked * 9.81);
@@ -68,7 +69,7 @@ fn held(setup: CarSetup, kmh: f32, asked: f32) -> (f32, f32) {
         let c = &mut car.controls;
         c.steer = (c.steer + 4.0 * (wanted - yaw) * dt).clamp(-1.0, 1.0);
         c.throttle = (0.4 + 0.6 * (speed - forward)).clamp(0.0, 1.0);
-        step_car(&mut car, &terrain, dt);
+        step_car_in(&mut car, &terrain, None, air, dt);
         if step >= steps - CHASSIS_HZ as usize {
             felt += car.forward_speed() * slip_and_yaw(&car).1 / 9.81;
             pace += car.forward_speed() / speed;
@@ -92,10 +93,15 @@ fn gear_for(setup: &CarSetup, speed: f32) -> i8 {
 
 /// The most lateral acceleration (g) the car holds at `kmh` (to 0.05 g).
 fn grip_at(setup: &CarSetup, kmh: f32) -> f32 {
+    grip_in(setup, kmh, Air::CLEAR)
+}
+
+/// The same meeting `air` all the way.
+fn grip_in(setup: &CarSetup, kmh: f32, air: Air) -> f32 {
     let (mut good, mut bad) = (0.5, 4.0);
     while bad - good > 0.05 {
         let asked = (good + bad) / 2.0;
-        let (felt, pace) = held(setup.clone(), kmh, asked);
+        let (felt, pace) = held(setup.clone(), kmh, asked, air);
         if felt > 0.95 * asked && pace > 0.9 {
             good = asked;
         } else {
@@ -201,6 +207,18 @@ fn the_formula_car_holds_more_the_faster_it_goes() {
     println!("holds {slow:.2} g at 60 km/h, {fast:.2} g at 180");
     assert!((1.4..2.1).contains(&slow), "{slow} g at 60 km/h");
     assert!(fast > slow + 0.7, "{fast} g at 180 km/h");
+}
+
+/// Close behind another car its wings lose their air, the front's most: it holds less in a
+/// fast bend.
+#[test]
+fn the_formula_car_holds_less_in_a_fast_bend_close_behind() {
+    let setup = skerry();
+    let kmh = 180.0;
+    let air = behind_its_twin(&setup.hull, 2.0 * setup.hull.half.z, kmh / 3.6);
+    let (clear, towed) = (grip_at(&setup, kmh), grip_in(&setup, kmh, air));
+    println!("at {kmh} km/h holds {clear:.2} g alone, {towed:.2} g one length behind ({air:?})");
+    assert!(towed < clear - 0.05, "{towed} g against {clear} g");
 }
 
 /// Its wings' angle trades grip in fast bends for top speed.

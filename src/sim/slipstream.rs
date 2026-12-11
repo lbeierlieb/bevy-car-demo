@@ -307,3 +307,98 @@ mod tests {
         assert!((0.75..0.85).contains(&air.cooling), "{air:?}");
     }
 }
+
+/// Cars driving in a wake: the step applies the air (`sim::step_car_in`).
+#[cfg(test)]
+pub(super) mod driving {
+    use super::*;
+    use crate::car::{Car, CarSetup, heading};
+    use crate::sim::{CHASSIS_HZ, STEP, steer_straight, step_car_among, step_car_in};
+    use crate::terrain::Terrain;
+
+    /// The air a car of box `hull` going at `speed` (m/s) meets `gap` m behind the back of
+    /// its twin going as fast.
+    pub(in crate::sim) fn behind_its_twin(hull: &Obb, gap: f32, speed: f32) -> Air {
+        let mut own = RigidBody::new(Vec3::ZERO, Quat::IDENTITY, 1000.0, Vec3::ONE);
+        own.velocity = Vec3::NEG_Z * speed;
+        let mut leader = own.clone();
+        leader.position.z = -(2.0 * hull.half.z + gap);
+        air((&own, hull), [(&leader, hull)])
+    }
+
+    /// A car driving from `kmh` in `gear` with its twin's body `gap` m ahead of its front
+    /// (none: alone), going as it goes, for `seconds` with the throttle at `throttle`; the
+    /// car then.
+    fn follow(gap: Option<f32>, kmh: f32, gear: i8, throttle: f32, seconds: f32) -> Car {
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 1500.0, 0.0);
+        car.parking_brake = false;
+        car.warm_tires();
+        car.drivetrain.automatic = true;
+        car.drivetrain.shift_to(&car.setup.engine, gear);
+        let way = heading(car.body.rotation);
+        let speed = kmh / 3.6;
+        car.rolling(speed);
+        let ahead = 2.0 * car.setup.hull.half.z + gap.unwrap_or(0.0);
+        for _ in 0..(seconds * CHASSIS_HZ as f32) as usize {
+            car.controls.throttle = throttle;
+            car.controls.steer = steer_straight(&car, way);
+            let mut leader = car.body.clone();
+            leader.position += leader.rotation * Vec3::NEG_Z * ahead;
+            let air = match gap {
+                Some(_) => air((&car.body, &car.setup.hull), [(&leader, &car.setup.hull)]),
+                None => Air::CLEAR,
+            };
+            step_car_in(&mut car, &terrain, None, air, STEP);
+        }
+        car
+    }
+
+    #[test]
+    fn clear_air_steps_bit_identically() {
+        let terrain = Terrain::flat();
+        let mut a = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
+        a.parking_brake = false;
+        let mut b = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
+        b.parking_brake = false;
+        for step in 0..(3.0 * CHASSIS_HZ) as usize {
+            let t = step as f32 * STEP;
+            for car in [&mut a, &mut b] {
+                car.controls.throttle = 0.6 + 0.4 * (t * 1.3).sin();
+                car.controls.steer = 0.2 * (t * 0.7).sin();
+            }
+            step_car_among(&mut a, &terrain, None, STEP);
+            step_car_in(&mut b, &terrain, None, Air::CLEAR, STEP);
+        }
+        assert!(a.fuel.distance > 10.0);
+        assert_eq!(crate::snapshot::save(&a), crate::snapshot::save(&b));
+    }
+
+    #[test]
+    fn coasting_behind_a_car_loses_less_speed() {
+        let coast = |gap| {
+            let car = follow(gap, 150.0, 0, 0.0, 3.0);
+            150.0 / 3.6 - car.forward_speed()
+        };
+        let (alone, towed) = (coast(None), coast(Some(10.0)));
+        println!("coasting 3 s from 150 km/h: lost {alone} m/s alone, {towed} 10 m behind");
+        assert!(towed < 0.95 * alone, "{towed} against {alone}");
+        assert!(towed > 0.6 * alone, "{towed} against {alone}");
+    }
+
+    #[test]
+    fn the_coolant_runs_hotter_behind_a_car() {
+        let hot = |gap| {
+            let car = follow(gap, 150.0, 4, 1.0, 60.0);
+            let thermal = &car.drivetrain.engine.thermal;
+            let (coolant, oil) = (thermal.coolant - 273.15, thermal.oil - 273.15);
+            let kmh = car.forward_speed() * 3.6;
+            println!(
+                "a minute floored, {gap:?} m behind: {kmh} km/h, coolant {coolant} °C, oil {oil} °C"
+            );
+            thermal.coolant
+        };
+        let (alone, towed) = (hot(None), hot(Some(3.0)));
+        assert!(towed > alone + 0.3, "{towed} against {alone}");
+    }
+}

@@ -15,6 +15,7 @@ use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
 use crate::terrain::Terrain;
 
 pub mod slipstream;
+pub use slipstream::Air;
 pub mod steering;
 
 pub const CHASSIS_HZ: f64 = 120.0;
@@ -144,14 +145,27 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
 }
 
 /// A step of `car` that also runs into `barriers` (a race's, besides the map's houses and
-/// trees).
+/// trees), alone in the air.
 pub fn step_car_among(
     car: &mut Car,
     terrain: &Terrain,
     barriers: Option<&collision::Obstacles>,
     dt: f32,
 ) {
-    apply_controls(car, dt);
+    step_car_in(car, terrain, barriers, Air::CLEAR, dt);
+}
+
+/// A step of `car` that also runs into `barriers`, meeting `air` (other cars' wakes, see
+/// `slipstream`): on its drag, its downforce over each axle and the air cooling its
+/// radiator and brakes.
+pub fn step_car_in(
+    car: &mut Car,
+    terrain: &Terrain,
+    barriers: Option<&collision::Obstacles>,
+    air: Air,
+    dt: f32,
+) {
+    apply_controls(car, air.cooling, dt);
 
     let Car {
         setup,
@@ -213,8 +227,8 @@ pub fn step_car_among(
         }
         sum += steering::Rack::of(setup, corners, position, rotation);
     }
-    // The brakes heat with what they held the wheels back with.
-    let speed = body.velocity.length();
+    // The brakes heat with what they held the wheels back with, cooled by the air.
+    let speed = body.velocity.length() * air.cooling;
     for corner in corners.iter_mut() {
         let brake = &setup.brakes[usize::from(!corner.front)];
         corner.brake.step(brake, corner.omega, speed, dt);
@@ -225,11 +239,12 @@ pub fn step_car_among(
     // The air: drag against the motion, and downforce over each axle, both with the
     // square of the speed.
     let pressure = 0.5 * AIR_DENSITY * body.velocity.length_squared();
-    let drag = -body.velocity.normalize_or_zero() * pressure * setup.drag_area;
+    let drag = -body.velocity.normalize_or_zero() * pressure * setup.drag_area * air.drag;
     let down = body.rotation * Vec3::NEG_Y;
     // How far each end of the body is below its design height: the wheels up against it.
     let lowered = [0, 2].map(|i| (corners[i].travel + corners[i + 1].travel) / 2.0);
-    let downforce = setup.downforce(lowered);
+    let [front, rear] = setup.downforce(lowered);
+    let downforce = [front * air.downforce[0], rear * air.downforce[1]];
     for (area, z) in [(downforce[0], setup.front_z), (downforce[1], setup.rear_z)] {
         let push = down * pressure * area;
         force += push * SUBSTEPS as f32;
@@ -310,10 +325,11 @@ fn shaft_torques(setup: &CarSetup, corners: &[Corner; 4], spun: [f32; 4], dt: f3
 
 /// Engine torque to the driven wheels through the differentials (less what traction
 /// control holds back), biased brakes (less what ABS holds back, plus traction control's
-/// on a spinning wheel), rear handbrake, and steering.
-fn apply_controls(car: &mut Car, dt: f32) {
+/// on a spinning wheel), rear handbrake, and steering; the air through the radiator, as
+/// fast as the car goes times `cooling` (see `slipstream::Air`).
+fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
     let speed = car.forward_speed();
-    car.drivetrain.engine.airspeed = speed;
+    car.drivetrain.engine.airspeed = speed * cooling;
     car.drivetrain.engine.fuel_supply = car.fuel.supply;
     car.setup.engine.build.octane = car.fuel.octane();
     let Car {

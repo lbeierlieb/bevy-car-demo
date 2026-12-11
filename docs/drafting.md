@@ -109,7 +109,10 @@ reckoning doesn't go wrong.
    past what a taller leader covers (else a lorry's higher centre cut its own wake); by
    the formula a car half overlapped at 10 m gets about 80 % of the tow, not 40 % (kept
    the formula).
-2. `step_car_in` applying it; the physics tests.
+2. ~~`step_car_in` applying it; the physics tests.~~ Done (tests in `slipstream.rs`'s
+   `driving` and `aero.rs`; the coolant test floors the W20 a minute 3 m behind a body
+   kept at that gap: the thermostat holds the coolant, so it's only about 0.7 K hotter,
+   the oil 2.4 K).
 3. Server and game together: `step_shadows`, `sim::Wakes`, `reconcile`; the net test;
    `PROTOCOL` bump.
 4. The telemetry line.
