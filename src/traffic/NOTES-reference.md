@@ -186,7 +186,9 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
   change forced at `FORCE_EXIT`.
 - Ramps' lanes bend over within `RAMP_JOIN` of the carriageway. Without the bend-over a
   driver joined at 22 km/h instead of 32–36 (a corner onto the carriageway's middle).
-- Drivers still come off Gerach's ramps slowly: that's the ramps' own last bends.
+- Drivers still come off Gerach's ramps at 40–60 km/h: the ramps' own last bends (loops
+  of 20–30 m radius at `CORNERING`) just before the join, then the merge lane to speed
+  up in.
 
 ## Crashes and spawning
 

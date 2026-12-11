@@ -122,9 +122,19 @@ impl Path {
         self.clear();
         let legs: Vec<Leg> = route.iter().copied().collect();
         let lanes = choices(network, &legs, came);
-        // Which points are on a carriageway (bends judged over `LONG_CHORD`).
-        let mut wide = Vec::new();
+        // Over how far each point's bend is judged: `LONG_CHORD` on a carriageway,
+        // `RAMP_CHORD` on a slip road (and from one onto a carriageway), else `CHORD`.
+        let mut chords = Vec::new();
         let carriageway = |leg: Leg| network.edges[leg.edge as usize].carriageway;
+        let chord_on = |leg: Leg| {
+            if carriageway(leg) {
+                LONG_CHORD
+            } else if slip(network, leg) {
+                RAMP_CHORD
+            } else {
+                CHORD
+            }
+        };
         // The lanes beside the path `s` along the lane of the route's leg `i`.
         let beside = |i: usize, s: f32| {
             let across = network.across(route[i], s);
@@ -150,7 +160,7 @@ impl Path {
                 s = a;
                 self.push(lane.point(s), network.limit(leg, s), beside(i, s));
             }
-            wide.resize(self.points.len(), carriageway(leg));
+            chords.resize(self.points.len(), chord_on(leg));
             if i == 1 {
                 self.after = self.length();
             }
@@ -177,19 +187,13 @@ impl Path {
                 self.push(p, limit, b);
             }
             self.push(p2, network.limit(next, into), b2);
-            wide.resize(self.points.len(), carriageway(leg) && carriageway(next));
+            chords.resize(self.points.len(), chord_on(leg).min(chord_on(next)));
             if i == 0 {
                 self.seam = Some(self.length());
             }
             from = into;
         }
-        let chord = |k: usize| {
-            if wide.get(k) == Some(&true) {
-                LONG_CHORD
-            } else {
-                CHORD
-            }
-        };
+        let chord = |k: usize| chords.get(k).copied().unwrap_or(CHORD);
         let line = Line {
             points: &self.points,
             at: &self.at,

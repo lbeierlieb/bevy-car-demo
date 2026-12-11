@@ -142,6 +142,9 @@ const CHORD: f32 = 5.0;
 /// with kinks of a degree or two at the map's points, gentle bends a short chord would
 /// take for sharp ones.
 const LONG_CHORD: f32 = 25.0;
+/// On slip roads over this far (m): OSM draws their bends with few points, kinks a short
+/// chord takes for hairpins.
+const RAMP_CHORD: f32 = 12.0;
 /// The path has a point at least this often, for the limits along it (m).
 const SAMPLE: f32 = network::LIMIT_STEP / 2.0;
 /// Corners at junctions are rounded over this much of each lane (m).

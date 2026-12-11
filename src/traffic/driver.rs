@@ -385,9 +385,10 @@ pub(super) fn drive(
         *gap -= overtaking::ROUND_GAP - STANDSTILL_GAP;
     }
 
-    // The intelligent driver model. Merging onto the motorway it floors it, and pulling
+    // The intelligent driver model. Up a ramp and merging onto the motorway it floors it
+    // (to the bends' pace), and pulling
     // out to pass (not at a walk) until it pulls back in.
-    let merging = driver.lanes.is_some_and(|l| l.merging);
+    let merging = driver.joining || driver.lanes.is_some_and(|l| l.merging);
     let pulling = driver.overtake.is_some_and(|o| !o.slow && !o.back);
     driver.shifter.floored = merging || pulling;
     let mut temper = temper;

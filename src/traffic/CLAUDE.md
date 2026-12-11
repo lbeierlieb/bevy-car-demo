@@ -312,7 +312,10 @@ back right. MOBIL and the rest are assumptions.
 
 - On carriageways (`Edge::carriageway`) drivers aim at `network::MOTORWAY` × their
   share, appear at that speed, and judge bends over `LONG_CHORD` (the map's 1–2° kinks
-  aren't sharp bends).
+  aren't sharp bends). Slip roads have no village or narrow road's limit (`RAMP`) and
+  their bends are judged over `RAMP_CHORD`; up a ramp onto a merge lane a driver floors
+  it as it does merging. The loop ramps' own bends still hold drivers near 30 km/h
+  (`CORNERING`).
 - One out of the merge or exit lane its path is in (`Lanes::lane` 0 or more) judges the
   bends of the through lane beside the path (`Path::kept`), not the path's: the path's
   moving over into or out of that lane (a merge lane's closing taper) would hold it far

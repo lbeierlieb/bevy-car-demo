@@ -6,7 +6,8 @@
 //! is always part of one road. The limits follow German defaults, judged from what the
 //! map has: the road's width (the bake set it from the road's class), whether it's
 //! paved, and how many houses are around (built-up areas); the motorway's carriageways
-//! have none (`MOTORWAY`: the advised 130 km/h).
+//! have none (`MOTORWAY`: the advised 130 km/h), nor its slip roads (`RAMP`: their bends
+//! set the pace).
 //!
 //! One-way roads (`Edge::oneway`, the map's `oneway`: motorway carriageways, slip roads,
 //! one-way streets) are driven their way only (user's decision): `Network::next` gives only legal legs (and
@@ -100,6 +101,10 @@ const SMOOTH: f32 = 30.0;
 /// What drivers aim at on the motorway's carriageways (m/s): German motorways have no
 /// limit where none is signed, 130 km/h is the advised speed (Richtgeschwindigkeit).
 pub const MOTORWAY: f32 = kmh(130.0);
+/// The limit on the motorway's slip roads (m/s): none is signed, their bends set the pace
+/// (a narrow road's 60, or a village's 30 near houses, held drivers coming up a ramp far
+/// under the stream's speed where they joined it).
+const RAMP: f32 = kmh(100.0);
 /// Spacing of the speed limits along a stretch (m).
 pub const LIMIT_STEP: f32 = 20.0;
 /// Within this of a point on a road, this many houses make it a built-up area (m).
@@ -759,6 +764,8 @@ impl Network {
                 shapes.push(shape);
                 let limits = if road.shoulder {
                     vec![MOTORWAY; (length / LIMIT_STEP).round() as usize + 1]
+                } else if road.class == RoadClass::Motorway && road.oneway != 0 {
+                    vec![RAMP; (length / LIMIT_STEP).round() as usize + 1]
                 } else {
                     limits(stretch, length, width, line.unpaved, &houses)
                 };
