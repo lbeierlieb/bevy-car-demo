@@ -394,7 +394,8 @@ pub fn marker_spot(
 }
 
 /// Where `player`'s car goes when `round` starts at an event's marker at `at`: by the
-/// marker in a hunt and in Infected (there inside its `area`), on the grid in a race
+/// marker in a hunt and in Infected (there on the marker's parking lot, or inside its
+/// `area`), on the grid in a race
 /// (`course`).
 pub fn start_spot(
     round: &round::Round,
@@ -409,12 +410,16 @@ pub fn start_spot(
         round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, slot)),
         round::Game::Infected(_) => {
             let area = area?;
-            let mut spots: Vec<(Vec2, f32)> = (network.into_iter())
-                .flat_map(|network| {
-                    crate::net::spots::lane_spots(network, at, SPOT_RANGE, 2 * SPOTS)
-                })
-                .filter(|(p, _)| area.depth(*p) >= infected::SPOT_IN)
-                .collect();
+            // On the marker's parking lot; on none, the lanes round it.
+            let mut spots = area.lot_spots(terrain, at);
+            if spots.is_empty() {
+                spots = (network.into_iter())
+                    .flat_map(|network| {
+                        crate::net::spots::lane_spots(network, at, SPOT_RANGE, 2 * SPOTS)
+                    })
+                    .filter(|(p, _)| area.depth(*p) >= infected::SPOT_IN)
+                    .collect();
+            }
             if spots.is_empty() {
                 // (No road network: the area's own spots, nearest first.)
                 spots.clone_from(&area.spots);

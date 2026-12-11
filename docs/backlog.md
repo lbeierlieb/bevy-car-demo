@@ -19,6 +19,8 @@ settled with the user.
   turn arrows on every lane with `turn:lanes`, main roads' lines running on through
   lesser junctions): "Road markings", the headers of `src/lanes.rs`, `markings.rs`,
   `traffic/network.rs`.
+- Infected's start on the parking lot: rows along the lot's longest side, all facing its
+  end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`infected.rs`, "Infected").
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Road markings' looks wait for the user's judgement (a country road, a village
@@ -339,8 +341,7 @@ Traffic, events, the rest:
 - Events: a car hunt's own chat lines ("Car Hunt"); races: saving best times, rolling
   starts, a minimap ("Races and time trials").
 - Infected: never played by people (balance of the spread time and duration untried);
-  cars start on the lanes round the Laimbachtalhalle's lot, not on it; traffic drives
-  through the fence; nothing shows on the car itself who's infected, only its tag and
+  traffic drives through the fence; nothing shows on the car itself who's infected, only its tag and
   the map; no sound for an infection ("Infected").
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on
   downforce (user's decision: later) (`ai.rs`).

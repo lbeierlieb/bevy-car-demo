@@ -122,8 +122,12 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   round runs (ids from `FENCE_IDS`), solid for players only (traffic drives through, as
   in races; off by default). Its obstacles are built once with the racing lines
   (`Lines::fence`). The outline is a map line, in the lobby too.
-- Inside, the server's word: start spots are the marker's lane spots within the area
-  (`start_spot`; the area's own road spots without a road network), R goes to the area's
+- **The start is on the marker's parking lot** (user's decision; `Area::lot_spots`, from
+  the lot's outline in the terrain, `Terrain::lot_at`): rows along its longest side,
+  facing its end nearer a road, each inside the lot and clear of obstacles (parked cars
+  included), the nearest the marker first. A marker on no lot: the marker's lane spots
+  within the area (the area's own road spots without a road network).
+- Inside, the server's word: R goes to the area's
   road spot nearest the car (`Area::nearest_spot`, as `ResetRule::Spot`), and a car out
   of the area anyway is put there at once (`run_rounds`).
 - Once someone is infected, the infected's name tags are red and the clean ones' green

@@ -220,6 +220,13 @@ const SHORTEST: f32 = 1.5;
 /// found this far apart along the roads (m).
 pub const SPOT_IN: f32 = 15.0;
 const SPOT_EVERY: f32 = 25.0;
+/// The start spots on the marker's parking lot (`Area::lot_spots`): this far apart along
+/// the lot (rows, m) and across it (side by side, m), each car's middle this far inside
+/// the lot (and the area) at least, and this far clear of any obstacle (m).
+const LOT_ROWS: f32 = 8.0;
+const LOT_COLUMNS: f32 = 4.5;
+const LOT_IN: f32 = 4.0;
+const LOT_CLEAR: f32 = 3.5;
 /// The most points in an outline.
 pub const MOST_POINTS: usize = 256;
 
@@ -344,6 +351,55 @@ impl Area {
     /// The road spot inside nearest `p`, if there's one.
     pub fn nearest_spot(&self, p: Vec2) -> Option<(Vec2, f32)> {
         (self.spots.iter().copied()).min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)))
+    }
+
+    /// The start spots on the parking lot the marker at `at` is on (none if it's on
+    /// none): side by side in rows along the lot's longest side, facing its end nearer a
+    /// road for cars (the way out), each `LOT_IN` inside the lot and the area and
+    /// `LOT_CLEAR` clear of every obstacle (a lamp post, a tree, a parked car), the
+    /// nearest the marker first. As (position in xz, yaw).
+    pub fn lot_spots(&self, terrain: &Terrain, at: Vec2) -> Vec<(Vec2, f32)> {
+        let Some(lot) = terrain.lot_at(at) else {
+            return Vec::new();
+        };
+        // Along the longest side, towards the end nearer the road.
+        let Some(along) = (lot.rings.iter().flat_map(|ring| ring.windows(2)))
+            .map(|w| w[1] - w[0])
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+            .and_then(|side| side.try_normalize())
+        else {
+            return Vec::new();
+        };
+        let (lo, hi) = lot.bounds();
+        let middle = (lo + hi) / 2.0;
+        let reach = (hi - lo).length() / 2.0;
+        let along = match terrain.paved_road_near(middle) {
+            Some((road, ..)) if (road - middle).dot(along) < 0.0 => -along,
+            _ => along,
+        };
+        let across = along.perp();
+        let clear = |p: Vec2| {
+            (terrain.obstacles.near(p, LOT_CLEAR + 1.0)).all(|b| {
+                // (`p` in the box's own frame.)
+                let local = Vec2::from_angle(-b.angle).rotate(p - b.center);
+                let outside = (local.abs() - b.half).max(Vec2::ZERO);
+                outside.length() >= LOT_CLEAR
+            })
+        };
+        let rows = (reach / LOT_ROWS).ceil() as i32;
+        let columns = (reach / LOT_COLUMNS).ceil() as i32;
+        let mut spots = Vec::new();
+        for row in -rows..=rows {
+            for column in -columns..=columns {
+                let p = at + along * row as f32 * LOT_ROWS + across * column as f32 * LOT_COLUMNS;
+                if lot.depth(p) >= LOT_IN && self.depth(p) >= LOT_IN && clear(p) {
+                    spots.push(p);
+                }
+            }
+        }
+        spots.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+        let yaw = (-along.x).atan2(-along.y);
+        spots.into_iter().map(|p| (p, yaw)).collect()
     }
 
     /// The outline closed, for a line on the map.
@@ -1118,5 +1174,46 @@ mod gerach {
         println!("the view: {bytes} B");
         assert!(view.objects.len() <= crate::events::view::MOST_OBJECTS);
         assert!(bytes < 20_000, "{bytes} B");
+    }
+
+    /// Everyone starts on the Laimbachtalhalle's parking lot: enough spots for a big
+    /// round, every one inside the lot and the area, apart from the others and clear of
+    /// every obstacle with the parked cars in, all facing one way, the first by the marker.
+    #[test]
+    fn gerachs_infected_starts_on_the_parking_lot() {
+        use crate::traffic::parked;
+        let mut terrain = Terrain::baked();
+        terrain.obstacles = crate::obstacles::build(&terrain);
+        let cars = parked::cars(
+            &terrain,
+            &parked::spots(&terrain, &terrain.obstacles),
+            &crate::catalogue::builtin(),
+        );
+        let solids = cars.iter().map(|car| car.solid).collect();
+        terrain.obstacles = terrain.obstacles.with_parked(solids);
+        let mut events = crate::events::parse(crate::events::LIST).unwrap();
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        let event = (events.iter())
+            .find(|event| event.kind == EventKind::Infected)
+            .expect("Infected in the list");
+        let (area, at) = (event.area.as_ref().unwrap(), event.at);
+        let lot = terrain.lot_at(at).expect("the marker on a parking lot");
+        let spots = area.lot_spots(&terrain, at);
+        println!("{} start spots on the lot", spots.len());
+        assert!(spots.len() >= 16, "{}", spots.len());
+        assert!(spots[0].0.distance(at) < super::LOT_ROWS, "{:?}", spots[0]);
+        for (i, &(p, yaw)) in spots.iter().enumerate() {
+            assert!(lot.depth(p) >= super::LOT_IN, "{p} off the lot");
+            assert!(area.depth(p) >= super::LOT_IN, "{p} by the fence");
+            assert_eq!(yaw, spots[0].1);
+            for b in terrain.obstacles.near(p, 10.0) {
+                let local = bevy::math::Vec2::from_angle(-b.angle).rotate(p - b.center);
+                let gap = (local.abs() - b.half).max(bevy::math::Vec2::ZERO).length();
+                assert!(gap >= super::LOT_CLEAR, "{p} {gap} m from an obstacle");
+            }
+            for &(q, _) in &spots[..i] {
+                assert!(p.distance(q) >= super::LOT_COLUMNS - 0.01, "{p} by {q}");
+            }
+        }
     }
 }
