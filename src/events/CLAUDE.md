@@ -332,6 +332,8 @@ wish: where the roadside fences and the bend out of town end).
   beam. Its launch has the car's traction control off (on, it shut the throttle).
   **Hard red-lights one run in 20** (chosen; the user allowed "rarely on hard"); easy
   and medium never. Times: the reference.
+- The road's crown pulls an unsteered car out of its lane: that's drag racing on a
+  normal road, nothing to fix (user's decision).
 - The tree in the world is only drawn: cars pass through it. A lane without a car stays
   dark.
 - The bar at the top keeps clear of the tree: where the tree's lamps would be under it on
