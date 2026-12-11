@@ -696,6 +696,14 @@ fn samples() -> Vec<Sample> {
         ToClient::Clock(super::daytime::Reading {
             seconds: 9.5 * 3600.0,
             rate: 12.0,
+            time: 1234.5,
+        }),
+    );
+    down(
+        "Train",
+        ToClient::Train(crate::rail::TrainLooks {
+            model: 0x0123_4567_89ab_cdef,
+            paint: [196, 64, 48],
         }),
     );
     down(

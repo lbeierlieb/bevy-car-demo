@@ -1824,11 +1824,14 @@ fn send(
         }
     }
     // The game clock: to a player just let in, and again every while.
+    // With it what the trains look like (where they are is the clock's).
     let clock = ToClient::Clock(server.clock.reading(now));
+    let train = ToClient::Train(crate::rail::TrainLooks::built_in());
     for (mut peer, _) in &mut peers {
         if peer.name.is_some() && peer.bot.is_none() && now - peer.clock_told >= TELL_EVERY {
             peer.clock_told = now;
             peer.tell(&clock);
+            peer.tell(&train);
         }
     }
 

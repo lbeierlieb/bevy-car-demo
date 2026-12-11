@@ -405,4 +405,27 @@ fn a_joining_player_is_told_the_servers_time_of_day() {
     assert!(apart(&server, &anna) < 10.0, "{}", apart(&server, &anna));
     let later = server.world().resource::<Daytime>().seconds - daytime.seconds;
     assert!((later - 2.0 * 24.0).abs() < 1.0, "{later}");
+    // The trains: where the server has them at a time of its clock, the player has them
+    // too (the clock on the server's timeline), and it knows what they look like.
+    let anna_has = connection(&anna);
+    assert_eq!(anna_has.train, Some(crate::rail::TrainLooks::built_in()));
+    let ours = anna_has.server_clock.expect("told the time");
+    // (The server's ground is flat here: Gerach's line.)
+    let terrain = &crate::terrain::Terrain::baked();
+    let railway = crate::rail::Railway::new(terrain);
+    let mut moved = 0.0f32;
+    for time in [5.0, 100.0, 1000.0, 2345.6, 4000.0] {
+        let theirs = railway.trains(terrain, &daytime.clock, time);
+        let mine = railway.trains(terrain, &ours, time);
+        assert_eq!(theirs.len(), 1);
+        let apart = theirs[0].body.position.distance(mine[0].body.position);
+        assert!(apart < 1e-3, "{time}: {apart} m apart");
+        moved = moved.max(
+            theirs[0]
+                .body
+                .position
+                .distance(railway.trains(terrain, &ours, 5.0)[0].body.position),
+        );
+    }
+    assert!(moved > 100.0, "{moved}");
 }

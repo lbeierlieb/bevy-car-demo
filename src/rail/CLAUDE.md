@@ -25,6 +25,26 @@ level crossings without barriers, the rails flush with the road.
   in the scenery's objects mesh by chunk. Inside a road for cars
   (`Terrain::on_road_for_cars`) the rails lie flush and no sleepers show. Only drawn:
   the bed drives as gravel, the rails are no bump.
+- **The train** (`mod.rs`; user's decisions: back and forth on the line by the server's
+  game clock, so everyone sees it in the same place; a made-up regional railcar in a
+  made-up livery, `tools/models/train.py`): one per line, its place a pure function of
+  the clock (`Timetable::pose`: out with a stand at every stop, `DWELL` s, a wait at
+  the far end, back the same way; a whole number of rounds a game day, so midnight is
+  no jump; a day too short for one round runs it faster). Real seconds count, not game
+  ones: it goes `SPEED` however fast the clock runs. `Railway` (a resource on the
+  server and in the game, from the map) has the timetables; `Railway::trains` places
+  the trains at a time on the server's clock (`Train::body`: on the rails between its
+  bogies). Keep `Timetable` to plain arithmetic: the server and every game must agree.
+- **Nothing is sent but the clock**: `ToClient::Clock`'s `Reading` carries the server's
+  time it was read at, so the game has the clock on the server's timeline
+  (`Connection::server_clock`, `GameClock::read_off`) and places the train at the
+  server's time of our car's step (`show::now_on_server`, as the remote cars). What it
+  looks like comes with the clock (`ToClient::Train`, `TrainLooks`: the model's
+  fingerprint, asked for as any model, and its paint); the server has the model
+  (`catalogue/models.rs`' `TRAINS`). `show.rs` draws it once the model has come.
 - `Terrain::level_crossings`: where roads for cars on the ground cross a line within
   a metre and a half of its height (bridges over it and under it aren't).
-- Test: `rails_lie_along_the_line_to_ebern`.
+- Tests: `rails_lie_along_the_line_to_ebern`, `the_train_runs_there_and_back_by_the_clock`,
+  `the_trains_model_reads_and_fits_its_box`, the train in
+  `a_joining_player_is_told_the_servers_time_of_day`.
+- Shots: `TRAINCAM="side,height,ahead"` looks at the train.

@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 191;
+pub const PROTOCOL: u32 = 192;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -229,6 +229,9 @@ pub enum ToClient {
     /// The server's game clock as it reads now (see `daytime`): on joining, and every
     /// `daytime::TELL_EVERY` after.
     Clock(super::daytime::Reading),
+    /// What the trains look like (see `crate::rail`), told with the clock: where they are
+    /// is the clock's alone.
+    Train(crate::rail::TrainLooks),
     /// A chat line from a player (ours too, back from the server) or the server (`SERVER`).
     Chat {
         from: PlayerId,
@@ -509,6 +512,7 @@ tagged!(ToClient {
     41 => Retuned { ecu, why },
     42 => Clock(reading),
     43 => Rig { car, rig },
+    44 => Train(looks),
 });
 
 fields!(NameTag { name, color });

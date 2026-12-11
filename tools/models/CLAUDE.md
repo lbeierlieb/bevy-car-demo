@@ -59,6 +59,10 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   corners (`car.Hulls`), not lofts; `car.rig_wheels` puts wheels in the renders only.
   The game draws its wheels. The `ToClient.Rig` wire sample carries the lorry's
   fingerprint: re-record the wire bytes after a rebuild of it.
+- **The train** (`train.py`, see "Railway" in `src/rail/CLAUDE.md`): a rig-like model of
+  the `Shell` alone in the paint the server gives, its bogies and wheels part of it
+  (nothing turns), listed in `catalogue/models.rs`' `TRAINS`; its origin on the rails at
+  its middle, its size `rail::LENGTH`, `WIDTH`, `HEIGHT` (`the_trains_model_reads_and_fits_its_box`).
 - **In the game**: the `screenshots` skill and its `recipes.md` (the cars' `CAR`,
   `TRIM` and `CARCAM` values). Play alone with a fresh `XDG_CACHE_HOME`, so the model
   comes from the game's own server.

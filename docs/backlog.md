@@ -92,6 +92,10 @@ settled with the user.
 - Railway ("Railway" in `src/rail/CLAUDE.md`): only the Ebern–Bamberg line's tracks
   are on the map (OSM's route Ebern to Bamberg, one track through Breitengüßbach); the
   main lines beside it there and elsewhere are left out; the bed 4.4 m of grey ballast.
+- The train (`src/rail/`): one railcar on the line, 60 km/h at most, 40 s at each stop,
+  at least 2 min at each end, its round fitted a whole number of times into a game day
+  (by real time, not the game clock's pace); its model and livery (red under a light
+  grey band, `tools/models/train.py`) wait for the user's review.
 
 ## Known bugs
 

@@ -1,7 +1,7 @@
 //! The built-in catalogue's body models (`tools/models/`, see "Car models"): the server
 //! has them and sends them to players who ask (`ToServer::Model`); the game has none of
 //! its own. Besides the chassis' bodies, the models of what isn't a catalogue car (the
-//! lorry, the tractors, `looks::Rig`).
+//! lorry, the tractors, `looks::Rig`; the train, `crate::rail`).
 
 use crate::body::model;
 
@@ -30,9 +30,13 @@ const RIGS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`).
+/// The railway's train (`crate::rail`), drawn whole as a rig is.
+const TRAINS: &[(&str, &str)] = &[("train", include_str!("models/train.model"))];
+
+/// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`,
+/// `rail::TrainLooks::model`).
 pub fn fingerprint(name: &str) -> u64 {
-    let (_, text) = (MODELS.iter().chain(RIGS))
+    let (_, text) = (MODELS.iter().chain(RIGS).chain(TRAINS))
         .find(|m| m.0 == name)
         .unwrap_or_else(|| panic!("no model {name}"));
     model::fingerprint(text)
@@ -40,7 +44,7 @@ pub fn fingerprint(name: &str) -> u64 {
 
 /// The model with `fingerprint`'s text, if it's one of these.
 pub fn text(fingerprint: u64) -> Option<&'static str> {
-    (MODELS.iter().chain(RIGS))
+    (MODELS.iter().chain(RIGS).chain(TRAINS))
         .map(|m| m.1)
         .find(|text| model::fingerprint(text) == fingerprint)
 }

@@ -442,6 +442,11 @@ pub struct Connection {
     pub carless: Option<u16>,
     /// The server's game clock (see `daytime`), on our `Time<Real>` (`now`), as last told.
     pub daytime: Option<super::daytime::GameClock>,
+    /// The same on the server's timeline (what goes by the clock at a time of the
+    /// server's: the trains, `crate::rail`).
+    pub server_clock: Option<super::daytime::GameClock>,
+    /// What the trains look like, as told.
+    pub train: Option<crate::rail::TrainLooks>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
     /// Our latest step the server's word came for, and when the server drove it (its
@@ -656,6 +661,8 @@ impl Connection {
             watchers: BTreeSet::new(),
             watch_notice: None,
             daytime: None,
+            server_clock: None,
+            train: None,
             busy: HashMap::new(),
             hunt_heli: None,
             carless_said: None,
@@ -1332,6 +1339,17 @@ fn receive(
             }
             ToClient::Clock(reading) => {
                 connection.daytime = Some(super::daytime::GameClock::showing(reading, now));
+                connection.server_clock = Some(super::daytime::GameClock::read_off(reading));
+            }
+            ToClient::Train(looks) => {
+                let model = looks.model;
+                if connection.train != Some(looks)
+                    && model != 0
+                    && crate::body::Model::get(model).is_none()
+                {
+                    connection.say(&ToServer::Model { fingerprint: model });
+                }
+                connection.train = Some(looks);
             }
             ToClient::Chat { from, text } => {
                 let from = match (from, &connection.status) {

@@ -306,7 +306,10 @@ from.
     every `TELL_EVERY` after (`Peer::clock_told`); the game keeps it on its own
     `Time<Real>` (`Connection::daytime`, none before it's told) and runs it on itself. The
     sky's "Server time" follows it (see the `visuals` skill), and so do the church bells
-    (see "Ambience"). The game's own server runs the defaults.
+    (see "Ambience"). A `Reading` carries the server's time it was read at, so the game
+    also has the clock on the server's timeline (`Connection::server_clock`), for the
+    trains (see "Railway" in `src/rail/CLAUDE.md`). The game's own server runs the
+    defaults.
 - Timing logs: the server warns when it didn't keep up; the game logs how far new
   states of near cars landed from their prediction and how many of the server's states
   of our car it corrected.

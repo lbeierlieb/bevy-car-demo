@@ -60,7 +60,14 @@ impl GameClock {
         Reading {
             seconds: self.at(time),
             rate: self.rate,
+            time,
         }
+    }
+
+    /// The clock `reading` was read off, on the timeline it was read on (the server's: what
+    /// goes by its clock at a time of its own, the train, see `crate::rail`).
+    pub fn read_off(reading: Reading) -> Self {
+        Self::showing(reading, reading.time)
     }
 
     /// How far through the day the sky's cycle is at `time` (`grade::Clock`'s: 0 at
@@ -70,15 +77,16 @@ impl GameClock {
     }
 }
 
-/// A clock's reading: the time of day (s after midnight) and how fast it runs (game
-/// seconds per real second).
+/// A clock's reading: the time of day (s after midnight), how fast it runs (game
+/// seconds per real second) and when it was read (s, on the reader's timeline).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reading {
     pub seconds: f64,
     pub rate: f64,
+    pub time: f64,
 }
 
-super::wire::fields!(Reading { seconds, rate } check |r| {
+super::wire::fields!(Reading { seconds, rate, time } check |r| {
     (0.0..DAY).contains(&r.seconds) && r.rate > 0.0 && r.rate <= DAY / 60.0
 });
 
@@ -141,10 +149,17 @@ mod tests {
         // Read at 1000 s on the server's timeline, taken up at 3 s on ours: the same time
         // of day from then on.
         let ours = GameClock::showing(server.reading(1000.0), 3.0);
+        // Read off on the server's own timeline: the server's clock.
+        let theirs = GameClock::read_off(server.reading(1000.0));
         for later in [0.0, 1.0, 600.0, 10_000.0] {
             let (a, b) = (server.at(1000.0 + later), ours.at(3.0 + later));
             let apart = (a - b).abs().min(DAY - (a - b).abs());
             assert!(apart < 1e-6, "{later}: {a} {b}");
+            let c = theirs.at(1000.0 + later);
+            assert!(
+                (a - c).abs().min(DAY - (a - c).abs()) < 1e-6,
+                "{later}: {a} {c}"
+            );
         }
     }
 

@@ -60,6 +60,12 @@ impl Plugin for ShotPlugin {
             );
             app.add_systems(
                 PostUpdate,
+                train_cam
+                    .after(traffic_cam)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            );
+            app.add_systems(
+                PostUpdate,
                 proxy_cam
                     .after(traffic_cam)
                     .before(crate::name_tags::PlaceTags)
@@ -1012,6 +1018,26 @@ fn traffic_cam(
     };
     for mut t in &mut cams {
         *t = Transform::from_translation(eye).looking_at(at, Vec3::Y);
+    }
+}
+
+/// TRAINCAM="side,height,ahead": look at the first line's train from that far to its
+/// right (negative: left), up and ahead of its middle (along the line's way).
+fn train_cam(
+    mut cams: Query<&mut Transform, With<Camera3d>>,
+    trains: Query<&Transform, (With<crate::rail::show::Shown>, Without<Camera3d>)>,
+) {
+    let Ok(spec) = std::env::var("TRAINCAM") else {
+        return;
+    };
+    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let Some(train) = trains.iter().next() else {
+        return;
+    };
+    let eye = train.translation + train.rotation * Vec3::new(v[0], 0.0, -v[2]) + Vec3::Y * v[1];
+    for mut t in &mut cams {
+        *t =
+            Transform::from_translation(eye).looking_at(train.translation + Vec3::Y * 2.0, Vec3::Y);
     }
 }
 

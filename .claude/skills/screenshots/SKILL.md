@@ -135,6 +135,8 @@ the strip; recipes in `recipes.md`, "Drag races").
   behind (a fourth number looks at it from that far to its right; negative: left), e.g.
   `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `BRAKING=1` only
   those braking.
+- `TRAINCAM="side,height,ahead"` looks at the train from that far to its right
+  (negative: left), up and ahead of its middle.
 - `HELICAM="side,height,back"`: a camera at that offset from the car (turned with its
   heading) looking between the car and the nearest helicopter.
 - `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote
