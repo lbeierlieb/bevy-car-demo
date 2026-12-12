@@ -37,7 +37,9 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
 - What's lit comes from each car's `Motion::lamps` (`looks::Lamps`, sent in `Motion` as
   a byte; both indicators are the hazard lights): our car and the server's (players', AI
   racers') from `Lamps::of` (the pedal past `BRAKE_LAMP_PEDAL`, not the handbrake;
-  `Drivetrain::reversing`), traffic from its driver (`Shifter::brakes`). Players'
+  `Drivetrain::reversing`), traffic from its driver (`Shifter::brakes`; its hazards
+  braking hard at the tail of a motorway slowdown, a wreck's always: "Overtaking,
+  indicators, honking" in `src/traffic/CLAUDE.md`). Players'
   indicators come from `Controls::indicators` (`car::Indicators::lamps`; keys in
   `Profile::keyboard`, `src/input/mod.rs`); AI racers and the drag strip's bots never
   indicate. Our car's relay ticks with the blink (see "Audio"). Shop scenes' parked cars

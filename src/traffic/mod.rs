@@ -38,6 +38,7 @@
 mod density;
 mod driver;
 mod fields;
+mod hazards;
 mod horns;
 pub mod junctions;
 pub mod lights;
@@ -517,6 +518,9 @@ struct Driver {
     join_waited: f32,
     /// Its horn (`horns`).
     honker: horns::Honker,
+    /// Its hazard lights, braking hard at the tail of a slowdown on the motorway
+    /// (`hazards`).
+    hazards: hazards::Hazards,
     /// What it drives: a lorry keeps to the carriageways, a tractor off the motorway
     /// (`ways`); a tractor never honks (`Kind::honks`).
     kind: Kind,
@@ -680,6 +684,7 @@ impl TrafficCar {
             joining: false,
             join_waited: 0.0,
             honker: horns::Honker::new(seed),
+            hazards: hazards::Hazards::default(),
             shifter,
             kind: car.kind,
         };
@@ -824,13 +829,15 @@ impl TrafficCar {
                 (None, Some(work)) => work.shifter.run(),
                 (None, None) => idling(),
             },
-            // Traffic never reverses; a wreck's hazards blink until it goes. A field
-            // tractor signals left on its way out onto the road.
+            // Traffic never reverses; a wreck's hazards blink until it goes, a driver's
+            // at the tail of a slowdown on the motorway (`hazards`). A field tractor
+            // signals left on its way out onto the road.
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking)
                     || self.work.as_ref().is_some_and(|w| w.braking),
                 reversing: false,
                 indicators: match &self.driver {
+                    Some(driver) if driver.hazards.on() => Lamps::HAZARDS,
                     Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
                         .or(driver.lanes.and_then(|l| l.indicators()))
                         .or(driver.indicators)

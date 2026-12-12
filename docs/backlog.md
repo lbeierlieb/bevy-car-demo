@@ -119,6 +119,9 @@ settled with the user.
   on on the road), bulb turns in 14 m headlands; the models (`tools/models/tractor.py`,
   `tractor_cultivator.py`: about a 130 hp tractor, six farm paints) wait for the user's
   review.
+- Traffic's hazard lights at a motorway slowdown's tail (`traffic/hazards.rs`): from
+  over 100 km/h braking harder than comfortable for a car under 60 km/h in its lane, on
+  at least 3 s and off 2 s after it's settled; the numbers wait for tuning by eye.
 - Parked cars (`traffic/parked.rs`, "Parked cars" in the traffic notes): static, like a
   house (nothing pushes them, no damage), chosen as the safe way with server authority;
   35% of houses with room (`HOUSE_SHARE`, any building the map calls a house, untagged

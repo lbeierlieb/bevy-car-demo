@@ -77,6 +77,7 @@ fn a_fast_driver_passes_a_slow_one_on_the_left() {
             break;
         };
         assert_eq!(a.lanes.unwrap().lane, 0, "the slow one keeps right");
+        assert!(!a.hazards.on() && !b.hazards.on(), "no hazards passing");
         let lane = b.lanes.unwrap().lane;
         if *lanes.last().unwrap() != lane {
             lanes.push(lane);
@@ -152,6 +153,76 @@ fn nobody_passes_on_the_right() {
     );
     assert!(behind > 5.0, "passed on the right");
     assert!(driver.speed < speed + 1.0);
+}
+
+/// A driver at motorway speed coming up to players' cars going 50 km/h side by side in
+/// every lane (the tail of a slowdown) switches its hazards on braking hard, as the
+/// server sends its lamps, and off once it's settled behind them.
+#[test]
+fn a_driver_braking_hard_on_the_motorway_warns_with_its_hazards() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+    let leg = a_carriageway(&network);
+    let temper = Temperament::keen(1.0);
+    let mut cars = vec![in_lane(world, (leg, 200.0, 0), temper, 36.0, 3)];
+    let (mut at, speed) = (450.0, 50.0 / 3.6);
+    let lane = network.lane(leg);
+    let lanes = 1 + network.across(leg, at).left;
+    let mut players: Vec<TrafficCar> = (0..lanes)
+        .map(|_| {
+            let mut player = TrafficCar::parked(&catalogue, 0, 0);
+            player.body.position.y = f32::NEG_INFINITY;
+            player
+        })
+        .collect();
+    let half = players[0].wheels.wheelbase / 2.0;
+    // When they went on, how fast it went then, and when off.
+    let (mut on, mut off) = (None, None);
+    let dt = 1.0 / 60.0;
+    for step in 0..40 * 60 {
+        let time = step as f32 * dt;
+        let visitors: Vec<Visitor> = (players.iter_mut().enumerate())
+            .map(|(k, player)| {
+                let d = lane.direction(at);
+                let middle = lane.point(at)
+                    + overtaking::left(d) * motorway::middle(&network.across(leg, at), k as i8);
+                player.place(&terrain, middle + d * half, middle - d * half, speed, 0.0);
+                Visitor {
+                    body: player.body.clone(),
+                    hull: player.hull,
+                    horn: false,
+                }
+            })
+            .collect();
+        let crashed = step_all((&network, &terrain), &mut cars, &visitors, false, dt);
+        assert_eq!(crashed, 0);
+        at += speed * dt;
+        let driver = cars[0].driver.as_ref().unwrap();
+        let lit = cars[0].motion(&looks).lamps.indicators == Lamps::HAZARDS;
+        assert_eq!(lit, driver.hazards.on());
+        if lit && on.is_none() {
+            on = Some((time, driver.speed));
+        }
+        if !lit && on.is_some() && off.is_none() {
+            off = Some((time, driver.speed));
+        }
+        if off.is_some() {
+            assert!(!lit, "on again");
+        }
+    }
+    let ((on, from), (off, to)) = (on.expect("hazards on"), off.expect("hazards off"));
+    println!(
+        "hazards on at {:.0} km/h after {on:.1} s, off at {:.0} km/h {:.1} s later",
+        from * 3.6,
+        to * 3.6,
+        off - on
+    );
+    assert!(from > 100.0 / 3.6);
+    assert!((to - speed).abs() < 3.0, "settled behind them");
+    assert!(off - on < 20.0);
 }
 
 /// Drivers coming up to a player's car standing in the right lane of the motorway go
@@ -715,6 +786,12 @@ struct MotorwayRun {
     cost: f64,
     /// What drivers' bodies did changing lanes, by the kind of change (`ChangeKind`).
     changes: [ChangeSeen; 4],
+    /// How often drivers switched their hazards on (braking hard at a slowdown's tail,
+    /// `hazards`), how often of those slower than 100 km/h, and the longest they were on
+    /// (s).
+    hazards: usize,
+    hazards_slow: usize,
+    hazards_longest: f32,
 }
 
 /// The kinds of lane change on a carriageway: out of the merge lane, into the exit lane,
@@ -795,6 +872,7 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
         change: Option<(ChangeKind, f32)>,
         seen: Option<(Vec2, Vec2)>,
         turns: std::collections::VecDeque<(Quat, f32)>,
+        lit: Option<f32>,
     }
     let watch = |ramp: bool| Watch {
         change: None,
@@ -808,6 +886,7 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
         stood: 0.0,
         waited: 0.0,
         merged: false,
+        lit: None,
     };
     let mut about: Vec<Watch> = Vec::new();
     // Full from the start.
@@ -958,6 +1037,18 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
                 if since_wreck > WRECK_GONE {
                     run.stood = run.stood.max(a.stood);
                 }
+                // Hazards: on going fast, and not for long.
+                if d.hazards.on() {
+                    if a.lit.is_none() {
+                        run.hazards += 1;
+                        run.hazards_slow += usize::from(d.speed < 100.0 / 3.6);
+                    }
+                    let lit = a.lit.unwrap_or(0.0) + dt;
+                    a.lit = Some(lit);
+                    run.hazards_longest = run.hazards_longest.max(lit);
+                } else {
+                    a.lit = None;
+                }
                 // Changing lanes at motorway speed: the body points along the lanes and
                 // where it moves, turns from them smoothly and as fast as it says it turns.
                 let middle = car.body.position.xz();
@@ -1068,7 +1159,8 @@ impl MotorwayRun {
             "{name}: {:.1} cars a minute came; past the cordons {:.1} to {:.1} a minute; \
              {} trips between cordons, median {median:.0} km/h, slowest {:.0}; cars on it \
              {} at the start, {} at the end; {} left the map, {} went off at exits, {} \
-             merged from ramps; {} crashed; stood {:.1} s with no wreck about, {:.1} s at \
+             merged from ramps; {} crashed; hazards on {} times ({} slower than 100 km/h), \
+             at most {:.1} s; stood {:.1} s with no wreck about, {:.1} s at \
              all; waited to merge {:.1} s; {} seen facing the wrong way; right lane {:.0} \
              km/h ({:.0} car-s), left {:.0} ({:.0}), merge and exit lanes {:.0} ({:.0}); \
              {:.1} µs a car a step",
@@ -1083,6 +1175,9 @@ impl MotorwayRun {
             self.off,
             self.merged,
             self.crashed,
+            self.hazards,
+            self.hazards_slow,
+            self.hazards_longest,
             self.stood,
             self.stood_at_all,
             self.waited,
@@ -1119,6 +1214,13 @@ impl MotorwayRun {
         assert!(self.waited < 20.0, "waited {:.1} s to merge", self.waited);
         assert_eq!(self.wrong_way, 0, "seen facing the wrong way");
         assert!(self.crashed <= 1, "{} crashed", self.crashed);
+        // Hazards only braking hard from motorway speed, and off again once settled.
+        assert_eq!(self.hazards_slow, 0, "hazards on from under 100 km/h");
+        assert!(
+            self.hazards_longest < 20.0,
+            "hazards on {:.1} s",
+            self.hazards_longest
+        );
         // It fills up a little (the ramps bring more than the exits take) but doesn't
         // pile up or drain.
         let fill = self.population.1 as f32 / self.population.0 as f32;

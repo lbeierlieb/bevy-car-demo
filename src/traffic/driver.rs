@@ -449,6 +449,17 @@ pub(super) fn drive(
     // Made to brake hard for a car, to stand behind one standing for no reason it sees
     // (not queued itself: a player's, a wreck), or held at a give-way line: it may honk.
     let car_ahead = car_ahead.filter(|_| !by_line);
+    // Braking hard from speed on the motorway for a slow car ahead in its lane (not one
+    // merging or moving over in front of it): the hazards.
+    driver.hazards.step(
+        driver.lanes.is_some(),
+        (v, wanted),
+        car_ahead
+            .filter(|&(j, _)| !vehicles[j].merging && vehicles[j].changing == 0.0)
+            .map(|(_, speed)| speed),
+        &temper,
+        dt,
+    );
     let behind_standing = v < STANDING
         && driver.blocked
         && car_ahead.is_some_and(|(j, speed)| speed < CRAWLING && !vehicles[j].queued);

@@ -31,7 +31,8 @@ file needs of them is `pub(super)`.
   tractors (`Plot`, `plot`, `Work`, `work`, `due`). `parked.rs` (a `pub mod`, no glob):
   parked cars (`spots`, `cars`, `ParkedPlugin`, `ShowParkedPlugin`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
-  `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`.
+  `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`, `hazards.rs` (a driver's
+  hazard lights).
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
   `carriageways.rs` the motorway, `lorries.rs`, `tractors.rs`); helpers more than one of them uses
@@ -270,6 +271,13 @@ reasonable behaviour; German lights, the numbers first guesses.
 - Indicators (`signal`): decided once per junction and kept until through it. Traffic
   doesn't react to players' indicators (user's decision: not wanted, not a backlog
   item).
+- Hazard lights (both indicators, `Lamps::HAZARDS`; nothing new on the wire): a wreck's
+  until it goes, and a driver's at the tail of a slowdown on the motorway (`hazards.rs`'
+  header: braking harder than its comfortable braking from over 100 km/h for a slow car
+  in its lane, off once settled). They win over any indicator in `motion_with`. A car
+  merging or moving over in front doesn't count (cars just merged from a ramp come in
+  faster than `hazards::SLOW`), so a free-flowing motorway shows them seldom: the busy
+  motorway runs count them and hold them to motorway speed and a few seconds.
 - Honking (`horns.rs`; user's decisions: by temperament, the aggressive the most,
   sometimes when made to stop or slow down; answering honks nearby, a player's too, but
   no loop). The no-loop rules (keep all three): an answer is never answered; a driver
