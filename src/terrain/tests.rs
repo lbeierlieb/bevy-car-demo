@@ -619,3 +619,41 @@ fn no_two_fences_run_alongside_each_other() {
         long.len()
     );
 }
+
+/// No bridge the bake makes over an underpass ends where three or more roads or paths
+/// meet (`underpass.rs`: a deck never reaches a junction; running on to one, two decks
+/// started at a junction and parted, each one's parapets in the other's lane). Only bridges
+/// mapped so in OSM do, listed here.
+#[test]
+fn no_bridge_ends_at_a_junction() {
+    // Mapped bridges ending at a junction: a track (way 30695854) and two tertiaries
+    // (45728905, 138205631).
+    const MAPPED: [Vec2; 3] = [
+        Vec2::new(-3558.65, 1054.41),
+        Vec2::new(-4457.82, -7648.26),
+        Vec2::new(2509.53, -958.73),
+    ];
+    let terrain = Terrain::baked();
+    let roads = &terrain.roads;
+    let counted = |r: &Road| !r.raised && r.kind != RoadKind::Water;
+    let key = |p: Vec2| (p.x.to_bits(), p.y.to_bits());
+    // How many roads have each point.
+    let mut at: std::collections::HashMap<(u32, u32), usize> = Default::default();
+    for road in roads.iter().filter(|r| counted(r)) {
+        let mut points: Vec<(u32, u32)> = road.points.iter().map(|&p| key(p)).collect();
+        points.sort();
+        points.dedup();
+        for k in points {
+            *at.entry(k).or_default() += 1;
+        }
+    }
+    let mut found = Vec::new();
+    for road in roads.iter().filter(|r| r.bridge && counted(r)) {
+        for end in [road.points[0], road.points[road.points.len() - 1]] {
+            if at[&key(end)] >= 3 && !MAPPED.iter().any(|m| m.distance(end) < 1.0) {
+                found.push(end);
+            }
+        }
+    }
+    assert!(found.is_empty(), "bridges end at junctions: {found:?}");
+}

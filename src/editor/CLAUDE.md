@@ -311,8 +311,8 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   with the lower way instead (`roads::profiles`' `apart`), each on its own lidar. Culverts
   are never lower ways. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`,
   `a_deck_stops_short_of_a_junction`, Gerach's
-  `the_motorway_keeps_its_level_over_what_passes_under` and
-  `nothing_crosses_the_motorway_at_grade`.
+  `the_motorway_keeps_its_level_over_what_passes_under`,
+  `nothing_crosses_the_motorway_at_grade` and `no_bridge_ends_at_a_junction`.
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): roads of their own
   (`Road::raised`, paths) on the road's edge + `KERB`, always with the road on their
   left (`kerbed`: the left edge is the kerb), lowered where roads and paths cross. A
