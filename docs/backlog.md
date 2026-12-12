@@ -62,8 +62,9 @@ settled with the user.
   (only a handful of plots are farms) (`tools/bake/src/things.rs`, `src/things.rs`).
 - Street lanterns: one side of each village road every 30–40 m (`SPACING`), also on
   roads through industrial land with a building near; the pool's size, brightness and
-  fade (`POOL`, `LIGHT`, `FADE` in `src/lanterns.rs`); no lantern where a front fence
-  lines the verge and no gap is near (`tools/bake/src/lanterns.rs`).
+  fade (`POOL`, `LIGHT`, `FADE` in `src/lanterns.rs`); lanterns on house walls where a
+  house stands at the verge; a few gaps up to about 80 m where houses, drives and gates
+  leave no room (`tools/bake/src/lanterns.rs`).
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street

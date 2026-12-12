@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 38 {
+        if version != 39 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -577,15 +577,16 @@ impl Terrain {
                 Ok(crate::things::Thing { kind, at, angle })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        // A street lantern: where, which way its arm reaches.
-        let lanterns = (0..r.count(3 * 4)?)
+        // A street lantern: where, which way its arm reaches, whether on a wall.
+        let lanterns = (0..r.count(3 * 4 + 1)?)
             .map(|_| {
                 let at = r.point(&layout)?;
                 let angle = r.f32()?;
                 if !angle.is_finite() {
                     return Err(format!("a lantern turned {angle}"));
                 }
-                Ok(crate::lanterns::Lantern { at, angle })
+                let wall = r.u8()? != 0;
+                Ok(crate::lanterns::Lantern { at, angle, wall })
             })
             .collect::<Result<Vec<_>, String>>()?;
         let mut terrain = Self {
@@ -923,6 +924,7 @@ mod tests {
         // A lantern beside the road.
         u32s(&mut out, 1);
         floats(&mut out, &[6.0, 30.0, std::f32::consts::PI]);
+        out.push(0);
         out
     }
 

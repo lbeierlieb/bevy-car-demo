@@ -83,7 +83,10 @@ pub fn build(terrain: &Terrain) -> Obstacles {
         }
     }
     // The street lanterns' poles.
-    boxes.extend((terrain.lanterns.iter()).map(|lantern| crate::lanterns::solid(terrain, lantern)));
+    boxes.extend(
+        (terrain.lanterns.iter().filter(|l| !l.wall))
+            .map(|lantern| crate::lanterns::solid(terrain, lantern)),
+    );
     // The things in the gardens.
     boxes.extend((terrain.things.iter()).map(|thing| crate::things::solid(terrain, thing)));
     // The barricades closing the roads near the map's edge, solid for every car.

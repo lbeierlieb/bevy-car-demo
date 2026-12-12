@@ -22,6 +22,9 @@ use crate::things::{beam, cuboid, ring};
 pub struct Lantern {
     pub at: Vec2,
     pub angle: f32,
+    /// On a house's wall: a bracket at its foot's place on the wall, no pole (nothing
+    /// solid of its own).
+    pub wall: bool,
 }
 
 /// The pole's half side as a solid box (the bake's `POLE`), its height, the arm's reach.
@@ -84,7 +87,14 @@ impl Lanterns {
             let ground = lantern.ground(terrain);
             let base = Vec3::new(lantern.at.x, ground, lantern.at.y);
             let arm = Vec2::from_angle(lantern.angle);
-            ring(objects, base, 0.07, -0.3, HEIGHT, 6, POLE_COLOR);
+            if lantern.wall {
+                // A bracket: a strut up from the wall to the arm.
+                let foot = base + Vec3::Y * (HEIGHT - 0.8);
+                let tip = base + Vec3::new(arm.x, 0.0, arm.y) * (ARM * 0.6) + Vec3::Y * HEIGHT;
+                beam(objects, foot, tip, 0.035, POLE_COLOR);
+            } else {
+                ring(objects, base, 0.07, -0.3, HEIGHT, 6, POLE_COLOR);
+            }
             let top = base + Vec3::Y * HEIGHT;
             let end = top + Vec3::new(arm.x, 0.0, arm.y) * ARM;
             beam(objects, top - Vec3::Y * 0.1, end, 0.04, POLE_COLOR);
@@ -118,9 +128,9 @@ const POOL: usize = 8;
 const REACH: f32 = 150.0;
 const FADE: f32 = 0.35;
 /// A lantern's light: its intensity at full night (lm), its range (m) and beam.
-const LIGHT: f32 = 3_000_000.0;
-const RANGE: f32 = 25.0;
-const BEAM: (f32, f32) = (0.7, 1.15);
+const LIGHT: f32 = 5_000_000.0;
+const RANGE: f32 = 28.0;
+const BEAM: (f32, f32) = (0.9, 1.35);
 
 /// The lanterns to light seen from `eye`: the `POOL` nearest within `REACH`, each with
 /// how bright (1 near, fading to 0 at the distance of the next one not lit, so a light
@@ -241,6 +251,7 @@ mod tests {
             .map(|k| Lantern {
                 at: Vec2::new(k as f32 * 15.0, 0.0),
                 angle: 0.0,
+                wall: false,
             })
             .collect();
         let lit = nearest(&lanterns, Vec2::new(0.0, 5.0));
@@ -251,6 +262,162 @@ mod tests {
         let lit = nearest(&lanterns, Vec2::new(60.0, 0.0));
         let last = lit.iter().map(|l| l.1).fold(1.0, f32::min);
         assert!(last < 0.05, "{lit:?}");
+    }
+
+    /// Along village streets (houses near on a side, built-up land beside), the lanterns
+    /// stand about 50 m apart at most: a point of the street between two (within twice
+    /// `NEAR` before and after) with none within `NEAR` (half that and the way across) is
+    /// in a longer gap; under half a percent of the points are, in stretches of 15 m at
+    /// most (a gap of 80 m: where houses, drives and gates leave no room). Near
+    /// junctions, bridges, races' grids and checkpoints and the map's edge none may stand.
+    #[test]
+    fn village_streets_are_lit_every_fifty_metres() {
+        use crate::terrain::RoadClass;
+        use crate::terrain::format::class;
+        const NEAR: f32 = 30.0;
+        const JUNCTION: f32 = 25.0;
+        let terrain = Terrain::baked();
+        let cell = |p: Vec2| (p / 32.0).floor().as_ivec2();
+        let around =
+            |c: IVec2| (-1..=1).flat_map(move |x| (-1..=1).map(move |z| c + IVec2::new(x, z)));
+        let mut lanterns: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
+        for l in &terrain.lanterns {
+            lanterns.entry(cell(l.at)).or_default().push(l.at);
+        }
+        let mut houses: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
+        for b in &terrain.buildings {
+            let m = b.outline.iter().copied().sum::<Vec2>() / b.outline.len() as f32;
+            houses.entry(cell(m)).or_default().push(m);
+        }
+        // Points along the roads for cars, with their road; bridges' points.
+        let streets = |r: &crate::terrain::Road| {
+            r.for_cars()
+                && !r.raised
+                && (RoadClass::Primary..=RoadClass::LivingStreet).contains(&r.class)
+        };
+        let mut roads: std::collections::HashMap<IVec2, Vec<(usize, Vec2)>> = Default::default();
+        let mut bridges: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
+        for (k, road) in terrain.roads.iter().enumerate() {
+            for w in road.points.windows(2) {
+                let steps = (w[0].distance(w[1]) / 4.0).ceil().max(1.0) as usize;
+                for i in 0..=steps {
+                    let p = w[0].lerp(w[1], i as f32 / steps as f32);
+                    if road.bridge {
+                        bridges.entry(cell(p)).or_default().push(p);
+                    } else if road.for_cars() && !road.raised {
+                        roads.entry(cell(p)).or_default().push((k, p));
+                    }
+                }
+            }
+        }
+        // The races' grid spots, checkpoints and drag strips' starts (as the bake reads
+        // them: `country::race_points`).
+        let races: Vec<Vec2> = (include_str!("../assets/events.cfg").lines())
+            .filter_map(|line| {
+                let words: Vec<&str> = line.split('#').next()?.split_whitespace().collect();
+                let at =
+                    |w: &[&str]| Some(Vec2::new(w.first()?.parse().ok()?, w.get(1)?.parse().ok()?));
+                match words.as_slice() {
+                    ["grid" | "strip", rest @ ..] => at(rest),
+                    [x, z] => at(&[x, z]),
+                    _ => None,
+                }
+            })
+            .collect();
+        let (mut checked, mut dark) = (0, Vec::new());
+        // The longest stretch of a street in a gap (m) and where it ends.
+        let mut longest = (0.0f32, Vec2::ZERO);
+        for (k, road) in terrain
+            .roads
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| streets(r) && !r.bridge)
+        {
+            let mut run: Option<(Vec2, f32)> = None;
+            for w in road.points.windows(2) {
+                let steps = (w[0].distance(w[1]) / 5.0).ceil().max(1.0) as usize;
+                for i in 0..steps {
+                    let p = w[0].lerp(w[1], i as f32 / steps as f32);
+                    let near = |map: &std::collections::HashMap<IVec2, Vec<Vec2>>, reach: f32| {
+                        around(cell(p))
+                            .flat_map(|c| map.get(&c).into_iter().flatten())
+                            .any(|q| q.distance(p) < reach)
+                    };
+                    let houses_near = around(cell(p))
+                        .flat_map(|c| houses.get(&c).into_iter().flatten())
+                        .filter(|q| q.distance(p) < 35.0)
+                        .count();
+                    let side = (w[1] - w[0]).normalize_or_zero().perp() * (road.width / 2.0 + 10.0);
+                    let built = [p + side, p - side].iter().any(|q| {
+                        matches!(
+                            terrain.land_class(q.x, q.y),
+                            class::RESIDENTIAL | class::LAWN | class::YARD
+                        )
+                    });
+                    let junction = around(cell(p))
+                        .flat_map(|c| roads.get(&c).into_iter().flatten())
+                        .any(|&(r, q)| {
+                            r != k && !terrain.roads[r].raised && q.distance(p) < JUNCTION && {
+                                // (A road running on as another way is no junction.)
+                                !road.runs_into.iter().flatten().any(|&(o, _)| o == r)
+                                    && !terrain.roads[r]
+                                        .runs_into
+                                        .iter()
+                                        .flatten()
+                                        .any(|&(o, _)| o == k)
+                            }
+                        });
+                    if houses_near < 3
+                        || !built
+                        || junction
+                        || near(&bridges, 30.0)
+                        || races.iter().any(|q| q.distance(p) < 20.0)
+                        || !terrain.within(p, crate::terrain::EDGE_BARRICADES + 50.0)
+                    {
+                        continue;
+                    }
+                    checked += 1;
+                    // In a gap: lanterns on the street before and after, none near.
+                    let way = (w[1] - w[0]).normalize_or_zero();
+                    let (mut before, mut after) = (false, false);
+                    for q in (-3..=3)
+                        .flat_map(|x| (-3..=3).map(move |z| cell(p) + IVec2::new(x, z)))
+                        .flat_map(|c| lanterns.get(&c).into_iter().flatten())
+                        .filter(|q| q.distance(p) < 2.0 * NEAR)
+                    {
+                        before |= (*q - p).dot(way) < 0.0;
+                        after |= (*q - p).dot(way) > 0.0;
+                    }
+                    if before && after && !near(&lanterns, NEAR) {
+                        dark.push(p);
+                        let length = run.map_or(0.0, |(q, l)| l + q.distance(p));
+                        run = Some((p, length));
+                        if length > longest.0 {
+                            longest = (length, p);
+                        }
+                    } else {
+                        run = None;
+                    }
+                }
+            }
+        }
+        println!(
+            "{checked} points along village streets, {} with no lantern within {NEAR} m: {:?}",
+            dark.len(),
+            &dark[..dark.len().min(20)]
+        );
+        println!(
+            "the longest stretch in a gap: {:.0} m to {}",
+            longest.0, longest.1
+        );
+        assert!(checked > 5000, "{checked} points");
+        // (A few short stretches where houses, drives and gates leave no room.)
+        assert!(dark.len() * 200 < checked, "{} points dark", dark.len());
+        assert!(
+            longest.0 <= 15.0,
+            "a gap {:.0} m longer than 50 m",
+            longest.0
+        );
     }
 
     /// Gerach's lanterns stand off the roads (beyond `OFF_ROAD`, for the AI drivers'
@@ -278,8 +445,9 @@ mod tests {
                 }
             }
         }
+        // (Poles: a lantern on a wall is no obstacle.)
         let mut cells: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
-        for l in &terrain.lanterns {
+        for l in terrain.lanterns.iter().filter(|l| !l.wall) {
             cells.entry(cell(l.at)).or_default().push(l.at);
         }
         for road in terrain.roads.iter().filter(|r| r.for_cars() && !r.bridge) {
@@ -304,10 +472,10 @@ mod tests {
         }
         for (i, l) in terrain.lanterns.iter().enumerate() {
             let p = l.at;
-            // (Behind a sidewalk, half a metre off its edge.)
+            // (Behind a sidewalk, half a metre off its edge; on a wall wherever the wall is.)
             let clear = terrain.road_clearance(p, 2.0);
             assert!(
-                clear > 0.6,
+                l.wall || clear > 0.6,
                 "a lantern at {p} {clear} m off a road or sidewalk"
             );
             assert!(terrain.drive_at(p).is_none());
@@ -333,9 +501,10 @@ mod tests {
                 );
             }
             assert!(
-                obstacles
-                    .near(p, 0.5)
-                    .any(|b| b.center == p && b.half == Vec2::splat(POLE)),
+                l.wall
+                    || obstacles
+                        .near(p, 0.5)
+                        .any(|b| b.center == p && b.half == Vec2::splat(POLE)),
                 "a lantern at {p} not solid"
             );
         }
