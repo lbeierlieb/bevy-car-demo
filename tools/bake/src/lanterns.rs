@@ -1,11 +1,15 @@
-//! Street lanterns: along village roads (roads for cars
-//! of class primary to living street, with built-up land beside them and a building
-//! near), every `SPACING`
-//! (hashed per gap from the road's index), on one side (hashed per road; the other where
-//! nothing fits), on the verge `OFF_ROAD` off the road's edge or just behind its
-//! sidewalk. A lantern keeps clear of drives' mouths, gates and paths (`CLEAR`, as step 3
-//! must), junctions (`JUNCTION`), races' grids and checkpoints (`RACE`), other roads, waterways, fences, houses, the gardens'
-//! things and trees, and of other lanterns (`APART`). The game draws them (`src/lanterns.rs`), makes
+//! Street lanterns: along village roads (roads for cars of class primary to living
+//! street, with built-up land beside them and a building near), one where none of the
+//! same street (ways running on into each other) stands within `SPACING` plus up to
+//! `SPACING_MORE` (hashed per stretch from the road's index), tried every `ALONG` along
+//! the road, on one side (hashed per road; the other where nothing fits), on the verge
+//! `OFF_ROAD` off the road's edge or just behind its sidewalk; where a house stands at
+//! the verge, on its wall (a bracket, no pole: `WALL_REACH`). Where the bake's front
+//! fence or a border lines the verge the lantern stands in its line and the fence gets a
+//! gap round the pole (`cut_gaps`); the map's barriers it keeps off. A lantern keeps
+//! clear of drives' mouths, gates and paths (`CLEAR`), junctions (`JUNCTION`), races'
+//! grids and checkpoints (`RACE`), other roads, waterways, houses, the gardens' things and
+//! trees, and of other lanterns (`APART`). The game draws them (`src/lanterns.rs`), makes
 //! their poles solid and lights the nearest at night.
 
 use std::collections::HashMap;
@@ -23,6 +27,8 @@ use crate::things::Thing;
 pub struct Lantern {
     pub at: Point,
     pub angle: f64,
+    /// On a house's wall (a bracket, no pole): where a house stands at the verge.
+    pub wall: bool,
 }
 
 impl Lantern {
@@ -47,16 +53,20 @@ const BEHIND_SIDEWALK: f64 = 0.55 + POLE;
 const CLEAR: f64 = 3.0;
 /// Room kept from fences' sides, houses, things' reach, trees (m).
 const ROOM: f64 = 0.4;
-/// No lantern this near another road for cars than its own (m): at junctions racing
-/// lines cut across the verges.
+/// No lantern this near another street than its own (m): at junctions racing lines cut
+/// across the verges.
 const JUNCTION: f64 = 8.0;
 /// No lantern this near a race's grid spot, checkpoint or drag strip's start (m): racers
 /// start side by side and cut across there.
 const RACE: f64 = 12.0;
+/// A lantern goes on a house's wall this far behind its pole's place at most (m).
+const WALL_REACH: f64 = 3.0;
+/// A gap in a fence of the bake's leaves this much room beside a pole (m).
+const GAP: f64 = 0.15;
 /// No lantern this near another (m).
 const APART: f64 = 20.0;
-/// How far along the road from its spot a lantern may move to fit (m).
-const SHIFT: f64 = 6.0;
+/// Places for a lantern this far apart along a road (m).
+const ALONG: f64 = 2.0;
 /// Built-up land this far beside the road makes it a village road (m), with a building
 /// within `BUILT` (m) of the spot.
 const BESIDE: f64 = 10.0;
@@ -91,21 +101,27 @@ pub fn lanterns(
     }
     let mut placed: Vec<Lantern> = Vec::new();
     let mut lanterns_near = Cells::default();
-    let fits = |p: Point, taken: &Cells, lanterns_near: &Cells| -> bool {
+    // Whether a lantern may stand at `p` but for a house there (`house` false: a house's
+    // wall is no matter, it goes on it).
+    let fits_but = |p: Point, taken: &Cells, lanterns_near: &Cells, house: bool| -> bool {
         !map.near_road(p, 2.0 * POLE)
             && !map.on_corner(p, CORNER_ROOM)
             && !drive_index.near(drives, p, CLEAR)
-            && map.house_at(p, ROOM + POLE, |_| false).is_none()
+            && (!house || map.house_at(p, ROOM + POLE, |_| false).is_none())
             && taken.free(p, POLE)
             && lanterns_near.free(p, 0.0)
             && !matches!((map.land)(p), class::WATER)
             && !map.near_water(p, ROOM + POLE)
+            // (The map's barriers; the bake's own get a gap: `cut_gaps`.)
             && (fence_index.near(p).iter()).all(|&(f, i)| {
                 let fence = &fences[f];
-                to_segment(p, fence.points[i], fence.points[i + 1])
-                    > thickness(fence.kind) / 2.0 + ROOM + POLE
+                fence.way == 0
+                    || to_segment(p, fence.points[i], fence.points[i + 1])
+                        > thickness(fence.kind) / 2.0 + ROOM + POLE
             })
     };
+    let fits =
+        |p: Point, taken: &Cells, lanterns_near: &Cells| fits_but(p, taken, lanterns_near, true);
     // Buildings' middles, to find whether any is near.
     let mut buildings: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
     for h in map.houses {
@@ -131,6 +147,25 @@ pub fn lanterns(
             class::RESIDENTIAL | class::LAWN | class::YARD
         )
     };
+    // Streets: roads that run on into each other are one (union of `runs_into`).
+    let mut street: Vec<usize> = (0..map.roads.len()).collect();
+    fn find(street: &mut [usize], r: usize) -> usize {
+        let mut r = r;
+        while street[r] != r {
+            street[r] = street[street[r]];
+            r = street[r];
+        }
+        r
+    }
+    for (r, road) in map.roads.iter().enumerate() {
+        for &(o, _) in road.runs_into.iter().flatten() {
+            let (a, b) = (find(&mut street, r), find(&mut street, o));
+            street[a.max(b)] = a.min(b);
+        }
+    }
+    let street: Vec<usize> = (0..map.roads.len()).map(|r| find(&mut street, r)).collect();
+    // The lanterns placed, by street, to space them along it.
+    let mut along_street = Cells::default();
     for (r, road) in map.roads.iter().enumerate() {
         let lit = road.drivable()
             && !road.path
@@ -164,57 +199,143 @@ pub fn lanterns(
         };
         let id = r as u64 ^ 0x1a77_e5c0;
         let first_side = if roll(id, 1) < 0.5 { 1.0 } else { -1.0 };
-        let mut t = SPACING_MORE * roll(id, 2) + SPACING / 2.0;
-        let mut gap = 0u64;
-        while t < total - SPACING / 4.0 {
-            let mut done = None;
-            'spot: for k in 0..=(2.0 * SHIFT) as i64 {
-                // 0, +1, -1, +2, -2 … metres from the spot.
-                let shift = if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 } as f64;
-                let u = t + shift;
-                if u <= 0.0 || u >= total {
+        // Every `ALONG` along the road, a lantern where none stands within the spacing
+        // (hashed per stretch): so ways of a street run on and short ones get theirs.
+        let mut t = ALONG / 2.0;
+        while t < total {
+            let (centre, left, half) = at(t);
+            let stretch = (t / (SPACING + SPACING_MORE)) as u64;
+            let want = SPACING + SPACING_MORE * roll(id, 10 + stretch);
+            if !along_street.none_within_of(centre, want, street[r]) {
+                t += ALONG;
+                continue;
+            }
+            for side in [first_side, -first_side] {
+                let normal = scale(left, side);
+                if !village(add(centre, scale(normal, half + BESIDE))) || !built(centre) {
                     continue;
                 }
-                let (centre, left, half) = at(u);
-                for side in [first_side, -first_side] {
-                    let normal = scale(left, side);
-                    if !village(add(centre, scale(normal, half + BESIDE))) || !built(centre) {
-                        continue;
+                // Past a sidewalk on this side if there is one.
+                let mut out = half;
+                while out < half + 6.0
+                    && (map.road_at(add(centre, scale(normal, out + 0.05)), 0.0, usize::MAX))
+                        .is_some()
+                {
+                    out += 0.1;
+                }
+                let off = if out > half + 0.3 {
+                    (half + OFF_ROAD + POLE + 0.1).max(out + BEHIND_SIDEWALK)
+                } else {
+                    half + OFF_ROAD + POLE + 0.1
+                };
+                let p = add(centre, scale(normal, off));
+                if map.junction_near(p, JUNCTION, r) {
+                    continue;
+                }
+                // A pole, or where a house stands at the verge a bracket on its wall.
+                let wall = || -> Option<Point> {
+                    if !fits_but(p, &taken, &lanterns_near, false) {
+                        return None;
                     }
-                    // Past a sidewalk on this side if there is one.
-                    let mut out = half;
-                    while out < half + 6.0
-                        && map
-                            .road_at(add(centre, scale(normal, out + 0.05)), 0.0, usize::MAX)
-                            .is_some()
-                    {
-                        out += 0.1;
+                    let mut d = -POLE;
+                    while d < WALL_REACH {
+                        let w = add(p, scale(normal, d));
+                        if map.house_at(w, 0.0, |_| false).is_some() {
+                            return Some(add(p, scale(normal, d - 0.05)));
+                        }
+                        d += 0.05;
                     }
-                    let off = if out > half + 0.3 {
-                        (half + OFF_ROAD + POLE).max(out + BEHIND_SIDEWALK)
-                    } else {
-                        half + OFF_ROAD + POLE
-                    };
-                    let p = add(centre, scale(normal, off));
-                    if fits(p, &taken, &lanterns_near) && !map.street_near(p, JUNCTION, r) {
-                        let arm = scale(normal, -1.0);
-                        done = Some(Lantern {
-                            at: p,
-                            angle: arm.1.atan2(arm.0),
-                        });
-                        break 'spot;
-                    }
+                    None
+                };
+                let spot = if fits(p, &taken, &lanterns_near) {
+                    Some((p, false))
+                } else {
+                    wall().map(|w| (w, true))
+                };
+                if let Some((at, wall)) = spot {
+                    let arm = scale(normal, -1.0);
+                    lanterns_near.add(at, APART);
+                    along_street.add(at, street[r] as f64);
+                    placed.push(Lantern {
+                        at,
+                        angle: arm.1.atan2(arm.0),
+                        wall,
+                    });
+                    break;
                 }
             }
-            if let Some(lantern) = done {
-                lanterns_near.add(lantern.at, APART);
-                placed.push(lantern);
-            }
-            gap += 1;
-            t += SPACING + SPACING_MORE * roll(id, 10 + gap);
+            t += ALONG;
         }
     }
     placed
+}
+
+/// The bake's fences (`way` 0: plots' borders, front fences) with a gap where a lantern
+/// stands in their line: no piece of them within `GAP` of a pole's side.
+pub fn cut_gaps(fences: Vec<Fence>, lanterns: &[Lantern]) -> Vec<Fence> {
+    let mut near: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+    for l in lanterns.iter().filter(|l| !l.wall) {
+        near.entry(Cells::cell(l.at)).or_default().push(l.at);
+    }
+    let poles = |p: Point| {
+        let (cx, cz) = Cells::cell(p);
+        (cx - 1..=cx + 1)
+            .flat_map(move |x| (cz - 1..=cz + 1).map(move |z| (x, z)))
+            .flat_map(|c| near.get(&c).into_iter().flatten().copied())
+            .collect::<Vec<Point>>()
+    };
+    let mut out = Vec::new();
+    for fence in fences {
+        let reach = POLE + thickness(fence.kind) / 2.0 + GAP;
+        let here: Vec<Point> = (fence.points.iter())
+            .flat_map(|&p| poles(p))
+            .filter(|&q| (fence.points.windows(2)).any(|w| to_segment(q, w[0], w[1]) < reach))
+            .collect();
+        if fence.way != 0 || here.is_empty() {
+            out.push(fence);
+            continue;
+        }
+        // Along the fence in steps of a few centimetres, its runs clear of every pole.
+        let clear = |p: Point| here.iter().all(|q| (q.0 - p.0).hypot(q.1 - p.1) >= reach);
+        let mut run: Vec<Point> = Vec::new();
+        let mut runs: Vec<Vec<Point>> = Vec::new();
+        for (k, w) in fence.points.windows(2).enumerate() {
+            let len = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+            let steps = (len / 0.05).ceil().max(1.0) as usize;
+            for i in usize::from(k > 0)..=steps {
+                let t = i as f64 / steps as f64;
+                let p = add(w[0], scale((w[1].0 - w[0].0, w[1].1 - w[0].1), t));
+                let corner = i == 0 || i == steps;
+                if !clear(p) {
+                    if run.len() >= 2 {
+                        runs.push(std::mem::take(&mut run));
+                    }
+                    run.clear();
+                } else if corner
+                    || run.is_empty()
+                    || !clear(add(
+                        p,
+                        scale((w[1].0 - w[0].0, w[1].1 - w[0].1), 0.05 / len.max(1e-9)),
+                    ))
+                {
+                    // (A run's points: the fence's own and where it meets a gap.)
+                    run.push(p);
+                }
+            }
+        }
+        if run.len() >= 2 {
+            runs.push(run);
+        }
+        for points in runs {
+            out.push(Fence {
+                way: 0,
+                kind: fence.kind,
+                height: fence.height,
+                points,
+            });
+        }
+    }
+    out
 }
 
 /// Points with the room each keeps, in cells.
@@ -235,6 +356,18 @@ impl Cells {
         self.0.entry(Self::cell(p)).or_default().push((p, room));
     }
 
+    /// Whether nothing of street `of` (kept as its room) stands within `reach` of `p` (at
+    /// most three times `CELL`).
+    fn none_within_of(&self, p: Point, reach: f64, of: usize) -> bool {
+        let (cx, cz) = Self::cell(p);
+        (cx - 3..=cx + 3).all(|x| {
+            (cz - 3..=cz + 3).all(|z| {
+                (self.0.get(&(x, z)).into_iter().flatten())
+                    .all(|&(q, s)| s != of as f64 || (q.0 - p.0).hypot(q.1 - p.1) >= reach)
+            })
+        })
+    }
+
     /// Whether something keeping `room` may be at `p` (rooms together at most twice `CELL`).
     fn free(&self, p: Point, room: f64) -> bool {
         let (cx, cz) = Self::cell(p);
@@ -253,6 +386,32 @@ mod tests {
     use crate::gardens::House;
     use crate::plots::{Map, plots};
     use crate::roads::{Road, RoadKind};
+
+    /// A fence through a lantern's pole gets a gap round it, the rest of it stays.
+    #[test]
+    fn a_fence_gets_a_gap_round_a_lantern() {
+        let fence = Fence {
+            way: 0,
+            kind: crate::fences::FenceKind::Metal,
+            height: 1.2,
+            points: (0..=20).map(|i| (i as f64 * 0.5, 2.0)).collect(),
+        };
+        let pole = Lantern {
+            at: (5.0, 2.0),
+            angle: 0.0,
+            wall: false,
+        };
+        let cut = cut_gaps(vec![fence], &[pole]);
+        assert_eq!(cut.len(), 2);
+        let reach = POLE + thickness(crate::fences::FenceKind::Metal) / 2.0 + GAP;
+        for f in &cut {
+            for &p in &f.points {
+                assert!((p.0 - 5.0).abs() >= reach - 1e-6, "{p:?}");
+            }
+        }
+        assert!((cut[0].points.last().unwrap().0 - (5.0 - reach)).abs() < 0.06);
+        assert!((cut[1].points[0].0 - (5.0 + reach)).abs() < 0.06);
+    }
 
     /// A village street with houses on one side: lanterns 30–40 m apart, off the road's
     /// edge by `OFF_ROAD` at least, clear of the drives and gates.

@@ -1791,6 +1791,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             &plants,
             &races,
         );
+        // (The lanterns standing in a fence's line: a gap in it.)
+        let generated = lanterns::cut_gaps(generated, &lanterns);
         (plots, gardens, generated, things, lanterns)
     };
     let lanterns: Vec<lanterns::Lantern> =
@@ -2034,7 +2036,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (The drives and the gardens' things keep the trees and hedges off as houses do.)
     let drive_corners: Vec<Vec<Point>> = (drives.iter().map(plots::Drive::corners))
         .chain(things.iter().map(things::Thing::corners))
-        .chain(lanterns.iter().map(lanterns::Lantern::corners))
+        .chain(
+            lanterns
+                .iter()
+                .filter(|l| !l.wall)
+                .map(lanterns::Lantern::corners),
+        )
         .collect();
     let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
     let country = country::plant(&country::Land {
@@ -2249,8 +2256,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // gate count u32, then per gate in a front fence (before a door) x, z f32,
     // thing count u32, then per thing in a garden (`things.rs`): kind u8
     // (`format::thing`), x, z, the way its length runs f32 (radians from x towards z),
-    // lantern count u32, then per street lantern (`lanterns.rs`): its pole's x, z and the
-    // way its arm reaches over the road f32 (radians from x towards z).
+    // lantern count u32, then per street lantern (`lanterns.rs`): its pole's (or its
+    // bracket's on a wall) x, z and the way its arm reaches over the road f32 (radians from
+    // x towards z), on a house's wall u8 (0 or 1).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2281,7 +2289,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&38u32.to_le_bytes());
+    put(&39u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2549,6 +2557,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for v in [lantern.at.0, lantern.at.1, lantern.angle] {
             put(&(v as f32).to_le_bytes());
         }
+        put(&[lantern.wall as u8]);
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

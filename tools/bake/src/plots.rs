@@ -370,15 +370,26 @@ impl<'a> Map<'a> {
         })
     }
 
-    /// Whether a road for cars other than `except` (no sidewalk, path or waterway) is
-    /// within `room` of `p`'s edge.
-    pub fn street_near(&self, p: Point, room: f64, except: usize) -> bool {
+    /// Whether a street (a road for cars of class primary to living street, not a
+    /// sidewalk, path or waterway) other than `except` and those it runs on into (the same
+    /// street's next way) is within `room` of `p`'s edge: a junction.
+    pub fn junction_near(&self, p: Point, room: f64, except: usize) -> bool {
+        let runs_on = |a: usize, b: usize| {
+            self.roads[a]
+                .runs_into
+                .iter()
+                .flatten()
+                .any(|&(o, _)| o == b)
+        };
         self.road_index.near(p).iter().any(|&(r, i)| {
             let road = &self.roads[r];
             let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
             r != except
                 && !road.path
                 && !road.raised
+                && (2..=7).contains(&road.facts.class)
+                && !runs_on(r, except)
+                && !runs_on(except, r)
                 && to_segment(p, road.points[i], road.points[i + 1]) < half + room
         })
     }
