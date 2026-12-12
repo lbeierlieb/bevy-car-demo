@@ -745,4 +745,157 @@ mod tests {
             );
         }
     }
+
+    /// What a chunk's build costs, part by part (ground, roads, houses, fences, things,
+    /// lanterns, track, trees and posts, crops and water, the meshes built), over 3×3
+    /// chunks each round the motorway, Reckendorf, Gerach's race grid and Baunach: the
+    /// mean and the longest of each part a place (ms, each chunk's fastest of 3 builds).
+    /// `cargo test --profile release-dev chunk_build_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn chunk_build_costs() {
+        const PARTS: [&str; 10] = [
+            "ground",
+            "roads",
+            "houses",
+            "fences",
+            "things",
+            "lanterns",
+            "track",
+            "trees",
+            "crops+water",
+            "meshes",
+        ];
+        let terrain = Terrain::baked();
+        let roads = RoadRibbons::new(&terrain);
+        let markings = Markings::new(&terrain);
+        let buildings = Buildings::new(&terrain);
+        let fences = Fences::new(&terrain);
+        let things = crate::things::Things::new(&terrain);
+        let lanterns = crate::lanterns::Lanterns::new(&terrain);
+        let track = crate::rail::track::Track::new(&terrain);
+        let forest = Forest::new(&terrain);
+        let delineators = Delineators::new(&terrain);
+        let mut outlines = crate::crops::Outlines::default();
+        let build = |index: usize, outlines: &mut crate::crops::Outlines| {
+            let mut times = [0.0f32; PARTS.len()];
+            let mut clock = std::time::Instant::now();
+            let mut lap = |part: usize, times: &mut [f32; PARTS.len()]| {
+                times[part] = clock.elapsed().as_secs_f32() * 1000.0;
+                clock = std::time::Instant::now();
+            };
+            let (mut ground, mut road, mut objects, mut windows) = (
+                FlatMesh::default(),
+                FlatMesh::default(),
+                FlatMesh::default(),
+                FlatMesh::default(),
+            );
+            let (mut paint, mut simple, mut detailed) = Default::default();
+            roads.ground_mesh(&terrain, index, true, &mut ground);
+            crate::crops::soil(&terrain, index, outlines, &mut ground);
+            terrain.wet_ground(&mut ground);
+            terrain.edge_skirt(index, &mut ground);
+            lap(0, &mut times);
+            roads.mesh_painted(
+                &terrain,
+                index,
+                &mut road,
+                &mut objects,
+                Some((&markings, &mut paint)),
+            );
+            lap(1, &mut times);
+            buildings.mesh(
+                &terrain,
+                index,
+                &mut HouseMeshes {
+                    glass: &mut objects,
+                    lit: &mut windows,
+                    simple: &mut simple,
+                    detailed: Some(&mut detailed),
+                },
+            );
+            lap(2, &mut times);
+            fences.mesh(&terrain, index, &mut objects);
+            lap(3, &mut times);
+            things.mesh(&terrain, index, &mut objects);
+            lap(4, &mut times);
+            lanterns.mesh(&terrain, index, &mut objects, &mut windows);
+            lap(5, &mut times);
+            track.mesh(index, &mut objects);
+            lap(6, &mut times);
+            let mut trees = TreeMesh::default();
+            forest.mesh(&terrain, index, &mut trees);
+            let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());
+            delineators.mesh(&terrain, index, &mut posts, &mut reflectors);
+            lap(7, &mut times);
+            let mut canopy = crate::crops::CropMesh::default();
+            crate::crops::canopy_kept(&terrain, index, outlines, &mut canopy);
+            let mut surface = crate::terrain::WaterMesh::default();
+            terrain.water_mesh(index, &mut surface);
+            lap(8, &mut times);
+            let mut built = Vec::new();
+            for mesh in [
+                ground, road, paint, objects, windows, simple, detailed, posts, reflectors,
+            ] {
+                built.push(mesh.build_around(Vec3::ZERO));
+            }
+            built.push(trees.build());
+            built.push(canopy.build());
+            built.push(surface.build_around(Vec3::ZERO));
+            lap(9, &mut times);
+            std::hint::black_box(built);
+            times
+        };
+        let places = [
+            ("motorway", Vec2::new(11000.0, -8900.0)),
+            ("Reckendorf", Vec2::new(-1450.0, -1250.0)),
+            ("race grid, Gerach", Vec2::new(-2990.0, -2030.0)),
+            ("Baunach", Vec2::new(-90.0, 2280.0)),
+        ];
+
+        let mut all = Vec::new();
+        for (name, at) in places {
+            let (lo, hi) = terrain.chunk_bounds(terrain.chunk_at(at));
+            let size = hi - lo;
+            let chunks: Vec<usize> = (-1..=1)
+                .flat_map(|dz| (-1..=1).map(move |dx| Vec2::new(dx as f32, dz as f32)))
+                .map(|d| terrain.chunk_at(at + d * size))
+                .filter(|&c| terrain.has_chunk(c))
+                .collect();
+            // The neighbours' crop outlines made first, as when streaming.
+            for &c in &chunks {
+                build(c, &mut outlines);
+            }
+            let times: Vec<[f32; PARTS.len()]> = chunks
+                .iter()
+                .map(|&c| {
+                    let runs: Vec<_> = (0..3).map(|_| build(c, &mut outlines)).collect();
+                    let total = |t: &[f32; PARTS.len()]| t.iter().sum::<f32>();
+                    *runs
+                        .iter()
+                        .min_by(|a, b| total(a).total_cmp(&total(b)))
+                        .unwrap()
+                })
+                .collect();
+            all.extend(times.iter().copied());
+            print_costs(name, &PARTS, &times);
+        }
+        print_costs("all", &PARTS, &all);
+    }
+
+    fn print_costs<const N: usize>(name: &str, parts: &[&str; N], times: &[[f32; N]]) {
+        let n = times.len() as f32;
+        let total: Vec<f32> = times.iter().map(|t| t.iter().sum()).collect();
+        println!(
+            "{name} ({} chunks): total mean {:.2} ms, longest {:.2} ms",
+            times.len(),
+            total.iter().sum::<f32>() / n,
+            total.iter().copied().fold(0.0, f32::max)
+        );
+        for (k, part) in parts.iter().enumerate() {
+            let mean = times.iter().map(|t| t[k]).sum::<f32>() / n;
+            let max = times.iter().map(|t| t[k]).fold(0.0, f32::max);
+            println!("  {part:12} mean {mean:6.2}  longest {max:6.2}");
+        }
+    }
 }
