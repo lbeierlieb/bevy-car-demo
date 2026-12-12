@@ -57,9 +57,17 @@ settled with the user.
   track's mouth (`recipes.md`, "Open country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
   planned, so AI drivers keep room to pass (`gardens.rs`, `OFF_ROAD`).
-- Things in the gardens (step 2 of `docs/properties.md`): which kinds, how many per
+- Things in the gardens: which kinds, how many per
   back garden (`PICKS`), their looks and sizes (`format::thing::BOX`), farms' few things
   (only a handful of plots are farms) (`tools/bake/src/things.rs`, `src/things.rs`).
+- Street lanterns: one side of each village road every 30–40 m (`SPACING`), also on
+  roads through industrial land with a building near; the pool's size, brightness and
+  fade (`POOL`, `LIGHT`, `FADE` in `src/lanterns.rs`); no lantern where a front fence
+  lines the verge and no gap is near (`tools/bake/src/lanterns.rs`).
+- WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
+  quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
+  the garden things and lanterns, with `view near` and simple houses (night.md, "Street
+  lanterns"); the lanterns' cost there is unmeasured.
 - The Pipit: the 1.6 R4 weighs about 70 kg less than the 1,280 kg planned (only its
   parts' weights set it apart, as the Harlow's trims); its rear linkages (trailing
   arms, wishbones under the wide subframe), the wide subframes' and its gearboxes'
@@ -236,8 +244,7 @@ Map, water, scenery:
   retroreflection at night; wet paint isn't slippery; a dual carriageway mapped as one
   line is painted as one road; a stop or give-way node on a junction's own point gets no
   line ("Road markings" in `src/editor/CLAUDE.md`).
-- Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked;
-  no street lanterns yet (step 3 of `docs/properties.md`).
+- Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).

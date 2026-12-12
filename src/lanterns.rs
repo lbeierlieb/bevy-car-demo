@@ -1,0 +1,343 @@
+//! Street lanterns along the village roads (the bake's `lanterns.rs` places them; see
+//! "Plots" in `src/editor/CLAUDE.md`): a pole with an arm over the road and a lamp head,
+//! drawn with the other objects of their chunk (the head in the glowing mesh: it lights
+//! up at night by `Darkness`, as windows do), and solid: the pole a box in the obstacle
+//! grid (`solid`), on the server and in the game alike.
+//!
+//! At night a pool of `POOL` shadowless spot lights (`LanternLightsPlugin`, the game
+//! only) shines down from the lanterns nearest the camera: each fades out towards the
+//! distance of the next lantern not lit (`FADE`), so a light moving to another lantern
+//! is dark when it moves and nothing pops.
+
+use bevy::prelude::*;
+
+use crate::grade::Darkness;
+use crate::physics::collision::Upright;
+use crate::terrain::{FlatMesh, Terrain};
+use crate::things::{beam, cuboid, ring};
+
+/// A street lantern: its pole's foot and the way its arm reaches (radians from +x
+/// towards +z, over the road).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lantern {
+    pub at: Vec2,
+    pub angle: f32,
+}
+
+/// The pole's half side as a solid box (the bake's `POLE`), its height, the arm's reach.
+pub const POLE: f32 = 0.15;
+const HEIGHT: f32 = 5.5;
+const ARM: f32 = 1.2;
+
+impl Lantern {
+    fn ground(&self, terrain: &Terrain) -> f32 {
+        terrain.sample(self.at.x, self.at.y).0
+    }
+
+    /// Where its light is: under the lamp head.
+    pub fn head(&self, terrain: &Terrain) -> Vec3 {
+        let p = self.at + Vec2::from_angle(self.angle) * ARM;
+        Vec3::new(p.x, self.ground(terrain) + HEIGHT - 0.25, p.y)
+    }
+}
+
+/// A lantern's pole for collisions.
+pub fn solid(terrain: &Terrain, lantern: &Lantern) -> Upright {
+    let ground = lantern.ground(terrain);
+    Upright {
+        center: lantern.at,
+        half: Vec2::splat(POLE),
+        bottom: ground - 0.5,
+        top: ground + HEIGHT,
+        angle: lantern.angle,
+    }
+}
+
+/// The lanterns, by the chunk each one's pole is in.
+pub struct Lanterns {
+    by_chunk: Vec<Vec<usize>>,
+}
+
+const POLE_COLOR: [f32; 4] = [0.28, 0.30, 0.31, 1.0];
+const GLASS: [f32; 4] = [1.0, 0.92, 0.75, 1.0];
+
+impl Lanterns {
+    pub fn new(terrain: &Terrain) -> Self {
+        let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
+        for (i, lantern) in terrain.lanterns.iter().enumerate() {
+            by_chunk[terrain.chunk_at(lantern.at)].push(i);
+        }
+        Self { by_chunk }
+    }
+
+    /// The lanterns of one chunk: poles and housings into `objects`, the lamps' glass into
+    /// `lit` (the glowing mesh).
+    pub fn mesh(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        objects: &mut FlatMesh,
+        lit: &mut FlatMesh,
+    ) {
+        for &i in &self.by_chunk[index] {
+            let lantern = &terrain.lanterns[i];
+            let ground = lantern.ground(terrain);
+            let base = Vec3::new(lantern.at.x, ground, lantern.at.y);
+            let arm = Vec2::from_angle(lantern.angle);
+            ring(objects, base, 0.07, -0.3, HEIGHT, 6, POLE_COLOR);
+            let top = base + Vec3::Y * HEIGHT;
+            let end = top + Vec3::new(arm.x, 0.0, arm.y) * ARM;
+            beam(objects, top - Vec3::Y * 0.1, end, 0.04, POLE_COLOR);
+            let head = Vec3::new(end.x, ground, end.z);
+            cuboid(
+                objects,
+                head,
+                arm,
+                Vec2::new(0.3, 0.14),
+                HEIGHT - 0.05,
+                HEIGHT + 0.08,
+                POLE_COLOR,
+            );
+            cuboid(
+                lit,
+                head,
+                arm,
+                Vec2::new(0.26, 0.11),
+                HEIGHT - 0.14,
+                HEIGHT - 0.05,
+                GLASS,
+            );
+        }
+    }
+}
+
+/// How many lanterns are lit by real lights at once, how far from the camera at most
+/// (m), and the share of the distance to the first lantern not lit over which a light
+/// fades out.
+const POOL: usize = 8;
+const REACH: f32 = 150.0;
+const FADE: f32 = 0.35;
+/// A lantern's light: its intensity at full night (lm), its range (m) and beam.
+const LIGHT: f32 = 3_000_000.0;
+const RANGE: f32 = 25.0;
+const BEAM: (f32, f32) = (0.7, 1.15);
+
+/// The lanterns to light seen from `eye`: the `POOL` nearest within `REACH`, each with
+/// how bright (1 near, fading to 0 at the distance of the next one not lit, so a light
+/// moving from one lantern to another is dark when it moves).
+pub fn nearest(lanterns: &[Lantern], eye: Vec2) -> Vec<(usize, f32)> {
+    let mut near: Vec<(f32, usize)> = (lanterns.iter().enumerate())
+        .map(|(i, l)| (l.at.distance(eye), i))
+        .filter(|&(d, _)| d < REACH)
+        .collect();
+    if near.len() > POOL + 1 {
+        near.select_nth_unstable_by(POOL, |a, b| a.0.total_cmp(&b.0));
+        near.truncate(POOL + 1);
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let cut = near.get(POOL).map_or(REACH, |n| n.0);
+    (near.iter().take(POOL))
+        .map(|&(d, i)| (i, ((cut - d) / (cut * FADE)).clamp(0.0, 1.0)))
+        .collect()
+}
+
+/// The pool of lights over the lanterns nearest the camera, at night only.
+pub struct LanternLightsPlugin;
+
+impl Plugin for LanternLightsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, spawn_pool).add_systems(
+            PostUpdate,
+            light_nearest.before(TransformSystems::Propagate),
+        );
+    }
+}
+
+/// One of the pool's lights, and the lantern it's over.
+#[derive(Component)]
+pub struct StreetLight(Option<usize>);
+
+fn spawn_pool(mut commands: Commands) {
+    if std::env::var_os("CAR_SIM_NO_STREET_LIGHTS").is_some() {
+        return;
+    }
+    for _ in 0..POOL {
+        commands.spawn((
+            StreetLight(None),
+            SpotLight {
+                intensity: 0.0,
+                range: RANGE,
+                inner_angle: BEAM.0,
+                outer_angle: BEAM.1,
+                shadow_maps_enabled: false,
+                color: Color::srgb(1.0, 0.85, 0.65),
+                ..default()
+            },
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+    }
+}
+
+/// Moves the pool's lights to the lanterns nearest the camera and sets how bright each
+/// is: by the night's darkness and faded with the distance.
+fn light_nearest(
+    terrain: Res<Terrain>,
+    darkness: Res<Darkness>,
+    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    mut lights: Query<(
+        &mut StreetLight,
+        &mut SpotLight,
+        &mut Transform,
+        &mut Visibility,
+    )>,
+) {
+    let (dark, eye) = match cameras.iter().next() {
+        Some(camera) if darkness.0 > 0.02 => (darkness.0, camera.translation()),
+        _ => {
+            for (mut light, _, _, mut visibility) in &mut lights {
+                light.0 = None;
+                visibility.set_if_neq(Visibility::Hidden);
+            }
+            return;
+        }
+    };
+    let lit = nearest(&terrain.lanterns, eye.xz());
+    let wanted: Vec<usize> = lit.iter().map(|&(i, _)| i).collect();
+    // Lights keep their lanterns while wanted; the others take the lanterns left.
+    let mut free: Vec<usize> = (wanted.iter())
+        .filter(|&&i| !lights.iter().any(|(l, ..)| l.0 == Some(i)))
+        .copied()
+        .collect();
+    for (mut light, mut spot, mut transform, mut visibility) in &mut lights {
+        if light.0.is_some_and(|i| !wanted.contains(&i)) {
+            light.0 = None;
+        }
+        if light.0.is_none() {
+            light.0 = free.pop();
+        }
+        let Some(i) = light.0 else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let lantern = &terrain.lanterns[i];
+        let fade = lit.iter().find(|l| l.0 == i).map_or(0.0, |l| l.1);
+        spot.intensity = LIGHT * dark * fade;
+        *transform = Transform::from_translation(lantern.head(&terrain))
+            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        visibility.set_if_neq(Visibility::Visible);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pool lights the nearest lanterns, and the farthest of them fades out as the
+    /// next comes as near: a light moving over is dark.
+    #[test]
+    fn the_nearest_lanterns_are_lit_fading_with_distance() {
+        let lanterns: Vec<Lantern> = (0..20)
+            .map(|k| Lantern {
+                at: Vec2::new(k as f32 * 15.0, 0.0),
+                angle: 0.0,
+            })
+            .collect();
+        let lit = nearest(&lanterns, Vec2::new(0.0, 5.0));
+        assert_eq!(lit.len(), POOL);
+        assert_eq!(lit[0], (0, 1.0));
+        assert!(lit.iter().all(|&(i, _)| i < POOL));
+        // Where the last lit and the first not lit are as far, the last is dark.
+        let lit = nearest(&lanterns, Vec2::new(60.0, 0.0));
+        let last = lit.iter().map(|l| l.1).fold(1.0, f32::min);
+        assert!(last < 0.05, "{lit:?}");
+    }
+
+    /// Gerach's lanterns stand off the roads (beyond `OFF_ROAD`, for the AI drivers'
+    /// lines), clear of drives, paths, gates, houses and fences, apart from each other,
+    /// in villages, and their poles are obstacles.
+    #[test]
+    fn gerachs_lanterns_stand_clear_and_are_solid() {
+        let terrain = Terrain::baked();
+        assert!(
+            terrain.lanterns.len() > 1000,
+            "{} lanterns",
+            terrain.lanterns.len()
+        );
+        let obstacles = crate::obstacles::build(&terrain);
+        // `OFF_ROAD` off every road for cars' edge (the AI drivers' lines).
+        let cell = |p: Vec2| (p / 16.0).floor().as_ivec2();
+        // Houses' middles, in every cell within 64 m of theirs.
+        let mut houses: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
+        for b in &terrain.buildings {
+            let m = b.outline.iter().copied().sum::<Vec2>() / b.outline.len() as f32;
+            let c = cell(m);
+            for x in c.x - 4..=c.x + 4 {
+                for z in c.y - 4..=c.y + 4 {
+                    houses.entry(IVec2::new(x, z)).or_default().push(m);
+                }
+            }
+        }
+        let mut cells: std::collections::HashMap<IVec2, Vec<Vec2>> = Default::default();
+        for l in &terrain.lanterns {
+            cells.entry(cell(l.at)).or_default().push(l.at);
+        }
+        for road in terrain.roads.iter().filter(|r| r.for_cars() && !r.bridge) {
+            for (i, w) in road.points.windows(2).enumerate() {
+                let half = road
+                    .width_at(road.along[i])
+                    .max(road.width_at(road.along[i + 1]))
+                    / 2.0;
+                let (lo, hi) = (cell(w[0].min(w[1]) - 4.0), cell(w[0].max(w[1]) + 4.0));
+                for x in lo.x..=hi.x {
+                    for z in lo.y..=hi.y {
+                        for &p in cells.get(&IVec2::new(x, z)).into_iter().flatten() {
+                            let t = ((p - w[0]).dot(w[1] - w[0])
+                                / w[0].distance_squared(w[1]).max(1e-9))
+                            .clamp(0.0, 1.0);
+                            let off = w[0].lerp(w[1], t).distance(p) - half;
+                            assert!(off > 1.75, "a lantern at {p} {off} m off a road's edge");
+                        }
+                    }
+                }
+            }
+        }
+        for (i, l) in terrain.lanterns.iter().enumerate() {
+            let p = l.at;
+            // (Behind a sidewalk, half a metre off its edge.)
+            let clear = terrain.road_clearance(p, 2.0);
+            assert!(
+                clear > 0.6,
+                "a lantern at {p} {clear} m off a road or sidewalk"
+            );
+            assert!(terrain.drive_at(p).is_none());
+            for d in terrain.drives.iter().filter(|d| d.mouth.distance(p) < 20.0) {
+                assert!(d.mouth.distance(p) > 2.5, "a lantern at {p} by a drive");
+            }
+            for g in &terrain.gates {
+                assert!(g.distance(p) > 2.5, "a lantern at {p} by a gate");
+            }
+            let village = (houses.get(&cell(p)).into_iter().flatten())
+                .filter(|h| h.distance(p) < 60.0)
+                .count()
+                >= 1;
+            assert!(
+                village,
+                "a lantern at {p} out of the built-up land (no building near)"
+            );
+            for other in &terrain.lanterns[i + 1..] {
+                assert!(
+                    other.at.distance(p) > 19.0,
+                    "lanterns at {p} and {}",
+                    other.at
+                );
+            }
+            assert!(
+                obstacles
+                    .near(p, 0.5)
+                    .any(|b| b.center == p && b.half == Vec2::splat(POLE)),
+                "a lantern at {p} not solid"
+            );
+        }
+    }
+}

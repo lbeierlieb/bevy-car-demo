@@ -40,6 +40,7 @@ pub mod icon;
 pub mod input;
 pub mod items;
 pub mod lanes;
+pub mod lanterns;
 pub mod laptop;
 pub mod local_time;
 pub mod logs;
@@ -188,6 +189,7 @@ impl Plugin for CorePlugin {
                 sky::SkyPlugin,
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
+                lanterns::LanternLightsPlugin,
                 traffic::lights::LightsPlugin,
                 traffic::parked::ShowParkedPlugin,
                 rail::show::ShowTrainsPlugin,

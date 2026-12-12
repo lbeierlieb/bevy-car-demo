@@ -168,6 +168,8 @@ pub struct Terrain {
     pub gates: Vec<Vec2>,
     /// The things in the gardens (`crate::things`).
     pub things: Vec<crate::things::Thing>,
+    /// The street lanterns along the village roads (`crate::lanterns`).
+    pub lanterns: Vec<crate::lanterns::Lantern>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
     pub rail_lines: Vec<RailLine>,
     /// The bushes and small trees of the front gardens.

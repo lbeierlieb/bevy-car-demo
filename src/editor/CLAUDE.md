@@ -146,6 +146,14 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   and the way to it stay free), borders, houses, roads (`OFF_ROAD`), water and each
   other (`format::thing::REACH`); the open country's trees and hedges keep off them as
   off houses. Drawn in code into the objects mesh; costs: `things_cost` (ignored).
+- **Street lanterns** (`tools/bake/src/lanterns.rs`, its header has the rules; the
+  game's `src/lanterns.rs`, lights in the `visuals` skill's night.md): along village
+  roads every 30–40 m on one side, on the verge `OFF_ROAD` off the road's edge or just
+  behind the sidewalk, clear of drives' mouths, gates and paths (`CLEAR`), junctions
+  (`JUNCTION`), races' grids and checkpoints (`RACE`, the `events.cfg` beside the output,
+  as the open country), fences, houses, things, trees and water. The pole is solid (a
+  box in `obstacles::build`): a lantern by the ring's grid once held AI racers up (if an
+  AI or event test fails over a lantern, widen the keep-outs, never the test).
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

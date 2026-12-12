@@ -363,6 +363,9 @@ frames (fewer and the first shot after a build still shows "Starting"), from abo
   `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
 - The village east: `EYE="1915,735,45,1957,800"`, street `EYE="1953.9,769.8,1.8,1959.2,841.0,1"`.
 - Sidewalks both sides: `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
+- Street lanterns at night: a night config dir (see "Lamps"), `EYE="2991,-252.8,1.7,
+  3033.4,-267.7,1"`; `CAR_SIM_NO_STREET_LIGHTS=1` leaves the pool of lights out, with
+  `FRAMETIMES=100` to compare.
 - A back garden with a patio, shed, trampolines, a washing line and firewood (the
   things in the gardens), from 9 m: `EYE="-2768,-1752,9,-2767,-1774"`. Low eyes in a
   garden often stand in a house: find a garden's things in `Terrain::things` and look

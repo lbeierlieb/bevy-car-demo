@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 37 {
+        if version != 38 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -577,6 +577,17 @@ impl Terrain {
                 Ok(crate::things::Thing { kind, at, angle })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        // A street lantern: where, which way its arm reaches.
+        let lanterns = (0..r.count(3 * 4)?)
+            .map(|_| {
+                let at = r.point(&layout)?;
+                let angle = r.f32()?;
+                if !angle.is_finite() {
+                    return Err(format!("a lantern turned {angle}"));
+                }
+                Ok(crate::lanterns::Lantern { at, angle })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -596,6 +607,7 @@ impl Terrain {
             drives,
             gates,
             things,
+            lanterns,
             rail_lines,
             plants,
             junction_lines,
@@ -835,7 +847,7 @@ mod tests {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives or gates.
-        out.truncate(out.len() - 52);
+        out.truncate(out.len() - 56);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -908,6 +920,9 @@ mod tests {
         u32s(&mut out, 1);
         out.push(format::thing::SHED);
         floats(&mut out, &[25.0, 36.0, 0.0]);
+        // A lantern beside the road.
+        u32s(&mut out, 1);
+        floats(&mut out, &[6.0, 30.0, std::f32::consts::PI]);
         out
     }
 
@@ -930,6 +945,8 @@ mod tests {
         // And the shed.
         assert_eq!(terrain.things.len(), 1);
         assert_eq!(terrain.things[0].kind, format::thing::SHED);
+        // And the lantern.
+        assert_eq!(terrain.lanterns.len(), 1);
     }
 
     /// A parking lot reads as written: paved land use inside it, its own surface on the

@@ -54,6 +54,20 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   changes. All heads are spawned at once, again when the `Network` changes (the server's
   map).
 
+## Street lanterns (`lanterns.rs`)
+
+Placed by the bake along village roads (see "Plots" in `src/editor/CLAUDE.md`), drawn
+into each chunk's objects mesh, the lamp's glass into the glowing windows' mesh (so it
+glows by `Darkness` as windows do). Real light only from a pool of `POOL` shadowless
+`SpotLight`s pointing down (`LanternLightsPlugin`, the game only), moved each frame to
+the lanterns nearest the camera (`lanterns::nearest`), each fading with its distance
+towards the first lantern not lit (`FADE`): a light moving over is dark when it moves,
+so nothing pops. Hidden by day. With our car's four that's 12 spot lights at most.
+- `CAR_SIM_NO_STREET_LIGHTS` (env) spawns no pool: for comparing frame times.
+- Cost in a shot (lavapipe, a night street, 50 frames): about 1 % with the pool against
+  without. `WGPU_SETTINGS_PRIO=webgl2` quits in shots here on a 306 MB "general mesh
+  slab" also without lanterns or garden things (the backlog).
+
 ## Houses (`buildings.rs`)
 
 - Walls stand on each outline's fitted rectangle (`Footprint`); the kind is by the
