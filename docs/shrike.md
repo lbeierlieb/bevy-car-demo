@@ -31,6 +31,14 @@ are" in `CLAUDE.md`).
 - The DCT has 8 speeds (7 on the R). The 3.6's manual has 6 speeds.
 - Only the flat six fits the rear bay to begin with.
 
+## Fuel (user's decision)
+
+All three need 98 RON. Factory ECUs are calibrated for `PUMP_OCTANE` (95) today, and every
+car comes with 95 in the tank. The flat six's versions get a fuel grade of their own: their
+factory tune is calibrated for it (`Ecu::calibrated`), and the car comes filled with it. On
+95 the engines knock, as any tune does on fuel below what it was set for. The gas station's
+window says which grade a car needs.
+
 ## Steps
 
 Each step is one or more commits that pass `check.sh`.
@@ -55,7 +63,7 @@ Each step is one or more commits that pass `check.sh`.
      (`Panel::Bonnet`). The front trunk becomes the cargo hold.
    - The radiators stay in the nose (`Nose`).
 2. **A flat-six family** with three versions (3.6, 4.0, 3.7 TT): heads, a manifold for
-   each bank, twin turbos on the TT (`turbos: 2`). Bake their stock maps and add a test of
+   each bank, twin turbos on the TT (`turbos: 2`), the 98 RON grade (see "Fuel"). Bake their stock maps and add a test of
    their numbers.
 3. **A dual-clutch gearbox**, a third kind beside the manual and the automatic.
    - Two clutches with the next gear preselected; a shift hands the torque over with
