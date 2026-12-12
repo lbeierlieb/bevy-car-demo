@@ -85,9 +85,14 @@ pub(super) struct LotGrid(std::sync::Arc<Vec<(u32, u32)>>);
 
 impl LotGrid {
     pub(super) fn new(lots: &[Lot], layout: &Layout) -> Self {
+        Self::of_bounds(lots.iter().map(Lot::bounds), layout)
+    }
+
+    /// The same for anything with these bounds (lower and upper corners), by its place.
+    pub(super) fn of_bounds(bounds: impl Iterator<Item = (Vec2, Vec2)>, layout: &Layout) -> Self {
         let mut pairs = Vec::new();
-        for (k, lot) in lots.iter().enumerate() {
-            let (a, b) = (layout.chunk_of(lot.lo), layout.chunk_of(lot.hi));
+        for (k, (lo, hi)) in bounds.enumerate() {
+            let (a, b) = (layout.chunk_of(lo), layout.chunk_of(hi));
             for cz in a.y.max(0)..=b.y.min(layout.chunks_z as i32 - 1) {
                 for cx in a.x.max(0)..=b.x.min(layout.chunks_x as i32 - 1) {
                     pairs.push((

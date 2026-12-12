@@ -12,9 +12,10 @@
 //! corner's, else one inside a corner on its surface, else a grid corner at the
 //! terrain's height. Bridges and waterways aren't cut.
 //!
-//! Parking lots (`Terrain::lots`) are cut along their outlines too, but they lie on the
-//! terrain's own triangles: the pieces inside one only take its colour, and points on its
-//! outline the terrain's height (or a road's or corner's where they cross).
+//! Parking lots (`Terrain::lots`) and drives (`Terrain::drives`) are cut along their
+//! outlines too, but they lie on the terrain's own triangles: the pieces inside one only
+//! take its colour, and points on its outline the terrain's height (or a road's or
+//! corner's where they cross).
 
 use std::collections::HashSet;
 
@@ -51,6 +52,8 @@ enum Part {
     Corner(usize),
     /// A parking lot, by its place in `Terrain::lots`.
     Lot(usize),
+    /// A drive or path, by its place in `Terrain::drives`.
+    Drive(usize),
 }
 
 /// What of the roads lies on a chunk: the triangles they cover it with (in the xz plane)
@@ -68,8 +71,9 @@ struct Cover {
     /// The outlines so far, either way round (the triangulation fails on a constraint
     /// added twice once the first was split).
     seen: HashSet<[[u64; 2]; 2]>,
-    /// The parking lots reaching into the chunk, by their place in `Terrain::lots`.
-    lots: Vec<(usize, Lot)>,
+    /// The parking lots and drives reaching into the chunk, by their place in
+    /// `Terrain::lots` or `Terrain::drives` (`Part::Lot` or `Part::Drive`), drives first.
+    lots: Vec<(Part, Lot)>,
 }
 
 impl Cover {
@@ -213,7 +217,7 @@ impl Cover {
             let at = p.as_vec2();
             (self.lots.iter())
                 .find(|(_, lot)| lot.contains(at))
-                .map(|&(k, _)| Part::Lot(k))
+                .map(|&(part, _)| part)
         })
     }
 
@@ -223,7 +227,7 @@ impl Cover {
         let mut best: [Option<f64>; 2] = [None, None];
         for &k in &self.outline_cells[self.cell_of(p)] {
             let ([a, b], part) = self.outlines[k as usize];
-            if matches!(part, Part::Lot(_)) {
+            if matches!(part, Part::Lot(_) | Part::Drive(_)) {
                 continue;
             }
             let (a2, d) = (a.xz(), b.xz() - a.xz());
@@ -328,6 +332,7 @@ impl RoadRibbons {
                 let color = match part {
                     Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
                     Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
+                    Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                     _ => color(c, tri, normal.y),
                 };
                 mesh.triangle(tri, color);
@@ -423,6 +428,7 @@ impl RoadRibbons {
             let color = match part {
                 Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
                 Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
+                Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                 _ => color(c, tri, normal.y.abs()),
             };
             mesh.triangle(tri, color);
@@ -513,19 +519,21 @@ impl RoadRibbons {
                 cover.outline(w[0], w[1], part);
             }
         }
-        // The parking lots last: their outlines but where they lie under a road (the
-        // terrain's height there is found on the grid: `y` has none).
-        for k in terrain.lots_in_chunk(index) {
-            let lot = &terrain.lots[k];
+        // The drives and the parking lots last: their outlines but where they lie under
+        // a road (the terrain's height there is found on the grid: `y` has none).
+        let drives =
+            (terrain.drives_in_chunk(index)).map(|k| (Part::Drive(k), &terrain.drives[k].area));
+        let lots = (terrain.lots_in_chunk(index)).map(|k| (Part::Lot(k), &terrain.lots[k]));
+        for (part, lot) in drives.chain(lots) {
             let under = |p: Vec2| terrain.under_road(p, 0.05);
             for w in lot.rings.iter().flat_map(|r| r.windows(2)) {
                 if under(w[0]) && under(w[1]) && under((w[0] + w[1]) / 2.0) {
                     continue;
                 }
                 let at = |p: Vec2| Vec3::new(p.x, f32::NAN, p.y);
-                cover.outline(at(w[0]), at(w[1]), Part::Lot(k));
+                cover.outline(at(w[0]), at(w[1]), part);
             }
-            cover.lots.push((k, lot.clone()));
+            cover.lots.push((part, lot.clone()));
         }
         cover
     }

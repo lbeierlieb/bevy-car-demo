@@ -107,7 +107,8 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 34 {
+        // (34: the files before drives and gates.)
+        if version != 34 && version != 35 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -538,6 +539,33 @@ impl Terrain {
             }
             rail_lines.push(line);
         }
+        // A drive or a path to a door: its kind, its house, its mouth and end, its width.
+        let count = if version >= 35 {
+            r.count(1 + 4 + 5 * 4)?
+        } else {
+            0
+        };
+        let mut drives = Vec::with_capacity(count);
+        for _ in 0..count {
+            let byte = r.u8()?;
+            let kind =
+                DriveKind::from_byte(byte).ok_or_else(|| format!("no drive is of kind {byte}"))?;
+            let house = r.u32()? as usize;
+            if house >= buildings.len() {
+                return Err(format!("a drive of building {house}"));
+            }
+            let (mouth, end) = (r.point(&layout)?, r.point(&layout)?);
+            let width = r.f32()?;
+            if !(0.3..=10.0).contains(&width) || mouth.distance(end) > 100.0 {
+                return Err(format!("a drive {width} m wide from {mouth} to {end}"));
+            }
+            drives.push(Drive::new(kind, house, mouth, end, width));
+        }
+        let drive_grid = lots::LotGrid::of_bounds(drives.iter().map(|d| d.area.bounds()), &layout);
+        // A gate.
+        let gates = (0..if version >= 35 { r.count(8)? } else { 0 })
+            .map(|_| r.point(&layout))
+            .collect::<Result<Vec<Vec2>, String>>()?;
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -553,6 +581,9 @@ impl Terrain {
             corners,
             lot_grid,
             lots,
+            drive_grid,
+            drives,
+            gates,
             rail_lines,
             plants,
             junction_lines,
@@ -786,13 +817,13 @@ mod tests {
     }
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
-    /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree
-    /// and a parking lot.
+    /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree,
+    /// a parking lot, a railway line, a drive and a gate.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
-        // parking lots or railway lines.
-        out.truncate(out.len() - 40);
+        // parking lots, railway lines, drives or gates.
+        out.truncate(out.len() - 48);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -854,7 +885,32 @@ mod tests {
         floats(&mut out, &[-100.0, 40.0, 0.0, 100.0, 40.0, 0.0]);
         u32s(&mut out, 1);
         floats(&mut out, &[150.0]);
+        // A concrete drive beside the house, and a gate.
+        u32s(&mut out, 1);
+        out.push(1);
+        u32s(&mut out, 0);
+        floats(&mut out, &[35.0, 4.0, 35.0, 15.0, 2.8]);
+        u32s(&mut out, 1);
+        floats(&mut out, &[25.0, 18.0]);
         out
+    }
+
+    /// A drive reads as written: paved land use on it, its own surface, its house; and the
+    /// gate.
+    #[test]
+    fn a_drive_is_paved_land_of_its_kind() {
+        use crate::physics::surface::Surface;
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
+        let terrain = Terrain::parse(&file).unwrap();
+        assert_eq!(terrain.drives.len(), 1);
+        let drive = terrain
+            .drive_at(Vec2::new(35.5, 10.0))
+            .expect("on the drive");
+        assert_eq!((drive.kind, drive.house), (DriveKind::Concrete, 0));
+        assert!(terrain.drive_at(Vec2::new(37.0, 10.0)).is_none());
+        assert_eq!(terrain.land_class(35.5, 10.0), PAVED);
+        assert_eq!(terrain.surface(35.5, 10.0), Surface::Asphalt);
+        assert_eq!(terrain.gates, vec![Vec2::new(25.0, 18.0)]);
     }
 
     /// A parking lot reads as written: paved land use inside it, its own surface on the

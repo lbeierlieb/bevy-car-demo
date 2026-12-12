@@ -17,6 +17,7 @@ use crate::relief::{Feature, Waves};
 mod bridges;
 mod corners;
 mod cut;
+pub mod drives;
 pub mod edge;
 mod file;
 mod fixtures;
@@ -36,6 +37,7 @@ pub mod water;
 
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
 pub use corners::Corner;
+pub use drives::{Drive, DriveKind};
 pub use file::fingerprint;
 pub use lots::Lot;
 pub use mesh::{FlatMesh, ground_color, hash};
@@ -158,6 +160,12 @@ pub struct Terrain {
     /// The parking lots (`lots.rs`), and which reach into each chunk.
     pub lots: Vec<Lot>,
     lot_grid: lots::LotGrid,
+    /// The driveways and the paths to the doors (`drives.rs`), and which reach into each
+    /// chunk.
+    pub drives: Vec<Drive>,
+    drive_grid: lots::LotGrid,
+    /// The gates in the front fences (before the doors).
+    pub gates: Vec<Vec2>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
     pub rail_lines: Vec<RailLine>,
     /// The bushes and small trees of the front gardens.
@@ -671,9 +679,10 @@ impl Terrain {
     }
 
     /// Land use class at (x, z) (classes as in `tools/bake`; past the map's edge the
-    /// nearest chunk's): paved in a parking lot, else its cell's.
+    /// nearest chunk's): paved in a parking lot or on a drive, else its cell's.
     pub fn land_class(&self, x: f32, z: f32) -> u8 {
-        if self.lot_at(Vec2::new(x, z)).is_some() {
+        let p = Vec2::new(x, z);
+        if self.lot_at(p).is_some() || self.drive_at(p).is_some() {
             return PAVED;
         }
         self.cell_class(x, z)
@@ -985,6 +994,8 @@ impl Terrain {
                 Surface::Water
             } else if let Some(lot) = self.lot_at(p) {
                 lot.kind.surface()
+            } else if let Some(drive) = self.drive_at(p) {
+                drive.kind.surface()
             } else {
                 land_surface(self.cell_class(x, z))
             };
