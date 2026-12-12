@@ -95,6 +95,7 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::Seat(_) => 150,
         Kind::Gadget(_) => 120,
         Kind::Horn => 40,
+        Kind::Deadening => 120,
         // A rim and a tire, each worth its own.
         Kind::Wheel => 0,
         Kind::Rim => 80,

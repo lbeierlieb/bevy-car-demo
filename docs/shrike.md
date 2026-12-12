@@ -17,7 +17,8 @@ are" in `CLAUDE.md`).
 - No rear-wheel steering (user's decision, for now).
 - No direct injection yet (user's decision): the TT will miss its torque targets the way the
   D23T does (it's knock-limited on boost).
-- The R leaves the factory without sound deadening (see below). It has a fixed big rear
+- The R leaves the factory without sound deadening (see "Sound deadening" in
+  `src/catalogue/CLAUDE.md`). It has a fixed big rear
   wing (angle in `CarBuild::wing`) and a front splitter, but no moving aero.
 - One shell for every trim, as the Pipit's. The wide trims come with widebody fenders,
   welded rear flares and wide-track subframes (`TrimSpec::wide`).
@@ -43,17 +44,6 @@ window says which grade a car needs.
 
 Each step is one or more commits that pass `check.sh`.
 
-0. **Sound deadening as a part** (any car, user's decision). Today the cabin's insulation
-   is a fixed number per chassis (`Chassis::insulation`, used by `audio/paths.rs`).
-   - A removable part on the body: closed cars come with it, and the Shrike R comes
-     without it.
-   - The part carries the insulation the chassis has now. The bare shell keeps a lower
-     value (glass and panels still block some sound).
-   - The part has a mass, so taking it off makes the car lighter. It's sold and fitted at
-     car workshops and the chassis shop.
-   - Saved cars without the slot get the part (or the cabin gets louder after an update).
-     Open cars (the Skerry) get no slot.
-   - The insulation the build ends up with goes on the wire. `PROTOCOL` bump.
 1. **A factory rear-engine bay**: the chassis' own bay behind the rear axle, lengthwise,
    with the gearbox ahead of the engine.
    - Check whatever assumes the gearbox sits behind the engine or the bay sits in front:

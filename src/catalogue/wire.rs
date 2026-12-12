@@ -518,6 +518,7 @@ tagged!(Kind {
     30 => Knuckle,
     31 => Gadget(gadget),
     32 => Horn,
+    33 => Deadening,
 });
 
 tagged!(Does {

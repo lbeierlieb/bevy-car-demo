@@ -257,6 +257,9 @@ pub enum Kind {
     Gadget(Gadget),
     /// The horn (every road car has a slot for one: see `Horn`).
     Horn,
+    /// Sound deadening: the mats and foam lining a road car's shell, made for its chassis.
+    /// Without it the cabin lets more of the engine and the road in (`CarBuild::deadened`).
+    Deadening,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -264,7 +267,8 @@ pub enum Kind {
 pub enum Does {
     /// The catalogue's chassis (by its place).
     Chassis(usize),
-    /// A seat: only there (its mass counts).
+    /// A seat, sound deadening: only there (its mass counts; what sound deadening does is
+    /// its kind's, `CarBuild::deadened`).
     Nothing,
     /// A body panel, and what it does to the air.
     Body(Aero),
@@ -982,6 +986,7 @@ impl Item {
         // is driven then: `driveline`).
         let holder = powertrain(catalogue, self);
         build.rear_bay = (!std::ptr::eq(holder, self)).then_some(holder.def);
+        build.deadened = self.find(catalogue, Kind::Deadening).is_some();
         if let Some(gearbox) = holder.find(catalogue, Kind::Gearbox) {
             let Does::Gearbox(g) = gearbox.def(catalogue).does else {
                 return Err(Unfit("not a gearbox".into()));

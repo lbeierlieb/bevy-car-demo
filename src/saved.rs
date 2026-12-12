@@ -21,9 +21,9 @@
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
 //! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
-//! engine part or horn slot new (`fill_new_slots`: an engine part slot filled with the
-//! engine version's factory part where it's in a long block, else its first part, a horn
-//! slot with the chassis' first trim's horn; a required slot left empty is saved as
+//! engine part, horn or sound deadening slot new (`fill_new_slots`: an engine part slot
+//! filled with the engine version's factory part where it's in a long block, else its
+//! first part, a horn or sound deadening slot with the chassis' first trim's; a required slot left empty is saved as
 //! `empty=<slot>` on its part's line and stays empty). Anything else
 //! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
 //! saved in another is refused (see `read`).
@@ -486,12 +486,12 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot and horn slot of `item` (a part read, inside a long block of
+/// Every engine part slot, horn slot and sound deadening slot of `item` (a part read, inside a long block of
 /// the engine version `engine` (family, version) if it's in one) that must be filled and
 /// isn't, unless saved empty (named in `empty`: one added since the car was saved),
 /// filled: an engine part slot inside a long block with that engine version's factory
 /// part (its own injectors), one elsewhere with its first part (the stock one), a horn
-/// slot with its chassis' first trim's horn; each part put in filled so all through. Its
+/// or sound deadening slot with its chassis' first trim's; each part put in filled so all through. Its
 /// parts already fitted were seen to as they were read.
 fn fill_new_slots(
     catalogue: &Catalogue,
@@ -584,16 +584,17 @@ fn fill_slots_in(
                             .is_none_or(|block| crate::items::made_for_block(catalogue, def, block))
                 })
             }
-            // The horn the chassis' first trim has (any horn otherwise).
-            (None, Kind::Horn) if slot.required => {
+            // The horn and the sound deadening the chassis' first trim has (any that
+            // fits otherwise).
+            (None, kind @ (Kind::Horn | Kind::Deadening)) if slot.required => {
                 let stock = (catalogue.trims.iter())
                     .find(|trim| trim.car.def == item.def)
                     .and_then(|trim| {
                         let slots = &catalogue.defs[trim.car.def].slots;
                         (slots.iter().zip(&trim.car.slots))
-                            .find(|(slot, _)| slot.kind == Kind::Horn)
-                            .and_then(|(_, horn)| horn.as_ref())
-                            .map(|horn| horn.def)
+                            .find(|(slot, _)| slot.kind == kind)
+                            .and_then(|(_, part)| part.as_ref())
+                            .map(|part| part.def)
                     });
                 stock.or_else(|| (catalogue.defs.iter()).position(|def| slot.takes(def)))
             }
@@ -982,6 +983,50 @@ mod tests {
         assert_eq!(before.len() + 2, text.lines().count());
         let (read, _) = read(&catalogue, &(before.join("\n") + "\n")).expect("a car");
         assert_eq!(read, spec);
+    }
+
+    /// A car saved before the sound deadening's slot was there gets its chassis' stock
+    /// deadening; one saved with it taken out comes back without.
+    #[test]
+    fn sound_deadening_is_filled_in_only_where_it_was_never_taken_out() {
+        use crate::items::Kind;
+        let catalogue = crate::catalogue::builtin();
+        let (spec, car) = car(0, 0);
+        assert!(spec.car.find(&catalogue, Kind::Deadening).is_some());
+        let text = write(&catalogue, &spec, &Condition::of(&car));
+        let before: Vec<&str> = (text.lines())
+            .filter(|line| !line.contains("\tSound deadening\t"))
+            .collect();
+        assert_eq!(before.len() + 1, text.lines().count());
+        let (read_back, _) = read(&catalogue, &(before.join("\n") + "\n")).expect("a car");
+        assert_eq!(read_back, spec);
+        // Taken out.
+        let mut tree = spec.car.clone();
+        let slots = tree.def(&catalogue).slots.clone();
+        for (slot, place) in slots.iter().zip(&mut tree.slots) {
+            if slot.kind == Kind::Deadening {
+                *place = None;
+            }
+        }
+        let setup = CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        assert!(!setup.build.deadened);
+        // Lighter by what it weighs.
+        let deadening = (catalogue.defs.iter())
+            .find(|def| def.kind == Kind::Deadening && def.id == "vireo.sound-deadening")
+            .expect("the Vireo's")
+            .mass;
+        let lighter = car.setup.mass_with(0.0) - setup.mass_with(0.0);
+        assert!(
+            (lighter - deadening).abs() < 0.01,
+            "{lighter} kg, {deadening} kg"
+        );
+        let bare = CarSpec::of(&setup);
+        let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        let text = write(&catalogue, &bare, &Condition::of(&car));
+        let (read_back, _) = read(&catalogue, &text).expect("a car");
+        // (A car only looked at has no engine maps: its tree and build are what count.)
+        assert_eq!(read_back.car, bare.car);
+        assert!(!read_back.build.deadened);
     }
 
     /// What's in a part gone from the catalogue goes with it.

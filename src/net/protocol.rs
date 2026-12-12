@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 200;
+pub const PROTOCOL: u32 = 201;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -696,6 +696,7 @@ impl Wire for CarBuild {
         self.camber.put(out);
         self.pressure.put(out);
         self.rear_bay.put(out);
+        self.deadened.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let catalogue = r.catalogue()?;
@@ -718,6 +719,7 @@ impl Wire for CarBuild {
             ride_height: [0.0; 2],
             wing: 0.0,
             rear_bay: r.get()?,
+            deadened: r.get()?,
         };
         let chassis = catalogue.chassis.get(build.chassis)?;
         let fine = build.paint < catalogue.paints.len()

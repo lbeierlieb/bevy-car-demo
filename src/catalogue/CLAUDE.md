@@ -393,6 +393,21 @@ numbers are assumptions.
   `Looks`; traffic honks with its chassis' stock horn.
 - `Chassis::mass` is less the stock horn's, so factory cars weigh what they did.
 
+## Sound deadening
+
+User's decisions: removable on every road car (not the Skerry), to save weight; it
+changes what's heard in the cabin; the Shrike R (`docs/shrike.md`) leaves the factory
+without it. Its numbers are assumptions.
+- `Kind::Deadening` (`Does::Nothing`: what it does is its kind's), made per chassis
+  (`<id>.sound-deadening`), a required slot after the horn, so trims and cars saved
+  before it have it; taken out, a car is saved with it empty and stays so.
+- Its mass is `deadening_mass` (bigger and quieter shells carry more); `Chassis::mass`
+  is without it, so factory cars weigh what they did. It hangs at the shell's centre.
+- `CarBuild::deadened` (on the wire) says whether it's in: the cabin keeps `BARE` of the
+  shell's `Chassis::insulation` without it (see "Inside and outside" in
+  `src/audio/CLAUDE.md`).
+- Car workshops sell it (the shops file).
+
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock

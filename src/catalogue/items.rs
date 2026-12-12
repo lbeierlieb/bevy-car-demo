@@ -461,9 +461,16 @@ fn running_gear(
     }
     slots.push(slot("ECU", Kind::Ecu, true));
     slots.extend(gadget_slots());
-    // A horn on every road car (not the race car); any horn fits.
+    // A horn on every road car (not the race car); any horn fits. Sound deadening made for
+    // the chassis, likewise.
     if !layout.formula {
         slots.push(slot("Horn", Kind::Horn, true));
+        slots.push(own(
+            "Sound deadening",
+            Kind::Deadening,
+            true,
+            "sound-deadening",
+        ));
     }
     slots
 }
@@ -678,6 +685,17 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
     ),
 ];
 const CENTRE_MASS: f32 = 8.0;
+
+/// Sound deadening's mass (kg) per square metre of a shell's floor (its wheelbase times
+/// its width) at the most insulation (`Chassis::insulation`).
+const DEADENING_MASS: f32 = 12.0;
+
+/// What a road car's sound deadening weighs (kg): more on a bigger shell, and on a quieter
+/// one. The shells' masses are without it.
+pub(super) fn deadening_mass(chassis: &Chassis) -> f32 {
+    let floor = chassis.wheelbase * chassis.body.width;
+    (DEADENING_MASS * floor * chassis.insulation * 10.0).round() / 10.0
+}
 
 /// An engine subframe's mass (kg): the frame and engine mounts, a firewall behind the
 /// seats, the shift cables, and the coolant lines (with their coolant) from the radiator,
@@ -1313,6 +1331,15 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                     .slots(panel_slots(car, panel))
                     .painted());
             }
+            add(Def::new(
+                &format!("{id}.sound-deadening"),
+                "Sound deadening",
+                Kind::Deadening,
+                Does::Nothing,
+                [1.2, 0.6, 0.4],
+                deadening_mass(chassis),
+            )
+            .on(&format!("{id}.sound-deadening")));
             // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider
             // (or as the car's wide-track subframes need).
             let wider = car.wide.map_or(ARCH_WIDER, |wide| wide.arches);
@@ -2166,6 +2193,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Knuckle => "knuckle.standard".into(),
                     Kind::Horn => format!("horn.{}", model.horn.slug()),
+                    Kind::Deadening => format!("{id}.sound-deadening"),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])

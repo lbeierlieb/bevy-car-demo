@@ -1671,7 +1671,11 @@ fn update_engine(
         _ => engine.targets.ground(),
     };
     engine.targets.set_ground(ground);
-    let cabin = paths::CabinShape::of_bay(looks.build.chassis(), looks.build.bay());
+    let cabin = paths::CabinShape::of_bay(
+        looks.build.chassis(),
+        looks.build.bay(),
+        looks.build.deadened,
+    );
     listening.0.set(inside, cabin);
 }
 

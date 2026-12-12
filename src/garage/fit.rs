@@ -2221,7 +2221,7 @@ fn old_rows(
 fn group(kind: Kind) -> &'static str {
     match kind {
         Kind::Body(_) | Kind::Flares => "Body",
-        Kind::Seat(_) => "Interior",
+        Kind::Seat(_) | Kind::Deadening => "Interior",
         Kind::Gadget(_) | Kind::Ecu | Kind::Horn => "Electronics",
         Kind::Wheel | Kind::Rim | Kind::Tire => "Wheels",
         Kind::Brake => "Brakes",
@@ -2404,6 +2404,9 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::EngineSubframe(_) => "Moves the engine behind the seats".into(),
         Does::Horn(horn) => horn.about().into(),
+        Does::Nothing if def.kind == Kind::Deadening => {
+            "Keeps the engine and the road out of the cabin".into()
+        }
         _ => return None,
     })
 }

@@ -506,7 +506,7 @@ fn harlow() -> Car {
                 driven"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 815.4,
+        mass: 784.1,
         mass_at: 1.36,
         cg_height: 0.5,
         wheelbase: 2.72,
@@ -800,7 +800,7 @@ fn corwin() -> Car {
                 drum brakes at the back and narrow tires"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 545.5,
+        mass: 525.6,
         mass_at: 1.21,
         cg_height: 0.52,
         wheelbase: 2.74,
@@ -1031,7 +1031,7 @@ fn bothy() -> Car {
                 tunnel for a propeller shaft"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 920.2,
+        mass: 897.7,
         mass_at: 1.12,
         cg_height: 0.64,
         wheelbase: 2.575,
@@ -1247,7 +1247,7 @@ fn aldine() -> Car {
                 or the torquey 2.4, through a long-legged five-speed"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 730.2,
+        mass: 691.3,
         mass_at: 1.12,
         cg_height: 0.53,
         wheelbase: 2.74,
@@ -1466,7 +1466,7 @@ fn tessel() -> Car {
         // The bare shell, without the parts on it and the seats (see `items`: 50 kg with
         // them, placed by the eyes, the car's centre
         // where it was).
-        mass: 622.6,
+        mass: 599.0,
         mass_at: 1.0527,
         cg_height: 0.52,
         wheelbase: 2.57,
@@ -1679,7 +1679,8 @@ fn vireo() -> Car {
         // The bare shell, without the parts on it and the seats (see `items`: 50 kg with
         // them, placed by the eyes, the car's centre
         // where it was).
-        mass: 572.6,
+        // To the bit (`factory_bodies_weigh_what_the_shells_did`).
+        mass: 551.69995,
         mass_at: 1.2503,
         cg_height: 0.5,
         wheelbase: 2.57,
@@ -2108,7 +2109,7 @@ fn pipit() -> Car {
 }
 
 /// The Pipit's bare shell (kg) and where its centre is behind the front axle (m).
-const PIPIT_SHELL: f32 = 502.2;
+const PIPIT_SHELL: f32 = 478.0;
 const PIPIT_SHELL_AT: f32 = 1.07;
 
 /// The hatch's brakes; the later, heavier cars' are its kinds made for their weight and
@@ -2158,7 +2159,7 @@ fn merrow() -> Car {
                 side pipes and no roof to speak of"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 546.2,
+        mass: 537.8,
         mass_at: 1.42,
         cg_height: 0.46,
         wheelbase: 2.44,
@@ -2551,7 +2552,7 @@ fn linnet() -> Car {
                 nothing to carry it"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 381.6,
+        mass: 374.8,
         mass_at: 1.15,
         cg_height: 0.45,
         wheelbase: 2.265,
