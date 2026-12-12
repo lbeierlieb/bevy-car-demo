@@ -42,6 +42,7 @@ use bevy::shader::ShaderRef;
 use crate::graphics::{Crops, Graphics};
 use crate::terrain::{FlatMesh, Terrain, hash};
 use crate::wind::Wind;
+use std::sync::Arc;
 
 /// A kind of crop: the land class it grows on, its height (m), the colour of its top, of
 /// its ears (the tufts, the fringe's tips) and of its stems low down at the edge (the
@@ -893,6 +894,18 @@ pub fn canopy_kept(terrain: &Terrain, index: usize, outlines: &mut Outlines, mes
     }
 }
 
+/// Chunk `index` and the chunks round it (on the rectangle).
+fn around(terrain: &Terrain, index: usize) -> Vec<usize> {
+    let per_side = terrain.chunks_x();
+    let rows = terrain.chunk_count() / per_side;
+    let (cx, cz) = (index % per_side, index / per_side);
+    (cz.saturating_sub(1)..=(cz + 1).min(rows - 1))
+        .flat_map(|z| {
+            (cx.saturating_sub(1)..=(cx + 1).min(per_side - 1)).map(move |x| z * per_side + x)
+        })
+        .collect()
+}
+
 /// The soil under the crops in chunk `index`'s ground (`mesh`, drawn with their fields as
 /// grass, `Terrain::ground_mesh`): every ground triangle the crops' outline crosses is
 /// cut along it, and what's inside a crop's foot (its canopy and the band under its edge's
@@ -900,14 +913,7 @@ pub fn canopy_kept(terrain: &Terrain, index: usize, outlines: &mut Outlines, mes
 /// outside stays as it was (grass, or whatever else the land is). The outlines are the
 /// canopy's own (from or kept in `outlines`, this chunk's and its neighbours').
 pub fn soil(terrain: &Terrain, index: usize, outlines: &mut Outlines, mesh: &mut FlatMesh) {
-    let per_side = terrain.chunks_x();
-    let rows = terrain.chunk_count() / per_side;
-    let (cx, cz) = (index % per_side, index / per_side);
-    let around: Vec<usize> = (cz.saturating_sub(1)..=(cz + 1).min(rows - 1))
-        .flat_map(|z| {
-            (cx.saturating_sub(1)..=(cx + 1).min(per_side - 1)).map(move |x| z * per_side + x)
-        })
-        .collect();
+    let around = around(terrain, index);
     let mut any = false;
     for &c in &around {
         any |= outlines.get(terrain, c).is_some();
@@ -916,7 +922,7 @@ pub fn soil(terrain: &Terrain, index: usize, outlines: &mut Outlines, mesh: &mut
         return;
     }
     let outlines = &*outlines;
-    let outline = |c: usize| outlines.by_chunk.get(&c).and_then(Option::as_ref);
+    let outline = |c: usize| outlines.by_chunk.get(&c).and_then(Option::as_deref);
     // The feet reaching into the chunk (a cell round it), per cell their boxes touch.
     let cell = terrain.cell_size();
     let (lo, hi) = terrain.chunk_bounds(index);
@@ -1299,10 +1305,11 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, outlines: &mut Outlines, mesh: &mut Cr
     }
 }
 
-/// Chunks' outlines (`None`: no crop), kept while tufts near them are built.
+/// Chunks' outlines (`None`: no crop), kept while tufts near them are built. Shared (a
+/// chunk built on another thread takes the ones near it along: `around`, `merge`).
 #[derive(Default)]
 pub struct Outlines {
-    by_chunk: HashMap<usize, Option<Outline>>,
+    by_chunk: HashMap<usize, Option<Arc<Outline>>>,
 }
 
 impl Outlines {
@@ -1310,8 +1317,24 @@ impl Outlines {
     fn get(&mut self, terrain: &Terrain, chunk: usize) -> Option<&Outline> {
         self.by_chunk
             .entry(chunk)
-            .or_insert_with(|| Outline::new(terrain, chunk))
-            .as_ref()
+            .or_insert_with(|| Outline::new(terrain, chunk).map(Arc::new))
+            .as_deref()
+    }
+
+    /// The outlines kept of chunk `index` and the chunks round it (what building its
+    /// ground and canopy looks into), for a build elsewhere.
+    pub fn around(&self, terrain: &Terrain, index: usize) -> Self {
+        let by_chunk = (around(terrain, index).into_iter())
+            .filter_map(|c| Some((c, self.by_chunk.get(&c)?.clone())))
+            .collect();
+        Self { by_chunk }
+    }
+
+    /// Keeps the outlines `other` made too.
+    pub fn merge(&mut self, other: Self) {
+        for (chunk, outline) in other.by_chunk {
+            self.by_chunk.entry(chunk).or_insert(outline);
+        }
     }
 
     /// Whether `p` is inside crop `n`'s canopy (of the chunk whose squares it's in).

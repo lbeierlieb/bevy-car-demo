@@ -5,18 +5,27 @@
 //! along the roads (`delineators`, near the camera only).
 //!
 //! Streaming (`stream`): chunks whose middle is within the view distance's reach
-//! (`ViewDistance::reach`) are built nearest first, within `BUILD_BUDGET` a frame (at
-//! least one chunk). After a far move (a join, a race's start, a rescue, a shot's
-//! `PLACE`) every chunk missing within `NEAR_RING` of the camera is built at once,
-//! whatever the budget, and the rest within `FILL_BUDGET` a frame until nothing in reach
-//! is missing (about 110 chunks over ~45 frames, the longest ~50 ms; it logs "View at …
-//! filled"). It runs after the camera's move is propagated and before the asset events
-//! and visibility, so the new chunks are drawn in the frame the move lands; meshes placed
-//! at a chunk's middle get their `GlobalTransform` at spawn for that.
+//! (`ViewDistance::reach`) are built nearest first. A chunk's build (its meshes, several
+//! milliseconds: longer than a frame at a high frame rate) runs natively on bevy's async
+//! compute threads, `in_flight` at a time, and only the finished meshes are spawned on the
+//! main thread, so driving never waits for one. On the web (no threads) a chunk is built
+//! in the frame, within `BUILD_BUDGET` a frame (at least one). What a build reads is
+//! `Parts`, shared with the threads (the map's clone: cheap, see `Terrain::chunks_mut`).
+//!
+//! After a far move (a join, a race's start, a rescue, a shot's `PLACE`) every chunk
+//! missing within `NEAR_RING` of the camera is built at once (natively side by side, the
+//! frame waiting for them), and the rest as above (on the web within `FILL_BUDGET` a frame)
+//! until nothing in reach is missing (it logs "View at … filled"). It runs after the
+//! camera's move is propagated and before the asset events and visibility, so the new
+//! chunks are drawn in the frame they're spawned; meshes placed at a chunk's middle get
+//! their `GlobalTransform` at spawn for that.
+
+use std::sync::Arc;
 
 use bevy::asset::AssetEventSystems;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderDevice;
@@ -30,18 +39,21 @@ use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::trees::{Forest, TreeMesh};
 
-/// Chunks are built nearest first each frame until this much time has gone (s), at least
-/// one: a chunk (about 100 m square) takes 8 ms on average in the sandbox VM, a village's
-/// with its roads cut out of the ground up to about 12 ms, one in the fields less.
+/// On the web (chunks built in the frame), chunks are built nearest first each frame until
+/// this much time has gone (s), at least one: a chunk (about 100 m square) takes some 8 ms
+/// on average in the sandbox VM (`chunk_build_costs`), a village's up to about 15 ms, one
+/// in the fields less.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const BUILD_BUDGET: f32 = 0.004;
 /// A chunk missing this near the camera (m, to the chunk's nearest point) means a far
 /// move (a join, a race's start, a rescue across the map): every chunk missing within it
 /// is built at once, whatever the budget, so there's never a hole near the car. Up to 4
-/// chunks (the camera near a corner), about 50 ms; at 80 m it was 7 chunks, 76 ms, and
-/// 150 m about 16, 100–180 ms.
+/// chunks (the camera near a corner), about 50 ms one after another; at 80 m it was 7
+/// chunks, 76 ms, and 150 m about 16, 100–180 ms.
 const NEAR_RING: f32 = 50.0;
-/// The budget while the view fills after a far move (s), until nothing within the load
-/// distance is missing.
+/// On the web, the budget while the view fills after a far move (s), until nothing within
+/// the load distance is missing.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const FILL_BUDGET: f32 = 0.012;
 /// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
 /// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
@@ -86,8 +98,11 @@ pub struct WindowGlow(pub Handle<StandardMaterial>);
 #[derive(Resource)]
 pub struct ReflectorGlow(pub Handle<StandardMaterial>);
 
-#[derive(Resource)]
-struct Scenery {
+/// What chunks are built from: the map (a clone, without its obstacles, which a build
+/// doesn't need and which change with the parked cars) and its things by chunk. Shared
+/// with the builds running; made anew on `Reload`.
+struct Parts {
+    terrain: Terrain,
     roads: RoadRibbons,
     markings: Markings,
     buildings: Buildings,
@@ -97,6 +112,30 @@ struct Scenery {
     track: crate::rail::track::Track,
     forest: Forest,
     delineators: Delineators,
+}
+
+impl Parts {
+    fn new(terrain: &Terrain) -> Self {
+        let mut clone = terrain.clone();
+        clone.obstacles = Default::default();
+        Self {
+            roads: RoadRibbons::new(terrain),
+            markings: Markings::new(terrain),
+            buildings: Buildings::new(terrain),
+            fences: Fences::new(terrain),
+            things: crate::things::Things::new(terrain),
+            lanterns: crate::lanterns::Lanterns::new(terrain),
+            track: crate::rail::track::Track::new(terrain),
+            forest: Forest::new(terrain),
+            delineators: Delineators::new(terrain),
+            terrain: clone,
+        }
+    }
+}
+
+#[derive(Resource)]
+struct Scenery {
+    parts: Arc<Parts>,
     ground_material: Handle<StandardMaterial>,
     road_material: Handle<StandardMaterial>,
     /// The road markings' (its own, so night or wet looks can change it alone).
@@ -111,13 +150,27 @@ struct Scenery {
     /// Whether the loaded chunks have the crops' canopy (and the soil under it).
     canopy: bool,
     /// The crops' outlines of chunks near the loaded ones, kept for the canopy and the
-    /// ground of the chunks next to them (`crops::soil` looks into the neighbours').
+    /// ground of the chunks next to them (`crops::soil` looks into the neighbours'); a
+    /// build takes those near its chunk along and brings back the ones it made.
     outlines: crate::crops::Outlines,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
+    /// The chunks being built, by chunk index (dropping one cancels it).
+    building: HashMap<usize, Building>,
     /// While the view fills after a far move (a hole in `NEAR_RING`), until nothing
     /// within the load distance is missing.
     fill: Option<Fill>,
+}
+
+impl Scenery {
+    /// Every chunk built again (despawned, the builds running dropped).
+    fn clear(&mut self, commands: &mut Commands) {
+        for entity in self.loaded.iter_mut().filter_map(Option::take).flatten() {
+            commands.entity(entity).despawn();
+        }
+        self.building.clear();
+        self.outlines.clear();
+    }
 }
 
 /// How a view's filling went, logged once it's complete.
@@ -127,7 +180,7 @@ struct Fill {
     since: Instant,
     frames: u32,
     chunks: usize,
-    /// The longest frame's building (s).
+    /// The longest frame's streaming (s).
     worst: f32,
 }
 
@@ -147,15 +200,7 @@ fn setup(
     });
     commands.insert_resource(ReflectorGlow(reflector.clone()));
     commands.insert_resource(Scenery {
-        roads: RoadRibbons::new(&terrain),
-        markings: Markings::new(&terrain),
-        buildings: Buildings::new(&terrain),
-        fences: Fences::new(&terrain),
-        things: crate::things::Things::new(&terrain),
-        lanterns: crate::lanterns::Lanterns::new(&terrain),
-        track: crate::rail::track::Track::new(&terrain),
-        forest: Forest::new(&terrain),
-        delineators: Delineators::new(&terrain),
+        parts: Arc::new(Parts::new(&terrain)),
         ground_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.95,
             ..default()
@@ -182,6 +227,7 @@ fn setup(
         canopy: true,
         outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
+        building: HashMap::default(),
         fill: None,
     });
 }
@@ -231,26 +277,61 @@ fn reload(
     if reloads.read().count() == 0 {
         return;
     }
-    for entity in scenery.loaded.iter_mut().filter_map(Option::take).flatten() {
-        commands.entity(entity).despawn();
-    }
-    scenery.roads = RoadRibbons::new(&terrain);
-    scenery.markings = Markings::new(&terrain);
-    scenery.buildings = Buildings::new(&terrain);
-    scenery.fences = Fences::new(&terrain);
-    scenery.things = crate::things::Things::new(&terrain);
-    scenery.lanterns = crate::lanterns::Lanterns::new(&terrain);
-    scenery.track = crate::rail::track::Track::new(&terrain);
-    scenery.forest = Forest::new(&terrain);
-    scenery.delineators = Delineators::new(&terrain);
-    scenery.outlines.clear();
+    scenery.clear(&mut commands);
+    scenery.parts = Arc::new(Parts::new(&terrain));
     scenery.loaded = vec![None; terrain.chunk_count()];
 }
+
+/// A chunk being built: natively a task on bevy's async compute threads; on the web (no
+/// threads) built already, in the frame.
+#[cfg(not(target_arch = "wasm32"))]
+type Building = bevy::tasks::Task<Built>;
+#[cfg(target_arch = "wasm32")]
+type Building = Built;
+
+/// Starts building chunk `index`.
+fn start(parts: &Arc<Parts>, index: usize, options: Options, outlines: Outlines) -> Building {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let parts = parts.clone();
+        bevy::tasks::AsyncComputeTaskPool::get()
+            .spawn(async move { build_chunk(&parts, index, options, outlines) })
+    }
+    #[cfg(target_arch = "wasm32")]
+    build_chunk(parts, index, options, outlines)
+}
+
+/// Whether a build is done.
+fn is_done(building: &Building) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return building.is_finished();
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = building;
+        true
+    }
+}
+
+/// A build's chunk (waiting for it if it isn't done).
+fn finish(building: Building) -> Built {
+    #[cfg(not(target_arch = "wasm32"))]
+    return bevy::tasks::block_on(building);
+    #[cfg(target_arch = "wasm32")]
+    building
+}
+
+/// How many chunks are built at a time natively (besides a far move's near ring): as many
+/// as there are async compute threads.
+#[cfg(not(target_arch = "wasm32"))]
+fn in_flight() -> usize {
+    bevy::tasks::AsyncComputeTaskPool::get().thread_num().max(1)
+}
+
+type Outlines = crate::crops::Outlines;
 
 #[allow(clippy::too_many_arguments)]
 fn stream(
     mut commands: Commands,
-    terrain: Res<Terrain>,
     mut scenery: ResMut<Scenery>,
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
@@ -263,6 +344,7 @@ fn stream(
     let Ok(camera) = camera.single() else {
         return;
     };
+    let scenery = &mut *scenery;
     // How far chunks are loaded and kept follows the fog (the editors see far, and their
     // houses are detailed).
     let (load, unload) = (graphics.as_ref().map_or(ViewDistance::Far, |g| g.view)).reach();
@@ -271,14 +353,22 @@ fn stream(
     let crossfade = device.is_some_and(|device| crossfades(&device));
     if (scenery.detail, scenery.crossfade, scenery.canopy) != (detail, crossfade, canopy) {
         // Every chunk again with the other houses or crops.
-        for entity in scenery.loaded.iter_mut().filter_map(Option::take).flatten() {
-            commands.entity(entity).despawn();
-        }
+        scenery.clear(&mut commands);
         scenery.detail = detail;
         scenery.crossfade = crossfade;
         scenery.canopy = canopy;
-        scenery.outlines.clear();
     }
+    let materials = Materials {
+        water: water.as_ref().map(|w| &w.0),
+        trees: trees.as_ref().map(|t| &t.0),
+        crops: crops.as_ref().filter(|_| canopy).map(|c| &c.0),
+    };
+    let options = Options {
+        detailed: detail == Detail::Detailed,
+        crops: materials.crops.is_some(),
+    };
+    let parts = scenery.parts.clone();
+    let terrain = &parts.terrain;
     let eye = camera.translation().xz();
     let distance = |index: usize| {
         let (lo, hi) = terrain.chunk_bounds(index);
@@ -293,6 +383,10 @@ fn stream(
             }
         }
     }
+    // Builds the camera has left behind are dropped.
+    scenery
+        .building
+        .retain(|&index, _| distance(index) <= unload);
 
     let near = |index: usize| {
         let (lo, hi) = terrain.chunk_bounds(index);
@@ -306,53 +400,93 @@ fn stream(
         .filter(|&(_, _, d)| d < load)
         .collect();
     wanted.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)));
-    let start = Instant::now();
+    let start_time = Instant::now();
     if scenery.fill.is_none() && wanted.first().is_some_and(|&(_, near, _)| near) {
         scenery.fill = Some(Fill {
             at: eye,
-            since: start,
+            since: start_time,
             frames: 0,
             chunks: 0,
             worst: 0.0,
         });
     }
-    let wanted_count = wanted.len();
-    let mut built = 0;
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     let budget = if scenery.fill.is_some() {
         FILL_BUDGET
     } else {
         BUILD_BUDGET
     };
-    let mut outlines = std::mem::take(&mut scenery.outlines);
-    outlines.retain(|index| distance(index) < unload);
-    for (index, near, _) in wanted {
-        // At least one a frame.
-        if !near && built > 0 && start.elapsed().as_secs_f32() > budget {
+    scenery.outlines.retain(|index| distance(index) < unload);
+    // A finished build's meshes spawned.
+    let mut spawned = 0;
+    let mut land = |scenery: &mut Scenery, index: usize| {
+        let mut built = finish(scenery.building.remove(&index).unwrap());
+        let _span = crate::profile_span!("chunk spawned");
+        scenery.outlines.merge(std::mem::take(&mut built.outlines));
+        let entities = spawn_chunk(&mut commands, scenery, &mut meshes, &materials, built);
+        scenery.loaded[index] = Some(entities);
+        spawned += 1;
+    };
+    // The near ring's builds started together (natively side by side, before any other),
+    // then waited for.
+    let near_ring: Vec<usize> = (wanted.iter())
+        .take_while(|&&(_, near, _)| near)
+        .map(|&(index, ..)| index)
+        .collect();
+    for &index in &near_ring {
+        if !scenery.building.contains_key(&index) {
+            let outlines = scenery.outlines.around(terrain, index);
+            let building = start(&parts, index, options, outlines);
+            scenery.building.insert(index, building);
+        }
+    }
+    for &index in &near_ring {
+        land(scenery, index);
+    }
+    // Then the others, nearest first, as many at a time as `in_flight` (on the web: within
+    // the budget, at least one a frame).
+    let mut started = 0;
+    for &(index, _, _) in &wanted {
+        if scenery.loaded[index].is_some() || scenery.building.contains_key(&index) {
+            continue;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if started > 0 && start_time.elapsed().as_secs_f32() > budget {
             break;
         }
-        let materials = Materials {
-            water: water.as_ref().map(|w| &w.0),
-            trees: trees.as_ref().map(|t| &t.0),
-            crops: crops.as_ref().filter(|_| canopy).map(|c| &c.0),
-        };
-        let entities = build_chunk(
-            &mut commands,
-            &terrain,
-            &scenery,
-            &mut meshes,
-            &materials,
-            &mut outlines,
-            index,
-        );
-        scenery.loaded[index] = Some(entities);
-        built += 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        if scenery.building.len() >= in_flight() {
+            break;
+        }
+        let outlines = scenery.outlines.around(terrain, index);
+        let building = start(&parts, index, options, outlines);
+        scenery.building.insert(index, building);
+        started += 1;
     }
-    scenery.outlines = outlines;
+    let _ = started;
+    // Every finished one spawned; natively, but while the view fills, one a frame (the
+    // nearest), so the frame's work and the meshes' upload stay small.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+    let mut done: Vec<usize> = (scenery.building.iter())
+        .filter(|(_, building)| is_done(building))
+        .map(|(&index, _)| index)
+        .collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    if scenery.fill.is_none() {
+        done.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
+        done.truncate(1);
+    }
+    for index in done {
+        land(scenery, index);
+    }
     if let Some(fill) = &mut scenery.fill {
         fill.frames += 1;
-        fill.chunks += built;
-        fill.worst = fill.worst.max(start.elapsed().as_secs_f32());
-        if built == wanted_count {
+        fill.chunks += spawned;
+        fill.worst = fill.worst.max(start_time.elapsed().as_secs_f32());
+        let missing = (0..scenery.loaded.len()).any(|index| {
+            scenery.loaded[index].is_none() && terrain.has_chunk(index) && distance(index) < load
+        });
+        if !missing {
             info!(
                 "View at ({:.0}, {:.0}) filled: {} chunks in {} frames, {:.0} ms, the \
                  longest frame's {:.0} ms",
@@ -375,177 +509,245 @@ struct Materials<'a> {
     crops: Option<&'a Handle<crate::crops::CropMaterial>>,
 }
 
-fn build_chunk(
-    commands: &mut Commands,
-    terrain: &Terrain,
-    scenery: &Scenery,
-    meshes: &mut Assets<Mesh>,
-    materials: &Materials,
-    outlines: &mut crate::crops::Outlines,
-    index: usize,
-) -> Vec<Entity> {
+/// How chunks are built: with the detailed houses, with the crops' canopy (and the soil
+/// under it).
+#[derive(Clone, Copy)]
+struct Options {
+    detailed: bool,
+    crops: bool,
+}
+
+/// What a chunk's mesh is, for its material, shadows and range.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Layer {
+    Ground,
+    Roads,
+    Paint,
+    Objects,
+    Windows,
+    SimpleHouses,
+    DetailedHouses,
+    Posts,
+    Reflectors,
+    Trees,
+    Canopy,
+    Water,
+}
+
+/// A chunk's meshes, built: those placed at its middle (`origin`) relative to it.
+struct Built {
+    origin: Vec3,
+    meshes: Vec<(Layer, Mesh)>,
+    /// The crops' outlines it looked into (those it was given and those it made).
+    outlines: Outlines,
+}
+
+/// Builds chunk `index`'s meshes (on any thread).
+fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outlines) -> Built {
     let _span = crate::profile_span!("chunk", index);
+    let terrain = &parts.terrain;
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let mut paint = FlatMesh::default();
     let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
     // Where crops are drawn, their fields are grass but for the soil under the crops,
     // following the canopy's outline.
-    let crops = materials.crops.is_some();
-    scenery
+    parts
         .roads
-        .ground_mesh(terrain, index, crops, &mut ground);
-    if crops {
-        crate::crops::soil(terrain, index, outlines, &mut ground);
+        .ground_mesh(terrain, index, options.crops, &mut ground);
+    if options.crops {
+        crate::crops::soil(terrain, index, &mut outlines, &mut ground);
     }
     terrain.wet_ground(&mut ground);
     terrain.edge_skirt(index, &mut ground);
     drop(ground_span);
     let roads_span = crate::profile_span!("chunk roads");
-    scenery.roads.mesh_painted(
+    parts.roads.mesh_painted(
         terrain,
         index,
         &mut roads,
         &mut objects,
-        Some((&scenery.markings, &mut paint)),
+        Some((&parts.markings, &mut paint)),
     );
     drop(roads_span);
-    let detail = scenery.detail == Detail::Detailed;
     let houses_span = crate::profile_span!("chunk houses");
-    scenery.buildings.mesh(
+    parts.buildings.mesh(
         terrain,
         index,
         &mut HouseMeshes {
             glass: &mut objects,
             lit: &mut windows,
             simple: &mut simple,
-            detailed: detail.then_some(&mut detailed),
+            detailed: options.detailed.then_some(&mut detailed),
         },
     );
     drop(houses_span);
     let objects_span = crate::profile_span!("chunk fences, things, lanterns, track");
-    scenery.fences.mesh(terrain, index, &mut objects);
-    scenery.things.mesh(terrain, index, &mut objects);
-    scenery
+    parts.fences.mesh(terrain, index, &mut objects);
+    parts.things.mesh(terrain, index, &mut objects);
+    parts
         .lanterns
         .mesh(terrain, index, &mut objects, &mut windows);
-    scenery.track.mesh(index, &mut objects);
+    parts.track.mesh(index, &mut objects);
     drop(objects_span);
     let trees_span = crate::profile_span!("chunk trees, posts");
     let mut trees = TreeMesh::default();
-    scenery.forest.mesh(terrain, index, &mut trees);
+    parts.forest.mesh(terrain, index, &mut trees);
     let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());
-    scenery
+    parts
         .delineators
         .mesh(terrain, index, &mut posts, &mut reflectors);
     drop(trees_span);
+    let canopy_span = crate::profile_span!("chunk canopy, water");
+    let mut canopy = crate::crops::CropMesh::default();
+    if options.crops {
+        crate::crops::canopy_kept(terrain, index, &mut outlines, &mut canopy);
+    }
+    let mut surface = crate::terrain::WaterMesh::default();
+    terrain.water_mesh(index, &mut surface);
+    drop(canopy_span);
 
-    // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
-    // visible, and skipping it keeps the big meshes out of the shadow pass. They still
-    // receive shadows from houses, trees and cars. Detailed houses near the camera, simple
-    // ones beyond (`house_ranges`). The two are placed at the chunk's middle, as a range
-    // is measured to the entity's origin.
-    let (near, far) = house_ranges(scenery.crossfade);
-    let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
+    let _meshes_span = crate::profile_span!("chunk meshes");
+    // Meshes with a range are placed at the chunk's middle, as a range is measured to the
+    // entity's origin; so is the water's.
     let (lo, hi) = terrain.chunk_bounds(index);
     let middle = (lo + hi) / 2.0;
     let origin = Vec3::new(middle.x, terrain.sample(middle.x, middle.y).0, middle.y);
-    let layers: [(
-        FlatMesh,
-        &Handle<StandardMaterial>,
-        bool,
-        Option<VisibilityRange>,
-    ); 9] = [
-        (ground, &scenery.ground_material, false, None),
-        (roads, &scenery.road_material, false, None),
-        (paint, &scenery.paint_material, false, None),
-        (objects, &scenery.object_material, true, None),
-        (windows, &scenery.window_material, false, None),
-        (
-            simple,
-            &scenery.object_material,
-            true,
-            detail.then_some(far),
-        ),
-        (detailed, &scenery.object_material, true, Some(near)),
-        (
-            posts,
-            &scenery.object_material,
-            true,
-            Some(posts_range.clone()),
-        ),
-        (
-            reflectors,
-            &scenery.reflector_material,
-            false,
-            Some(posts_range),
-        ),
-    ];
-    let _spawn_span = crate::profile_span!("chunk meshes built, spawned");
-    let mut entities = Vec::new();
-    for (mesh, material, casts_shadows, range) in layers {
+    let mut meshes = Vec::new();
+    for (layer, mesh) in [
+        (Layer::Ground, ground),
+        (Layer::Roads, roads),
+        (Layer::Paint, paint),
+        (Layer::Objects, objects),
+        (Layer::Windows, windows),
+        (Layer::SimpleHouses, simple),
+        (Layer::DetailedHouses, detailed),
+        (Layer::Posts, posts),
+        (Layer::Reflectors, reflectors),
+    ] {
         if mesh.is_empty() {
             continue;
         }
-        let mut entity = match range {
-            Some(range) => commands.spawn((
-                Mesh3d(meshes.add(mesh.build_around(origin))),
-                MeshMaterial3d(material.clone()),
-                // Its global one too: spawned after this frame's propagation.
-                Transform::from_translation(origin),
-                GlobalTransform::from_translation(origin),
-                range,
-            )),
-            None => commands.spawn((
-                Mesh3d(meshes.add(mesh.build())),
-                MeshMaterial3d(material.clone()),
-            )),
+        let placed = matches!(
+            layer,
+            Layer::SimpleHouses | Layer::DetailedHouses | Layer::Posts | Layer::Reflectors
+        );
+        let mesh = if placed {
+            mesh.build_around(origin)
+        } else {
+            mesh.build()
         };
-        if !casts_shadows {
-            entity.insert(NotShadowCaster);
-        }
-        entities.push(entity.id());
+        meshes.push((layer, mesh));
     }
-    // The trees, swaying in the wind (their own material; their shadows sway too).
-    if let Some(material) = materials.trees
-        && !trees.is_empty()
-    {
-        let entity = commands.spawn((
-            Mesh3d(meshes.add(trees.build())),
-            MeshMaterial3d(material.clone()),
-        ));
-        entities.push(entity.id());
+    if !trees.is_empty() {
+        meshes.push((Layer::Trees, trees.build()));
     }
-    // The crops' canopy, waving in the wind; it casts no shadows (its own would flicker
-    // with the waves and darken the fields), but it receives them.
-    if let Some(material) = materials.crops {
-        let mut canopy = crate::crops::CropMesh::default();
-        crate::crops::canopy_kept(terrain, index, outlines, &mut canopy);
-        if !canopy.is_empty() {
-            let entity = commands.spawn((
-                Mesh3d(meshes.add(canopy.build())),
-                MeshMaterial3d(material.clone()),
+    if !canopy.is_empty() {
+        meshes.push((Layer::Canopy, canopy.build()));
+    }
+    if !surface.is_empty() {
+        meshes.push((Layer::Water, surface.build_around(origin)));
+    }
+    Built {
+        origin,
+        meshes,
+        outlines,
+    }
+}
+
+/// Spawns a built chunk's meshes, its entities.
+fn spawn_chunk(
+    commands: &mut Commands,
+    scenery: &Scenery,
+    meshes: &mut Assets<Mesh>,
+    materials: &Materials,
+    built: Built,
+) -> Vec<Entity> {
+    // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
+    // visible, and skipping it keeps the big meshes out of the shadow pass. They still
+    // receive shadows from houses, trees and cars. Detailed houses near the camera, simple
+    // ones beyond (`house_ranges`); without the detailed ones the simple are everywhere.
+    let (near, far) = house_ranges(scenery.crossfade);
+    let detailed = scenery.detail == Detail::Detailed;
+    let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
+    let origin = built.origin;
+    // Its global transform too: spawned after this frame's propagation.
+    let placed = (
+        Transform::from_translation(origin),
+        GlobalTransform::from_translation(origin),
+    );
+    let mut entities = Vec::new();
+    for (layer, mesh) in built.meshes {
+        let mesh = Mesh3d(meshes.add(mesh));
+        let standard = |material: &Handle<StandardMaterial>| MeshMaterial3d(material.clone());
+        let entity = match layer {
+            Layer::Ground => {
+                commands.spawn((mesh, standard(&scenery.ground_material), NotShadowCaster))
+            }
+            Layer::Roads => {
+                commands.spawn((mesh, standard(&scenery.road_material), NotShadowCaster))
+            }
+            Layer::Paint => {
+                commands.spawn((mesh, standard(&scenery.paint_material), NotShadowCaster))
+            }
+            Layer::Objects => commands.spawn((mesh, standard(&scenery.object_material))),
+            Layer::Windows => {
+                commands.spawn((mesh, standard(&scenery.window_material), NotShadowCaster))
+            }
+            Layer::SimpleHouses if detailed => commands.spawn((
+                mesh,
+                standard(&scenery.object_material),
+                placed,
+                far.clone(),
+            )),
+            Layer::SimpleHouses => {
+                commands.spawn((mesh, standard(&scenery.object_material), placed))
+            }
+            Layer::DetailedHouses => commands.spawn((
+                mesh,
+                standard(&scenery.object_material),
+                placed,
+                near.clone(),
+            )),
+            Layer::Posts => commands.spawn((
+                mesh,
+                standard(&scenery.object_material),
+                placed,
+                posts_range.clone(),
+            )),
+            Layer::Reflectors => commands.spawn((
+                mesh,
+                standard(&scenery.reflector_material),
+                placed,
+                posts_range.clone(),
                 NotShadowCaster,
-            ));
-            entities.push(entity.id());
-        }
-    }
-    // The water's surface: blended, drawn before everything else that is
-    // (`water::DRAWN_FIRST`).
-    if let Some(water) = materials.water {
-        let mut surface = crate::terrain::WaterMesh::default();
-        terrain.water_mesh(index, &mut surface);
-        if !surface.is_empty() {
-            let entity = commands.spawn((
-                Mesh3d(meshes.add(surface.build_around(origin))),
-                MeshMaterial3d(water.clone()),
-                // Its global one too: spawned after this frame's propagation.
-                Transform::from_translation(origin),
-                GlobalTransform::from_translation(origin),
-                NotShadowCaster,
-            ));
-            entities.push(entity.id());
-        }
+            )),
+            // The trees, swaying in the wind (their own material; their shadows sway too).
+            Layer::Trees => match materials.trees {
+                Some(material) => commands.spawn((mesh, MeshMaterial3d(material.clone()))),
+                None => continue,
+            },
+            // The crops' canopy, waving in the wind; it casts no shadows (its own would
+            // flicker with the waves and darken the fields), but it receives them.
+            Layer::Canopy => match materials.crops {
+                Some(material) => {
+                    commands.spawn((mesh, MeshMaterial3d(material.clone()), NotShadowCaster))
+                }
+                None => continue,
+            },
+            // The water's surface: blended, drawn before everything else that is
+            // (`water::DRAWN_FIRST`).
+            Layer::Water => match materials.water {
+                Some(material) => commands.spawn((
+                    mesh,
+                    MeshMaterial3d(material.clone()),
+                    placed,
+                    NotShadowCaster,
+                )),
+                None => continue,
+            },
+        };
+        entities.push(entity.id());
     }
     entities
 }
@@ -578,11 +780,9 @@ mod tests {
         assert!(near.is_culled(DETAILED_RANGE.end));
     }
 
-    /// After a far move (the start's view at the spawn, then across the map), the near
-    /// ring is there in the first frame and the rest follows over the next frames. Prints
-    /// the longest frame and how long the view took (run alone to measure).
-    #[test]
-    fn a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames() {
+    /// An app streaming Gerach's chunks round its camera (returned), which starts off the
+    /// map (the map's setup).
+    fn streaming() -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
@@ -594,10 +794,77 @@ mod tests {
             .insert_resource(crate::crops::CropMaterialHandle(Handle::default()))
             .add_systems(Startup, setup)
             .add_systems(PostUpdate, (reload, stream).chain());
-        // Off the map for the start (the map's setup).
         let far_off = GlobalTransform::from_translation(Vec3::splat(1e6));
         let camera = app.world_mut().spawn((Camera3d::default(), far_off)).id();
         app.update();
+        (app, camera)
+    }
+
+    /// Driving on (the camera along the motorway, 70 m/s at 60 frames a second), the chunks
+    /// ahead come (built on other threads natively) and the view is whole once they're
+    /// in; none is built twice, none is kept out of reach, and a reload mid-way drops the
+    /// builds running and starts again.
+    #[test]
+    fn chunks_come_as_the_camera_drives_on() {
+        let (mut app, camera) = streaming();
+        let (load, unload) = ViewDistance::Far.reach();
+        let place = |app: &mut App, eye: Vec2| {
+            *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+                GlobalTransform::from_translation(Vec3::new(eye.x, 0.0, eye.y));
+        };
+        let filled = |app: &App, eye: Vec2| {
+            let scenery = app.world().resource::<Scenery>();
+            let terrain = &scenery.parts.terrain;
+            (0..terrain.chunk_count()).all(|index| {
+                let (lo, hi) = terrain.chunk_bounds(index);
+                let d = ((lo + hi) / 2.0).distance(eye);
+                let loaded = scenery.loaded[index].is_some();
+                (loaded || d >= load || !terrain.has_chunk(index)) && (!loaded || d <= unload)
+            })
+        };
+        let wait = |app: &mut App, eye: Vec2| {
+            let start = std::time::Instant::now();
+            while !filled(app, eye) || !app.world().resource::<Scenery>().building.is_empty() {
+                assert!(
+                    start.elapsed().as_secs() < 60,
+                    "the view at {eye} never filled"
+                );
+                app.update();
+            }
+        };
+        let from = Vec2::new(11000.0, -8900.0);
+        place(&mut app, from);
+        wait(&mut app, from);
+        let mut eye = from;
+        for frame in 0..240 {
+            eye += Vec2::new(0.0, -70.0 / 60.0);
+            place(&mut app, eye);
+            if frame == 120 {
+                app.world_mut().write_message(Reload);
+            }
+            app.update();
+        }
+        wait(&mut app, eye);
+        let scenery = app.world().resource::<Scenery>();
+        let mut entities: Vec<Entity> =
+            scenery.loaded.iter().flatten().flatten().copied().collect();
+        let count = entities.len();
+        entities.sort();
+        entities.dedup();
+        assert_eq!(entities.len(), count, "an entity in two chunks");
+        // Every chunk's entities alive, and no other chunk mesh entity (none built twice).
+        let mut meshes = app.world_mut().query_filtered::<Entity, With<Mesh3d>>();
+        let alive = meshes.iter(app.world()).count();
+        assert_eq!(alive, count, "chunk meshes not in a loaded chunk");
+    }
+
+    /// After a far move (the start's view at the spawn, then across the map), the near
+    /// ring is there in the first frame and the rest follows over the next frames. Prints
+    /// the first frame's time (the near ring built), the longest after it (natively the rest is
+    /// built on other threads) and how long the view took (run alone to measure).
+    #[test]
+    fn a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames() {
+        let (mut app, camera) = streaming();
         // The village's spawn, then by the paint shop.
         for eye in [Vec2::new(-2989.0, -2015.0), Vec2::new(3489.0, -76.0)] {
             *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
@@ -623,14 +890,20 @@ mod tests {
                 })
                 .count();
             let start = std::time::Instant::now();
-            let (mut frames, mut worst) = (0, 0.0f32);
+            // The first frame's (the near ring's) and the longest after it.
+            let (mut frames, mut first, mut worst) = (0, 0.0, 0.0f32);
             loop {
                 let frame = std::time::Instant::now();
                 app.update();
-                worst = worst.max(frame.elapsed().as_secs_f32());
+                let took = frame.elapsed().as_secs_f32();
+                match frames {
+                    0 => first = took,
+                    _ => worst = worst.max(took),
+                }
                 frames += 1;
                 assert_eq!(missing(&app, &in_ring), 0, "a hole near the camera");
-                assert!(frames < 1000, "the view never filled");
+                // (Natively the frames don't wait for the builds: there are many.)
+                assert!(start.elapsed().as_secs() < 60, "the view never filled");
                 if missing(&app, &in_view) == 0 {
                     break;
                 }
@@ -639,8 +912,9 @@ mod tests {
             assert!(app.world().resource::<Scenery>().fill.is_none());
             println!(
                 "view at {eye}: {chunks} chunks in {frames} frames, {:.0} ms of building, \
-                 the longest frame {:.0} ms",
+                 the first frame {:.0} ms, the longest after it {:.1} ms",
                 start.elapsed().as_secs_f32() * 1000.0,
+                first * 1000.0,
                 worst * 1000.0
             );
         }
@@ -767,15 +1041,27 @@ mod tests {
             "meshes",
         ];
         let terrain = Terrain::baked();
-        let roads = RoadRibbons::new(&terrain);
-        let markings = Markings::new(&terrain);
-        let buildings = Buildings::new(&terrain);
-        let fences = Fences::new(&terrain);
-        let things = crate::things::Things::new(&terrain);
-        let lanterns = crate::lanterns::Lanterns::new(&terrain);
-        let track = crate::rail::track::Track::new(&terrain);
-        let forest = Forest::new(&terrain);
-        let delineators = Delineators::new(&terrain);
+        // What the builds' shared parts cost to make (at the start and on a reload), and
+        // of that the map's clone.
+        let start = std::time::Instant::now();
+        let parts = Parts::new(&terrain);
+        let made = start.elapsed().as_secs_f32() * 1000.0;
+        let start = std::time::Instant::now();
+        drop(terrain.clone());
+        let clone = start.elapsed().as_secs_f32() * 1000.0;
+        println!("parts made in {made:.0} ms, the map's clone in that {clone:.0} ms");
+        let Parts {
+            roads,
+            markings,
+            buildings,
+            fences,
+            things,
+            lanterns,
+            track,
+            forest,
+            delineators,
+            ..
+        } = &parts;
         let mut outlines = crate::crops::Outlines::default();
         let build = |index: usize, outlines: &mut crate::crops::Outlines| {
             let mut times = [0.0f32; PARTS.len()];
@@ -801,7 +1087,7 @@ mod tests {
                 index,
                 &mut road,
                 &mut objects,
-                Some((&markings, &mut paint)),
+                Some((markings, &mut paint)),
             );
             lap(1, &mut times);
             buildings.mesh(
