@@ -713,7 +713,51 @@ struct MotorwayRun {
     wrong_way: usize,
     /// What a car's step cost (µs).
     cost: f64,
+    /// What drivers' bodies did changing lanes, by the kind of change (`ChangeKind`).
+    changes: [ChangeSeen; 4],
 }
+
+/// The kinds of lane change on a carriageway: out of the merge lane, into the exit lane,
+/// to the left and to the right between the lanes.
+#[derive(Clone, Copy, Debug)]
+enum ChangeKind {
+    Merge,
+    Exit,
+    Left,
+    Right,
+}
+
+impl ChangeKind {
+    fn of(from: i8, to: i8) -> Self {
+        match (from, to) {
+            (-1, _) => Self::Merge,
+            (_, -1) => Self::Exit,
+            _ if to > from => Self::Left,
+            _ => Self::Right,
+        }
+    }
+}
+
+/// What drivers' bodies did changing lanes at motorway speed (faster than 20 m/s): how
+/// many changes; the most a heading was off the lanes' direction (deg) and how fast that
+/// would move it across them at the speed it set off at (m/s: a change is a shape along
+/// the way, as long as that speed makes it); the most it was off the way the body's
+/// middle moved (deg); the most it turned in a step (deg/s); and the most the yaw rate a
+/// car told (its body's angular velocity, which players' games carry it on with) was off
+/// how fast it turned (deg/s, over `TURN_STEPS`).
+#[derive(Clone, Copy, Debug, Default)]
+struct ChangeSeen {
+    count: usize,
+    yaw: f32,
+    sideways: f32,
+    slip: f32,
+    turning: f32,
+    told: f32,
+}
+
+/// Steps the yaw rate a car tells is checked over (far out on the map a step's turn is
+/// only a few f32 steps of its position).
+const TURN_STEPS: usize = 6;
 
 /// Wrecks go after this long (s); a queue behind one takes this long again to clear.
 const WRECK_GONE: f32 = 30.0;
@@ -748,8 +792,14 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
         stood: f32,
         waited: f32,
         merged: bool,
+        change: Option<(ChangeKind, f32)>,
+        seen: Option<(Vec2, Vec2)>,
+        turns: std::collections::VecDeque<(Quat, f32)>,
     }
     let watch = |ramp: bool| Watch {
+        change: None,
+        seen: None,
+        turns: default(),
         ramp,
         x: None,
         past: [None; CORDONS],
@@ -908,6 +958,61 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
                 if since_wreck > WRECK_GONE {
                     run.stood = run.stood.max(a.stood);
                 }
+                // Changing lanes at motorway speed: the body points along the lanes and
+                // where it moves, turns from them smoothly and as fast as it says it turns.
+                let middle = car.body.position.xz();
+                let heading = (car.body.rotation * Vec3::NEG_Z).xz().normalize();
+                // The lanes' direction about the body's middle (along the line it would
+                // keep to were it to stop moving over where it is: as the lanes go), and
+                // the heading's angle off it.
+                let line = |x: f32| {
+                    let (p, _) = d.path.point(x);
+                    let offset = (d.lanes).map_or(0.0, |l| l.offset(d.path.beside(x)));
+                    p + overtaking::left(d.path.across(x)) * offset
+                };
+                let x = d.along - car.wheels.wheelbase / 2.0;
+                let yaw = (line(x + 2.0) - line(x - 2.0)).angle_to(heading);
+                let seen = a.seen.replace((middle, heading));
+                a.turns
+                    .push_back((car.body.rotation, car.body.angular_velocity.y));
+                if a.turns.len() > TURN_STEPS + 1 {
+                    a.turns.pop_front();
+                }
+                let change = d
+                    .lanes
+                    .and_then(|l| l.change.map(|(from, _)| (from, l.lane)));
+                let kind = change.map(|(from, to)| ChangeKind::of(from, to));
+                if kind.is_none() {
+                    a.change = None;
+                } else if a.change.is_none() {
+                    a.change = kind.map(|kind| (kind, d.speed));
+                }
+                if let Some((kind, set_off)) = a.change.filter(|_| d.speed > 20.0) {
+                    let c = &mut run.changes[kind as usize];
+                    c.count += usize::from(seen.is_none());
+                    // (Not in the path's first metres: what lay behind its start, the
+                    // corner into its leg, is gone from it.)
+                    if x > 2.0 {
+                        c.yaw = c.yaw.max(yaw.abs().to_degrees());
+                        c.sideways = c.sideways.max(set_off * yaw.abs().tan());
+                    }
+                    if let Some((was, heading_was)) = seen {
+                        let slip = heading.angle_to(middle - was).abs().to_degrees();
+                        let turned = heading_was.angle_to(heading).abs().to_degrees() / dt;
+                        c.slip = c.slip.max(slip);
+                        c.turning = c.turning.max(turned);
+                    }
+                    if a.turns.len() > TURN_STEPS {
+                        let (first, _) = a.turns[0];
+                        let turned = (car.body.rotation * first.inverse()).to_scaled_axis().y
+                            / (TURN_STEPS as f32 * dt);
+                        let said = a.turns.iter().skip(1).map(|&(_, y)| y).sum::<f32>()
+                            / TURN_STEPS as f32;
+                        c.told = c.told.max((said - turned).abs().to_degrees());
+                    }
+                } else {
+                    a.seen = None;
+                }
                 if let Some(l) = d.lanes {
                     if a.ramp && !a.merged && l.lane >= 0 && l.change.is_none() {
                         a.merged = true;
@@ -1056,16 +1161,53 @@ impl MotorwayRun {
     }
 }
 
+impl MotorwayRun {
+    /// Every kind of lane change in the run (out of the merge lane, into the exit lane, to
+    /// the left and back right) at motorway speed is a smooth move along the way driven:
+    /// the body points along the lanes within a few degrees (moving across them no faster
+    /// than a 4 m lane in some 4 s, 2 m/s or 3.4° at 120 km/h, and a little more where a
+    /// lane opens or closes beside), where it moves (no crabbing), turns with no jump from
+    /// one step to the next (the map's 1–2° kinks turn every car at up to some 40°/s for a
+    /// few steps), and tells the yaw rate it turns at (the players' games carry it on with
+    /// that between states).
+    fn check_lane_changes(&self, name: &str) {
+        let mut wrong = Vec::new();
+        for kind in [
+            ChangeKind::Merge,
+            ChangeKind::Exit,
+            ChangeKind::Left,
+            ChangeKind::Right,
+        ] {
+            let seen = self.changes[kind as usize];
+            println!("{name}, {kind:?}: {seen:?}");
+            for (fails, what) in [
+                (seen.count < 3, "hardly seen"),
+                (seen.sideways > 2.5, "across too fast"),
+                (seen.slip > 2.5, "crabbing"),
+                (seen.turning > 60.0, "turning in jumps"),
+                (seen.told > 3.0, "telling another yaw rate"),
+            ] {
+                if fails {
+                    wrong.push(format!("{kind:?}: {what}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{name}: {wrong:#?}");
+    }
+}
+
 /// How long the tests' runs are (min).
 const RUN_MINUTES: f32 = 3.0;
 
 /// A busy carriageway from the map's north end to its south end (`motorway_run`) holds
-/// to what `MotorwayRun::check` asks: its health, flow, speeds and lanes.
+/// to what `MotorwayRun::check` asks: its health, flow, speeds and lanes; its lane changes
+/// are smooth (`MotorwayRun::check_lane_changes`).
 #[test]
 fn a_busy_motorway_southbound() {
     let run = motorway_run(0, 4242, RUN_MINUTES);
     run.print("southbound");
     run.check();
+    run.check_lane_changes("southbound");
 }
 
 /// The same the other way.
@@ -1074,6 +1216,7 @@ fn a_busy_motorway_northbound() {
     let run = motorway_run(1, 4242, RUN_MINUTES);
     run.print("northbound");
     run.check();
+    run.check_lane_changes("northbound");
 }
 
 /// What the bounds in `MotorwayRun::check` come from: runs of `RUN_MINUTES` on each

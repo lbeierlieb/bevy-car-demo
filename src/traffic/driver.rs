@@ -4,15 +4,24 @@
 use super::*;
 
 impl Driver {
-    /// Where its front axle is on `path` (beside it, passing), and the path's direction
-    /// there.
+    /// Where its front axle is on `path` (beside it, passing or in another lane), and the
+    /// path's direction there. Beside the path it's off square to the path's smoothed
+    /// direction (`Path::across`): square to its segments, it jumped back or on at each
+    /// kink by the offset times the kink's angle (a fifth of a metre in a step where a
+    /// merge lane's taper meets the next leg).
     pub(super) fn front(&self, path: &Path) -> (Vec2, Vec2) {
         let (point, direction) = path.point(self.along);
         let offset = self.overtake.map_or(0.0, |o| o.offset)
             + self
                 .lanes
                 .map_or(0.0, |l| l.offset(path.beside(self.along)));
-        (point + overtaking::left(direction) * offset, direction)
+        if offset == 0.0 {
+            return (point, direction);
+        }
+        (
+            point + overtaking::left(path.across(self.along)) * offset,
+            direction,
+        )
     }
 
     /// The ways it may go on from `leg`: the legal ones, a lorry's only along carriageways
@@ -87,7 +96,9 @@ impl Driver {
 /// front axle `along` it; `offset` left of it, passing) within `range`: which, its gap
 /// (from the front bumper, the front axle `wheelbase` / 2 ahead of the middle, to its back)
 /// and its speed along the way. A car coming the other way only counts once it's on the
-/// way (its middle within `ONCOMING`).
+/// way (its middle within `ONCOMING`); one changing lanes on the motorway counts where it
+/// moves to too (`Vehicle::changing`): it moves over over a few seconds, and the one it
+/// moves in front of let it in only once it had crept into its way.
 pub(super) fn ahead(
     path: &Path,
     along: f32,
@@ -114,7 +125,6 @@ pub(super) fn ahead(
             let d = path.points[k + 1] - path.points[k];
             let direction = d.normalize_or_zero();
             let a = path.points[k] + overtaking::left(direction) * offset(k);
-            let t = ((other.at - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
             // How far it reaches across the way; a car coming the other way only counts
             // once it's on it.
             let across = other.half_length * other.forward.perp_dot(direction).abs()
@@ -125,9 +135,16 @@ pub(super) fn ahead(
             } else {
                 mine.half_width + across + IN_LANE
             };
-            if other.at.distance_squared(a + d * t) > width * width {
+            let within = |p: Vec2| {
+                let t = ((p - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                (p.distance_squared(a + d * t) <= width * width).then_some(t)
+            };
+            // One moving over into the way counts by where it moves to too.
+            let to = other.at + overtaking::left(other.forward) * other.changing;
+            let Some(t) = within(other.at).or_else(|| within(to).filter(|_| other.changing != 0.0))
+            else {
                 continue;
-            }
+            };
             let to = start + t * (path.at[k + 1] - path.at[k]);
             let gap = to - other.half_length - (mine.half_length - wheelbase / 2.0);
             if to > -0.5 * mine.half_length && leader.is_none_or(|(_, g, _)| gap < g) {
@@ -279,11 +296,11 @@ pub(super) fn drive(
     // Passing something: on a line beside the path.
     let offset = driver.overtake.map_or(0.0, |o| o.offset);
     let leader = match driver.lanes {
-        // On a carriageway: in its lane, and changing in the one it leaves too.
+        // On a carriageway: along its lane, or the line its change will take it along,
+        // and in the lane it leaves until it's clear of it.
         Some(lanes) => {
-            let [to, from] = lanes.following();
-            let mut leader = follow(&|k| motorway::lane_offset(&path, to, k));
-            if from != to
+            let mut leader = follow(&|k| lanes.ahead(&path, k, along));
+            if let Some(from) = lanes.leaving(path.beside(along).0)
                 && let Some(other) = follow(&|k| motorway::lane_offset(&path, from, k))
                 && leader.is_none_or(|(_, g, _)| other.1 < g)
             {
@@ -455,11 +472,17 @@ pub(super) fn drive(
         (driver.shifter).brakes(mass, driver.speed, acceleration, grade)
     };
     (driver.shifter).step(mass, driver.speed, (acceleration, wanted), grade, dt);
-    let (front, direction) = driver.front(&path);
-    let old = (front - driver.rear).normalize_or(direction);
+    // (Which way it pointed after the last step: the yaw rate is all it turned since,
+    // which players' games carry it on with between states.)
+    let old = (car.body.rotation * Vec3::NEG_Z)
+        .xz()
+        .normalize_or(Vec2::NEG_Y);
     driver.along += driver.speed * dt;
     if let Some(o) = driver.overtake.as_mut() {
         o.advance(driver.speed * dt, driver.speed < CRAWLING, dt);
+    }
+    if let Some(lanes) = driver.lanes.as_mut() {
+        lanes.advance(driver.speed * dt, driver.speed < CRAWLING, dt);
     }
 
     // The front axle on the path (or beside it, passing), the rear dragged after it.

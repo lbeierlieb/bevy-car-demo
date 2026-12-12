@@ -8,9 +8,16 @@
 //! lane, or the merge or exit lane where `choices` takes it there); its lane is an offset
 //! on top of it, as the overtaking offset on two-way roads (`Driver::front`), worked out
 //! from the lanes beside the path at each point (`Path::beside`), so it follows the lanes
-//! where they move. A change moves it over in `Temperament::change` seconds (eased, only
-//! as fast as it moves on), signalling; while changing it keeps its distance to what's in
-//! either lane.
+//! where they move. A change moves it over along the way it drives, never with time
+//! (`Lanes::advance`), over the distance it covers in `Temperament::change` seconds at
+//! the speed it starts at, in the overtaking's shape (`overtaking::ease`: level and
+//! straight at both ends), so its body (the rear axle dragged after the front one) points
+//! where it goes, and nothing moves it sideways while it stands but squeezing out past
+//! something standing (`SQUEEZE`). It signals, and while changing keeps its distance to
+//! what reaches into the line it'll drive along (`Lanes::ahead`), as passing does, and to
+//! what's in the lane it leaves until it's `CLEAR` of it (`Lanes::leaving`): following
+//! what's there for all of the move, it slowed behind something standing there, and so
+//! moved over ever slower.
 //!
 //! Every `LOOK` it decides whether to change by MOBIL (Kesting, Treiber, Helbing 2007),
 //! with the intelligent driver model's accelerations: a change is safe if the new follower
@@ -26,7 +33,10 @@
 use bevy::prelude::*;
 
 use super::network::{Across, LaneChoice, Leg, MOST_LEFT, Network};
-use super::{Driver, Path, Temperament, Vehicle, overtaking::left};
+use super::{
+    Driver, Path, Temperament, Vehicle,
+    overtaking::{ease, left},
+};
 
 /// How often a driver looks whether to change lanes (s), and how long it stays in a lane
 /// after a change before looking again (s).
@@ -44,8 +54,14 @@ const SEE_BEHIND: f32 = 120.0;
 /// (m, bumper to bumper), and the lane to go on this long at its speed (s).
 const LEAST_GAP: f32 = 2.0;
 const LANE_AHEAD: f32 = 4.0;
-/// A change moves over no faster than it moves on: at full pace from this speed (m/s).
-const FULL_PACE: f32 = 8.0;
+/// A change is as long as `Temperament::change` at the speed it starts at, but no less
+/// than at this speed (m/s). Standing, squeezing out past something standing, it goes on
+/// by this share a second. It keeps its distance to what's in the lane it leaves too
+/// until it's this far out of it (m: its body clear of one there, with the rear dragged
+/// inside the front's line).
+const CHANGE_SPEED: f32 = 5.0;
+const SQUEEZE: f32 = 0.05;
+const CLEAR: f32 = 2.5;
 /// A car farther than this from the lanes behind a driver isn't on its carriageway (m);
 /// it's placed beside them as far as this beyond their ends too (the corner between).
 const OFF_LANE: f32 = 15.0;
@@ -83,8 +99,9 @@ const LANES: usize = MOST_LEFT + 2;
 pub(super) struct Lanes {
     /// -1 the merge or exit lane's path, 0 the through lane, 1 and on those to its left.
     pub lane: i8,
-    /// Changing from this lane, this far over (0 to 1).
+    /// Changing from this lane, this far over (0 to 1), over this much of the way (m).
     pub change: Option<(i8, f32)>,
+    pub span: f32,
     /// How long until it looks again (s).
     pub look: f32,
     /// In the merge lane going on to where it closes, and how long it's stood there (s).
@@ -97,9 +114,31 @@ impl Lanes {
         Self {
             lane,
             change: None,
+            span: 1.0,
             look: LOOK,
             merging: false,
             waited: 0.0,
+        }
+    }
+
+    /// Off into lane `to`, going `v` with `temper`.
+    fn start(&mut self, to: i8, v: f32, temper: &Temperament) {
+        self.change = Some((self.lane, 0.0));
+        self.span = temper.change * v.max(CHANGE_SPEED);
+        self.lane = to;
+    }
+
+    /// On with the change it's making, `distance` further along the way (m); standing
+    /// (`stuck`), squeezing out past something standing, by `SQUEEZE` of it a second for
+    /// `dt` (as a pass does, `overtaking::CREEP`).
+    pub fn advance(&mut self, distance: f32, stuck: bool, dt: f32) {
+        if let Some((from, t)) = self.change {
+            let creep = if stuck { SQUEEZE * dt } else { 0.0 };
+            let t = t + (distance / self.span.max(0.1)).max(creep);
+            self.change = (t < 1.0).then_some((from, t));
+            if self.change.is_none() {
+                self.look = SETTLE;
+            }
         }
     }
 
@@ -119,7 +158,7 @@ impl Lanes {
         let at = match self.change {
             Some((from, t)) => {
                 let from = middle(&across, from);
-                from + (to - from) * smooth(t)
+                from + (to - from) * ease(t)
             }
             None => to,
         };
@@ -129,20 +168,36 @@ impl Lanes {
     /// How far left it still moves, changing lanes where the lanes beside are `across` (m).
     pub fn still_to_move(&self, across: Across) -> f32 {
         self.change.map_or(0.0, |(from, t)| {
-            (1.0 - smooth(t)) * (middle(&across, self.lane) - middle(&across, from))
+            (1.0 - ease(t)) * (middle(&across, self.lane) - middle(&across, from))
         })
     }
 
-    /// The lanes it keeps its distance in: the one it's in, and while changing the one it
-    /// came from.
-    pub fn following(&self) -> [i8; 2] {
-        [self.lane, self.change.map_or(self.lane, |(from, _)| from)]
+    /// The lane it's leaving while it isn't `CLEAR` of it yet, where the lanes beside are
+    /// `across`.
+    pub fn leaving(&self, across: Across) -> Option<i8> {
+        let (from, t) = self.change?;
+        let moved = ease(t) * (middle(&across, self.lane) - middle(&across, from)).abs();
+        (moved < CLEAR).then_some(from)
     }
-}
 
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    /// How far left of the path it'll be at the path's point `k`, its front axle `along`
+    /// the path now (m): in its lane, or where the change it's making will have it there
+    /// (what it keeps its distance to is what reaches into that line, as passing).
+    pub fn ahead(&self, path: &Path, k: usize, along: f32) -> f32 {
+        let (Some(across), Some(&own)) = (path.beside.get(k), path.own.get(k)) else {
+            return 0.0;
+        };
+        let to = middle(across, self.lane);
+        let at = match self.change {
+            Some((from, t)) => {
+                let t = t + (path.at[k] - along) / self.span.max(0.1);
+                let from = middle(across, from);
+                from + (to - from) * ease(t)
+            }
+            None => to,
+        };
+        at - own
+    }
 }
 
 /// How far left of the through lane lane `lane`'s middle is (m); a lane left of those
@@ -583,14 +638,8 @@ pub(super) fn lanes(
         (end.filter(|&end| state.merging && end < stop))
             .map(|end| end - (vehicles[me].half_length - wheelbase / 2.0))
     };
-    // Moving over: as fast as the temperament likes, no faster than it moves on.
-    if let Some((from, t)) = state.change {
-        let pace = (v / FULL_PACE).clamp(0.1, 1.0) / driver.temper.change;
-        let t = t + pace * dt;
-        state.change = (t < 1.0).then_some((from, t));
-        if state.change.is_none() {
-            state.look = SETTLE;
-        }
+    // Moving over (along the way it drives: `Lanes::advance`).
+    if state.change.is_some() {
         return done(driver, state);
     }
     // A lane that ends (fewer lanes on): over to the right, whatever. So too into the exit
@@ -600,12 +649,12 @@ pub(super) fn lanes(
     let exit_lane = choice == LaneChoice::Right && across.open > OPEN && closes.is_none();
     let late = exit.is_some_and(|d| d < FORCE_EXIT) && exit_lane && state.lane >= 0;
     if state.lane > across.left as i8 || late {
-        state.change = Some((state.lane, 0.0));
-        state.lane = if late {
+        let to = if late {
             state.lane - 1
         } else {
             across.left as i8
         };
+        state.start(to, v, &driver.temper);
         return done(driver, state);
     }
     state.look -= dt;
@@ -725,8 +774,7 @@ pub(super) fn lanes(
         }
     }
     if let Some((_, to)) = best {
-        state.change = Some((lane, 0.0));
-        state.lane = to;
+        state.start(to, v, &temper);
         state.merging = false;
     }
     done(driver, state)

@@ -145,10 +145,10 @@ impl Swerve {
         let [p, s, c] = self.from;
         let (v0, a0, to) = (s * d, c * d * d, self.to);
         let (u2, u3, u4, u5) = (u * u, u * u * u, u * u * u * u, u * u * u * u * u);
-        let offset = p * (1.0 - 10.0 * u3 + 15.0 * u4 - 6.0 * u5)
+        let offset = p
+            + (to - p) * ease(u)
             + v0 * (u - 6.0 * u3 + 8.0 * u4 - 3.0 * u5)
-            + a0 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5)
-            + to * (10.0 * u3 - 15.0 * u4 + 6.0 * u5);
+            + a0 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5);
         let slope = (to - p) * (30.0 * u2 - 60.0 * u3 + 30.0 * u4)
             + v0 * (1.0 - 18.0 * u2 + 32.0 * u3 - 15.0 * u4)
             + a0 * (u - 4.5 * u2 + 6.0 * u3 - 2.5 * u4);
@@ -174,12 +174,20 @@ impl Swerve {
     }
 }
 
+/// The shape of every lane change (a pass's, the motorway's): how far over a move from
+/// rest to rest is `u` of the way along it (0 to 1), a quintic (minimum jerk), level and
+/// straight at both ends: no step in the steering.
+pub(super) fn ease(u: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    u * u * u * (10.0 - 15.0 * u + 6.0 * u * u)
+}
+
 /// How far along a quintic move from rest to rest it is `share` of the way over (0 to 1).
 fn swerve_share(share: f32) -> f32 {
     let (mut low, mut high) = (0.0f32, 1.0f32);
     for _ in 0..20 {
         let u = (low + high) / 2.0;
-        if u * u * u * (10.0 - 15.0 * u + 6.0 * u * u) < share {
+        if ease(u) < share {
             low = u;
         } else {
             high = u;

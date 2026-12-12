@@ -69,7 +69,7 @@ impl Temperament {
             safe: 2.0 + k,
             threshold: 0.2 - 0.1 * k,
             keep: KEEP_RIGHT,
-            change: 4.0 - 0.5 * k,
+            change: 5.0 - 0.5 * k,
             stays_right: false,
             aggressive: false,
         }

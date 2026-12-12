@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Over how far ahead the path's direction is smoothed for what's beside it (m).
+const ACROSS: f32 = 8.0;
+
 /// The way ahead of a driver, along the lanes of its route with the corners at the
 /// junctions rounded: points, their distance from the start, and the limit at each.
 #[derive(Default)]
@@ -107,6 +110,14 @@ impl Path {
             (d - self.length()).max(0.0)
         };
         (a.lerp(b, t) + direction * beyond, direction)
+    }
+
+    /// The path's direction `d` along it, smoothed: towards where it is `ACROSS` on, so
+    /// it turns smoothly where the path kinks, and what's square to it beside the path
+    /// (`Driver::front`) moves on smoothly too. (Only ahead: the path is built anew from
+    /// each leg's start, and what lies behind it then is gone.)
+    pub(super) fn across(&self, d: f32) -> Vec2 {
+        (self.point(d + ACROSS).0 - self.point(d).0).normalize_or(self.point(d).1)
     }
 
     /// Builds the path along `route`, from `start` along the first leg's lane (on into the

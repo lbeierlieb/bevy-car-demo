@@ -214,14 +214,16 @@ const AGGRESSIVE_CORNERING: (f32, f32) = (3.5, 4.0);
 const AGGRESSIVE_EAGER: f32 = 1.6;
 /// Changing lanes on the motorway (MOBIL, `motorway.rs`): calm to keen drivers'
 /// politeness is 0.5 to 0.3, the braking they let the car they move in front of need at
-/// most 2 to 3 m/s², their threshold 0.2 to 0.1 m/s², moving over takes 4 to 3.5 s; all
-/// keep right by this (m/s², Kesting's 0.3). Aggressive ones: hardly polite, braking 3 to
-/// 6 m/s² (the less careful, the more), little threshold, keeping right less, quick over.
+/// most 2 to 3 m/s², their threshold 0.2 to 0.1 m/s², moving over takes 5 to 4.5 s at
+/// the speed they set off at (a 4 m lane at 1.5 to 1.7 m/s across at most: under 3° at
+/// 120 km/h); all keep right by this (m/s², Kesting's 0.3). Aggressive ones: hardly
+/// polite, braking 3 to 6 m/s² (the less careful, the more), little threshold, keeping
+/// right less, quicker over (1.9 m/s, 3.2°).
 const KEEP_RIGHT: f32 = 0.3;
 const AGGRESSIVE_POLITENESS: f32 = 0.05;
 const AGGRESSIVE_THRESHOLD: f32 = 0.05;
 const AGGRESSIVE_KEEP: f32 = 0.2;
-const AGGRESSIVE_CHANGE: f32 = 2.5;
+const AGGRESSIVE_CHANGE: f32 = 4.0;
 /// Merging onto the motorway drivers speed up this hard at least (m/s², the intelligent
 /// driver model's), with all the engine (`Shifter::floored`).
 const MERGE_ACCELERATION: f32 = 2.5;

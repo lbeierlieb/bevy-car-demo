@@ -253,8 +253,17 @@ reasonable behaviour; German lights, the numbers first guesses.
   hazards blinking.
 - A pass is a smooth lane change out and back, the body pointing where the car goes, and
   the driver floors it while out, round something standing too where the way is clear,
-  then settles back to its own speed (user's decisions). The offset moves along the
-  distance driven, never with time (`overtaking::Swerve`): nothing moves a traffic car
+  then settles back to its own speed (user's decisions). **Every lane change (a pass, and
+  every kind on the motorway) has that one shape** (`overtaking::ease`, a quintic level
+  at both ends) **along the distance driven, never with time**: moved over with time,
+  the body turned at the angle of the sideways speed, and turned sharper the slower the
+  car went. Beside the path a car is off square to its smoothed direction
+  (`Path::across`), not to its segments (it jumped at each kink). The yaw rate a traffic
+  car tells (its body's angular velocity) is all it turned in the step, from its body's
+  heading before (players' games carry it on with that between states; taken after the
+  sideways move, it was some 50°/s the wrong way while changing lanes). Test:
+  `MotorwayRun::check_lane_changes` (in the busy motorway runs). A pass's offset
+  (`overtaking::Swerve`) moves on with the distance driven too: nothing moves a traffic car
   sideways while it stands, but squeezing out from closer than `ROUND_GAP` behind
   something standing (`CREEP`, traffic never reverses). Following while out goes along
   the offsets ahead (`Overtake::ahead`), not the offset now.
@@ -331,7 +340,13 @@ back right. MOBIL and the rest are assumptions.
   `network::join_ramps` bends the ramp's lane over to the exit lane's end or the merge
   lane's start (the map and paint stay as they are).
 - A driver's lane (`motorway::Lanes`) is an offset on top of its path, worked out from
-  the lanes beside it at each point (`Path::beside`, `network::Across`). Others are
+  the lanes beside it at each point (`Path::beside`, `network::Across`). A change runs
+  over `Temperament::change` at the speed it sets off at (`Lanes::span`, moved on by
+  `Lanes::advance` with the distance driven; squeezing out while standing, `SQUEEZE`).
+  While changing a driver keeps its distance along the line the change takes it
+  (`Lanes::ahead`) and in the lane it leaves until `CLEAR` of it; followers count a car
+  moving over into their way by where it moves to too (`Vehicle::changing`), as it
+  takes seconds. Others are
   placed in lanes by where they are: behind, against the carriageway's lanes as far
   back as it looks (an arc guessed from the path ahead misplaced them by metres). A car
   changing lanes counts in the one it's moving to too (`Vehicle::changing`).

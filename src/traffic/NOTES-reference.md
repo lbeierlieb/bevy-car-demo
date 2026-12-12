@@ -180,6 +180,16 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
   `threshold`, `keep`, `change`). Others in a MOBIL sum drive as a middling driver
   (`Temperament::keen(1.0)`).
 - A change needs a gap either side (`LEAST_GAP`) and the lane to go on (`LANE_AHEAD`).
+- A change's length: `Temperament::change` × the speed it sets off at (at least
+  `CHANGE_SPEED`). Measured (`MotorwayRun::check_lane_changes`, a busy run each way):
+  at most 1.8–2.4 m/s across at the set-off speed (2.4 where a merge or exit lane opens
+  beside: the lanes' own geometry), heading 3–6° off the lanes (the larger merging
+  from a ramp at 60–70 km/h), slip under 1.5° (2.2 once on a merge lane's taper), the
+  told yaw rate within 1.5°/s. Moved over with time (smoothstep, 2.5–4 s) it was 2.3–3.7
+  m/s and the told yaw rate 50–60°/s off. Following only the line ahead (not the lane
+  left) a car standing behind something in a lane ending squeezed past and clipped it;
+  not counting a car moving over by where it moves to, two crashed in 32 runs of
+  `motorway_runs_over_seeds` (none with either).
 - Merging and exits are a must (a gain of `MUST`). Merging, it waits where the merge
   lane is under `OPEN` open, and its safe braking grows with every `MERGE_PATIENCE`
   waited. Before an exit the safe braking is doubled near the end (`LATE_EXIT`) and the
