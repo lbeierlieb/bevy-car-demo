@@ -98,6 +98,11 @@ impl Plugin for ServerPlugin {
         if !app.world().contains_resource::<Current>() {
             app.insert_resource(Current(crate::catalogue::builtin()));
         }
+        // What players ask for, packed for them once and away from the server's thread.
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::catalogue::models::pack_ahead();
+        #[cfg(not(target_arch = "wasm32"))]
+        store::pack_ahead();
         app.add_message::<Presence>()
             .add_message::<EventAction>()
             .add_message::<EventMenuAct>()
@@ -956,10 +961,10 @@ fn receive(
                     });
                 }
                 ToServer::Model { fingerprint } => {
-                    let text = crate::catalogue::models::text(fingerprint);
+                    let text = crate::catalogue::models::packed(fingerprint);
                     peer.tell(&ToClient::Model {
                         fingerprint,
-                        text: text.map(|text| super::wire::Blob(store::pack(text))),
+                        text: text.map(super::wire::Blob),
                     });
                 }
                 ToServer::Buy { trim, trade_in } => {

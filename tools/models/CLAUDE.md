@@ -15,7 +15,10 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 - **The server has the models, the game none** (user's decision, as for the whole
   catalogue): `catalogue/models.rs` holds the built-in ones (not compiled for wasm). The
   client asks for each it hasn't got (`ToServer::Model`), checks the fingerprint of the
-  answer and keeps it (`Model::keep`). Never build a model into the game. Tests take the
+  answer and keeps it (`Model::keep`). The server answers from `models::packed`: the
+  fingerprints worked out and the texts packed once (`pack_ahead`, on a thread as the
+  server starts), never per ask on its thread (milliseconds each). Never build a model
+  into the game. Tests take the
   built-in models directly (`Model::cached` under `cfg(test)`).
 - **Until its model has come the body isn't drawn** (no stand-in, user's decision): the
   wheels and mechanicals are drawn meanwhile, the lamps and head lights come with the

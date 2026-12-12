@@ -3,6 +3,11 @@
 //! its own. Besides the chassis' bodies, the models of what isn't a catalogue car (the
 //! lorry, the tractors, `looks::Rig`; the train, `crate::rail`).
 
+use std::sync::LazyLock;
+
+#[cfg(any(test, not(target_arch = "wasm32")))]
+use std::collections::HashMap;
+
 use crate::body::model;
 
 /// The chassis' models by name (the script's).
@@ -33,20 +38,49 @@ const RIGS: &[(&str, &str)] = &[
 /// The railway's train (`crate::rail`), drawn whole as a rig is.
 const TRAINS: &[(&str, &str)] = &[("train", include_str!("models/train.model"))];
 
+/// Every model's name, text and fingerprint, worked out once (hashing them all, 2.5 MB,
+/// took milliseconds of the server's thread at each ask for one).
+static ALL: LazyLock<Vec<(&str, &str, u64)>> = LazyLock::new(|| {
+    (MODELS.iter().chain(RIGS).chain(TRAINS))
+        .map(|&(name, text)| (name, text, model::fingerprint(text)))
+        .collect()
+});
+
+/// Every model's text packed for the network (`store::pack`), by fingerprint: packed
+/// once (`pack_ahead`), not at each ask.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+static PACKED: LazyLock<HashMap<u64, Vec<u8>>> = LazyLock::new(|| {
+    (ALL.iter())
+        .map(|&(_, text, print)| (print, crate::physics::engine::store::pack(text)))
+        .collect()
+});
+
 /// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`,
 /// `rail::TrainLooks::model`).
 pub fn fingerprint(name: &str) -> u64 {
-    let (_, text) = (MODELS.iter().chain(RIGS).chain(TRAINS))
+    (ALL.iter())
         .find(|m| m.0 == name)
-        .unwrap_or_else(|| panic!("no model {name}"));
-    model::fingerprint(text)
+        .unwrap_or_else(|| panic!("no model {name}"))
+        .2
 }
 
 /// The model with `fingerprint`'s text, if it's one of these.
 pub fn text(fingerprint: u64) -> Option<&'static str> {
-    (MODELS.iter().chain(RIGS).chain(TRAINS))
-        .map(|m| m.1)
-        .find(|text| model::fingerprint(text) == fingerprint)
+    (ALL.iter()).find(|m| m.2 == fingerprint).map(|m| m.1)
+}
+
+/// The model with `fingerprint`'s text packed for the network (`store::unpack` reads
+/// it), if it's one of these: what the server answers `ToServer::Model` with.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub fn packed(fingerprint: u64) -> Option<Vec<u8>> {
+    PACKED.get(&fingerprint).cloned()
+}
+
+/// Packs the models now, on a thread of its own (a server starting: the first asks
+/// then find them packed, the server's thread never packs).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pack_ahead() {
+    std::thread::spawn(|| LazyLock::force(&PACKED));
 }
 
 /// The chassis' models, by name.
@@ -59,4 +93,36 @@ pub fn all() -> impl Iterator<Item = (&'static str, &'static str)> {
 #[cfg(test)]
 pub fn rigs() -> impl Iterator<Item = (&'static str, &'static str)> {
     RIGS.iter().copied()
+}
+
+#[cfg(test)]
+mod tests {
+    /// What answering a game's ask for a model (`ToServer::Model`) and for stock engine
+    /// maps (`ToServer::Maps`) costs on the server's thread, each (ms).
+    #[test]
+    #[ignore]
+    fn answering_models_and_maps_costs() {
+        use crate::physics::engine::store;
+        let prints: Vec<u64> = (super::MODELS.iter().chain(super::RIGS).chain(super::TRAINS))
+            .map(|(_, text)| crate::body::model::fingerprint(text))
+            .collect();
+        for round in ["first", "again"] {
+            let started = std::time::Instant::now();
+            for &print in &prints {
+                std::hint::black_box(super::packed(print).unwrap());
+            }
+            let models = started.elapsed().as_secs_f64() * 1e3 / prints.len() as f64;
+            use crate::physics::engine::hardware::EngineHardware;
+            let maps: Vec<u64> = [EngineHardware::default(), EngineHardware::turbo()]
+                .iter()
+                .map(crate::physics::engine::maps::fingerprint)
+                .collect();
+            let started = std::time::Instant::now();
+            for &print in &maps {
+                std::hint::black_box(store::packed(print));
+            }
+            let packed = started.elapsed().as_secs_f64() * 1e3 / maps.len() as f64;
+            println!("{round}: a model {models:.1} ms, stock maps {packed:.1} ms");
+        }
+    }
 }
