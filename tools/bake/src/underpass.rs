@@ -22,12 +22,24 @@
 //!   Decks less than `MIN_GROUND` apart are one, and one ending nearer than that to the
 //!   road's end runs on to it, so no stub of road lies on the ground between. A path's
 //!   deck is at least `FOOT_BRIDGE_WIDTH` wide, as a foot bridge's.
+//! - **Junctions** (`Junctions`: a node the road shares with another road, path or rail,
+//!   but for a continuation, where it and one other way end and nothing else meets): a
+//!   deck never reaches one. Running on to the road's end, two decks started at one
+//!   junction and parted, each one's parapets in the other's lane. Where a deck would
+//!   cover a junction or end nearer than `MIN_GROUND` to one, the road gets none there:
+//!   it keeps to its own ground, and is kept out of the tie with the lower way (`spans`'
+//!   second list, `roads::profiles`' `apart`), so neither drags the other to its level.
+//!   Only a dead end or a continuation is run on to, so a whole way is a deck only when
+//!   both its ends are one of those. A path over a path gets no deck either, likewise
+//!   (a foot bridge, parapets and all, for a footpath's underpass is out of scale).
+//! - **Culverts** (waterways in a tunnel) are never lower ways: roads aren't tied to
+//!   waterways anyway, and the stream runs on under them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::Point;
 use crate::osm::Tags;
-use crate::roads::Road;
+use crate::roads::{Road, RoadKind};
 
 /// A tunnel this long or shorter is an underpass (m); a longer one is a real tunnel.
 pub const UNDERPASS: f64 = 100.0;
@@ -43,6 +55,43 @@ const MIN_GROUND: f64 = 12.0;
 /// counts up from `i64::MIN / 2`).
 pub const NODES: i64 = i64::MIN / 4;
 
+/// Which ways meet at each node: per node, (way, whether the node is one of its ends).
+#[derive(Default)]
+pub struct Junctions(HashMap<i64, Vec<(i64, bool)>>);
+
+impl Junctions {
+    /// Adds the way `way` through `refs` (a road, path or rail; not a waterway).
+    pub fn add(&mut self, way: i64, refs: &[i64]) {
+        for (i, &node) in refs.iter().enumerate() {
+            let end = i == 0 || i + 1 == refs.len();
+            let list = self.0.entry(node).or_default();
+            match list.iter_mut().find(|e| e.0 == way) {
+                Some(e) => e.1 |= end,
+                None => list.push((way, end)),
+            }
+        }
+    }
+
+    /// The nodes of `way` (through `refs`) that are junctions: shared with another way, but
+    /// for a continuation (only one other way there, both ending at it).
+    pub fn of(&self, way: i64, refs: &[i64]) -> HashSet<i64> {
+        let last = refs.len().saturating_sub(1);
+        (refs.iter().enumerate())
+            .filter(|&(i, node)| {
+                let others: Vec<&(i64, bool)> = (self.0.get(node).into_iter().flatten())
+                    .filter(|e| e.0 != way)
+                    .collect();
+                match others[..] {
+                    [] => false,
+                    [&(_, other_end)] => !(other_end && (i == 0 || i == last)),
+                    _ => true,
+                }
+            })
+            .map(|(_, &node)| node)
+            .collect()
+    }
+}
+
 /// A way something may pass over: its line, half its width and its nodes.
 pub struct Lower {
     way: i64,
@@ -52,6 +101,8 @@ pub struct Lower {
     /// Its `layer`, and whether it's in a tunnel (under anything crossing it).
     layer: i32,
     tunnel: bool,
+    /// A path (not a rail).
+    path: bool,
     /// Its bounding box, grown by `half`.
     lo: Point,
     hi: Point,
@@ -70,16 +121,30 @@ pub fn tunnel(tags: &Tags) -> bool {
 }
 
 impl Lower {
-    /// The way `way` (laid on the ground `width` wide along `mapped`, its nodes and their
-    /// points) as a way others may pass over: in a tunnel no longer than `UNDERPASS`, or
-    /// on a layer other than 0 and in no longer tunnel. None for anything else.
-    pub fn of(way: i64, tags: &Tags, width: f64, mapped: &[(i64, Point)]) -> Option<Self> {
+    /// The way `way` (of `kind`, a `path` or not, laid on the ground `width` wide along
+    /// `mapped`, its nodes and their points) as a way others may pass over: in a tunnel no longer than
+    /// `UNDERPASS`, or on a layer other than 0 and in no longer tunnel. None for anything
+    /// else: a waterway (a culvert too), a rail in a tunnel (not laid), a bridge.
+    pub fn of(
+        way: i64,
+        kind: RoadKind,
+        path: bool,
+        tags: &Tags,
+        width: f64,
+        mapped: &[(i64, Point)],
+    ) -> Option<Self> {
         let points: Vec<Point> = mapped.iter().map(|m| m.1).collect();
         let length: f64 = (points.windows(2))
             .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
             .sum();
         let (tunnel, layer) = (tunnel(tags), layer(tags));
-        if points.len() < 2 || tunnel && length > UNDERPASS || !tunnel && layer == 0 {
+        if kind == RoadKind::Water
+            || kind == RoadKind::Ballast && tunnel
+            || tags.get("bridge").is_some_and(|b| b != "no")
+            || points.len() < 2
+            || tunnel && length > UNDERPASS
+            || !tunnel && layer == 0
+        {
             return None;
         }
         let half = width / 2.0;
@@ -96,6 +161,7 @@ impl Lower {
             nodes: mapped.iter().map(|m| m.0).collect(),
             layer,
             tunnel,
+            path: path && kind != RoadKind::Ballast,
             lo,
             hi,
         })
@@ -103,17 +169,21 @@ impl Lower {
 }
 
 /// The stretches of `road` (on the ground, the way `way` on `layer`, its nodes as mapped
-/// `nodes`) over the `lowers` it crosses, as (from, to) metres along its points, in order
-/// and apart (see the header). `right`: how far `motorway::widen` will move it to the
-/// right as driven (0 but for carriageways), so it's looked at where it will lie.
+/// `nodes`, of which `junctions` are junctions) over the `lowers` it crosses, as (from, to)
+/// metres along its points, in order and apart (see the header); and the lower ways it
+/// crosses where it gets no deck (a junction near, a path over a path: it's kept out of
+/// the tie with them).
+/// `right`: how far `motorway::widen` will move it to the right as driven (0 but for
+/// carriageways), so it's looked at where it will lie.
 pub fn spans(
     road: &Road,
     way: i64,
     layer: i32,
     nodes: &HashSet<i64>,
+    junctions: &HashSet<i64>,
     right: f64,
     lowers: &[Lower],
-) -> Vec<(f64, f64)> {
+) -> (Vec<(f64, f64)>, Vec<i64>) {
     let p = &road.points;
     let n = p.len();
     // The centreline where it will lie.
@@ -139,7 +209,14 @@ pub fn spans(
         along.push(along[along.len() - 1] + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
     }
     let total = along[n - 1];
+    // Where along it the junctions are.
+    let at_junctions: Vec<f64> = (road.nodes.iter().zip(&along))
+        .filter(|(node, _)| node.is_some_and(|node| junctions.contains(&node)))
+        .map(|(_, &a)| a)
+        .collect();
     let mut spans: Vec<(f64, f64)> = Vec::new();
+    let mut apart: Vec<i64> = Vec::new();
+    let path = road.path && road.kind != RoadKind::Ballast;
     for lower in lowers {
         if lower.way == way
             || !(lower.tunnel || lower.layer < layer)
@@ -159,7 +236,17 @@ pub fn spans(
                 let at = along[i] + (along[i + 1] - along[i]) * u;
                 let sine = sine.max(MIN_SINE);
                 let half = (lower.half + CLEAR + reach * cosine) / sine;
-                spans.push((at - half, at + half));
+                let (a, b) = (at - half, at + half);
+                // No deck over a junction or ending near one, nor a path's over a path.
+                if path && lower.path
+                    || (at_junctions.iter()).any(|&j| a - MIN_GROUND < j && j < b + MIN_GROUND)
+                {
+                    if !apart.contains(&lower.way) {
+                        apart.push(lower.way);
+                    }
+                } else {
+                    spans.push((a, b));
+                }
             }
         }
     }
@@ -173,7 +260,7 @@ pub fn spans(
             _ => merged.push((a, b)),
         }
     }
-    merged
+    (merged, apart)
 }
 
 /// Where the segment a–b crosses c–d: how far along a–b (0 to 1), and the sine and
@@ -291,7 +378,6 @@ pub fn split(road: Road, spans: &[(f64, f64)], deck: f64, next: &mut i64) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roads::RoadKind;
 
     fn tags(list: &[(&str, &str)]) -> Tags {
         list.iter()
@@ -312,16 +398,25 @@ mod tests {
             let road = Road::new(RoadKind::Asphalt, 7.0, false, &mapped);
             let under = [(100, (100.0, -30.0)), (101, (100.0, 30.0))];
             let tunnel = &tags(&[("tunnel", "yes")]);
-            let lower = Lower::of(100, tunnel, 4.0, &under).unwrap();
+            let lower = Lower::of(100, RoadKind::Asphalt, false, tunnel, 4.0, &under).unwrap();
             let spans = if bridged {
-                spans(&road, 1, 0, &(0..=4).collect(), 0.0, &[lower])
+                spans(
+                    &road,
+                    1,
+                    0,
+                    &(0..=4).collect(),
+                    &HashSet::new(),
+                    0.0,
+                    &[lower],
+                )
+                .0
             } else {
                 Vec::new()
             };
             let mut roads = split(road, &spans, 7.0, &mut NODES.clone());
             roads.push(Road::new(RoadKind::Asphalt, 4.0, false, &under));
             crate::roads::taper(&mut roads);
-            crate::roads::profiles(&mut roads, &Default::default(), lidar);
+            crate::roads::profiles(&mut roads, &Default::default(), &Default::default(), lidar);
             roads
         };
         // The road over it: on its embankment all along, the deck straight across.
@@ -352,9 +447,17 @@ mod tests {
         let mapped: Vec<(i64, Point)> = (0..=4).map(|k| (k, (k as f64 * 50.0, 0.0))).collect();
         let road = Road::new(RoadKind::Asphalt, 7.0, false, &mapped);
         let under = [(100, (100.0, -20.0)), (101, (100.0, 20.0))];
-        let lower = Lower::of(100, &tags(&[("tunnel", "yes")]), 4.0, &under).unwrap();
+        let lower = Lower::of(
+            100,
+            RoadKind::Asphalt,
+            false,
+            &tags(&[("tunnel", "yes")]),
+            4.0,
+            &under,
+        )
+        .unwrap();
         let nodes: HashSet<i64> = (0..=4).collect();
-        let spans = spans(&road, 1, 0, &nodes, 0.0, &[lower]);
+        let spans = spans(&road, 1, 0, &nodes, &HashSet::new(), 0.0, &[lower]).0;
         // The track's width and `CLEAR` either side.
         let half = 2.0 + CLEAR;
         assert_eq!(spans.len(), 1);
@@ -396,23 +499,82 @@ mod tests {
                 (2, (100.0, 0.0)),
                 (first + 1, (100.0, 20.0)),
             ];
-            Lower::of(100, tags, 4.0, &under)
+            Lower::of(100, RoadKind::Asphalt, false, tags, 4.0, &under)
         };
         // A tunnel meeting the road at its node.
         let joined = across(&tags(&[("tunnel", "yes")]), 100).unwrap();
-        assert!(spans(&road, 1, 0, &nodes, 0.0, &[joined]).is_empty());
+        assert!(
+            spans(&road, 1, 0, &nodes, &HashSet::new(), 0.0, &[joined])
+                .0
+                .is_empty()
+        );
         // A way on the ground, a long tunnel, `tunnel=no`.
-        assert!(Lower::of(100, &tags(&[]), 4.0, &[(1, (0.0, 0.0)), (2, (1.0, 0.0))]).is_none());
+        assert!(
+            Lower::of(
+                100,
+                RoadKind::Asphalt,
+                false,
+                &tags(&[]),
+                4.0,
+                &[(1, (0.0, 0.0)), (2, (1.0, 0.0))]
+            )
+            .is_none()
+        );
         let long = [(1, (0.0, 0.0)), (2, (UNDERPASS + 1.0, 0.0))];
-        assert!(Lower::of(100, &tags(&[("tunnel", "yes")]), 4.0, &long).is_none());
-        assert!(Lower::of(100, &tags(&[("tunnel", "no")]), 4.0, &long).is_none());
+        assert!(
+            Lower::of(
+                100,
+                RoadKind::Asphalt,
+                false,
+                &tags(&[("tunnel", "yes")]),
+                4.0,
+                &long
+            )
+            .is_none()
+        );
+        assert!(
+            Lower::of(
+                100,
+                RoadKind::Asphalt,
+                false,
+                &tags(&[("tunnel", "no")]),
+                4.0,
+                &long
+            )
+            .is_none()
+        );
         // A way on layer 1 crossing (without a node) a road on layer 0 isn't under it,
         // but it is under a road on layer 2.
         let under = [(100, (100.0, -20.0)), (101, (100.0, 20.0))];
-        let up = Lower::of(100, &tags(&[("layer", "1")]), 4.0, &under).unwrap();
-        assert!(spans(&road, 1, 0, &nodes, 0.0, &[up]).is_empty());
-        let up = Lower::of(100, &tags(&[("layer", "1")]), 4.0, &under).unwrap();
-        assert_eq!(spans(&road, 1, 2, &nodes, 0.0, &[up]).len(), 1);
+        let up = Lower::of(
+            100,
+            RoadKind::Asphalt,
+            false,
+            &tags(&[("layer", "1")]),
+            4.0,
+            &under,
+        )
+        .unwrap();
+        assert!(
+            spans(&road, 1, 0, &nodes, &HashSet::new(), 0.0, &[up])
+                .0
+                .is_empty()
+        );
+        let up = Lower::of(
+            100,
+            RoadKind::Asphalt,
+            false,
+            &tags(&[("layer", "1")]),
+            4.0,
+            &under,
+        )
+        .unwrap();
+        assert_eq!(
+            spans(&road, 1, 2, &nodes, &HashSet::new(), 0.0, &[up])
+                .0
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -430,10 +592,18 @@ mod tests {
                     (10 * k as i64 + 10, (x, -20.0)),
                     (10 * k as i64 + 11, (x, 20.0)),
                 ];
-                Lower::of(k as i64 + 10, &tags(&[("tunnel", "yes")]), 2.0, &under).unwrap()
+                Lower::of(
+                    k as i64 + 10,
+                    RoadKind::Asphalt,
+                    false,
+                    &tags(&[("tunnel", "yes")]),
+                    2.0,
+                    &under,
+                )
+                .unwrap()
             })
             .collect();
-        let spans = spans(&road, 1, 0, &nodes, 0.0, &lowers);
+        let spans = spans(&road, 1, 0, &nodes, &HashSet::new(), 0.0, &lowers).0;
         let half = 1.0 + CLEAR;
         assert_eq!(spans.len(), 2, "{spans:?}");
         assert!((spans[0].0 - (40.0 - half)).abs() < 1e-6, "{spans:?}");
@@ -449,5 +619,118 @@ mod tests {
         // The last deck ends at the road's own end node; three new nodes.
         assert_eq!(pieces[3].nodes.last(), Some(&Some(1)));
         assert_eq!(next, NODES + 3);
+    }
+
+    #[test]
+    fn a_deck_stops_short_of_a_junction() {
+        // Two 7 m roads leave junction node 0 (where a third one ends too) 30° apart, one
+        // along x, both on an embankment 5 m high; a 4 m road in a tunnel crosses both 6 m
+        // out, square to the first, in a cutting down to the ground.
+        let lidar = |(x, _): Point| 5.0 * ((x - 6.0_f64).abs() - 2.0).clamp(0.0, 3.0) / 3.0;
+        let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+        let ways: Vec<Vec<(i64, Point)>> = vec![
+            (0..=4).map(|k| (k, (k as f64 * 25.0, 0.0))).collect(),
+            [(0, (0.0, 0.0))]
+                .into_iter()
+                .chain((1..=4).map(|k| (10 + k, (k as f64 * 25.0 * c, k as f64 * 25.0 * s))))
+                .collect(),
+            vec![(20, (-100.0, 0.0)), (0, (0.0, 0.0))],
+        ];
+        let mut junctions = Junctions::default();
+        for (w, way) in ways.iter().enumerate() {
+            let refs: Vec<i64> = way.iter().map(|m| m.0).collect();
+            junctions.add(w as i64 + 1, &refs);
+        }
+        let under = [(100, (6.0, -30.0)), (101, (6.0, 60.0))];
+        let tunnel = &tags(&[("tunnel", "yes")]);
+        let mut roads = Vec::new();
+        let mut apart = Vec::new();
+        let mut next = NODES;
+        for (w, way) in ways.iter().enumerate() {
+            let refs: Vec<i64> = way.iter().map(|m| m.0).collect();
+            let road = Road::new(RoadKind::Asphalt, 7.0, false, way);
+            let lower = Lower::of(100, RoadKind::Asphalt, false, tunnel, 4.0, &under).unwrap();
+            let nodes = refs.iter().copied().collect();
+            let at = junctions.of(w as i64 + 1, &refs);
+            assert_eq!(at, [0].into(), "way {}", w + 1);
+            let (spans, untied) = spans(&road, w as i64 + 1, 0, &nodes, &at, 0.0, &[lower]);
+            assert!(spans.is_empty(), "way {}: {spans:?}", w + 1);
+            assert_eq!(untied.is_empty(), w == 2, "way {}", w + 1);
+            for piece in split(road, &spans, 7.0, &mut next) {
+                apart.extend(untied.iter().map(|_| roads.len()));
+                roads.push(piece);
+            }
+        }
+        // No bridge piece at all, so none ends at node 0.
+        assert!(roads.iter().all(|r| !r.bridge));
+        let lower = roads.len();
+        roads.push(Road::new(RoadKind::Asphalt, 4.0, false, &under));
+        let apart: HashSet<(usize, usize)> = apart.into_iter().map(|r| (r, lower)).collect();
+        crate::roads::taper(&mut roads);
+        crate::roads::profiles(&mut roads, &Default::default(), &apart, lidar);
+        // Neither road dips down to the one under it (tied, they'd meet it halfway), and
+        // that one keeps to its cutting.
+        for road in &roads[..2] {
+            let lowest = road.heights.iter().fold(f64::MAX, |a, &h| a.min(h));
+            assert!(lowest > 4.5, "a road over the tunnel dips to {lowest:.2} m");
+        }
+        let highest = roads[lower].heights.iter().fold(f64::MIN, |a, &h| a.max(h));
+        assert!(
+            highest < 0.05,
+            "the road in the tunnel rises to {highest:.2} m"
+        );
+    }
+
+    #[test]
+    fn where_ways_only_run_on_is_no_junction() {
+        // Way 1 a–b runs on into way 2 b–c; way 3 d–e–f ends at way 2's end c; way 4
+        // passes through e.
+        let mut junctions = Junctions::default();
+        let ways: [(i64, &[i64]); 4] =
+            [(1, &[1, 2]), (2, &[2, 3]), (3, &[3, 4, 5]), (4, &[6, 4, 7])];
+        for (way, refs) in ways {
+            junctions.add(way, refs);
+        }
+        assert!(junctions.of(1, &[1, 2]).is_empty());
+        assert_eq!(junctions.of(2, &[2, 3]), [].into());
+        // c: ways 2 and 3 both end there, nothing else: a continuation too.
+        assert_eq!(junctions.of(3, &[3, 4, 5]), [4].into());
+        assert_eq!(junctions.of(4, &[6, 4, 7]), [4].into());
+        // A fifth way ending at c makes it a junction for all three.
+        junctions.add(5, &[3, 8]);
+        assert_eq!(junctions.of(2, &[2, 3]), [3].into());
+        assert_eq!(junctions.of(5, &[3, 8]), [3].into());
+    }
+
+    #[test]
+    fn a_culvert_is_no_underpass() {
+        // A stream in a culvert under a road: the road over it stays a road on the ground
+        // (it isn't tied to waterways anyway), with no deck.
+        let tags = tags(&[("waterway", "stream"), ("tunnel", "culvert")]);
+        let (kind, width, _) = crate::road_style(&tags).unwrap();
+        assert!(kind == RoadKind::Water);
+        let under = [(100, (100.0, -20.0)), (101, (100.0, 20.0))];
+        assert!(Lower::of(100, kind, false, &tags, width, &under).is_none());
+    }
+
+    #[test]
+    fn a_path_over_a_path_gets_no_deck() {
+        // A footway along x, a footway in a tunnel crossing it: no deck, untied; a road
+        // over the same tunnel gets one.
+        let mapped: Vec<(i64, Point)> = (0..=4).map(|k| (k, (k as f64 * 50.0, 0.0))).collect();
+        let mut footway = Road::new(RoadKind::Asphalt, 2.0, false, &mapped);
+        footway.path = true;
+        let under = [(100, (100.0, -20.0)), (101, (100.0, 20.0))];
+        let tunnel = tags(&[("tunnel", "yes")]);
+        let lower = || Lower::of(7, RoadKind::Asphalt, true, &tunnel, 2.0, &under).unwrap();
+        let nodes: HashSet<i64> = (0..=4).collect();
+        let none = HashSet::new();
+        let (spans_of, apart) = spans(&footway, 1, 0, &nodes, &none, 0.0, &[lower()]);
+        assert!(spans_of.is_empty());
+        assert_eq!(apart, [7]);
+        footway.path = false;
+        let (spans_of, apart) = spans(&footway, 1, 0, &nodes, &none, 0.0, &[lower()]);
+        assert_eq!(spans_of.len(), 1);
+        assert!(apart.is_empty());
     }
 }

@@ -1184,24 +1184,27 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|(_, w)| !w.meta.deleted())
         .filter_map(|(&id, w)| {
             let tags = &w.meta.tags;
-            let (kind, width, _) = road_style(tags)?;
-            let tunnel = underpass::tunnel(tags);
-            if kind == RoadKind::Water
-                || kind == RoadKind::Ballast && tunnel
-                || tags.get("bridge").is_some_and(|b| b != "no")
-            {
-                return None;
-            }
+            let (kind, width, path) = road_style(tags)?;
             let mapped: Vec<(i64, Point)> = (w.refs.iter())
                 .filter_map(|r| {
                     let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
                     Some((*r, frame.to_local(node.lat, node.lon)))
                 })
                 .collect();
-            underpass::Lower::of(id, tags, width, &mapped)
+            underpass::Lower::of(id, kind, path, tags, width, &mapped)
         })
         .collect();
+    // Which roads, paths and rails meet at each node (a deck never reaches a junction).
+    let mut junctions = underpass::Junctions::default();
+    for (&id, w) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
+        if road_style(&w.meta.tags).is_some_and(|(kind, _, _)| kind != RoadKind::Water) {
+            junctions.add(id, &w.refs);
+        }
+    }
     let mut overpasses: Vec<(i64, Point)> = Vec::new();
+    // The (upper, lower) ways not tied where one crosses the other with no deck between
+    // (a junction near, or a path over a path: `underpass.rs`).
+    let mut untied: Vec<(i64, i64)> = Vec::new();
     let mut split_nodes = underpass::NODES;
     // Barrier ways tagged off the ground level, and every way mapped as a bridge or a
     // tunnel (paths' too, also those left out or laid on the ground): `drop_on_bridges`.
@@ -1352,7 +1355,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                             _ => width / 2.0 - motorway::STRIP - motorway::FIRST_LANE,
                         };
                         let layer = underpass::layer(tags);
-                        underpass::spans(&road, id, layer, &nodes, right, &lowers)
+                        let at = junctions.of(id, refs);
+                        let (spans, apart) =
+                            underpass::spans(&road, id, layer, &nodes, &at, right, &lowers);
+                        untied.extend(apart.into_iter().map(|lower| (id, lower)));
+                        spans
                     } else {
                         Vec::new()
                     };
@@ -1627,7 +1634,31 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
     // (not under bridges: lidar shows the ground there, and the decks span over it).
-    roads::profiles(&mut roads, &pins, |(x, z)| {
+    let apart: std::collections::HashSet<(usize, usize)> = {
+        untied.sort();
+        untied.dedup();
+        eprintln!(
+            "{} roads over underpasses left with no deck (a junction near, a path over a \
+             path), untied (way over way): {}",
+            untied.len(),
+            (untied.iter())
+                .map(|(upper, lower)| format!("{upper} over {lower}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+        assert_eq!(road_ways.len(), roads.len());
+        let mut of_way: HashMap<i64, Vec<usize>> = HashMap::new();
+        for (r, &way) in road_ways.iter().enumerate() {
+            of_way.entry(way).or_default().push(r);
+        }
+        let pieces = |way| of_way.get(&way).into_iter().flatten().copied();
+        (untied.iter())
+            .flat_map(|&(upper, lower)| {
+                pieces(upper).flat_map(move |a| pieces(lower).map(move |b| (a, b)))
+            })
+            .collect()
+    };
+    roads::profiles(&mut roads, &pins, &apart, |(x, z)| {
         dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
     });
     let corners = corners::corners(&roads, &outlines);

@@ -734,8 +734,15 @@ fn tangent(points: &[Point], i: usize) -> Point {
 /// ground height at a point. The lidar is read across the road's width at each point and
 /// the median taken, so a centreline mapped a little off onto a verge or a ditch still
 /// finds the road. Nodes in `pins` (their `ele`) hold the roads through them at that
-/// height.
-pub fn profiles(roads: &mut [Road], pins: &HashMap<i64, f64>, lidar: impl Fn(Point) -> f64) {
+/// height. The pairs of roads in `apart` (by index, either way round) aren't tied where
+/// they overlap (`tie_overlaps`): one passes under the other with no deck between
+/// (`underpass.rs`).
+pub fn profiles(
+    roads: &mut [Road],
+    pins: &HashMap<i64, f64>,
+    apart: &HashSet<(usize, usize)>,
+    lidar: impl Fn(Point) -> f64,
+) {
     let mut problem = Problem::default();
     // Points that are the same mapped node share a height.
     let mut of_node: HashMap<i64, usize> = HashMap::new();
@@ -899,7 +906,7 @@ pub fn profiles(roads: &mut [Road], pins: &HashMap<i64, f64>, lidar: impl Fn(Poi
         }
         problem.chains.push(chain);
     }
-    tie_overlaps(roads, &vars, &mut problem);
+    tie_overlaps(roads, &vars, apart, &mut problem);
     let heights = problem.solve();
     for (road, ids) in roads.iter_mut().zip(&vars) {
         road.heights = if road.drivable() {
@@ -914,8 +921,14 @@ pub fn profiles(roads: &mut [Road], pins: &HashMap<i64, f64>, lidar: impl Fn(Poi
 /// cross or run alongside, mapped as touching or not), it's tied to that road's surface
 /// there: the game draws overlapping roads as one, blended, and two at different heights
 /// folded steeply. Looked at five places across each point (the edges overlap a road
-/// alongside first), one tie per place and other road, from its nearest segment.
-fn tie_overlaps(roads: &[Road], vars: &[Vec<usize>], problem: &mut Problem) {
+/// alongside first), one tie per place and other road, from its nearest segment. Not
+/// the pairs in `apart` (see `profiles`).
+fn tie_overlaps(
+    roads: &[Road],
+    vars: &[Vec<usize>],
+    apart: &HashSet<(usize, usize)>,
+    problem: &mut Problem,
+) {
     const CELL: f64 = 8.0;
     let cell = |(x, z): Point| ((x / CELL).floor() as i32, (z / CELL).floor() as i32);
     let on_ground = |r: &Road| r.drivable() && !r.bridge;
@@ -953,7 +966,7 @@ fn tie_overlaps(roads: &[Road], vars: &[Vec<usize>], problem: &mut Problem) {
                 // centre).
                 let mut best: Vec<(usize, f64, usize, f64, f64)> = Vec::new();
                 for &(b, j) in cells.get(&cell(p)).into_iter().flatten() {
-                    if b == a {
+                    if b == a || apart.contains(&(a, b)) || apart.contains(&(b, a)) {
                         continue;
                     }
                     let other = &roads[b];
@@ -1372,7 +1385,7 @@ mod tests {
             Road::new(RoadKind::Asphalt, 4.0, false, &line(0.0, 1)),
             Road::new(RoadKind::Asphalt, 4.0, false, &line(3.0, 100)),
         ];
-        profiles(&mut roads, &HashMap::new(), |(_, z)| {
+        profiles(&mut roads, &HashMap::new(), &HashSet::new(), |(_, z)| {
             if z > 1.5 { 11.0 } else { 10.0 }
         });
         // In the middle of the overlap, 1.5 m off each centreline, the two surfaces.

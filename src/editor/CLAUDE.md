@@ -300,7 +300,12 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   paths and rails alike; to everything after it is a mapped bridge. The lower way lies
   on the ground. A tunnel longer than `UNDERPASS` is a real one (none on Gerach): a
   road's lies on the ground as mapped with nothing over it bridged, a path's is left
-  out. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`, Gerach's
+  out. A deck never reaches a junction (a node shared with another road, path or rail,
+  but for a plain continuation): where it would cover one or end within `MIN_GROUND` of
+  one, and for a path over a path, there's no deck, and the road is kept out of the tie
+  with the lower way instead (`roads::profiles`' `apart`), each on its own lidar. Culverts
+  are never lower ways. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`,
+  `a_deck_stops_short_of_a_junction`, Gerach's
   `the_motorway_keeps_its_level_over_what_passes_under` and
   `nothing_crosses_the_motorway_at_grade`.
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): roads of their own
