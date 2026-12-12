@@ -75,6 +75,8 @@ const TREE_ROOM: f64 = 1.5;
 const BUSH_ROOM: f64 = 0.5;
 /// Back gardens this big (m²) get 2, 3 or 4 things; smaller ones none.
 const PICKS: [f64; 3] = [40.0, 150.0, 400.0];
+/// Nothing stands this near a lake's outline (m).
+const LAKE_ROOM: f64 = 8.0;
 /// Random places tried per thing.
 const TRIES: u64 = 12;
 
@@ -151,7 +153,7 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
                 && thing.samples(0.0).iter().all(|&p| {
                     plot.holds(p, 0.2)
                         && map.road_at(p, OFF_ROAD, usize::MAX).is_none()
-                        && !map.near_water(p, 1.0)
+                        && !wet(map, p, 1.0)
                         && !drives.near(&all, p, clear)
                         && !matches!(
                             (map.land)(p),
@@ -358,6 +360,7 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
                         .map(|(s, d)| frame.at(s, d))
                         .find(|&p| {
                             placed.free(p, room)
+                                && !wet(map, p, room + 2.0)
                                 && plot.holds(p, room)
                                 && map.house_at(p, room + 1.0, |_| false).is_none()
                                 && !drives.near(&all, p, room + CLEAR)
@@ -396,6 +399,23 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
         things: placed.things,
         plants: placed.plants,
     }
+}
+
+/// Whether `p` is within `room` of a waterway's bed, or within `LAKE_ROOM` of a lake (by
+/// its land use: the game draws a lake's water some way past its outline).
+fn wet(map: &Map, p: Point, room: f64) -> bool {
+    map.near_water(p, room)
+        || (0..=16).any(|k| {
+            let r = if k == 0 {
+                0.0
+            } else if k <= 8 {
+                LAKE_ROOM / 2.0
+            } else {
+                LAKE_ROOM
+            };
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            (map.land)((p.0 + r * a.cos(), p.1 + r * a.sin())) == class::WATER
+        })
 }
 
 /// The room a plant keeps from a thing's reach.

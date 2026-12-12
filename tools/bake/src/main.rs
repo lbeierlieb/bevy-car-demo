@@ -1782,7 +1782,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         things.things.len(),
         things.plants.len()
     );
-    gardens.plants.extend(things.plants);
+    gardens
+        .plants
+        .extend(things.plants.into_iter().filter(|p| chunks.has(p.at)));
     let things: Vec<things::Thing> = (things.things.iter())
         .filter(|t| chunks.has(t.at))
         .copied()
