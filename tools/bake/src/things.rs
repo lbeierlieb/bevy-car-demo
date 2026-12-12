@@ -1,4 +1,4 @@
-//! Things in the gardens (step 2 of `docs/properties.md`; user's decisions: all solid,
+//! Things in the gardens (user's decisions: all solid,
 //! a pure function of the map): per plot (`plots.rs`), hashed from its house's id,
 //! - behind the house 2–4 by the back garden's size (`picks`): a patio with a table and a
 //!   parasol by the house's rear, a shed in a rear corner, a trampoline or a swing set,

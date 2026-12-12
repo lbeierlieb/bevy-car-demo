@@ -24,6 +24,7 @@ mod fences;
 mod format;
 mod gardens;
 mod houses;
+mod lanterns;
 mod lots;
 mod motorway;
 // Shared with the game, which uses some parts the bake doesn't.
@@ -1738,7 +1739,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         })
         .collect();
-    let (plots, mut gardens, generated, things) = {
+    let (plots, mut gardens, generated, things, lanterns) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1771,8 +1772,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         // The things in the gardens, among every fence there now is.
         let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
         let things = things::things(&map, &plots, &fences, &gardens.plants);
-        (plots, gardens, generated, things)
+        // The street lanterns, clear of all that.
+        let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&things.plants))
+            .map(|p| gardens::Plant { ..*p })
+            .collect();
+        let lanterns =
+            lanterns::lanterns(&map, &all, &plots.gates, &fences, &things.things, &plants);
+        (plots, gardens, generated, things, lanterns)
     };
+    let lanterns: Vec<lanterns::Lantern> =
+        lanterns.into_iter().filter(|l| chunks.has(l.at)).collect();
+    eprintln!("{} street lanterns", lanterns.len());
     let mut kinds = [0usize; format::thing::KINDS];
     for t in &things.things {
         kinds[t.kind as usize] += 1;
@@ -2015,6 +2025,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (The drives and the gardens' things keep the trees and hedges off as houses do.)
     let drive_corners: Vec<Vec<Point>> = (drives.iter().map(plots::Drive::corners))
         .chain(things.iter().map(things::Thing::corners))
+        .chain(lanterns.iter().map(lanterns::Lantern::corners))
         .collect();
     let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
     let country = country::plant(&country::Land {
@@ -2228,7 +2239,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // gate) and its end (x, z) f32 each, its width f32,
     // gate count u32, then per gate in a front fence (before a door) x, z f32,
     // thing count u32, then per thing in a garden (`things.rs`): kind u8
-    // (`format::thing`), x, z, the way its length runs f32 (radians from x towards z).
+    // (`format::thing`), x, z, the way its length runs f32 (radians from x towards z),
+    // lantern count u32, then per street lantern (`lanterns.rs`): its pole's x, z and the
+    // way its arm reaches over the road f32 (radians from x towards z).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2259,7 +2272,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&37u32.to_le_bytes());
+    put(&38u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2519,6 +2532,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for thing in &things {
         put(&[thing.kind]);
         for v in [thing.at.0, thing.at.1, thing.angle] {
+            put(&(v as f32).to_le_bytes());
+        }
+    }
+    put(&(lanterns.len() as u32).to_le_bytes());
+    for lantern in &lanterns {
+        for v in [lantern.at.0, lantern.at.1, lantern.angle] {
             put(&(v as f32).to_le_bytes());
         }
     }
