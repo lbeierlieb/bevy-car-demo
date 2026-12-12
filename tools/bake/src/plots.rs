@@ -370,6 +370,19 @@ impl<'a> Map<'a> {
         })
     }
 
+    /// Whether a road for cars other than `except` (no sidewalk, path or waterway) is
+    /// within `room` of `p`'s edge.
+    pub fn street_near(&self, p: Point, room: f64, except: usize) -> bool {
+        self.road_index.near(p).iter().any(|&(r, i)| {
+            let road = &self.roads[r];
+            let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
+            r != except
+                && !road.path
+                && !road.raised
+                && to_segment(p, road.points[i], road.points[i + 1]) < half + room
+        })
+    }
+
     /// How far a border stands off the edge of road `r` (a sidewalk or a road).
     pub fn off(&self, r: usize) -> f64 {
         if self.roads[r].raised {

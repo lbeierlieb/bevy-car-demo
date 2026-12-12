@@ -1739,6 +1739,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         })
         .collect();
+    // The races' grid spots, checkpoints and drag strips' starts of the `events.cfg` beside
+    // the output (the lanterns and the open country keep off them).
+    let events = std::path::Path::new(out).with_file_name("events.cfg");
+    let races = std::fs::read_to_string(&events)
+        .map(|e| country::race_points(&e))
+        .unwrap_or_default();
     let (plots, mut gardens, generated, things, lanterns) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
@@ -1776,8 +1782,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&things.plants))
             .map(|p| gardens::Plant { ..*p })
             .collect();
-        let lanterns =
-            lanterns::lanterns(&map, &all, &plots.gates, &fences, &things.things, &plants);
+        let lanterns = lanterns::lanterns(
+            &map,
+            &all,
+            &plots.gates,
+            &fences,
+            &things.things,
+            &plants,
+            &races,
+        );
         (plots, gardens, generated, things, lanterns)
     };
     let lanterns: Vec<lanterns::Lantern> =
@@ -2004,10 +2017,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         })
         .collect();
-    let events = std::path::Path::new(out).with_file_name("events.cfg");
-    let races = std::fs::read_to_string(&events)
-        .map(|e| country::race_points(&e))
-        .unwrap_or_default();
     // As the game reads it: a coarse chunk keeps the class at the middle of each block.
     let class_at = |(x, z): Point| {
         let (gx, gz) = (index_x(x).min(cells_x - 1), index_z(z).min(cells_z - 1));

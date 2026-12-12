@@ -4,7 +4,7 @@
 //! (hashed per gap from the road's index), on one side (hashed per road; the other where
 //! nothing fits), on the verge `OFF_ROAD` off the road's edge or just behind its
 //! sidewalk. A lantern keeps clear of drives' mouths, gates and paths (`CLEAR`, as step 3
-//! must), junctions' curbed corners, other roads, waterways, fences, houses, the gardens'
+//! must), junctions (`JUNCTION`), races' grids and checkpoints (`RACE`), other roads, waterways, fences, houses, the gardens'
 //! things and trees, and of other lanterns (`APART`). The game draws them (`src/lanterns.rs`), makes
 //! their poles solid and lights the nearest at night.
 
@@ -47,6 +47,12 @@ const BEHIND_SIDEWALK: f64 = 0.55 + POLE;
 const CLEAR: f64 = 3.0;
 /// Room kept from fences' sides, houses, things' reach, trees (m).
 const ROOM: f64 = 0.4;
+/// No lantern this near another road for cars than its own (m): at junctions racing
+/// lines cut across the verges.
+const JUNCTION: f64 = 8.0;
+/// No lantern this near a race's grid spot, checkpoint or drag strip's start (m): racers
+/// start side by side and cut across there.
+const RACE: f64 = 12.0;
 /// No lantern this near another (m).
 const APART: f64 = 20.0;
 /// How far along the road from its spot a lantern may move to fit (m).
@@ -64,6 +70,7 @@ pub fn lanterns(
     fences: &[Fence],
     things: &[Thing],
     plants: &[Plant],
+    races: &[Point],
 ) -> Vec<Lantern> {
     let drive_index = DriveIndex::new(drives);
     let fence_index =
@@ -72,6 +79,9 @@ pub fn lanterns(
     let mut taken = Cells::default();
     for &g in gates {
         taken.add(g, CLEAR);
+    }
+    for &r in races {
+        taken.add(r, RACE);
     }
     for t in things {
         taken.add(t.at, crate::format::thing::REACH[t.kind as usize] + ROOM);
@@ -186,7 +196,7 @@ pub fn lanterns(
                         half + OFF_ROAD + POLE
                     };
                     let p = add(centre, scale(normal, off));
-                    if fits(p, &taken, &lanterns_near) {
+                    if fits(p, &taken, &lanterns_near) && !map.street_near(p, JUNCTION, r) {
                         let arm = scale(normal, -1.0);
                         done = Some(Lantern {
                             at: p,
@@ -274,7 +284,7 @@ mod tests {
         let map = Map::new(&houses, &roads, &[false], &[], &[], &land);
         let plots = plots(&map);
         let drives: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
-        let made = lanterns(&map, &drives, &plots.gates, &plots.fences, &[], &[]);
+        let made = lanterns(&map, &drives, &plots.gates, &plots.fences, &[], &[], &[]);
         assert!((3..=7).contains(&made.len()), "{} lanterns", made.len());
         for (i, l) in made.iter().enumerate() {
             assert!(
