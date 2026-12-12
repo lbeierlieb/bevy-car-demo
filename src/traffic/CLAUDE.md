@@ -383,6 +383,12 @@ back right. MOBIL and the rest are assumptions.
   back as it looks (an arc guessed from the path ahead misplaced them by metres). A car
   changing lanes counts in the one it's moving to too (`Vehicle::changing`).
 - No passing on the right above `V_CRIT` (`left_leader` in `drive`).
+- Fast drivers look farther: deciding a change, as far as they go in `SEE_TIME`
+  (`SEE_AHEAD` at least), and following, in `FOLLOW_TIME` (`FOLLOW_RANGE` at least; on
+  carriageways only). One moving back right at 170 km/h saw nothing of a car going 40
+  beyond, then closed on it and braked hard. A car leaving a lane counts in it for
+  others until it's `CLEAR` of it, as it keeps its distance there itself (counted out
+  at `BAND`, one merging in 8 m ahead of it had it brake at 17 m/s²).
 - Merging: it floors it (`MERGE_ACCELERATION`, `Shifter::floored`), moves over once
   safe, and stops before the merge lane narrows if no gap comes. Its path stays in the
   merge lane only while that runs on into the next leg (`choices`): a right-hand lane

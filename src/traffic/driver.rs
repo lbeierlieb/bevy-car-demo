@@ -325,15 +325,15 @@ pub(super) fn drive(
         }
         _ => allowed,
     };
+    // On a carriageway it looks as far as it goes in `FOLLOW_TIME` too: at 170 km/h it
+    // saw a car going 40 only 100 m ahead and braked hard for it.
+    let range = if driver.lanes.is_some() {
+        FOLLOW_RANGE.max(driver.speed * FOLLOW_TIME)
+    } else {
+        FOLLOW_RANGE
+    };
     let follow = |offset: &dyn Fn(usize) -> f32| {
-        ahead(
-            &path,
-            along,
-            (vehicles, me),
-            wheelbase,
-            offset,
-            FOLLOW_RANGE,
-        )
+        ahead(&path, along, (vehicles, me), wheelbase, offset, range)
     };
     // Passing something: on a line beside the path.
     let offset = driver.overtake.map_or(0.0, |o| o.offset);

@@ -47,9 +47,12 @@ pub(super) const V_CRIT: f32 = 60.0 / 3.6;
 /// A car is in a lane if its middle is this near the lane's (m), so one between two lanes
 /// is in both.
 const BAND: f32 = 2.2;
-/// The cars a driver looks at to change lanes: this far ahead and behind (m).
+/// The cars a driver looks at to change lanes: this far ahead and behind (m), and ahead
+/// as far as it goes in this long at least (s: a fast one moving back right saw nothing
+/// of a slow car beyond, then closed on it at 100 km/h more and braked hard).
 const SEE_AHEAD: f32 = 150.0;
 const SEE_BEHIND: f32 = 120.0;
+const SEE_TIME: f32 = 7.0;
 /// A change wants at least this gap to the car ahead and behind in the lane it goes to
 /// (m, bumper to bumper), and the lane to go on this long at its speed (s).
 const LEAST_GAP: f32 = 2.0;
@@ -301,10 +304,11 @@ impl Around {
             leg = before;
         }
         let across = (path.beside(centre).0, 0.0);
+        let see = SEE_AHEAD.max(driver.speed * SEE_TIME);
         for (j, other) in vehicles.iter().enumerate() {
             if j == me
                 || other.realm != mine.realm
-                || other.at.distance_squared(mine.at) > SEE_AHEAD * SEE_AHEAD
+                || other.at.distance_squared(mine.at) > see * see
             {
                 continue;
             }
@@ -314,7 +318,7 @@ impl Around {
             if to.dot(direction) >= 0.0 {
                 for k in first.saturating_sub(1)..path.points.len().saturating_sub(1) {
                     let start = path.at[k] - centre;
-                    if start > SEE_AHEAD {
+                    if start > see {
                         break;
                     }
                     let d = path.points[k + 1] - path.points[k];
@@ -356,10 +360,14 @@ impl Around {
                 if lane < 0 && across.open < 0.5 {
                     continue;
                 }
-                // Where it is, and where it's moving to changing lanes.
+                // Where it is, and where it's moving to changing lanes; and a lane it's
+                // leaving until it's `CLEAR` of it, as it keeps its distance there itself
+                // (counted out at `BAND`, one merging in 8 m ahead of it had it brake at
+                // 17 m/s²).
                 let mid = middle(&across, lane) - own;
                 let near = |side: f32| (side - mid).abs() <= BAND;
-                if !near(side) && !near(side + other.changing) {
+                let leaving = other.changing * (side - mid) > 0.0 && (side - mid).abs() < CLEAR;
+                if !near(side) && !near(side + other.changing) && !leaving {
                     continue;
                 }
                 let i = (lane + 1) as usize;

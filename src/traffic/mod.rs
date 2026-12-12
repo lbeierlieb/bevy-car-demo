@@ -129,6 +129,8 @@ const RUSH: [(f32, f32, f32); 2] = [(7.5, 0.8, 0.6), (17.0, 1.1, 0.5)];
 /// to follow (m).
 const LOOKAHEAD: f32 = 200.0;
 const FOLLOW_RANGE: f32 = 100.0;
+/// On a carriageway a driver looks ahead as far as it goes in this long too (s).
+const FOLLOW_TIME: f32 = 4.0;
 /// Drivers' acceleration, comfortable braking, the hardest braking (m/s²), the time gap
 /// they keep, and the gap at a standstill (s, m): the intelligent driver model.
 const ACCELERATION: f32 = 1.4;
