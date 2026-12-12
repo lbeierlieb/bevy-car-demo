@@ -340,6 +340,12 @@ fn cars_get_past_tractors_on_country_roads() {
                 if left < 0.0 {
                     break;
                 }
+                // (Where the route comes back along a road the other way, round a loop,
+                // the way back there is the route's own way out: none set there, in the
+                // tractor's lane.)
+                if left < length - 10.0 && route.contains(&leg) {
+                    break;
+                }
                 if left < length - 10.0 {
                     let limit = network.limit(leg, left);
                     let mut other = set_off(
