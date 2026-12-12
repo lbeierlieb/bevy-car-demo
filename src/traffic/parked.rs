@@ -1,6 +1,5 @@
-//! Parked cars: in front of some houses (beside the house, its nose to the street, or
-//! in front of it) and in some farm yards, never on a road, path, sidewalk or parking
-//! lot. Where they stand is a pure function of the map (`spots`), and which car stands
+//! Parked cars: on some houses' drives (`Terrain::drives`) and in some farm yards, never
+//! on a road, path, sidewalk or parking lot. Where they stand is a pure function of the map (`spots`), and which car stands
 //! there of the map and the catalogue (`ParkedCars`), so the server and every game work
 //! them out alike and nothing is sent. They are static obstacles in the terrain's grid
 //! (`Obstacles::with_parked`): every car runs into one as into a house, on the server
@@ -21,12 +20,12 @@ use crate::buildings::BuildingKind;
 use crate::catalogue::{Current, Shared};
 use crate::looks::{Looks, Motion};
 use crate::physics::collision::{Obstacles, Upright};
-use crate::terrain::Terrain;
 use crate::terrain::format::class;
+use crate::terrain::{Drive, Terrain};
 
-/// The share of houses with room for a car that have one, and of farm buildings with
+/// The share of houses with a drive that have a car on it, and of farm buildings with
 /// room in their yard (guesses, to confirm with the user).
-pub const HOUSE_SHARE: f32 = 0.35;
+pub const HOUSE_SHARE: f32 = 0.5;
 pub const FARM_SHARE: f32 = 0.5;
 /// The room a spot keeps for a car (m): any parked car fits in it.
 pub const SLOT_LENGTH: f32 = 5.0;
@@ -44,13 +43,14 @@ const PLANT_GAP: f32 = 0.6;
 const EDGE_GAP: f32 = 10.0;
 /// The ground under a spot rises at most this much across it (m).
 const MOST_RISE: f32 = 0.5;
-/// Beside a house: this far off its wall (m), the car's front end this far out past
-/// the house's front.
+/// Beside a farm building: this far off its wall (m), the car's front end this far out
+/// past its front.
 const BESIDE: f32 = 0.8;
 const OUT_FRONT: f32 = 1.0;
-/// In front of a house: this far off its wall (m).
+/// In front of a farm building: this far off its wall (m).
 const IN_FRONT: f32 = 1.0;
-/// The share of cars that stand nose in (towards the house), the others nose out.
+/// The share of cars that stand nose in (towards the house or the drive's end), the
+/// others nose out.
 const NOSE_IN: f32 = 0.7;
 /// The game draws the parked cars this near the camera (m), and takes them away past
 /// `HIDE`.
@@ -168,56 +168,41 @@ fn share(hash: u64) -> f32 {
 }
 
 /// Where cars are parked on `terrain`, whose map obstacles are `obstacles`: at most one
-/// per house (`HOUSE_SHARE` of those with room) or farm building (`FARM_SHARE`, in its
-/// yard), in the order of the map's buildings.
+/// per house, on its drive (`HOUSE_SHARE` of the houses with a drive), or per farm
+/// building, in its yard (`FARM_SHARE` of those with room), in the order of the map's
+/// buildings.
 pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
     let plants = Grid::new(terrain.plants.iter().map(|plant| plant.at));
+    let mut drives: std::collections::HashMap<usize, Vec<&Drive>> = Default::default();
+    for drive in terrain.drives.iter().filter(|d| d.for_cars()) {
+        drives.entry(drive.house).or_default().push(drive);
+    }
     let mut taken: Vec<Spot> = Vec::new();
     let mut near_taken = Grid::new(std::iter::empty());
-    for building in &terrain.buildings {
+    for (index, building) in terrain.buildings.iter().enumerate() {
         let farm = match building.kind {
-            BuildingKind::House => false,
             BuildingKind::Barn => true,
+            _ if drives.contains_key(&index) => false,
             _ => continue,
-        };
-        let Some(front) = building.front else {
-            continue;
         };
         let hash = mix(building.id ^ 0x70a6_4ed0_c0ff_ee00);
         if share(hash) >= if farm { FARM_SHARE } else { HOUSE_SHARE } {
             continue;
         }
-        // The house in the frame of its front: its middle, how far its wall is in
-        // front, and how far it reaches to either side.
-        let outline = &building.outline;
-        let middle = outline.iter().copied().sum::<Vec2>() / outline.len() as f32;
-        let side = Vec2::new(-front.y, front.x);
-        let (mut wall, mut left, mut right) = (f32::MIN, f32::MAX, f32::MIN);
-        for &p in outline {
-            wall = wall.max((p - middle).dot(front));
-            left = left.min((p - middle).dot(side));
-            right = right.max((p - middle).dot(side));
-        }
-        let (length, width) = (SLOT_LENGTH / 2.0, SLOT_WIDTH / 2.0);
-        let beside = |reach: f32, out: f32| {
-            middle + side * (reach + out * (BESIDE + width)) + front * (wall + OUT_FRONT - length)
-        };
-        let ahead = |t: f32| {
-            middle + side * (left + (right - left) * t) + front * (wall + IN_FRONT + length)
-        };
-        let mut places = if hash & 1 == 0 {
-            [beside(right, 1.0), beside(left, -1.0)]
+        let nose_in = share(mix(hash)) < NOSE_IN;
+        let places: Vec<(Vec2, Vec2)> = if farm {
+            let Some(front) = building.front else {
+                continue;
+            };
+            let forward = if nose_in { -front } else { front };
+            yard_places(building, front, hash)
+                .into_iter()
+                .map(|at| (at, forward))
+                .collect()
         } else {
-            [beside(left, -1.0), beside(right, 1.0)]
-        }
-        .to_vec();
-        places.extend([ahead(0.5), ahead(0.25), ahead(0.75)]);
-        let forward = if share(mix(hash)) < NOSE_IN {
-            -front
-        } else {
-            front
+            drive_places(&drives[&index], nose_in)
         };
-        for at in places {
+        for (at, forward) in places {
             let spot = Spot { at, forward, hash };
             if fits(terrain, obstacles, &plants, spot, farm)
                 && !(near_taken.near(at, SLOT_LENGTH + 1.0))
@@ -230,6 +215,54 @@ pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
         }
     }
     taken
+}
+
+/// Places on a house's drives: at a drive's end (before the garage, beside or in front
+/// of the house), or a little nearer the road, the car along it, its nose to the end if
+/// `nose_in`.
+fn drive_places(drives: &[&Drive], nose_in: bool) -> Vec<(Vec2, Vec2)> {
+    let mut places = Vec::new();
+    for drive in drives {
+        let along = (drive.end - drive.mouth).normalize_or_zero();
+        let forward = if nose_in { along } else { -along };
+        for back in [0.3, 1.3, 2.3] {
+            let at = drive.end - along * (SLOT_LENGTH / 2.0 + back);
+            if (at - drive.mouth).dot(along) > SLOT_LENGTH / 2.0 {
+                places.push((at, forward));
+            }
+        }
+    }
+    places
+}
+
+/// Places in a farm's yard: beside the building, its nose to the street, or in front of
+/// it.
+fn yard_places(building: &crate::terrain::Building, front: Vec2, hash: u64) -> Vec<Vec2> {
+    // The building in the frame of its front: its middle, how far its wall is in front,
+    // and how far it reaches to either side.
+    let outline = &building.outline;
+    let middle = outline.iter().copied().sum::<Vec2>() / outline.len() as f32;
+    let side = Vec2::new(-front.y, front.x);
+    let (mut wall, mut left, mut right) = (f32::MIN, f32::MAX, f32::MIN);
+    for &p in outline {
+        wall = wall.max((p - middle).dot(front));
+        left = left.min((p - middle).dot(side));
+        right = right.max((p - middle).dot(side));
+    }
+    let (length, width) = (SLOT_LENGTH / 2.0, SLOT_WIDTH / 2.0);
+    let beside = |reach: f32, out: f32| {
+        middle + side * (reach + out * (BESIDE + width)) + front * (wall + OUT_FRONT - length)
+    };
+    let ahead =
+        |t: f32| middle + side * (left + (right - left) * t) + front * (wall + IN_FRONT + length);
+    let mut places = if hash & 1 == 0 {
+        [beside(right, 1.0), beside(left, -1.0)]
+    } else {
+        [beside(left, -1.0), beside(right, 1.0)]
+    }
+    .to_vec();
+    places.extend([ahead(0.5), ahead(0.25), ahead(0.75)]);
+    places
 }
 
 /// Whether a car fits at `spot`: on the map, inside the barricades, on a garden, a yard
@@ -583,6 +616,30 @@ mod tests {
                 assert!(car.solid.center.distance(other.solid.center) > SLOT_LENGTH);
             }
         }
+    }
+
+    /// Every parked car stands on a drive (its box's middle and corners), or in a farm's
+    /// yard.
+    #[test]
+    fn parked_cars_stand_on_drives() {
+        let (terrain, _, cars) = gerach();
+        let mut on_drives = 0;
+        for car in &cars {
+            let points = outline(&car.solid);
+            if terrain.land_class(points[0].x, points[0].y) == class::YARD {
+                continue;
+            }
+            for p in points {
+                let drive = terrain.drive_at(p);
+                assert!(
+                    drive.is_some_and(|d| d.for_cars()),
+                    "a car at {} off a drive at {p}",
+                    car.solid.center
+                );
+            }
+            on_drives += 1;
+        }
+        assert!(on_drives > 500, "{on_drives} cars on drives");
     }
 
     /// Some houses in Gerach have a car in front, not all of them.

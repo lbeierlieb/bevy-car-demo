@@ -95,20 +95,50 @@ wide (they want a `width` tag).
 `src/fences.rs` draws them in pieces on `Terrain::sample` and puts a solid box per piece
 in the obstacle grid.
 - User's decisions: solid (not breakable), gates open, no trenches, no generated rails
-  along roads; generated garden fences and hedges are allowed, solid like the map's.
+  along roads; generated garden fences and hedges (the plots' borders) are allowed,
+  solid like the map's.
 - Bridges draw their own railings, so mapped barriers never stand on the ground under
   or along a bridge: `drop_on_bridges` (after the motorway is widened, so decks have
   their real width) drops stretches along a deck's edge and stretches of barriers tagged
   off the ground level (`fences::layered`) near any way mapped as a bridge or tunnel.
   No hand deletions in the map file are needed.
 
-**Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules; after the
-mapped barriers are settled): a lawn, plants (`Terrain::plants`, drawn with the forest;
-a tree's trunk is an obstacle, a bush isn't) and a hedge, fence or low wall along the
-road; a farm gets a gravel yard and no fence; `garden=no` on a building stops one. The
-fences go into the map's fence list, so they are solid as any. A fence stands `OFF_ROAD`
-off a road's edge, not nearer: the AI drivers' lines keep that far off obstacles, and
-nearer fences took their room to pass.
+**Plots** (`tools/bake/src/plots.rs`, its header has the rules; after the mapped
+barriers are settled): every house with a road for cars near gets a plot, as German
+village parcels lie (user's decisions): a strip at right angles to its street, side
+borders halfway to the neighbours, a rear border a hashed depth behind the house, clipped
+at fields, forest, water, other land uses, other roads and paths and mapped barriers;
+corner houses a short rectangle, houses far from their road a rectangle round them.
+- Plots overlapping are cut along one line both share, so neighbours share one border.
+  Its kind is hashed per pair of plots: a tall hedge, a low hedge, a mesh fence or a
+  wooden panel fence (user's decision: a mix of tall and low); towards fields a hedge or
+  a wire fence. Mapped barriers win. All go into the map's fence list (solid as any),
+  `OFF_ROAD` off a road's edge (the AI drivers' lines keep that far off obstacles).
+- Small untagged buildings (`OUTBUILDING_AREA`), garages and sheds near a house are its
+  outbuildings: no plot of their own. Plain buildings (shops, schools, industry) and
+  churches get none; a house over `BIG_HOUSE` one without a drive (decided by Claude, to
+  confirm).
+- **Drives**: from the road's edge to the plot's garage (a mapped one, or a small
+  untagged building beside the house facing the road, which the bake then makes a
+  garage), else beside the house, else in front of it; a plot a mapped driveway reaches
+  into keeps that one (a road as ever). A drive is no road: its own ground (pavers or
+  concrete), not in `Terrain::roads` nor the traffic network; the game cuts it into the
+  terrain's triangles as the parking lots (`src/terrain/drives.rs`). Parked cars stand on
+  drives (see "Parked cars" in `src/traffic/CLAUDE.md`). The terrain file lists every
+  drive (its mouth at the road) and every gate (`Terrain::drives`, `Terrain::gates`): what
+  is put along streets keeps clear of them.
+- Old cores have many houses at the road with neighbours wall to wall: no room for a
+  drive there, as in reality.
+
+**Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
+the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,
+field or green in it), plants (`Terrain::plants`, drawn with the
+forest; a tree's trunk is an obstacle, a bush isn't) and a hedge, fence or low wall along
+the road from side to side of the plot, a gap at the drive, a gate before the door and a
+path of slabs from it to the door (a drive of its own kind); a farm gets a gravel yard
+and no fence; `garden=no` on a building stops one. A fence stands `OFF_ROAD` off a road's
+edge, not nearer: the AI drivers' lines keep that far off obstacles, and nearer fences
+took their room to pass.
 
 **The open country** (`tools/bake/src/country.rs`: one function and constant block per
 rule, the numbers are there): trees and hedges, a re-bake to tune. It runs after the
@@ -134,7 +164,8 @@ chunks' detail is settled, as it reads land use as the game does.
 the map file), `fixtures.rs` (the made-up terrains: `Terrain::flat`, `Terrain::empty`,
 the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRibbons`,
 `Strip`, the clipping), `bridges.rs`, `corners.rs`, `cut.rs`, `water.rs`, `edge.rs`,
-`grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `spots.rs`
+`grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `lots.rs`,
+`drives.rs`, `spots.rs`
 (`Spawn` and where to put a car), `format.rs` (shared with the bake, see "Map
 editing"), `tests.rs` and `mask_tests.rs`.
 

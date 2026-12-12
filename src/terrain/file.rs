@@ -107,8 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        // (34: the files before drives and gates.)
-        if version != 34 && version != 35 {
+        if version != 35 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -540,11 +539,7 @@ impl Terrain {
             rail_lines.push(line);
         }
         // A drive or a path to a door: its kind, its house, its mouth and end, its width.
-        let count = if version >= 35 {
-            r.count(1 + 4 + 5 * 4)?
-        } else {
-            0
-        };
+        let count = r.count(1 + 4 + 5 * 4)?;
         let mut drives = Vec::with_capacity(count);
         for _ in 0..count {
             let byte = r.u8()?;
@@ -563,7 +558,7 @@ impl Terrain {
         }
         let drive_grid = lots::LotGrid::of_bounds(drives.iter().map(|d| d.area.bounds()), &layout);
         // A gate.
-        let gates = (0..if version >= 35 { r.count(8)? } else { 0 })
+        let gates = (0..r.count(8)?)
             .map(|_| r.point(&layout))
             .collect::<Result<Vec<Vec2>, String>>()?;
         let mut terrain = Self {

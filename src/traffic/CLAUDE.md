@@ -135,10 +135,11 @@ backlog).
 
 ### Parked cars
 
-`parked.rs` (its header). User's decisions: in front of houses and in farm yards, off the
-road, solid (the server knows them); never on parking lots (they stay empty for drifting
-and meeting), streets or sidewalks. The shares, the static choice and the looks are to
-confirm (the backlog).
+`parked.rs` (its header). User's decisions: on houses' drives (`Terrain::drives`, see
+"Plots" in `src/editor/CLAUDE.md`) and in farm yards, off the road, solid (the server
+knows them); never on parking lots (they stay empty for drifting and meeting), streets
+or sidewalks. A plot without a car still has its drive. The shares, the static choice
+and the looks are to confirm (the backlog).
 
 - **Nothing is sent**: the spots are a pure function of the map (`spots`, against the
   map's obstacles), the cars of the spots and the catalogue (`cars`: chassis by
@@ -152,15 +153,16 @@ confirm (the backlog).
   puts them back whenever the obstacles are built anew (a map switch, a test's
   `obstacles::build`) and changes them with the catalogue (none without one, e.g. after
   leaving).
-- A spot keeps `ROAD_GAP` off every road, path, sidewalk and waterway (as the gardens'
-  fences, for the AI drivers' lines), `LOT_GAP` off lots, clear of houses, fences,
-  trunks and bushes, on garden, yard or paved ground, nearly level, well inside the
-  barricades. Events' places, shops' markers, spawns and the rescue are all on roads, so
+- A spot is at a drive's end (before the garage, beside or in front of the house) or a
+  little nearer the road; it keeps `ROAD_GAP` off every road, path, sidewalk and
+  waterway (as the gardens' fences, for the AI drivers' lines), `LOT_GAP` off lots,
+  clear of houses, fences, trunks and bushes, nearly level, well inside the barricades:
+  drives too short, too steep or by a road have no car. Events' places, shops' markers, spawns and the rescue are all on roads, so
   they keep clear too.
 - The game draws those within `SHOW` of the camera (`ShowParkedPlugin`) with a `Parked`
   marker: never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
   `dark_head`, `dark_tail`).
-- Tests: `parked_cars_keep_off_roads_lanes_and_lots`,
+- Tests: `parked_cars_keep_off_roads_lanes_and_lots`, `parked_cars_stand_on_drives`,
   `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,
   `a_parked_car_stops_a_car_here_and_on_the_server`.
 

@@ -352,6 +352,20 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
+## Plots, borders and drives
+
+The plots (see "Plots" in `src/editor/CLAUDE.md`), `TRAFFIC=0 BUILDINGS=detailed`, 150
+frames (fewer and the first shot after a build still shows "Starting"), from above
+(`EYE` 45 m up, looking down onto a block) and along the street:
+- Gerach's middle from above: `EYE="-3035,-1955,45,-2984,-2005"`.
+- Reckendorf: `EYE="-1225,-985,45,-1285,-925"`, street `EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"`.
+- The onion-dome village: `EYE="-2855,-2265,45,-2910,-2215"`, street
+  `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
+- The village east: `EYE="1915,735,45,1957,800"`, street `EYE="1953.9,769.8,1.8,1959.2,841.0,1"`.
+- Sidewalks both sides: `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
+For before and after, shoot the same list at the commit before (`git stash`, the old
+`assets/gerach.terrain` comes with it) and after.
+
 ## Traffic at the Baunach bridge
 
 The single-lane bridge (a narrow part, see "Traffic" in `src/traffic/CLAUDE.md`) from

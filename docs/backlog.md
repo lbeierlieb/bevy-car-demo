@@ -57,6 +57,10 @@ settled with the user.
   track's mouth (`recipes.md`, "Open country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
   planned, so AI drivers keep room to pass (`gardens.rs`, `OFF_ROAD`).
+- Plots (step 1 of `docs/properties.md`, awaiting the user's review of the screenshots):
+  no plot for plain buildings, a plot without a drive for houses over `BIG_HOUSE`, the
+  outbuilding and garage size rules, the border kinds' shares, the lawn over the whole
+  plot (`tools/bake/src/plots.rs`, "Plots" in `src/editor/CLAUDE.md`).
 - The Pipit: the 1.6 R4 weighs about 70 kg less than the 1,280 kg planned (only its
   parts' weights set it apart, as the Harlow's trims); its rear linkages (trailing
   arms, wishbones under the wide subframe), the wide subframes' and its gearboxes'
@@ -234,7 +238,8 @@ Map, water, scenery:
   line is painted as one road; a stop or give-way node on a junction's own point gets no
   line ("Road markings" in `src/editor/CLAUDE.md`).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked;
-  no back gardens, street furniture or parked cars ("Map editing").
+  no things in the gardens yet, no street lanterns (steps 2 and 3 of
+  `docs/properties.md`).
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
@@ -347,10 +352,10 @@ Cars and handling:
 
 Traffic, events, the rest:
 
-- Parked cars (`traffic/parked.rs`): placed by a rule from the houses' outlines and
-  fronts, not on the map's driveways (`service=driveway` is a road, so they keep off
-  it), so some stand on a front lawn behind its garden fence; the drawn car's box is the
-  chassis', but a spot keeps room for any car; drawn within `SHOW` of the camera only.
+- Parked cars (`traffic/parked.rs`): on the generated drives only, none on the map's
+  own driveways (`service=driveway` is a road, so they keep off it); a drive too short,
+  too steep or by a road has none; the drawn car's box is the chassis', but a spot
+  keeps room for any car; drawn within `SHOW` of the camera only.
 - Railway: the rails are drawn only (no bump driving over them); paths mapped through
   underpasses under the tracks at Breitengüßbach lie on the ground (as every short path
   tunnel) and so cross the tracks on the level; roads and paths beside a track whose

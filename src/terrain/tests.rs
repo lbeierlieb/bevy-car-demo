@@ -494,3 +494,60 @@ fn the_motorway_keeps_its_level_over_what_passes_under() {
         worst.1
     );
 }
+
+/// No fence, wall or hedge stands on a drive, a path to a door or a road for cars (but a
+/// few of the map's own barriers, each a conflict in the map file to fix by hand), and
+/// every drive leads from a road's edge (or a sidewalk's) to its house's plot.
+#[test]
+fn fences_keep_off_drives_and_roads() {
+    let terrain = Terrain::baked();
+    assert!(
+        terrain.drives.len() > 2000,
+        "{} drives",
+        terrain.drives.len()
+    );
+    assert!(terrain.gates.len() > 2000, "{} gates", terrain.gates.len());
+    let (mut on_drives, mut on_roads) = (Vec::new(), Vec::new());
+    for (k, fence) in terrain.fences.iter().enumerate() {
+        let points = fence.points.windows(2).flat_map(|w| {
+            let steps = (w[0].distance(w[1]) / 0.25).ceil().max(1.0) as usize;
+            (0..=steps).map(move |i| w[0].lerp(w[1], i as f32 / steps as f32))
+        });
+        let (mut drive, mut road) = (None, false);
+        for p in points {
+            drive = drive.or(terrain.drive_at(p).map(|d| d.kind));
+            road |= terrain.road_grid.near(p).iter().any(|&(r, i)| {
+                // (The grid lists curbed corners after the roads.)
+                let Some(road) = terrain.roads.get(r as usize) else {
+                    return false;
+                };
+                let (a, b) = (road.points[i as usize], road.points[i as usize + 1]);
+                let t = ((p - a).dot(b - a) / a.distance_squared(b).max(1e-9)).clamp(0.0, 1.0);
+                road.for_cars() && !road.bridge && a.lerp(b, t).distance(p) < road.width / 2.0
+            });
+        }
+        if let Some(kind) = drive {
+            on_drives.push((k, kind, fence.points[0]));
+        }
+        if road {
+            on_roads.push((k, fence.points[0]));
+        }
+    }
+    println!(
+        "{} drives, {} gates; fences on drives: {on_drives:?}; on roads: {on_roads:?}",
+        terrain.drives.len(),
+        terrain.gates.len()
+    );
+    assert!(on_drives.is_empty(), "{} fences on drives", on_drives.len());
+    assert!(on_roads.len() <= 30, "{} fences on roads", on_roads.len());
+    for drive in &terrain.drives {
+        let along = (drive.end - drive.mouth).normalize();
+        let near_road = terrain.road_clearance(drive.mouth + along * 0.1, 1.0) < 0.5;
+        assert!(
+            !drive.for_cars() || near_road,
+            "a drive from {} to {} off the road",
+            drive.mouth,
+            drive.end
+        );
+    }
+}

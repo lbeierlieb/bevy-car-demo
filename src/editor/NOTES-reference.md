@@ -190,6 +190,8 @@ couple of degrees, a little drift when straddling the kerb).
   `building:levels`, `roof:shape`, `roof:colour`, `building:colour`; untagged looks are
   hashed from the id. Outlines that fill their rectangle poorly are split into
   flat-roofed pieces (`tools/bake/src/split.rs`). `garden=no` stops a front garden.
+  `highway=service` + `service=driveway` is a plot's drive (a road, as mapped): the bake
+  generates none for a plot it reaches into (`tools/bake/src/plots.rs`).
 - **Barriers**: `barrier=fence` (`fence_type=chain_link|metal|railing|wire` thin metal,
   `panel|concrete|palisade` boards, else wooden rails), `wall`, `hedge`,
   `guard_rail`, `railing`, `jersey_barrier`; `height` (m). A `barrier=gate` (or
