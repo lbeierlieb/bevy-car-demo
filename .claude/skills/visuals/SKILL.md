@@ -24,7 +24,14 @@ chunk): something new drawn per chunk goes into `Parts` and `build_chunk`, never
 resource or the world, and must be `Send + Sync`. The clone is cheap because the
 terrain's chunks, lakes and road grid are shared by clones (`Arc`); keep any new big
 terrain data shared the same way. Measure a chunk's parts with the ignored
-`chunk_build_costs`.
+`chunk_build_costs`, its triangles by layer with `chunk_triangles`.
+
+- A chunk's meshes are one per layer (`scenery::Layer`: what it is, whether it casts
+  shadows, how far it's drawn). What's a few centimetres thin or small (rails and metal
+  fences, the small things in the gardens, lantern poles) is the `Fine` layer, drawn
+  only within `FINE_RANGE`: in a village it was a third of a chunk's triangles.
+  Something new and that thin goes there; what's seen from afar as a line (guard rails,
+  the track, low hedges and walls) goes in `Small`.
 
 ## Graphics settings (`src/graphics.rs`)
 
@@ -93,12 +100,15 @@ its early and late halves (occlusion culling), the late one empty.
   (`things::casts`). Nothing else: ground, roads, markings, kerbs, glass, open and low
   fences (rails, metal, guard rails), small garden things, lantern poles, the track,
   delineator posts, crops, water, tire marks (`NotShadowCaster`, or the chunk's `Small`
-  layer). Something new drawn per chunk goes into `Objects` only if its shadow shows
-  from the chase camera.
+  and `Fine` layers). Something new drawn per chunk goes into `Objects` only if its
+  shadow shows from the chase camera.
 - Detailed houses cast no shadows themselves: a stand-in does, their shell with the
   chimney and dormers (`HouseCasters`, `House::roof_details`), drawn only into the shadow
   map: on `scenery::SHADOW_LAYER`, a render layer the sun has and no camera. The frames,
   sills, beams and gutters' shadows are lost; they were most of a village's casters.
+  The stand-ins' range is abrupt (to the end of the houses' crossfade, so the shadows
+  stay whole while the simple houses fade in): a crossfading range gives the shadow pass
+  a dithering variant that discards.
 - Cascades (`graphics::cascades`): Low one of 1024² to 60 m, Medium two of 2048² to
   80 m (the first to 15 m), High three to 120 m (the first to 12 m). The first holds the
   car and the street round it at about a centimetre a texel; more cascades bought no

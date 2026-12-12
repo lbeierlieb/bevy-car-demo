@@ -51,6 +51,13 @@ impl FenceKind {
         matches!(self, Self::Panel | Self::Wall | Self::Hedge) && height >= CASTS
     }
 
+    /// Whether it's too thin to see from afar: rails and metal fences (their posts and
+    /// rails are a few centimetres, below a pixel a couple of hundred metres off), drawn
+    /// only near (`scenery::FINE_RANGE`). Guard rails are drawn as far as the land.
+    pub fn fine(self) -> bool {
+        matches!(self, Self::Rails | Self::Metal)
+    }
+
     /// How thick it is (m).
     fn thickness(self) -> f32 {
         match self {
@@ -160,13 +167,15 @@ impl Fences {
     }
 
     /// The fence pieces of one chunk: those that cast shadows into `casting`
-    /// (`FenceKind::casts`), the others into `small`.
+    /// (`FenceKind::casts`), the open ones that don't (`FenceKind::fine`) into `fine`,
+    /// the others into `small`.
     pub fn mesh(
         &self,
         terrain: &Terrain,
         index: usize,
         casting: &mut FlatMesh,
         small: &mut FlatMesh,
+        fine: &mut FlatMesh,
     ) {
         // (A piece mostly starts where the one before ended: its ground found once.)
         let mut last: Option<(Vec2, f32)> = None;
@@ -181,6 +190,8 @@ impl Fences {
             let (a, b) = (piece.a.extend(ya).xzy(), piece.b.extend(yb).xzy());
             let mesh = if fence.kind.casts(fence.height) {
                 &mut *casting
+            } else if fence.kind.fine() {
+                &mut *fine
             } else {
                 &mut *small
             };

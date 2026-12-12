@@ -61,7 +61,7 @@ impl Things {
     }
 
     /// The things of one chunk: the bulky ones, which cast shadows, into `casting`
-    /// (`casts`), the others into `small`.
+    /// (`casts`), the others into `small` (the scenery's `Fine` layer: drawn only near).
     pub fn mesh(
         &self,
         terrain: &Terrain,
