@@ -340,8 +340,8 @@ from.
     timetable) and tells each player its `Reading` (`ToClient::Clock`) once let in and
     every `TELL_EVERY` after (`Peer::clock_told`); the game keeps it on its own
     `Time<Real>` (`Connection::daytime`, none before it's told) and runs it on itself. The
-    sky's "Server time" follows it (see the `visuals` skill), and so do the church bells
-    (see "Ambience"). A `Reading` carries the server's time it was read at, so the game
+    sky's "Server time" follows it (see the `visuals` skill); the church bells don't (the
+    wall clock's, see "Ambience"). A `Reading` carries the server's time it was read at, so the game
     also has the clock on the server's timeline (`Connection::server_clock`), for the
     trains (see "Railway" in `src/rail/CLAUDE.md`). The game's own server runs the
     defaults.
