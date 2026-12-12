@@ -128,6 +128,10 @@ Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
   pass: a pass over the picture costs about as much as the grade itself. Without
   post-processing: the plain day's lights, LDR, no bloom, bevy's tonemapping in the main
   pass (`TonyMcMapface`, dithered, put back by `grade::apply`).
+- The bloom's finest level is about a quarter of the 3D view's height (`bloom_mip`), not
+  bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
+  barely softer. Much below a quarter its first pass skips texels and small lights
+  flicker.
 - In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
 
 ## Sky (`src/sky.rs`)

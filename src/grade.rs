@@ -95,6 +95,16 @@ pub struct Darkness(pub f32);
 
 /// The bloom's strength by day and added at night.
 const BLOOM: (f32, f32) = (0.04, 0.2);
+/// The bloom's first (finest) level's height (px) for a picture this tall: about a
+/// quarter of it, a power of two, from 256 to bevy's default. Bevy's default would make it
+/// half the height on a picture of 1080 rows (4K at half the resolution), whose first
+/// pass then writes four times the pixels of this, for a glow round the lamps only a
+/// little sharper; much less than a quarter and small bright lights would flicker in the
+/// bloom (its first pass skips texels).
+fn bloom_mip(height: u32) -> u32 {
+    let quarter = (height / 4).max(1);
+    (1 << quarter.ilog2()).clamp(256, Bloom::NATURAL.max_mip_dimension)
+}
 
 /// The grade's numbers, as the shader reads them (vectors of four: WebGL 2 wants 16 bytes).
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default, PartialEq, Debug)]
@@ -399,7 +409,7 @@ fn apply(
     mut suns: Query<&mut DirectionalLight>,
     mut fogs: Query<&mut DistanceFog>,
     mut cameras: Query<
-        (Entity, Option<&mut Grade>, Option<&mut Bloom>),
+        (Entity, &Camera, Option<&mut Grade>, Option<&mut Bloom>),
         With<crate::camera::ChaseCamera>,
     >,
 ) {
@@ -454,12 +464,17 @@ fn apply(
     let mut grade = look.grade;
     grade.look.w = time.elapsed_secs_wrapped();
     let bloom = BLOOM.0 + BLOOM.1 * dark;
-    for (entity, current, glow) in &mut cameras {
+    for (entity, camera, current, glow) in &mut cameras {
+        let height = camera.physical_viewport_size().map_or(1080, |size| size.y);
+        let mip = bloom_mip(height);
         match (graphics.post, current, glow) {
             (true, Some(mut current), Some(mut glow)) => {
                 *current = grade;
                 if glow.intensity != bloom {
                     glow.intensity = bloom;
+                }
+                if glow.max_mip_dimension != mip {
+                    glow.max_mip_dimension = mip;
                 }
             }
             (true, _, _) => {
@@ -467,6 +482,7 @@ fn apply(
                     grade,
                     Bloom {
                         intensity: bloom,
+                        max_mip_dimension: mip,
                         ..Bloom::NATURAL
                     },
                     // `graded` tonemaps (and dithers).
@@ -506,6 +522,16 @@ mod tests {
         .iter()
         .map(|d| d.abs().max_element())
         .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn the_bloom_starts_at_a_quarter_of_the_picture() {
+        assert_eq!(bloom_mip(2160), 512);
+        assert_eq!(bloom_mip(1440), 256);
+        assert_eq!(bloom_mip(1080), 256);
+        assert_eq!(bloom_mip(720), 256);
+        assert_eq!(bloom_mip(4320), 512);
+        assert_eq!(bloom_mip(1), 256);
     }
 
     #[test]
