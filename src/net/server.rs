@@ -116,8 +116,11 @@ impl Plugin for ServerPlugin {
             .init_resource::<Daytime>()
             .init_resource::<Contacts>()
             .init_resource::<Load>()
+            .init_resource::<FrameWatch>()
             .insert_resource(Time::<Fixed>::from_hz(crate::sim::CHASSIS_HZ))
             .add_systems(PreUpdate, intake.run_if(resource_exists::<Server>))
+            .add_systems(First, frame_starts.run_if(resource_exists::<Server>))
+            .add_systems(Last, frame_ends.run_if(resource_exists::<Server>))
             .add_systems(
                 Update,
                 (
@@ -606,7 +609,9 @@ fn intake(
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     mut virtual_time: ResMut<Time<Virtual>>,
     mut peers: Query<&mut Peer>,
+    mut load: ResMut<Load>,
 ) {
+    let started = Instant::now();
     let most = Duration::from_secs_f64(MOST_BEHIND);
     if virtual_time.max_delta() != most {
         virtual_time.set_max_delta(most);
@@ -643,6 +648,85 @@ fn intake(
             }
         }
     }
+    let spent = started.elapsed();
+    load.add(|costs| costs.receive += spent);
+}
+
+/// A server frame taking longer than this is warned about, with what took the time (s),
+/// at most once every `SLOW_EVERY` (s).
+const SLOW_FRAME: f64 = 0.1;
+const SLOW_EVERY: f64 = 10.0;
+
+/// When the server's frame began and what the server's work had cost by then; when a slow
+/// frame was last warned about, and how many there were since.
+#[derive(Resource, Default)]
+struct FrameWatch {
+    began: Option<(Instant, Costs)>,
+    warned: Option<Instant>,
+    slow: u32,
+}
+
+fn frame_starts(mut watch: ResMut<FrameWatch>, load: Res<Load>) {
+    watch.began = Some((Instant::now(), load.all.clone()));
+}
+
+/// Warns of a frame that took longer than `SLOW_FRAME` (a stall: the steps after it make
+/// up for it, but a player's car waits for the server's word meanwhile), saying what of
+/// `Load`'s parts took the time.
+fn frame_ends(mut watch: ResMut<FrameWatch>, load: Res<Load>) {
+    let Some((began, before)) = watch.began.take() else {
+        return;
+    };
+    let took = began.elapsed();
+    if took.as_secs_f64() < SLOW_FRAME {
+        return;
+    }
+    watch.slow += 1;
+    if watch
+        .warned
+        .is_some_and(|at| at.elapsed().as_secs_f64() < SLOW_EVERY)
+    {
+        return;
+    }
+    let (now, ms) = (&load.all, |d: Duration| d.as_secs_f64() * 1e3);
+    let parts = [
+        ("cars", now.cars.saturating_sub(before.cars)),
+        (
+            "collisions",
+            now.collisions.saturating_sub(before.collisions),
+        ),
+        ("AI drivers", now.think.saturating_sub(before.think)),
+        (
+            "traffic driving",
+            now.traffic.saturating_sub(before.traffic),
+        ),
+        (
+            "traffic appearing",
+            now.spawning.saturating_sub(before.spawning),
+        ),
+        (
+            "players' messages",
+            now.receive.saturating_sub(before.receive),
+        ),
+    ];
+    let known: Duration = parts.iter().map(|(_, d)| *d).sum();
+    let mut parts: Vec<String> = (parts.iter())
+        .filter(|(_, d)| ms(*d) >= 1.0)
+        .map(|(name, d)| format!("{name} {:.0} ms", ms(*d)))
+        .collect();
+    parts.push(format!("the rest {:.0} ms", ms(took.saturating_sub(known))));
+    let more = match watch.slow {
+        1 => String::new(),
+        slow => format!("; {slow} frames over {SLOW_FRAME} s since the last warning"),
+    };
+    warn!(
+        "A server frame took {:.0} ms ({} steps: {}){more}",
+        ms(took),
+        now.steps - before.steps,
+        parts.join(", "),
+    );
+    watch.warned = Some(Instant::now());
+    watch.slow = 0;
 }
 
 fn accept(
@@ -744,7 +828,9 @@ fn receive(
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     mut presence: MessageWriter<Presence>,
     (mut actions, mut menu_acts): (MessageWriter<EventAction>, MessageWriter<EventMenuAct>),
+    mut load: ResMut<Load>,
 ) {
+    let started = Instant::now();
     let now = now(&time);
     // Saying hello counts: a server is full for those waiting to be let in too.
     let mut present = (peers.iter())
@@ -1179,6 +1265,8 @@ fn receive(
             }
         }
     }
+    let spent = started.elapsed();
+    load.add(|costs| costs.receive += spent);
 }
 
 /// Lets a player in: where their car starts, what there is, the car (as saved, or the
@@ -1644,6 +1732,10 @@ pub struct Costs {
     pub bots: u32,
     pub traffic: Duration,
     pub traffic_steps: u32,
+    /// Not per step: reading and taking up what players sent (`intake`, `receive`), and
+    /// traffic appearing and going (`traffic::spawn::populate`).
+    pub receive: Duration,
+    pub spawning: Duration,
 }
 
 impl Costs {

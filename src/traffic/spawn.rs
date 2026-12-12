@@ -189,7 +189,10 @@ pub(super) fn populate(
     players: Query<(&Transform, Option<&Realm>), With<Anchor>>,
     others: Query<(Entity, &TrafficCar, Option<&Realm>)>,
     time: Res<Time<Real>>,
+    #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    let begun = std::time::Instant::now();
     // Each realm's players and cars.
     type Realms<'a> = HashMap<Realm, (Vec<Vec2>, Vec<(Entity, &'a TrafficCar)>)>;
     let mut realms: Realms = HashMap::new();
@@ -254,6 +257,11 @@ pub(super) fn populate(
         }
     }
     spawner.started |= started && !players.is_empty();
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    if let Some(mut load) = load {
+        let spent = begun.elapsed();
+        load.add(|costs| costs.spawning += spent);
+    }
 }
 
 /// The players of a realm, and its traffic.

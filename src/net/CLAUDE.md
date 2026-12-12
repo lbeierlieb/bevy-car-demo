@@ -183,6 +183,14 @@ parameters, purchases).
   up from the game (`LogAsk::Upload`, checked on reading).
 - **Load**: `server::Load` logs what the steps cost. Nothing scales badly yet, so there
   are no spatial cuts (the measurements and their tools are in the reference).
+  - Nothing heavy on the server's thread per ask or per frame (the VPS has one vCPU; a
+    long frame is a stall every player waits through): answers are prepared once
+    (`models::packed`, `store::packed`), map lookups go through a grid
+    (`fields::FenceGrid`), one-off heavy work goes to a thread of its own (baking,
+    `pack_ahead`). No threads in the server's schedules.
+  - A frame over `SLOW_FRAME` is warned about (`frame_ends`, at most every
+    `SLOW_EVERY`), naming the parts of `Costs` that took the time: a new heavy job adds
+    its time to `Costs` so the warning names it.
 
 ## Multiplayer
 
@@ -337,6 +345,6 @@ from.
     also has the clock on the server's timeline (`Connection::server_clock`), for the
     trains (see "Railway" in `src/rail/CLAUDE.md`). The game's own server runs the
     defaults.
-- Timing logs: the server warns when it didn't keep up; the game logs how far new
+- Timing logs: the server warns when it didn't keep up (a slow frame, steps lost); the game logs how far new
   states of near cars landed from their prediction and how many of the server's states
   of our car it corrected.
