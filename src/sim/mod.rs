@@ -183,6 +183,7 @@ pub fn step_car_in(
     air: Air,
     dt: f32,
 ) {
+    let _span = crate::profile_span!("car step");
     apply_controls(car, air.cooling, dt);
 
     let Car {

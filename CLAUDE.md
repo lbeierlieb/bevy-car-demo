@@ -8,8 +8,8 @@ repo, so everything worth knowing between sessions belongs here.
 - Atomic commits: one logical change each, committed as soon as it works. Don't leave
   uncommitted files around.
 - Run `bash tools/dev/check.sh` before every commit (formatters, lints, the notes' lint,
-  clippy native, wasm and with `--features shot`, all tests; its header says what each
-  mode does). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix` runs the
+  clippy native, wasm, with `--features shot` and `profile`, all tests; its header says
+  what each mode does). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix` runs the
   formatters. On a failure it says which check and how to fix it. Git hooks can't be
   used in this sandbox, so the script is run by hand.
 - Look at `check.sh`'s own exit status: piping it through `tail` hides a failure.
@@ -171,6 +171,29 @@ essentials) and the hints over the road (`Hint::ALL`).
   the trap. On a one-way road it faces the legal way: on the motorway's carriageways on
   the hard shoulder (`Layout::shoulder_place`), else in the through lane
   (`lanes::oneway_through`); `road_spawns` and `paved_road_near` face the legal way too.
+
+## Profiling (Tracy)
+
+The `profile` feature (native only) makes the game a Tracy client: bevy's spans (every
+system, render graph nodes, the GPU's passes by timestamp queries where the driver has
+them, a frame mark per presented frame) and ours (`profile_span!`, e.g. the parts of a
+chunk's build, a car step, the prediction's replay). Without the feature the spans are
+nothing, so add them freely in heavy code.
+
+- The GUI must speak the client's protocol: `tracy-client-sys` is pinned in
+  `Cargo.toml` to the release `nix/tracy.nix` builds (`nix run .#tracy`, with
+  `tracy-capture` and `tracy-csvexport` in the package). Change both together (the
+  sources the package needs are listed in that release's cmake/vendor.cmake).
+- For the user: in the dev shell `cargo run --features profile` (the release-dev
+  profile), and `nix run .#tracy` beside it, Connect (localhost), drive where it
+  stutters, stop, then File, Save trace (a `.tracy` file to send). Headless:
+  `tracy-capture -o out.tracy -s 20` while the game runs.
+- In the sandbox: build `car-sim` with `--features shot,profile` and run it as
+  `tools/dev/shot.sh` does (Xvfb, lavapipe) with `tracy-capture` beside it;
+  `tracy-csvexport -s $'\t'` gives each zone's count, mean and longest (`-e` self
+  times). Lavapipe's frames take hundreds of ms, so only the CPU spans mean anything.
+- Never ship `profile`: it costs a little every frame and streams to whoever connects
+  on Tracy's port.
 
 ## Sandbox workflow
 

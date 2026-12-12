@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
 # usage: check.sh [full|quick|fix]
-#   full (default): quick, then clippy native (with and without the `shot` feature) and
-#          wasm (`-D warnings`), then all tests.
+#   full (default): quick, then clippy native (with and without the `shot` feature, the
+#          library with `profile`) and wasm (`-D warnings`), then all tests.
 #   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
 #          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
@@ -36,7 +36,7 @@ fail() {
     for line in "$@"; do printf '  %s\n' "$line" >&2; done
     exit 1
 }
-NIX_FILES=(flake.nix nix/module.nix)
+NIX_FILES=(flake.nix nix/module.nix nix/tracy.nix)
 
 if [ "$MODE" = fix ]; then
     step "Formatting"
@@ -103,6 +103,9 @@ if [ "$MODE" = full ]; then
     step "clippy (native, the screenshot hook)"
     cargo clippy --all-targets --features shot -- -D warnings ||
         fail "clippy (--features shot)" "fix the warnings above (src/shot.rs, or code behind cfg(feature = \"shot\"))"
+    step "clippy (native, the library with Tracy's spans)"
+    cargo clippy --lib --features profile -- -D warnings ||
+        fail "clippy (--features profile)" "fix the warnings above (the fields of a profile_span!)"
     step "Tests"
     # 8 threads: with all 16 the test binary peaks at ~11.6 GB of the VM's 15 and got
     # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.

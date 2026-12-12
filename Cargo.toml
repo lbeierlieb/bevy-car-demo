@@ -33,8 +33,11 @@ path = "src/bin/server.rs"
 test = false
 
 # `shot`: the headless screenshot hook (`src/shot.rs`, native only) for `tools/dev/shot.sh`.
+# `profile`: spans for the Tracy profiler, bevy's (every system, the GPU's passes) and
+# ours (`profile_span!`), native only (see "Profiling" in CLAUDE.md).
 [features]
 shot = []
+profile = ["bevy/trace_tracy", "dep:tracy-client-sys"]
 
 [dependencies]
 bevy = { version = "0.20", default-features = false, features = ["3d", "keyboard", "mouse", "bevy_audio", "bevy_gilrs"] }
@@ -87,6 +90,9 @@ argon2 = "0.6"
 rpassword = "7"
 # The window's icon (`icon.rs`): bevy doesn't set one, so through winit (bevy's own).
 winit = { version = "0.30", default-features = false }
+# Only to pin Tracy's protocol (`profile`): 0.31 is Tracy 0.15.0, the GUI the flake
+# builds (`nix run .#tracy`, `nix/tracy.nix`); they must match, or the GUI won't connect.
+tracy-client-sys = { version = "=0.31.0", default-features = false, optional = true }
 
 # Fast-ish debug builds: optimize dependencies, keep our own crate quick to compile.
 [profile.dev]

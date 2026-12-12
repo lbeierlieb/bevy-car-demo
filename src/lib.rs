@@ -4,6 +4,29 @@
 //! only, no cars). Each app is the plugins it adds; `CorePlugin` is what a driving app
 //! has: the world, driving a car, and seeing and hearing it.
 
+/// A span over the rest of the block for Tracy (`--features profile`, see "Profiling" in
+/// the root note), named and with fields as `info_span!`; without the feature nothing,
+/// not even the fields' values. Bevy's trace spans every system already: these mark the
+/// parts of a heavy one, e.g. `let _span = crate::profile_span!("chunk", index);`.
+#[macro_export]
+macro_rules! profile_span {
+    ($($span:tt)*) => {{
+        #[cfg(feature = "profile")]
+        let span = bevy::log::info_span!($($span)*).entered();
+        #[cfg(not(feature = "profile"))]
+        let span = $crate::NoSpan;
+        span
+    }};
+}
+
+/// What `profile_span!` gives without the feature: ended with `drop` as a span is.
+#[doc(hidden)]
+pub struct NoSpan;
+
+impl Drop for NoSpan {
+    fn drop(&mut self) {}
+}
+
 pub mod alignment;
 pub mod audio;
 pub mod blended;

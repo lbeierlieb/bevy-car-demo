@@ -28,6 +28,7 @@ cargo test --profile release-dev   # the tests (they need the optimisation)
 Without the dev shell: `nix run` runs the game, `nix run .#serve-wasm` serves the web
 build at <http://localhost:8080>, `nix build .#windows` cross-compiles a Windows build,
 and `nix flake check` builds and lints everything (as CI does on pull requests).
+`cargo run --features profile` with `nix run .#tracy` profiles the game (see `CLAUDE.md`).
 
 In the game, the quick start shows the keys you need to drive off; the menu has the
 rest (settings, controls, help).

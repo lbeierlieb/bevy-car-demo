@@ -256,7 +256,7 @@
           nixLint =
             name: tool: command:
             pkgs.runCommand name { nativeBuildInputs = [ tool ]; } ''
-              ${command} ${./flake.nix} ${./nix/module.nix}
+              ${command} ${./flake.nix} ${./nix/module.nix} ${./nix/tracy.nix}
               touch $out
             '';
 
@@ -328,6 +328,10 @@
               }
             );
 
+          # The Tracy profiler matching the `profile` feature's client (see "Profiling" in
+          # CLAUDE.md).
+          tracy = import ./nix/tracy.nix { inherit pkgs; };
+
           # `nix run .#serve-wasm` serves the wasm build on http://localhost:8080
           serve-wasm = pkgs.writeShellApplication {
             name = "serve-wasm";
@@ -350,7 +354,7 @@
               ;
           }
           // lib.optionalAttrs (system == "x86_64-linux") {
-            inherit windows;
+            inherit windows tracy;
           };
 
           apps = {
@@ -363,6 +367,13 @@
               type = "app";
               program = lib.getExe serve-wasm;
               meta.description = "Serve the web build on http://localhost:8080";
+            };
+          }
+          // lib.optionalAttrs (system == "x86_64-linux") {
+            tracy = {
+              type = "app";
+              program = lib.getExe tracy;
+              meta.description = "The Tracy profiler for builds with the profile feature";
             };
           };
 

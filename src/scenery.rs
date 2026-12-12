@@ -384,6 +384,8 @@ fn build_chunk(
     outlines: &mut crate::crops::Outlines,
     index: usize,
 ) -> Vec<Entity> {
+    let _span = crate::profile_span!("chunk", index);
+    let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let mut paint = FlatMesh::default();
     let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
@@ -398,6 +400,8 @@ fn build_chunk(
     }
     terrain.wet_ground(&mut ground);
     terrain.edge_skirt(index, &mut ground);
+    drop(ground_span);
+    let roads_span = crate::profile_span!("chunk roads");
     scenery.roads.mesh_painted(
         terrain,
         index,
@@ -405,7 +409,9 @@ fn build_chunk(
         &mut objects,
         Some((&scenery.markings, &mut paint)),
     );
+    drop(roads_span);
     let detail = scenery.detail == Detail::Detailed;
+    let houses_span = crate::profile_span!("chunk houses");
     scenery.buildings.mesh(
         terrain,
         index,
@@ -416,18 +422,23 @@ fn build_chunk(
             detailed: detail.then_some(&mut detailed),
         },
     );
+    drop(houses_span);
+    let objects_span = crate::profile_span!("chunk fences, things, lanterns, track");
     scenery.fences.mesh(terrain, index, &mut objects);
     scenery.things.mesh(terrain, index, &mut objects);
     scenery
         .lanterns
         .mesh(terrain, index, &mut objects, &mut windows);
     scenery.track.mesh(index, &mut objects);
+    drop(objects_span);
+    let trees_span = crate::profile_span!("chunk trees, posts");
     let mut trees = TreeMesh::default();
     scenery.forest.mesh(terrain, index, &mut trees);
     let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());
     scenery
         .delineators
         .mesh(terrain, index, &mut posts, &mut reflectors);
+    drop(trees_span);
 
     // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
     // visible, and skipping it keeps the big meshes out of the shadow pass. They still
@@ -470,6 +481,7 @@ fn build_chunk(
             Some(posts_range),
         ),
     ];
+    let _spawn_span = crate::profile_span!("chunk meshes built, spawned");
     let mut entities = Vec::new();
     for (mesh, material, casts_shadows, range) in layers {
         if mesh.is_empty() {
