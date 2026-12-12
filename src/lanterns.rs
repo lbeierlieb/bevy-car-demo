@@ -123,21 +123,31 @@ impl Lanterns {
 
 /// How many lanterns are lit by real lights at once, how far from the camera at most
 /// (m), and the share of the distance to the first lantern not lit over which a light
-/// fades out.
-const POOL: usize = 8;
+/// fades out. With fewer, or lanterns behind counted as near as those ahead, the
+/// lights ahead come on (fade in) within a few seconds' drive through a village, where
+/// they're seen to.
+const POOL: usize = 16;
 const REACH: f32 = 150.0;
 const FADE: f32 = 0.35;
+/// How much farther a lantern straight behind the camera counts (times its distance,
+/// added; none to the side): one behind lights little of the view.
+const BEHIND: f32 = 2.0;
 /// A lantern's light: its intensity at full night (lm), its range (m) and beam.
 const LIGHT: f32 = 5_000_000.0;
 const RANGE: f32 = 28.0;
 const BEAM: (f32, f32) = (0.9, 1.35);
 
-/// The lanterns to light seen from `eye`: the `POOL` nearest within `REACH`, each with
-/// how bright (1 near, fading to 0 at the distance of the next one not lit, so a light
-/// moving from one lantern to another is dark when it moves).
-pub fn nearest(lanterns: &[Lantern], eye: Vec2) -> Vec<(usize, f32)> {
+/// The lanterns to light seen from `eye` looking along `ahead` (on the ground, a unit
+/// vector or zero): the `POOL` nearest within `REACH`, those behind counting farther
+/// (`BEHIND`), each with how bright (1 near, fading to 0 at the distance of the next one
+/// not lit, so a light moving from one lantern to another is dark when it moves).
+pub fn nearest(lanterns: &[Lantern], eye: Vec2, ahead: Vec2) -> Vec<(usize, f32)> {
     let mut near: Vec<(f32, usize)> = (lanterns.iter().enumerate())
-        .map(|(i, l)| (l.at.distance(eye), i))
+        .map(|(i, l)| {
+            let to = l.at - eye;
+            let back = (-to.normalize_or_zero().dot(ahead)).max(0.0);
+            (to.length() * (1.0 + BEHIND * back), i)
+        })
         .filter(|&(d, _)| d < REACH)
         .collect();
     if near.len() > POOL + 1 {
@@ -202,8 +212,12 @@ fn light_nearest(
         &mut Visibility,
     )>,
 ) {
-    let (dark, eye) = match cameras.iter().next() {
-        Some(camera) if darkness.0 > 0.02 => (darkness.0, camera.translation()),
+    let (dark, eye, ahead) = match cameras.iter().next() {
+        Some(camera) if darkness.0 > 0.02 => (
+            darkness.0,
+            camera.translation(),
+            camera.forward().xz().normalize_or_zero(),
+        ),
         _ => {
             for (mut light, _, _, mut visibility) in &mut lights {
                 light.0 = None;
@@ -212,7 +226,7 @@ fn light_nearest(
             return;
         }
     };
-    let lit = nearest(&terrain.lanterns, eye.xz());
+    let lit = nearest(&terrain.lanterns, eye.xz(), ahead);
     let wanted: Vec<usize> = lit.iter().map(|&(i, _)| i).collect();
     // Lights keep their lanterns while wanted; the others take the lanterns left.
     let mut free: Vec<usize> = (wanted.iter())
@@ -244,24 +258,31 @@ mod tests {
     use super::*;
 
     /// The pool lights the nearest lanterns, and the farthest of them fades out as the
-    /// next comes as near: a light moving over is dark.
+    /// next comes as near: a light moving over is dark. Those behind the camera count
+    /// farther: more of the pool lights the way ahead.
     #[test]
     fn the_nearest_lanterns_are_lit_fading_with_distance() {
-        let lanterns: Vec<Lantern> = (0..20)
+        let lanterns: Vec<Lantern> = (0..40)
             .map(|k| Lantern {
-                at: Vec2::new(k as f32 * 15.0, 0.0),
+                at: Vec2::new(k as f32 * 8.0, 0.0),
                 angle: 0.0,
                 wall: false,
             })
             .collect();
-        let lit = nearest(&lanterns, Vec2::new(0.0, 5.0));
+        let lit = nearest(&lanterns, Vec2::new(0.0, 5.0), Vec2::X);
         assert_eq!(lit.len(), POOL);
         assert_eq!(lit[0], (0, 1.0));
         assert!(lit.iter().all(|&(i, _)| i < POOL));
         // Where the last lit and the first not lit are as far, the last is dark.
-        let lit = nearest(&lanterns, Vec2::new(60.0, 0.0));
+        let lit = nearest(&lanterns, Vec2::new(64.0, 0.0), Vec2::ZERO);
         let last = lit.iter().map(|l| l.1).fold(1.0, f32::min);
         assert!(last < 0.05, "{lit:?}");
+        // Looking along the row from its middle: 64 m ahead lit, 64 m behind not.
+        let lit = nearest(&lanterns, Vec2::new(160.0, 0.0), Vec2::X);
+        let ahead = lit.iter().filter(|l| l.0 > 20).count();
+        assert!(ahead > POOL * 2 / 3, "{lit:?}");
+        assert!(lit.iter().any(|l| l.0 == 28 && l.1 > 0.5), "{lit:?}");
+        assert!(lit.iter().all(|l| l.0 != 12), "{lit:?}");
     }
 
     /// Along village streets (houses near on a side, built-up land beside), the lanterns

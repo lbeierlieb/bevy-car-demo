@@ -61,14 +61,17 @@ pole or a bracket on a house's wall (`Lantern::wall`), drawn into each chunk's o
 mesh, the lamp's glass into the glowing windows' mesh (so it
 glows by `Darkness` as windows do). Real light only from a pool of `POOL` shadowless
 `SpotLight`s pointing down (`LanternLightsPlugin`, the game only), moved each frame to
-the lanterns nearest the camera (`lanterns::nearest`), each fading with its distance
-towards the first lantern not lit (`FADE`): a light moving over is dark when it moves,
-so nothing pops. Hidden by day. With our car's four that's 12 spot lights at most. Bright
+the lanterns nearest the camera (`lanterns::nearest`), those behind it counting farther
+(`BEHIND`), each fading with its distance towards the first lantern not lit (`FADE`): a
+light moving over is dark when it moves, so nothing pops. A smaller pool, or one
+counting lanterns behind as near, lights only some 50 m ahead in a village: driving
+through, the lights are seen to come on ahead. Hidden by day. With our car's four
+that's 20 spot lights at most. Bright
 and wide enough for a clear pool on road and sidewalk, not so bright that the grade
 washes out close by (`LIGHT`, `RANGE`, `BEAM`: check a night street with a lantern near
 the camera when changing them).
 - `CAR_SIM_NO_STREET_LIGHTS` (env) spawns no pool: for comparing frame times.
-- Cost in a shot (lavapipe, a night street, 50 frames): about 1 % with the pool against
+- Cost in a shot (lavapipe, a night street, 50 frames): about 2 % with the pool against
   without. `WGPU_SETTINGS_PRIO=webgl2` quits in shots here on a 306 MB "general mesh
   slab" also without lanterns or garden things (the backlog).
 
