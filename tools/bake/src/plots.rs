@@ -80,14 +80,23 @@ const MAPPED_REACH: f64 = 1.5;
 /// Border points this far apart (m).
 pub const STEP: f64 = 0.5;
 /// A border shorter than this is left out (m).
-const SHORTEST: f64 = 3.0;
+const SHORTEST: f64 = 4.0;
 /// Two houses this far into each other along the line between them at most (m: houses
 /// mapped wall to wall, overlapping a little) are still cut apart along it.
 const TOUCHING: f64 = -0.5;
-/// Two borders' points nearer than this are one border (m), of the same kind and height
-/// nearer than `SAME_STYLE` (at most 3 m: `one_border`'s cells).
-const SAME_BORDER: f64 = 1.5;
-const SAME_STYLE: f64 = 2.8;
+/// Two borders running alongside each other nearer than this are one (m, at most 4 m:
+/// `one_border`'s cells).
+const SAME_BORDER: f64 = 2.8;
+/// The same for two of the same kind and height (a plot's front fence and its border
+/// along the same street, which follows the plot's edge farther off the road).
+const SAME_STYLE: f64 = 3.9;
+/// A border crossing one made before it nearer than this (m) gives way there.
+const CROSSING: f64 = 1.0;
+/// Two borders run alongside each other where their ways' cosine is over this.
+const ALONGSIDE: f64 = 0.94;
+/// A border's end this near another border, a barrier, a building, a drive or a road
+/// (beyond `OFF_ROAD`) meets it (m).
+const ATTACHED: f64 = 2.0;
 /// Side borders in front of the house are this high at most (m).
 const FRONT_HIGHEST: f64 = 1.2;
 /// A drive's width (m), the room it keeps off the house's wall and off the plot's side
@@ -841,10 +850,33 @@ pub fn plots(map: &Map) -> Plots {
             let thick = thickness(kind);
             let len = (b.0 - a.0).hypot(b.1 - a.1);
             let steps = (len / STEP).ceil().max(1.0) as usize;
+            // A stretch where nothing's in the way, in runs of one height each (lower in
+            // front of the house): kept if the whole stretch is `SHORTEST` long.
             let mut run: Vec<Point> = Vec::new();
             let mut run_height = height;
+            let mut stretch: Vec<Fence> = Vec::new();
+            let close = |run: Vec<Point>, h: f64, stretch: &mut Vec<Fence>| {
+                if run.len() >= 2 {
+                    stretch.push(Fence {
+                        way: 0,
+                        kind,
+                        height: h,
+                        points: run,
+                    });
+                }
+            };
+            let finish = |stretch: &mut Vec<Fence>, fences: &mut Vec<Fence>| {
+                let length: f64 = (stretch.iter().flat_map(|f| f.points.windows(2)))
+                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                    .sum();
+                if length >= SHORTEST {
+                    fences.append(stretch);
+                }
+                stretch.clear();
+            };
             for t in 0..=steps {
                 let p = add(a, scale((b.0 - a.0, b.1 - a.1), t as f64 / steps as f64));
+
                 let (_, d) = plot.frame.local(p);
                 let h = if !plot.far && d < plot.house_span.2 {
                     height.min(FRONT_HIGHEST)
@@ -857,21 +889,31 @@ pub fn plots(map: &Map) -> Plots {
                     && !map.mapped(p, MAPPED_REACH)
                     && !on_drive(p, ROOM + thick / 2.0)
                     && (map.land)(p) != class::WATER;
-                if !clear || h != run_height {
-                    fences.extend(border_run(std::mem::take(&mut run), kind, run_height));
+                if clear && h != run_height && !run.is_empty() {
+                    // (The new height's run starts where the last ends: no gap.)
+                    let last = *run.last().unwrap();
+                    close(std::mem::take(&mut run), run_height, &mut stretch);
+                    run.push(last);
                 }
-                if clear {
+                if !clear {
+                    close(std::mem::take(&mut run), run_height, &mut stretch);
+                    finish(&mut stretch, &mut fences);
+                } else {
                     run_height = h;
                     run.push(p);
                 }
             }
-            fences.extend(border_run(run, kind, run_height));
+            close(run, run_height, &mut stretch);
+            finish(&mut stretch, &mut fences);
         }
     }
     drives.truncate(drives.len() - paths.len());
     Plots {
         plots,
-        fences: one_border(fences),
+        fences: one_border(fences.into_iter().map(|f| (f, ())).collect())
+            .into_iter()
+            .map(|(f, _)| f)
+            .collect(),
         drives,
         paths,
         gates,
@@ -893,39 +935,68 @@ fn border_run(points: Vec<Point>, kind: FenceKind, height: f64) -> Option<Fence>
     })
 }
 
-/// Drops the points of a border that lie on one made before it (within `SAME_BORDER`,
-/// or `SAME_STYLE` of one of the same kind and height: a plot's front fence and its
-/// border along the same street where it runs on as another way), splitting it there,
-/// and what's left shorter than `SHORTEST`: one border per shared edge.
-pub fn one_border(fences: Vec<Fence>) -> Vec<Fence> {
-    // A point of a border made, with its kind and height (as bits).
-    type Made = (Point, FenceKind, u64);
-    let cell = |p: Point| ((p.0 / 3.0).floor() as i64, (p.1 / 3.0).floor() as i64);
+/// Drops the points of a border that run alongside one made before it within
+/// `SAME_BORDER` (two plots' borders on the edge they share, a plot's front fence and its
+/// border along the same street where it runs on as another way, two plots' fronts
+/// overlapping), splitting it there, and what's left of it shorter than `SHORTEST`: one
+/// border per shared edge. Borders meeting at an angle both stay.
+pub fn one_border<T: Copy>(fences: Vec<(Fence, T)>) -> Vec<(Fence, T)> {
+    // A point of a border made, with its kind and height (as bits) and which way the
+    // border runs there.
+    type Made = (Point, bool, Point, (FenceKind, u64));
+    let cell = |p: Point| ((p.0 / 4.0).floor() as i64, (p.1 / 4.0).floor() as i64);
     let mut seen: HashMap<(i64, i64), Vec<Made>> = HashMap::new();
     let mut out = Vec::new();
-    for fence in fences {
+    for (fence, tag) in fences {
         let style = (fence.kind, fence.height.to_bits());
-        let taken = |p: Point| {
+        let n = fence.points.len();
+        // Which way it runs at its point `i` (over a few points: a front fence steps).
+        let way = |i: usize| {
+            let (a, b) = (
+                fence.points[i.saturating_sub(3)],
+                fence.points[(i + 3).min(n - 1)],
+            );
+            let l = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
+            ((b.0 - a.0) / l, (b.1 - a.1) / l)
+        };
+        let end = |i: usize| i == 0 || i == n - 1;
+        // Alongside one before it, or crossing it (but where either ends: a corner).
+        let taken = |p: Point, dir: Point, at_end: bool| {
             let c = cell(p);
             (-1..=1).any(|dx| {
                 (-1..=1).any(|dz| {
                     (seen.get(&(c.0 + dx, c.1 + dz))).is_some_and(|v| {
-                        v.iter().any(|&(q, kind, height)| {
-                            let reach = if (kind, height) == style {
+                        v.iter().any(|&(q, q_end, other, other_style)| {
+                            let apart = (q.0 - p.0).hypot(q.1 - p.1);
+                            let reach = if other_style == style {
                                 SAME_STYLE
                             } else {
                                 SAME_BORDER
                             };
-                            (q.0 - p.0).hypot(q.1 - p.1) < reach
+                            (dot(dir, other).abs() > ALONGSIDE && apart < reach)
+                                || (!at_end && !q_end && apart < CROSSING)
                         })
                     })
                 })
             })
         };
+        let taken_at: Vec<bool> = (0..n)
+            .map(|i| taken(fence.points[i], way(i), end(i)))
+            .collect();
+        if !taken_at.contains(&true) {
+            // (Untouched: as it is, short or not.)
+            for (i, p) in fence.points.iter().enumerate() {
+                seen.entry(cell(*p))
+                    .or_default()
+                    .push((*p, end(i), way(i), style));
+            }
+            out.push((fence, tag));
+            continue;
+        }
         let mut run: Vec<Point> = Vec::new();
         let mut made = Vec::new();
-        for &p in &fence.points {
-            if taken(p) {
+        for (i, &p) in fence.points.iter().enumerate() {
+            if taken_at[i] {
                 made.extend(border_run(
                     std::mem::take(&mut run),
                     fence.kind,
@@ -937,14 +1008,57 @@ pub fn one_border(fences: Vec<Fence>) -> Vec<Fence> {
         }
         made.extend(border_run(run, fence.kind, fence.height));
         // Remembered once the fence is done, so its own points don't stop it.
-        for p in &fence.points {
+        for (i, p) in fence.points.iter().enumerate() {
             seen.entry(cell(*p))
                 .or_default()
-                .push((*p, style.0, style.1));
+                .push((*p, end(i), way(i), style));
         }
-        out.extend(made);
+        out.extend(made.into_iter().map(|f| (f, tag)));
     }
     out
+}
+
+/// Drops the side and rear borders that stand alone: neither end meets another border,
+/// a mapped barrier, a building, a drive or a road (`ATTACHED`), again until none is
+/// left (a border dropped may leave another alone). A border runs along a plot's edge
+/// from something to something; one left over from clipping sticks out.
+pub fn attached(
+    borders: Vec<Fence>,
+    others: &[Fence],
+    map: &Map,
+    drives: &DriveIndex,
+    all: &[Drive],
+) -> Vec<Fence> {
+    let index_of = |fences: &[Fence]| {
+        Index::new((fences.iter().enumerate()).map(|(k, f)| (k, f.points.as_slice(), false)))
+    };
+    let other_index = index_of(others);
+    let mut borders = borders;
+    loop {
+        let own = index_of(&borders);
+        let near_fence = |p: Point, me: usize| {
+            (own.near(p).iter()).any(|&(k, i)| {
+                k != me && to_segment(p, borders[k].points[i], borders[k].points[i + 1]) < ATTACHED
+            }) || (other_index.near(p).iter()).any(|&(k, i)| {
+                to_segment(p, others[k].points[i], others[k].points[i + 1]) < ATTACHED
+            })
+        };
+        let held = |p: Point, me: usize| {
+            near_fence(p, me)
+                || map.house_at(p, ATTACHED, |_| false).is_some()
+                || drives.near(all, p, ATTACHED + ROOM)
+                || map.road_at(p, OFF_ROAD + ATTACHED, usize::MAX).is_some()
+        };
+        let keep: Vec<bool> = (borders.iter().enumerate())
+            .map(|(k, f)| held(f.points[0], k) || held(*f.points.last().unwrap(), k))
+            .collect();
+        if keep.iter().all(|&k| k) {
+            return borders;
+        }
+        borders = (borders.into_iter().zip(keep))
+            .filter_map(|(f, k)| k.then_some(f))
+            .collect();
+    }
 }
 
 /// The line between two plots' units: the axis (unit, from the first towards the
@@ -1258,7 +1372,12 @@ mod tests {
         let land = |_: Point| class::RESIDENTIAL;
         let plots = {
             let map = Map::new(houses, &roads, &[false], &[], &[], &land);
-            plots(&map)
+            let plots = plots(&map);
+            // None of a row's borders stands alone.
+            let index = DriveIndex::new(&plots.drives);
+            let kept = attached(plots.fences.clone(), &[], &map, &index, &plots.drives);
+            assert_eq!(kept.len(), plots.fences.len());
+            plots
         };
         (roads, plots)
     }

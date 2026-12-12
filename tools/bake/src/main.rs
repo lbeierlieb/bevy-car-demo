@@ -1737,7 +1737,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         })
         .collect();
-    let (plots, gardens) = {
+    let (plots, gardens, generated) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1750,8 +1750,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             &land,
         );
         let plots = plots::plots(&map);
-        let gardens = gardens::gardens(&map, &plots);
-        (plots, gardens)
+        let mut gardens = gardens::gardens(&map, &plots);
+        // A front fence and a border of the plot beside along the same street: one; then
+        // no border left standing alone.
+        let fronts = std::mem::take(&mut gardens.fences)
+            .into_iter()
+            .map(|f| (f, false));
+        let borders = plots.fences.iter().map(|f| (f.clone(), true));
+        let (borders, fronts): (Vec<_>, Vec<_>) =
+            plots::one_border(fronts.chain(borders).collect())
+                .into_iter()
+                .partition(|(_, border)| *border);
+        let mut generated: Vec<fences::Fence> = fronts.into_iter().map(|(f, _)| f).collect();
+        let others: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
+        let all: Vec<plots::Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
+        let index = plots::DriveIndex::new(&all);
+        let borders: Vec<fences::Fence> = borders.into_iter().map(|(f, _)| f).collect();
+        generated.extend(plots::attached(borders, &others, &map, &index, &all));
+        (plots, gardens, generated)
     };
     for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
         for &(x, z) in points {
@@ -1767,7 +1783,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
     eprintln!(
-        "{} plots ({} farms), {} borders, {} drives ({} plots keep a mapped driveway), {} small buildings made garages; {} front gardens: {} fences and hedges, {} plants, {} paths to doors",
+        "{} plots ({} farms), {} borders, {} drives ({} plots keep a mapped driveway), {} small buildings made garages; {} front gardens, {} plants, {} paths to doors; {} fences and hedges in all",
         plots.plots.len(),
         plots.plots.iter().filter(|p| p.farm).count(),
         plots.fences.len(),
@@ -1775,13 +1791,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         plots.mapped_drives,
         plots.garages.len(),
         gardens.count,
-        gardens.fences.len(),
         gardens.plants.len(),
-        plots.paths.len()
+        plots.paths.len(),
+        generated.len()
     );
-    // (A front fence and a border of the plot beside along the same road: one.)
-    let generated = gardens.fences.into_iter().chain(plots.fences).collect();
-    fence_list.extend(plots::one_border(generated));
+    fence_list.extend(generated);
     let garages: std::collections::HashSet<usize> = plots.garages.iter().copied().collect();
     // The drives and paths on the map, and the gates.
     let drives: Vec<plots::Drive> = (plots.drives.iter().chain(&plots.paths))
@@ -2167,7 +2181,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // nearest road for cars from its middle (x, z) f32 (0, 0: none near), in an old core
     // u8 (0 or 1),
     // fence count u32, then per fence (barriers: walls, hedges, guard rails too): kind u8
-    // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail), height f32, point count
+    // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail; plus 128: made by the bake,
+    // a plot's border or a field's hedge, not mapped), height f32, point count
     // u32, points (x, z) f32,
     // corner count u32, then per corner (the inside of a turn between two roads leaving a
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
@@ -2220,7 +2235,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&35u32.to_le_bytes());
+    put(&36u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2382,7 +2397,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
     put(&(fence_list.len() as u32).to_le_bytes());
     for fence in &fence_list {
-        put(&[fence.kind as u8]);
+        put(&[fence.kind as u8 | u8::from(fence.way == 0) << 7]);
         put(&(fence.height as f32).to_le_bytes());
         polyline(&mut put, &fence.points);
     }

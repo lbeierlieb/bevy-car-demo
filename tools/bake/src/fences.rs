@@ -21,6 +21,7 @@ pub enum FenceKind {
     GuardRail = 5,
 }
 
+#[derive(Clone)]
 pub struct Fence {
     pub way: i64,
     pub kind: FenceKind,
