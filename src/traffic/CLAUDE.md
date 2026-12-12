@@ -127,7 +127,10 @@ backlog).
   (another model) and keeps it. It isn't counted in the roads' density. `populate` tries
   for one round a player every few seconds (`work_fields`) when `fields::due` (or
   `Spawner::fields_always`: tests, the screenshots' `TRACTORS`) and none works round
-  them; plots are found once per spot (`Spawner::plots`). Its plot, strips, turns and
+  them; plots are found once per spot (`Spawner::plots`), at most a few dozen a try, on
+  the server's thread: what a plot checks must stay cheap (fences through
+  `fields::FenceGrid`, never a scan of `terrain.fences`: tens of thousands, the gardens'
+  among them; `finding_plots_costs`, ignored, measures it). Its plot, strips, turns and
   way out: `fields.rs`' header. Once on the lane it gets a driver (`drive_off`) and is
   a road tractor.
 - Anything that checks whether a traffic car is driven looks at `work` too (`step`,

@@ -32,6 +32,8 @@ pub(super) struct Spawner {
     /// The plots found by spots (`fields::plot`), and when it last looked for one (s).
     plots: HashMap<u32, Option<fields::Plot>>,
     fields_tried: f64,
+    /// The map's fences, for the plots (built the first time one's looked for).
+    fences: Option<fields::FenceGrid>,
     /// A car breaks down round a player whenever none is (`breakdown.rs`; `due` aside: the
     /// screenshots' `BREAKDOWNS`, tests); when it last tried, and the window one last
     /// broke down in.
@@ -43,6 +45,13 @@ pub(super) struct Spawner {
 }
 
 impl Spawner {
+    /// With the map's fences sorted for the field tractors' plots (else sorted the first
+    /// time one's looked for).
+    pub(super) fn with_fences(mut self, terrain: &Terrain) -> Self {
+        self.fences = Some(fields::FenceGrid::new(terrain));
+        self
+    }
+
     pub(super) fn new(network: &Network) -> Self {
         // Not between a narrow part and its waiting lines either (nearer its end than
         // they are, along the road).
@@ -115,6 +124,7 @@ impl Spawner {
             fields_always: cfg!(feature = "shot") && std::env::var("TRACTORS").is_ok(),
             plots: HashMap::new(),
             fields_tried: f64::NEG_INFINITY,
+            fences: None,
             breakdowns_always: cfg!(feature = "shot") && std::env::var("BREAKDOWNS").is_ok(),
             breakdowns_tried: f64::NEG_INFINITY,
             broke: None,
@@ -499,6 +509,7 @@ impl Around<'_> {
             return;
         };
         // The spots in the ring, their plots found once each (a few new ones a try).
+        let fences = (spawner.fences.take()).unwrap_or_else(|| fields::FenceGrid::new(terrain));
         let mut new = 0;
         let mut plots = Vec::new();
         let ring: Vec<usize> = (spawner.near(center, SPAWN_FAR))
@@ -510,7 +521,7 @@ impl Around<'_> {
                 None if new < 40 => {
                     new += 1;
                     let (leg, s, _) = spawner.spots[i];
-                    let plot = fields::plot(network, terrain, leg, s);
+                    let plot = fields::plot(network, terrain, &fences, leg, s);
                     spawner.plots.insert(i as u32, plot);
                     plot
                 }
@@ -528,6 +539,7 @@ impl Around<'_> {
                 plots.push(plot);
             }
         }
+        spawner.fences = Some(fences);
         if plots.is_empty() {
             return;
         }

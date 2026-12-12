@@ -332,8 +332,8 @@ impl Plugin for TrafficPlugin {
         app.init_resource::<Traffic>()
             .add_systems(
                 Startup,
-                (|mut commands: Commands, network: Res<Network>| {
-                    commands.insert_resource(Spawner::new(&network));
+                (|mut commands: Commands, network: Res<Network>, terrain: Res<Terrain>| {
+                    commands.insert_resource(Spawner::new(&network).with_fences(&terrain));
                 })
                 .after(make_network),
             )

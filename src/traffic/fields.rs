@@ -122,9 +122,58 @@ impl Plot {
     }
 }
 
+/// The fences' straight pieces by the cells of a grid (`FENCE_CELL` square) their bounds
+/// reach into, for `fenced` to look only at those near (scanning all of a map's fences,
+/// tens of thousands with the gardens', took up to most of a second for one plot on the
+/// server's thread). Built once for the map (`Spawner`).
+pub(super) struct FenceGrid {
+    cells: HashMap<(i32, i32), Vec<(Vec2, Vec2)>>,
+}
+
+const FENCE_CELL: f32 = 64.0;
+
+impl FenceGrid {
+    pub(super) fn new(terrain: &Terrain) -> Self {
+        let mut cells: HashMap<(i32, i32), Vec<(Vec2, Vec2)>> = HashMap::new();
+        for fence in &terrain.fences {
+            for w in fence.points.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let (low, high) = (fence_cell(a.min(b)), fence_cell(a.max(b)));
+                for x in low.0..=high.0 {
+                    for z in low.1..=high.1 {
+                        cells.entry((x, z)).or_default().push((a, b));
+                    }
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    /// The pieces in the cells within `reach` of `p` (some more than once).
+    fn near(&self, p: Vec2, reach: f32) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+        let (low, high) = (fence_cell(p - reach), fence_cell(p + reach));
+        (low.0..=high.0)
+            .flat_map(move |x| (low.1..=high.1).map(move |z| (x, z)))
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .copied()
+    }
+}
+
+fn fence_cell(p: Vec2) -> (i32, i32) {
+    let c = (p / FENCE_CELL).floor();
+    (c.x as i32, c.y as i32)
+}
+
 /// The plot on the right of `leg` from `s` along its lane, if there's one: the longest
-/// and widest that fits.
-pub(super) fn plot(network: &Network, terrain: &Terrain, leg: Leg, s: f32) -> Option<Plot> {
+/// and widest that fits (clear of the fences in `fences`, the map's).
+pub(super) fn plot(
+    network: &Network,
+    terrain: &Terrain,
+    fences: &FenceGrid,
+    leg: Leg,
+    s: f32,
+) -> Option<Plot> {
     let edge = &network.edges[leg.edge as usize];
     if !tractor::may_drive(edge) || edge.single || edge.roundabout || !network.legal(leg) {
         return None;
@@ -152,7 +201,7 @@ pub(super) fn plot(network: &Network, terrain: &Terrain, leg: Leg, s: f32) -> Op
             if s < 20.0 || plot.join() > lane.length() - 20.0 {
                 continue;
             }
-            if fits(terrain, &plot) && exit_clear(network, terrain, &plot) {
+            if fits(terrain, fences, &plot) && exit_clear(network, terrain, fences, &plot) {
                 return Some(plot);
             }
         }
@@ -161,7 +210,7 @@ pub(super) fn plot(network: &Network, terrain: &Terrain, leg: Leg, s: f32) -> Op
 }
 
 /// Whether the plot is all one field, clear of roads, fences, houses and trees.
-fn fits(terrain: &Terrain, plot: &Plot) -> bool {
+fn fits(terrain: &Terrain, fences: &FenceGrid, plot: &Plot) -> bool {
     let (v0, v1) = (NEAR - 2.0, plot.width() + RADIUS);
     let step = 4.0;
     let mut u = 0.0;
@@ -191,32 +240,34 @@ fn fits(terrain: &Terrain, plot: &Plot) -> bool {
     {
         return false;
     }
-    !fenced(terrain, middle, reach, &inside)
+    !fenced(fences, middle, reach, &inside)
 }
 
-/// Whether a fence near `middle` (within `reach`) has a point `inside` (sampled every
-/// metre or two along it).
-fn fenced(terrain: &Terrain, middle: Vec2, reach: f32, inside: &dyn Fn(Vec2, f32) -> bool) -> bool {
-    terrain.fences.iter().any(|fence| {
-        fence.points.windows(2).any(|w| {
-            let (a, b) = (w[0], w[1]);
-            if a.distance(middle).min(b.distance(middle)) > reach + a.distance(b) {
-                return false;
-            }
-            let n = (a.distance(b) / 1.5).ceil().max(1.0) as usize;
-            (0..=n).any(|k| inside(a.lerp(b, k as f32 / n as f32), 1.0))
-        })
+/// Whether a fence near `middle` (within `reach`, which holds all that's `inside`) has a
+/// point `inside` (sampled every metre or two along it).
+fn fenced(
+    fences: &FenceGrid,
+    middle: Vec2,
+    reach: f32,
+    inside: &dyn Fn(Vec2, f32) -> bool,
+) -> bool {
+    fences.near(middle, reach).any(|(a, b)| {
+        if a.distance(middle).min(b.distance(middle)) > reach + a.distance(b) {
+            return false;
+        }
+        let n = (a.distance(b) / 1.5).ceil().max(1.0) as usize;
+        (0..=n).any(|k| inside(a.lerp(b, k as f32 / n as f32), 1.0))
     })
 }
 
 /// Whether its way out (from the last strip's end to the lane) crosses no fence, house
 /// or tree, nor another road.
-fn exit_clear(network: &Network, terrain: &Terrain, plot: &Plot) -> bool {
+fn exit_clear(network: &Network, terrain: &Terrain, fences: &FenceGrid, plot: &Plot) -> bool {
     let points = exit_points(network, plot);
     let near = |q: Vec2| move |p: Vec2, margin: f32| p.distance(q) < 2.0 + margin;
     points.iter().all(|&p| {
         !(terrain.obstacles.near(p, 4.0)).any(|o| o.center.distance(p) < o.half.max_element() + 2.0)
-            && !fenced(terrain, p, 4.0, &near(p))
+            && !fenced(fences, p, 4.0, &near(p))
     })
 }
 

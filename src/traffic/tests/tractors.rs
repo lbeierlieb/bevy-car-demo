@@ -168,8 +168,11 @@ fn a_field_tractor_works_its_field_in_strips_and_leaves() {
     let terrain = Terrain::baked();
     let network = Network::new(&terrain);
     let spawner = Spawner::new(&network);
+    let fences = fields::FenceGrid::new(&terrain);
     let plot = (spawner.spots.iter().step_by(3))
-        .find_map(|&(leg, s, _)| fields::plot(&network, &terrain, leg, s).filter(|p| p.strips >= 8))
+        .find_map(|&(leg, s, _)| {
+            fields::plot(&network, &terrain, &fences, leg, s).filter(|p| p.strips >= 8)
+        })
         .expect("a plot");
     let middle = plot.middle();
     println!(
@@ -405,4 +408,34 @@ fn cars_get_past_tractors_on_country_roads() {
     );
     assert_eq!(crashed, 0);
     assert!(got.len() >= 10, "past {} of {}", got.len(), stuck.len());
+}
+
+/// What finding the plots by the spots costs on Gerach (`work_fields` finds up to 40 new
+/// ones a try, on the server's thread): each, at the most, and the worst 40 in a row.
+#[test]
+#[ignore]
+fn finding_plots_costs() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let spawner = Spawner::new(&network);
+    let started = std::time::Instant::now();
+    let fences = fields::FenceGrid::new(&terrain);
+    println!("the fences' grid built in {:?}", started.elapsed());
+    let mut costs = Vec::new();
+    let mut found = 0;
+    for &(leg, s, _) in spawner.spots.iter().step_by(4) {
+        let started = std::time::Instant::now();
+        found += usize::from(fields::plot(&network, &terrain, &fences, leg, s).is_some());
+        costs.push(started.elapsed().as_secs_f64() * 1e3);
+    }
+    let all: f64 = costs.iter().sum();
+    let most = costs.iter().copied().fold(0.0, f64::max);
+    let worst = (costs.windows(40).map(|w| w.iter().sum::<f64>())).fold(0.0, f64::max);
+    println!(
+        "{} spots ({found} plots, {} fences): {:.3} ms each, at most {most:.1} ms, the \
+         worst 40 in a row {worst:.0} ms",
+        costs.len(),
+        terrain.fences.len(),
+        all / costs.len() as f64,
+    );
 }
