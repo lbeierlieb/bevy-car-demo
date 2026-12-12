@@ -886,37 +886,92 @@ pub const FPS_HEIGHT: f32 = 26.0;
 /// How often the frame rate shown is renewed (s): the average over that time, so it's
 /// readable however fast the frames come.
 const FPS_INTERVAL: f32 = 0.5;
+/// How far back the 1 % low looks (s): long enough for a few slow frames to count.
+const LOW_WINDOW: f32 = 2.0;
 
-/// The frames counted since the frame rate was last renewed, and what's shown (fps, ms).
+/// The last `LOW_WINDOW` of frame times (s, oldest first), how many of them came since
+/// the readout was last renewed, and what's shown.
 #[derive(Default)]
-struct FrameCount {
-    frames: u32,
-    time: f32,
-    shown: Option<(f32, f32)>,
+struct FrameTimes {
+    recent: std::collections::VecDeque<f32>,
+    since: usize,
+    shown: Option<FrameStats>,
 }
 
-/// The frames per second and the frame time, averaged over `FPS_INTERVAL`, orange under
-/// 50 fps and red under 30.
+/// What the frame rate readout shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FrameStats {
+    /// The average over the interval.
+    fps: f32,
+    /// The interval's longest frame (ms).
+    worst_ms: f32,
+    /// The average frame rate of the slowest 1 % of frames in the window (at least one).
+    low_fps: f32,
+}
+
+impl FrameStats {
+    /// From the window's frame times (s, oldest first), the last `interval` of which are
+    /// the interval's.
+    fn of(window: impl ExactSizeIterator<Item = f32> + Clone, interval: usize) -> Self {
+        let skip = window.len().saturating_sub(interval);
+        let (frames, time, worst) = window
+            .clone()
+            .skip(skip)
+            .fold((0, 0.0, 0.0_f32), |(n, sum, worst), dt| {
+                (n + 1, sum + dt, worst.max(dt))
+            });
+        let mut slowest: Vec<f32> = window.collect();
+        slowest.sort_by(|a, b| b.total_cmp(a));
+        slowest.truncate(slowest.len().div_ceil(100));
+        let low_time: f32 = slowest.iter().sum();
+        Self {
+            fps: frames as f32 / time,
+            worst_ms: worst * 1000.0,
+            low_fps: slowest.len() as f32 / low_time,
+        }
+    }
+
+    /// Whether the worst frame took over twice the average: a stutter.
+    fn spiky(&self) -> bool {
+        self.worst_ms > 2.0 * 1000.0 / self.fps
+    }
+}
+
+/// The frames per second averaged over `FPS_INTERVAL` (orange under 50 fps and red under
+/// 30), that interval's longest frame (red when over twice the average) and the 1 % low
+/// over `LOW_WINDOW`, from real time: an average alone hides single long frames.
 fn frame_rate(
     mut contexts: EguiContexts,
     time: Res<Time<Real>>,
-    mut count: Local<FrameCount>,
+    mut times: Local<FrameTimes>,
 ) -> Result {
-    count.frames += 1;
-    count.time += time.delta_secs();
-    if count.time >= FPS_INTERVAL {
-        let fps = count.frames as f32 / count.time;
-        count.shown = Some((fps, 1000.0 / fps));
-        count.frames = 0;
-        count.time = 0.0;
+    let dt = time.delta_secs();
+    if dt > 0.0 {
+        times.recent.push_back(dt);
+        times.since += 1;
     }
-    let Some((fps, ms)) = count.shown else {
+    let mut total: f32 = times.recent.iter().sum();
+    while total > LOW_WINDOW && times.recent.len() > times.since {
+        total -= times.recent.pop_front().unwrap_or_default();
+    }
+    let interval: f32 = times.recent.iter().rev().take(times.since).sum();
+    if interval >= FPS_INTERVAL {
+        times.shown = Some(FrameStats::of(times.recent.iter().copied(), times.since));
+        times.since = 0;
+    }
+    let Some(stats) = times.shown else {
         return Ok(());
     };
-    let color = if fps < 30.0 {
-        egui::Color32::from_rgb(240, 70, 60)
-    } else if fps < 50.0 {
+    let red = egui::Color32::from_rgb(240, 70, 60);
+    let color = if stats.fps < 30.0 {
+        red
+    } else if stats.fps < 50.0 {
         egui::Color32::from_rgb(255, 160, 60)
+    } else {
+        egui::Color32::WHITE
+    };
+    let worst = if stats.spiky() {
+        red
     } else {
         egui::Color32::WHITE
     };
@@ -924,17 +979,20 @@ fn frame_rate(
         .anchor(egui::Align2::RIGHT_TOP, FPS_OFFSET)
         .interactable(false)
         .show(contexts.ctx_mut()?, |ui| {
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let mut text = egui::text::LayoutJob::default();
+            for (part, color) in [
+                (format!("{:>4.0} fps", stats.fps), color),
+                (format!("  1% {:>4.0}", stats.low_fps), egui::Color32::WHITE),
+                (format!("  max {:>5.1} ms", stats.worst_ms), worst),
+            ] {
+                text.append(&part, 0.0, egui::TextFormat::simple(font.clone(), color));
+            }
             egui::Frame::new()
                 .fill(egui::Color32::from_black_alpha(150))
                 .corner_radius(3.0)
                 .inner_margin(egui::Margin::symmetric(6, 2))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(format!("{fps:>4.0} fps {ms:>6.1} ms"))
-                            .color(color)
-                            .monospace(),
-                    )
-                });
+                .show(ui, |ui| ui.label(text));
         });
     Ok(())
 }
@@ -972,6 +1030,29 @@ fn save(graphics: Res<Graphics>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_stats_show_the_long_frames() {
+        // 2 s at 200 fps with one frame of 20 ms in the window's first part and one of
+        // 30 ms in the interval's last 0.5 s.
+        let mut window = vec![0.005; 400];
+        window[10] = 0.020;
+        window[390] = 0.030;
+        let stats = FrameStats::of(window.iter().copied(), 100);
+        // The average over the interval: 100 frames in 0.525 s.
+        assert!((stats.fps - 100.0 / 0.525).abs() < 0.01, "{stats:?}");
+        assert!((stats.worst_ms - 30.0).abs() < 1e-3, "{stats:?}");
+        assert!(stats.spiky());
+        // The slowest 1 % of 400 frames are 4: 30, 20, 5 and 5 ms.
+        assert!((stats.low_fps - 4.0 / 0.060).abs() < 0.01, "{stats:?}");
+        // Even frames: no spike, and the 1 % low is the frame rate.
+        let even = FrameStats::of([0.004_f32; 300].into_iter(), 120);
+        assert!(!even.spiky());
+        assert!((even.fps - 250.0).abs() < 0.01 && (even.low_fps - 250.0).abs() < 0.01);
+        // Fewer than 100 frames: the slowest one alone.
+        let few = FrameStats::of([0.01, 0.02, 0.01].into_iter(), 3);
+        assert!((few.low_fps - 50.0).abs() < 0.01 && (few.worst_ms - 20.0).abs() < 1e-3);
+    }
 
     #[test]
     fn settings_read_back_what_was_written() {

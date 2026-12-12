@@ -26,6 +26,10 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
 - Vsync, the limit and "Show frame rate" are on the central menu's Display screen but
   kept in `Graphics` (user's decision).
+- "Show frame rate" (`frame_rate`) shows the average over `FPS_INTERVAL`, the 1 % low
+  (the slowest 1 % of the frames of the last `LOW_WINDOW`) and the interval's longest
+  frame, red when over twice the average: the average alone hides single long frames
+  (stutters). All from real time (`Time<Real>`).
 - A rendering error quits the game, but first forgets the saved settings
   (`forget_on_render_error`, not on a lost device), so a setting this GPU can't draw
   can't make every start crash.
