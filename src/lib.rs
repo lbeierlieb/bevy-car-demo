@@ -29,6 +29,7 @@ impl Drop for NoSpan {
 
 pub mod alignment;
 pub mod audio;
+pub mod backdrop;
 pub mod blended;
 pub mod body;
 pub mod buildings;

@@ -3,10 +3,11 @@
 //! is seen, the 3D view's resolution; natively also vsync and a frame rate limit, and
 //! whether the frame rate is shown (these three are on the menu's Display screen).
 //!
-//! The 3D camera draws into an image of the window's size times the render resolution,
-//! and egui (on a camera of its own) paints it over the whole window, under everything
-//! else (`Backdrop`), so the menus stay sharp. The image's scale factor keeps the 3D
-//! camera's logical size the window's, so `world_to_viewport` gives window points.
+//! The 3D camera draws at the window's size times the render resolution (its target is an
+//! image of that size, never written: `backdrop` scales its picture up to the window
+//! with egui's menus, which egui draws at the window's size on a camera of its own, so
+//! they stay sharp). The image's scale factor keeps the 3D camera's logical size the
+//! window's, so `world_to_viewport` gives window points.
 //!
 //! Post-processing (`grade`): a colour grade for the time of day, which can be switched
 //! off (one full-screen pass, for slow GPUs and some browsers).
@@ -20,8 +21,6 @@
 //! The web starts on the quick settings, native on the nice ones. Only the
 //! driving apps have them; the editors always draw at the nicest.
 
-use std::sync::{Arc, Mutex};
-
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::prepass::MotionVectorPrepass;
@@ -32,8 +31,7 @@ use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, Re
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{
-    EguiContexts, EguiGlobalSettings, EguiPrimaryContextPass, EguiTextureHandle,
-    PrimaryEguiContext, egui,
+    EguiContexts, EguiGlobalSettings, EguiPrimaryContextPass, PrimaryEguiContext, egui,
 };
 
 use crate::car::SETTINGS;
@@ -42,7 +40,8 @@ pub struct GraphicsPlugin;
 
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Graphics::load())
+        app.add_plugins(crate::backdrop::BackdropPlugin)
+            .insert_resource(Graphics::load())
             .insert_resource(RenderErrorHandler(forget_on_render_error))
             // egui goes on the camera `setup` makes, not on the first one there is.
             .insert_resource(EguiGlobalSettings {
@@ -608,79 +607,47 @@ impl Graphics {
     }
 }
 
-/// The image the 3D camera draws into, and its egui texture for `Backdrop`.
+/// The 3D camera's target: an image of the 3D view's size (never written, see the
+/// module's header).
 #[derive(Resource)]
 struct View {
     image: Handle<Image>,
-    texture: Arc<Mutex<Option<egui::TextureId>>>,
 }
 
-/// Paints the 3D view over the whole window at the start of every egui pass, so it's
-/// under whatever else goes into the background layer.
-struct Backdrop(Arc<Mutex<Option<egui::TextureId>>>);
-
-impl egui::Plugin for Backdrop {
-    fn debug_name(&self) -> &'static str {
-        "3D view"
-    }
-
-    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
-        let Some(texture) = *self.0.lock().unwrap() else {
-            return;
-        };
-        let rect = ui.ctx().viewport_rect();
-        ui.ctx().layer_painter(egui::LayerId::background()).image(
-            texture,
-            rect,
-            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
-    }
-}
-
-/// The camera egui draws with (the window's only one), and the image for the 3D view.
+/// The camera egui draws with (the window's only one: its menus over a transparent
+/// picture, which `backdrop` puts over the 3D view onto the window, in place of bevy's
+/// copy), and the image for the 3D view.
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.spawn((
         Camera2d,
         Camera {
             order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
             ..default()
         },
         Msaa::Off,
         PrimaryEguiContext,
+        crate::backdrop::Menus,
     ));
     let image = Image::new_target_texture(1, 1, TextureFormat::Rgba8UnormSrgb, None);
     commands.insert_resource(View {
         image: images.add(image),
-        texture: default(),
     });
 }
 
-/// Keeps the 3D view's image the window's size times the resolution, the 3D camera
-/// drawing into it, and egui knowing it.
-#[allow(clippy::too_many_arguments)]
+/// Keeps the 3D view's image the window's size times the resolution and the 3D camera
+/// drawing at its size, its picture left for `backdrop`.
 fn size_view(
     mut commands: Commands,
     graphics: Res<Graphics>,
     view: Res<View>,
     mut images: ResMut<Assets<Image>>,
-    mut contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(Entity, &RenderTarget), With<crate::camera::ChaseCamera>>,
-    mut added: Local<bool>,
 ) -> Result {
     let Ok(window) = windows.single() else {
         return Ok(());
     };
-    if !*added {
-        let Ok(ctx) = contexts.ctx_mut() else {
-            return Ok(());
-        };
-        ctx.add_plugin(Backdrop(view.texture.clone()));
-        let id = contexts.add_image(EguiTextureHandle::Weak(view.image.id()));
-        *view.texture.lock().unwrap() = Some(id);
-        *added = true;
-    }
     let percent = (graphics.resolution).unwrap_or_else(|| by_display(window.scale_factor()));
     let scale = percent as f32 / 100.0;
     let size = UVec2::new(
@@ -702,14 +669,16 @@ fn size_view(
         handle: view.image.clone(),
         scale_factor: window.scale_factor() * scale,
     });
-    for (camera, current) in &cameras {
+    for (entity, current) in &cameras {
         let same = matches!(
             (current, &target),
             (RenderTarget::Image(a), RenderTarget::Image(b))
                 if a.handle == b.handle && a.scale_factor == b.scale_factor
         );
         if !same {
-            commands.entity(camera).insert(target.clone());
+            commands
+                .entity(entity)
+                .insert((target.clone(), crate::backdrop::Scene3d));
         }
     }
     Ok(())

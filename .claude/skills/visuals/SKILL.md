@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -67,12 +67,17 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
   `previous_world_position` to this frame's place: their meshes don't move, so the
   camera's motion is blurred right and their sway isn't blurred. A new material that
   moves vertices must do the same (or move them by last frame's too).
-- Render resolution: the 3D camera (`ChaseCamera`) always draws into an image (`View`;
-  its `ImageRenderTarget::scale_factor` is the window's × the resolution, so
-  `world_to_viewport` still gives window points). egui sits on a `Camera2d` of its own
-  that paints the image over the window at the start of every egui pass (`Backdrop`, an
-  `egui::Plugin`): bevy_egui runs the pass in `PostUpdate`, so painting from `Update`
-  would be lost. At 100 % a shot is pixel for pixel the same as rendering to the window.
+- Render resolution: the 3D camera (`ChaseCamera`) draws at the window's size × the
+  resolution: its target is an image of that size (`View`; its
+  `ImageRenderTarget::scale_factor` is the window's × the resolution, so
+  `world_to_viewport` still gives window points), never written. egui sits on a
+  `Camera2d` of its own at the window's size, drawing over transparent. One pass writes
+  the window (`src/backdrop.rs`, `shaders/backdrop.wesl`): the 3D camera's picture
+  scaled up bilinearly, egui's over it. Bevy's upscaling copies of both pictures don't
+  run (`backdrop::no_copies`): at 4K they were most of what the game spent outside the
+  3D view. Keep it one pass over the window's pixels; anything more drawn over the
+  whole window goes in it or egui. Every post-processing pass runs at the render
+  resolution.
 
 ## Shadows
 
