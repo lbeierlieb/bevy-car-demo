@@ -162,6 +162,8 @@ pub struct Land<'a> {
     /// Per road, its OSM way (0: none, a sidewalk).
     pub ways: &'a [i64],
     pub houses: &'a [&'a [Point]],
+    /// The plots' drives and paths (kept off as houses are, but no part of a village).
+    pub drives: &'a [&'a [Point]],
     pub fences: &'a [Fence],
     /// The land use class at a point.
     pub class: &'a dyn Fn(Point) -> u8,
@@ -377,6 +379,10 @@ impl<'a> Country<'a> {
             let c = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
             centres.add(c, c, BUILT_RADIUS, c);
         }
+        for (k, outline) in land.drives.iter().enumerate() {
+            let (lo, hi) = bounds(outline);
+            houses.add(lo, hi, HOUSE, land.houses.len() + k);
+        }
         let mut fences = Index::new();
         for (f, fence) in land.fences.iter().enumerate() {
             for i in 0..fence.points.len().saturating_sub(1) {
@@ -460,7 +466,11 @@ impl<'a> Country<'a> {
             return Some(Why::Bridge);
         }
         for &h in self.houses.near(p) {
-            let o = land.houses[h];
+            let o = land
+                .houses
+                .get(h)
+                .copied()
+                .unwrap_or_else(|| land.drives[h - land.houses.len()]);
             let near = (0..o.len()).any(|i| to_segment(p, o[i], o[(i + 1) % o.len()]) < HOUSE);
             if near || crate::terrain::inside(o, p) {
                 return Some(Why::House);
@@ -1019,6 +1029,7 @@ mod tests {
             roads,
             ways,
             houses,
+            drives: &[],
             fences: &[],
             class: &|_| 2,
             lake: &|_| false,

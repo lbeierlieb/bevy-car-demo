@@ -30,6 +30,7 @@ mod motorway;
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
 mod osm;
+mod plots;
 mod profile;
 mod rails;
 mod roads;
@@ -1712,8 +1713,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         on_roads.len()
     );
 
-    // Front gardens (after the mapped barriers are settled: they keep off them), their
-    // lawns and farms' yards on the land use grid.
+    // Plots, their borders and drives, and their front gardens (after the mapped barriers
+    // are settled: they keep off them); lawns and farms' yards on the land use grid.
     let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
         .map(|(b, front)| gardens::House {
             id: building_id(b.source),
@@ -1726,7 +1727,32 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let corner_outlines: Vec<Vec<Point>> = (corners.iter())
         .map(|c| c.points.iter().map(|p| (p.0, p.1)).collect())
         .collect();
-    let gardens = gardens::gardens(&garden_houses, &roads, &corner_outlines, &fence_list);
+    let driveways: Vec<bool> = (road_ways.iter())
+        .map(|w| {
+            (osm.ways.get(w)).is_some_and(|way| {
+                way.meta
+                    .tags
+                    .get("service")
+                    .is_some_and(|s| s == "driveway")
+            })
+        })
+        .collect();
+    let (plots, gardens) = {
+        let land = |(x, z): Point| {
+            classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
+        };
+        let map = plots::Map::new(
+            &garden_houses,
+            &roads,
+            &driveways,
+            &corner_outlines,
+            &fence_list,
+            &land,
+        );
+        let plots = plots::plots(&map);
+        let gardens = gardens::gardens(&map, &plots);
+        (plots, gardens)
+    };
     for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
         for &(x, z) in points {
             if !chunks.has((x, z)) {
@@ -1734,18 +1760,38 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
             let cell =
                 &mut classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)];
-            if !matches!(*cell, class::PAVED | class::WATER) {
+            // (Only over built-up land: a wood, a field or a green in a plot stays.)
+            if matches!(*cell, 0 | class::RESIDENTIAL | class::LAWN | class::YARD) {
                 *cell = class;
             }
         }
     }
     eprintln!(
-        "{} front gardens: {} fences and hedges, {} plants",
+        "{} plots ({} farms), {} borders, {} drives ({} plots keep a mapped driveway), {} small buildings made garages; {} front gardens: {} fences and hedges, {} plants, {} paths to doors",
+        plots.plots.len(),
+        plots.plots.iter().filter(|p| p.farm).count(),
+        plots.fences.len(),
+        plots.drives.len(),
+        plots.mapped_drives,
+        plots.garages.len(),
         gardens.count,
         gardens.fences.len(),
-        gardens.plants.len()
+        gardens.plants.len(),
+        plots.paths.len()
     );
-    fence_list.extend(gardens.fences);
+    // (A front fence and a border of the plot beside along the same road: one.)
+    let generated = gardens.fences.into_iter().chain(plots.fences).collect();
+    fence_list.extend(plots::one_border(generated));
+    let garages: std::collections::HashSet<usize> = plots.garages.iter().copied().collect();
+    // The drives and paths on the map, and the gates.
+    let drives: Vec<plots::Drive> = (plots.drives.iter().chain(&plots.paths))
+        .filter(|d| chunks.has(d.mouth) && chunks.has(d.end))
+        .copied()
+        .collect();
+    let gates: Vec<Point> = (plots.gates.iter())
+        .filter(|&&g| chunks.has(g))
+        .copied()
+        .collect();
 
     // Water: lakes levelled with a bed under them, waterways' surfaces and their beds
     // (before the roads are cut and filled: where they cross a stream they stay on top).
@@ -1932,10 +1978,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 .any(|i| !lakes.levels[j * n + i].is_nan())
         })
     };
+    // (The drives keep the trees and hedges off as houses do.)
+    let drive_corners: Vec<Vec<Point>> = drives.iter().map(plots::Drive::corners).collect();
+    let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
     let country = country::plant(&country::Land {
         roads: &roads,
         ways: &road_ways,
         houses: &outlines,
+        drives: &drive_outlines,
         fences: &fence_list,
         class: &class_at,
         lake: &lake_at,
@@ -2134,7 +2184,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // u32, points (x, z) f32,
     // railway line count u32, then per line a train runs on (`rails.rs`): point count
     // u32, points (x, z, the bed's height above the lowest point) f32, stop count u32,
-    // stops' distances along it f32 (m, from its first point, in order).
+    // stops' distances along it f32 (m, from its first point, in order),
+    // drive count u32, then per drive (`plots.rs`) or path from a gate to a door
+    // (`gardens.rs`): kind u8 (0 pavers, 1 concrete, 2 a path's slabs), the house it
+    // belongs to u32 (by its place among the buildings), its mouth (at the road, or the
+    // gate) and its end (x, z) f32 each, its width f32,
+    // gate count u32, then per gate in a front fence (before a door) x, z f32.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2165,7 +2220,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&34u32.to_le_bytes());
+    put(&35u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2310,7 +2365,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         polyline(&mut put, &building.points);
         put(&[building.piece as u8]);
         put(&building_id(building.source).to_le_bytes());
-        put(&[building.kind, building.roof]);
+        let kind = if garages.contains(&k) {
+            1
+        } else {
+            building.kind
+        };
+        put(&[kind, building.roof]);
         for colour in [building.roof_colour, building.wall_colour] {
             let [r, g, b] = colour.unwrap_or_default();
             put(&[colour.is_some() as u8, r, g, b]);
@@ -2396,6 +2456,25 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for &s in &line.stops {
             put(&(s as f32).to_le_bytes());
         }
+    }
+    put(&(drives.len() as u32).to_le_bytes());
+    for drive in &drives {
+        put(&[drive.kind as u8]);
+        put(&(drive.house as u32).to_le_bytes());
+        for v in [
+            drive.mouth.0,
+            drive.mouth.1,
+            drive.end.0,
+            drive.end.1,
+            drive.width,
+        ] {
+            put(&(v as f32).to_le_bytes());
+        }
+    }
+    put(&(gates.len() as u32).to_le_bytes());
+    for gate in &gates {
+        put(&(gate.0 as f32).to_le_bytes());
+        put(&(gate.1 as f32).to_le_bytes());
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);
