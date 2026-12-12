@@ -12,20 +12,32 @@
 //! (`car::Away`) it's always day, so the rooms stay lit.
 //!
 //! With post-processing the camera renders in HDR with bloom (stronger at night, for
-//! `night`'s lamps and windows), and the grade runs after tonemapping, on the picture
-//! as shown.
+//! `night`'s lamps and windows), and one pass tonemaps the picture and grades it
+//! (`graded`, in place of bevy's tonemapping: the camera's `Tonemapping` is `None` then,
+//! the pass does TonyMcMapface and the deband dither as bevy's would), before FXAA.
 
+use bevy::anti_alias::fxaa::fxaa;
 use bevy::camera::Hdr;
-use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
-use bevy::core_pipeline::tonemapping::tonemapping;
-use bevy::ecs::schedule::ScheduleConfigs;
-use bevy::ecs::system::BoxedSystem;
+use bevy::core_pipeline::tonemapping::{
+    DebandDither, Tonemapping, TonemappingLuts, get_lut_bind_group_layout_entries,
+    get_lut_bindings, tonemapping,
+};
+use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::RenderApp;
-use bevy::render::extract_component::ExtractComponent;
-use bevy::render::render_resource::ShaderType;
-use bevy::shader::ShaderRef;
+use bevy::render::diagnostic::RecordDiagnostics;
+use bevy::render::extract_component::{
+    ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin,
+    UniformComponentPlugin,
+};
+use bevy::render::render_asset::RenderAssets;
+use bevy::render::render_resource::binding_types::{sampler, texture_2d, uniform_buffer};
+use bevy::render::render_resource::*;
+use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
+use bevy::render::texture::{FallbackImage, GpuImage};
+use bevy::render::view::{ExtractedView, ViewTarget};
+use bevy::render::{GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems};
+use bevy::shader::Shader;
 
 use crate::graphics::{Graphics, TimeOfDay};
 
@@ -34,10 +46,27 @@ pub struct GradePlugin;
 impl Plugin for GradePlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/grade.wesl");
-        app.add_plugins(FullscreenMaterialPlugin::<Grade>::default())
-            .init_resource::<Clock>()
-            .init_resource::<Darkness>()
-            .add_systems(PostUpdate, apply);
+        app.add_plugins((
+            ExtractComponentPlugin::<Grade>::default(),
+            UniformComponentPlugin::<Grade>::default(),
+        ))
+        .init_resource::<Clock>()
+        .init_resource::<Darkness>()
+        .add_systems(PostUpdate, apply);
+        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        render_app
+            .init_gpu_resource::<SpecializedRenderPipelines<GradePipeline>>()
+            .add_systems(RenderStartup, init_pipeline)
+            .add_systems(Render, prepare_pipelines.in_set(RenderSystems::Prepare))
+            .add_systems(
+                Core3d,
+                graded
+                    .after(tonemapping)
+                    .before(fxaa)
+                    .in_set(Core3dSystems::PostProcess),
+            );
     }
 }
 
@@ -86,18 +115,142 @@ pub struct Grade {
     highlights: Vec4,
 }
 
-impl FullscreenMaterial for Grade {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://car_sim/shaders/grade.wesl".into()
-    }
+/// The graded tonemapping's pipeline: the HDR picture, its sampler, the grade, and
+/// TonyMcMapface's lookup table.
+#[derive(Resource)]
+struct GradePipeline {
+    layout: BindGroupLayoutDescriptor,
+    sampler: Sampler,
+    fullscreen_shader: FullscreenShader,
+    fragment_shader: Handle<Shader>,
+}
 
-    /// After tonemapping (in HDR the picture is in range only then), before FXAA.
-    fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system
-            .in_set(bevy::core_pipeline::Core3dSystems::PostProcess)
-            .after(tonemapping)
-            .before(bevy::anti_alias::fxaa::fxaa)
+fn init_pipeline(
+    mut commands: Commands,
+    device: Res<RenderDevice>,
+    fullscreen_shader: Res<FullscreenShader>,
+    assets: Res<AssetServer>,
+) {
+    let [lut, lut_sampler] = get_lut_bind_group_layout_entries();
+    let layout = BindGroupLayoutDescriptor::new(
+        "grade_layout",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
+                uniform_buffer::<Grade>(true),
+                lut,
+                lut_sampler,
+            ),
+        ),
+    );
+    commands.insert_resource(GradePipeline {
+        layout,
+        // Nearest, as bevy's tonemapping and the grade's pass sampled.
+        sampler: device.create_sampler(&SamplerDescriptor::default()),
+        fullscreen_shader: fullscreen_shader.clone(),
+        fragment_shader: bevy::asset::load_embedded_asset!(assets.as_ref(), "shaders/grade.wesl"),
+    });
+}
+
+impl SpecializedRenderPipeline for GradePipeline {
+    /// The picture's format.
+    type Key = TextureFormat;
+
+    fn specialize(&self, format: Self::Key) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("grade".into()),
+            layout: vec![self.layout.clone()],
+            vertex: self.fullscreen_shader.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: self.fragment_shader.clone(),
+                targets: vec![Some(ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: ColorWrites::ALL,
+                })],
+                ..default()
+            }),
+            ..default()
+        }
     }
+}
+
+#[derive(Component)]
+struct GradePipelineId(CachedRenderPipelineId);
+
+fn prepare_pipelines(
+    mut commands: Commands,
+    cache: Res<PipelineCache>,
+    mut pipelines: ResMut<SpecializedRenderPipelines<GradePipeline>>,
+    pipeline: Res<GradePipeline>,
+    views: Query<(Entity, &ExtractedView), With<Grade>>,
+) {
+    for (entity, view) in &views {
+        let id = pipelines.specialize(&cache, &pipeline, view.target_format);
+        commands.entity(entity).insert(GradePipelineId(id));
+    }
+}
+
+/// Tonemaps and grades the picture in one pass (in place of bevy's tonemapping, which the
+/// camera's `Tonemapping::None` turns off).
+#[allow(clippy::too_many_arguments)]
+fn graded(
+    view: ViewQuery<(&ViewTarget, &GradePipelineId, &DynamicUniformIndex<Grade>)>,
+    pipeline: Res<GradePipeline>,
+    cache: Res<PipelineCache>,
+    uniforms: Res<ComponentUniforms<Grade>>,
+    images: Res<RenderAssets<GpuImage>>,
+    luts: Res<TonemappingLuts>,
+    fallback: Res<FallbackImage>,
+    mut ctx: RenderContext,
+) {
+    let (target, id, index) = view.into_inner();
+    let (Some(render_pipeline), Some(grade)) = (
+        cache.get_render_pipeline(id.0),
+        uniforms.uniforms().binding(),
+    ) else {
+        return;
+    };
+    let (lut, lut_sampler) =
+        get_lut_bindings(&images, &luts, &Tonemapping::TonyMcMapface, &fallback);
+    let post_process = target.post_process_write();
+    let bind_group = ctx.render_device().create_bind_group(
+        "grade",
+        &cache.get_bind_group_layout(&pipeline.layout),
+        &BindGroupEntries::sequential((
+            post_process.source,
+            &pipeline.sampler,
+            grade,
+            lut,
+            lut_sampler,
+        )),
+    );
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let time_span = diagnostics.time_span(ctx.command_encoder(), "tonemapping and grade");
+    {
+        let mut pass = ctx
+            .command_encoder()
+            .begin_render_pass(&RenderPassDescriptor {
+                label: Some("tonemapping and grade"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: post_process.destination,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations::default(),
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        pass.set_pipeline(render_pipeline);
+        pass.set_bind_group(0, &bind_group, &[index.index()]);
+        pass.draw(0..3, 0..1);
+    }
+    time_span.end(ctx.command_encoder());
 }
 
 /// A time of day: the grade and the lights.
@@ -316,11 +469,18 @@ fn apply(
                         intensity: bloom,
                         ..Bloom::NATURAL
                     },
+                    // `graded` tonemaps (and dithers).
+                    Tonemapping::None,
+                    DebandDither::Disabled,
                 ));
             }
             (false, None, None) => {}
             (false, _, _) => {
-                commands.entity(entity).remove::<(Grade, Bloom, Hdr)>();
+                // Without HDR the main pass tonemaps, as bevy's default.
+                commands
+                    .entity(entity)
+                    .remove::<(Grade, Bloom, Hdr)>()
+                    .insert((Tonemapping::TonyMcMapface, DebandDither::Enabled));
             }
         }
     }

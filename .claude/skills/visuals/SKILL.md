@@ -102,8 +102,8 @@ its early and late halves (occlusion culling), the late one empty.
 
 ## Post-processing and time of day (`src/grade.rs`)
 
-`GradePlugin` (added by `GraphicsPlugin`): a colour grade as bevy's
-`FullscreenMaterial`, one full-screen pass in `src/shaders/grade.wesl`. The day is
+`GradePlugin` (added by `GraphicsPlugin`): a colour grade, in one full-screen pass with
+the tonemapping (`grade::graded`, `src/shaders/grade.wesl`). The day is
 graded like a modern Bond film (user's decision). Uniform fields are `Vec4`s (WebGL 2
 padding).
 
@@ -121,9 +121,13 @@ Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
   dome (`sky::SkyMaterial`), the fog and the clear colour (`Look::sky`).
 - Night is made by the light (a weak sun, dim blue ambient, dark sky and fog); its grade
   only cools it, so lamps keep their colour.
-- With post-processing the camera is HDR with `Bloom`, and the grade runs after
-  tonemapping, before FXAA (`schedule_configs`). Without it: the plain day's lights,
-  LDR, no bloom.
+- With post-processing the camera is HDR with `Bloom`, and `graded` tonemaps and grades
+  in one pass, before FXAA: the camera's `Tonemapping` is `None` and its `DebandDither`
+  off then, so bevy's tonemapping pass doesn't run, and the shader does what it did
+  (TonyMcMapface's table, the dither) on each of the fringes' three samples. Keep one
+  pass: a pass over the picture costs about as much as the grade itself. Without
+  post-processing: the plain day's lights, LDR, no bloom, bevy's tonemapping in the main
+  pass (`TonyMcMapface`, dithered, put back by `grade::apply`).
 - In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
 
 ## Sky (`src/sky.rs`)
