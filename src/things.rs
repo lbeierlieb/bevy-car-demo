@@ -60,12 +60,36 @@ impl Things {
         Self { by_chunk }
     }
 
-    /// The things of one chunk.
-    pub fn mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh) {
+    /// The things of one chunk: the bulky ones, which cast shadows, into `casting`
+    /// (`casts`), the others into `small`.
+    pub fn mesh(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        casting: &mut FlatMesh,
+        small: &mut FlatMesh,
+    ) {
         for &i in &self.by_chunk[index] {
-            draw(terrain, &terrain.things[i], i as u32, mesh);
+            let thing = &terrain.things[i];
+            let mesh = if casts(thing.kind) {
+                &mut *casting
+            } else {
+                &mut *small
+            };
+            draw(terrain, thing, i as u32, mesh);
         }
     }
+}
+
+/// Whether a kind casts a shadow: the bulky ones (sheds, trampolines, bushes, hay bales,
+/// trailers, manure heaps). The rest (patio sets, swings, beds, washing lines, firewood,
+/// bins, letterboxes) are too small or open for their shadow to show and stay out of the
+/// shadow pass.
+pub fn casts(kind: u8) -> bool {
+    matches!(
+        kind,
+        thing::SHED | thing::TRAMPOLINE | thing::BUSH | thing::HAY | thing::TRAILER | thing::MANURE
+    )
 }
 
 const WOOD: [f32; 4] = [0.45, 0.32, 0.20, 1.0];
@@ -619,25 +643,26 @@ mod tests {
             .max_by_key(|&c| things.by_chunk[c].len())
             .unwrap();
         let start = std::time::Instant::now();
-        let mut mesh = FlatMesh::default();
+        let (mut mesh, mut small) = Default::default();
         for _ in 0..10 {
-            mesh = FlatMesh::default();
-            things.mesh(&terrain, chunk, &mut mesh);
+            (mesh, small) = Default::default();
+            things.mesh(&terrain, chunk, &mut mesh, &mut small);
         }
         let ms = start.elapsed().as_secs_f32() * 100.0;
         let with: Vec<usize> = (0..terrain.chunk_count())
             .filter(|&c| !things.by_chunk[c].is_empty())
             .map(|c| {
                 let mut m = FlatMesh::default();
-                things.mesh(&terrain, c, &mut m);
-                m.triangles()
+                let mut n = FlatMesh::default();
+                things.mesh(&terrain, c, &mut m, &mut n);
+                m.triangles() + n.triangles()
             })
             .collect();
         println!(
             "densest chunk {chunk}: {} things, {} triangles, built in {ms:.2} ms; {} chunks \
              with things, {:.0} triangles on average, {} in all",
             things.by_chunk[chunk].len(),
-            mesh.triangles(),
+            FlatMesh::triangles(&mesh) + FlatMesh::triangles(&small),
             with.len(),
             with.iter().sum::<usize>() as f32 / with.len() as f32,
             with.iter().sum::<usize>()

@@ -195,6 +195,20 @@ impl RoadRibbons {
         index: usize,
         mesh: &mut FlatMesh,
         structure: &mut FlatMesh,
+        paint: Option<(&crate::markings::Markings, &mut FlatMesh)>,
+    ) {
+        self.mesh_parts(terrain, index, mesh, structure, None, paint);
+    }
+
+    /// `mesh_painted`, the kerbs' faces into `kerbs` if given (the scenery's: they cast no
+    /// shadow, the bridges do), else with the bridges into `structure`.
+    pub fn mesh_parts(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        mesh: &mut FlatMesh,
+        structure: &mut FlatMesh,
+        mut kerbs: Option<&mut FlatMesh>,
         mut paint: Option<(&crate::markings::Markings, &mut FlatMesh)>,
     ) {
         for &(r, i) in &self.by_chunk[index] {
@@ -224,6 +238,10 @@ impl RoadRibbons {
             }
             let (near, far) = (&rows[0], &rows[fine]);
             if road.raised {
+                let structure = match kerbs.as_deref_mut() {
+                    Some(kerbs) => kerbs,
+                    None => &mut *structure,
+                };
                 // The kerb's face down from its left edge (and from the ends), facing the
                 // road, so nothing shows through under the sidewalk's edge.
                 let down = Vec3::Y * KERB_FACE;

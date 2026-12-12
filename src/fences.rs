@@ -11,6 +11,8 @@ use crate::terrain::{FlatMesh, Terrain};
 const PIECE: f32 = 2.5;
 /// Collision boxes are at least this thick (m), so a fast car can't slip through.
 const SOLID: f32 = 0.3;
+/// Closed fences at least this tall cast shadows (m, `FenceKind::casts`).
+const CASTS: f32 = 1.5;
 /// Walls, hedges and panels reach this far into the ground (m), so slopes show no gap.
 const FOOTING: f32 = 0.3;
 
@@ -40,6 +42,13 @@ impl FenceKind {
         ]
         .get(usize::from(byte))
         .copied()
+    }
+
+    /// Whether one this tall casts a shadow: closed ones (boards, walls, hedges) from
+    /// `CASTS` up; lower ones and the open ones (rails, metal, guard rails) are too thin or
+    /// low for their shadow to show, so they stay out of the shadow pass.
+    pub fn casts(self, height: f32) -> bool {
+        matches!(self, Self::Panel | Self::Wall | Self::Hedge) && height >= CASTS
     }
 
     /// How thick it is (m).
@@ -150,8 +159,15 @@ impl Fences {
         Self { by_chunk }
     }
 
-    /// The fence pieces of one chunk.
-    pub fn mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh) {
+    /// The fence pieces of one chunk: those that cast shadows into `casting`
+    /// (`FenceKind::casts`), the others into `small`.
+    pub fn mesh(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        casting: &mut FlatMesh,
+        small: &mut FlatMesh,
+    ) {
         // (A piece mostly starts where the one before ended: its ground found once.)
         let mut last: Option<(Vec2, f32)> = None;
         for piece in &self.by_chunk[index] {
@@ -163,6 +179,11 @@ impl Fences {
             let yb = ground(terrain, piece.b);
             last = Some((piece.b, yb));
             let (a, b) = (piece.a.extend(ya).xzy(), piece.b.extend(yb).xzy());
+            let mesh = if fence.kind.casts(fence.height) {
+                &mut *casting
+            } else {
+                &mut *small
+            };
             draw(mesh, fence.kind, fence.height, a, b, piece.last);
         }
     }

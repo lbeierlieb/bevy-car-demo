@@ -231,7 +231,8 @@ fn setup(mut commands: Commands) {
 }
 
 /// The sun, with shadows near the camera (the high setting's, until the graphics
-/// settings are applied; the editors keep them).
+/// settings are applied; the editors keep them). It sees the shadow casters no camera
+/// draws (`scenery::SHADOW_LAYER`).
 pub fn spawn_sun(commands: &mut Commands) {
     commands.spawn((
         DirectionalLight {
@@ -239,6 +240,7 @@ pub fn spawn_sun(commands: &mut Commands) {
             shadow_maps_enabled: true,
             ..default()
         },
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, scenery::SHADOW_LAYER]),
         Transform::from_translation(sky::SUN).looking_at(Vec3::ZERO, Vec3::Y),
         graphics::cascades(graphics::Shadows::High),
     ));

@@ -74,6 +74,27 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
   `egui::Plugin`): bevy_egui runs the pass in `PostUpdate`, so painting from `Update`
   would be lost. At 100 % a shot is pixel for pixel the same as rendering to the window.
 
+## Shadows
+
+The sun is the only light that casts (`spawn_sun`; lanterns', lamps' and shops' lights
+never do). Bevy's shadow pass (per_view_shadow_pass) shows twice a frame in a trace: its early and
+late halves (occlusion culling), the late one empty.
+
+- Each cascade draws every caster whose box it touches, and a chunk's casters are one
+  mesh per layer (`scenery::Layer`), so a cascade draws whole chunks: the shadow pass
+  costs about the casters' triangles near the camera times the cascades.
+- What casts: houses, trees, cars, bridges and piers, closed fences, walls and hedges
+  from `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
+  (`things::casts`). Nothing else: ground, roads, markings, kerbs, glass, open and low
+  fences (rails, metal, guard rails), small garden things, lantern poles, the track,
+  delineator posts, crops, water, tire marks (`NotShadowCaster`, or the chunk's `Small`
+  layer). Something new drawn per chunk goes into `Objects` only if its shadow shows
+  from the chase camera.
+- Detailed houses cast no shadows themselves: a stand-in does, their shell with the
+  chimney and dormers (`HouseCasters`, `House::roof_details`), drawn only into the shadow
+  map: on `scenery::SHADOW_LAYER`, a render layer the sun has and no camera. The frames,
+  sills, beams and gutters' shadows are lost; they were most of a village's casters.
+
 ## Post-processing and time of day (`src/grade.rs`)
 
 `GradePlugin` (added by `GraphicsPlugin`): a colour grade as bevy's

@@ -189,12 +189,14 @@ pub struct Buildings {
 }
 
 /// Where a chunk's houses go: the glass (both levels; lit windows on their own), the
-/// simple houses, and the detailed ones (none on the simple setting).
+/// simple houses, the detailed ones (none on the simple setting), and what casts the
+/// detailed houses' shadows (`House::caster`, if wanted).
 pub struct HouseMeshes<'a> {
     pub glass: &'a mut FlatMesh,
     pub lit: &'a mut FlatMesh,
     pub simple: &'a mut FlatMesh,
     pub detailed: Option<&'a mut FlatMesh>,
+    pub caster: Option<&'a mut FlatMesh>,
 }
 
 impl Buildings {
@@ -222,6 +224,10 @@ impl Buildings {
                 if let Some(detailed) = out.detailed.as_deref_mut() {
                     house.shell(detailed);
                     house.details(detailed);
+                }
+                if let Some(caster) = out.caster.as_deref_mut() {
+                    house.shell(caster);
+                    house.roof_details(caster);
                 }
             }
         }
@@ -960,18 +966,35 @@ impl<'a> House<'a> {
         if kind == BuildingKind::Church {
             self.tower(mesh, true);
         }
-        let pitched = !matches!(self.shell.roof, RoofShape::Flat | RoofShape::Skillion);
-        if pitched && matches!(kind, BuildingKind::House | BuildingKind::Plain) {
+        if self.pitched_house() {
             self.gutters(mesh);
-            if roll(b, 18) < 0.8 {
-                self.chimney(mesh);
-            }
-            if self.shell.footprint.length > 10.0
-                && matches!(self.shell.roof, RoofShape::Gabled | RoofShape::Hipped)
-                && roll(b, 19) < 0.4
-            {
-                self.dormers(mesh);
-            }
+        }
+        self.roof_details(mesh);
+    }
+
+    /// Whether the roof is pitched on a house or a plain building: those have gutters, a
+    /// chimney and dormers.
+    fn pitched_house(&self) -> bool {
+        let pitched = !matches!(self.shell.roof, RoofShape::Flat | RoofShape::Skillion);
+        pitched && matches!(self.shell.kind, BuildingKind::House | BuildingKind::Plain)
+    }
+
+    /// The chimney and dormers, the details whose shadows show (on the roof): with the
+    /// shell, what casts a detailed house's shadow (the frames, sills, beams and the rest
+    /// are too small to; see "Shadows" in the `visuals` skill).
+    fn roof_details(&self, mesh: &mut FlatMesh) {
+        if !self.pitched_house() {
+            return;
+        }
+        let b = self.building;
+        if roll(b, 18) < 0.8 {
+            self.chimney(mesh);
+        }
+        if self.shell.footprint.length > 10.0
+            && matches!(self.shell.roof, RoofShape::Gabled | RoofShape::Hipped)
+            && roll(b, 19) < 0.4
+        {
+            self.dormers(mesh);
         }
     }
 
@@ -1391,6 +1414,7 @@ mod tests {
                         lit: &mut lit,
                         simple: &mut simple,
                         detailed: detailed.then_some(&mut detail),
+                        caster: None,
                     },
                 );
             }

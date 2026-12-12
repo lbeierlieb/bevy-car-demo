@@ -23,6 +23,7 @@
 use std::sync::Arc;
 
 use bevy::asset::AssetEventSystems;
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
@@ -84,6 +85,10 @@ impl Plugin for SceneryPlugin {
         );
     }
 }
+
+/// The render layer of what's drawn only into the sun's shadow map (the sun has it beside
+/// the default one, cameras don't): the detailed houses' stand-in casters.
+pub const SHADOW_LAYER: usize = 1;
 
 /// Sent after the `Terrain` resource was replaced (the map editor's re-bake): every chunk
 /// is built again from the new map.
@@ -523,10 +528,19 @@ enum Layer {
     Ground,
     Roads,
     Paint,
+    /// What casts shadows of the rest: bridges, closed fences and hedges from
+    /// `fences::CASTS` up, the bulky things in the gardens (`things::casts`).
     Objects,
+    /// What's too small, thin or low for its shadow to show (kerbs, glass, open and low
+    /// fences, small things, lantern poles, the track): no shadows.
+    Small,
     Windows,
     SimpleHouses,
+    /// They cast no shadows: `HouseCasters` does for them.
     DetailedHouses,
+    /// The detailed houses' shells with their chimneys and dormers, drawn only into the
+    /// shadow map (`SHADOW_LAYER`), where the detailed houses are drawn.
+    HouseCasters,
     Posts,
     Reflectors,
     Trees,
@@ -548,8 +562,8 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     let terrain = &parts.terrain;
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
-    let mut paint = FlatMesh::default();
-    let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
+    let (mut paint, mut small) = (FlatMesh::default(), FlatMesh::default());
+    let (mut simple, mut detailed, mut casters) = Default::default();
     // Where crops are drawn, their fields are grass but for the soil under the crops,
     // following the canopy's outline.
     parts
@@ -562,11 +576,12 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     terrain.edge_skirt(index, &mut ground);
     drop(ground_span);
     let roads_span = crate::profile_span!("chunk roads");
-    parts.roads.mesh_painted(
+    parts.roads.mesh_parts(
         terrain,
         index,
         &mut roads,
         &mut objects,
+        Some(&mut small),
         Some((&parts.markings, &mut paint)),
     );
     drop(roads_span);
@@ -575,20 +590,21 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
         terrain,
         index,
         &mut HouseMeshes {
-            glass: &mut objects,
+            glass: &mut small,
             lit: &mut windows,
             simple: &mut simple,
             detailed: options.detailed.then_some(&mut detailed),
+            caster: options.detailed.then_some(&mut casters),
         },
     );
     drop(houses_span);
     let objects_span = crate::profile_span!("chunk fences, things, lanterns, track");
-    parts.fences.mesh(terrain, index, &mut objects);
-    parts.things.mesh(terrain, index, &mut objects);
+    parts.fences.mesh(terrain, index, &mut objects, &mut small);
+    parts.things.mesh(terrain, index, &mut objects, &mut small);
     parts
         .lanterns
-        .mesh(terrain, index, &mut objects, &mut windows);
-    parts.track.mesh(index, &mut objects);
+        .mesh(terrain, index, &mut small, &mut windows);
+    parts.track.mesh(index, &mut small);
     drop(objects_span);
     let trees_span = crate::profile_span!("chunk trees, posts");
     let mut trees = TreeMesh::default();
@@ -619,9 +635,11 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
         (Layer::Roads, roads),
         (Layer::Paint, paint),
         (Layer::Objects, objects),
+        (Layer::Small, small),
         (Layer::Windows, windows),
         (Layer::SimpleHouses, simple),
         (Layer::DetailedHouses, detailed),
+        (Layer::HouseCasters, casters),
         (Layer::Posts, posts),
         (Layer::Reflectors, reflectors),
     ] {
@@ -630,7 +648,11 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
         }
         let placed = matches!(
             layer,
-            Layer::SimpleHouses | Layer::DetailedHouses | Layer::Posts | Layer::Reflectors
+            Layer::SimpleHouses
+                | Layer::DetailedHouses
+                | Layer::HouseCasters
+                | Layer::Posts
+                | Layer::Reflectors
         );
         let mesh = if placed {
             mesh.build_around(origin)
@@ -663,10 +685,11 @@ fn spawn_chunk(
     materials: &Materials,
     built: Built,
 ) -> Vec<Entity> {
-    // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
-    // visible, and skipping it keeps the big meshes out of the shadow pass. They still
-    // receive shadows from houses, trees and cars. Detailed houses near the camera, simple
-    // ones beyond (`house_ranges`); without the detailed ones the simple are everywhere.
+    // What casts shadows: see "Shadows" in the `visuals` skill. Ground and roads don't
+    // (on gentle real terrain self-shadowing is barely visible, and skipping it keeps the
+    // big meshes out of the shadow pass); they still receive shadows from houses, trees
+    // and cars. Detailed houses near the camera, simple ones beyond (`house_ranges`);
+    // without the detailed ones the simple are everywhere.
     let (near, far) = house_ranges(scenery.crossfade);
     let detailed = scenery.detail == Detail::Detailed;
     let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
@@ -691,6 +714,9 @@ fn spawn_chunk(
                 commands.spawn((mesh, standard(&scenery.paint_material), NotShadowCaster))
             }
             Layer::Objects => commands.spawn((mesh, standard(&scenery.object_material))),
+            Layer::Small => {
+                commands.spawn((mesh, standard(&scenery.object_material), NotShadowCaster))
+            }
             Layer::Windows => {
                 commands.spawn((mesh, standard(&scenery.window_material), NotShadowCaster))
             }
@@ -708,12 +734,21 @@ fn spawn_chunk(
                 standard(&scenery.object_material),
                 placed,
                 near.clone(),
+                NotShadowCaster,
+            )),
+            Layer::HouseCasters => commands.spawn((
+                mesh,
+                standard(&scenery.object_material),
+                placed,
+                near.clone(),
+                RenderLayers::layer(SHADOW_LAYER),
             )),
             Layer::Posts => commands.spawn((
                 mesh,
                 standard(&scenery.object_material),
                 placed,
                 posts_range.clone(),
+                NotShadowCaster,
             )),
             Layer::Reflectors => commands.spawn((
                 mesh,
@@ -963,7 +998,7 @@ mod tests {
             let triangles: Vec<(usize, f32)> = (0..terrain.chunk_count())
                 .map(|c| {
                     let start = std::time::Instant::now();
-                    let (mut objects, mut lit, mut simple) = Default::default();
+                    let (mut objects, mut small, mut lit, mut simple) = Default::default();
                     buildings.mesh(
                         terrain,
                         c,
@@ -972,14 +1007,18 @@ mod tests {
                             lit: &mut lit,
                             simple: &mut simple,
                             detailed: None,
+                            caster: None,
                         },
                     );
-                    fences.mesh(terrain, c, &mut objects);
+                    fences.mesh(terrain, c, &mut objects, &mut small);
                     let mut trees = TreeMesh::default();
                     forest.mesh(terrain, c, &mut trees);
                     let ms = start.elapsed().as_secs_f32() * 1000.0;
                     (
-                        objects.triangles() + simple.triangles() + trees.triangles(),
+                        objects.triangles()
+                            + small.triangles()
+                            + simple.triangles()
+                            + trees.triangles(),
                         ms,
                     )
                 })
@@ -1077,16 +1116,18 @@ mod tests {
                 FlatMesh::default(),
             );
             let (mut paint, mut simple, mut detailed) = Default::default();
+            let (mut small, mut casters) = Default::default();
             roads.ground_mesh(&terrain, index, true, &mut ground);
             crate::crops::soil(&terrain, index, outlines, &mut ground);
             terrain.wet_ground(&mut ground);
             terrain.edge_skirt(index, &mut ground);
             lap(0, &mut times);
-            roads.mesh_painted(
+            roads.mesh_parts(
                 &terrain,
                 index,
                 &mut road,
                 &mut objects,
+                Some(&mut small),
                 Some((markings, &mut paint)),
             );
             lap(1, &mut times);
@@ -1094,20 +1135,21 @@ mod tests {
                 &terrain,
                 index,
                 &mut HouseMeshes {
-                    glass: &mut objects,
+                    glass: &mut small,
                     lit: &mut windows,
                     simple: &mut simple,
                     detailed: Some(&mut detailed),
+                    caster: Some(&mut casters),
                 },
             );
             lap(2, &mut times);
-            fences.mesh(&terrain, index, &mut objects);
+            fences.mesh(&terrain, index, &mut objects, &mut small);
             lap(3, &mut times);
-            things.mesh(&terrain, index, &mut objects);
+            things.mesh(&terrain, index, &mut objects, &mut small);
             lap(4, &mut times);
-            lanterns.mesh(&terrain, index, &mut objects, &mut windows);
+            lanterns.mesh(&terrain, index, &mut small, &mut windows);
             lap(5, &mut times);
-            track.mesh(index, &mut objects);
+            track.mesh(index, &mut small);
             lap(6, &mut times);
             let mut trees = TreeMesh::default();
             forest.mesh(&terrain, index, &mut trees);
@@ -1121,7 +1163,8 @@ mod tests {
             lap(8, &mut times);
             let mut built = Vec::new();
             for mesh in [
-                ground, road, paint, objects, windows, simple, detailed, posts, reflectors,
+                ground, road, paint, objects, small, windows, simple, detailed, casters, posts,
+                reflectors,
             ] {
                 built.push(mesh.build_around(Vec3::ZERO));
             }
@@ -1167,6 +1210,49 @@ mod tests {
             print_costs(name, &PARTS, &times);
         }
         print_costs("all", &PARTS, &all);
+    }
+
+    /// What a village's chunks draw: triangles per layer (`Layer`, which says what casts
+    /// shadows) over 3×3 chunks round the places of `chunk_build_costs`.
+    /// `cargo test --profile release-dev chunk_triangles -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn chunk_triangles() {
+        let terrain = Terrain::baked();
+        let parts = Parts::new(&terrain);
+        let options = Options {
+            detailed: true,
+            crops: true,
+        };
+        for (name, at) in [
+            ("motorway", Vec2::new(11000.0, -8900.0)),
+            ("Reckendorf", Vec2::new(-1450.0, -1250.0)),
+            ("race grid, Gerach", Vec2::new(-2990.0, -2030.0)),
+            ("Baunach", Vec2::new(-90.0, 2280.0)),
+        ] {
+            let (lo, hi) = terrain.chunk_bounds(terrain.chunk_at(at));
+            let mut sums: Vec<(Layer, usize, usize)> = Vec::new();
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let c = terrain.chunk_at(at + Vec2::new(dx as f32, dz as f32) * (hi - lo));
+                    if !terrain.has_chunk(c) {
+                        continue;
+                    }
+                    let built = build_chunk(&parts, c, options, Default::default());
+                    for (layer, mesh) in built.meshes {
+                        let triangles = mesh.count_vertices() / 3;
+                        match sums.iter_mut().find(|(l, ..)| *l == layer) {
+                            Some((_, n, meshes)) => (*n, *meshes) = (*n + triangles, *meshes + 1),
+                            None => sums.push((layer, triangles, 1)),
+                        }
+                    }
+                }
+            }
+            println!("{name}: triangles (meshes) by layer over 3×3 chunks");
+            for (layer, n, meshes) in sums {
+                println!("  {:16} {n:7} ({meshes})", format!("{layer:?}"));
+            }
+        }
     }
 
     fn print_costs<const N: usize>(name: &str, parts: &[&str; N], times: &[[f32; N]]) {
