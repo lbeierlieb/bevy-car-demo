@@ -268,10 +268,11 @@ fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh) {
             blob(mesh, at(0.0, 0.0, 0.0), half.x, height, 6, shade);
         }
         thing::BINS => {
-            for (k, l) in [-0.38f32, 0.38].iter().enumerate() {
-                cuboid(mesh, *l, 0.0, 0.32, 0.36, -0.1, height - 0.08, ROOF);
+            // Each 0.6 wide, 0.75 deep, 1.05 high, a little apart.
+            for (k, l) in [-0.32f32, 0.32].iter().enumerate() {
+                cuboid(mesh, *l, 0.0, 0.29, 0.36, -0.1, height - 0.06, ROOF);
                 let lid = LIDS[(crate::terrain::hash(n + k as u32) * 4.0) as usize % 4];
-                cuboid(mesh, *l, 0.0, 0.34, 0.38, height - 0.08, height, lid);
+                cuboid(mesh, *l, 0.0, 0.3, 0.375, height - 0.06, height, lid);
             }
         }
         thing::LETTERBOX => {

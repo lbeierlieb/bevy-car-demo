@@ -87,6 +87,7 @@ pub mod thing {
     /// A patio table with chairs and a parasol.
     pub const PATIO: u8 = 0;
     pub const SHED: u8 = 1;
+    /// A garden trampoline, 3.2 m across.
     pub const TRAMPOLINE: u8 = 2;
     pub const SWING: u8 = 3;
     /// A raised vegetable bed.
@@ -96,7 +97,7 @@ pub mod thing {
     pub const FIREWOOD: u8 = 6;
     /// A bush along a hedge.
     pub const BUSH: u8 = 7;
-    /// Two wheelie bins.
+    /// Two wheelie bins (each 0.6 wide, 0.75 deep, 1.05 high).
     pub const BINS: u8 = 8;
     pub const LETTERBOX: u8 = 9;
     /// A round hay bale.
@@ -109,13 +110,13 @@ pub mod thing {
     pub const BOX: [[f64; 3]; KINDS] = [
         [1.1, 1.1, 2.3],
         [1.3, 1.0, 2.3],
-        [1.7, 1.7, 0.9],
+        [1.6, 1.6, 0.9],
         [1.6, 0.9, 2.0],
         [1.2, 0.6, 0.35],
         [0.1, 0.1, 1.8],
         [1.2, 0.35, 1.2],
         [0.7, 0.7, 1.3],
-        [0.75, 0.4, 1.1],
+        [0.63, 0.38, 1.05],
         [0.2, 0.2, 1.2],
         [0.75, 0.75, 1.3],
         [2.2, 1.1, 1.4],
@@ -123,6 +124,6 @@ pub mod thing {
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
-        1.6, 1.7, 1.8, 1.9, 1.4, 1.5, 1.3, 1.0, 0.9, 0.3, 0.8, 2.5, 2.5,
+        1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5,
     ];
 }

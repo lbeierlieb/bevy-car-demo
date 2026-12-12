@@ -77,6 +77,10 @@ const BUSH_ROOM: f64 = 0.5;
 const PICKS: [f64; 3] = [40.0, 150.0, 400.0];
 /// Nothing stands this near a lake's outline (m).
 const LAKE_ROOM: f64 = 8.0;
+/// The share of play picks that are a trampoline (the rest swing sets), and no trampoline
+/// this near another (m: never in two gardens side by side).
+const TRAMPOLINE_SHARE: f64 = 0.3;
+const TRAMPOLINES_APART: f64 = 40.0;
 /// Random places tried per thing.
 const TRIES: u64 = 12;
 
@@ -127,6 +131,7 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
         things: Vec::new(),
         plants: Vec::new(),
         cells: HashMap::new(),
+        trampolines: Vec::new(),
     };
     for p in plants {
         placed.remember(p.at, plant_room(p.kind));
@@ -311,7 +316,12 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
                     try_place(&mut placed, thing::SHED, &spots, &[along, inward], CLEAR)
                 }
                 Pick::Play => {
-                    let kind = if roll(id, 240) < 0.5 {
+                    // A trampoline in few gardens and never in two side by side.
+                    let here = frame.at((s_lo + s_hi) / 2.0, hd1);
+                    let kind = if roll(id, 240) < TRAMPOLINE_SHARE
+                        && (placed.trampolines.iter())
+                            .all(|t| (t.0 - here.0).hypot(t.1 - here.1) > TRAMPOLINES_APART)
+                    {
                         thing::TRAMPOLINE
                     } else {
                         thing::SWING
@@ -448,6 +458,8 @@ struct Placed {
     things: Vec<Thing>,
     plants: Vec<Plant>,
     cells: HashMap<(i64, i64), Vec<(Point, f64)>>,
+    /// The trampolines so far.
+    trampolines: Vec<Point>,
 }
 
 impl Placed {
@@ -469,6 +481,9 @@ impl Placed {
 
     fn add(&mut self, thing: Thing) {
         self.remember(thing.at, thing::REACH[thing.kind as usize]);
+        if thing.kind == thing::TRAMPOLINE {
+            self.trampolines.push(thing.at);
+        }
         self.things.push(thing);
     }
 
