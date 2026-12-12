@@ -20,7 +20,10 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
 - Only the tags in `KEEP` (`src/osm.rs`, shared with the bake) are kept: a tag the bake
   is to read goes into the map file and into `KEEP`.
 - The bake is deterministic (BTreeMaps where it iterates; what it generates is hashed
-  from OSM ids): the same map bakes to the same bytes.
+  from OSM ids): the same map bakes to the same bytes. What has no id of its own (a
+  road's piece, a sidewalk) is hashed from a point of it (`gardens::point_id`), never
+  from its place in a list: a change anywhere (a road split differently) rolled every
+  lantern after it anew.
 - `src/terrain/format.rs` defines once what the bake and the game must agree on (the
   land use classes' numbers, the motorway's cross-section, the waterways' depths and
   bank and their beds' sums, `LOOK`). The bake includes it by `#[path]` (as
@@ -155,7 +158,9 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   wall (no pole, nothing solid). Kept clear of drives' mouths, gates and paths (`CLEAR`), junctions
   (`JUNCTION`), races' grids and checkpoints (`RACE`, the `events.cfg` beside the output,
   as the open country), the map's barriers, houses, things, trees and water.
-  `village_streets_are_lit_every_fifty_metres` checks the gaps. The pole is solid (a
+  A second pass fills any stretch still without one within 30 m (the roads are taken
+  one by one, so a street's middle piece could find its ends lit and no room while
+  due). `village_streets_are_lit_every_fifty_metres` checks the gaps. The pole is solid (a
   box in `obstacles::build`): a lantern by the ring's grid once held AI racers up (if an
   AI or event test fails over a lantern, widen the keep-outs, never the test).
 

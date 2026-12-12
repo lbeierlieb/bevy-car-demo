@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::class::{FARMLAND, FOREST, MEADOW, SCRUB, WATER};
-use crate::gardens::{Plant, PlantKind, roll};
+use crate::gardens::{Plant, PlantKind, point_id, roll};
 use crate::roads::{Road, RoadKind};
 
 /// Land use classes: farmland and meadow.
@@ -548,10 +548,10 @@ impl<'a> Country<'a> {
         (new.len() - bushes, bushes)
     }
 
-    /// An id for road `r`: its way's, else one from its place in the list.
+    /// An id for road `r`: its way's, else one from its first point (`point_id`).
     fn way(&self, r: usize) -> u64 {
         match self.land.ways[r] {
-            0 => r as u64 | 1 << 61,
+            0 => point_id(self.land.roads[r].points[0]) | 1 << 61,
             id => id as u64,
         }
     }

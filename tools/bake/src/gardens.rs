@@ -67,6 +67,13 @@ pub fn roll(id: u64, salt: u64) -> f64 {
     hash(id ^ salt.wrapping_mul(0x632b_e59b_d9b4_e019))
 }
 
+/// An id to `roll` from for something with no id of its own (a road piece, a sidewalk):
+/// its point `p`'s bits. Never an index into a list: one change to the list (a road split
+/// in two pieces less) would roll everything after it anew, all over the map.
+pub fn point_id(p: Point) -> u64 {
+    p.0.to_bits() ^ p.1.to_bits().rotate_left(29)
+}
+
 pub fn add(a: Point, b: Point) -> Point {
     (a.0 + b.0, a.1 + b.1)
 }

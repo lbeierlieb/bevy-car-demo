@@ -1,10 +1,13 @@
 //! Street lanterns: along village roads (roads for cars of class primary to living
 //! street, with built-up land beside them and a building near), one where none of the
 //! same street (ways running on into each other) stands within `SPACING` plus up to
-//! `SPACING_MORE` (hashed per stretch from the road's index), tried every `ALONG` along
-//! the road, on one side (hashed per road; the other where nothing fits), on the verge
-//! `OFF_ROAD` off the road's edge or just behind its sidewalk; where a house stands at
-//! the verge, on its wall (a bracket, no pole: `WALL_REACH`). Where the bake's front
+//! `SPACING_MORE` (hashed per stretch from the road's first point, `point_id`), tried
+//! every `ALONG` along the road, on one side (hashed per road; the other where nothing
+//! fits), on the verge `OFF_ROAD` off the road's edge or just behind its sidewalk; where
+//! a house stands at the verge, on its wall (a bracket, no pole: `WALL_REACH`). A second
+//! pass puts one wherever none of the street is within `SPACING` still (the roads are
+//! taken one by one, so a stretch between lanterns placed at both its ends could find
+//! no room while it was due). Where the bake's front
 //! fence or a border lines the verge the lantern stands in its line and the fence gets a
 //! gap round the pole (`cut_gaps`); the map's barriers it keeps off. A lantern keeps
 //! clear of drives' mouths, gates and paths (`CLEAR`), junctions (`JUNCTION`), races'
@@ -17,7 +20,7 @@ use std::collections::HashMap;
 use crate::Point;
 use crate::fences::Fence;
 use crate::format::class;
-use crate::gardens::{Index, Plant, PlantKind, add, roll, scale, to_segment};
+use crate::gardens::{Index, Plant, PlantKind, add, point_id, roll, scale, to_segment};
 use crate::plots::{CORNER_ROOM, Drive, DriveIndex, Map, OFF_ROAD, thickness};
 use crate::things::Thing;
 
@@ -111,7 +114,8 @@ pub fn lanterns(
             && taken.free(p, POLE)
             && lanterns_near.free(p, 0.0)
             && !matches!((map.land)(p), class::WATER)
-            && !map.near_water(p, ROOM + POLE)
+            // (As far off a waterway as behind a sidewalk.)
+            && !map.near_water(p, BEHIND_SIDEWALK)
             // (The map's barriers; the bake's own get a gap: `cut_gaps`.)
             && (fence_index.near(p).iter()).all(|&(f, i)| {
                 let fence = &fences[f];
@@ -166,105 +170,114 @@ pub fn lanterns(
     let street: Vec<usize> = (0..map.roads.len()).map(|r| find(&mut street, r)).collect();
     // The lanterns placed, by street, to space them along it.
     let mut along_street = Cells::default();
-    for (r, road) in map.roads.iter().enumerate() {
-        let lit = road.drivable()
-            && !road.path
-            && !road.bridge
-            && !road.aisle
-            && !road.raised
-            && !map.driveways[r]
-            && (2..=7).contains(&road.facts.class);
-        if !lit || road.points.len() < 2 {
-            continue;
-        }
-        // Arc lengths of the points.
-        let mut along = vec![0.0];
-        for w in road.points.windows(2) {
-            along.push(along.last().unwrap() + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
-        }
-        let total = *along.last().unwrap();
-        // The centreline's point, its unit left and the road's half width at `t`.
-        let at = |t: f64| -> (Point, Point, f64) {
-            let i = along.partition_point(|&a| a <= t).clamp(1, along.len() - 1) - 1;
-            let (a, b) = (road.points[i], road.points[i + 1]);
-            let len = (along[i + 1] - along[i]).max(1e-9);
-            let f = ((t - along[i]) / len).clamp(0.0, 1.0);
-            let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
-            let w = road.widths[i] + (road.widths[i + 1] - road.widths[i]) * f;
-            (
-                add(a, scale((b.0 - a.0, b.1 - a.1), f)),
-                (-dir.1, dir.0),
-                w / 2.0,
-            )
-        };
-        let id = r as u64 ^ 0x1a77_e5c0;
-        let first_side = if roll(id, 1) < 0.5 { 1.0 } else { -1.0 };
-        // Every `ALONG` along the road, a lantern where none stands within the spacing
-        // (hashed per stretch): so ways of a street run on and short ones get theirs.
-        let mut t = ALONG / 2.0;
-        while t < total {
-            let (centre, left, half) = at(t);
-            let stretch = (t / (SPACING + SPACING_MORE)) as u64;
-            let want = SPACING + SPACING_MORE * roll(id, 10 + stretch);
-            if !along_street.none_within_of(centre, want, street[r]) {
-                t += ALONG;
+    // Two passes: the second fills what's still dark, where a street's roads, taken one
+    // by one, left a stretch between lanterns placed at its ends with no room free
+    // (drives both sides) while it was due.
+    for pass in 0..2 {
+        for (r, road) in map.roads.iter().enumerate() {
+            let lit = road.drivable()
+                && !road.path
+                && !road.bridge
+                && !road.aisle
+                && !road.raised
+                && !map.driveways[r]
+                && (2..=7).contains(&road.facts.class);
+            if !lit || road.points.len() < 2 {
                 continue;
             }
-            for side in [first_side, -first_side] {
-                let normal = scale(left, side);
-                if !village(add(centre, scale(normal, half + BESIDE))) || !built(centre) {
-                    continue;
-                }
-                // Past a sidewalk on this side if there is one.
-                let mut out = half;
-                while out < half + 6.0
-                    && (map.road_at(add(centre, scale(normal, out + 0.05)), 0.0, usize::MAX))
-                        .is_some()
-                {
-                    out += 0.1;
-                }
-                let off = if out > half + 0.3 {
-                    (half + OFF_ROAD + POLE + 0.1).max(out + BEHIND_SIDEWALK)
-                } else {
-                    half + OFF_ROAD + POLE + 0.1
-                };
-                let p = add(centre, scale(normal, off));
-                if map.junction_near(p, JUNCTION, r) {
-                    continue;
-                }
-                // A pole, or where a house stands at the verge a bracket on its wall.
-                let wall = || -> Option<Point> {
-                    if !fits_but(p, &taken, &lanterns_near, false) {
-                        return None;
-                    }
-                    let mut d = -POLE;
-                    while d < WALL_REACH {
-                        let w = add(p, scale(normal, d));
-                        if map.house_at(w, 0.0, |_| false).is_some() {
-                            return Some(add(p, scale(normal, d - 0.05)));
-                        }
-                        d += 0.05;
-                    }
-                    None
-                };
-                let spot = if fits(p, &taken, &lanterns_near) {
-                    Some((p, false))
-                } else {
-                    wall().map(|w| (w, true))
-                };
-                if let Some((at, wall)) = spot {
-                    let arm = scale(normal, -1.0);
-                    lanterns_near.add(at, APART);
-                    along_street.add(at, street[r] as f64);
-                    placed.push(Lantern {
-                        at,
-                        angle: arm.1.atan2(arm.0),
-                        wall,
-                    });
-                    break;
-                }
+            // Arc lengths of the points.
+            let mut along = vec![0.0];
+            for w in road.points.windows(2) {
+                along.push(along.last().unwrap() + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
             }
-            t += ALONG;
+            let total = *along.last().unwrap();
+            // The centreline's point, its unit left and the road's half width at `t`.
+            let at = |t: f64| -> (Point, Point, f64) {
+                let i = along.partition_point(|&a| a <= t).clamp(1, along.len() - 1) - 1;
+                let (a, b) = (road.points[i], road.points[i + 1]);
+                let len = (along[i + 1] - along[i]).max(1e-9);
+                let f = ((t - along[i]) / len).clamp(0.0, 1.0);
+                let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+                let w = road.widths[i] + (road.widths[i + 1] - road.widths[i]) * f;
+                (
+                    add(a, scale((b.0 - a.0, b.1 - a.1), f)),
+                    (-dir.1, dir.0),
+                    w / 2.0,
+                )
+            };
+            let id = point_id(road.points[0]) ^ 0x1a77_e5c0;
+            let first_side = if roll(id, 1) < 0.5 { 1.0 } else { -1.0 };
+            // Every `ALONG` along the road, a lantern where none stands within the spacing
+            // (hashed per stretch): so ways of a street run on and short ones get theirs.
+            let mut t = ALONG / 2.0;
+            while t < total {
+                let (centre, left, half) = at(t);
+                let stretch = (t / (SPACING + SPACING_MORE)) as u64;
+                let want = if pass == 0 {
+                    SPACING + SPACING_MORE * roll(id, 10 + stretch)
+                } else {
+                    SPACING
+                };
+                if !along_street.none_within_of(centre, want, street[r]) {
+                    t += ALONG;
+                    continue;
+                }
+                for side in [first_side, -first_side] {
+                    let normal = scale(left, side);
+                    if !village(add(centre, scale(normal, half + BESIDE))) || !built(centre) {
+                        continue;
+                    }
+                    // Past a sidewalk on this side if there is one.
+                    let mut out = half;
+                    while out < half + 6.0
+                        && (map.road_at(add(centre, scale(normal, out + 0.05)), 0.0, usize::MAX))
+                            .is_some()
+                    {
+                        out += 0.1;
+                    }
+                    let off = if out > half + 0.3 {
+                        (half + OFF_ROAD + POLE + 0.1).max(out + BEHIND_SIDEWALK)
+                    } else {
+                        half + OFF_ROAD + POLE + 0.1
+                    };
+                    let p = add(centre, scale(normal, off));
+                    if map.junction_near(p, JUNCTION, r) {
+                        continue;
+                    }
+                    // A pole, or where a house stands at the verge a bracket on its wall.
+                    let wall = || -> Option<Point> {
+                        if !fits_but(p, &taken, &lanterns_near, false) {
+                            return None;
+                        }
+                        let mut d = -POLE;
+                        while d < WALL_REACH {
+                            let w = add(p, scale(normal, d));
+                            if map.house_at(w, 0.0, |_| false).is_some() {
+                                return Some(add(p, scale(normal, d - 0.05)));
+                            }
+                            d += 0.05;
+                        }
+                        None
+                    };
+                    let spot = if fits(p, &taken, &lanterns_near) {
+                        Some((p, false))
+                    } else {
+                        wall().map(|w| (w, true))
+                    };
+                    if let Some((at, wall)) = spot {
+                        let arm = scale(normal, -1.0);
+                        lanterns_near.add(at, APART);
+                        along_street.add(at, street[r] as f64);
+                        placed.push(Lantern {
+                            at,
+                            angle: arm.1.atan2(arm.0),
+                            wall,
+                        });
+                        break;
+                    }
+                }
+                t += ALONG;
+            }
         }
     }
     placed
