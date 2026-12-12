@@ -181,9 +181,13 @@ settled with the user.
   patches show the fine cells' straight edges (visuals skill, "Water").
 - Houses: ground-floor windows follow the highest corner, so on a slope they float on
   the low side (`buildings.rs`).
-- Villages: sidewalks run round curbed corners without a crossing; a long path bridge or
-  tunnel is left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as
-  the tracks under its ends can't be cleared ("Roads", Paths).
+- Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
+  left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
+  under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
+  no sidewalk on its deck (bridges get none).
+- Traffic: drivers keep their distance by where others are on the map only, not how
+  high (`Vehicle` has no height; `driver::ahead`, the motorway's `Around`), so one may
+  brake for a car crossing on a road under or over its bridge.
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
 - Traffic: an oncoming car coming faster than the view allows for when one pulled out (a
@@ -236,7 +240,8 @@ Map, water, scenery:
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
 - Houses: the old core (half-timbering) is only "near a church"; villages without a
   mapped church have none (`houses::cores`).
-- Map editing: tunnels; piers under road bridges (only foot bridges have them,
+- Map editing: real tunnels (longer than `UNDERPASS`; none on Gerach, see "Roads",
+  Underpasses); piers under road bridges (only foot bridges have them,
   `Terrain::piers`); junction middles as one mesh; the ground isn't cut under bridges
   and waterways ("Roads").
 - Terrain: a finer grid near roads (smoother verges); needs the full-detail `heights`

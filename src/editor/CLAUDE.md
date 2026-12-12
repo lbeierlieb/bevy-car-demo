@@ -228,8 +228,17 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
 - **Foot bridges**: a path's bridge over a road for cars on the ground is a real bridge
   (`Road::bridge` and `path`) with parapets, and piers under long spans
   (`Terrain::piers`, solid in `obstacles::build`). Road bridges have no piers. Paths'
-  other bridges and tunnels lie on the ground, or are left out when longer than
-  `PATH_BRIDGE`.
+  other bridges lie on the ground, or are left out when longer than `PATH_BRIDGE`.
+- **Underpasses** (`tools/bake/src/underpass.rs`, its header has the rules): OSM maps
+  one with only the lower way, in a `tunnel` (or on a lower `layer`), the road over it
+  untagged and crossing it without a shared node. Laid as mapped, the two were tied
+  into one surface (`tie_overlaps`): the road over it (the motorway too) dipped down to
+  it, and the lower one's traffic crossed it at grade. So the bake splits the stretch
+  over it off as a bridge (between new nodes, ids from `underpass::NODES`), roads,
+  paths and rails alike; to everything after it is a mapped bridge. The lower way lies
+  on the ground. A tunnel longer than `UNDERPASS` is a real one (none on Gerach): a
+  road's lies on the ground as mapped with nothing over it bridged, a path's is left
+  out. Test: the bake's `a_road_over_a_tunnel_keeps_its_level`.
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): roads of their own
   (`Road::raised`, paths) on the road's edge + `KERB`, always with the road on their
   left (`kerbed`: the left edge is the kerb), lowered where roads and paths cross. A

@@ -37,6 +37,7 @@ mod sidewalks;
 mod smooth;
 mod split;
 mod terrain;
+mod underpass;
 mod water;
 
 use std::collections::HashMap;
@@ -1173,6 +1174,32 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .map(|w| points(&osm, &w.refs, &frame))
         .collect();
     let mut foot_bridges = Vec::new();
+    // The ways laid on the ground that others may pass over without a bridge mapped: in a
+    // short tunnel or on a layer (`underpass.rs`); and the stretches of roads made bridges
+    // over them (way, where).
+    let lowers: Vec<underpass::Lower> = (osm.ways.iter())
+        .filter(|(_, w)| !w.meta.deleted())
+        .filter_map(|(&id, w)| {
+            let tags = &w.meta.tags;
+            let (kind, width, _) = road_style(tags)?;
+            let tunnel = underpass::tunnel(tags);
+            if kind == RoadKind::Water
+                || kind == RoadKind::Ballast && tunnel
+                || tags.get("bridge").is_some_and(|b| b != "no")
+            {
+                return None;
+            }
+            let mapped: Vec<(i64, Point)> = (w.refs.iter())
+                .filter_map(|r| {
+                    let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
+                    Some((*r, frame.to_local(node.lat, node.lon)))
+                })
+                .collect();
+            underpass::Lower::of(id, tags, width, &mapped)
+        })
+        .collect();
+    let mut overpasses: Vec<(i64, Point)> = Vec::new();
+    let mut split_nodes = underpass::NODES;
     // Barrier ways tagged off the ground level, and every way mapped as a bridge or a
     // tunnel (paths' too, also those left out or laid on the ground): `drop_on_bridges`.
     let mut layered_fences = std::collections::HashSet::new();
@@ -1253,9 +1280,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
             // Paths' bridges over a road for cars on the ground (not a track) are foot
             // bridges (decks at least `FOOT_BRIDGE_WIDTH` wide). Their other short bridges
-            // and tunnels lie on the ground (footbridges over brooks, mostly; their ends
-            // often meet steps), longer ones are left out (over rivers, beside tracks on
-            // the banks their decks couldn't clear). A rail's bridge is a bridge.
+            // lie on the ground (footbridges over brooks, mostly; their ends often meet
+            // steps), longer ones are left out (over rivers, beside tracks on the banks
+            // their decks couldn't clear). Their tunnels lie on the ground, what's over
+            // them a bridge (`underpass.rs`), but for real tunnels (longer than
+            // `UNDERPASS`), left out. A rail's bridge is a bridge.
+            let over = kind != RoadKind::Water && !bridge && !underpass::tunnel(tags);
             let (bridge, tunnel, width) = if path && kind != RoadKind::Ballast {
                 let length: f64 = (refs.windows(2))
                     .filter_map(|w| Some((osm.nodes.get(&w[0])?, osm.nodes.get(&w[1])?)))
@@ -1267,7 +1297,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 if bridge && crosses(&points, &under_foot_bridges) {
                     foot_bridges.push(id);
                     (true, false, width.max(FOOT_BRIDGE_WIDTH))
-                } else if (bridge || tunnel) && length > PATH_BRIDGE {
+                } else if bridge && length > PATH_BRIDGE || tunnel && length > underpass::UNDERPASS
+                {
                     continue;
                 } else {
                     (false, false, width)
@@ -1308,14 +1339,38 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     }
                     road.roughness =
                         roads::roughness(kind, tags.get("smoothness").map(String::as_str));
-                    roads.push(road);
-                    road_ways.push(id);
-                    road_sides.push(if path {
-                        [sidewalks::Side::default(); 2]
+                    // Over a way in a tunnel (or on a lower layer), a bridge.
+                    let spans = if over {
+                        let nodes = refs.iter().copied().collect();
+                        // Where `motorway::widen` will move a carriageway (to the right).
+                        let right = match road.facts.oneway {
+                            _ if !road.shoulder => 0.0,
+                            2 => -(width / 2.0 - motorway::STRIP - motorway::FIRST_LANE),
+                            _ => width / 2.0 - motorway::STRIP - motorway::FIRST_LANE,
+                        };
+                        let layer = underpass::layer(tags);
+                        underpass::spans(&road, id, layer, &nodes, right, &lowers)
                     } else {
-                        sidewalks::sides(tags)
-                    });
-                    off_ground.push(bridge || tunnel);
+                        Vec::new()
+                    };
+                    let deck = if path {
+                        width.max(FOOT_BRIDGE_WIDTH)
+                    } else {
+                        width
+                    };
+                    for piece in underpass::split(road, &spans, deck, &mut split_nodes) {
+                        if piece.bridge && !bridge {
+                            overpasses.push((id, piece.points[piece.points.len() / 2]));
+                        }
+                        off_ground.push(bridge || tunnel || piece.bridge);
+                        roads.push(piece);
+                        road_ways.push(id);
+                        road_sides.push(if path {
+                            [sidewalks::Side::default(); 2]
+                        } else {
+                            sidewalks::sides(tags)
+                        });
+                    }
                 }
             }
         }
@@ -1468,6 +1523,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
 
     eprintln!("foot bridges over roads: ways {foot_bridges:?}");
+    eprintln!(
+        "{} stretches of roads made bridges over underpasses (way at x, z): {}",
+        overpasses.len(),
+        (overpasses.iter())
+            .map(|(way, p)| format!("{way} at {:.0}, {:.0}", p.0, p.1))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
 
     // Roads off the houses, and a list of where they still run into one, as waypoints
     // for JOSM next to the map file.

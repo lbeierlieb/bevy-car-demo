@@ -58,6 +58,7 @@ pub enum RoadKind {
     Ballast = 7,
 }
 
+#[derive(Clone)]
 pub struct Road {
     pub kind: RoadKind,
     pub width: f64,

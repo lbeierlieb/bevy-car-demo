@@ -144,7 +144,13 @@ couple of degrees, a little drift when straddling the kerb).
 `road_style` and `land_class` (`tools/bake/src/main.rs`) and the modules named here.
 
 - **Roads**: `highway`, `width` (else guessed by kind), `surface`, `tracktype`, `lanes`,
-  `oneway`, `bridge`, `tunnel`. Lanes each way and what they're for:
+  `oneway`, `bridge`, `tunnel`, `layer`. A way in a `tunnel` (any value but `no`) up to
+  `UNDERPASS` long, or on a lower `layer`, is an underpass: it lies on the ground, and
+  whatever crosses it on the ground without a shared node (a road, path or rail) is
+  made a bridge over it there (`tools/bake/src/underpass.rs`), so map underpasses as
+  OSM does, the lower way only. A longer tunnel isn't built: a road's lies on the
+  ground as mapped, a path's is left out; culverts and rails in tunnels are left out.
+  Lanes each way and what they're for:
   `lanes:forward|backward`, `turn:lanes` and `change:lanes` (each also `:forward`,
   `:backward`; they place the lane lines, turn arrows and the motorway's merge and exit
   lanes); `junction=roundabout|circular` makes a road a roundabout (one way). `smoothness` sets the bumps (`src/relief.rs`, ISO 8608):
