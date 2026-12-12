@@ -11,7 +11,7 @@ What the map gives: about 12,600 buildings, 11,400 only `building=yes`; 175
 village; no parcels. So the plots are generated, everything hashed from OSM ids (every
 bake gives the same result).
 
-## Step 1: plots, borders, driveways, parked cars on them
+## Step 1: plots, borders, driveways, parked cars on them (done)
 
 All in the bake (`tools/bake/src/plots.rs`, new; `gardens.rs` keeps the front garden,
 now the front part of the plot), plus the drives' ground and the parked cars in the
@@ -77,25 +77,16 @@ border the road; one border per shared edge; a drive from road to house or garag
 a gap in the fence; no border across a road, path or mapped barrier); Gerach: every
 house's parked car stands on a drive, no fence crosses a drive or a road.
 
-Commits: this plan; the bake's plots; the terrain format and the game's drives; parked
-cars on drives; the re-bake of `assets/gerach.terrain` last, with its tests passing.
-Screenshots before and after (3–4 village spots, street level and from above), a recipe
-in the `screenshots` skill.
+Done, with a fix-up after the user's review: drives' paving lighter and warmer with a
+kerb, no border stubs or doubled borders (`no_two_fences_run_alongside_each_other`),
+hedges with rounded, wandering tops. What's worth knowing is in "Plots" and "Front
+gardens" (`src/editor/CLAUDE.md`) and "Parked cars" (`src/traffic/CLAUDE.md`).
 
-## Step 2: things in the gardens
+## Step 2: things in the gardens (done)
 
-All SOLID (user's decision), simple meshes built in code, batched per chunk with the
-other objects (as fences are), placed by the bake from the plots (hashed from ids) and
-listed in the terrain file, or placed by the game from the plots' data (decide then:
-whichever keeps server and game agreeing on obstacles without sending anything).
-- Behind the house: a patio with a table and a parasol, a shed, a trampoline or a swing,
-  vegetable beds, a rotary washing line, a firewood stack, fruit trees, bushes along the
-  hedge.
-- By the drive: bins; at the gate: a letterbox.
-- Farms: hay bales, a trailer, a manure heap in the yard.
-- Keep-outs: the drive, the path to the door, the border's line, the house's walls.
-- Obstacles as boxes (or a trunk for trees) in `obstacles::build`; parked cars keep off
-  them (they're in the map's obstacles already when spots are found).
+Placed by the bake (`tools/bake/src/things.rs`), listed in the terrain file, drawn and
+made solid by the game (`src/things.rs`): see "Things in the gardens" under "Plots" in
+`src/editor/CLAUDE.md`.
 
 ## Step 3: street lanterns
 

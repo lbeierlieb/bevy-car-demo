@@ -166,6 +166,8 @@ pub struct Terrain {
     drive_grid: lots::LotGrid,
     /// The gates in the front fences (before the doors).
     pub gates: Vec<Vec2>,
+    /// The things in the gardens (`crate::things`).
+    pub things: Vec<crate::things::Thing>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
     pub rail_lines: Vec<RailLine>,
     /// The bushes and small trees of the front gardens.

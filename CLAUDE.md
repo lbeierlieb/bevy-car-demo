@@ -84,7 +84,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Engine model | `src/physics/engine/CLAUDE.md` | `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs` |
 | Handling | `src/sim/CLAUDE.md` | |
 | Shops | `src/garage/CLAUDE.md` | `shops.rs`, `gas.rs`, `paint.rs`, `alignment.rs`, `scene.rs`, `dyno/` |
-| Map editing, Map editor, Chunks | `src/editor/CLAUDE.md` | `terrain.rs`, `terrain/`, `relief.rs`, `markings.rs`, `lanes.rs`, `osm.rs`, `fences.rs`, `crops.rs` |
+| Map editing, Map editor, Chunks | `src/editor/CLAUDE.md` | `terrain.rs`, `terrain/`, `relief.rs`, `markings.rs`, `lanes.rs`, `osm.rs`, `fences.rs`, `crops.rs`, `things.rs` |
 | Server authority, Multiplayer | `src/net/CLAUDE.md` | `online.rs`, `snapshot.rs`, `watching.rs`, `chat.rs`, `name_tags.rs`, `storage.rs`, `looks.rs` ("What others see and hear") |
 | Menus | `src/menu/CLAUDE.md` | `ui.rs`, `camera.rs`, `map.rs` |
 | Wheel support | `src/input/CLAUDE.md` | `wheel_base.rs`, `rumble.rs` |

@@ -23,7 +23,7 @@ impl Plugin for ObstaclesPlugin {
 }
 
 /// Every house (walls up to the ridge), every tree trunk (a square as wide as it), the
-/// fences (in pieces), the parapets along bridges (in pieces a couple of metres long, down to the slab's
+/// fences (in pieces), the things in the gardens, the parapets along bridges (in pieces a couple of metres long, down to the slab's
 /// bottom, so nothing slips under them) and the foot bridges' piers.
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
@@ -82,6 +82,8 @@ pub fn build(terrain: &Terrain) -> Obstacles {
             boxes.push(fences::solid(terrain, fence, &piece));
         }
     }
+    // The things in the gardens.
+    boxes.extend((terrain.things.iter()).map(|thing| crate::things::solid(terrain, thing)));
     // The barricades closing the roads near the map's edge, solid for every car.
     boxes.extend((terrain.edge_barricades().iter()).map(|barricade| barricade.solid(terrain)));
     Obstacles::new(boxes, CELL)

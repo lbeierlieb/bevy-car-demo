@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 36 {
+        if version != 37 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -562,6 +562,21 @@ impl Terrain {
         let gates = (0..r.count(8)?)
             .map(|_| r.point(&layout))
             .collect::<Result<Vec<Vec2>, String>>()?;
+        // A thing in a garden: its kind, where, which way.
+        let things = (0..r.count(1 + 3 * 4)?)
+            .map(|_| {
+                let kind = r.u8()?;
+                if usize::from(kind) >= format::thing::KINDS {
+                    return Err(format!("no thing is of kind {kind}"));
+                }
+                let at = r.point(&layout)?;
+                let angle = r.f32()?;
+                if !angle.is_finite() {
+                    return Err(format!("a thing turned {angle}"));
+                }
+                Ok(crate::things::Thing { kind, at, angle })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -580,6 +595,7 @@ impl Terrain {
             drive_grid,
             drives,
             gates,
+            things,
             rail_lines,
             plants,
             junction_lines,
@@ -819,7 +835,7 @@ mod tests {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives or gates.
-        out.truncate(out.len() - 48);
+        out.truncate(out.len() - 52);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -888,6 +904,10 @@ mod tests {
         floats(&mut out, &[35.0, 4.0, 35.0, 15.0, 2.8]);
         u32s(&mut out, 1);
         floats(&mut out, &[25.0, 18.0]);
+        // A shed behind the house.
+        u32s(&mut out, 1);
+        out.push(format::thing::SHED);
+        floats(&mut out, &[25.0, 36.0, 0.0]);
         out
     }
 
@@ -907,6 +927,9 @@ mod tests {
         assert_eq!(terrain.land_class(35.5, 10.0), PAVED);
         assert_eq!(terrain.surface(35.5, 10.0), Surface::Asphalt);
         assert_eq!(terrain.gates, vec![Vec2::new(25.0, 18.0)]);
+        // And the shed.
+        assert_eq!(terrain.things.len(), 1);
+        assert_eq!(terrain.things[0].kind, format::thing::SHED);
     }
 
     /// A parking lot reads as written: paved land use inside it, its own surface on the

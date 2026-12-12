@@ -136,6 +136,16 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   is put along streets keeps clear of them.
 - Old cores have many houses at the road with neighbours wall to wall: no room for a
   drive there, as in reality.
+- **Things in the gardens** (`tools/bake/src/things.rs`, its header has the rules; the
+  game's `src/things.rs`): 2–4 per back garden by its size (a patio with table and
+  parasol, a shed, a trampoline or swing, a raised bed, a washing line, firewood, a fruit
+  tree, bushes along the rear border), bins beside the drive and a letterbox by the gate
+  in front, hay, a trailer or a manure heap on farms. All solid (user's decision): a box
+  each (`format::thing::BOX`) in `obstacles::build`, so the server and every game agree
+  (a pure function of the map). They keep off drives and paths (`CLEAR`: a parked car
+  and the way to it stay free), borders, houses, roads (`OFF_ROAD`), water and each
+  other (`format::thing::REACH`); the open country's trees and hedges keep off them as
+  off houses. Drawn in code into the objects mesh; costs: `things_cost` (ignored).
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

@@ -75,6 +75,7 @@ pub mod spec;
 pub mod spray;
 pub mod storage;
 pub mod terrain;
+pub mod things;
 pub mod tire_marks;
 pub mod trade;
 pub mod traffic;
