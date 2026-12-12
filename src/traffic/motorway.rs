@@ -80,6 +80,15 @@ const FORCE_EXIT: f32 = 40.0;
 const MERGE_PATIENCE: f32 = 10.0;
 /// How far ahead a driver in the merge lane sees where it closes (m).
 const MERGE_SEE: f32 = 500.0;
+/// A merge lane closing over less than this is closed by a short taper (m; mostly a
+/// mapped bridge's end cutting it short), and a lane this little open (0 to 1) is
+/// closed. Where a short taper closes it a merging driver's change ends at least this far
+/// before the taper (m), over its `Temperament::change` or as little as this long at the
+/// speed it sets off at (s: moving across at some 2.2 m/s at most).
+const SHORT_TAPER: f32 = 20.0;
+const CLOSED: f32 = 0.05;
+const MERGE_ROOM: f32 = 5.0;
+const MERGE_CHANGE: f32 = 3.2;
 /// What a change it must make (merging, to the exit) gains on top (m/s²).
 const MUST: f32 = 2.0;
 /// Drivers this polite or more (`Temperament::politeness`) move left for someone merging
@@ -442,6 +451,15 @@ fn merge_end(path: &Path, along: f32) -> Option<f32> {
         .map(|k| path.at[k] - along)
 }
 
+/// Whether the merge lane a driver is in, starting to close `end` ahead along its path
+/// from the front axle (`merge_end`), closes over less than `SHORT_TAPER`.
+fn short_taper(path: &Path, along: f32, end: f32) -> bool {
+    let first = path.at.partition_point(|&a| a <= along + end);
+    (first..path.points.len())
+        .take_while(|&k| path.at[k] < along + end + SHORT_TAPER)
+        .any(|k| path.beside[k].open < CLOSED)
+}
+
 /// Where a slip road joins a carriageway with no merge lane mapped (`choices` takes its
 /// through lane on), a driver coming up it gives way as at a give-way line (`bare_join`'s
 /// line, before its path comes near the through lane): it goes once, when it would come
@@ -713,6 +731,10 @@ pub(super) fn lanes(
     // A car broken down on the shoulder ahead: over to the left for it, and not back
     // right before it's past.
     let broken = super::breakdown::ahead(vehicles, me, point, direction).is_some();
+    // The room a merge has before a short taper closes its lane (see below).
+    let room = (end.filter(|_| state.merging && state.waited == 0.0))
+        .filter(|&end| short_taper(path, along, end))
+        .map(|end| end - MERGE_ROOM);
     let mut best: Option<(f32, i8)> = None;
     for to in [lane + 1, lane - 1] {
         let into_exit = to < 0 && exit.is_some() && exit_lane;
@@ -725,6 +747,16 @@ pub(super) fn lanes(
         }
         // Merging or leaving, only to the left or the right.
         if (state.merging && to < lane) || (exit.is_some() && !state.merging && to > lane) {
+            continue;
+        }
+        // Merging where a short taper closes the merge lane (`short_taper`), the change
+        // ends `MERGE_ROOM` before it (shorter for it, down to `MERGE_CHANGE`): a lane
+        // closing that fast under a change pulled the car across at a jump. Short of room
+        // it slows for the lane's end, and the change it needs gets shorter with its
+        // speed; standing at the end, it squeezes out whatever.
+        if let Some(room) = room
+            && room < MERGE_CHANGE * v.max(CHANGE_SPEED)
+        {
             continue;
         }
         if broken && to == 0 && lane > 0 && exit.is_none() {
@@ -784,6 +816,9 @@ pub(super) fn lanes(
     }
     if let Some((_, to)) = best {
         state.start(to, v, &temper);
+        if let Some(room) = room {
+            state.span = state.span.min(room);
+        }
         state.merging = false;
     }
     done(driver, state)

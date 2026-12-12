@@ -101,7 +101,8 @@ fn drive_along(
                 "ran into a car"
             );
         }
-        let (front, _) = driver.path.point(driver.along);
+        // (Where it drives: beside its path in a lane it's in or moving to.)
+        let (front, _) = driver.front(&driver.path);
         let s = driver.start + driver.along;
         let indicators = car.motion(&looks).lamps.indicators;
         seen.push((driver.route[0], s, front, driver.speed, indicators));

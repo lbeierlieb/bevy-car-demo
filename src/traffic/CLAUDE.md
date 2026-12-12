@@ -393,6 +393,14 @@ back right. MOBIL and the rest are assumptions.
   road, isn't merged out of (riding a closing lane put them among the through lane's
   cars). The longer it waits, the harder it lets the new follower brake, so nobody
   waits for good. Polite drivers move left for one merging (`COURTESY`).
+- Once a driver sets off out of the merge lane its path is the through lane's
+  (`Driver::merging_from`: `drive` rebuilds it there, where both lanes run side by side,
+  and at every leg after): left on the merge lane's path, its offset turned with the
+  path's kink where the lane closes, and over a short taper (a mapped bridge's end
+  cutting it to some 14 m) that threw it sideways and turned it in jumps. Where a taper
+  shorter than `SHORT_TAPER` closes the lane, the change ends `MERGE_ROOM` before it
+  (shortened down to `MERGE_CHANGE`, else it slows for the lane's end; one stood
+  waiting squeezes out whatever).
 - A ramp joining with no merge lane mapped (a rest area's way out): the driver gives way
   at a line before its path comes near the through lane (`motorway::join`,
   `join_line`), going once it would come in with no one braking harder than its

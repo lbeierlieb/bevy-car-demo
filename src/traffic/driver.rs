@@ -46,6 +46,15 @@ impl Driver {
             && (self.kind == Kind::Lorry || network.turn_back(leg).is_none())
     }
 
+    /// The leg it came along and the lane it took there, while that has it merge (`came`,
+    /// for `choices`): once it's out of the merge lane (in a carriageway's lane 0 or
+    /// more) none, so its path is the through lane's from the next leg on, not the merge
+    /// lane's on to where that closes (over a short taper the path's kink threw a car
+    /// offset from it sideways and turned it in jumps).
+    fn merging_from(&self) -> Option<(Leg, LaneChoice)> {
+        self.came.filter(|_| self.lanes.is_none_or(|l| l.lane < 0))
+    }
+
     /// Plans the route at least `LOOKAHEAD` past the front axle, and past the last leg
     /// with turn lanes by `SIGNAL_CHORD` (so which lane it takes there is settled,
     /// `choices`): at each junction a way at random, wide roads more likely, turning
@@ -176,7 +185,7 @@ pub(super) fn drive(
     driver.honker.step(dt);
     let mut path = std::mem::take(&mut driver.path);
     if driver.plan(network) || path.points.is_empty() {
-        path.build(network, &driver.route, driver.start, driver.came);
+        path.build(network, &driver.route, driver.start, driver.merging_from());
     }
     // Past the corner into the next leg, that leg is the one it's on.
     while let Some(seam) = path.seam.filter(|&seam| driver.along >= seam) {
@@ -189,7 +198,7 @@ pub(super) fn drive(
         }
         driver.indicators = None;
         driver.plan(network);
-        path.build(network, &driver.route, driver.start, driver.came);
+        path.build(network, &driver.route, driver.start, driver.merging_from());
     }
 
     // At the end of a route that ends (a one-way road's dead end, a lorry's last
@@ -264,6 +273,7 @@ pub(super) fn drive(
     // (A lorry or tractor no faster than it goes whatever the limit.)
     let [allowed, passing] = allowed.map(|allowed| allowed.min(temper.top));
     // On a carriageway: keeping its lane or changing; merging, where it waits if it must.
+    let was = driver.lanes.map(|l| l.lane);
     let merge_line = motorway::lanes(
         network,
         driver,
@@ -273,6 +283,26 @@ pub(super) fn drive(
         allowed,
         dt,
     );
+    // Setting off out of the merge lane (still open there): its path is the through lane
+    // from here on (`merging_from`), the same place at the change's start.
+    if was.is_some_and(|l| l < 0) && driver.lanes.is_some_and(|l| l.lane >= 0) {
+        let (at, _) = path.point(driver.along);
+        path.build(network, &driver.route, driver.start, driver.merging_from());
+        let first = path.at.partition_point(|&a| a <= driver.along - 5.0);
+        let last = path.at.partition_point(|&a| a <= driver.along + 5.0);
+        driver.along = (first.saturating_sub(1)..last.min(path.points.len().saturating_sub(1)))
+            .map(|k| {
+                let (a, b) = (path.points[k], path.points[k + 1]);
+                let d = b - a;
+                let t = ((at - a).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
+                (
+                    at.distance(a + d * t),
+                    path.at[k] + t * (path.at[k + 1] - path.at[k]),
+                )
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(driver.along, |(_, along)| along);
+    }
     // Up a ramp onto a carriageway with no merge lane mapped: giving way at the join.
     let join_line = motorway::join(
         network,
