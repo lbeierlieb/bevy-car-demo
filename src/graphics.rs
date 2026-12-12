@@ -441,7 +441,7 @@ pub struct Graphics {
     pub trees_sway: bool,
     /// The crops in the fields (`crops`).
     pub crops: Crops,
-    /// Motion blur (taste: no preset sets it).
+    /// Motion blur (taste: no preset sets it, user's decision).
     pub motion_blur: Blur,
 }
 

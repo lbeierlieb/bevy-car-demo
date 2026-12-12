@@ -61,7 +61,7 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 - Comparing settings: `PRESET=… FRAMETIMES=60` in shots. On lavapipe MSAA is most of
   High's cost and shadows cost little; on a real GPU the ratios differ.
 - **Motion blur** (`motion_blur off|low|high`, `graphics::Blur`; off by default, user's
-  decision; taste, so no preset sets it): bevy's `MotionBlur` on the `ChaseCamera`, which
+  decision; taste, so no preset sets it, user's decision): bevy's `MotionBlur` on the `ChaseCamera`, which
   brings the motion vector prepass (off: both removed, the image as without it). It
   runs before bloom, so before tonemapping and the grade. A frame the camera jumps
   (view switched, look back, rescue, shop) isn't blurred (`skip_cuts`). Blended things

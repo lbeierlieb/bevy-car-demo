@@ -87,8 +87,7 @@ settled with the user.
   re-pinning many numbers (the user's call).
 - Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
-- Motion blur counts as taste (no preset sets it, so High leaves it off); its Low and
-  High strengths (`graphics::Blur`).
+- Motion blur's Low and High strengths (`graphics::Blur`).
 - FOV with speed (Display): off by default (a taste, and sims don't widen by default);
   the chase view only, never the driver's (its FOV is set to the screen's geometry);
   50 to 200 km/h, up to 15° ("Settings" in "The central menu", `camera::widening`).
