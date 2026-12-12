@@ -147,8 +147,9 @@ pub struct Terrain {
     /// The rectangle's first chunk on the map's chunk grid (see `grid_origin`).
     first: IVec2,
     /// The chunks on the map (row-major in z over the rectangle), each with its heights;
-    /// `Layout::table` finds a chunk's.
-    chunks: Vec<Chunk>,
+    /// `Layout::table` finds a chunk's. Shared by clones (`chunks_mut` copies them for one
+    /// that changes them), so a clone is cheap (the scenery's builds hold one).
+    chunks: std::sync::Arc<Vec<Chunk>>,
     /// Height above sea level of the map's y = 0 (its lowest point).
     pub base: f32,
     /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
@@ -181,7 +182,8 @@ pub struct Terrain {
     /// The zebra crossings (painted only: traffic doesn't stop for them).
     pub zebras: Vec<Zebra>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
-    lakes: Vec<Option<Box<water::LakeChunk>>>,
+    /// Shared by clones as `chunks` are.
+    lakes: std::sync::Arc<Vec<Option<Box<water::LakeChunk>>>>,
     /// The road segments and corners near each cell, for `surface`.
     /// Shared by clones (it never changes once built; a map made anew builds its own).
     road_grid: std::sync::Arc<RoadGrid>,
@@ -426,6 +428,11 @@ impl Terrain {
         self.layout.has(self.layout.chunk_of(Vec2::new(x, z)))
     }
 
+    /// The chunks to change (copied first if a clone shares them).
+    fn chunks_mut(&mut self) -> &mut Vec<Chunk> {
+        std::sync::Arc::make_mut(&mut self.chunks)
+    }
+
     /// Whether chunk `index` (of the rectangle, `chunk_count`) is on the map. Chunks that
     /// aren't have no ground, meshes or trees.
     pub fn has_chunk(&self, index: usize) -> bool {
@@ -612,7 +619,7 @@ impl Terrain {
                 }
                 let o = self.layout.table[other] as usize;
                 for (v, value) in shared {
-                    self.chunks[o].heights[v] = value;
+                    self.chunks_mut()[o].heights[v] = value;
                 }
             }
         }
@@ -668,7 +675,7 @@ impl Terrain {
                 bits
             })
             .collect();
-        for (chunk, splits) in self.chunks.iter_mut().zip(splits) {
+        for (chunk, splits) in self.chunks_mut().iter_mut().zip(splits) {
             chunk.splits = splits;
         }
     }

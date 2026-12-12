@@ -128,7 +128,7 @@ fn physics_matches_full_detail_render_triangles() {
 fn full_detail(height: impl Fn(f32, f32) -> f32) -> Terrain {
     let mut terrain = Terrain::flat();
     let m = terrain.chunk_cells;
-    for chunk in &mut terrain.chunks {
+    for chunk in terrain.chunks_mut() {
         chunk.step = 1;
         chunk.classes = vec![PAVED; m * m];
     }

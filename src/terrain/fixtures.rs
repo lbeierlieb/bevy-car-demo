@@ -28,7 +28,8 @@ impl Terrain {
                     heights: vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)],
                     splits: Vec::new(),
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             base: 0.0,
             frame: None,
             roads: Vec::new(),
@@ -45,7 +46,7 @@ impl Terrain {
             junction_lines: Vec::new(),
             signals: Vec::new(),
             zebras: Vec::new(),
-            lakes: vec![None; count],
+            lakes: vec![None; count].into(),
             buildings: Vec::new(),
             fences: Vec::new(),
             obstacles: Obstacles::default(),
@@ -67,8 +68,11 @@ impl Terrain {
             .collect();
         let layout = Layout::new(self.layout.lo, self.cell, self.chunk_cells, w, h, &inside);
         let mut terrain = self.clone();
-        terrain.chunks.retain(|c| inside[c.index]);
-        for (i, lake) in terrain.lakes.iter_mut().enumerate() {
+        terrain.chunks_mut().retain(|c| inside[c.index]);
+        for (i, lake) in std::sync::Arc::make_mut(&mut terrain.lakes)
+            .iter_mut()
+            .enumerate()
+        {
             if !inside[i] {
                 *lake = None;
             }
@@ -141,7 +145,7 @@ impl Terrain {
     /// roads, no fingerprint (a server's is never 0, so it always sends its map).
     pub fn empty() -> Self {
         let mut terrain = Self::flat();
-        for chunk in &mut terrain.chunks {
+        for chunk in terrain.chunks_mut() {
             chunk.classes = vec![MEADOW];
         }
         terrain
@@ -280,7 +284,7 @@ impl Terrain {
     #[cfg(test)]
     pub fn flat_meadow() -> Self {
         let mut terrain = Self::flat_road(0.0);
-        for chunk in &mut terrain.chunks {
+        for chunk in terrain.chunks_mut() {
             chunk.classes = vec![MEADOW];
         }
         for road in &mut terrain.roads {
@@ -304,7 +308,7 @@ impl Terrain {
         let (n, lo, cell) = (self.chunk_cells, self.layout.lo, self.cell);
         let corners: Vec<(usize, usize)> =
             self.chunks.iter().map(|c| self.chunk_corner(c)).collect();
-        for (chunk, (x0, z0)) in self.chunks.iter_mut().zip(corners) {
+        for (chunk, (x0, z0)) in self.chunks_mut().iter_mut().zip(corners) {
             for (v, h) in chunk.heights.iter_mut().enumerate() {
                 let (ix, iz) = ((x0 + v % (n + 1)) as f32, (z0 + v / (n + 1)) as f32);
                 *h = height(ix * cell + lo.x, iz * cell + lo.y);

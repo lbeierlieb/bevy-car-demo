@@ -237,7 +237,9 @@ only the chunks on it.
   A vertex two chunks share has one height in both (`share_edges`), so a cell reads all
   four corners from its own chunk. Past the edge the ground is the nearest chunk's last
   triangles' planes (`locate`).
-- The road grid is shared by a terrain's clones (an `Arc`: the tests clone Gerach a lot).
+- The chunks, the lakes and the road grid are shared by a terrain's clones (`Arc`s: the
+  tests clone Gerach a lot, the scenery's builds hold one); `chunks_mut` copies the
+  chunks for a clone that changes them.
 - **The bake** (`tools/bake/src/chunks.rs`) bakes exactly the listed chunks (without a
   list, a rectangle round the centre). It needs lidar tiles for the ring of chunks
   round them too (a missing one fails the bake, naming the chunk).
