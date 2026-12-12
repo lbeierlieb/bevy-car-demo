@@ -73,7 +73,9 @@ pub enum Shadows {
     Off,
     /// One cascade of 1024² to 60 m.
     Low,
-    /// Four cascades of 2048² to 120 m (WebGL 2 has only the first cascade).
+    /// Two cascades of 2048² to 80 m.
+    Medium,
+    /// Three cascades of 2048² to 120 m.
     High,
 }
 
@@ -322,7 +324,7 @@ impl Preset {
             ),
             Self::Low => (Shadows::Low, Antialiasing::Fxaa, ViewDistance::Near, None),
             Self::Medium => (
-                Shadows::High,
+                Shadows::Medium,
                 Antialiasing::Fxaa,
                 ViewDistance::Far,
                 Some(100),
@@ -491,6 +493,7 @@ impl Graphics {
             match (key, value.trim()) {
                 ("shadows", "off") => graphics.shadows = Shadows::Off,
                 ("shadows", "low") => graphics.shadows = Shadows::Low,
+                ("shadows", "medium") => graphics.shadows = Shadows::Medium,
                 ("shadows", "high") => graphics.shadows = Shadows::High,
                 ("antialiasing", "off") => graphics.antialiasing = Antialiasing::Off,
                 ("antialiasing", "fxaa") => graphics.antialiasing = Antialiasing::Fxaa,
@@ -570,6 +573,7 @@ impl Graphics {
         let shadows = match self.shadows {
             Shadows::Off => "off",
             Shadows::Low => "low",
+            Shadows::Medium => "medium",
             Shadows::High => "high",
         };
         let antialiasing = match self.antialiasing {
@@ -712,18 +716,25 @@ fn size_view(
 }
 
 /// The sun's shadow settings for that quality (the shadow map's size goes in
-/// `DirectionalLightShadowMap`).
+/// `DirectionalLightShadowMap`). Each cascade draws every caster its box touches (a
+/// chunk's casters are one mesh, so a whole chunk's), so a cascade fewer is a good part of
+/// the shadow pass less. The first cascade holds the car (the chase camera is some 9 m
+/// behind it) and the street round it, the last reaches as far as shadows are drawn; the
+/// texels stay about as fine as with more cascades: a cascade's map spans its stretch of
+/// the view, so the first's 12 or 15 m make about a centimetre a texel. WebGL 2 has only
+/// one cascade, out to the whole distance.
 pub fn cascades(shadows: Shadows) -> CascadeShadowConfig {
-    match shadows {
-        Shadows::Low => CascadeShadowConfigBuilder {
-            num_cascades: 1,
-            maximum_distance: 60.0,
-            ..default()
-        },
-        Shadows::Off | Shadows::High => CascadeShadowConfigBuilder {
-            maximum_distance: 120.0,
-            ..default()
-        },
+    let most = CascadeShadowConfigBuilder::default().num_cascades;
+    let (num_cascades, first_cascade_far_bound, maximum_distance) = match shadows {
+        Shadows::Low => (1, 60.0, 60.0),
+        Shadows::Medium => (2, 15.0, 80.0),
+        Shadows::Off | Shadows::High => (3, 12.0, 120.0),
+    };
+    CascadeShadowConfigBuilder {
+        num_cascades: num_cascades.min(most),
+        first_cascade_far_bound,
+        maximum_distance,
+        ..default()
     }
     .build()
 }
@@ -731,7 +742,7 @@ pub fn cascades(shadows: Shadows) -> CascadeShadowConfig {
 fn shadow_map_size(shadows: Shadows) -> usize {
     match shadows {
         Shadows::Low => 1024,
-        Shadows::Off | Shadows::High => 2048,
+        Shadows::Off | Shadows::Medium | Shadows::High => 2048,
     }
 }
 

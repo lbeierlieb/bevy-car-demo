@@ -1163,11 +1163,12 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         ui,
         "Shadows",
         &mut new.shadows,
-        &[Shadows::Off, Shadows::Low, Shadows::High],
+        &[Shadows::Off, Shadows::Low, Shadows::Medium, Shadows::High],
         |s| {
             match s {
                 Shadows::Off => "Off",
                 Shadows::Low => "Low",
+                Shadows::Medium => "Medium",
                 Shadows::High => "High",
             }
             .into()

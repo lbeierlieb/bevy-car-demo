@@ -77,8 +77,8 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 ## Shadows
 
 The sun is the only light that casts (`spawn_sun`; lanterns', lamps' and shops' lights
-never do). Bevy's shadow pass (per_view_shadow_pass) shows twice a frame in a trace: its early and
-late halves (occlusion culling), the late one empty.
+never do). Bevy's shadow pass (per_view_shadow_pass) shows twice a frame in a trace:
+its early and late halves (occlusion culling), the late one empty.
 
 - Each cascade draws every caster whose box it touches, and a chunk's casters are one
   mesh per layer (`scenery::Layer`), so a cascade draws whole chunks: the shadow pass
@@ -94,6 +94,11 @@ late halves (occlusion culling), the late one empty.
   chimney and dormers (`HouseCasters`, `House::roof_details`), drawn only into the shadow
   map: on `scenery::SHADOW_LAYER`, a render layer the sun has and no camera. The frames,
   sills, beams and gutters' shadows are lost; they were most of a village's casters.
+- Cascades (`graphics::cascades`): Low one of 1024² to 60 m, Medium two of 2048² to
+  80 m (the first to 15 m), High three to 120 m (the first to 12 m). The first holds the
+  car and the street round it at about a centimetre a texel; more cascades bought no
+  sharper shadows, only another pass over the casters. WebGL 2 has one cascade, to the
+  whole distance.
 
 ## Post-processing and time of day (`src/grade.rs`)
 
