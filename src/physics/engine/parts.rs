@@ -750,11 +750,16 @@ impl Parts {
             carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
         };
-        let radiator = crate::catalogue::RADIATOR;
-        if let (Some(theirs), Some(&ours)) =
-            (factory.chosen.get_mut(radiator), self.chosen.get(radiator))
-        {
-            *theirs = ours;
+        // The car's parts (the radiator, the exhaust after the manifold) are the car's.
+        let car_side = [crate::catalogue::RADIATOR]
+            .into_iter()
+            .chain(crate::catalogue::EXHAUST);
+        for slot in car_side {
+            if let (Some(theirs), Some(&ours)) =
+                (factory.chosen.get_mut(slot), self.chosen.get(slot))
+            {
+                *theirs = ours;
+            }
         }
         *self == factory
     }
@@ -1102,13 +1107,28 @@ mod tests {
                             && (!parts.has_compressor() || hardware.intercooler.is_none());
                         if parts != factory && !idle {
                             assert_ne!(hardware, stock, "{what}");
-                            // (The radiator is the car's: the engine stays the factory's.)
+                            // (The radiator and the exhaust are the car's: the engine stays
+                            // the factory's.)
                             let modified = hardware.name.ends_with(", modified");
-                            assert_eq!(modified, i != crate::catalogue::RADIATOR, "{what}");
+                            let car_side = i == crate::catalogue::RADIATOR
+                                || crate::catalogue::EXHAUST.contains(&i);
+                            assert_eq!(modified, !car_side, "{what}");
                         }
                     }
                 }
             }
         }
+    }
+
+    /// The slot numbers the game knows the car's engine parts by are the slots they name.
+    #[test]
+    fn the_car_side_slots_are_where_they_are_named() {
+        let slots = &crate::catalogue::builtin().slots;
+        let name = |s: usize| slots[s].name.as_str();
+        assert_eq!(name(crate::catalogue::RADIATOR), "Radiator");
+        assert_eq!(name(crate::catalogue::INTERCOOLER), "Intercooler");
+        assert_eq!(name(crate::catalogue::DIVERTER), "Diverter valve");
+        let exhaust = crate::catalogue::EXHAUST.map(name);
+        assert_eq!(exhaust, ["Catalyst", "Silencer", "Exhaust pipe"]);
     }
 }

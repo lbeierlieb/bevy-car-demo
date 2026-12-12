@@ -1007,9 +1007,10 @@ pub(super) fn stopping_distance_from(setup: CarSetup, kmh: f32) -> f32 {
     car.body.position.distance(start)
 }
 
-/// The modern coupé's trims: the V8 to 100 km/h in about 5.5 s, the turbo four (short of
-/// its real torque and bogging off boost as this driver pulls away, see "The D and H
-/// families") a second later; both stop from 100 km/h in about 35 m on their street tires;
+/// The modern coupé's trims: the V8 on its sport tires to 100 km/h in about 5 s, the
+/// turbo four (short of its real torque and bogging off boost as this driver pulls away,
+/// see "The D and H families") a second or two later; both stop from 100 km/h in about
+/// 35 m;
 /// with no limiter, the V8 runs on past 300 km/h (the four about 250).
 #[test]
 fn the_harlow_goes_and_stops_in_its_time() {
@@ -1024,7 +1025,7 @@ fn the_harlow_goes_and_stops_in_its_time() {
     };
     let (four, four_stop, four_top) = measure("harlow.2-3t");
     let (eight, eight_stop, eight_top) = measure("harlow.5-0");
-    assert!((5.0..6.2).contains(&eight), "{eight}");
+    assert!((4.5..6.0).contains(&eight), "{eight}");
     assert!((5.8..7.5).contains(&four) && four > eight + 0.5, "{four}");
     for stop in [four_stop, eight_stop] {
         assert!((31.0..38.0).contains(&stop), "{stop} m");
@@ -1117,7 +1118,8 @@ fn rear_camber_in_a_turn(setup: CarSetup) -> (f32, [f32; 2]) {
 }
 
 /// A live axle keeps both rear wheels square to the road as the body rolls round a bend
-/// (the Corwin's), where independent wishbones lean them with the body (the Harlow's).
+/// (the Corwin's), where independent wishbones lean them with the body (the Harlow's, on
+/// its stock springs).
 #[test]
 fn a_live_axle_keeps_its_wheels_square_to_the_road() {
     let catalogue = crate::catalogue::builtin();
@@ -1132,7 +1134,7 @@ fn a_live_axle_keeps_its_wheels_square_to_the_road() {
     // parallel to the road but for that, both wheels leaning alike.)
     assert!(camber.iter().all(|c| c.abs() < 0.5), "{camber:?}");
     assert!((camber[0] + camber[1]).abs() < 0.05, "{camber:?}");
-    let (roll, camber) = measure("harlow.5-0");
+    let (roll, camber) = measure("harlow.2-3t");
     assert!(roll > 1.0, "{roll}");
     // Both lean out with the body: the outside one past its static camber (−1°), the
     // inside one further in.

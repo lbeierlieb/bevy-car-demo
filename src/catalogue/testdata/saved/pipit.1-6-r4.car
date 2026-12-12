@@ -18,30 +18,30 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	18×8.0"
-part	2	Tire	tire.street	-	225/40 R18	Pressure=2.4
+part	2	Tire	tire.sport	-	225/40 R18	Pressure=2.4
 part	1	Brake, front left	pipit.brake.front-vented-large	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
-part	1	Spring, front left	pipit.spring.stock	-	0
-part	1	Damper, front left	pipit.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front left	pipit.spring.sport	-	0	Ride height=-25
+part	1	Damper, front left	pipit.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	18×8.0"
-part	2	Tire	tire.street	-	225/40 R18	Pressure=2.4
+part	2	Tire	tire.sport	-	225/40 R18	Pressure=2.4
 part	1	Brake, front right	pipit.brake.front-vented-large	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
-part	1	Spring, front right	pipit.spring.stock	-	0
-part	1	Damper, front right	pipit.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front right	pipit.spring.sport	-	0	Ride height=-25
+part	1	Damper, front right	pipit.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	18×8.0"
-part	2	Tire	tire.street	-	225/40 R18	Pressure=2
+part	2	Tire	tire.sport	-	225/40 R18	Pressure=2
 part	1	Brake, rear left	pipit.brake.rear-disc	-	0
-part	1	Spring, rear left	pipit.spring.stock	-	0
-part	1	Damper, rear left	pipit.damper.stock	-	0	Camber=-1.2	Toe=0.25
+part	1	Spring, rear left	pipit.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear left	pipit.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	18×8.0"
-part	2	Tire	tire.street	-	225/40 R18	Pressure=2
+part	2	Tire	tire.sport	-	225/40 R18	Pressure=2
 part	1	Brake, rear right	pipit.brake.rear-disc	-	0
-part	1	Spring, rear right	pipit.spring.stock	-	0
-part	1	Damper, rear right	pipit.damper.stock	-	0	Camber=-1.2	Toe=0.25
+part	1	Spring, rear right	pipit.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear right	pipit.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Front anti-roll bar	pipit.anti-roll-bar.front	-	1
 part	1	Rear anti-roll bar	pipit.anti-roll-bar.rear	-	1
 part	1	Front drive shafts	pipit.drive-shafts	-	0
@@ -80,7 +80,7 @@ part	1	Rear flares	pipit.flares.rear	Mushroom	0
 part	1	Prop shaft	pipit.prop-shaft	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Silencer	silencer.sport	-	0
 part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.recirculating	-	0

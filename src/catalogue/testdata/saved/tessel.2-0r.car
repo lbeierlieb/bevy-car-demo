@@ -18,30 +18,30 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	17×7.0"
-part	2	Tire	tire.street	-	205/45 R17	Pressure=2.55
+part	2	Tire	tire.sport	-	205/45 R17	Pressure=2.55
 part	1	Brake, front left	tessel.brake.front-vented-large	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
-part	1	Spring, front left	tessel.spring.stock	-	0
-part	1	Damper, front left	tessel.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front left	tessel.spring.sport	-	0	Ride height=-25
+part	1	Damper, front left	tessel.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	17×7.0"
-part	2	Tire	tire.street	-	205/45 R17	Pressure=2.55
+part	2	Tire	tire.sport	-	205/45 R17	Pressure=2.55
 part	1	Brake, front right	tessel.brake.front-vented-large	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
-part	1	Spring, front right	tessel.spring.stock	-	0
-part	1	Damper, front right	tessel.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front right	tessel.spring.sport	-	0	Ride height=-25
+part	1	Damper, front right	tessel.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	17×7.0"
-part	2	Tire	tire.street	-	205/45 R17	Pressure=1.95
+part	2	Tire	tire.sport	-	205/45 R17	Pressure=1.95
 part	1	Brake, rear left	tessel.brake.rear-disc	-	0
-part	1	Spring, rear left	tessel.spring.stock	-	0
-part	1	Damper, rear left	tessel.damper.stock	-	0	Camber=-1.2	Toe=0.25
+part	1	Spring, rear left	tessel.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear left	tessel.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	17×7.0"
-part	2	Tire	tire.street	-	205/45 R17	Pressure=1.95
+part	2	Tire	tire.sport	-	205/45 R17	Pressure=1.95
 part	1	Brake, rear right	tessel.brake.rear-disc	-	0
-part	1	Spring, rear right	tessel.spring.stock	-	0
-part	1	Damper, rear right	tessel.damper.stock	-	0	Camber=-1.2	Toe=0.25
+part	1	Spring, rear right	tessel.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear right	tessel.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Front anti-roll bar	tessel.anti-roll-bar.front	-	1
 part	1	Rear anti-roll bar	tessel.anti-roll-bar.rear	-	1
 part	1	Front drive shafts	tessel.drive-shafts	-	0
@@ -78,6 +78,7 @@ part	1	Radiator	radiator.medium	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20r	-	0
+part	1	Horn	horn.single	-	0
 cargo
 tune
 # car-sim ECU tune

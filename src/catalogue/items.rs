@@ -2025,6 +2025,12 @@ pub(super) struct TrimSpec {
     pub(super) wide: bool,
     /// The trim's id after the chassis' ("<id>."), where it isn't its name's slug.
     pub(super) id: Option<&'static str>,
+    /// The suspension kit it leaves the factory on (in `suspensions`), aligned and set
+    /// to the kit's ride height as it comes.
+    pub(super) suspension: usize,
+    /// Engine parts the factory fits in place of the version's own, as (slot, part)
+    /// names in the catalogue's `slots` (the car's exhaust, say).
+    pub(super) fitted: &'static [(&'static str, &'static str)],
 }
 
 impl TrimSpec {
@@ -2050,6 +2056,8 @@ impl TrimSpec {
             awd: false,
             wide: false,
             id: None,
+            suspension: 0,
+            fitted: &[],
         }
     }
 }
@@ -2216,7 +2224,25 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             let option = (chassis.engines.iter())
                 .position(|code| *code == spec.engine)
                 .expect("a factory engine");
-            let parts = build.factory_engine(option);
+            let mut parts = build.factory_engine(option);
+            for &(slot, part) in spec.fitted {
+                let s = (catalogue.slots.iter())
+                    .position(|s| s.name == slot)
+                    .unwrap_or_else(|| panic!("no slot {slot}"));
+                parts.chosen[s] = (catalogue.slots[s].parts.iter())
+                    .position(|p| p.name == part)
+                    .unwrap_or_else(|| panic!("no {part} in {slot}"));
+            }
+            // The suspension kit, aligned to its camber, its springs at their factory
+            // height.
+            if spec.suspension > 0 {
+                build.suspension = spec.suspension;
+                build.camber = [0, 1].map(|axle| build.kit_camber(axle));
+                let kit = slug(&catalogue.suspensions[spec.suspension].name);
+                let spring = def(&format!("{id}.spring.{kit}"));
+                let height = (catalogue.defs[spring].knobs.first()).map_or(0.0, |k| k.default);
+                build.ride_height = [height; 2];
+            }
             // The front subframe with engine mounts for the factory engine.
             let mut front = made(&if spec.wide {
                 format!("{id}.front-subframe.wide")

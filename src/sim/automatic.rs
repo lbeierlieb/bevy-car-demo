@@ -145,7 +145,8 @@ fn the_converter_stalls_and_creeps() {
 
 /// Flat out, D stays calm (the engine never much past 3500 rpm) and S runs to near the
 /// redline; S reaches 100 km/h quicker than D, about as quickly as the test bot's manual
-/// or a little quicker (the bot's launches bog), D a little slower.
+/// or a little quicker (the bot's launches bog), D a little slower (more so beside the V8's
+/// manual, which launches on sport tires).
 #[test]
 fn d_is_calm_and_s_quick() {
     for (auto, manual) in [
@@ -169,7 +170,7 @@ fn d_is_calm_and_s_quick() {
             s.hundred
         );
         assert!(
-            (manual - 0.5..manual + 1.2).contains(&d.hundred),
+            (manual - 0.5..manual + 1.5).contains(&d.hundred),
             "{auto}: D {} against {manual}",
             d.hundred
         );

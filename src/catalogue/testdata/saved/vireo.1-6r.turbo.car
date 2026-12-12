@@ -18,30 +18,30 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	15×6.0"
-part	2	Tire	tire.street	-	195/55 R15	Pressure=2.45
+part	2	Tire	tire.sport	-	195/55 R15	Pressure=2.45
 part	1	Brake, front left	vireo.brake.front-vented	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
-part	1	Spring, front left	vireo.spring.stock	-	0
-part	1	Damper, front left	vireo.damper.stock	-	0	Camber=-1	Toe=0
+part	1	Spring, front left	vireo.spring.sport	-	0	Ride height=-25
+part	1	Damper, front left	vireo.damper.sport	-	0	Camber=-1.8	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	15×6.0"
-part	2	Tire	tire.street	-	195/55 R15	Pressure=2.45
+part	2	Tire	tire.sport	-	195/55 R15	Pressure=2.45
 part	1	Brake, front right	vireo.brake.front-vented	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
-part	1	Spring, front right	vireo.spring.stock	-	0
-part	1	Damper, front right	vireo.damper.stock	-	0	Camber=-1	Toe=0
+part	1	Spring, front right	vireo.spring.sport	-	0	Ride height=-25
+part	1	Damper, front right	vireo.damper.sport	-	0	Camber=-1.8	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	15×6.0"
-part	2	Tire	tire.street	-	195/55 R15	Pressure=2.1
+part	2	Tire	tire.sport	-	195/55 R15	Pressure=2.1
 part	1	Brake, rear left	vireo.brake.rear-disc	-	0
-part	1	Spring, rear left	vireo.spring.stock	-	0
-part	1	Damper, rear left	vireo.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear left	vireo.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear left	vireo.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	15×6.0"
-part	2	Tire	tire.street	-	195/55 R15	Pressure=2.1
+part	2	Tire	tire.sport	-	195/55 R15	Pressure=2.1
 part	1	Brake, rear right	vireo.brake.rear-disc	-	0
-part	1	Spring, rear right	vireo.spring.stock	-	0
-part	1	Damper, rear right	vireo.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear right	vireo.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear right	vireo.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	1
 part	1	Rear anti-roll bar	vireo.anti-roll-bar.rear	-	1
 part	1	Front drive shafts	vireo.drive-shafts	-	0
@@ -79,6 +79,7 @@ part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.medium	-	0
 part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.b16r	-	0
+part	1	Horn	horn.single	-	0
 cargo
 part	0	-	turbocharger.38-mm	-	0
 part	0	-	vireo.mirror	Glacier white	0

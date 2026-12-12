@@ -16,30 +16,30 @@ part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	17×9.5"
-part	2	Tire	tire.street	-	275/40 R17	Pressure=2.1
+part	2	Tire	tire.sport	-	275/40 R17	Pressure=2.1
 part	1	Brake, front left	merrow.brake.front-vented	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
-part	1	Spring, front left	merrow.spring.stock	-	0
-part	1	Damper, front left	merrow.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front left	merrow.spring.sport	-	0	Ride height=-25
+part	1	Damper, front left	merrow.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	17×9.5"
-part	2	Tire	tire.street	-	275/40 R17	Pressure=2.1
+part	2	Tire	tire.sport	-	275/40 R17	Pressure=2.1
 part	1	Brake, front right	merrow.brake.front-vented	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
-part	1	Spring, front right	merrow.spring.stock	-	0
-part	1	Damper, front right	merrow.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front right	merrow.spring.sport	-	0	Ride height=-25
+part	1	Damper, front right	merrow.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	17×11.5"
-part	2	Tire	tire.street	-	335/35 R17	Pressure=1.85
+part	2	Tire	tire.sport	-	335/35 R17	Pressure=1.85
 part	1	Brake, rear left	merrow.brake.rear-vented	-	0
-part	1	Spring, rear left	merrow.spring.stock	-	0
-part	1	Damper, rear left	merrow.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear left	merrow.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear left	merrow.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	17×11.5"
-part	2	Tire	tire.street	-	335/35 R17	Pressure=1.85
+part	2	Tire	tire.sport	-	335/35 R17	Pressure=1.85
 part	1	Brake, rear right	merrow.brake.rear-vented	-	0
-part	1	Spring, rear right	merrow.spring.stock	-	0
-part	1	Damper, rear right	merrow.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear right	merrow.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear right	merrow.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Front anti-roll bar	merrow.anti-roll-bar.front	-	2
 part	1	Rear anti-roll bar	merrow.anti-roll-bar.rear	-	2
 part	1	Gearbox	gearbox.6-speed-heavy-duty-inline	-	0
@@ -78,6 +78,7 @@ part	1	Radiator	radiator.huge	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.r80	-	0
+part	1	Horn	horn.dual	-	0
 cargo
 tune
 # car-sim ECU tune

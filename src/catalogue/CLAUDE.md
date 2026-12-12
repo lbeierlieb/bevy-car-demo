@@ -313,7 +313,9 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   A vented diverter valve isn't in the fingerprint either.
 - **Intercoolers and radiators are the same on any engine** (user's decision), sized
   absolutely (`parts::INTERCOOLERS`, `parts::RADIATORS`), and the car's: they stay on
-  an engine swap, and `Parts::is_factory` ignores the radiator. **The nose limits their
+  an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
+  the manifold (`catalogue::EXHAUST`), so a trim's sport silencer leaves its engine the
+  factory's. **The nose limits their
   size** (user's decision): `Chassis::nose`, through mounts (`room_mounts`), so a part
   too big takes no slot and the shop doesn't list it. A trim's parts must fit its nose.
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
@@ -432,6 +434,10 @@ their numbers are there and in the tests that hold them, not here.
   (the K cars, front drive), Harlow (D23T, H50), Corwin (F47), Skerry (formula car;
   K20R, K20S), Linnet (roadster; N16), Pipit (small hatch; the T triples: T15, and
   the T16T in the all-wheel-drive 1.6 R4). The D and H families share a bellhousing.
+- **The hot trims leave the factory on sport tires and the sport suspension** (user's
+  decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
+  automatic) and the Pipit 1.6 R4, which also has the sport silencer
+  (`TrimSpec::suspension`, `TrimSpec::fitted`).
 - `items::trim_of` is the first trim with an engine, so automatic trims are listed
   after the manuals. The K20S is listed last in its family so the other versions keep
   their places.
@@ -453,7 +459,7 @@ their numbers are there and in the tests that hold them, not here.
   8-valve head doesn't breathe enough.
 - The Vireo takes no AWD parts (user's decision).
 - **Harlow**: accepted as they are (user's decisions): the 5.0 is lighter than the real
-  car (trims differ only in engine, wheels and brakes; no per-trim mass), and the test
+  car (no per-trim mass), and the test
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: `scaled_brakes` would be far too front-biased.
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like

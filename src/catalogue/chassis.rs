@@ -11,7 +11,7 @@ use crate::items::Horn;
 use crate::physics::drivetrain::{Automatic, SHAFTS};
 use crate::physics::fuel::Tank;
 use crate::physics::suspension::Linkage;
-use crate::physics::tire::{CLASSIC, RACE, STREET};
+use crate::physics::tire::{CLASSIC, RACE, SPORT, STREET};
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
 
 pub fn clutches() -> Vec<Clutch> {
@@ -467,6 +467,8 @@ pub(super) struct Wide {
     pub(super) arches: u16,
 }
 
+/// The sport suspension kit (in `suspensions`) the hot trims leave the factory on.
+const SPORT_KIT: usize = 1;
 /// The Harlow's automatic gearbox, by name (its automatic trims').
 const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
 /// The supercharged formula car's gearbox.
@@ -710,16 +712,14 @@ fn harlow() -> Car {
         )
     };
     let eight = || TrimSpec {
-        wheels: [
-            wheel(19, 90, 255, 40, STREET),
-            wheel(19, 95, 275, 40, STREET),
-        ],
+        wheels: [wheel(19, 90, 255, 40, SPORT), wheel(19, 95, 275, 40, SPORT)],
         limited_slip: true,
         final_drive: Some(3.55),
+        suspension: SPORT_KIT,
         ..TrimSpec::new(
             "H50",
             "5.0",
-            wheel(19, 90, 255, 40, STREET),
+            wheel(19, 90, 255, 40, SPORT),
             "rim.alloy",
             ["front-vented-large", "rear-vented"],
         )
@@ -1649,10 +1649,11 @@ fn tessel() -> Car {
                 spoiler: true,
                 gearbox: Some("K 6-speed close-ratio (transverse)"),
                 final_drive: Some(4.76),
+                suspension: SPORT_KIT,
                 ..TrimSpec::new(
                     "K20R",
                     "2.0R",
-                    wheel(17, 70, 205, 45, STREET),
+                    wheel(17, 70, 205, 45, SPORT),
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
@@ -1858,10 +1859,11 @@ fn vireo() -> Car {
             TrimSpec {
                 limited_slip: true,
                 spoiler: true,
+                suspension: SPORT_KIT,
                 ..TrimSpec::new(
                     "B16R",
                     "1.6R",
-                    wheel(15, 60, 195, 55, STREET),
+                    wheel(15, 60, 195, 55, SPORT),
                     "rim.alloy",
                     ["front-vented", "rear-disc"],
                 )
@@ -2086,10 +2088,12 @@ fn pipit() -> Car {
                 wide: true,
                 gearbox: Some(PIPIT_AWD_GEARBOX),
                 final_drive: Some(3.94),
+                suspension: SPORT_KIT,
+                fitted: &[("Silencer", "Sport")],
                 ..TrimSpec::new(
                     "T16T",
                     "1.6 R4",
-                    wheel(18, 80, 225, 40, STREET),
+                    wheel(18, 80, 225, 40, SPORT),
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
@@ -2311,14 +2315,15 @@ fn merrow() -> Car {
         ],
         trims: vec![TrimSpec {
             wheels: [
-                wheel(17, 95, 275, 40, STREET),
-                wheel(17, 115, 335, 35, STREET),
+                wheel(17, 95, 275, 40, SPORT),
+                wheel(17, 115, 335, 35, SPORT),
             ],
             limited_slip: true,
+            suspension: SPORT_KIT,
             ..TrimSpec::new(
                 "R80",
                 "R80",
-                wheel(17, 95, 275, 40, STREET),
+                wheel(17, 95, 275, 40, SPORT),
                 "rim.alloy",
                 ["front-vented", "rear-vented"],
             )

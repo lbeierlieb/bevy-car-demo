@@ -872,6 +872,8 @@ mod tests {
             // Not sent (the formula car leaves the factory with its wing at 6°): the
             // wing's knob in the tree is what's drawn.
             looks.build.wing = 0.0;
+            // Nor the springs' ride height (a hot trim leaves the factory lowered).
+            looks.build.ride_height = [0.0; 2];
             let reply = ToClient::Looks {
                 car: 3,
                 looks: Box::new(looks),

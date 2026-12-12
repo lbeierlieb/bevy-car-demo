@@ -17,30 +17,30 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.0"
-part	2	Tire	tire.street	-	255/40 R19	Pressure=2.4
+part	2	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	1	Brake, front left	harlow.brake.front-vented-large	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
-part	1	Spring, front left	harlow.spring.stock	-	0
-part	1	Damper, front left	harlow.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front left	harlow.spring.sport	-	0	Ride height=-25
+part	1	Damper, front left	harlow.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.0"
-part	2	Tire	tire.street	-	255/40 R19	Pressure=2.4
+part	2	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	1	Brake, front right	harlow.brake.front-vented-large	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
-part	1	Spring, front right	harlow.spring.stock	-	0
-part	1	Damper, front right	harlow.damper.stock	-	0	Camber=-0.8	Toe=0
+part	1	Spring, front right	harlow.spring.sport	-	0	Ride height=-25
+part	1	Damper, front right	harlow.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.5"
-part	2	Tire	tire.street	-	275/40 R19	Pressure=2.2
+part	2	Tire	tire.sport	-	275/40 R19	Pressure=2.2
 part	1	Brake, rear left	harlow.brake.rear-vented	-	0
-part	1	Spring, rear left	harlow.spring.stock	-	0
-part	1	Damper, rear left	harlow.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear left	harlow.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear left	harlow.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.5"
-part	2	Tire	tire.street	-	275/40 R19	Pressure=2.2
+part	2	Tire	tire.sport	-	275/40 R19	Pressure=2.2
 part	1	Brake, rear right	harlow.brake.rear-vented	-	0
-part	1	Spring, rear right	harlow.spring.stock	-	0
-part	1	Damper, rear right	harlow.damper.stock	-	0	Camber=-1	Toe=0.25
+part	1	Spring, rear right	harlow.spring.sport	-	0	Ride height=-25
+part	1	Damper, rear right	harlow.damper.sport	-	0	Camber=-1.8	Toe=0.25
 part	1	Front anti-roll bar	harlow.anti-roll-bar.front	-	2
 part	1	Rear anti-roll bar	harlow.anti-roll-bar.rear	-	2
 part	1	Gearbox	gearbox.10-speed-automatic-inline-h-d-pattern	-	0
@@ -78,6 +78,7 @@ part	1	Radiator	radiator.extra-large	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.h50	-	0
+part	1	Horn	horn.low-dual	-	0
 cargo
 tune
 # car-sim ECU tune

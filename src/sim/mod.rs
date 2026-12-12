@@ -613,6 +613,8 @@ mod tests {
                     "{name}: {front} on the front axle"
                 );
                 let mass = setup.kerb_mass_with(setup.tank.litres);
+                // (A trim on lowering springs sits that much lower.)
+                let lowered = (setup.front.lowered + setup.rear.lowered) / 2.0;
                 let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
                 // Put down on its parking brake, then held on the brakes too (dropped with all
                 // four wheels locked, the Corwin's live axle hops on a slope: the backlog).
@@ -635,7 +637,7 @@ mod tests {
                 let ground = terrain.sample(car.body.position.x, car.body.position.z).0;
                 let height = car.body.position.y - ground;
                 assert!(
-                    (height - chassis.cg_height).abs() < 0.05,
+                    (height - (chassis.cg_height - lowered)).abs() < 0.05,
                     "{name}: centre of mass {height} m up"
                 );
                 // Flat out with the automatic gearbox.
