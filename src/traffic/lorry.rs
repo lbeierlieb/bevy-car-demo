@@ -121,6 +121,7 @@ fn parked(paint: [u8; 3]) -> TrafficCar {
         steer: 0.0,
         still: 0.0,
         gone: false,
+        broken: false,
     }
 }
 

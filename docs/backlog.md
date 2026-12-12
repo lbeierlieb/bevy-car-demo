@@ -122,6 +122,11 @@ settled with the user.
 - Traffic's hazard lights at a motorway slowdown's tail (`traffic/hazards.rs`): from
   over 100 km/h braking harder than comfortable for a car under 60 km/h in its lane, on
   at least 3 s and off 2 s after it's settled; the numbers wait for tuning by eye.
+- Broken-down cars on the motorway's shoulder (`traffic/breakdown.rs`, "Broken-down
+  cars" in the traffic notes): in 60% of 15-minute windows, one a window round a player
+  near the motorway, standing until left behind; drivers in the right lane move left for
+  it or pass at 80 km/h at most; no bonnet up, warning triangle or driver beside it (the
+  bonnet is a body part, not a pose); to tune by eye.
 - Parked cars (`traffic/parked.rs`, "Parked cars" in the traffic notes): static, like a
   house (nothing pushes them, no damage), chosen as the safe way with server authority;
   35% of houses with room (`HOUSE_SHARE`, any building the map calls a house, untagged
@@ -462,6 +467,10 @@ Never measured:
 
 ## Ideas and wishes
 
+- Traffic: a "thank you" double blink of the hazards from a car that merged in front of
+  another closely (not built: each game blinks indicators at a phase of its own,
+  `night::blink_lit`, so a short on would show one or two blinks by luck; it needs the
+  blink's start in `Motion` or a lamp state of its own, a `PROTOCOL` bump).
 - Events: heists were removed (user's decision: hard to balance once prices come, the
   police AI no real threat); they're in git history if they come back.
 - Map: houses on their true outlines instead of fitted boxes, if the bake's split boxes

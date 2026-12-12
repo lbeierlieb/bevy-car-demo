@@ -171,6 +171,7 @@ pub(super) fn tractor(paint: [u8; 3], implement: bool) -> TrafficCar {
         steer: 0.0,
         still: 0.0,
         gone: false,
+        broken: false,
     }
 }
 

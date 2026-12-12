@@ -4,7 +4,7 @@ use super::*;
 
 /// A driver on the carriageway `leg`, `s` along it in lane `lane` (`motorway::Lanes`)
 /// with `temper`, going `speed`.
-fn in_lane(
+pub(super) fn in_lane(
     world: (&Shared, &Network, &Terrain),
     (leg, s, lane): (Leg, f32, i8),
     temper: Temperament,

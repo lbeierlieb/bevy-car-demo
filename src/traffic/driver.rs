@@ -283,6 +283,18 @@ pub(super) fn drive(
         allowed,
         dt,
     );
+    // In the right-hand lane coming up to a car broken down on the shoulder: no faster
+    // than `breakdown::PASS` beside it (one that may moves left for it: `motorway::lanes`).
+    let allowed = match driver.lanes {
+        Some(l) if l.lane <= 0 => {
+            let (point, direction) = path.point(along);
+            breakdown::ahead(vehicles, me, point, direction).map_or(allowed, |x| {
+                let slow = breakdown::PASS * breakdown::PASS;
+                allowed.min((slow + 2.0 * temper.braking * x.max(0.0)).sqrt())
+            })
+        }
+        _ => allowed,
+    };
     let follow = |offset: &dyn Fn(usize) -> f32| {
         ahead(
             &path,

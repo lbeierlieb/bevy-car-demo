@@ -35,6 +35,7 @@
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
+mod breakdown;
 mod density;
 mod driver;
 mod fields;
@@ -462,6 +463,9 @@ pub struct TrafficCar {
     /// Its route ended (a one-way road's dead end, at the map's edge) and it's there: it
     /// goes (`step` despawns it).
     gone: bool,
+    /// Broken down on the motorway's hard shoulder (`breakdown.rs`): no driver, standing
+    /// with its hazards on and its engine off, until it's knocked (a wreck then).
+    broken: bool,
 }
 
 struct Driver {
@@ -766,6 +770,7 @@ impl TrafficCar {
             steer: 0.0,
             still: 0.0,
             gone: false,
+            broken: false,
         }
     }
 
@@ -827,10 +832,12 @@ impl TrafficCar {
             engine: match (&self.driver, &self.work) {
                 (Some(d), _) => d.shifter.run(),
                 (None, Some(work)) => work.shifter.run(),
+                (None, None) if self.broken => crate::audio::EngineRun::default(),
                 (None, None) => idling(),
             },
-            // Traffic never reverses; a wreck's hazards blink until it goes, a driver's
-            // at the tail of a slowdown on the motorway (`hazards`). A field tractor
+            // Traffic never reverses; a wreck's hazards blink until it goes, a broken-down
+            // car's while it stands, a driver's at the tail of a slowdown on the motorway
+            // (`hazards`). A field tractor
             // signals left on its way out onto the road.
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking)
@@ -842,7 +849,7 @@ impl TrafficCar {
                         .or(driver.lanes.and_then(|l| l.indicators()))
                         .or(driver.indicators)
                         .unwrap_or_default(),
-                    None if self.crashed => Lamps::HAZARDS,
+                    None if self.crashed || self.broken => Lamps::HAZARDS,
                     None if self.work.as_ref().is_some_and(|w| w.leaving()) => [true, false],
                     None => [false; 2],
                 },
@@ -913,6 +920,8 @@ struct Vehicle {
     traffic: bool,
     merging: bool,
     changing: f32,
+    /// A car broken down on the motorway's hard shoulder (`breakdown.rs`).
+    broken: bool,
 }
 
 impl Vehicle {
@@ -923,6 +932,7 @@ impl Vehicle {
             traffic: false,
             merging: false,
             changing: 0.0,
+            broken: false,
             realm: Realm::of(realm),
             at: body.position.xz(),
             velocity: body.velocity.xz(),
@@ -939,6 +949,7 @@ impl TrafficCar {
     fn vehicle(&self, realm: Option<&Realm>) -> Vehicle {
         let mut vehicle = Vehicle::of(&self.body, &self.hull, realm);
         vehicle.traffic = true;
+        vehicle.broken = self.broken;
         if let Some(driver) = &self.driver {
             vehicle.queued = driver.blocked;
             vehicle.passing = driver.overtake.is_some();
@@ -1016,7 +1027,7 @@ fn step(
             drive(&mut car, i, &vehicles, &network, &terrain, dt);
         } else if car.work.is_some() {
             fields::work(&mut car, i, &vehicles, &network, &terrain, dt);
-        } else if !car.gone {
+        } else if !car.gone && !car.broken {
             tumble(&mut car, &terrain, &mut contacts, dt);
         }
         if car.gone {
@@ -1110,6 +1121,7 @@ fn step(
 fn crash(car: &mut TrafficCar) {
     car.driver = None;
     car.work = None;
+    car.broken = false;
     car.crashed = true;
     car.still = 0.0;
 }

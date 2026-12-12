@@ -950,6 +950,8 @@ fn proxy_cam(
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
 /// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit),
 /// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards), with
+/// HAZARDS=1 only those with both on (with BREAKDOWNS=1 a car breaks down on the
+/// motorway's shoulder near the player as soon as it may: `traffic::breakdown`), with
 /// LORRY=1 only lorries, with TRACTOR=1 only tractors (TRACTOR=field: field ones, with
 /// the cultivator) (`looks::Rig`s of those models;
 /// with TRACTORS=1 every car on a country road that may be a tractor is one, and a field
@@ -980,6 +982,7 @@ fn traffic_cam(
     };
     let braking = std::env::var("BRAKING").is_ok();
     let signalling = std::env::var("SIGNALLING").is_ok();
+    let hazards = std::env::var("HAZARDS").is_ok();
     let model = |names: &[&str]| -> Vec<u64> {
         (names.iter())
             .map(|name| crate::catalogue::models::fingerprint(name))
@@ -998,6 +1001,7 @@ fn traffic_cam(
     let mut near: Vec<&Transform> = (traffic.iter())
         .filter(|(_, motion, _)| !braking || motion.lamps.braking)
         .filter(|(_, motion, _)| !signalling || motion.lamps.indicators.contains(&true))
+        .filter(|(_, motion, _)| !hazards || motion.lamps.indicators == [true; 2])
         .filter(|(.., rig)| {
             (wanted.as_ref()).is_none_or(|models| rig.is_some_and(|r| models.contains(&r.model)))
         })

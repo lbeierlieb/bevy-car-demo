@@ -28,14 +28,15 @@ file needs of them is `pub(super)`.
   `lorry.rs`: `TrafficCar::lorry`, `Temperament::lorry`, the lorry's figures and `Rig`.
   `tractor.rs`: the same for tractors, `may_drive`, `among_fields`. `railway.rs`:
   waiting at level crossings (`Driver::held_by_train`). `fields.rs`: field
-  tractors (`Plot`, `plot`, `Work`, `work`, `due`). `parked.rs` (a `pub mod`, no glob):
+  tractors (`Plot`, `plot`, `Work`, `work`, `due`). `breakdown.rs` (no glob): cars broken
+  down on the motorway's shoulder (`due`, `may`, `place`, `ahead`). `parked.rs` (a `pub mod`, no glob):
   parked cars (`spots`, `cars`, `ParkedPlugin`, `ShowParkedPlugin`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
   `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`, `hazards.rs` (a driver's
   hazard lights).
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
-  `carriageways.rs` the motorway, `lorries.rs`, `tractors.rs`); helpers more than one of them uses
+  `carriageways.rs` the motorway, `breakdowns.rs`, `lorries.rs`, `tractors.rs`); helpers more than one of them uses
   are in `tests/mod.rs`. The files aren't named after the modules they test: a
   `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
 
@@ -163,6 +164,29 @@ confirm (the backlog).
   `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,
   `a_parked_car_stops_a_car_here_and_on_the_server`.
 
+### Broken-down cars
+
+`breakdown.rs` (its header). Wanted by the user (to make the world livelier); how often,
+where and how traffic passes are guesses (the backlog).
+
+- A `TrafficCar` with `broken` and no driver, standing on a carriageway's hard shoulder
+  (`breakdown::place`, `Layout::shoulder_place`, only where no merge or exit lane takes
+  the shoulder's place near: `breakdown::may`), hazards on, engine off. It's sent as any
+  traffic car, so players meet it on the server and in prediction as any (a knock
+  crashes it: a wreck from then on, `crash` clears `broken`). It's never `tumble`d while
+  broken (`step`, the tests' `step_all`), so it doesn't settle or slide.
+- `populate` tries every `breakdown::TRIES`; one breaks down in a due window
+  (`breakdown::due`, a hash of the window: the spawner's `Rng` numbers stay as they
+  were), one a window (`Spawner::broke`), round the first player with none round them and
+  a carriageway spot in the ring cars appear in (`Around::break_down`). It goes as a
+  driven car does (`DESPAWN`) and isn't counted in the roads' density.
+  `Spawner::breakdowns_always` (tests, the screenshots' `BREAKDOWNS`) skips the windows.
+- Passing: one in the right-hand lane seeing it ahead (`breakdown::ahead`) moves left by
+  MOBIL with a bias (`breakdown::MOVE_OVER`, a lorry never) and doesn't move back right
+  before it's past; one that stays right passes it no faster than `breakdown::PASS`.
+- Tests: `traffic_keeps_clear_of_a_car_broken_down_on_the_shoulder`,
+  `a_car_breaks_down_on_the_motorways_shoulder`.
+
 ### Level crossings
 
 `railway.rs` (its header). User's decision: no barriers, traffic waits for the train (see
@@ -272,7 +296,7 @@ reasonable behaviour; German lights, the numbers first guesses.
   doesn't react to players' indicators (user's decision: not wanted, not a backlog
   item).
 - Hazard lights (both indicators, `Lamps::HAZARDS`; nothing new on the wire): a wreck's
-  until it goes, and a driver's at the tail of a slowdown on the motorway (`hazards.rs`'
+  until it goes, a broken-down car's (see "Broken-down cars"), and a driver's at the tail of a slowdown on the motorway (`hazards.rs`'
   header: braking harder than its comfortable braking from over 100 km/h for a slow car
   in its lane, off once settled). They win over any indicator in `motion_with`. A car
   merging or moving over in front doesn't count (cars just merged from a ramp come in

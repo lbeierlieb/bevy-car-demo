@@ -4,6 +4,7 @@
 use super::*;
 use crate::terrain::Spawn;
 
+mod breakdowns;
 mod bridge;
 mod carriageways;
 mod density;
@@ -167,7 +168,7 @@ fn step_all(
             drive(car, i, &vehicles, network, terrain, dt);
         } else if car.work.is_some() {
             fields::work(car, i, &vehicles, network, terrain, dt);
-        } else if !car.gone {
+        } else if !car.gone && !car.broken {
             tumble(car, terrain, &mut contacts, dt);
         }
     }

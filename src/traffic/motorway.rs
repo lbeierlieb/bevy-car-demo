@@ -710,6 +710,9 @@ pub(super) fn lanes(
             && side < 0.0
             && side > -COURTESY_SIDE
     });
+    // A car broken down on the shoulder ahead: over to the left for it, and not back
+    // right before it's past.
+    let broken = super::breakdown::ahead(vehicles, me, point, direction).is_some();
     let mut best: Option<(f32, i8)> = None;
     for to in [lane + 1, lane - 1] {
         let into_exit = to < 0 && exit.is_some() && exit_lane;
@@ -722,6 +725,9 @@ pub(super) fn lanes(
         }
         // Merging or leaving, only to the left or the right.
         if (state.merging && to < lane) || (exit.is_some() && !state.merging && to > lane) {
+            continue;
+        }
+        if broken && to == 0 && lane > 0 && exit.is_none() {
             continue;
         }
         if around.beside[(to + 1) as usize].is_some() {
@@ -767,6 +773,9 @@ pub(super) fn lanes(
             bias += MUST;
         } else if to > lane && lane == 0 && merger && temper.politeness >= POLITE {
             bias += COURTESY;
+        }
+        if to > lane && lane == 0 && broken {
+            bias += super::breakdown::MOVE_OVER;
         }
         let gain = new - now + temper.politeness * others - temper.threshold + bias;
         if gain > 0.0 && best.is_none_or(|(g, _)| gain > g) {

@@ -258,6 +258,11 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
   with an indicator on: by day the roadster turning right at the junction by the
   stream); the shot may fall in the blink's dark part (0.3 of 0.7 s): try a few frames
   more with `STEP=0.05` (dusk config, 256 frames: a van signalling left).
+- Traffic's hazards: a car broken down on the motorway's shoulder at night:
+  `TRAFFIC=60 BREAKDOWNS=1 HAZARDS=1 STEP=0.05 PLACE="4695.18,1486.42,150"
+  TRAFFICCAM="9,2.6,0,-5"`, 650 frames (night config dir; `BREAKDOWNS=1` breaks one down
+  some 300 m off a few seconds after the car is on the motorway, in real time, so it
+  needs the frames; `HAZARDS=1` keeps `TRAFFICCAM` to cars with both indicators on).
 - A car drawn while a ghost (bought on the dealer's marker), then driven off it:
   `CAR=5 CARAT=185 PLACE="-1476,-1213,150;-1476,-1180,240" CARCAM="0,1.6,-7"`, 320
   frames, keys `s` or `TAPS="KeyQ@290;KeyQ@300"`.

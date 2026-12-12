@@ -32,6 +32,12 @@ pub(super) struct Spawner {
     /// The plots found by spots (`fields::plot`), and when it last looked for one (s).
     plots: HashMap<u32, Option<fields::Plot>>,
     fields_tried: f64,
+    /// A car breaks down round a player whenever none is (`breakdown.rs`; `due` aside: the
+    /// screenshots' `BREAKDOWNS`, tests); when it last tried, and the window one last
+    /// broke down in.
+    pub(super) breakdowns_always: bool,
+    breakdowns_tried: f64,
+    broke: Option<u32>,
     /// The first cars may appear nearer, before anything is seen.
     started: bool,
 }
@@ -109,6 +115,9 @@ impl Spawner {
             fields_always: cfg!(feature = "shot") && std::env::var("TRACTORS").is_ok(),
             plots: HashMap::new(),
             fields_tried: f64::NEG_INFINITY,
+            breakdowns_always: cfg!(feature = "shot") && std::env::var("BREAKDOWNS").is_ok(),
+            breakdowns_tried: f64::NEG_INFINITY,
+            broke: None,
             started: false,
         }
     }
@@ -218,6 +227,21 @@ pub(super) fn populate(
                 (now, hour),
             );
         }
+        // Now and then a car broken down on the motorway's hard shoulder.
+        if around.most > 0 && now >= spawner.breakdowns_tried + breakdown::TRIES {
+            spawner.breakdowns_tried = now;
+            let window = breakdown::due(now).filter(|&w| spawner.broke != Some(w));
+            if (spawner.breakdowns_always || window.is_some())
+                && around.break_down(
+                    &mut commands,
+                    (&catalogue, &network, &terrain),
+                    &mut spawner,
+                    &mut numbers,
+                )
+            {
+                spawner.broke = window.or(spawner.broke);
+            }
+        }
     }
     spawner.started |= started && !players.is_empty();
 }
@@ -278,7 +302,7 @@ impl Around<'_> {
         let mut tractors = vec![0usize; centres.len()];
         for &(entity, car) in self.cars {
             let p = car.body.position.xz();
-            let reach = if car.driver.is_some() || car.work.is_some() {
+            let reach = if car.driver.is_some() || car.work.is_some() || car.broken {
                 DESPAWN
             } else {
                 DESPAWN_CRASHED
@@ -287,8 +311,9 @@ impl Around<'_> {
                 commands.entity(entity).despawn();
                 continue;
             }
-            // (A field tractor isn't on the roads: `work_fields`.)
-            if car.work.is_some() {
+            // (A field tractor isn't on the roads: `work_fields`; nor one broken down on the
+            // shoulder: `break_down`.)
+            if car.work.is_some() || car.broken {
                 continue;
             }
             let busy = (car.driver.as_ref())
@@ -519,6 +544,68 @@ impl Around<'_> {
             car,
             self.realm,
         ));
+    }
+}
+
+impl Around<'_> {
+    /// A car broken down on the motorway's hard shoulder (`breakdown.rs`) round the first
+    /// player with none round them and a carriageway in the ring cars appear in, out of
+    /// everyone's sight. Whether one did.
+    fn break_down(
+        &self,
+        commands: &mut Commands,
+        (catalogue, network, terrain): (&Shared, &Network, &Terrain),
+        spawner: &mut Spawner,
+        numbers: &mut CarNumbers,
+    ) -> bool {
+        let centres = self.centres;
+        let nearest =
+            |p: Vec2| (centres.iter().map(|c| c.distance(p))).fold(f32::INFINITY, f32::min);
+        // (By a hash, so the cars' rolls stay as they were.)
+        let mut rng = Rng(spawner.rng.0 ^ 0x9e37_79b9_7f4a_7c15 | 1);
+        for &center in centres {
+            if (self.cars.iter())
+                .any(|(_, car)| car.broken && car.body.position.xz().distance(center) <= DESPAWN)
+            {
+                continue;
+            }
+            let ring: Vec<usize> = (spawner.near(center, SPAWN_FAR))
+                .filter(|&i| {
+                    let (leg, s, p) = spawner.spots[i];
+                    spawner.busy[i] == Busy::Motorway
+                        && nearest(p) > SPAWN_NEAR
+                        && breakdown::may(network, leg, s)
+                })
+                .collect();
+            for _ in 0..ring.len().min(4) {
+                let i = ring[((rng.next() * ring.len() as f32) as usize).min(ring.len() - 1)];
+                let (leg, s, _) = spawner.spots[i];
+                let Some(place) = breakdown::place((network, terrain), leg, s)
+                    .filter(|&(p, _)| nearest(p) > SPAWN_NEAR)
+                else {
+                    continue;
+                };
+                let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
+                let factory: Vec<usize> = (0..catalogue.paints.len())
+                    .filter(|&paint| !catalogue.paints[paint].shop)
+                    .collect();
+                let paint = if factory.is_empty() {
+                    catalogue.chassis[chassis].paint
+                } else {
+                    factory[(rng.next() * factory.len() as f32) as usize % factory.len()]
+                };
+                let mut car =
+                    TrafficCar::broken_down((catalogue, terrain), (chassis, paint), place);
+                car.id = numbers.take();
+                commands.spawn((
+                    Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
+                    car,
+                    self.realm,
+                ));
+                return true;
+            }
+        }
+        false
     }
 }
 
