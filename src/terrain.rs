@@ -790,7 +790,8 @@ impl Terrain {
     /// Height and upward normal of the ground at (x, z) beneath any bridge: the roads
     /// where there are any, else the terrain.
     pub fn sample(&self, x: f32, z: f32) -> (f32, Vec3) {
-        let ground = self.ground(x, z, f32::NEG_INFINITY);
+        // (No surface: finding it is the lookups of the lots and drives near.)
+        let ground = self.ground_and_roads(x, z, f32::NEG_INFINITY, false).0;
         (ground.height, ground.normal)
     }
 
@@ -811,7 +812,7 @@ impl Terrain {
     /// roads covering the point (blended where they overlap, see `ROAD_FADE`), else the
     /// terrain (and its land use, or a waterway on it).
     pub fn ground(&self, x: f32, z: f32, y: f32) -> Ground {
-        self.ground_and_roads(x, z, y).0
+        self.ground_and_roads(x, z, y, true).0
     }
 
     /// `ground`, and the height of the roads on the ground there (blended), if any cover
@@ -835,7 +836,8 @@ impl Terrain {
         })
     }
 
-    fn ground_and_roads(&self, x: f32, z: f32, y: f32) -> (Ground, Option<f32>) {
+    /// (Off the roads, the surface is found only if `surface` says: else it's asphalt.)
+    fn ground_and_roads(&self, x: f32, z: f32, y: f32, surface: bool) -> (Ground, Option<f32>) {
         let p = Vec2::new(x, z);
         // Per road covering it or within `JOIN_REACH` of it, the segment it reaches
         // furthest over the point with: (road, how far inside its edge, segment, how far
@@ -994,7 +996,9 @@ impl Terrain {
         }
         let below = roads.or(corner).unwrap_or_else(|| {
             let (height, normal) = self.land(x, z);
-            let surface = if water {
+            let surface = if !surface {
+                Surface::default()
+            } else if water {
                 Surface::Water
             } else if let Some(lot) = self.lot_at(p) {
                 lot.kind.surface()

@@ -152,12 +152,17 @@ impl Fences {
 
     /// The fence pieces of one chunk.
     pub fn mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh) {
+        // (A piece mostly starts where the one before ended: its ground found once.)
+        let mut last: Option<(Vec2, f32)> = None;
         for piece in &self.by_chunk[index] {
             let fence = &terrain.fences[piece.fence];
-            let (a, b) = (
-                piece.a.extend(ground(terrain, piece.a)).xzy(),
-                piece.b.extend(ground(terrain, piece.b)).xzy(),
-            );
+            let ya = match last {
+                Some((p, y)) if p == piece.a => y,
+                _ => ground(terrain, piece.a),
+            };
+            let yb = ground(terrain, piece.b);
+            last = Some((piece.b, yb));
+            let (a, b) = (piece.a.extend(ya).xzy(), piece.b.extend(yb).xzy());
             draw(mesh, fence.kind, fence.height, a, b, piece.last);
         }
     }

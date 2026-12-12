@@ -173,7 +173,7 @@ impl Terrain {
         }
         near.sort_unstable();
         near.dedup();
-        let roads_at = |p: Vec2| self.ground_and_roads(p.x, p.y, f32::NEG_INFINITY).1;
+        let roads_at = |p: Vec2| self.ground_and_roads(p.x, p.y, f32::NEG_INFINITY, false).1;
         let height = |p: Vec3| -> f32 {
             let q = p.xz();
             if let Some(h) = roads_at(q) {
