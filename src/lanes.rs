@@ -1146,7 +1146,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((ways.len(), swapped, tapers), (138, 52, 56));
+        assert_eq!((ways.len(), swapped, tapers), (150, 56, 56));
         assert!(short <= 6, "{short} tapers shortened");
         // Every 5 m, the edge to the nearest edge of a carriageway the other way.
         let (mut least, mut at) = (f32::MAX, bevy::math::Vec2::ZERO);

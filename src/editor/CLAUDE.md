@@ -238,7 +238,9 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   paths and rails alike; to everything after it is a mapped bridge. The lower way lies
   on the ground. A tunnel longer than `UNDERPASS` is a real one (none on Gerach): a
   road's lies on the ground as mapped with nothing over it bridged, a path's is left
-  out. Test: the bake's `a_road_over_a_tunnel_keeps_its_level`.
+  out. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`, Gerach's
+  `the_motorway_keeps_its_level_over_what_passes_under` and
+  `nothing_crosses_the_motorway_at_grade`.
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): roads of their own
   (`Road::raised`, paths) on the road's edge + `KERB`, always with the road on their
   left (`kerbed`: the left edge is the kerb), lowered where roads and paths cross. A

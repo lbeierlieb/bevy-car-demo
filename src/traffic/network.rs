@@ -2368,4 +2368,89 @@ mod tests {
             }
         }
     }
+
+    /// Nothing crosses the motorway at grade: where another edge's lane crosses a
+    /// carriageway's without a junction (no node shared), one runs on a bridge's deck well
+    /// above the other. OSM maps an underpass with only the lower way, in a tunnel: the
+    /// bake makes the carriageway a bridge there (the reported one: an unclassified road
+    /// under both carriageways near x 11023, z -8900).
+    #[test]
+    fn nothing_crosses_the_motorway_at_grade() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let lanes = |e: &Edge| -> Vec<Vec<Vec2>> {
+            (e.lanes.iter().chain(e.turns.iter().flatten().flatten()))
+                .map(|l| l.points.clone())
+                .collect()
+        };
+        let bounds = |e: &Edge| {
+            let all = lanes(e);
+            let points = all.iter().flatten();
+            let lo = points.clone().fold(Vec2::MAX, |a, &p| a.min(p));
+            let hi = points.fold(Vec2::MIN, |a, &p| a.max(p));
+            (lo, hi)
+        };
+        let boxes: Vec<(Vec2, Vec2)> = network.edges.iter().map(bounds).collect();
+        // The surface an edge's lane is on at `p`: its bridge's deck, or under any.
+        let level = |e: &Edge, p: Vec2| {
+            let y = if e.bridge {
+                f32::INFINITY
+            } else {
+                f32::NEG_INFINITY
+            };
+            terrain.ground(p.x, p.y, y).height
+        };
+        let reported = Vec2::new(11023.0, -8900.0);
+        let (mut crossings, mut near_reported, mut least) = (0, 0, f32::INFINITY);
+        for (a, carriageway) in network.edges.iter().enumerate() {
+            if !carriageway.carriageway {
+                continue;
+            }
+            let (lo, hi) = boxes[a];
+            for (b, other) in network.edges.iter().enumerate() {
+                let (olo, ohi) = boxes[b];
+                if other.carriageway
+                    || other.ends.iter().any(|n| carriageway.ends.contains(n))
+                    || olo.cmpgt(hi).any()
+                    || ohi.cmplt(lo).any()
+                {
+                    continue;
+                }
+                for (s, t) in lanes(carriageway)
+                    .iter()
+                    .flat_map(|l| l.windows(2))
+                    .flat_map(|s| lanes(other).into_iter().map(move |o| (s, o)))
+                {
+                    for t in t.windows(2) {
+                        let (r, q) = (s[1] - s[0], t[1] - t[0]);
+                        let d = r.perp_dot(q);
+                        if d.abs() < 1e-9 {
+                            continue;
+                        }
+                        let u = (t[0] - s[0]).perp_dot(q) / d;
+                        let v = (t[0] - s[0]).perp_dot(r) / d;
+                        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                            continue;
+                        }
+                        let p = s[0] + r * u;
+                        let apart = (level(carriageway, p) - level(other, p)).abs();
+                        assert!(
+                            apart > 3.0,
+                            "a lane of road #{} crosses the carriageway #{} at {p} {apart:.1} m apart",
+                            other.road,
+                            carriageway.road
+                        );
+                        crossings += 1;
+                        near_reported += usize::from(p.distance(reported) < 40.0);
+                        least = least.min(apart);
+                    }
+                }
+            }
+        }
+        println!("{crossings} crossings of carriageways' lanes, at least {least:.1} m apart");
+        assert!(
+            near_reported > 0,
+            "nothing passes under the motorway near {reported}"
+        );
+    }
 }

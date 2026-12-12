@@ -371,3 +371,126 @@ fn land_creases() {
         );
     }
 }
+
+/// Where a road or path passes under the motorway without a bridge mapped over it (OSM
+/// maps such underpasses with only the lower way, in a tunnel: the bake makes the
+/// carriageway a bridge there), both carriageways keep their own level: at any crossing of
+/// a carriageway's centreline by another road's (mapped bridges either way too), within
+/// 30 m of it neither dips below the vertical curve its heights 30–50 m before and after
+/// make. (Laid as mapped, they dipped 0.4–0.9 m below it, 1.4–1.6 m below the chord.)
+#[test]
+fn the_motorway_keeps_its_level_over_what_passes_under() {
+    let terrain = Terrain::baked();
+    let roads = &terrain.roads;
+    let bounds = |r: &Road| {
+        let lo = r.points.iter().fold(Vec2::MAX, |a, &p| a.min(p));
+        let hi = r.points.iter().fold(Vec2::MIN, |a, &p| a.max(p));
+        (lo - Vec2::splat(1.0), hi + Vec2::splat(1.0))
+    };
+    let boxes: Vec<(Vec2, Vec2)> = roads.iter().map(bounds).collect();
+    let carriageways: Vec<usize> = (0..roads.len()).filter(|&r| roads[r].shoulder).collect();
+    // Where another road's centreline crosses a carriageway's, sharing no point with it:
+    // the point and the carriageway's direction there.
+    let mut crossings: Vec<(Vec2, Vec2)> = Vec::new();
+    for &a in &carriageways {
+        let (lo, hi) = boxes[a];
+        for (b, other) in roads.iter().enumerate() {
+            let (olo, ohi) = boxes[b];
+            if other.shoulder
+                || other.raised
+                || other.kind == RoadKind::Water
+                || olo.cmpgt(hi).any()
+                || ohi.cmplt(lo).any()
+                || roads[a].points.iter().any(|p| other.points.contains(p))
+            {
+                continue;
+            }
+            for s in roads[a].points.windows(2) {
+                for t in other.points.windows(2) {
+                    let (r, q) = (s[1] - s[0], t[1] - t[0]);
+                    let d = r.perp_dot(q);
+                    if d.abs() < 1e-9 {
+                        continue;
+                    }
+                    let u = (t[0] - s[0]).perp_dot(q) / d;
+                    let v = (t[0] - s[0]).perp_dot(r) / d;
+                    if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                        crossings.push((s[0] + r * u, r.normalize()));
+                    }
+                }
+            }
+        }
+    }
+    // The underpass of the report (an unclassified road under both carriageways).
+    let reported = Vec2::new(11023.0, -8900.0);
+    assert!(
+        (crossings.iter()).any(|(c, _)| c.distance(reported) < 40.0),
+        "no crossing found near {reported}"
+    );
+    let mut worst = (0.0f32, Vec2::ZERO);
+    for &(at, direction) in &crossings {
+        // The carriageway's centreline points (any road of it) near the line through the
+        // crossing, as (along, height).
+        let mut samples: Vec<(f32, f32)> = Vec::new();
+        for &r in &carriageways {
+            let road = &roads[r];
+            for (i, &p) in road.points.iter().enumerate() {
+                let (along, off) = ((p - at).dot(direction), direction.perp_dot(p - at));
+                let j = (i + 1).min(road.points.len() - 1);
+                let heading = (road.points[j] - road.points[j.saturating_sub(1)]).normalize();
+                if along.abs() <= 50.0 && off.abs() < 3.0 && heading.dot(direction).abs() > 0.9 {
+                    samples.push((along, road.heights[i]));
+                }
+            }
+        }
+        // The vertical curve its heights 30–50 m before and after make (a parabola,
+        // least squares), and how far below it the carriageway lies between.
+        let outer = || samples.iter().filter(|s| s.0.abs() >= 30.0);
+        if outer().filter(|s| s.0 < 0.0).count() < 10 || outer().filter(|s| s.0 > 0.0).count() < 10
+        {
+            continue;
+        }
+        let mut m = [[0.0f64; 4]; 3];
+        for &(along, height) in outer() {
+            let s = along as f64 / 50.0;
+            let row = [1.0, s, s * s];
+            for i in 0..3 {
+                for j in 0..3 {
+                    m[i][j] += row[i] * row[j];
+                }
+                m[i][3] += row[i] * height as f64;
+            }
+        }
+        for i in 0..3 {
+            for k in i + 1..3 {
+                let f = m[k][i] / m[i][i];
+                for j in i..4 {
+                    m[k][j] -= f * m[i][j];
+                }
+            }
+        }
+        let mut c = [0.0f64; 3];
+        for i in (0..3).rev() {
+            c[i] = (m[i][3] - (i + 1..3).map(|j| m[i][j] * c[j]).sum::<f64>()) / m[i][i];
+        }
+        for &(along, height) in &samples {
+            let s = along as f64 / 50.0;
+            let dip = (c[0] + c[1] * s + c[2] * s * s) as f32 - height;
+            if dip > worst.0 {
+                worst = (dip, at);
+            }
+        }
+    }
+    println!(
+        "{} crossings of the carriageways; the deepest dip {:.2} m at {}",
+        crossings.len(),
+        worst.0,
+        worst.1
+    );
+    assert!(
+        worst.0 < 0.3,
+        "a carriageway dips {:.2} m at {}",
+        worst.0,
+        worst.1
+    );
+}

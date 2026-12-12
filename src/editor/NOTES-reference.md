@@ -17,15 +17,15 @@ max is always ~90° (walls, cut edges), so read the high percentiles.
 
 | creases per km² | >5° | >10° | >15° | >20° |
 |---|---|---|---|---|
-| near roads | 28915 | 7017 | 2474 | 993 |
-| farther | 21249 | 5603 | 1990 | 818 |
-| coarse chunks | ~8290 | ~3017 | ~1603 | ~755 |
+| near roads | 28353 | 7027 | 2548 | 1044 |
+| farther | 11701 | 3012 | 1000 | 399 |
+| coarse chunks | 4478 | 1330 | 580 | 158 |
 
 | breakover | 0° | 45° | 90° | 135° |
 |---|---|---|---|---|
-| share > 5° | 2.63 % | 2.67 % | 2.56 % | 2.50 % |
-| share > 10° | 0.54 % | 0.53 % | 0.53 % | 0.45 % |
-| p99.99 | 31.3° | 31.4° | 29.8° | 29.9° |
+| share > 5° | 2.70 % | 2.87 % | 2.57 % | 2.56 % |
+| share > 10° | 0.61 % | 0.65 % | 0.62 % | 0.60 % |
+| p99.99 | 51.9° | 59.5° | 57.0° | 59.7° |
 
 - With a fixed a–d diagonal and no Gaussian there were 2.7 times the creases over 5°
   near roads, and breakovers differed by direction (worst at 135°). The simpler rule
