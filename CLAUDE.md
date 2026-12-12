@@ -195,6 +195,11 @@ essentials) and the hints over the road (`Hint::ALL`).
   "oom-kill" in `journalctl --user`), a full test run by hand with
   `RUST_TEST_THREADS=8` as `check.sh` does. Subagents that build go one after another,
   in `/repo`, never side by side in worktrees of their own.
+- The RAM-backed root fills up over days and that memory is never freed: past sessions'
+  scratch and transcripts (`/tmp/claude-1000/-repo/<session>`,
+  `~/.claude/projects/-repo/<session>*`, keeping the memory folder) and a stray
+  `~/.cargo/registry` (unused). When `df /` passes about 2 GB, ask the user before
+  deleting them; full test runs get OOM-killed otherwise.
 - Never search the whole filesystem (`find /` and the like): `/nix/store` is shared from
   the host over virtiofs, and walking it exhausts the host's file descriptors (every
   program then fails with "cannot open shared object file: Error 23"). To recover, push
