@@ -451,6 +451,7 @@ fn a_car_stops_at_a_fence_and_a_guard_rail() {
         // One piece across the way, 10 m ahead.
         let fence = Fence {
             kind,
+            generated: false,
             height,
             points: vec![Vec2::new(-1.2, -10.0), Vec2::new(1.2, -10.0)],
         };

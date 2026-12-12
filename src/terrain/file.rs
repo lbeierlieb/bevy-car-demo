@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 35 {
+        if version != 36 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -427,14 +427,15 @@ impl Terrain {
         let mut fences = Vec::with_capacity(count);
         for _ in 0..fences.capacity() {
             let byte = r.u8()?;
-            let kind =
-                FenceKind::from_byte(byte).ok_or_else(|| format!("no fence is of kind {byte}"))?;
+            let kind = FenceKind::from_byte(byte & 0x7f)
+                .ok_or_else(|| format!("no fence is of kind {byte}"))?;
             let height = r.f32()?;
             let points = (0..r.count(8)?)
                 .map(|_| r.point(&layout))
                 .collect::<Result<_, _>>()?;
             fences.push(Fence {
                 kind,
+                generated: byte & 0x80 != 0,
                 height,
                 points,
             });

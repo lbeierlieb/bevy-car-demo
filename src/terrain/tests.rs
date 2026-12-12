@@ -551,3 +551,71 @@ fn fences_keep_off_drives_and_roads() {
         );
     }
 }
+
+/// No two fences, walls or hedges run alongside each other nearer than `NEAR` over more
+/// than `LONGEST` (a plot's front fence and the border of the plot beside, two plots'
+/// fronts overlapping): one border per edge. (The bake's fences, against each other and
+/// the map's: the map has walls and guard rails in pairs, mapped so.)
+#[test]
+fn no_two_fences_run_alongside_each_other() {
+    const NEAR: f32 = 1.4;
+    const LONGEST: f32 = 3.0;
+    const STEP: f32 = 0.5;
+    let terrain = Terrain::baked();
+    // Points along every fence: (fence, place, way).
+    // A point along a fence: the fence, the place, the way it runs.
+    type Along = (usize, Vec2, Vec2);
+    let mut cells: std::collections::HashMap<(i32, i32), Vec<Along>> = Default::default();
+    let cell = |p: Vec2| ((p.x / 2.0).floor() as i32, (p.y / 2.0).floor() as i32);
+    let mut points = Vec::new();
+    for (k, fence) in terrain.fences.iter().enumerate() {
+        let n = fence.points.len();
+        for (i, w) in fence.points.windows(2).enumerate() {
+            // (Over a few points: the bake's front fences step.)
+            let way = (fence.points[(i + 3).min(n - 1)] - fence.points[i.saturating_sub(2)])
+                .normalize_or_zero();
+            let steps = (w[0].distance(w[1]) / STEP).ceil().max(1.0) as usize;
+            for i in 0..steps {
+                let p = w[0].lerp(w[1], i as f32 / steps as f32);
+                cells.entry(cell(p)).or_default().push((k, p, way));
+                points.push((k, p, way));
+            }
+        }
+    }
+    let mut alongside: std::collections::HashMap<(usize, usize), f32> = Default::default();
+    for &(k, p, way) in &points {
+        let c = cell(p);
+        let mut others = std::collections::BTreeSet::new();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for &(j, q, other) in cells.get(&(c.0 + dx, c.1 + dz)).into_iter().flatten() {
+                    let made = terrain.fences[j].generated || terrain.fences[k].generated;
+                    if j != k && made && q.distance(p) < NEAR && way.dot(other).abs() > 0.94 {
+                        others.insert(j);
+                    }
+                }
+            }
+        }
+        for j in others {
+            *alongside.entry((k.min(j), k.max(j))).or_default() += STEP / 2.0;
+        }
+    }
+    let mut long: Vec<_> = (alongside.into_iter())
+        .filter(|&(_, length)| length > LONGEST)
+        .map(|((a, b), length)| {
+            let (a, b) = (&terrain.fences[a], &terrain.fences[b]);
+            (a.kind, a.points[0], b.kind, b.points[0], length)
+        })
+        .collect();
+    long.sort_by(|a, b| b.4.total_cmp(&a.4));
+    println!(
+        "{} pairs alongside: {:?}",
+        long.len(),
+        &long[..long.len().min(20)]
+    );
+    assert!(
+        long.is_empty(),
+        "{} pairs of fences alongside each other",
+        long.len()
+    );
+}

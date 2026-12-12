@@ -85,7 +85,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&35u32.to_le_bytes());
+        out.extend_from_slice(&36u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());

@@ -97,6 +97,8 @@ in the obstacle grid.
 - User's decisions: solid (not breakable), gates open, no trenches, no generated rails
   along roads; generated garden fences and hedges (the plots' borders) are allowed,
   solid like the map's.
+- Hedges are drawn with a rounded top and a height and width that wander a little along
+  them (`fences::hedge`); solid as a box all the same.
 - Bridges draw their own railings, so mapped barriers never stand on the ground under
   or along a bridge: `drop_on_bridges` (after the motorway is widened, so decks have
   their real width) drops stretches along a deck's edge and stretches of barriers tagged
@@ -114,6 +116,11 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   wooden panel fence (user's decision: a mix of tall and low); towards fields a hedge or
   a wire fence. Mapped barriers win. All go into the map's fence list (solid as any),
   `OFF_ROAD` off a road's edge (the AI drivers' lines keep that far off obstacles).
+- No stubs, no doubles (`plots::one_border`, `plots::attached`): a border's stretch under
+  `SHORTEST` is dropped; borders alongside each other nearer than `SAME_BORDER` are one
+  (the front fences too); a side or rear border whose ends meet nothing is dropped.
+  `no_two_fences_run_alongside_each_other` checks Gerach (the bake's fences carry
+  `Fence::generated`: the map's own walls and guard rails stand in pairs).
 - Small untagged buildings (`OUTBUILDING_AREA`), garages and sheds near a house are its
   outbuildings: no plot of their own. Plain buildings (shops, schools, industry) and
   churches get none; a house over `BIG_HOUSE` one without a drive (decided by Claude, to

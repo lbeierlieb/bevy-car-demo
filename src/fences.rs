@@ -58,6 +58,9 @@ impl FenceKind {
 #[derive(Clone)]
 pub struct Fence {
     pub kind: FenceKind,
+    /// Made by the bake (a plot's border, a front garden's fence, a field's hedge), not
+    /// mapped.
+    pub generated: bool,
     /// Height above the ground (m).
     pub height: f32,
     pub points: Vec<Vec2>,
@@ -186,10 +189,63 @@ fn draw(mesh: &mut FlatMesh, kind: FenceKind, h: f32, a: Vec3, b: Vec3, last: bo
             slab(mesh, a, b, -FOOTING, h, 0.04, BOARDS);
         }
         FenceKind::Wall => slab(mesh, a, b, -FOOTING, h, kind.thickness(), STONE),
-        FenceKind::Hedge => slab(mesh, a, b, -FOOTING, h, kind.thickness(), LEAVES),
+        FenceKind::Hedge => hedge(mesh, a, b, h, kind.thickness()),
         FenceKind::GuardRail => {
             posts(mesh, 0.1, h - 0.05, STEEL);
             slab(mesh, a, b, h - 0.33, h, 0.06, STEEL);
+        }
+    }
+}
+
+/// How much a hedge's height and width wander (shares of them), and how far down its
+/// rounded top's shoulders are (a share of its height) and how narrow its crown (a share
+/// of its width).
+const HEDGE_WANDER: f32 = 0.08;
+const HEDGE_SHOULDER: f32 = 0.2;
+const HEDGE_CROWN: f32 = 0.45;
+
+/// A wobble in [-1, 1] at a place, the same for every piece ending there (so a hedge's
+/// pieces meet).
+fn wobble(p: Vec3, salt: u32) -> f32 {
+    let (x, z) = ((p.x * 2.0).round() as i32, (p.z * 2.0).round() as i32);
+    let n = (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663) ^ salt;
+    crate::terrain::hash(n) * 2.0 - 1.0
+}
+
+/// A hedge from ground point `a` to `b`, about `h` tall and `thickness` wide: upright
+/// sides, a rounded top (shoulders sloping in to a narrower crown), its height and width
+/// wandering a little along it. No bottom.
+fn hedge(mesh: &mut FlatMesh, a: Vec3, b: Vec3, h: f32, thickness: f32) {
+    let along = (b - a).with_y(0.0).normalize_or(Vec3::X);
+    let across = Vec3::new(-along.z, 0.0, along.x);
+    // The cross-section at an end: from the bottom left over the top to the bottom right.
+    let profile = |end: Vec3| -> [Vec3; 6] {
+        let height = h * (1.0 + HEDGE_WANDER * wobble(end, 1));
+        let half = thickness / 2.0 * (1.0 + HEDGE_WANDER * wobble(end, 2));
+        let shoulder = height * (1.0 - HEDGE_SHOULDER);
+        let at = |side: f32, up: f32| end + across * side + Vec3::Y * up;
+        [
+            at(-half, -FOOTING),
+            at(-half, shoulder),
+            at(-half * HEDGE_CROWN, height),
+            at(half * HEDGE_CROWN, height),
+            at(half, shoulder),
+            at(half, -FOOTING),
+        ]
+    };
+    let (p, q) = (profile(a), profile(b));
+    let middle = (a + b) / 2.0 + Vec3::Y * h / 2.0;
+    for i in 0..5 {
+        let outward = ((p[i] + p[i + 1] + q[i] + q[i + 1]) / 4.0 - middle).with_y(
+            // (The top faces up, the sides out.)
+            if i == 2 { 1.0 } else { 0.0 },
+        );
+        mesh.facing([p[i], p[i + 1], q[i]], LEAVES, outward);
+        mesh.facing([p[i + 1], q[i + 1], q[i]], LEAVES, outward);
+    }
+    for (ends, outward) in [(p, -along), (q, along)] {
+        for i in 1..5 {
+            mesh.facing([ends[0], ends[i], ends[i + 1]], LEAVES, outward);
         }
     }
 }
@@ -269,6 +325,7 @@ mod tests {
     fn fences_come_in_short_pieces_with_a_post_at_the_end() {
         let fence = Fence {
             kind: FenceKind::Rails,
+            generated: false,
             height: 1.2,
             points: vec![Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 1.0)],
         };

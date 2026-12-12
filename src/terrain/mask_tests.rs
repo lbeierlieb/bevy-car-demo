@@ -17,7 +17,7 @@ fn two_groups(lake: Option<u32>) -> Vec<u8> {
     };
     let mut out = Vec::new();
     out.extend_from_slice(b"CSTR");
-    out.extend_from_slice(&35u32.to_le_bytes());
+    out.extend_from_slice(&36u32.to_le_bytes());
     out.extend_from_slice(&4f32.to_le_bytes());
     out.extend_from_slice(&n.to_le_bytes());
     out.extend_from_slice(&0f32.to_le_bytes());
