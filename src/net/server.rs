@@ -112,6 +112,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<Contacts>()
             .init_resource::<Load>()
             .insert_resource(Time::<Fixed>::from_hz(crate::sim::CHASSIS_HZ))
+            .add_systems(PreUpdate, intake.run_if(resource_exists::<Server>))
             .add_systems(
                 Update,
                 (
@@ -401,6 +402,9 @@ pub struct Peer {
     logging_in: bool,
     /// When they were last heard from (s).
     heard: f64,
+    /// What they sent since the last frame besides their inputs (`intake` takes those),
+    /// for `receive` (none: something that couldn't be read).
+    inbox: VecDeque<Option<ToServer>>,
     /// When they last tuned their car from its laptop (s; `stash::laptop_tune`).
     pub retuned: f64,
     /// Their car's latest state as the server drives it (`step_shadows`), and its looks
@@ -486,6 +490,7 @@ impl Peer {
             logging_in: false,
             // (Always heard from: never frozen or dropped.)
             heard: f64::INFINITY,
+            inbox: VecDeque::new(),
             retuned: f64::NEG_INFINITY,
             state: None,
             looks: None,
@@ -578,6 +583,63 @@ fn keep_time(server: Res<Server>, time: Res<Time<Real>>, mut daytime: ResMut<Day
     };
 }
 
+/// How much time a server frame may make up for at once (s): a stall of the server's
+/// thread up to this long costs no step (Bevy's own limit, a quarter of a second, dropped
+/// the rest: the server's steps fell behind the players' for good, and their cars were
+/// pulled back as the offsets followed).
+const MOST_BEHIND: f64 = 5.0;
+/// A frame making up for more steps than this followed a stall of the server's own.
+const STALLED: u32 = 8;
+
+/// Reads what every player sent since the last frame before the frame's steps run, so the
+/// steps a stall makes up for are driven with the inputs that came for them meanwhile:
+/// the inputs are taken (`Shadow::take_inputs`, how early they came counted against the
+/// step the server reaches this frame; not at all after a stall, which says nothing of
+/// the way to the player), the rest is left for `receive`.
+fn intake(
+    (tick, catalogue): (Res<Tick>, Res<Current>),
+    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
+    mut virtual_time: ResMut<Time<Virtual>>,
+    mut peers: Query<&mut Peer>,
+) {
+    let most = Duration::from_secs_f64(MOST_BEHIND);
+    if virtual_time.max_delta() != most {
+        virtual_time.set_max_delta(most);
+    }
+    let lost = time.delta().saturating_sub(virtual_time.delta());
+    if !lost.is_zero() {
+        warn!(
+            "The server's frame took {:.1} s: {:.1} s of steps lost",
+            time.delta_secs_f64(),
+            lost.as_secs_f64()
+        );
+    }
+    // The steps this frame runs (`Time<Fixed>` takes the frame's time up after this).
+    let owed = fixed.overstep() + virtual_time.delta();
+    let steps = (owed.as_secs_f64() / fixed.timestep().as_secs_f64()) as u32;
+    let (due, stalled) = (tick.0.wrapping_add(steps), steps > STALLED);
+    let now = now(&time);
+    for mut peer in &mut peers {
+        let peer = &mut *peer;
+        while let Some(bytes) = peer.link.receive() {
+            let message = decode_with::<ToServer>(&bytes, Some(&catalogue));
+            if message.is_some() {
+                peer.heard = now;
+            }
+            match message {
+                Some(ToServer::Inputs { last, inputs })
+                    if peer.name.is_some() && !peer.carless() =>
+                {
+                    if !inputs.is_empty() {
+                        peer.shadow.take_inputs(last, &inputs, due, stalled);
+                    }
+                }
+                message => peer.inbox.push_back(message),
+            }
+        }
+    }
+}
+
 fn accept(
     mut commands: Commands,
     mut server: ResMut<Server>,
@@ -594,6 +656,7 @@ fn accept(
             account: None,
             logging_in: false,
             heard: now(&time),
+            inbox: VecDeque::new(),
             retuned: f64::NEG_INFINITY,
             state: None,
             looks: None,
@@ -664,7 +727,8 @@ fn send_map(
     }
 }
 
-/// Reads what every player said, and lets go of the ones who left or fell silent.
+/// Takes up what every player said (read by `intake`), and lets go of the ones who left or
+/// fell silent.
 #[allow(clippy::too_many_arguments)]
 fn receive(
     mut commands: Commands,
@@ -741,15 +805,14 @@ fn receive(
                 }
             }
         }
-        while let Some(bytes) = peer.link.receive() {
-            let Some(message) = decode_with::<ToServer>(&bytes, Some(&catalogue)) else {
+        while let Some(message) = peer.inbox.pop_front() {
+            let Some(message) = message else {
                 let why = "Your game sent something the server couldn't read";
                 warn!("Player {}: {why}; dropped", peer.id);
                 peer.tell(&ToClient::Refused(why.to_string()));
                 peer.link.close();
                 break;
             };
-            peer.heard = now;
             match message {
                 ToServer::Hello {
                     protocol,
@@ -958,9 +1021,11 @@ fn receive(
                 | ToServer::Dyno(_)
                     if peer.carless() => {}
                 ToServer::Dyno(ask) => peer.shadow.dyno(ask),
+                // (Those that came before the player was let in, or had a car: `intake`
+                // takes the rest.)
                 ToServer::Inputs { last, inputs } => {
                     if !inputs.is_empty() {
-                        peer.shadow.take_inputs(last, &inputs, tick.0);
+                        peer.shadow.take_inputs(last, &inputs, tick.0, false);
                     }
                 }
                 ToServer::Fill { grade, litres } => {

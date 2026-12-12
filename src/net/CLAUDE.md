@@ -39,8 +39,9 @@ parameters, purchases).
     (`Car::keep_settings`), or later presses look old and count for nothing.
   - Effects outside the car's state that follow a press are made only where a step is
     first driven: `ReverseRefused` by the game's `drive` system, not by `reconcile` or the
-    remote copies. The server drives one step a tick, so its per-step work (logs, drag
-    clocks, contacts) never runs twice.
+    remote copies. The server's per-step work (logs, drag clocks, contacts) runs once a
+    tick, after that tick's steps of the car (one; two while catching up, `CATCH_UP`), so
+    it never runs twice for a step driven again.
 - `snapshot.rs`: the `snapshot!` macro lists a struct's state fields in its own module.
   Every saved state must load (an infinite value needs an `unbounded` field);
   `snapshot::load` leaves the value as it was when it fails.
@@ -50,7 +51,23 @@ parameters, purchases).
   A late input moves the offset at once; spare margin goes back slowly. A missing input
   is guessed (the one before; nobody at the wheel after `HOLD`). The game's `pace`
   stretches its fixed timestep a little on `ToClient::Pace`; a step still simulates
-  `sim::STEP`.
+  `sim::STEP`. Rules (breaking one pulls the player's car back metres):
+  - The server's time never drops steps: its `Time<Virtual>` makes up for stalls up to
+    `MOST_BEHIND` (`server::intake` sets it; Bevy's default quarter second drops the
+    rest, and the numbering falls behind the players' for good). Anything lost is warned
+    about.
+  - Inputs are read before the steps (`server::intake`, `PreUpdate`; the rest of what
+    players send waits in `Peer::inbox` for `receive`), so the steps a stall makes up
+    for are driven with the inputs that came meanwhile, not guessed.
+  - The offset follows the way to the player, never the server: inputs read after a
+    stall (`STALLED`) are only kept. How early they came counts against the step the
+    server reaches that frame.
+  - Steps the offset moves on past (spare margin) are driven, `CATCH_UP` more a tick,
+    never skipped (`Shadow::step`): a skipped step leaves the car behind its numbering.
+    Moved back (inputs late), a step is driven again and the player's car is corrected
+    forward.
+  - `a_server_that_stalled_catches_up_with_our_inputs` and
+    `a_way_getting_quicker_moves_the_offset_without_pulling_our_car_back` hold these.
 - **The server's car** (`Shadow`): built from the player's `CarSpec` (maps stock, from
   `BakedMaps`, or baked on a low-priority thread), it waits until inputs reach the step
   due and it has somewhere to go (`anchor`). `start` puts it there at rest and tells the

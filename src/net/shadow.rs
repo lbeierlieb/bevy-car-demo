@@ -6,8 +6,10 @@
 //! The cars run on the server's clock, one step per server step (`Tick`), all at once. A
 //! player's steps are numbered by their game: the car is driven through step
 //! `tick + offset`, the offset set when their inputs first come so that they come `MARGIN`
-//! steps before they're needed, and moved once a second by however late they came at the
-//! worst (or much too early). How early they come is told back to the player
+//! steps before they're needed, moved back at once by however late they came, and on
+//! slowly when they come much too early (the steps it moves past driven all the same,
+//! never skipped). Inputs read after a stall of the server's own don't move it (see
+//! `take_inputs`). How early they come is told back to the player
 //! (`ToClient::Pace`), whose game then runs its clock a little faster or slower to keep
 //! them coming just in time. An input that isn't there in time is guessed (the one
 //! before); the presses in it, if it comes after all, count in the next step (they're
@@ -70,10 +72,13 @@ const TOO_EARLY: i32 = 240;
 /// many server steps, if they came more than `SLACK` earlier than `MARGIN` at the least,
 /// the offset moves back a `SHRINK`th of that (the way got quicker; slowly, since bursts
 /// come and go: taken back at once, the next burst came late, and the user's friend's
-/// steps were 70 % guessed).
+/// steps were 70 % guessed). The steps it moves past are driven all the same, `CATCH_UP`
+/// more a server step (`step`): skipped, the car fell behind its numbering, and the
+/// player's game pulled its car back by as much.
 const WINDOW: i32 = 120;
 const SLACK: i32 = 12;
 const SHRINK: i32 = 4;
+const CATCH_UP: i32 = 1;
 /// Without any input for this many steps, the player isn't driving the car (`Shadow::car`
 /// is none: a game that stopped sending them); without any for `HOLD` steps, it's driven as if
 /// nobody's at the wheel (until then, as with the last input: wifi pauses for a few tenths
@@ -170,6 +175,9 @@ pub struct Shadow {
     inputs: BTreeMap<u32, DriverInput>,
     /// The latest step an input came for.
     latest: Option<u32>,
+    /// The offset was set afresh: the car goes on from the step it now says, the steps
+    /// between not driven.
+    renumbered: bool,
     /// When the step under way began (between `step` and `finish_step`).
     started: Option<Instant>,
     /// The car's state when it was last checked (`recover`), and a buffer for the check.
@@ -377,9 +385,11 @@ impl Shadow {
         }
     }
 
-    /// The driver's inputs in the steps up to `last`, the latest last, come at server
-    /// step `tick`.
-    pub fn take_inputs(&mut self, last: u32, inputs: &[DriverInput], tick: u32) {
+    /// The driver's inputs in the steps up to `last`, the latest last, come by server
+    /// step `tick`. After a stall of the server's own (`stalled`: they came meanwhile,
+    /// when isn't known) they're only kept: the offset follows the way to the player,
+    /// never the server's hiccups.
+    pub fn take_inputs(&mut self, last: u32, inputs: &[DriverInput], tick: u32, stalled: bool) {
         let first = last.wrapping_sub(inputs.len() as u32 - 1);
         for (i, input) in inputs.iter().enumerate() {
             let step = first.wrapping_add(i as u32);
@@ -398,6 +408,7 @@ impl Shadow {
             .offset
             .map(|offset| after(new.wrapping_sub(offset), tick));
         match early {
+            Some(_) if stalled => {}
             Some(early) if (-TOO_LATE..=TOO_EARLY).contains(&early) => {
                 self.early = Some(self.early.map_or(early, |least| least.min(early)));
                 // (The car takes up the server's new numbering of its steps.)
@@ -422,6 +433,7 @@ impl Shadow {
                 // First inputs, or a game far off: from now on they come just in time.
                 if early.is_some() {
                     self.report.anchored += 1;
+                    self.renumbered = true;
                 }
                 self.offset = Some(last.wrapping_sub(tick.wrapping_add(MARGIN as u32)));
                 self.early = Some(MARGIN);
@@ -778,7 +790,9 @@ impl Shadow {
     /// Server step `tick`, ending at `time` (the server's clock): drives the copy through
     /// the player's step for it, in the wakes of `others` (the other cars' bodies and
     /// boxes as the step starts, see `slipstream`; none in a shop's scene or on a dyno).
-    /// The rest of the step, after the cars met, is `finish_step`.
+    /// Steps the offset moved on past (`SHRINK`) are driven too, `CATCH_UP` more a
+    /// server step until it's there, never skipped; moved back (inputs late), the step is
+    /// driven again. The rest of the step, after the cars met, is `finish_step`.
     pub fn step<'a>(
         &mut self,
         tick: u32,
@@ -789,10 +803,30 @@ impl Shadow {
         let (Some(_), Some(offset)) = (&self.car, self.offset) else {
             return false;
         };
-        let step = tick.wrapping_add(offset);
-        // (Not the step after the last when the offset was set afresh: the car goes on,
-        // and the player's game takes up the server's numbering of its state.)
+        let target = tick.wrapping_add(offset);
+        // (Not from the step after the last when the offset was set afresh: the car goes
+        // on, and the player's game takes up the server's numbering of its state.)
+        let behind = after(target, self.done);
+        let (first, count) = if self.renumbered || behind <= 1 {
+            (target, 1)
+        } else {
+            let count = behind.min(1 + CATCH_UP);
+            (self.done.wrapping_add(1), count as u32)
+        };
+        self.renumbered = false;
         let started = Instant::now();
+        self.time = time;
+        self.started = Some(started);
+        let others: Vec<(&RigidBody, &Obb)> = others.into_iter().collect();
+        let mut stepped = false;
+        for k in 0..count {
+            stepped |= self.drive_step(first.wrapping_add(k), terrain, &others);
+        }
+        stepped
+    }
+
+    /// Drives the copy through the player's step `step` (see `step`).
+    fn drive_step(&mut self, step: u32, terrain: &Terrain, others: &[(&RigidBody, &Obb)]) -> bool {
         let input = match self.inputs.get(&step) {
             Some(&input) => {
                 self.scene = input.away;
@@ -806,8 +840,6 @@ impl Shadow {
             }
         };
         self.done = step;
-        self.time = time;
-        self.started = Some(started);
         // On a dyno's rollers, the car isn't driven on the road.
         if self.roll(input.away) {
             // (Presses meanwhile count for nothing, as away from the wheel.)
@@ -853,7 +885,7 @@ impl Shadow {
         let air = if input.away {
             Air::CLEAR
         } else {
-            slipstream::air((&car.body, &car.setup.hull), others)
+            slipstream::air((&car.body, &car.setup.hull), others.iter().copied())
         };
         step_car_in(car, terrain, self.barriers.as_deref(), air, STEP);
         self.recover(terrain);
@@ -1126,7 +1158,7 @@ mod tests {
             offset: Some(0),
             ..default()
         };
-        shadow.take_inputs(1, &[DriverInput::default()], 0);
+        shadow.take_inputs(1, &[DriverInput::default()], 0, false);
         // Step 2's input isn't there in time: guessed, without R (the counters of step
         // 1's).
         for tick in 1..=2 {
@@ -1136,7 +1168,7 @@ mod tests {
         assert!(!shadow.taken());
         // It comes after all, R pressed (counted on in step 3's): pressed in step 3.
         let pressed = DriverInput::default().pressing(Button::Reset, 1);
-        shadow.take_inputs(3, &[pressed, pressed], 2);
+        shadow.take_inputs(3, &[pressed, pressed], 2, false);
         shadow.step(3, 0.0, &terrain, []);
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
@@ -1158,7 +1190,7 @@ mod tests {
         let inputs: Vec<DriverInput> = (1..=10)
             .map(|step| DriverInput::default().shifting(i8::from(step >= 8)))
             .collect();
-        shadow.take_inputs(10, &inputs, 0);
+        shadow.take_inputs(10, &inputs, 0, false);
         let gear = |shadow: &Shadow| shadow.latest().unwrap().drivetrain.selected_gear();
         let first = gear(&shadow);
         for tick in 1..=10 {
@@ -1167,7 +1199,7 @@ mod tests {
         }
         assert_eq!(gear(&shadow), first + 1);
         // Step 11's comes late: the offset moves back, steps 7 on are driven again.
-        shadow.take_inputs(11, &[inputs[9]], 12);
+        shadow.take_inputs(11, &[inputs[9]], 12, false);
         let done = shadow.done();
         for tick in 12..=20 {
             shadow.step(tick, 0.0, &terrain, []);
@@ -1197,7 +1229,7 @@ mod tests {
             start: false,
         };
         shadow.anchor(spot);
-        shadow.take_inputs(8, &[DriverInput::default(); 8], 0);
+        shadow.take_inputs(8, &[DriverInput::default(); 8], 0, false);
         shadow.update(&terrain, &mut baked, (0, 0.0), 0.0, "Anna");
         let drivetrain = |shadow: &Shadow| shadow.latest().expect("started").drivetrain.clone();
         let started = drivetrain(&shadow);
@@ -1255,7 +1287,7 @@ mod tests {
                 direct,
                 ..default()
             };
-            shadow.take_inputs(1, &[DriverInput::default()], 0);
+            shadow.take_inputs(1, &[DriverInput::default()], 0, false);
             shadow.step(1, 0.0, &terrain, []);
             shadow.finish_step(&terrain);
             assert_eq!(shadow.moved, 0);
@@ -1300,7 +1332,7 @@ mod tests {
                 rule,
                 ..default()
             };
-            shadow.take_inputs(1, &[DriverInput::default()], 0);
+            shadow.take_inputs(1, &[DriverInput::default()], 0, false);
             shadow.step(1, 0.0, &terrain, []);
             shadow.finish_step(&terrain);
             assert!(shadow.taken(), "not rescued with {rule:?}");
@@ -1322,7 +1354,7 @@ mod tests {
             offset: Some(0),
             ..default()
         };
-        shadow.take_inputs(1, &[DriverInput::default()], 0);
+        shadow.take_inputs(1, &[DriverInput::default()], 0, false);
         shadow.step(1, 0.0, &terrain, []);
         shadow.finish_step(&terrain);
         assert!(!shadow.taken());

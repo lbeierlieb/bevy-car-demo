@@ -282,6 +282,182 @@ fn over_bursty_wifi_the_server_waits_for_the_inputs() {
     assert!(moved <= 3, "the offset moved {moved} times");
 }
 
+/// Runs `players` for `frames` frames while the server doesn't, then the server once over
+/// all that time: a server frame that took that long (its thread busy, wherever in the
+/// frame: time is stepped by hand), the players' messages waiting for it meanwhile.
+fn stall_server(server: &mut App, players: &mut [&mut App], frames: usize) {
+    run(players, frames);
+    let long = Duration::from_secs_f64(frames as f64 * FRAME);
+    server.insert_resource(TimeUpdateStrategy::ManualDuration(long));
+    run(&mut [&mut *server], 1);
+    let frame = Duration::from_secs_f64(FRAME);
+    server.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+}
+
+/// The server's thread stalling (for half a second, then 1.6 s: playing alone, the
+/// user's car was pulled back 21 m after a stall) costs no step and moves no offset: the
+/// server catches up, driving every step with the input that came for it, so our car,
+/// driving at 25 m/s and steering, isn't corrected.
+#[test]
+fn a_server_that_stalled_catches_up_with_our_inputs() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 120);
+    teleport(&mut anna, |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 4);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * 25.0;
+    });
+    run(&mut [&mut server, &mut anna], 60);
+    let tick = |server: &App| server.world().resource::<shadow::Tick>().0;
+    let timing = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        peers.single(server.world()).unwrap().shadow.timing()
+    };
+    let first = tick(&server);
+    let (mut guessed, mut moved, mut farthest) = (0, 0, 0.0f32);
+    let mut last = timing(&mut server);
+    let mut frame = 0;
+    while frame < 600 {
+        let t = frame as f32 * FRAME as f32;
+        let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.5);
+        wheel.steer = Some(0.15 * (t * 0.7).sin());
+        // (The server's report is begun afresh every 10 s, at a frame of its own here.)
+        frame += match frame {
+            60 => {
+                stall_server(&mut server, &mut [&mut anna], 30);
+                30
+            }
+            200 => {
+                stall_server(&mut server, &mut [&mut anna], 96);
+                96
+            }
+            _ => {
+                run(&mut [&mut server, &mut anna], 1);
+                1
+            }
+        };
+        let now = timing(&mut server);
+        if now.0 < last.0 {
+            last = (0, 0, 0);
+        }
+        guessed += now.1 - last.1;
+        moved += now.2 - last.2;
+        last = now;
+        let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+        farthest = farthest.max(prediction.farthest());
+    }
+    let steps = tick(&server).wrapping_sub(first);
+    let speed = car(&mut anna).body.velocity.length();
+    println!(
+        "{steps} server steps in 10 s, {guessed} guessed, the offset moved {moved} times, \
+         corrected up to {farthest:.3} m (at {speed:.0} m/s)"
+    );
+    assert!(speed > 15.0, "at {speed} m/s");
+    assert!(
+        (1198..=1202).contains(&steps),
+        "{steps} server steps in 10 s"
+    );
+    assert_eq!(guessed, 0, "steps guessed");
+    assert!(moved <= 1, "the offset moved {moved} times");
+    assert!(farthest < 0.05, "corrected by {farthest} m");
+}
+
+/// A way to the server that takes as many frames each way as the test says at the time
+/// (`delay`, shared with it).
+struct Quickening {
+    link: link::Loopback,
+    delay: Arc<std::sync::atomic::AtomicUsize>,
+    frame: usize,
+    incoming: std::collections::VecDeque<(usize, Vec<u8>)>,
+    outgoing: std::collections::VecDeque<(usize, bool, Vec<u8>)>,
+}
+
+impl link::Link for Quickening {
+    fn send(&mut self, reliable: bool, message: Vec<u8>) {
+        self.outgoing.push_back((self.frame, reliable, message));
+    }
+
+    fn receive(&mut self) -> Option<Vec<u8>> {
+        let delay = self.delay.load(std::sync::atomic::Ordering::Relaxed);
+        let due = |sent: usize| sent + delay <= self.frame;
+        while self.outgoing.front().is_some_and(|(sent, ..)| due(*sent)) {
+            let (_, reliable, message) = self.outgoing.pop_front().unwrap();
+            self.link.send(reliable, message);
+        }
+        while let Some(message) = self.link.receive() {
+            self.incoming.push_back((self.frame, message));
+        }
+        if self.incoming.front().is_some_and(|(came, _)| due(*came)) {
+            return self.incoming.pop_front().map(|(_, message)| message);
+        }
+        self.frame += 1;
+        None
+    }
+
+    fn is_open(&self) -> bool {
+        self.link.is_open()
+    }
+
+    fn close(&mut self) {
+        self.link.close();
+    }
+}
+
+/// A way that got quicker (250 ms each way, then 17 ms): the inputs come early, and the
+/// server drives the steps its offset moves on past rather than skipping them, so our
+/// car, driving at 25 m/s, isn't pulled back (it was, by a metre or more each time).
+#[test]
+fn a_way_getting_quicker_moves_the_offset_without_pulling_our_car_back() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let delay = Arc::new(std::sync::atomic::AtomicUsize::new(15));
+    let link = Quickening {
+        link: listener.connect(),
+        delay: delay.clone(),
+        frame: 0,
+        incoming: default(),
+        outgoing: default(),
+    };
+    let mut anna = driver_over(link, "Anna", Vec2::ZERO);
+    run(&mut [&mut server, &mut anna], 240);
+    teleport(&mut anna, |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 4);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * 25.0;
+    });
+    run(&mut [&mut server, &mut anna], 120);
+    delay.store(1, std::sync::atomic::Ordering::Relaxed);
+    let timing = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        peers.single(server.world()).unwrap().shadow.timing()
+    };
+    let (mut guessed, mut moved, mut farthest) = (0, 0, 0.0f32);
+    let mut last = timing(&mut server);
+    for frame in 0..480 {
+        let t = frame as f32 * FRAME as f32;
+        let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.5);
+        wheel.steer = Some(0.15 * (t * 0.7).sin());
+        run(&mut [&mut server, &mut anna], 1);
+        let now = timing(&mut server);
+        if now.0 < last.0 {
+            last = (0, 0, 0);
+        }
+        guessed += now.1 - last.1;
+        moved += now.2 - last.2;
+        last = now;
+        let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+        farthest = farthest.max(prediction.farthest());
+    }
+    println!("{guessed} guessed, the offset moved {moved} times, corrected up to {farthest:.3} m");
+    assert!(moved >= 1, "the offset never moved (nothing tested)");
+    assert_eq!(guessed, 0, "steps guessed");
+    assert!(farthest < 0.05, "corrected by {farthest} m");
+}
+
 /// How far what a watcher's game draws of another car is from the server's car at the
 /// time it's drawn as of: the body's height (m), pitch and roll (degrees), the height
 /// of the lowest point of each tire (m), each the least and the most of drawn minus
@@ -783,15 +959,16 @@ fn slips_over_gaps(gap: usize) -> Slips {
 
 /// Tire smoke follows how cars move, not how they're drawn: after a gap in the link,
 /// our corrected car and another car gliding to where the server has it don't smoke
-/// (from where they were drawn, they slid at up to 24 and 27 m/s after gaps of 0.3 s,
-/// 24 and 64 m/s after 0.6 s; found by the user, every car puffing smoke on a hiccup).
+/// (from where they were drawn, they slid at up to 24 and 24 m/s after gaps of 0.3 s;
+/// after 0.6 s the other car at 64 m/s, ours is corrected too far to glide, it snaps;
+/// found by the user, every car puffing smoke on a hiccup).
 #[test]
 fn a_gap_in_the_link_makes_no_tire_smoke() {
     for (name, gap) in [("0.3 s", 18), ("0.6 s", 36)] {
         let slips = slips_over_gaps(gap);
         slips.print(&format!("gaps of {name}"));
         assert!(
-            slips.ours[0] > 5.0 && slips.theirs[0] > 5.0,
+            (slips.ours[0] > 5.0 || gap > 18) && slips.theirs[0] > 5.0,
             "{name}: the gaps no longer move what's drawn (nothing tested)"
         );
         assert!(
