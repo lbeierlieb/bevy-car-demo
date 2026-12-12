@@ -1047,11 +1047,13 @@ fn a_time_trial_puts_its_lap_on_the_best_times() {
 
 /// A time trial in a lent car, as a race's: its lobby offers the catalogue's trims ("You
 /// drive"), a trim the catalogue hasn't got is the start car's, and the start lends the
-/// trim chosen, stock and full (the server's the same); leaving gives the own car back
-/// as it was.
+/// trim chosen, stock and full (the server's the same); started again, the lent car is
+/// back on the grid, held, nothing passed, still the lent one; leaving gives the own car
+/// back as it was.
 #[test]
 fn a_time_trial_on_a_set_trim_lends_it() {
-    use crate::events::race::{Cars, Settings};
+    use crate::car::Held;
+    use crate::events::race::{COUNTDOWN, Cars, Course, Settings};
     use crate::events::round::{Action, Game};
     use crate::spec::CarSpec;
     let listener = LoopbackListener::default();
@@ -1106,6 +1108,30 @@ fn a_time_trial_on_a_set_trim_lends_it() {
         peer.shadow.spec().cloned().unwrap()
     };
     assert_eq!(on_server(all[0]), lent, "the server's the same");
+    // Past a gate, then started again: the lent car back on the grid, held, nothing
+    // passed.
+    run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
+    let course = Course::new(&race_event().routes[0], 1);
+    drive_along(&mut all, 1, &course, 20.0, course.gates[2].s + 5.0);
+    let gates = |app: &mut App| round(app).unwrap().standing().unwrap().racers[0].gates;
+    assert!(gates(all[1]) > 0, "a gate passed");
+    act(all[1], Action::Restart);
+    run(&mut all, 10);
+    let (grid, yaw) = course.grid(0);
+    let car = self::car(all[1]);
+    let p = car.body.position.xz();
+    assert!(p.distance(grid) < 0.5, "on the grid: {p} for {grid}");
+    let off = (crate::car::heading(car.body.rotation) - yaw + std::f32::consts::PI)
+        .rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    assert!(off.abs() < 3f32.to_radians(), "facing the course: {off}");
+    // (Settling on its springs, it may still move up or down.)
+    let speed = car.body.velocity.xz().length();
+    assert!(speed < 0.5, "standing: {speed}");
+    assert_eq!(CarSpec::of(&car.setup), lent, "still lent");
+    assert!(all[1].world().resource::<Held>().0, "held");
+    assert_eq!(gates(all[1]), 0, "nothing passed");
+    assert_eq!(on_server(all[0]), lent, "the server's still lent");
     // Left: her own car back as it was.
     act(all[1], Action::Leave);
     run(&mut all, 10);
