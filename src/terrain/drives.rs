@@ -27,11 +27,21 @@ impl DriveKind {
             .copied()
     }
 
+    /// Its colour: clearly lighter or warmer than the grass and the roads, so a drive
+    /// reads as one from above and from the street.
     pub fn color(self) -> [f32; 4] {
         match self {
-            Self::Pavers => [0.44, 0.37, 0.34, 1.0],
-            Self::Concrete => [0.56, 0.55, 0.52, 1.0],
-            Self::Path => [0.50, 0.48, 0.45, 1.0],
+            Self::Pavers => [0.66, 0.40, 0.28, 1.0],
+            Self::Concrete => [0.80, 0.79, 0.74, 1.0],
+            Self::Path => [0.72, 0.67, 0.58, 1.0],
+        }
+    }
+
+    /// The colour of the kerb stones along a drive's sides and end (a path has none).
+    pub fn edge_color(self) -> [f32; 4] {
+        match self {
+            Self::Pavers => [0.78, 0.77, 0.73, 1.0],
+            _ => [0.42, 0.41, 0.40, 1.0],
         }
     }
 
@@ -54,27 +64,47 @@ pub struct Drive {
     pub mouth: Vec2,
     pub end: Vec2,
     pub width: f32,
-    /// Its outline (for the cut and the lookups).
+    /// Its outline (for the cut and the lookups), and inside it the paving within its
+    /// kerb (`EDGE` in from its sides and end, open at the mouth; none for a path).
     pub area: Lot,
+    pub inner: Option<Lot>,
 }
+
+/// A drive's kerb stones are this wide (m).
+pub const EDGE: f32 = 0.2;
 
 impl Drive {
     pub(super) fn new(kind: DriveKind, house: usize, mouth: Vec2, end: Vec2, width: f32) -> Self {
-        let side = (end - mouth).normalize_or(Vec2::X).perp() * width / 2.0;
-        let ring = vec![
-            mouth + side,
-            end + side,
-            end - side,
-            mouth - side,
-            mouth + side,
-        ];
+        let along = (end - mouth).normalize_or(Vec2::X);
+        let ring = |mouth: Vec2, end: Vec2, half: f32| {
+            let side = along.perp() * half;
+            vec![
+                mouth + side,
+                end + side,
+                end - side,
+                mouth - side,
+                mouth + side,
+            ]
+        };
+        let inner = (kind != DriveKind::Path && mouth.distance(end) > 2.0 * EDGE).then(|| {
+            Lot::new(
+                RoadKind::Slabs,
+                // (Its mouth a little out into the road, under it: no edge on the outline's.)
+                vec![ring(
+                    mouth - along * EDGE,
+                    end - along * EDGE,
+                    width / 2.0 - EDGE,
+                )],
+            )
+        });
         Self {
             kind,
             house,
             mouth,
             end,
             width,
-            area: Lot::new(RoadKind::Slabs, vec![ring]),
+            area: Lot::new(RoadKind::Slabs, vec![ring(mouth, end, width / 2.0)]),
+            inner,
         }
     }
 

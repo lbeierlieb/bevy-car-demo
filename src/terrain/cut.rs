@@ -52,8 +52,9 @@ enum Part {
     Corner(usize),
     /// A parking lot, by its place in `Terrain::lots`.
     Lot(usize),
-    /// A drive or path, by its place in `Terrain::drives`.
+    /// A drive or path, by its place in `Terrain::drives`: its paving, and its kerb.
     Drive(usize),
+    DriveEdge(usize),
 }
 
 /// What of the roads lies on a chunk: the triangles they cover it with (in the xz plane)
@@ -227,7 +228,7 @@ impl Cover {
         let mut best: [Option<f64>; 2] = [None, None];
         for &k in &self.outline_cells[self.cell_of(p)] {
             let ([a, b], part) = self.outlines[k as usize];
-            if matches!(part, Part::Lot(_) | Part::Drive(_)) {
+            if matches!(part, Part::Lot(_) | Part::Drive(_) | Part::DriveEdge(_)) {
                 continue;
             }
             let (a2, d) = (a.xz(), b.xz() - a.xz());
@@ -333,6 +334,7 @@ impl RoadRibbons {
                     Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
                     Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                     Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
+                    Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                     _ => color(c, tri, normal.y),
                 };
                 mesh.triangle(tri, color);
@@ -429,6 +431,7 @@ impl RoadRibbons {
                 Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
                 Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                 Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
+                Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                 _ => color(c, tri, normal.y.abs()),
             };
             mesh.triangle(tri, color);
@@ -521,8 +524,17 @@ impl RoadRibbons {
         }
         // The drives and the parking lots last: their outlines but where they lie under
         // a road (the terrain's height there is found on the grid: `y` has none).
-        let drives =
-            (terrain.drives_in_chunk(index)).map(|k| (Part::Drive(k), &terrain.drives[k].area));
+        // (A drive's paving before its outline, which is its kerb where the paving isn't.)
+        let drives = (terrain.drives_in_chunk(index)).flat_map(|k| {
+            let drive = &terrain.drives[k];
+            let outer = if drive.inner.is_some() {
+                Part::DriveEdge(k)
+            } else {
+                Part::Drive(k)
+            };
+            (drive.inner.iter().map(move |inner| (Part::Drive(k), inner)))
+                .chain(std::iter::once((outer, &drive.area)))
+        });
         let lots = (terrain.lots_in_chunk(index)).map(|k| (Part::Lot(k), &terrain.lots[k]));
         for (part, lot) in drives.chain(lots) {
             let under = |p: Vec2| terrain.under_road(p, 0.05);
