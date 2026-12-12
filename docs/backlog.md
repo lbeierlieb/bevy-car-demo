@@ -483,6 +483,8 @@ Never measured:
 
 ## Ideas and wishes
 
+- Harlow 5.0: spins its rears on the power too easily (second gear above all, driving
+  with a controller); the user has a fix in mind, to come (`road_car_balance`).
 - Traffic: a "thank you" double blink of the hazards from a car that merged in front of
   another closely (not built: each game blinks indicators at a phase of its own,
   `night::blink_lit`, so a short on would show one or two blinks by luck; it needs the
