@@ -79,3 +79,50 @@ pub mod water {
 /// How far the distance to the map's edge looks, in chunks (the game's
 /// `grid::distance_out`, the bake's `Chunks::distance_out`).
 pub const LOOK: i32 = 2;
+
+/// The things in the gardens (the bake's `things.rs` places them, the game's `things.rs`
+/// draws them and makes them solid): their kinds as the file numbers them, and each
+/// kind's solid box and the room it takes (m).
+pub mod thing {
+    /// A patio table with chairs and a parasol.
+    pub const PATIO: u8 = 0;
+    pub const SHED: u8 = 1;
+    pub const TRAMPOLINE: u8 = 2;
+    pub const SWING: u8 = 3;
+    /// A raised vegetable bed.
+    pub const BED: u8 = 4;
+    /// A rotary washing line.
+    pub const WASHING_LINE: u8 = 5;
+    pub const FIREWOOD: u8 = 6;
+    /// A bush along a hedge.
+    pub const BUSH: u8 = 7;
+    /// Two wheelie bins.
+    pub const BINS: u8 = 8;
+    pub const LETTERBOX: u8 = 9;
+    /// A round hay bale.
+    pub const HAY: u8 = 10;
+    pub const TRAILER: u8 = 11;
+    pub const MANURE: u8 = 12;
+    pub const KINDS: usize = 13;
+    /// Per kind, its solid box: half its length (along its axis), half its width, its
+    /// height.
+    pub const BOX: [[f64; 3]; KINDS] = [
+        [1.1, 1.1, 2.3],
+        [1.3, 1.0, 2.3],
+        [1.7, 1.7, 0.9],
+        [1.6, 0.9, 2.0],
+        [1.2, 0.6, 0.35],
+        [0.1, 0.1, 1.8],
+        [1.2, 0.35, 1.2],
+        [0.7, 0.7, 1.3],
+        [0.75, 0.4, 1.1],
+        [0.2, 0.2, 1.2],
+        [0.75, 0.75, 1.3],
+        [2.2, 1.1, 1.4],
+        [2.0, 1.5, 1.1],
+    ];
+    /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
+    pub const REACH: [f64; KINDS] = [
+        1.6, 1.7, 1.8, 1.9, 1.4, 1.5, 1.3, 1.0, 0.9, 0.3, 0.8, 2.5, 2.5,
+    ];
+}

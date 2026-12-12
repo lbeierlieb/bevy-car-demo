@@ -308,6 +308,7 @@ pub struct Map<'a> {
     /// The land use class at a point.
     pub land: &'a dyn Fn(Point) -> u8,
     road_index: Index,
+    water_index: Index,
     corner_index: Index,
     house_index: Index,
     barrier_index: Index,
@@ -326,6 +327,11 @@ impl<'a> Map<'a> {
             road_index: Index::new(
                 (roads.iter().enumerate())
                     .filter(|(_, r)| r.kind != RoadKind::Water && !r.bridge)
+                    .map(|(k, r)| (k, r.points.as_slice(), false)),
+            ),
+            water_index: Index::new(
+                (roads.iter().enumerate())
+                    .filter(|(_, r)| r.kind == RoadKind::Water && !r.bridge)
                     .map(|(k, r)| (k, r.points.as_slice(), false)),
             ),
             corner_index: Index::new(
@@ -351,6 +357,16 @@ impl<'a> Map<'a> {
             let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
             let near = to_segment(p, road.points[i], road.points[i + 1]) < half + room;
             (r != except && near).then_some(r)
+        })
+    }
+
+    /// Whether `p` is within `room` of a waterway's bed (its reach, as the game's
+    /// `road_clearance` has it).
+    pub fn near_water(&self, p: Point, room: f64) -> bool {
+        self.water_index.near(p).iter().any(|&(r, i)| {
+            let road = &self.roads[r];
+            let width = road.widths[i].max(road.widths[i + 1]);
+            to_segment(p, road.points[i], road.points[i + 1]) < crate::water::reach(width) + room
         })
     }
 

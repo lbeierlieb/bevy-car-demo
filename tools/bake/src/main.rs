@@ -38,6 +38,7 @@ mod sidewalks;
 mod smooth;
 mod split;
 mod terrain;
+mod things;
 mod underpass;
 mod water;
 
@@ -1737,7 +1738,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         })
         .collect();
-    let (plots, gardens, generated) = {
+    let (plots, mut gardens, generated, things) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1767,8 +1768,25 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let index = plots::DriveIndex::new(&all);
         let borders: Vec<fences::Fence> = borders.into_iter().map(|(f, _)| f).collect();
         generated.extend(plots::attached(borders, &others, &map, &index, &all));
-        (plots, gardens, generated)
+        // The things in the gardens, among every fence there now is.
+        let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
+        let things = things::things(&map, &plots, &fences, &gardens.plants);
+        (plots, gardens, generated, things)
     };
+    let mut kinds = [0usize; format::thing::KINDS];
+    for t in &things.things {
+        kinds[t.kind as usize] += 1;
+    }
+    eprintln!(
+        "{} things in the gardens (by kind {kinds:?}), {} fruit trees",
+        things.things.len(),
+        things.plants.len()
+    );
+    gardens.plants.extend(things.plants);
+    let things: Vec<things::Thing> = (things.things.iter())
+        .filter(|t| chunks.has(t.at))
+        .copied()
+        .collect();
     for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
         for &(x, z) in points {
             if !chunks.has((x, z)) {
@@ -1992,8 +2010,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 .any(|i| !lakes.levels[j * n + i].is_nan())
         })
     };
-    // (The drives keep the trees and hedges off as houses do.)
-    let drive_corners: Vec<Vec<Point>> = drives.iter().map(plots::Drive::corners).collect();
+    // (The drives and the gardens' things keep the trees and hedges off as houses do.)
+    let drive_corners: Vec<Vec<Point>> = (drives.iter().map(plots::Drive::corners))
+        .chain(things.iter().map(things::Thing::corners))
+        .collect();
     let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
     let country = country::plant(&country::Land {
         roads: &roads,
@@ -2204,7 +2224,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (`gardens.rs`): kind u8 (0 pavers, 1 concrete, 2 a path's slabs), the house it
     // belongs to u32 (by its place among the buildings), its mouth (at the road, or the
     // gate) and its end (x, z) f32 each, its width f32,
-    // gate count u32, then per gate in a front fence (before a door) x, z f32.
+    // gate count u32, then per gate in a front fence (before a door) x, z f32,
+    // thing count u32, then per thing in a garden (`things.rs`): kind u8
+    // (`format::thing`), x, z, the way its length runs f32 (radians from x towards z).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2235,7 +2257,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&36u32.to_le_bytes());
+    put(&37u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2490,6 +2512,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for gate in &gates {
         put(&(gate.0 as f32).to_le_bytes());
         put(&(gate.1 as f32).to_le_bytes());
+    }
+    put(&(things.len() as u32).to_le_bytes());
+    for thing in &things {
+        put(&[thing.kind]);
+        for v in [thing.at.0, thing.at.1, thing.angle] {
+            put(&(v as f32).to_le_bytes());
+        }
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);
