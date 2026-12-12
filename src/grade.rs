@@ -7,8 +7,9 @@
 //! highlights, crushed blacks, a firm S-curve, a little less saturation, a teal sky.
 //! Night is "day for night" as in film (darker, bluer, washed out, the sky held down),
 //! with the sun turned into weak, cold moonlight so shadows fade. Off in the graphics
-//! settings, there's no pass and the lights are the plain day's (the web starts with it
-//! off); with "Day and night" off it's always day, graded. In a shop's scene
+//! settings, there's no pass, and the time of day is in the lights and the sky alone
+//! (`Look::ungraded`; the web starts with it off); with "Day and night" off it's always
+//! day. In a shop's scene
 //! (`car::Away`) it's always day, so the rooms stay lit.
 //!
 //! With post-processing the camera renders in HDR with bloom (stronger at night, for
@@ -380,6 +381,23 @@ impl Look {
         ((day - self.sun.w) / (day - night)).clamp(0.0, 1.0)
     }
 
+    /// The sun's, the ambient light's and the sky's colour and strength without the grade
+    /// (post-processing off): the look's against the day's, with the grade's tint and
+    /// exposure in them, so the plain day's lights stay as they are (all ones) and the
+    /// rest of the day darkens and colours the scene from there.
+    pub fn ungraded(&self) -> (Vec4, Vec4, Vec4) {
+        let tint = |v: Vec4, day: Vec4| {
+            let ratio = v / day;
+            let tint = self.grade.tint.truncate() / Self::DAY.grade.tint.truncate();
+            (ratio.truncate() * tint).extend(ratio.w)
+        };
+        (
+            tint(self.sun, Self::DAY.sun),
+            tint(self.ambient, Self::DAY.ambient),
+            tint(self.sky, Self::DAY.sky),
+        )
+    }
+
     /// The look for the setting, at that point of the cycle.
     pub fn of(time: TimeOfDay, phase: f32) -> Self {
         match time {
@@ -421,7 +439,7 @@ fn apply(
         None => (clock.0 + time.delta_secs() / (graphics.day_minutes as f32 * 60.0)).fract(),
     };
     let away = away.is_some_and(|away| away.0);
-    let look = if graphics.post && graphics.day_night && !away {
+    let look = if graphics.day_night && !away {
         Look::of(graphics.time_of_day, clock.0)
     } else {
         Look::DAY
@@ -429,7 +447,7 @@ fn apply(
     let (sun, light, sky) = if graphics.post {
         (look.sun, look.ambient, look.sky)
     } else {
-        (Vec4::ONE, Vec4::ONE, Vec4::ONE)
+        look.ungraded()
     };
     let color = |v: Vec4| Color::linear_rgb(v.x, v.y, v.z);
     let haze = Color::from(LinearRgba::from_vec4(
@@ -457,7 +475,7 @@ fn apply(
     }
     ambient.color = color(light);
     ambient.brightness = AMBIENT * light.w;
-    let dark = if graphics.post { look.darkness() } else { 0.0 };
+    let dark = look.darkness();
     if darkness.0 != dark {
         darkness.0 = dark;
     }

@@ -1232,10 +1232,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         });
     }
     kit::toggle(ui, "Post-processing", &mut new.post);
-    if new.post {
-        kit::toggle(ui, "Day and night", &mut new.day_night);
-    }
-    if new.post && new.day_night {
+    kit::toggle(ui, "Day and night", &mut new.day_night);
+    if new.day_night {
         kit::pick(
             ui,
             "Time of day",
@@ -1256,9 +1254,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     kit::note(
         ui,
         "Shadows, multisampling, a far view and a high resolution cost the most. FXAA \
-         smooths edges cheaply. Post-processing (the time of day's colours and light) \
-         is one cheap pass; switch it off if the browser struggles (it's then always \
-         day). Motion blur blurs what moves past fast; in the browser not with MSAA.",
+         smooths edges cheaply. Post-processing (the colour grade and the lamps' glow) \
+         is one cheap pass; switch it off if the browser struggles. Motion blur blurs what moves past fast; in the browser not with MSAA.",
     );
     if new != **graphics {
         **graphics = new;

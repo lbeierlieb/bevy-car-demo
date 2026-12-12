@@ -123,7 +123,8 @@ graded like a modern Bond film (user's decision). Uniform fields are `Vec4`s (We
 padding).
 
 Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
-(`DAY_LENGTHS`), `day_night on|off` (off: always day, still graded).
+(`DAY_LENGTHS`), `day_night on|off` (off: always day). The time of day works with
+post-processing off too (user's decision): `Look::ungraded`.
 
 - **Server time** (`time server`, `TimeOfDay::Server`; the default, user's decision):
   the cycle's looks at the server's game clock (`Connection::daytime`, see "The game
@@ -141,8 +142,10 @@ Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
   off then, so bevy's tonemapping pass doesn't run, and the shader does what it did
   (TonyMcMapface's table, the dither) on each of the fringes' three samples. Keep one
   pass: a pass over the picture costs about as much as the grade itself. Without
-  post-processing: the plain day's lights, LDR, no bloom, bevy's tonemapping in the main
-  pass (`TonyMcMapface`, dithered, put back by `grade::apply`).
+  post-processing: LDR, no bloom, bevy's tonemapping in the main pass (`TonyMcMapface`,
+  dithered, put back by `grade::apply`), and the time of day only in the lights, the sky
+  and the lamps (`Look::ungraded`: the look's against the day's, times the grade's tint,
+  so the day's lights are the plain ones).
 - The bloom's finest level is about a quarter of the 3D view's height (`bloom_mip`), not
   bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
   barely softer. Much below a quarter its first pass skips texels and small lights

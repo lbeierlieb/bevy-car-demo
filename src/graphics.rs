@@ -112,7 +112,7 @@ impl ViewDistance {
     }
 }
 
-/// The colour grade's time of day (only with post-processing on).
+/// The time of day (the lights, the sky and, with post-processing, the colour grade).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimeOfDay {
     /// The server's game clock (`net::daytime`), the same for everyone there; the default
