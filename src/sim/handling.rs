@@ -1727,3 +1727,46 @@ fn modified_knuckles_replay_to_the_bit() {
     }
     crate::snapshot::assert_drives_on(&car, &flat);
 }
+
+/// Prints every trim's balance: the understeer gradient in steady turns (positive
+/// understeers) and what lifting, a little throttle and full throttle do in one, the wheel
+/// held (the yaw rate's growth and the tail swinging out):
+/// `cargo test --profile release-dev road_car_balance -- --ignored --nocapture`, only the
+/// trims `TRIMS` lists (ids, by commas) if set.
+#[test]
+#[ignore]
+fn road_car_balance() {
+    use super::Air;
+    use super::aero::{circling, gear_for, grip_at, throttle_step};
+    let catalogue = crate::catalogue::builtin();
+    let only = std::env::var("TRIMS").unwrap_or_default();
+    for trim in &catalogue.trims {
+        let wanted = only.is_empty() || only.split(',').any(|t| t == trim.id);
+        let setup = CarSetup::of_trim(&catalogue, &trim.id).expect("a trim");
+        if !wanted {
+            continue;
+        }
+        println!("{}:", trim.id);
+        for kmh in [60.0, 100.0] {
+            let limit = grip_at(&setup, kmh);
+            let gear = gear_for(&setup, kmh / 3.6);
+            let k = [0.5, 0.8].map(|share| circling(setup.clone(), kmh, share * limit, Air::CLEAR));
+            let steps = [0.0, 0.3, 1.0]
+                .map(|throttle| throttle_step(setup.clone(), kmh, 0.8 * limit, gear, throttle));
+            println!(
+                "  {kmh:.0} km/h, limit {limit:.2} g: K {:.2} / {:.2} °/g (half, 0.8), body \
+                 {:.2}°; in {gear}, throttle to 0 / 0.3 / 1: yaw up {:.0} / {:.0} / {:.0} %, \
+                 tail out {:.2} / {:.2} / {:.2}°",
+                k[0].gradient,
+                k[1].gradient,
+                k[1].body,
+                100.0 * steps[0].0,
+                100.0 * steps[1].0,
+                100.0 * steps[2].0,
+                steps[0].1,
+                steps[1].1,
+                steps[2].1,
+            );
+        }
+    }
+}

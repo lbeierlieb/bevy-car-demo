@@ -55,27 +55,27 @@ fn held(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> (f32, f32) {
 
 /// How the car balances in a steady turn (see `circling`), averaged over its last second.
 #[derive(Clone, Copy, Debug)]
-struct Balance {
+pub(super) struct Balance {
     /// Lateral acceleration (g), and the speed against what was asked.
-    felt: f32,
-    pace: f32,
+    pub(super) felt: f32,
+    pub(super) pace: f32,
     /// The front wheels' steering angle (degrees).
-    steer: f32,
+    pub(super) steer: f32,
     /// The front and the rear tires' slip angles (degrees, the same way as the turn's).
-    front: f32,
-    rear: f32,
+    pub(super) front: f32,
+    pub(super) rear: f32,
     /// The body's slip angle at its centre of mass (degrees, positive with the tail out).
-    body: f32,
+    pub(super) body: f32,
     /// The understeer gradient: the steering beyond what the circle's geometry needs, per
     /// g (degrees/g; positive understeers, below zero the car is past its critical speed
     /// and the driver holds it with opposite lock).
-    gradient: f32,
+    pub(super) gradient: f32,
 }
 
 /// A driver going round a left-hand circle on warm tires from `kmh`, the circle as tight
 /// as `asked` g would need: steering for the circle, the throttle for the speed, for four
 /// seconds. All the way it meets `air`.
-fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balance {
+pub(super) fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balance {
     let terrain = Terrain::flat();
     let speed = kmh / 3.6;
     let radius = speed * speed / (asked * 9.81);
@@ -139,7 +139,13 @@ fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balance {
 /// `asked` g in `gear`, holds the wheel still and puts the throttle to `throttle` for a
 /// second and a half: the most its yaw rate grows by (a share of what it was) and the
 /// most the tail swings out (the body's slip angle, degrees, beyond what it was).
-fn throttle_step(setup: CarSetup, kmh: f32, asked: f32, gear: i8, throttle: f32) -> (f32, f32) {
+pub(super) fn throttle_step(
+    setup: CarSetup,
+    kmh: f32,
+    asked: f32,
+    gear: i8,
+    throttle: f32,
+) -> (f32, f32) {
     let terrain = Terrain::flat();
     let speed = kmh / 3.6;
     let radius = speed * speed / (asked * 9.81);
@@ -170,7 +176,7 @@ fn throttle_step(setup: CarSetup, kmh: f32, asked: f32, gear: i8, throttle: f32)
 }
 
 /// The lowest gear that turns the engine below 85 % of its redline at `speed` (m/s).
-fn gear_for(setup: &CarSetup, speed: f32) -> i8 {
+pub(super) fn gear_for(setup: &CarSetup, speed: f32) -> i8 {
     let engine = &setup.engine;
     let redline = engine.build.hardware.redline();
     let wheel = speed / setup.rear.tire.radius;
@@ -182,7 +188,7 @@ fn gear_for(setup: &CarSetup, speed: f32) -> i8 {
 }
 
 /// The most lateral acceleration (g) the car holds at `kmh` (to 0.05 g).
-fn grip_at(setup: &CarSetup, kmh: f32) -> f32 {
+pub(super) fn grip_at(setup: &CarSetup, kmh: f32) -> f32 {
     grip_in(setup, kmh, Air::CLEAR)
 }
 

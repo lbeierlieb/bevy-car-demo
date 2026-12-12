@@ -16,7 +16,8 @@ workflow"); each one's doc comment lists its environment variables.
   `tire_temperatures` (tires near the limit), `power_slides` (with and without traction
   control), `trace_power_slide` (one slide step by step: `SLIDE_CAR=chassis,engine`,
   `SLIDE_TRACE=1`, `SLIDE_GEAR`, `SLIDE_TC`), `step_cost` (what simulating one car
-  costs).
+  costs), `road_car_balance` (every trim's understeer gradient in steady turns and its
+  yaw and tail on lifting, a little and full throttle mid-turn; `TRIMS=id,id`).
 - Drivetrain: `automatic_numbers` (stall, creep, 0–100, shift points),
   `shaft_torques_of_the_stock_cars` (each car's shafts' most torque against what they
   take), `supercharged_cars_through_the_gears` (`sim::blown`: every manual trim stock and
