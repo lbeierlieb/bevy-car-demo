@@ -542,8 +542,8 @@ fn has_car(app: &mut App) -> bool {
 }
 
 /// A player back without a car driven (it went while they played, and was saved so) but
-/// one in the garage is put in the garage park's hall without one, kept there (gone
-/// longer than a silent player is kept, still there) until they drive one of the garage's
+/// one in the garage is put in the garage park's hall without one, kept there (half a
+/// minute on, still there: its game says it's here without a car's inputs) until they drive one of the garage's
 /// out. One put there with an empty garage gets the start car from their parents, once,
 /// at the garage park. (A player back with no car at all is given the start car at once.)
 #[test]
@@ -586,7 +586,7 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
         Status::Joined { .. }
     ));
     carless(&mut server, &mut anna, "Anna");
-    // Longer than a silent player is kept: still there.
+    // Half a minute on: still there.
     run(&mut [&mut server, &mut anna], (35.0 / FRAME) as usize);
     assert!(matches!(connection(&anna).status, Status::Joined { .. }));
     // No free car with one in the garage.

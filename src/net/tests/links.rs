@@ -1036,3 +1036,56 @@ fn a_handbrake_turn_smokes() {
         assert!(slip > 6.0, "slipping only {slip:.2} m/s");
     }
 }
+
+/// Runs the server for `frames` frames while `player` doesn't, then `player` once over all
+/// that time: a game whose frames stopped (its window hidden, its tab in the background,
+/// the screen locked), its link to the server still open meanwhile.
+fn stall_player(server: &mut App, player: &mut App, frames: usize) {
+    run(&mut [&mut *server], frames);
+    let long = Duration::from_secs_f64(frames as f64 * FRAME);
+    player.insert_resource(TimeUpdateStrategy::ManualDuration(long));
+    run(&mut [&mut *player], 1);
+    let frame = Duration::from_secs_f64(FRAME);
+    player.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+}
+
+/// A game silent for minutes while its link stays open (hidden, in the background, the
+/// screen locked) isn't dropped (it was after 30 s): coming back it's still joined and
+/// drives on from where its car was, uncorrected.
+#[test]
+fn a_game_that_stopped_for_minutes_is_still_there_when_it_comes_back() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 120);
+    let before = on_server(&mut server, "Anna").expect("Anna's car");
+    stall_player(&mut server, &mut anna, 3 * 60 * 60);
+    assert!(joined(&anna).is_some(), "{:?}", connection(&anna).status);
+    // (Not driven while silent: the car as it was left.)
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let peer = peers.single(server.world()).expect("Anna on the server");
+    let after = peer
+        .shadow
+        .latest()
+        .expect("still Anna's car")
+        .body
+        .position;
+    assert!(before.distance(after) < 1.0, "{before} to {after}");
+    // Driving on: the server drives it as we do, from the first frame.
+    let mut farthest = 0.0f32;
+    for _ in 0..240 {
+        anna.world_mut()
+            .resource_mut::<crate::input::WheelInput>()
+            .throttle = Some(0.6);
+        run(&mut [&mut server, &mut anna], 1);
+        let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+        farthest = farthest.max(prediction.farthest());
+    }
+    let driven = on_server(&mut server, "Anna").expect("still Anna's car");
+    println!(
+        "driven {:.1} m, corrected up to {farthest:.3} m",
+        after.distance(driven)
+    );
+    assert!(after.distance(driven) > 10.0, "{after} to {driven}");
+    assert!(farthest < 0.05, "corrected by {farthest} m");
+}

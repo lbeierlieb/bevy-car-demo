@@ -52,10 +52,13 @@ use crate::terrain::{Spawn, Terrain};
 use crate::traffic::network::Network;
 use crate::traffic::{Anchor, CarNumbers, Realm, Traffic, TrafficCar, Visitor};
 
-/// A player not heard from for this long is frozen for the others, and for this long
-/// dropped (s).
+/// A player not heard from for this long is frozen for the others (s). One whose link is
+/// still open is kept that long (a game stops its frames while its window is hidden, its
+/// tab in the background or the screen locked, but its connection's keep-alives go on); a
+/// link that closes (the game gone, the network lost: the connection's idle timeout) is
+/// dropped at once.
 const FROZEN: f64 = 1.0;
-const TIMEOUT: f64 = 30.0;
+const TIMEOUT: f64 = 3600.0;
 /// The grid players are sorted into for finding who's near whom (m).
 const CELL: f32 = 128.0;
 /// The most states in one message (a datagram holds about 1200 bytes).

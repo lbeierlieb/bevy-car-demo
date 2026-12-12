@@ -272,7 +272,11 @@ from.
 - **Shared traffic**: one traffic world on the server, spawned out of everyone's view,
   sent like any car (see "Traffic" in `src/traffic/CLAUDE.md`). **Interest management**:
   a grid, with rates falling by distance (`RATES`). A player not heard from is frozen for
-  the others and dropped after `TIMEOUT`.
+  the others (`FROZEN`). They're dropped when their link closes (the game gone, or the
+  network: QUIC's idle timeout), but kept while it's open, up to `TIMEOUT` (user's
+  decision): a hidden window, a background tab or a locked screen stops the game's frames
+  (and its `Here`), not the connection's keep-alives; coming back it drives on
+  (`a_game_that_stopped_for_minutes_is_still_there_when_it_comes_back`).
 - **Realms** (for the events, see "Events"): `traffic::Realm` on peers and traffic;
   sending, the map, the chat, traffic density and collisions are per realm.
 - **Transport**: WebTransport (QUIC, one UDP port) with a real certificate: `wtransport`
