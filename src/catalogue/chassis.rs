@@ -2578,7 +2578,8 @@ fn linnet() -> Car {
             bars(&[0, 11, 13, 15, 17], 1, 250.0),
         ],
         camber: [-0.8, -1.2],
-        pressure: [2.25, 2.1],
+        // The rear's a little high for its load, for a touch more understeer.
+        pressure: [2.25, 2.2],
         max_steer: 0.58,
         wheel_range: 540.0,
         // Cd ~0.47 with the top down (0.38 with it up) on ~1.7 m², no downforce.

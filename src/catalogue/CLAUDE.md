@@ -467,7 +467,8 @@ their numbers are there and in the tests that hold them, not here.
 - **Linnet** (name, engine family and closed pop-ups are the user's decisions): the
   pop-up lamps are drawn closed, so the head lights shine from the bumper's parking
   lamps, the model's only `Lamp` faces in front. Its factory pressures are what
-  `factory_pressures_suit_the_tires` wants, not the real car's. Its rear brake is held
+  `factory_pressures_suit_the_tires` wants, not the real car's; the rear's at the high
+  end of that, for a touch more understeer (user's decision). Its rear brake is held
   light so track springs and race tires don't lock it.
 - **Pipit** (name, trims and the T family are the user's decisions): one three-door
   shell for both trims (user's decision). The 1.5's has its floor tunnel's and rear

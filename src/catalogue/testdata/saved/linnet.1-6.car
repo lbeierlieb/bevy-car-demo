@@ -30,13 +30,13 @@ part	1	Spring, front right	linnet.spring.stock	-	0
 part	1	Damper, front right	linnet.damper.stock	-	0	Camber=-0.8	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	14×5.5"
-part	2	Tire	tire.street	-	185/60 R14	Pressure=2.1
+part	2	Tire	tire.street	-	185/60 R14	Pressure=2.2
 part	1	Brake, rear left	linnet.brake.rear-disc	-	0
 part	1	Spring, rear left	linnet.spring.stock	-	0
 part	1	Damper, rear left	linnet.damper.stock	-	0	Camber=-1.2	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	14×5.5"
-part	2	Tire	tire.street	-	185/60 R14	Pressure=2.1
+part	2	Tire	tire.street	-	185/60 R14	Pressure=2.2
 part	1	Brake, rear right	linnet.brake.rear-disc	-	0
 part	1	Spring, rear right	linnet.spring.stock	-	0
 part	1	Damper, rear right	linnet.damper.stock	-	0	Camber=-1.2	Toe=0.25
@@ -77,6 +77,7 @@ part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.n16	-	0
+part	1	Horn	horn.single	-	0
 cargo
 tune
 # car-sim ECU tune
