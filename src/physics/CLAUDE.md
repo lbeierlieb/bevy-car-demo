@@ -56,7 +56,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   share and curve picked by Claude, not settled with the user). Its stiffness is bounded
   both ways: too stiff, the rears get a limit cycle cruising. Traction control watches
   every driven wheel, the rears through the coupling too. With AWD, locked fronts drag
-  the rears along through the centre. Tests: `sim::all_wheel_drive`.
+  the rears along through the centre. A coupling with a preload has a controller, which
+  opens it while the handbrake is pulled (`HANDBRAKE_OPENS`), as real ones do: closed, the
+  locked rears braked the fronts harder than themselves; the viscous centre has none. Tests: `sim::all_wheel_drive`.
 - **Shafts** (see "Drive shafts"): `EngineSetup::shafts` is what each takes,
   `Drivetrain::shaft_wear` their wear. `sim::shaft_torques` takes each step's torque from
   the corners, the wheel's own acceleration included (a wheel catching grip is a shock);

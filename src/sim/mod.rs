@@ -481,10 +481,11 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
     }
     if matches!(driving, Some(Drive::All { .. })) {
         let (front, rear) = ((omega[0] + omega[1]) / 2.0, (omega[2] + omega[3]) / 2.0);
-        let moved = engine
-            .centre
-            .centre_transfer(front, rear, drive.torque, c.throttle)
-            / 2.0;
+        let moved =
+            engine
+                .centre
+                .centre_transfer(front, rear, drive.torque, c.throttle, c.handbrake)
+                / 2.0;
         for (i, torque) in torque.iter_mut().enumerate() {
             *torque += if i < 2 { -moved } else { moved };
         }
@@ -1430,6 +1431,58 @@ mod all_wheel_drive {
                 }
             }
         }
+    }
+
+    /// The handbrake pulled at speed, the clutch in: the rears lock, and the fronts roll on
+    /// freely with the reactive coupling (its controller opens it), where a coupling as
+    /// stiff without a controller brakes them about as hard as the locked rears.
+    #[test]
+    fn the_handbrake_opens_the_reactive_coupling() {
+        use crate::physics::drivetrain::Differential;
+        let terrain = Terrain::flat();
+        let pull = |centre: Differential| {
+            let mut setup = bothy(true);
+            setup.engine.centre = centre;
+            let (mut car, _, _) = pull_away(setup, &terrain, 0.0, (true, 0.6), 6.0, 0.0);
+            let speed = car.forward_speed();
+            assert!(speed > 12.0, "{speed} m/s");
+            car.controls = Controls {
+                clutch: Some(1.0),
+                handbrake: 1.0,
+                ..Default::default()
+            };
+            // The front and the rear tires' mean pull (N) over half a second.
+            let (mut front, mut rear) = (0.0, 0.0);
+            let steps = (0.5 / STEP) as usize;
+            for _ in 0..steps {
+                step_car(&mut car, &terrain, STEP);
+                let (f, r) = pulls(&car);
+                (front, rear) = (front + f / steps as f32, rear + r / steps as f32);
+            }
+            let rolling = car.corners[2].omega.abs() + car.corners[3].omega.abs();
+            println!(
+                "{centre:?}: from {speed:.1} to {:.1} m/s, the fronts pull {front:.0} N, \
+                 the rears {rear:.0} N",
+                car.forward_speed()
+            );
+            assert!(rolling < 1.0, "the rears turn {rolling} rad/s");
+            (front, rear)
+        };
+        let reactive = bothy(true).engine.centre;
+        assert!(reactive.preload > 0.0);
+        let (front, rear) = pull(reactive);
+        assert!(
+            rear < -2000.0 && front.abs() < 0.1 * -rear,
+            "front {front}, rear {rear}"
+        );
+        let (front, rear) = pull(Differential {
+            preload: 0.0,
+            ..reactive
+        });
+        assert!(
+            front < 0.5 * rear,
+            "without a controller: front {front}, rear {rear}"
+        );
     }
 }
 

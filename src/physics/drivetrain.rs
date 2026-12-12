@@ -260,6 +260,11 @@ pub struct Automatic {
 /// let go (rad/s at the wheels; over 1 it chattered on a meadow, shocking the shafts).
 const PRELOAD_FADE: f32 = 3.0;
 
+/// How far the handbrake's lever goes (its travel, 0..1) before a controlled centre
+/// coupling (one with a preload) has opened: its controller lets go while the handbrake
+/// is pulled, as the real ones do, so the locked rears don't brake the fronts through it.
+const HANDBRAKE_OPENS: f32 = 0.1;
+
 /// A differential's resistance to its two sides turning at different speeds: none for an
 /// open one, which sends the same torque to both sides however fast either spins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -270,7 +275,8 @@ pub struct Differential {
     pub limit: f32,
     /// Only a centre coupling's: the share of the torque driving the front it sends to
     /// the rear with the pedal floored before anything slips (a clutch pack its controller
-    /// presses with the pedal, by the pedal's square).
+    /// presses with the pedal, by the pedal's square). A coupling with one has a
+    /// controller, which also opens it while the handbrake is pulled.
     pub preload: f32,
 }
 
@@ -297,11 +303,25 @@ impl Differential {
     /// the front at `pedal` (0..1): its preload's share of the drive while the rears don't
     /// outrun the fronts (fading out over `PRELOAD_FADE`: a clutch pack passes
     /// torque only towards its slower side), and what it moves for the speeds between
-    /// them, together within its limit.
-    pub fn centre_transfer(&self, front: f32, rear: f32, drive: f32, pedal: f32) -> f32 {
+    /// them, together within its limit. A coupling with a controller (a preload) opens as
+    /// the `handbrake` (its lever's travel, 0..1) is pulled (`HANDBRAKE_OPENS`); a viscous
+    /// one has none and keeps coupling.
+    pub fn centre_transfer(
+        &self,
+        front: f32,
+        rear: f32,
+        drive: f32,
+        pedal: f32,
+        handbrake: f32,
+    ) -> f32 {
         let behind = (1.0 + (front - rear) / PRELOAD_FADE).clamp(0.0, 1.0);
         let pressed = self.preload * pedal.clamp(0.0, 1.0).powi(2) * drive.max(0.0) * behind;
-        (self.coupling * (front - rear) + pressed).clamp(-self.limit, self.limit)
+        let closed = if self.preload > 0.0 {
+            (1.0 - handbrake / HANDBRAKE_OPENS).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        closed * (self.coupling * (front - rear) + pressed).clamp(-self.limit, self.limit)
     }
 }
 
