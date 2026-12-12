@@ -18,7 +18,7 @@ bot that floors it in a circle and catches the slide.
 - **Balance** (every trim's: the printer `road_car_balance`, with `circling` and
   `throttle_step` from `sim/aero.rs`): a road car understeers at neutral and slight
   throttle (its understeer gradient clearly positive). The levers that move it are the
-  tires (a wider rear) and the pressures; the anti-roll bars
+  tires (a wider rear: the Harlow 2.3T's stagger) and the pressures; the anti-roll bars
   and static camber barely do.
 - Relaxation (`TireParams::relax`, `Corner::slips`): the low-speed damping works against
   the **unshortened** relaxation lengths; against the shortened ones it blows up on

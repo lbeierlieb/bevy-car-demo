@@ -30,14 +30,14 @@ part	1	Steering knuckle, front right	knuckle.standard	-	0
 part	1	Spring, front right	harlow.spring.stock	-	0
 part	1	Damper, front right	harlow.damper.stock	-	0	Camber=-0.8	Toe=0
 part	1	Wheel, rear left	wheel	-	0
-part	2	Rim	rim.alloy	-	17×8.0"
-part	2	Tire	tire.street	-	235/55 R17	Pressure=2.2
+part	2	Rim	rim.alloy	-	17×9.0"
+part	2	Tire	tire.street	-	255/50 R17	Pressure=2.2
 part	1	Brake, rear left	harlow.brake.rear-disc	-	0
 part	1	Spring, rear left	harlow.spring.stock	-	0
 part	1	Damper, rear left	harlow.damper.stock	-	0	Camber=-1	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
-part	2	Rim	rim.alloy	-	17×8.0"
-part	2	Tire	tire.street	-	235/55 R17	Pressure=2.2
+part	2	Rim	rim.alloy	-	17×9.0"
+part	2	Tire	tire.street	-	255/50 R17	Pressure=2.2
 part	1	Brake, rear right	harlow.brake.rear-disc	-	0
 part	1	Spring, rear right	harlow.spring.stock	-	0
 part	1	Damper, rear right	harlow.damper.stock	-	0	Camber=-1	Toe=0.25
@@ -79,6 +79,7 @@ part	1	Radiator	radiator.large	-	0
 part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.d23t	-	0
+part	1	Horn	horn.low-dual	-	0
 cargo
 tune
 # car-sim ECU tune

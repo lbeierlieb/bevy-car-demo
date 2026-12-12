@@ -698,10 +698,15 @@ fn harlow() -> Car {
             ],
         },
     };
-    // The turbo four on 17s with the taller final drive and an open differential; the V8
-    // with a limited slip, staggered 19s and the large discs. Each also as an automatic:
+    // The turbo four on staggered 17s (wider at the rear: on the same size all round it
+    // oversteered, its nose lighter than the V8's) with the taller final drive and an open
+    // differential; the V8 with a limited slip, staggered 19s and the large discs. Each also as an automatic:
     // the 10-speed with the taller 3.15 axle.
     let four = || TrimSpec {
+        wheels: [
+            wheel(17, 80, 235, 55, STREET),
+            wheel(17, 90, 255, 50, STREET),
+        ],
         final_drive: Some(3.31),
         ..TrimSpec::new(
             "D23T",
@@ -3250,7 +3255,7 @@ mod harlow {
                 1500.0..1580.0,
                 3.31,
                 false,
-                ["235/55 R17"; 2],
+                ["235/55 R17", "255/50 R17"],
             ),
             (
                 "harlow.5-0",
