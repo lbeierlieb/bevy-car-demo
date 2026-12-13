@@ -49,8 +49,10 @@ bot that floors it in a circle and catches the slide.
   15 m circle): `modified_knuckles_hold_a_deeper_drift`,
   `the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road`, the ignored
   `knuckle_drifts` and `drift_setups` (the 5.0 on modified knuckles with other tires,
-  kits, camber and toe: depth, steadiness, the kick, the outside front's camber, the
-  road balance). The power slide's catching bot isn't the tool for comparing locks or
+  kits, camber plates, caster and toe: depth, steadiness, the kick, the outside front's
+  camber, the road balance). The 5.0 Drift's front camber on its plates is what stands
+  the loaded outside front about upright 40° into the drift; more caster drifts no
+  deeper. The power slide's catching bot isn't the tool for comparing locks or
   setups (it spins them all). In that circle the lock limits the depth, not the front's
   grip, so camber and toe barely show; the tires do.
 - Keys and pads with modified knuckles are not tuned for (user's decision: drifting is
@@ -64,9 +66,11 @@ bot that floors it in a circle and catches the slide.
     tire state survives an engine swap.
   - `CarBuild` has `camber` and `pressure` per axle (factory: `Chassis::camber`,
     `Chassis::pressure`, held by `factory_pressures_suit_the_tires`); a suspension kit
-    comes aligned to its extra camber and allows ± its `Suspension::reach`. Set at
-    alignment shops with `toe`, `brake_force` and `brake_balance`; not sent to others;
-    applied live by `Car::rebuilt`.
+    comes aligned to its extra camber and allows ± its `Suspension::reach`, camber
+    plates `PLATE_CAMBER` more at the front (`CarBuild::plates`, `camber_range`) and the
+    front's caster (`CarBuild::caster`, `caster_range`). Set at alignment shops with
+    `toe`, `brake_force` and `brake_balance`; not sent to others; applied live by
+    `Car::rebuilt`.
   - The heat, wear, camber and pressure numbers aren't tuned by driving yet.
 - **Tires that pop** (user's wish: too much pressure, or worn out; numbers picked by
   Claude, to tune by driving; tests in `sim/pops.rs`): `Tread::cords` (state, and in the

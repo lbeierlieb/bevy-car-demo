@@ -429,6 +429,24 @@ A part chosen by Claude (the suspension plan's phase 4): one set per road car, a
   dampers and camber, and bushings are bought and fitted on their own.
 - Car workshops sell both, tuning shops the polyurethane ones (the shops file).
 
+## Camber and caster plates
+
+A part chosen by Claude (the suspension plan's phase 7): slotted front top mounts, the
+pair, for any road car (not the Skerry). Its numbers are assumptions.
+- `Kind::Plates` in an optional slot on the shell after the bushings: no factory car
+  has them but the Harlow 5.0 Drift (`TrimSpec::plates`), so cars saved before simply
+  have none. `Does::Plates` is how much further either way than the kit's reach the
+  front camber goes (`catalogue::items::PLATE_CAMBER`, `CarBuild::plates`); their knob
+  (`items::plate_knobs`) is the caster from the chassis' (`CarBuild::caster`, within
+  `chassis::CASTERS`; "Caster" in "Cars"), set at alignment shops.
+- A slot of its own rather than a property of the suspension kits: the kits are springs,
+  dampers and camber per corner, the plates are bought and fitted on their own for any
+  kit, and the caster wants a knob of its own.
+- Weighs nothing (in place of the rubber top mounts), so the Drift weighs what it did.
+- Taken off at a workshop, the alignment comes back within the kit's (`Bench::finish`
+  clamps it for any shop but the alignment shop, which refuses what's out of range).
+- Car workshops and tuning shops sell them (the shops file).
+
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock
@@ -500,9 +518,10 @@ their numbers are there and in the tests that hold them, not here.
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: `scaled_brakes` would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
-    on modified knuckles (`TrimSpec::knuckle`), the track kit with its own camber
-    (`TrimSpec::camber`: the front's as far negative as the kit goes, as at opposite
-    lock the caster leans the loaded outside front out), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
+    on modified knuckles (`TrimSpec::knuckle`), the track kit on camber and caster plates
+    (`TrimSpec::plates`, at the factory's caster) with its own camber (`TrimSpec::camber`:
+    the front's past the kit's, so the loaded outside front, which the caster leans out
+    at opposite lock, stands about upright 40° into a drift), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed
     last, after the automatics, so the others keep their places.
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like

@@ -500,12 +500,15 @@ impl CarSetup {
             let mut geometry = base.moved(shift);
             geometry.static_camber = build.camber[i].to_radians();
             // The front's steering axis leans back by the chassis' caster, its foot where
-            // the axis meets the road `MECHANICAL_TRAIL` ahead of the patch.
+            // the axis meets the road `MECHANICAL_TRAIL` ahead of the patch. Caster set
+            // otherwise on plates turns the axis about its lower ball joint, which stays
+            // put: more caster, more trail (`ArmGeometry::trail`).
             if i == 0 {
-                geometry.caster = chassis.caster.to_radians();
+                let factory = chassis.caster.to_radians();
                 let above_road = geometry.lower_ball.y - (geometry.wheel_center.y - radius);
                 geometry.kingpin_z =
-                    above_road * geometry.caster.tan() - crate::sim::steering::MECHANICAL_TRAIL;
+                    above_road * factory.tan() - crate::sim::steering::MECHANICAL_TRAIL;
+                geometry.caster = (chassis.caster + build.caster).to_radians();
             }
             // The upright pitches about the side view's centre, `side_arm` behind the front
             // axle (ahead of the rear one), up the side angle's line from the patch.

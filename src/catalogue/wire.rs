@@ -531,6 +531,7 @@ tagged!(Kind {
     32 => Horn,
     33 => Deadening,
     34 => Bushings,
+    35 => Plates,
 });
 
 tagged!(Does {
@@ -567,7 +568,14 @@ tagged!(Does {
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
+    34 => Plates(camber: plate_camber),
 });
+
+/// Camber plates' camber past the kit's reach: none to 5 degrees either way.
+fn plate_camber(r: &mut Reader) -> Option<f32> {
+    let camber = r.get::<f32>()?;
+    camber.is_finite().then_some(camber.clamp(0.0, 5.0))
+}
 
 /// Bushings' factor on the chassis' compliance: none (rigid) to three times as soft.
 fn give(r: &mut Reader) -> Option<f32> {

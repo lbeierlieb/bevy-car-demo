@@ -827,16 +827,19 @@ fn harlow() -> Car {
             ["front-vented-large", "rear-vented"],
         )
     };
-    // The V8 made to drift: the modified knuckles' lock, the track kit with the front's
-    // camber as far negative as it goes (at opposite lock the caster leans the loaded
-    // outside front out; `drift_setups`), bucket seats; the 5.0's sport tires all round
-    // (street tires at the rear kicked out a tenth sooner but oversteered on the road).
+    // The V8 made to drift: the modified knuckles' lock, the track kit on camber and
+    // caster plates with the front's camber past the kit's, so the loaded outside front
+    // stands about upright at opposite lock 40° into a drift (the caster leans it out
+    // there; `drift_setups`), the factory's caster (more drifts no deeper), bucket seats;
+    // the 5.0's sport tires all round (street tires at the rear kicked out a tenth sooner
+    // but oversteered on the road).
     let drift = || TrimSpec {
         name: "5.0 Drift".into(),
         suspension: TRACK_KIT,
         knuckle: "knuckle.modified",
         bucket_seats: true,
-        camber: Some([-4.5, -1.0]),
+        camber: Some([-6.6, -1.0]),
+        plates: Some(0.0),
         ..eight()
     };
     let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {

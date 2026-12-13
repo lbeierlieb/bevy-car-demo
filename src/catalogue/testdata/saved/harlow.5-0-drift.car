@@ -21,14 +21,14 @@ part	2	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	1	Brake, front left	harlow.brake.front-vented-large	-	0
 part	1	Steering knuckle, front left	knuckle.modified	-	0
 part	1	Spring, front left	harlow.spring.track	-	0	Ride height=-40
-part	1	Damper, front left	harlow.damper.track	-	0	Camber=-4.5	Toe=0
+part	1	Damper, front left	harlow.damper.track	-	0	Camber=-6.6	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.0"
 part	2	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	1	Brake, front right	harlow.brake.front-vented-large	-	0
 part	1	Steering knuckle, front right	knuckle.modified	-	0
 part	1	Spring, front right	harlow.spring.track	-	0	Ride height=-40
-part	1	Damper, front right	harlow.damper.track	-	0	Camber=-4.5	Toe=0
+part	1	Damper, front right	harlow.damper.track	-	0	Camber=-6.6	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.5"
 part	2	Tire	tire.sport	-	275/40 R19	Pressure=2.2
@@ -80,6 +80,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.h50	-	0
 part	1	Horn	horn.low-dual	-	0
 part	1	Sound deadening	harlow.sound-deadening	-	0
+part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Camber and caster plates	plates.camber-caster	-	0	Caster=0
 cargo
 tune
 # car-sim ECU tune

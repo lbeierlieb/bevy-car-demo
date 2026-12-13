@@ -111,7 +111,8 @@ impl Wire for CarSpec {
             within(build.toe[axle], &TOES)
                 && within(build.pressure[axle], &PRESSURES)
                 && within(build.camber[axle], &build.camber_range(axle))
-        }) && within(build.brake_force, &BRAKE_FORCES)
+        }) && within(build.caster, &build.caster_range())
+            && within(build.brake_force, &BRAKE_FORCES)
             && within(build.brake_balance, &BRAKE_BALANCES)
             && within(build.final_drive, &(2.0..=6.0));
         // A locked ECU runs its own maps; any other a tune for the engine's cylinders. An

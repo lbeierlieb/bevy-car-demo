@@ -269,6 +269,15 @@ impl ArmGeometry {
         }
     }
 
+    /// The mechanical trail standing at the design height, unsteered, on a wheel of
+    /// `radius` (m): how far ahead of the patch the steering axis meets the road. The
+    /// axis leans back by `caster` from the lower ball joint (`kingpin_z` behind the
+    /// axle), so more caster about the same joint is more trail.
+    pub fn trail(&self, radius: f32) -> f32 {
+        let above_road = self.lower_ball.y - (self.wheel_center.y - radius);
+        above_road * self.caster.tan() - self.kingpin_z
+    }
+
     /// Every point of it moved by `shift` (to a car's track and wheel height).
     pub fn moved(mut self, shift: Vec2) -> Self {
         for point in [

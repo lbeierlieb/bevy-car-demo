@@ -263,6 +263,9 @@ pub enum Kind {
     /// The suspension's bushings, the whole set (the arms' pivots, front and rear): how
     /// much the uprights give under the tires' force (`bushing_give`).
     Bushings,
+    /// Camber and caster plates: the front top mounts, the pair, slotted so the front
+    /// camber goes further than the kit's reach and the caster can be set (its knob).
+    Plates,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -384,6 +387,10 @@ pub enum Does {
     /// The suspension's bushings: a factor on all the chassis' compliance (its rubber
     /// ones' 1; stiffer ones less: see `Chassis::compliance_steer`).
     Bushings(f32),
+    /// Camber and caster plates: how much further either way than the suspension kit's
+    /// reach the front camber can be set (degrees; `CarBuild::plates`). Their knob is the
+    /// caster from the chassis' (`CarBuild::caster`, within `chassis::CASTERS`).
+    Plates(f32),
 }
 
 /// The factor on the chassis' compliance a car's bushings give (1 without any: what's
@@ -1010,6 +1017,14 @@ impl Item {
         // is driven then: `driveline`).
         let holder = powertrain(catalogue, self);
         build.rear_bay = (!std::ptr::eq(holder, self)).then_some(holder.def);
+        // Camber and caster plates on the shell: the front's camber further, its caster
+        // their knob.
+        if let Some(plates) = self.fitted(catalogue, Kind::Plates).next()
+            && let Does::Plates(camber) = plates.def(catalogue).does
+        {
+            build.plates = Some(camber);
+            build.caster = plates.knobs.first().copied().unwrap_or(0.0);
+        }
         build.deadening = match self
             .find(catalogue, Kind::Deadening)
             .map(|item| &item.def(catalogue).does)
@@ -2140,6 +2155,7 @@ impl Settle<'_> {
                 }
             }
             Kind::AntiRollBar => item.variant = build.bars[n.min(1)],
+            Kind::Plates => set_knob(catalogue, item, build.caster),
             Kind::FinalDrive => {
                 if let Some(ratio) = item.knobs.first_mut() {
                     *ratio = build.final_drive;
@@ -2375,9 +2391,19 @@ pub fn wing_knobs() -> Vec<Knob> {
 /// A damper's knobs: its camber (degrees; its range is the kit's) and toe.
 pub fn damper_knobs() -> Vec<Knob> {
     vec![
-        knob("Camber", -6.0, 2.0, -1.0),
+        knob("Camber", -9.0, 3.0, -1.0),
         knob("Toe", *TOES.start(), *TOES.end(), 0.0),
     ]
+}
+
+/// Camber and caster plates' knob: the caster from the chassis' (degrees).
+pub fn plate_knobs() -> Vec<Knob> {
+    vec![knob(
+        "Caster",
+        *crate::chassis::CASTERS.start(),
+        *crate::chassis::CASTERS.end(),
+        0.0,
+    )]
 }
 
 /// A tire's knob: its cold pressure.

@@ -13,7 +13,7 @@ use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orienta
 use crate::items::{
     Aero, Assembly, BONNET_CUT_OUT, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel,
     PartDef, Seat, SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs,
-    damper_knobs, engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
+    damper_knobs, engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
@@ -487,6 +487,9 @@ fn running_gear(
             "sound-deadening",
         ));
         slots.push(slot("Suspension bushings", Kind::Bushings, true));
+        // In place of the front top mounts: any road car's, none from the factory but
+        // a drift trim's.
+        slots.push(slot("Camber and caster plates", Kind::Plates, false));
     }
     slots
 }
@@ -712,6 +715,11 @@ const CENTRE_MASS: f32 = 8.0;
 
 /// Polyurethane bushings' factor on the chassis' compliance (the rubber ones' 1).
 pub const POLYURETHANE: f32 = 0.4;
+
+/// How much further either way than the suspension kit's reach camber plates let the
+/// front camber go (degrees): enough for the track kit's to stand the Harlow 5.0 Drift's
+/// loaded outside front upright at opposite lock.
+pub const PLATE_CAMBER: f32 = 2.5;
 
 /// Sound deadening's mass (kg) per square metre of a shell's floor (its wheelbase times
 /// its width) at the most insulation (`Chassis::insulation`).
@@ -1562,6 +1570,18 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         [0.4, 0.3, 0.2],
         0.0,
     ));
+    // Camber and caster plates, for any road car's front: slotted top mounts in place of
+    // the rubber ones, as heavy (their mass is in the arms'). The camber goes further
+    // than the kit's reach and the caster can be set (`plate_knobs`).
+    add(Def::new(
+        "plates.camber-caster",
+        "Camber and caster plates",
+        Kind::Plates,
+        Does::Plates(PLATE_CAMBER),
+        [0.3, 0.1, 0.15],
+        0.0,
+    )
+    .knobs(plate_knobs()));
     add(Def::new(
         "seat.bucket",
         "Bucket seat",
@@ -2147,8 +2167,12 @@ pub(super) struct TrimSpec {
     pub(super) knuckle: &'static str,
     /// It leaves the factory with bucket seats in front.
     pub(super) bucket_seats: bool,
-    /// Its camber front and rear (degrees) where it isn't the suspension kit's as aligned.
+    /// Its camber front and rear (degrees) where it isn't the suspension kit's as aligned
+    /// (past the kit's reach at the front only with `plates`).
     pub(super) camber: Option<[f32; 2]>,
+    /// It leaves the factory with camber and caster plates, the caster this far from the
+    /// chassis' (degrees).
+    pub(super) plates: Option<f32>,
 }
 
 impl TrimSpec {
@@ -2181,6 +2205,7 @@ impl TrimSpec {
             knuckle: "knuckle.standard",
             bucket_seats: false,
             camber: None,
+            plates: None,
         }
     }
 }
@@ -2304,6 +2329,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     }
                     Kind::Deadening => format!("{id}.sound-deadening"),
                     Kind::Bushings => "bushings.rubber".into(),
+                    Kind::Plates if spec.plates.is_some() => "plates.camber-caster".into(),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])
@@ -2386,6 +2412,10 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             }
             if let Some(camber) = spec.camber {
                 build.camber = camber;
+            }
+            if let Some(caster) = spec.plates {
+                build.plates = Some(PLATE_CAMBER);
+                build.caster = caster;
             }
             // The front subframe with engine mounts for the factory engine.
             let mut front = made(&if spec.wide {

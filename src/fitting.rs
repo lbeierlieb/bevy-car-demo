@@ -292,7 +292,7 @@ pub fn slot_in<'a>(
 /// Which kind of shop sets the knobs of a part of `kind`.
 pub fn knobs_at(kind: Kind, shop: ShopKind) -> bool {
     match kind {
-        Kind::Chassis | Kind::Damper | Kind::Tire | Kind::Spring | Kind::Body(_) => {
+        Kind::Chassis | Kind::Damper | Kind::Tire | Kind::Spring | Kind::Body(_) | Kind::Plates => {
             shop == ShopKind::Alignment
         }
         // The engine's cam gears and boost, a carburettor's jets and advance.
@@ -1192,7 +1192,17 @@ impl<'a> Bench<'a> {
         if !self.car.fine(catalogue) {
             return Err("That doesn't make a car".into());
         }
-        let (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
+        let (mut build, mut parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
+        // A part that sets the alignment's range (camber plates taken off) leaves the
+        // alignment within what the car can now be set to; an alignment shop asked for
+        // more than that refuses (below).
+        let mut within = build.clone();
+        within.clamp_alignment();
+        if self.shop.kind != ShopKind::Alignment && within != build {
+            self.car = crate::items::assemble_keeping(catalogue, &self.car, &within, &parts)
+                .map_err(|e| e.0)?;
+            (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
+        }
         // Every wheel fitted (a rim and a tire), not just the left ones the simulation goes
         // by, against its arch; every brake inside its corner's rim (a corner may lack
         // either, or the tire: a bare rim rolls on).
@@ -1912,6 +1922,61 @@ mod tests {
         }
         let none = CarSetup::looked_at(&catalogue, &bare, &[]).expect("a car");
         assert_eq!(none.front.geometry, rubber.front.geometry);
+    }
+
+    /// Camber and caster plates fitted at a car workshop let the alignment shop set the
+    /// front camber `PLATE_CAMBER` past the kit's reach and the caster within `CASTERS`;
+    /// without them it refuses both. Taken off, the camber comes back within the kit's
+    /// and the caster to the chassis'.
+    #[test]
+    fn camber_plates_allow_more_camber_and_caster() {
+        use crate::catalogue::items::PLATE_CAMBER;
+        use crate::chassis::CASTERS;
+        let catalogue = builtin();
+        let aligner = shop(ShopKind::Alignment, &[]);
+        let workshop = shop(ShopKind::Car, &["plates.*"]);
+        let before = spec(0);
+        let damper = slots_of(&catalogue, &before.car, Kind::Damper)[0];
+        let plates = slots_of(&catalogue, &before.car, Kind::Plates);
+        assert_eq!(plates.len(), 1);
+        let knob = |at: u8, value: f32| Work::Knob {
+            at: vec![at],
+            knob: 0,
+            value,
+        };
+        let kit = before.build.camber_range(0);
+        let past = *kit.start() - 0.8 * PLATE_CAMBER;
+        assert_eq!((before.build.plates, before.build.caster), (None, 0.0));
+        assert!(run(&catalogue, &aligner, &before, &[knob(damper, past)]).is_err());
+        let fit = Work::Fit {
+            slots: vec![plates.clone()],
+            supply: new(&catalogue, "plates.camber-caster"),
+            keep: Vec::new(),
+        };
+        let fitted = run(&catalogue, &workshop, &before, &[fit]).unwrap().spec;
+        assert_eq!(fitted.build.plates, Some(PLATE_CAMBER));
+        assert_eq!(fitted.build.caster, 0.0);
+        // The rear's camber stays the kit's.
+        assert_eq!(fitted.build.camber_range(1), before.build.camber_range(1));
+        let set = [knob(damper, past), knob(plates[0], *CASTERS.end())];
+        let done = run(&catalogue, &aligner, &fitted, &set).unwrap().spec;
+        assert_eq!(done.build.camber[0], past);
+        assert_eq!(done.build.caster, *CASTERS.end());
+        let setup = done.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+        let caster = done.build.chassis().caster + CASTERS.end();
+        assert!((setup.front.geometry.caster - caster.to_radians()).abs() < 1e-6);
+        // Not past the plates' either.
+        let far = *kit.start() - PLATE_CAMBER - 0.3;
+        assert!(run(&catalogue, &aligner, &fitted, &[knob(damper, far)]).is_err());
+        let too_much = knob(plates[0], CASTERS.end() + 0.5);
+        assert!(run(&catalogue, &aligner, &fitted, &[too_much]).is_err());
+        // Taken off.
+        let off = Work::Remove {
+            slot: plates.clone(),
+        };
+        let bare = run(&catalogue, &workshop, &done, &[off]).unwrap().spec;
+        assert_eq!((bare.build.plates, bare.build.caster), (None, 0.0));
+        assert_eq!(bare.build.camber[0], *kit.start());
     }
 
     #[test]

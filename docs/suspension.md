@@ -50,12 +50,9 @@ feels; their mass goes into the corner's generalised inertia instead.
    adjustable in clicks at the alignment shop. `AxleSetup::tune` keeps setting the base.
 6. **Springs and bump stops.** Progressive rubber bump stops with a gap per kit instead of
    the hard stop; perhaps progressive springs on some kits.
-7. **Adjustable caster and camber plates.** Caster within a range at the alignment shop
-   on cars with plates; a camber plate part past the kits' camber range (the Drift's
-   outside front upright at opposite lock). Changed caster changes the trail as on a
-   real car (user's decision): the axis turns about its lower ball joint, so more caster
-   means more trail, heavier steering and stronger self-centring. The factory caster
-   keeps the factory trail (`steering::MECHANICAL_TRAIL`).
+7. **Adjustable caster and camber plates: done** (see "Caster" in "Cars" and "Camber and
+   caster plates"). Left open: the plates' numbers (camber past the kit, the caster's
+   range) are Claude's, to tune by driving.
 
 Order: 1 and 2 together (both pose kinematics, one re-check of every car's balance), then
 3, 7, 4, 5, 6.

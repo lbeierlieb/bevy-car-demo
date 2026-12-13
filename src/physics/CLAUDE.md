@@ -43,9 +43,14 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   - **Caster** (`Chassis::caster`, the front only; `ArmGeometry::caster`, `kingpin_z`):
     the steering axis through the ball joints leans back, seen from the side only (the
     front-view linkage, its springs and roll centre are as without). Its foot sits where
-    the axis meets the road `steering::MECHANICAL_TRAIL` ahead of the patch, whatever
-    the caster (`CarSetup` works it out from the tire), so the force feedback's trail is
-    the same on every car. Steered, the outside wheel of the turn leans in and the
+    the axis meets the road `steering::MECHANICAL_TRAIL` ahead of the patch at the
+    chassis' own caster (`CarSetup` works it out from the tire), so the force feedback's
+    trail is the same on every factory car. Caster set on camber and caster plates
+    (`CarBuild::caster`, within `chassis::CASTERS` of the chassis'; see "Camber and caster
+    plates") turns the axis about its lower ball joint (`kingpin_z` stays the factory
+    caster's), so more caster is more trail (`ArmGeometry::trail`, about 4 mm a degree on
+    the Harlow): heavier steering, harder centring. The rack (`steering::Rack`) takes its
+    moments from the linkage as it stands, never from `MECHANICAL_TRAIL`. Steered, the outside wheel of the turn leans in and the
     inside one out, and they rise and fall: at opposite lock in a drift the loaded
     outside front leans out. The patch's sweep as the wheel turns about the axis is in
     the tire's slip (`Corner::steer_rate`).

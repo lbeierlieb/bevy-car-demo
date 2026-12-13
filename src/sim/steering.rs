@@ -29,11 +29,14 @@ use crate::car::CarSetup;
 use crate::chassis::GearboxKind;
 use crate::physics::suspension::{AxleSetup, Corner};
 
-/// Distance the front tires' contact points trail the steering axes (from caster, m), as
-/// the front linkage is built (`ArmGeometry::kingpin_z`): whatever the caster, its axis
-/// meets the road this far ahead of the patch. Past the peak slip angle the pneumatic
-/// trail is gone and this is all that keeps the wheel pulling towards where the front
-/// tires roll: into countersteer in a slide.
+/// Distance the front tires' contact points trail the steering axes at the chassis' own
+/// caster (from caster, m), as the front linkage is built (`ArmGeometry::kingpin_z`):
+/// whatever that caster, its axis meets the road this far ahead of the patch. Caster set
+/// otherwise on plates turns the axis about its lower ball joint, so the trail changes
+/// with it (`ArmGeometry::trail`); the rack takes the moments from the linkage as it
+/// stands, never this figure. Past the peak slip angle the pneumatic trail is gone and the
+/// mechanical one is all that keeps the wheel pulling towards where the front tires roll:
+/// into countersteer in a slide.
 pub const MECHANICAL_TRAIL: f32 = 0.03;
 /// Sideways stiffness of a tire's carcass (N/m): how far a lateral force moves the patch
 /// out of the wheel's plane, where the longitudinal force then acts.
@@ -346,6 +349,66 @@ mod tests {
         }
         let deviation = |i: usize| (squares[i] / n - (sum[i] / n).powi(2)).max(0.0).sqrt();
         (std::array::from_fn(deviation), sum[0] / n)
+    }
+
+    /// The Harlow 5.0 on camber and caster plates with its caster set `by` degrees from
+    /// the chassis'.
+    fn castered(by: f32) -> CarSetup {
+        let catalogue = crate::catalogue::builtin();
+        let stock = CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
+        let mut build = stock.build.clone();
+        build.plates = Some(crate::catalogue::items::PLATE_CAMBER);
+        build.caster = by;
+        stock.changed(
+            build,
+            stock.engine.parts.clone(),
+            stock.engine.build.clone(),
+        )
+    }
+
+    /// Caster set on plates turns the steering axis about its lower ball joint: the
+    /// factory's keeps `MECHANICAL_TRAIL`, more caster trails further (by the joint's
+    /// height times the tangent's change), and in a corner the wheel pulls back harder.
+    #[test]
+    fn more_caster_trails_further_and_centres_harder() {
+        let factory = castered(0.0);
+        let radius = factory.front.tire.radius;
+        let factory_caster = factory.build.chassis().caster.to_radians();
+        let mut pulls = Vec::new();
+        for by in [-1.0, 0.0, 1.0, 3.0] {
+            let setup = castered(by);
+            assert_eq!(setup.build.caster, by);
+            let g = &setup.front.geometry;
+            // Where the axis through the ball joints meets the road, standing unsteered.
+            let pose = g.pose(g.design_angle(), 0.0, 1.0, 0.0);
+            let contact = pose.contact_point(radius);
+            let (lower, upper) = (pose.lower_ball, pose.upper_ball);
+            let foot = lower + (upper - lower) * (contact.y - lower.y) / (upper.y - lower.y);
+            let trail = contact.z - foot.z;
+            assert!((trail - g.trail(radius)).abs() < 1e-4, "{by}: {trail}");
+            // The lower ball joint stays where the factory's is.
+            let factory_pose = factory.front.geometry.pose(g.design_angle(), 0.0, 1.0, 0.0);
+            assert!(lower.distance(factory_pose.lower_ball) < 1e-5, "{by}");
+            let above = lower.y - (contact.y);
+            let wanted = MECHANICAL_TRAIL
+                + above * ((factory_caster + by.to_radians()).tan() - factory_caster.tan());
+            assert!(
+                (trail - wanted).abs() < 1e-3,
+                "{by}°: {trail} against {wanted}"
+            );
+            let (steady, _) = cornering(setup, 0.5);
+            println!(
+                "caster {by:+}°: trail {:.1} mm, pull {steady:.3}",
+                trail * 1000.0
+            );
+            pulls.push((trail, steady));
+        }
+        assert!((pulls[1].0 - MECHANICAL_TRAIL).abs() < 1e-3, "{pulls:?}");
+        // Turning left, the wheels pull back right: harder with each degree more.
+        for pair in pulls.windows(2) {
+            assert!(pair[1].0 > pair[0].0, "{pulls:?}");
+            assert!(pair[1].1 < pair[0].1, "{pulls:?}");
+        }
     }
 
     /// Light and heavy cars pull the wheel alike near the limit (the hatch, and the hatch

@@ -1455,6 +1455,25 @@ fn ware_screen(
                         );
                     }
                 }
+                Does::Plates(camber) => {
+                    kit::info(ui, "Front camber", &format!("±{camber:.1}° past the kit's"));
+                    let casters = crate::chassis::CASTERS;
+                    kit::info(
+                        ui,
+                        "Caster",
+                        &format!(
+                            "{:+.0}° to {:+.0}° from the factory's",
+                            casters.start(),
+                            casters.end()
+                        ),
+                    );
+                    kit::note(
+                        ui,
+                        "Set at an alignment shop. More caster means more trail: the steering \
+                         is heavier and centres harder, and steered the wheels lean further \
+                         into the turn.",
+                    );
+                }
                 Does::FrontSubframe { linkage, wider }
                 | Does::RearSubframe { linkage, wider, .. } => {
                     track_readout(ui, wider);
@@ -2245,7 +2264,8 @@ fn group(kind: Kind) -> &'static str {
         | Kind::AntiRollBar
         | Kind::FrontSubframe
         | Kind::Knuckle
-        | Kind::Bushings => "Suspension",
+        | Kind::Bushings
+        | Kind::Plates => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
         | Kind::FinalDrive
@@ -2427,6 +2447,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::Deadening(_) => "Keeps the engine and the road out of the cabin".into(),
         Does::Bushings(give) if give < 1.0 => "Less give: sharper, less understeer".into(),
+        Does::Plates(_) => "More front camber, and caster set at an alignment shop".into(),
         _ => return None,
     })
 }

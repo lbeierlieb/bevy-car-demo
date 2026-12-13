@@ -124,6 +124,9 @@ pub const PRESSURES: std::ops::RangeInclusive<f32> = 1.2..=3.5;
 /// The toe that can be set (degrees, toe-in positive), and the factory's front and rear.
 pub const TOES: std::ops::RangeInclusive<f32> = -1.0..=1.0;
 pub const FACTORY_TOE: [f32; 2] = [0.0, 0.25];
+/// How far the front's caster can be set from the chassis' own with camber and caster
+/// plates (degrees, more: leaning back further). Without plates it stays the chassis'.
+pub const CASTERS: std::ops::RangeInclusive<f32> = -1.0..=3.0;
 /// How much stronger or weaker the brakes can be set than the factory's (a share of its
 /// torque), and how far their balance can be moved from the factory's (a share of the
 /// braking at the front).
@@ -373,6 +376,12 @@ pub struct CarBuild {
     /// How much sound deadening the shell has (`Does::Deadening`'s share; 0 without any):
     /// with less the cabin keeps out less sound (`audio::paths::CabinShape`).
     pub deadening: f32,
+    /// The front's caster moved from the chassis' own (degrees, within `caster_range`):
+    /// the camber and caster plates' knob, none without them.
+    pub caster: f32,
+    /// How much further either way than the suspension kit's reach the front camber can
+    /// be set (degrees): the camber and caster plates' (`Does::Plates`); none: no plates.
+    pub plates: Option<f32>,
 }
 
 impl CarBuild {
@@ -404,6 +413,8 @@ impl CarBuild {
             wing: 0.0,
             rear_bay: None,
             deadening: 1.0,
+            caster: 0.0,
+            plates: None,
         }
     }
 
@@ -422,10 +433,25 @@ impl CarBuild {
         self.chassis().camber[axle] - self.suspension().camber
     }
 
-    /// The cambers (degrees) that can be set on `axle` with the suspension kit.
+    /// The cambers (degrees) that can be set on `axle` with the suspension kit, at the
+    /// front further with camber plates.
     pub fn camber_range(&self, axle: usize) -> std::ops::RangeInclusive<f32> {
-        let (kit, reach) = (self.kit_camber(axle), self.suspension().reach);
+        let plates = if axle == 0 {
+            self.plates.unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let (kit, reach) = (self.kit_camber(axle), self.suspension().reach + plates);
         kit - reach..=kit + reach
+    }
+
+    /// How far the front's caster can be set from the chassis' (degrees): `CASTERS` with
+    /// camber and caster plates, else not at all.
+    pub fn caster_range(&self) -> std::ops::RangeInclusive<f32> {
+        match self.plates {
+            Some(_) => CASTERS,
+            None => 0.0..=0.0,
+        }
     }
 
     /// The suspension kit.
@@ -448,9 +474,12 @@ impl CarBuild {
         self
     }
 
-    /// Keeps the camber within what the suspension kit can be set to, the tire pressures
-    /// within `PRESSURES`, and the toe and brakes within theirs.
+    /// Keeps the camber within what the suspension kit (and plates) can be set to, the
+    /// caster within what the plates allow, the tire pressures within `PRESSURES`, and
+    /// the toe and brakes within theirs.
     pub fn clamp_alignment(&mut self) {
+        let casters = self.caster_range();
+        self.caster = self.caster.clamp(*casters.start(), *casters.end());
         for axle in 0..2 {
             let range = self.camber_range(axle);
             self.camber[axle] = self.camber[axle].clamp(*range.start(), *range.end());

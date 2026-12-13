@@ -1570,11 +1570,11 @@ fn modified_knuckles_hold_a_deeper_drift() {
     }
 }
 
-/// The Harlow 5.0 Drift (the 5.0 on modified knuckles, the track kit and a drifter's
-/// camber) holds a 46° drift the 5.0 can't, its outside front leaning out far less than
-/// the 5.0's at 40° (the caster leans it out at opposite lock: about 5° on the 5.0's
-/// camber, 2° on the Drift's), and on the road it still understeers at 0.8 of its grip.
-/// See `drift_setups`.
+/// The Harlow 5.0 Drift (the 5.0 on modified knuckles, the track kit and camber plates
+/// with a drifter's camber) holds a 46° drift the 5.0 can't, its outside front about
+/// upright at 40° where the 5.0's leans out (the caster leans it out at opposite lock:
+/// about 5° on the 5.0's camber), and on the road it still understeers at 0.8 of its
+/// grip. See `drift_setups`.
 #[test]
 fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
     use super::Air;
@@ -1589,10 +1589,13 @@ fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
     assert!(deep.held(46.0), "{deep:?}");
     let forty = drift(made.clone(), 40.0);
     assert!(forty.held(40.0), "{forty:?}");
-    // The outside front (the right, on this left-hand circle) against the road.
-    assert!(forty.front_camber[1] < 2.5, "{forty:?}");
+    // The outside front (the right, on this left-hand circle) against the road. (Within
+    // a degree of upright since the plates take its camber past the track kit's: 2.2°
+    // out on the kit's most.)
+    assert!(made.build.plates.is_some());
+    assert!(forty.front_camber[1].abs() < 1.0, "{forty:?}");
     assert!(
-        forty.front_camber[1] < cambered.front_camber[1] - 2.5,
+        forty.front_camber[1] < cambered.front_camber[1] - 4.0,
         "{forty:?} against {cambered:?}"
     );
     for kmh in [60.0, 100.0] {
@@ -2017,8 +2020,26 @@ fn drift_setups() {
             b.toe = toe;
         })
     };
+    // On the track kit with camber and caster plates: the front's camber past the kit's,
+    // the caster from the chassis'.
+    let plated = |front: f32, caster: f32| -> Change {
+        Box::new(move |b: &mut CarBuild| {
+            b.set_suspension(2);
+            b.plates = Some(crate::catalogue::items::PLATE_CAMBER);
+            b.camber = [front, -1.0];
+            b.toe = [0.0, 0.25];
+            b.caster = caster;
+        })
+    };
     let variants: Vec<(&str, Change)> = vec![
         ("5.0 as it is", Box::new(|_: &mut CarBuild| {})),
+        ("plates cam -5.5", plated(-5.5, 0.0)),
+        ("plates cam -6.6", plated(-6.6, 0.0)),
+        ("plates cam -7.1", plated(-7.1, 0.0)),
+        ("plates cam -6.6 caster -1", plated(-6.6, -1.0)),
+        ("plates cam -6.6 caster +1", plated(-6.6, 1.0)),
+        ("plates cam -6.6 caster +3", plated(-6.6, 3.0)),
+        ("plates cam -4.5 caster +3", plated(-4.5, 3.0)),
         ("tires sport/street", tires(SPORT, STREET)),
         ("tires street/street", tires(STREET, STREET)),
         ("tires race/sport", tires(RACE, SPORT)),

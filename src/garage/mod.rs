@@ -116,6 +116,14 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
         kit::slider(ui, "Camber", &mut build.camber[axle], range, 0.1, |v| {
             format!("{v:.1}°")
         });
+        // On camber and caster plates, the caster too.
+        if axle == 0 && build.plates.is_some() {
+            let factory = build.chassis().caster;
+            let range = build.caster_range();
+            kit::slider(ui, "Caster", &mut build.caster, range, 0.1, |v| {
+                format!("{:.1}° (factory {factory:.1}°)", factory + v)
+            });
+        }
         kit::slider(ui, "Toe-in", &mut build.toe[axle], TOES, 0.05, |v| {
             format!("{v:.2}°")
         });
@@ -157,6 +165,14 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
          shoulders, too much and on their middle. Toe-in steadies an axle, toe-out makes it \
          keener to turn.",
     );
+    if build.plates.is_some() {
+        kit::note(
+            ui,
+            "The camber and caster plates take the front camber further, and set the \
+             caster: more of it makes more trail, so the steering is heavier and centres \
+             harder, and steered the outside wheel leans further into the turn.",
+        );
+    }
     if let Some(range) = knob_range(setup, Kind::Body(Panel::RearSpoiler), 0) {
         kit::section(ui, "Rear wing");
         kit::slider(ui, "Angle", &mut build.wing, range, 1.0, |v| {
