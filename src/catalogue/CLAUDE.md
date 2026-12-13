@@ -415,7 +415,7 @@ Its numbers are assumptions.
 
 ## Suspension bushings
 
-A part chosen by Claude (the suspension plan's phase 4): one set per road car, any car's
+A part chosen by Claude: one set per road car, any car's
 (the Skerry's arms are on rod ends: no slot). Its numbers are assumptions.
 - `Kind::Bushings`, `Does::Bushings` with a factor on all the chassis' compliance (see
   "Bushings" in "Cars"): `bushings.rubber` (1, every trim's), `bushings.polyurethane`
@@ -431,7 +431,7 @@ A part chosen by Claude (the suspension plan's phase 4): one set per road car, a
 
 ## Camber and caster plates
 
-A part chosen by Claude (the suspension plan's phase 7): slotted front top mounts, the
+A part chosen by Claude: slotted front top mounts, the
 pair, for any road car (not the Skerry). Its numbers are assumptions.
 - `Kind::Plates` in an optional slot on the shell after the bushings: no factory car
   has them but the Harlow 5.0 Drift (`TrimSpec::plates`), so cars saved before simply

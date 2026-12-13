@@ -401,7 +401,7 @@ fn bare_rims_grip_little() {
     assert!(rims < 0.4 && tire > 0.8, "{rims} {tire}");
 }
 
-/// Without springs the hatch sits down on its bump stops (or its body); without dampers it
+/// Without springs the hatch sits down on its bump rubbers (or its body); without dampers it
 /// bounces on longer than with them; without brakes it rolls on with the pedal floored.
 #[test]
 fn without_springs_dampers_or_brakes() {
@@ -426,8 +426,11 @@ fn without_springs_dampers_or_brakes() {
     let travel = low.corners.each_ref().map(|c| c.travel);
     println!("no springs: {dropped:.3} m lower, floor {clear:.3} m up, travel {travel:?}");
     assert!(dropped > 0.03, "{dropped}");
+    // On its bump rubbers (the stock kit's touch 60 mm up and squash to the hard stop at
+    // 120 mm: it sits some 85 mm up on them, from past 120 on the hard stops before the
+    // rubbers) or its body.
     assert!(
-        clear < 0.01 || travel.iter().all(|&t| t > 0.1),
+        clear < 0.01 || travel.iter().all(|&t| t > 0.07),
         "{clear} {travel:?}"
     );
     // Dropped from a hand's breadth up: how long until the body stays still.

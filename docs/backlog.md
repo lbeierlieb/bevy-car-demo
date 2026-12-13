@@ -458,12 +458,18 @@ On real hardware, by ear, by eye:
   `bump_toe`, `compliance_steer` and the rest; printer `anti_geometry`) ("Cars"). The
   compliance roughly doubled every road car's understeer gradient at half grip (realistic
   magnitudes, but a big change in feel).
+- To tune by driving: the suspension kits' numbers (dampers' valving and clicks, the bump
+  rubbers' lengths, `BUMPER_SOLID`), each chassis' Ackermann, the polyurethane bushings'
+  factor and the plates' camber and caster (`catalogue/chassis.rs`, "Cars").
+- Suspension, not done: bump steer is linear (no curve); the semi-trailing arm and the
+  live axle keep their own side view and toe; the arms' mass isn't in the corner's
+  inertia; springs are linear on every kit (no progressive ones) ("Cars").
 - The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift
   into second peaks at 885 N·m or anywhere up to 1480 by chance, against the 1500 they
   take (`factory_cars_keep_their_shafts` holds them only to that there).
 - Bushings: the polyurethane ones pass no more bump harshness to the force feedback or
-  the rumble (no fore-aft degree of freedom, the give's rate isn't a slip; a real one is
-  the suspension plan's "later", `docs/suspension.md`).
+  the rumble (no fore-aft degree of freedom, the give's rate isn't a slip; a real one
+  would be one) ("Cars").
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
   is the body's lean coming late visible?
 - Map's edge: from inside, the face of earth isn't seen ("The map's edge").

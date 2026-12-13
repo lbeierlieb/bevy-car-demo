@@ -30,16 +30,29 @@ use super::surface::Surface;
 use super::tire::{Patch, RIB_AT, RIBS, TireForce, TireParams, Tread};
 use crate::terrain::Terrain;
 
-/// Wheel travel allowed either side of the design ride height before the bump stops
-/// engage (m), whatever the linkage.
+/// Wheel travel either side of the design ride height to the hard stops (m), whatever the
+/// linkage: up, the bump rubber squashed solid (`bump_stop`); down, the damper at its full
+/// length (the droop stop).
 const TRAVEL_LIMIT: f32 = 0.12;
-/// Bump stop stiffness, in N per metre of wheel travel past the limit.
+/// The hard stops' stiffness, in N per metre of wheel travel past the limit: the droop
+/// stop's all of it; up, on top of the squashed rubber's own (its force there and its rate
+/// carried on).
 const BUMP_STOP: f32 = 250_000.0;
-/// A corner without a damper: its bump stops' rubber damps the wheel while it's past the
-/// limit (N·s per metre of wheel travel; about half critical for a hub's mass on the
-/// stop). Undamped, a hub hanging on its droop stop (no spring, no wheel) rang there for
-/// good and shook a light shell lying on the ground. Corners with a damper don't count it
-/// (stock cars drive as before).
+/// The bump rubber (a microcellular polyurethane jounce bumper on the damper's shaft): it
+/// touches `AxleSetup::bumper` (m of wheel travel) short of the hard stop and squashes
+/// over that, its force at the wheel growing from nothing, at first gently, then steeply
+/// (a cube): `BUMPER_SOLID` (N) squashed solid, `BUMPER_LINEAR` of it from the linear
+/// term. So a strike past the spring's reach is taken up over centimetres rather than at
+/// the hard stop's edge, and a shorter rubber is the stiffer. Claude's numbers, to tune by
+/// driving: solid about four corners' weights of a road car, the rate there a few times
+/// the hard stop's.
+const BUMPER_SOLID: f32 = 20_000.0;
+const BUMPER_LINEAR: f32 = 0.2;
+/// A corner without a damper: its stops' rubber damps the wheel while it's on the bump
+/// rubber or past a stop (N·s per metre of wheel travel; about half critical for a hub's
+/// mass on the stop). Undamped, a hub hanging on its droop stop (no spring, no wheel) rang
+/// there for good and shook a light shell lying on the ground. Corners with a damper don't
+/// count it (stock cars drive as before).
 const BUMP_DAMPING: f32 = 2_000.0;
 /// A live axle's leaf winding up under the axle's torque (per side): its stiffness
 /// (N·m/rad), the housing's half's pitch inertia (kg·m²) and the leaf's damping (N·m·s,
@@ -430,6 +443,30 @@ impl CornerPose {
     }
 }
 
+/// What the stops push the wheel down with (N at the wheel, negative: up) `travel` m up
+/// from the design ride height, on a bump rubber `bumper` m long: nothing between the droop
+/// stop and the rubber; on the rubber, growing as `BUMPER_LINEAR` of its compression and
+/// the rest as its cube to `BUMPER_SOLID` squashed solid at `TRAVEL_LIMIT`; past that its
+/// force and rate carry on, the hard stop's `BUMP_STOP` on top. Down past `TRAVEL_LIMIT`,
+/// the droop stop's `BUMP_STOP`.
+pub fn bump_stop(travel: f32, bumper: f32) -> f32 {
+    if travel < -TRAVEL_LIMIT {
+        return BUMP_STOP * (travel + TRAVEL_LIMIT);
+    }
+    let bumper = bumper.clamp(1e-3, TRAVEL_LIMIT);
+    let squashed = travel - (TRAVEL_LIMIT - bumper);
+    if squashed <= 0.0 {
+        return 0.0;
+    }
+    let (a, b) = (BUMPER_LINEAR, 1.0 - BUMPER_LINEAR);
+    let x = squashed / bumper;
+    if x <= 1.0 {
+        return BUMPER_SOLID * (a * x + b * x.powi(3));
+    }
+    let rate = BUMPER_SOLID * (a + 3.0 * b) / bumper;
+    BUMPER_SOLID + (rate + BUMP_STOP) * (squashed - bumper)
+}
+
 /// Suspension and wheel parameters shared by the corners of one axle.
 #[derive(Clone, Copy, Debug)]
 pub struct AxleSetup {
@@ -442,6 +479,9 @@ pub struct AxleSetup {
     pub damping: f32,
     /// How the damper's force goes with its shaft's speed about `damping`.
     pub valving: Valving,
+    /// The bump rubber's length (m of wheel travel from where it touches to the hard stop
+    /// at `TRAVEL_LIMIT`; the damper's kit's, `Suspension::bumper`), see `bump_stop`.
+    pub bumper: f32,
     /// The anti-roll bar's rate at the wheels (N/m): the force on each wheel per metre one
     /// wheel has moved up relative to the other. 0 without a bar.
     pub roll_bar: f32,
@@ -451,7 +491,8 @@ pub struct AxleSetup {
     /// Whether the wheel touches the ground at all (false: no wheel, or nothing for it to
     /// hang on; the hub spins as a wheel in the air does) and whether it brakes (it has a
     /// brake). A corner without a spring has `spring_rate` 0 (only the bump stop holds
-    /// it), without a damper `damping` 0, an axle without a bar `roll_bar` 0.
+    /// it, on its bump rubber), without a damper `damping` 0, an axle without a bar
+    /// `roll_bar` 0.
     pub contact: bool,
     pub braked: bool,
 }
@@ -1230,9 +1271,9 @@ impl Corner {
         let to_local = chassis.rotation.inverse();
         let spring = axle.spring_rate * (spring_rest_length - pose.spring_length());
         let travel = pose.wheel_center.y - axle.geometry.wheel_center.y;
-        let past = travel - travel.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT);
-        let mut bump_stop = -BUMP_STOP * past * d.center.y;
-        if axle.damping == 0.0 && past != 0.0 {
+        let stopped = bump_stop(travel, axle.bumper);
+        let mut bump_stop = -stopped * d.center.y;
+        if axle.damping == 0.0 && stopped != 0.0 {
             bump_stop -= BUMP_DAMPING * d.center.y * d.center.y * self.theta_dot;
         }
         let mut q = (to_local * tire_force).dot(d.contact)
@@ -1361,6 +1402,7 @@ mod tests {
             spring_rate: 80_000.0,
             damping: 5_000.0,
             valving: Valving::LINEAR,
+            bumper: 0.05,
             roll_bar: 0.0,
             unsprung_mass: 40.0,
             wheel_inertia: 1.2,
@@ -1485,6 +1527,45 @@ mod tests {
         // Linear valving is the plain damper.
         let linear = Valving::LINEAR.force(damping, 0.7);
         assert!((linear + damping * 0.7).abs() < 1e-2);
+    }
+
+    /// The bump rubber: nothing until it touches its length short of the hard stop, then
+    /// gently, then steeply (its rate rising all the way), solid at the hard stop with
+    /// the hard stop's rate on top past it; a shorter rubber (the lowered kits') is the
+    /// stiffer. Down, nothing until the droop stop.
+    #[test]
+    fn bump_rubbers_are_progressive_with_a_gap() {
+        let kits = crate::catalogue::builtin().suspensions.clone();
+        let [stock, sport, track] = [0, 1, 2].map(|i| kits[i].bumper);
+        assert!(stock > sport && sport > track, "{stock} {sport} {track}");
+        for bumper in [stock, sport, track] {
+            let touch = TRAVEL_LIMIT - bumper;
+            assert_eq!(bump_stop(touch - 0.001, bumper), 0.0);
+            assert_eq!(bump_stop(0.0, bumper), 0.0);
+            assert!(bump_stop(touch + 0.001, bumper) > 0.0);
+            // Its rate rises across it: each step squashes it harder than the one before.
+            let steps: Vec<f32> = (0..=10)
+                .map(|i| bump_stop(touch + bumper * i as f32 / 10.0, bumper))
+                .collect();
+            let rates: Vec<f32> = steps.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(rates.windows(2).all(|r| r[1] > r[0]), "{rates:?}");
+            // Half squashed it carries a fifth of what it does solid; the last tenth's
+            // rate is many times the first's.
+            let half = bump_stop(touch + bumper / 2.0, bumper);
+            assert!((0.15..0.25).contains(&(half / BUMPER_SOLID)), "{half}");
+            assert!(rates[9] > 8.0 * rates[0], "{rates:?}");
+            assert!((bump_stop(TRAVEL_LIMIT, bumper) - BUMPER_SOLID).abs() < 1.0);
+            // Past solid, its rate and the hard stop's.
+            let past = bump_stop(TRAVEL_LIMIT + 0.01, bumper) - BUMPER_SOLID;
+            assert!(past > 0.01 * BUMP_STOP + rates[9], "{past}");
+        }
+        // The same travel into the rubber: the shorter one pushes harder.
+        let into = |bumper: f32| bump_stop(TRAVEL_LIMIT - bumper + 0.02, bumper);
+        assert!(into(track) > into(sport) && into(sport) > into(stock));
+        // Down: nothing until the droop stop, then linear.
+        assert_eq!(bump_stop(-TRAVEL_LIMIT + 0.001, stock), 0.0);
+        let droop = bump_stop(-TRAVEL_LIMIT - 0.01, stock);
+        assert!((droop + 0.01 * BUMP_STOP).abs() < 1.0, "{droop}");
     }
 
     #[test]

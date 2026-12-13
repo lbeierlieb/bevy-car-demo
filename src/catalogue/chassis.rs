@@ -30,25 +30,35 @@ pub fn clutches() -> Vec<Clutch> {
 /// half as stiff again as bump on the stock twin-tubes, more on the firmer kits; the knee
 /// lower and the rate past it flatter the firmer the kit (stiff at the body's slow
 /// motions, yet a kerb's strike comes through no harder); the track kit's coilovers
-/// adjustable in clicks.
+/// adjustable in clicks. Their bump rubbers (m of wheel travel before the hard stop, also
+/// Claude's): the stock one long and soft; the lowered kits' shorter, so their dampers
+/// keep the travel to the hard stop the lowering left, the rubber touching sooner from
+/// the kit's ride height (stock 60 mm up, sport 50 mm at its perches' -25 mm, track 45 mm
+/// at -40 mm) and stiffer for it.
 pub fn suspensions() -> Vec<Suspension> {
-    let kit = |name: &str, ride, damping, camber, reach, (rebound, knee, past_knee), adjustable| {
-        Suspension {
-            name: name.into(),
-            ride,
-            damping,
-            camber,
-            reach,
-            rebound,
-            knee,
-            past_knee,
-            adjustable,
-        }
+    let kit = |name: &str,
+               ride,
+               damping,
+               camber,
+               reach,
+               (rebound, knee, past_knee),
+               adjustable,
+               bumper| Suspension {
+        name: name.into(),
+        ride,
+        damping,
+        camber,
+        reach,
+        rebound,
+        knee,
+        past_knee,
+        adjustable,
+        bumper,
     };
     vec![
-        kit("Stock", 1.0, 1.0, 0.0, 0.5, (1.5, 0.12, 0.45), false),
-        kit("Sport", 1.2, 1.15, 0.8, 1.0, (1.7, 0.1, 0.4), false),
-        kit("Track", 1.45, 1.3, 1.8, 2.0, (2.0, 0.08, 0.35), true),
+        kit("Stock", 1.0, 1.0, 0.0, 0.5, (1.5, 0.12, 0.45), false, 0.06),
+        kit("Sport", 1.2, 1.15, 0.8, 1.0, (1.7, 0.1, 0.4), false, 0.045),
+        kit("Track", 1.45, 1.3, 1.8, 2.0, (2.0, 0.08, 0.35), true, 0.035),
     ]
 }
 

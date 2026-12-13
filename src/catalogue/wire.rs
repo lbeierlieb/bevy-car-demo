@@ -151,6 +151,7 @@ fields!(Suspension {
     knee,
     past_knee,
     adjustable,
+    bumper,
 });
 fields!(Paint { name as LongText, color, shop });
 fields!(Compound {

@@ -28,8 +28,10 @@ workflow"); each one's doc comment lists its environment variables.
 - Steering and input: `steering_feel` and `wheel_in_the_loop` (see "Wheel support"),
   `key_runs`, `stick_runs`, `knuckle_drifts`, `keys_and_pads_with_knuckles`.
 - Others: `kerb_hits` (`sim/kerbs.rs`: a few cars over the kerb, the body's jolt, the
-  most a tire carried and a wheel travelled; past `TRAVEL_LIMIT` the hard bump stop makes
-  the jolt, so it jumps between runs), `hard_crashes_report` (`sim/crashes.rs`), `formula_car_numbers` (the formula
+  most a tire carried and a wheel travelled; with the bump rubbers no car reaches the
+  hard bump stop at `TRAVEL_LIMIT` (the Corwin at 50 km/h hangs its wheels on the droop
+  stop in the air), the worst jolt about 65 m/s² (the Harlow 5.0 Drift at 30 km/h, 20°,
+  barely on its rubber: not a stop's)), `hard_crashes_report` (`sim/crashes.rs`), `formula_car_numbers` (the formula
   car's aero), `formula_car_balance` (its balance in turns and on the throttle).
 - Engines (`engine/mod.rs` unless said): `factory_engines_on_their_manifolds` (every
   factory engine's peaks on each of its family's manifolds; `MEASURE=B16,K20R`),

@@ -37,6 +37,11 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `brake_balance`.
   - The linkage is the subframe's (`items::linkages`): `suspension::Linkage`, each kind
     behind one `pose`, moved to the car's track and wheel size (`ArmGeometry::of`).
+    Kinematics and compliance are numbers per axle on top of the front-view linkage
+    (user's decision): no 3D hardpoint solve (iterative, and `pose` runs several times
+    a substep for finite differences), no control arms as bodies with joints (stiff
+    joints need a constraint solver or much smaller steps); the arms' mass would go into
+    the corner's generalised inertia.
     `SEMI_TRAILING_SWEEP` is small on purpose: with much more the Bothy's inside rear
     locked braking hard in a turn. Springs stay tuned through each linkage's motion
     ratio.
@@ -104,19 +109,31 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `AxleSetup::damping` (`tune`'s ratio) is the linear damper with the same mean of bump
     and rebound at `REFERENCE_SPEED`, so below the knee the mean is stiffer, a strike's
     softer (`Valving::scale`). Holding the low speeds' mean to `damping` softened them all
-    at a road's shaft speeds and sent the wheels further into the hard bump stop over a
+    at a road's shaft speeds and sent the wheels further into the bump stops over a
     kerb. The live axle's coupled damping goes through the same curve (its own and its
     `Partner`'s). The track kit's coilovers are set in clicks (`CarBuild::dampers`, see
     "Adjustable dampers"). Even the stiffest rebound at the most clicks is far inside the
     corner step's explicit limit.
+  - **Bump stops** (`suspension::bump_stop`): a progressive bump rubber on the damper's
+    shaft touches `AxleSetup::bumper` (the damper's kit's `Suspension::bumper`) short of
+    the hard stop at `TRAVEL_LIMIT` over the design ride height, its force growing
+    linearly at first, then as the cube, to `BUMPER_SOLID` squashed solid; past that the
+    hard stop's `BUMP_STOP` on top. The lowered kits' rubbers are shorter (stiffer), and a
+    kit's lowering already eats into the travel before it (the stops count from the design
+    height): lowering springs on stock dampers ride near the stock rubber. Droop: a hard
+    linear stop at `TRAVEL_LIMIT`, as before. Without the rubber a kerb's strike ran into
+    the hard stop and the jolt jumped (the Vireo launched over the kerb at 50 km/h, 45°:
+    `kerb_hits`). In steady cornering no road car's wheel reaches its rubber (the Harlow
+    5.0's outside ones stand about 55 mm up at 1.1 g, its rubber at 60), so the steady
+    balance doesn't see it. Springs are linear on every kit.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.
   - No wheel, no rim, or a front one without its knuckle (`items::Rolls::Nothing`):
     `AxleSetup::contact` false; the corner never touches the ground and the body rests
     there on the hull's collision. A bare rim (`Rolls::Rim`) rolls on `Rim::params`.
-  - No spring: the bump stop holds it. No damper: `BUMP_DAMPING` past the stops (only for
-    such corners), or a hub hanging on its droop stop rings for ever. No bar, no brake
+  - No spring: its bump rubber holds it (the stock kit's: some 85 mm up). No damper:
+    `BUMP_DAMPING` on the rubber and past the stops (only for such corners), or a hub hanging on its droop stop rings for ever. No bar, no brake
     (`AxleSetup::braked`): none there.
   - A car with a corner that touches nothing is `Car::stranded`; one with none is put down
     on its body (`Car::spawn_at`). Tests: `sim/missing.rs`.

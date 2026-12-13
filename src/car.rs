@@ -542,6 +542,7 @@ impl CarSetup {
                 spring_rate: 0.0,
                 damping: 0.0,
                 valving: Valving::LINEAR,
+                bumper: kit.bumper,
                 roll_bar,
                 unsprung_mass,
                 wheel_inertia: wheel.inertia() + HUB_INERTIA * (chassis.hub[i] + knuckles[i]),
@@ -574,6 +575,8 @@ impl CarSetup {
                 bump_click: DAMPER_CLICK.powf(bump),
                 rebound_click: DAMPER_CLICK.powf(rebound),
             };
+            // The bump rubber sits on the damper's shaft: its kit's.
+            axle.bumper = valved.bumper;
             axle
         };
         let axles = [axle(0), axle(1)];
