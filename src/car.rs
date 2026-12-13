@@ -1164,7 +1164,8 @@ impl Car {
     /// A car at rest at `position`, turned by `rotation`.
     pub fn new(setup: CarSetup, position: Vec3, rotation: Quat) -> Self {
         let body = RigidBody::new(position, rotation, setup.sprung_mass, setup.inertia);
-        let fuel = Fuel::new(setup.tank.litres);
+        // Full of the grade its engine's factory fills it with.
+        let fuel = Fuel::with(setup.tank.litres, setup.engine.parts.octane());
         let corners = std::array::from_fn(|n| {
             let (side, front) = ([-1.0, 1.0][n % 2], n < 2);
             let z = if front { setup.front_z } else { setup.rear_z };
@@ -1227,7 +1228,8 @@ impl Car {
     /// Fills (or drains) the tank to `fill` (a share of it).
     #[cfg(test)]
     pub fn refuel(&mut self, fill: f32) {
-        self.fuel = Fuel::new(fill.clamp(0.0, 1.0) * self.setup.tank.litres);
+        let litres = fill.clamp(0.0, 1.0) * self.setup.tank.litres;
+        self.fuel = Fuel::with(litres, self.setup.engine.parts.octane());
         self.load_fuel();
     }
 

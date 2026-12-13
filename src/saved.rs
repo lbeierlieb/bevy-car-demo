@@ -739,7 +739,7 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
     let spec: CarSpec = decode_with(&encode(&spec), Some(catalogue)).ok_or(
         "not a car the catalogue allows (a part in the wrong place, a setting out of range)",
     )?;
-    let octane = crate::physics::fuel::PUMP_OCTANE;
+    let octane = spec.parts.octane();
     let (litres, octane) = fuel.unwrap_or((spec.build.chassis().tank.litres, octane));
     let finite = |x: f32| x.is_finite().then_some(x);
     let litres = finite(litres).unwrap_or(0.0).max(0.0);

@@ -63,7 +63,7 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
         None => (peer.shadow.spec().filter(|_| !peer.shadow.lent())).map(|spec| {
             let condition = peer.shadow.condition_waiting().cloned().unwrap_or_else(|| {
                 let tank = spec.build.chassis().tank.litres;
-                let octane = crate::physics::fuel::PUMP_OCTANE;
+                let octane = spec.parts.octane();
                 Condition::of_parts(catalogue, &spec.car, tank, octane)
             });
             saved::write(catalogue, spec, &condition)
@@ -106,12 +106,7 @@ const NEW_TANK: f32 = 0.5;
 /// fuel.
 pub fn new_condition(catalogue: &Catalogue, spec: &CarSpec) -> Condition {
     let litres = spec.build.chassis().tank.litres * NEW_TANK;
-    Condition::of_parts(
-        catalogue,
-        &spec.car,
-        litres,
-        crate::physics::fuel::PUMP_OCTANE,
-    )
+    Condition::of_parts(catalogue, &spec.car, litres, spec.parts.octane())
 }
 
 /// The parents' gift: the server's start car, factory-built, for a player in the garage

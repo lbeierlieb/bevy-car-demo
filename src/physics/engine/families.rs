@@ -201,6 +201,9 @@ pub struct Version {
     pub block: EngineHardware,
     /// The parts the factory fits.
     pub preset: Preset,
+    /// The fuel the factory calibrates it for and fills its cars with (RON): it knocks
+    /// on less.
+    pub octane: f32,
 }
 
 impl Family {

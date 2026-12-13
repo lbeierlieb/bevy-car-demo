@@ -36,8 +36,6 @@ use hardware::{EngineHardware, Intake, Intercooler};
 use maps::EngineMaps;
 use thermal::Thermal;
 
-use crate::physics::fuel::PUMP_OCTANE;
-
 pub const AMBIENT_PRESSURE: f32 = 101_325.0;
 pub const AMBIENT_TEMPERATURE: f32 = 298.0;
 /// Gas constant of air (J/(kg·K)) and its ratio of specific heats.
@@ -115,7 +113,7 @@ impl EngineBuild {
     /// of a `model` ECU for 95 octane. Not on the web, which never bakes.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn new(hardware: EngineHardware, model: ecu::EcuModel) -> Self {
-        let octane = PUMP_OCTANE;
+        let octane = crate::physics::fuel::PUMP_OCTANE;
         let maps = EngineMaps::for_hardware(&hardware);
         let ecu = Ecu::calibrated(&hardware, &maps, octane, model);
         Self {
@@ -148,13 +146,13 @@ impl EngineBuild {
         let hardware = parts.hardware();
         let ecu = match &def.tune {
             Some(tune) if def.model.locked => tune.clone(),
-            _ => Ecu::calibrated(&hardware, &maps, PUMP_OCTANE, def.model),
+            _ => Ecu::calibrated(&hardware, &maps, parts.octane(), def.model),
         };
         Self {
             hardware,
             maps,
             ecu,
-            octane: PUMP_OCTANE,
+            octane: parts.octane(),
         }
     }
 
@@ -166,7 +164,7 @@ impl EngineBuild {
             ecu: Ecu::blank(&hardware, parts.ecu_model()),
             hardware,
             maps: EngineMaps::blank(),
-            octane: PUMP_OCTANE,
+            octane: parts.octane(),
         }
     }
 }

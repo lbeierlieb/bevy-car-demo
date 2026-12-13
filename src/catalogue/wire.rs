@@ -377,7 +377,8 @@ fields!(Preset {
     boost,
     ecu
 });
-fields!(Version { code as LongText, name as LongText, block, preset });
+fields!(Version { code as LongText, name as LongText, block, preset, octane }
+    check |version| (80.0..=110.0).contains(&version.octane));
 fields!(Family {
     name as LongText,
     about as LongText,

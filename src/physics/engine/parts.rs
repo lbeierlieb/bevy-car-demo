@@ -723,6 +723,11 @@ impl Parts {
         &self.family().versions[self.version]
     }
 
+    /// The fuel its version's factory calibrates for and fills its cars with (RON).
+    pub fn octane(&self) -> f32 {
+        self.version().octane
+    }
+
     /// The part fitted in each slot.
     pub fn fitted(&self) -> impl Iterator<Item = &Part> {
         let slots = &self.catalogue.slots;

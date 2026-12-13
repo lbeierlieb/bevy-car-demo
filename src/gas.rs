@@ -900,10 +900,12 @@ fn window(
             "In the tank",
             &format!("{litres:.1} of {tank:.0} L, {octane:.1} octane"),
         );
+        let factory = car.setup.engine.parts.octane();
+        kit::info(ui, "Its engine is made for", &format!("RON {factory:.0}"));
         kit::note(
             ui,
-            "Grades mix by volume. Higher octane resists knock: the factory tunes are \
-             for 95; more spark advance or boost may want more, and lower knocks.",
+            "Grades mix by volume. Higher octane resists knock: a factory tune is for its \
+             engine's grade; more spark advance or boost may want more, and lower knocks.",
         );
     });
     // Back does nothing while it pumps.

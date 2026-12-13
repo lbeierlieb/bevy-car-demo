@@ -376,6 +376,7 @@ fn version(
         name: name.into(),
         block: block(),
         preset: parts,
+        octane: PUMP_OCTANE,
     }
 }
 
@@ -805,7 +806,7 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
             // (A carburettor's tune is the injected engine's: it keeps only its idle
             // speed and rev limit, and it's what a programmable ECU fitted in its place
             // starts from.)
-            let tune = Ecu::calibrated(&hardware, &maps, PUMP_OCTANE, model);
+            let tune = Ecu::calibrated(&hardware, &maps, version.octane, model);
             version.preset.ecu = ecus.len();
             let name = if carburettor {
                 format!("{} carburettor and distributor", version.code)
