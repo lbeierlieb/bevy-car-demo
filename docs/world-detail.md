@@ -39,7 +39,7 @@ backlog).
 
 ## Phases
 
-0. **Plumbing** (in progress). OSM's objects of the new kinds in `map/gerach.osm` (`bake
+0. **Plumbing** (done). OSM's objects of the new kinds in `map/gerach.osm` (`bake
    detail`; the keys in `KEEP`, each in the mapping guide), the survey tile fetcher
    (`bake tiles`, `bake fetch`), the attribution in the README.
 1. **Small objects from OSM**: wayside crosses, shrines, memorials, bus stops (a sign
@@ -83,13 +83,23 @@ backlog).
    306 MB "general mesh slab" in the `visuals` skill's night.md is a sandbox artefact
    (Vulkan with WebGL 2's limits), not a sign the map must stream.
 
-## What's in the data (phase 0's counts, Gerach's chunks)
+## What's in the data
 
-OSM in the area: 3 high-voltage lines with 56 towers, 48 minor lines with 393 poles,
-one wind turbine, about 5 ground-mounted solar plants (400 solar entries with the
-rooftop ones), 126 wayside crosses, 36 shrines, 55 memorials, 8 masts, 10 towers, 113
-bus stops, 70 pitches, 24 cemeteries, 166 hunting stands, 67 substations.
+In `map/gerach.osm` after phase 0 (within the import boxes, roughly the map; lines and
+their towers run on past it): 7 high-voltage lines (6 leave the map) with about 70 towers
+on the map, 35 minor lines (11 leave it) with about 280 poles, 50 substations (most of
+them small transformer stations), 9 plants, about 380 generators (nearly all rooftop
+solar); 103 wayside crosses, 29 shrines and 4 tree shrines, 49 memorials; 113 bus stop
+nodes, only 5 of them on a road (the rest stand beside it, most also tagged as
+platforms); 29 shelters; 118 hunting stands; 5 masts, 9 towers; 65 pitches and 8
+tracks with `sport`; 20 cemeteries.
+- The only wind turbine near (`generator:source=wind`, a 5.5 MW Enercon of 2025, OSM
+  node 12660891537 at 50.1051, 10.8351) stands about 1.5 km north of the map's chunks,
+  so it is not in the map file; three older ones nearby are disused. Phase 2 must add
+  its chunks (or place it past the edge) to have one; its `height:hub` (166 m) isn't
+  kept yet.
 
-Survey tiles (1 km, named by their south-west corner in UTM kilometres, zone 32):
-LoD2 CityGML (about 7.5 MB a tile), DOP40 (about 17 MB), DOM20 (about 43 MB), DGM1 as
-the bake has always used it. `bake fetch` takes them into `tools/bake/cache`.
+Survey tiles (named by their south-west corner in UTM kilometres, zone 32): DGM1,
+DOP40 (about 17 MB a tile) and DOM20 (about 43 MB) 1 km; LoD2 CityGML 2 km at even
+kilometres (about 7.5 MB). The map needs 171 tiles of 1 km. `bake fetch` takes them
+into `tools/bake/cache`.
