@@ -2,8 +2,9 @@
 of the kind of the long-running German rear-engined coupé (proportions and silhouette,
 the teardrop: a short, low front lid over the front trunk dipping between front wings
 that stand up round the wheels, a short steep windscreen, the roof peaking over the
-driver and falling in one sweep over a long, shallow rear glass and the engine lid to a
-low ducktail edge, the tail rounding down into the bumper; a greenhouse pinched to the
+driver and held on over the rear seats, then falling in one smooth sweep, ever steeper,
+over a long rear glass and the engine lid to a low ducktail edge and rounding down into
+the bumper, no deck; a greenhouse pinched to the
 rear over wide hips that stand up either side of the engine lid; two long doors, small
 side windows), with a nose, tail, lamps and details of its own: slim angular head lamps
 across the nose's corners under the front lid's edge, a low wide intake in the bumper,
@@ -82,32 +83,33 @@ NOSE_FACE = 0.12  # the face under the nose's tip, down to the chin, is the bump
 LID = (0.20, 1.50)  # the front lid's front and rear edges
 LAMP_END = 0.36  # the head lamps' outer tips round the corners (the shell's ahead)
 SCREEN = (1.62, 2.30)  # windscreen: base, top (the roof's front)
-REAR_GLASS = (2.90, 3.60)  # the roof's end, the glass's foot
+REAR_GLASS = (3.00, 3.65)  # the roof's end, the glass's foot
 TAIL_TOP = 4.38  # the engine lid's rear edge (the ducktail's place)
 BUMPER_BACK = 4.492  # where the rear bumper's top meets the tail
 DOOR = (1.62, 2.80)
 ROOF_HALF = 0.565  # half the roof's width at the glass's top, narrowing to the rear
 ROOF_PINCH = 0.09  # how much narrower it is at the rear glass's top
-QUARTER_END = 3.30  # the side glass's pointed rear end
+QUARTER_END = 3.38  # the side glass's pointed rear end
 SAIL = 1.7  # how far the sails reach in over the rear glass's foot (places along the ring)
 
 # The centreline's top: the bumper's nose, the lamps' band, the short front lid falling
-# low between the wings, a short steep windscreen, the roof peaking over the driver, then
-# one falling sweep over the long rear glass and the engine lid to the ducktail's edge, the
-# tail rounding down into the bumper. The ends' tips are the bumpers'.
+# low between the wings, a short steep windscreen, the roof peaking over the driver and held
+# on over the rear seats, then one sweep falling ever steeper (never flattening into a
+# deck) over the long rear glass and the engine lid to the ducktail's edge, the tail
+# rounding down into the bumper. The ends' tips are the bumpers'.
 UP = car.Curve([
     (0.0, 0.45), (0.005, 0.49), (0.016, 0.525), (0.035, 0.555), (BUMPER_TOP, 0.58),
     (0.09, 0.603), (0.12, 0.622), (0.15, 0.638), (0.18, 0.651), (LID[0], 0.659),
     (0.28, 0.683), (0.4, 0.712), (0.6, 0.75), (0.8, 0.782), (1.0, 0.81), (1.2, 0.836),
     (1.4, 0.861), (LID[1], 0.874), (1.56, 0.893), (SCREEN[0], 0.912), (1.7, 0.958),
     (1.8, 1.014), (1.9, 1.068), (2.0, 1.12), (2.1, 1.168), (2.2, 1.21),
-    (SCREEN[1], 1.248), (2.4, 1.272), (2.5, 1.286), (2.6, 1.29), (2.7, 1.284),
-    (DOOR[1], 1.268), (REAR_GLASS[0], 1.243), (3.0, 1.212), (3.1, 1.178), (3.2, 1.142),
-    (QUARTER_END, 1.105), (3.4, 1.067), (3.5, 1.03), (REAR_GLASS[1], 0.995), (3.7, 0.96),
-    (3.8, 0.928), (3.9, 0.90), (4.0, 0.876), (4.1, 0.856), (4.2, 0.84), (4.3, 0.828),
-    (TAIL_TOP, 0.82), (4.41, 0.808), (4.435, 0.79), (4.455, 0.765), (4.47, 0.737),
-    (4.482, 0.705), (BUMPER_BACK, 0.668), (4.502, 0.625), (4.51, 0.585), (4.516, 0.545),
-    (LENGTH, 0.50),
+    (SCREEN[1], 1.248), (2.4, 1.272), (2.5, 1.286), (2.6, 1.29), (2.7, 1.288),
+    (DOOR[1], 1.282), (2.9, 1.272), (REAR_GLASS[0], 1.257), (3.1, 1.237), (3.2, 1.212),
+    (3.3, 1.183), (QUARTER_END, 1.157), (3.45, 1.133), (3.55, 1.096), (REAR_GLASS[1], 1.057),
+    (3.75, 1.017), (3.85, 0.977), (3.95, 0.937), (4.05, 0.896), (4.15, 0.855), (4.25, 0.812),
+    (4.32, 0.78), (TAIL_TOP, 0.75), (4.41, 0.732), (4.435, 0.713), (4.455, 0.694),
+    (4.47, 0.676), (4.482, 0.657), (BUMPER_BACK, 0.635), (4.502, 0.60), (4.51, 0.57),
+    (4.516, 0.535), (LENGTH, 0.50),
 ])
 # The underside: the bumper's face leaning back under the nose's tip, the chin, the floor,
 # the rear valance under the engine.
@@ -120,20 +122,20 @@ LOW = car.Curve([
 ])
 # The belt (the side glass's foot), rising to the rear glass's foot.
 BELT = car.Curve([
-    (SCREEN[0], 0.887), (2.0, 0.905), (2.5, 0.93), (3.0, 0.958), (3.3, 0.98),
-    (REAR_GLASS[1], 1.0),
+    (SCREEN[0], 0.887), (2.0, 0.905), (2.5, 0.93), (3.0, 0.965), (3.3, 1.0),
+    (REAR_GLASS[1], 1.06),
 ])
 # The hips' tops behind the rear glass: standing over the engine lid either side of it,
 # falling to the tail.
 HIPLINE = car.Curve([
-    (REAR_GLASS[1], 1.0), (3.8, 0.99), (4.0, 0.962), (4.2, 0.915), (4.35, 0.865),
-    (4.45, 0.805), (LENGTH, 0.70),
+    (REAR_GLASS[1], 1.06), (3.8, 1.03), (4.0, 0.96), (4.2, 0.87), (4.35, 0.79),
+    (4.45, 0.71), (LENGTH, 0.60),
 ])
 # How far the front wings' tops stand over the front lid's edges, round the front wheels.
 WING = 0.08
 # The flank's line: from over the front wheel back along the doors, rising onto the hips;
 # and the bumpers' top line along the side.
-CREASE = car.Curve([(0.35, 0.62), (2.0, 0.65), (3.0, 0.70), (4.42, 0.74)])
+CREASE = car.Curve([(0.35, 0.62), (2.0, 0.65), (3.0, 0.70), (4.42, 0.70)])
 BUMPER_LINE = car.Curve([(0.3, 0.49), (0.6, 0.51), (3.85, 0.56), (4.45, 0.60)])
 
 FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
