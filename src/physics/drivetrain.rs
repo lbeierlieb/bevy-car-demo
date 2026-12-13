@@ -22,7 +22,9 @@ use super::engine::parts::Parts;
 use super::engine::{Engine, EngineBuild};
 
 mod automatic;
+mod dual_clutch;
 pub use automatic::{BRAKING, Selector, converter};
+pub use dual_clutch::HOT as DUAL_CLUTCH_HOT;
 
 /// Engine speed to rpm.
 const RPM: f32 = 60.0 / (2.0 * PI);
@@ -240,7 +242,8 @@ impl Drive {
 
 /// What makes a gearbox an automatic: a torque converter between the engine and the
 /// gears, a lock-up clutch across it, and gears that shift without a break in the drive
-/// (clutch to clutch, over the gearbox's `shift_time`).
+/// (clutch to clutch, over the gearbox's `shift_time`). Or, `dual_clutch`, no converter:
+/// two clutches, the next gear preselected on the other (see `drivetrain/dual_clutch.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Automatic {
     /// The converter's capacity factor (rpm per √(N·m)): with the turbine standing, the
@@ -254,6 +257,10 @@ pub struct Automatic {
     pub coupling: f32,
     /// Most torque the lock-up clutch holds (N·m).
     pub lockup: f32,
+    /// A dual-clutch gearbox: no converter (`capacity`, `stall_ratio`, `coupling` and
+    /// `lockup` mean nothing), its clutches the gearbox's `clutch_torque`; a manual mode
+    /// (M) past S on the lever.
+    pub dual_clutch: bool,
 }
 
 /// How much faster than the fronts the rears turn before a centre coupling's preload has
@@ -539,6 +546,12 @@ pub struct Drivetrain {
     lift: f32,
     /// D has kicked down since the pedal last came back from past the kickdown point.
     kicked: bool,
+    /// How much hotter than the air a dual-clutch gearbox's clutches are (K): slipping
+    /// heats them (`dual_clutch.rs`).
+    pub clutch_heat: f32,
+    /// A dual-clutch downshift's clutch slipping while the engine is blipped up to the
+    /// new gear's speed.
+    matching: bool,
 }
 
 /// What the drivetrain does to the driven wheels this step (shared by both).
@@ -614,6 +627,8 @@ impl Drivetrain {
             pedal_rate: 0.0,
             lift: 0.0,
             kicked: false,
+            clutch_heat: 0.0,
+            matching: false,
         }
     }
 
@@ -803,7 +818,12 @@ impl Drivetrain {
     /// instead (`move_lever`).
     pub fn shift_by(&mut self, engine: &EngineSetup, steps: i8, wheel_omega: f32, speed: f32) {
         if engine.automatic.is_some() {
-            self.move_lever(engine, steps, speed, wheel_omega);
+            // A dual-clutch gearbox's M: the gears.
+            if self.selector == Selector::Manual {
+                self.manual_shift(engine, steps, wheel_omega);
+            } else {
+                self.move_lever(engine, steps, speed, wheel_omega);
+            }
             return;
         }
         let gear = self.selected_gear();
@@ -1292,6 +1312,8 @@ crate::snapshot::snapshot!(Drivetrain {
     pedal_rate,
     lift,
     kicked,
+    clutch_heat,
+    matching,
 });
 
 #[cfg(test)]

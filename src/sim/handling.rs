@@ -1777,11 +1777,51 @@ fn road_car_balance() {
 #[ignore]
 fn shrike_times() {
     let catalogue = crate::catalogue::builtin();
-    for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
+    for trim in [
+        "shrike.3-6",
+        "shrike.3-6-manual",
+        "shrike.4-0-r",
+        "shrike.3-7-tt",
+    ] {
         let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
         let hundred = time_to_hundred(setup());
         let stop = stopping_distance(setup());
         let top = top_speed(setup());
         println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+    }
+}
+
+/// The Shrike 3.6's dual-clutch pulling away flat out: what it does every 0.1 s.
+/// `cargo test --profile release-dev dual_clutch_launch -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn dual_clutch_launch() {
+    let catalogue = crate::catalogue::builtin();
+    let trim = std::env::var("TRIM").unwrap_or("shrike.3-6".into());
+    let setup = CarSetup::of_trim(&catalogue, &trim).unwrap();
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(setup, &terrain);
+    car.drivetrain.automatic = true;
+    car.traction_control = true;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let mut time = 0.0;
+    let mut next = 0.0;
+    while car.forward_speed() < 100.0 / 3.6 && time < 12.0 {
+        car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
+        car.controls.steer = crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
+        step_car(&mut car, &terrain, dt);
+        time += dt;
+        if time >= next {
+            next += 0.1;
+            let d = &car.drivetrain;
+            println!(
+                "{time:5.2} s {:5.1} km/h {} {:5.0} rpm heat {:4.0} K tc {:.2}",
+                car.forward_speed() * 3.6,
+                d.gear_label(&car.setup.engine),
+                d.rpm,
+                d.clutch_heat,
+                car.controls.throttle
+            );
+        }
     }
 }

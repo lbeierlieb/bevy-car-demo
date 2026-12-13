@@ -18,8 +18,9 @@
 
 use super::*;
 
-/// The lever's positions, from the front: P, R, N, D, S. Shift up moves it one towards S,
-/// shift down one towards P (user's decision: up is like pulling a console lever back).
+/// The lever's positions, from the front: P, R, N, D, S, and M on a dual-clutch gearbox.
+/// Shift up moves it one towards S (M), shift down one towards P (user's decision: up is
+/// like pulling a console lever back); in M they shift gears (`dual_clutch.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Selector {
     Park,
@@ -28,15 +29,17 @@ pub enum Selector {
     Neutral,
     Drive,
     Sport,
+    Manual,
 }
 
 impl Selector {
-    pub const ALL: [Selector; 5] = [
+    pub const ALL: [Selector; 6] = [
         Selector::Park,
         Selector::Reverse,
         Selector::Neutral,
         Selector::Drive,
         Selector::Sport,
+        Selector::Manual,
     ];
 
     fn place(self) -> i8 {
@@ -51,6 +54,7 @@ impl Selector {
             Selector::Neutral => 'N',
             Selector::Drive => 'D',
             Selector::Sport => 'S',
+            Selector::Manual => 'M',
         }
     }
 
@@ -59,9 +63,9 @@ impl Selector {
         matches!(self, Selector::Park | Selector::Neutral)
     }
 
-    /// The gearbox picks the forward gears itself.
+    /// In a forward gear (in M the driver picks it, in D and S the gearbox).
     pub fn drives(self) -> bool {
-        matches!(self, Selector::Drive | Selector::Sport)
+        matches!(self, Selector::Drive | Selector::Sport | Selector::Manual)
     }
 }
 
@@ -224,8 +228,14 @@ impl Drivetrain {
         speed: f32,
         wheel_omega: f32,
     ) -> bool {
+        // M only on a dual-clutch gearbox.
+        let last = if engine.automatic.is_some_and(|a| a.dual_clutch) {
+            5
+        } else {
+            4
+        };
         for _ in 0..steps.unsigned_abs() {
-            let place = (self.selector.place() + steps.signum()).clamp(0, 4);
+            let place = (self.selector.place() + steps.signum()).clamp(0, last);
             let next = Selector::ALL[place as usize];
             let refused = match next {
                 Selector::Park => speed.abs() >= REVERSE_SPEED,
@@ -242,7 +252,7 @@ impl Drivetrain {
 
     /// The lever into `selector`: P and N out of gear, R into reverse, D or S into the
     /// gear for the speed (keeping the one it's in, between them).
-    fn select(&mut self, engine: &EngineSetup, selector: Selector, wheel_omega: f32) {
+    pub(super) fn select(&mut self, engine: &EngineSetup, selector: Selector, wheel_omega: f32) {
         if selector == self.selector && !self.held {
             return;
         }
@@ -251,8 +261,8 @@ impl Drivetrain {
         let gear = match selector {
             Selector::Park | Selector::Neutral => 0,
             Selector::Reverse => -1,
-            Selector::Drive | Selector::Sport if self.gear >= 1 => return,
-            Selector::Drive | Selector::Sport => (1..=engine.top_gear())
+            Selector::Drive | Selector::Sport | Selector::Manual if self.gear >= 1 => return,
+            Selector::Drive | Selector::Sport | Selector::Manual => (1..=engine.top_gear())
                 .rev()
                 .find(|&g| engine.rpm_in(g, wheel_omega) >= ENGAGE_RPM)
                 .unwrap_or(1),
@@ -293,7 +303,7 @@ impl Drivetrain {
 
     /// Starts a shift from one forward gear to another, blending the ratios over the
     /// shift time.
-    fn powershift(&mut self, engine: &EngineSetup, gear: i8) {
+    pub(super) fn powershift(&mut self, engine: &EngineSetup, gear: i8) {
         if gear != self.selected_gear() {
             self.shift = Some((gear, engine.shift_time));
             self.locked = false;
@@ -359,29 +369,45 @@ impl Drivetrain {
             _ => 0.0,
         };
         let throttle = throttle.max(blip);
-        // The lock-up closes and opens.
-        self.lockup = if lockup && self.shift.is_none() && ratio != 0.0 {
-            (self.lockup + dt / LOCKUP_CLOSE).min(1.0)
+        let dual = converter_of.dual_clutch;
+        let turbine = wheel_omega * ratio;
+        // A dual-clutch gearbox's clutch (its `lockup` says whether it's shut), launch
+        // control holding the engine at its launch speed; a converter's lock-up closes
+        // and opens.
+        let launching = dual && self.launch_control(engine, pedal, wheel_omega);
+        let throttle = self.launch_throttle(throttle, launching);
+        let dual_capacity = if dual {
+            self.dual_clutch(engine, pedal, turbine, wheel_omega, launching)
         } else {
-            (self.lockup - dt / LOCKUP_OPEN).max(0.0)
+            self.lockup = if lockup && self.shift.is_none() && ratio != 0.0 {
+                (self.lockup + dt / LOCKUP_CLOSE).min(1.0)
+            } else {
+                (self.lockup - dt / LOCKUP_OPEN).max(0.0)
+            };
+            0.0
         };
         let build = &engine.build;
         let firing = self.running || (cranking && synced && !blown);
         self.run_engine(build, throttle, firing, dt);
         let state = self.engine;
-        let cut = if upshift { UPSHIFT_TORQUE } else { 1.0 };
+        let cut = match (upshift, dual) {
+            (true, false) => UPSHIFT_TORQUE,
+            (true, true) => super::dual_clutch::UPSHIFT_TORQUE,
+            (false, _) => 1.0,
+        };
         let engine_torque = move |rpm: f32| {
             let torque = state.torque(build, rpm);
             torque.max(0.0) * cut + torque.min(0.0) + starter_torque(cranking, rpm)
         };
         let inertia = build.hardware.inertia;
-        let turbine = wheel_omega * ratio;
         let wheel_rpm = turbine * RPM;
         // The lock-up holds while it can pass the engine's torque.
-        let capacity = if ratio == 0.0 {
-            0.0
-        } else {
-            converter_of.lockup * self.lockup * self.engaged
+        let capacity = match ratio == 0.0 {
+            true => 0.0,
+            // Slipping, the clutch passes no more than the engine makes and a little
+            // (`dual_clutch::limit`).
+            false if dual => self.limit(dual_capacity, engine_torque(self.rpm)) * self.engaged,
+            false => converter_of.lockup * self.lockup * self.engaged,
         };
         let holds = engine_torque(wheel_rpm).abs() <= capacity;
         if ratio == 0.0 || self.lockup < 1.0 || !holds {
@@ -391,6 +417,9 @@ impl Drivetrain {
         }
         let (drive, input) = if self.locked {
             self.rpm = wheel_rpm;
+            if dual {
+                self.heat_clutches(engine, 0.0, 0.0, dt);
+            }
             let torque = engine_torque(self.rpm);
             let drive = WheelDrive {
                 torque: torque * ratio,
@@ -401,12 +430,13 @@ impl Drivetrain {
         } else {
             // The engine against the impeller, implicitly (stiff near the coupling point).
             let we = self.rpm / RPM;
+            let engaged = self.engaged;
             let couple = |we: f32| {
-                if ratio == 0.0 {
+                if ratio == 0.0 || dual {
                     return (0.0, 0.0);
                 }
                 let (impeller, turbine_torque) = converter(&converter_of, we, turbine);
-                (impeller * self.engaged, turbine_torque * self.engaged)
+                (impeller * engaged, turbine_torque * engaged)
             };
             let torque = engine_torque(self.rpm);
             let (load, _) = couple(we);
@@ -419,11 +449,14 @@ impl Drivetrain {
             if capacity > 0.0 && clutch.abs() < capacity {
                 self.locked = holds && self.lockup >= 1.0;
             }
+            if dual {
+                self.heat_clutches(engine, clutch, we - turbine, dt);
+            }
             self.rpm = we * RPM;
             let (impeller, turbine_torque) = couple(we);
             // The turbine's torque falls as the wheels turn it faster: stiff against a
             // spinning wheel, so the wheels take that implicitly.
-            let faster = if ratio == 0.0 {
+            let faster = if ratio == 0.0 || dual {
                 0.0
             } else {
                 converter(&converter_of, we, turbine + 1.0).1 * self.engaged
@@ -489,6 +522,13 @@ impl Drivetrain {
         if !grounded || self.shift.is_some() || self.in_gear < DWELL {
             return lockup;
         }
+        // M: the driver's gears, down by itself only where the engine would stall.
+        if self.selector == Selector::Manual {
+            if turbine < D_DOWN.0 && self.gear > 1 {
+                self.powershift(engine, self.gear - 1);
+            }
+            return lockup;
+        }
         let redline = engine.redline_rpm();
         let top = engine.top_gear();
         let lerp = |(a, b): (f32, f32), t: f32| a + (b - a) * t.clamp(0.0, 1.0);
@@ -497,6 +537,11 @@ impl Drivetrain {
             let up = lerp((S_UP, redline - S_REDLINE), pedal);
             let down = |p| lerp((S_DOWN.0, S_DOWN.1 * redline), p);
             (up, down(pedal), down(asked))
+        } else if engine.automatic.is_some_and(|a| a.dual_clutch) {
+            // A dual-clutch's D revs out floored (no converter to multiply the torque).
+            let up = lerp((D_UP.0, redline - S_REDLINE), pedal * pedal);
+            let down = lerp(D_DOWN, pedal);
+            (up, down, down)
         } else {
             let up = lerp(D_UP, pedal).min(redline - S_REDLINE);
             let down = lerp(D_DOWN, pedal);

@@ -2417,6 +2417,7 @@ mod tests {
                 "shrike.3-6",
                 "shrike.4-0-r",
                 "shrike.3-7-tt",
+                "shrike.3-6-manual",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {

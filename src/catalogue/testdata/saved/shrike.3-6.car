@@ -43,8 +43,8 @@ part	1	Spring, rear right	shrike.spring.stock	-	0
 part	1	Damper, rear right	shrike.damper.stock	-	0	Camber=-1.6	Toe=0.25
 part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	1
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	1
-part	1	Gearbox	gearbox.s-6-speed-transaxle	-	0
-part	2	Final drive	final-drive	-	0	Ratio=3.44
+part	1	Gearbox	gearbox.s-8-speed-dual-clutch-transaxle	-	0
+part	2	Final drive	final-drive	-	0	Ratio=3.3
 part	2	Differential	differential.open	-	0
 part	1	Front subframe	shrike.front-subframe	-	0
 part	2	Engine mounts	shrike.engine-mounts.s-series	-	0

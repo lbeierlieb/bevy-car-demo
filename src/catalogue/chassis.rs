@@ -227,6 +227,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
                 stall_ratio: 2.0,
                 coupling: 0.87,
                 lockup: 900.0,
+                dual_clutch: false,
             }),
         },
         // The F series' (the sixties pony car's): a wide-ratio four-speed toploader, and a
@@ -265,6 +266,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
                 stall_ratio: 2.1,
                 coupling: 0.85,
                 lockup: 0.0,
+                dual_clutch: false,
             }),
         },
         // The formula car's: behind the engine at the rear axle, the differential in it,
@@ -371,7 +373,48 @@ pub fn gearboxes() -> Vec<Gearbox> {
             dogs: false,
             automatic: None,
         },
+        // The S series' dual-clutch transaxles: eight speeds, the top two overdrives;
+        // and the R's seven close ones, made for its revs. Wet clutches made for the
+        // turbo's torque, shifting in a few hundredths.
+        dual_clutch(
+            SHRIKE_DCT,
+            &[4.89, 3.17, 2.27, 1.72, 1.34, 1.05, 0.84, 0.65],
+            72.0,
+            750.0,
+        ),
+        dual_clutch(
+            SHRIKE_R_DCT,
+            &[3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84],
+            66.0,
+            600.0,
+        ),
     ]
+}
+
+/// A dual-clutch transaxle for the S series of these ratios, mass (kg) and torque rating
+/// (N·m, its clutches' too).
+fn dual_clutch(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
+    Gearbox {
+        name: name.into(),
+        kind: GearboxKind::Transaxle,
+        bellhousing: super::engines::S_BELLHOUSING.into(),
+        transfer: false,
+        gears: gears.to_vec(),
+        reverse: 3.8,
+        mass,
+        clutch_torque: torque,
+        torque,
+        shift_time: 0.08,
+        engage_time: 0.1,
+        dogs: false,
+        automatic: Some(Automatic {
+            capacity: 1.0,
+            stall_ratio: 1.0,
+            coupling: 1.0,
+            lockup: 0.0,
+            dual_clutch: true,
+        }),
+    }
 }
 
 /// A transverse gearbox for the K series of these ratios, mass (kg) and torque rating
@@ -493,7 +536,10 @@ const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
 /// The Pipit's gearboxes, by name: the front-drive one and the all-wheel-drive one.
 const PIPIT_GEARBOX: &str = "T 6-speed (transverse)";
 const PIPIT_AWD_GEARBOX: &str = "T 6-speed AWD (transverse)";
-/// The Shrike's gearbox, by name.
+/// The Shrike's gearboxes, by name: the 3.6's dual-clutch, the R's close-ratio one, and
+/// the manual.
+const SHRIKE_DCT: &str = "S 8-speed dual-clutch (transaxle)";
+const SHRIKE_R_DCT: &str = "S 7-speed dual-clutch close-ratio (transaxle)";
 const SHRIKE_GEARBOX: &str = "S 6-speed (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
@@ -2206,8 +2252,8 @@ fn shrike() -> Car {
             intercoolers: 3,
             radiators: 5,
         },
-        gearbox: gearbox(SHRIKE_GEARBOX),
-        final_drive: 3.44,
+        gearbox: gearbox(SHRIKE_DCT),
+        final_drive: 3.3,
         engines: codes(&["S36", "S40", "S37T"]),
         paint: 10,
         body: Body {
@@ -2385,7 +2431,8 @@ fn shrike() -> Car {
     let r = TrimSpec {
         engine: "S40".into(),
         name: "4.0 R".into(),
-        final_drive: Some(3.97),
+        gearbox: Some(SHRIKE_R_DCT),
+        final_drive: Some(4.47),
         light_deadening: true,
         wing: true,
         ..wide.clone()
@@ -2395,7 +2442,15 @@ fn shrike() -> Car {
     let tt = TrimSpec {
         engine: "S37T".into(),
         name: "3.7 TT".into(),
+        final_drive: Some(3.15),
         ..wide.clone()
+    };
+    // The 3.6 with the six-speed manual (user's decision: the only one with a choice).
+    let manual = TrimSpec {
+        name: "3.6 manual".into(),
+        gearbox: Some(SHRIKE_GEARBOX),
+        final_drive: Some(3.44),
+        ..base.clone()
     };
     Car {
         chassis,
@@ -2408,7 +2463,7 @@ fn shrike() -> Car {
         horn: Horn::Dual,
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [2000.0, 4500.0, 1300.0],
+        shafts: [2000.0, 5800.0, 1300.0],
         engine_subframe: false,
         wide: Some(Wide {
             track: [0.02, 0.05],
@@ -2443,7 +2498,7 @@ fn shrike() -> Car {
                 brake(1300.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
             ),
         ],
-        trims: vec![base, r, tt],
+        trims: vec![base, r, tt, manual],
     }
 }
 

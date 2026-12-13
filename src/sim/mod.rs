@@ -1253,6 +1253,8 @@ mod blown;
 #[cfg(test)]
 mod crashes;
 #[cfg(test)]
+mod dual_clutch;
+#[cfg(test)]
 mod handling;
 #[cfg(test)]
 mod kerbs;
@@ -1600,7 +1602,14 @@ mod shafts {
     #[ignore]
     fn shaft_torques_of_the_stock_cars() {
         let catalogue = crate::catalogue::builtin();
+        let only = std::env::var("TRIM").ok();
         for trim in &catalogue.trims {
+            if only
+                .as_ref()
+                .is_some_and(|only| !trim.id.starts_with(only.as_str()))
+            {
+                continue;
+            }
             let setup = CarSetup::of_trim(&catalogue, &trim.id).expect("a trim");
             println!("{}: takes {:?}", trim.id, setup.engine.shafts);
             let limit = setup.engine.build.ecu.rev_limit;

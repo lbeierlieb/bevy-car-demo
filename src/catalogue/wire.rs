@@ -130,7 +130,8 @@ fields!(Automatic {
     capacity,
     stall_ratio,
     coupling,
-    lockup
+    lockup,
+    dual_clutch
 });
 fields!(Clutch { name as LongText, torque });
 fields!(AdapterDef {
