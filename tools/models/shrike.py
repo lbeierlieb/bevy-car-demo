@@ -1,12 +1,15 @@
 """The Shrike: a rear-engined 2+2 sports coupé, a flat six hung out behind the rear axle,
-of the kind of the long-running German rear-engined coupé (proportions and silhouette: a
-low, short nose over a front trunk, a steeply raked windscreen, a long fastback roof
-falling to an engine lid over the tail, a narrow greenhouse over wide rear hips, two long
-doors), with a nose, tail, lamps and details of its own: slim angular head lamps across
-the nose's corners under the front lid's edge, a low wide intake in the bumper, slim tail
-lamps in the tail's corners with a dark louvred engine-air grille between them on the
-engine lid's rear, a quarter window ending in a sharp rake, an air intake ahead of each
-rear wheel.
+of the kind of the long-running German rear-engined coupé (proportions and silhouette,
+the teardrop: a short, low front lid over the front trunk dipping between front wings
+that stand up round the wheels, a short steep windscreen, the roof peaking over the
+driver and falling in one sweep over a long, shallow rear glass and the engine lid to a
+low ducktail edge, the tail rounding down into the bumper; a greenhouse pinched to the
+rear over wide hips that stand up either side of the engine lid; two long doors, small
+side windows), with a nose, tail, lamps and details of its own: slim angular head lamps
+across the nose's corners under the front lid's edge, a low wide intake in the bumper,
+slim tail lamps in the tail's corners with a dark louvred engine-air grille between them
+on the engine lid's rear, a quarter window tapering to a point under the falling roof, an
+air intake ahead of each rear wheel.
 
     tools/models/build.sh shrike [--render DIR [--add-ons] [--wide] [--views ...]]
 
@@ -39,13 +42,13 @@ HALF = 1.852 / 2
 FRONT_OVERHANG = 1.00
 WHEELBASE = 2.45
 TRACK = (1.59, 1.56)
-RADIUS = (0.3353, 0.3425)  # 235/40 R19, 295/30 R20
-TIRE_WIDTH = (0.235, 0.295)
-# The wide trims' track (the wide-track subframes) and wheels (255/35 R20, 315/30 R20),
+RADIUS = (0.3353, 0.3455)  # 235/40 R19, 305/30 R20
+TIRE_WIDTH = (0.235, 0.305)
+# The wide trims' track (the wide-track subframes) and wheels (255/35 R20, 325/30 R20),
 # for the renders of the widebody pieces.
 WIDE_TRACK = (1.61, 1.61)
-WIDE_RADIUS = (0.3433, 0.3485)
-WIDE_TIRE = (0.255, 0.315)
+WIDE_RADIUS = (0.3433, 0.3515)
+WIDE_TIRE = (0.255, 0.325)
 AXLES = (FRONT_OVERHANG, FRONT_OVERHANG + WHEELBASE)
 ARCH_CLEARANCE = 0.04
 WELL_CLEARANCE = (0.14, 0.03)  # inside the wheels: the front ones steer
@@ -58,16 +61,17 @@ WIDE_REACH = ((0.38, 0.6), (0.6, 0.5))
 SKIN = 0.003
 
 # The side's half-width (without the arches' lips): the nose tapering to the front wings,
-# a waist along the doors, the rear hips the widest, the tail drawn in.
+# a waist along the doors, the rear hips bulging out the widest (over the rear tires'
+# outer faces), the tail drawn in.
 PLAN = car.Curve([
     (0.0, 0.66), (0.1, 0.745), (0.25, 0.815), (0.45, 0.862), (0.7, 0.893), (1.0, 0.905),
-    (1.3, 0.895), (1.6, 0.876), (2.0, 0.863), (2.4, 0.865), (2.75, 0.880), (3.05, 0.903),
-    (3.3, 0.918), (3.5, 0.921), (3.75, 0.914), (4.0, 0.895), (4.2, 0.868), (4.35, 0.838),
-    (4.45, 0.81), (LENGTH, 0.77),
+    (1.3, 0.893), (1.6, 0.872), (2.0, 0.858), (2.4, 0.86), (2.75, 0.876), (3.05, 0.905),
+    (3.3, 0.925), (3.5, 0.93), (3.75, 0.922), (4.0, 0.9), (4.2, 0.868), (4.35, 0.83),
+    (4.45, 0.795), (LENGTH, 0.75),
 ])
 # The ends' corners curve back (forward at the tail): a rounded nose, a rounded tail.
 NOSE_ROUND, NOSE_ROUND_LENGTH = 0.30, 0.7
-TAIL_ROUND, TAIL_ROUND_LENGTH = 0.16, 0.45
+TAIL_ROUND, TAIL_ROUND_LENGTH = 0.20, 0.5
 # Over the rear wheels the hips stand out under the shoulders: (where, reach).
 HIP = (AXLES[1] + 0.02, 0.95)
 SHOULDER = (0.03, 0.07)
@@ -75,50 +79,62 @@ SHOULDER = (0.03, 0.07)
 # Stations of the side view's corners.
 BUMPER_TOP = 0.06  # the front bumper's top on the nose; the lamps' band behind it
 NOSE_FACE = 0.12  # the face under the nose's tip, down to the chin, is the bumper's
-LID = (0.20, 1.54)  # the front lid's front and rear edges
+LID = (0.20, 1.50)  # the front lid's front and rear edges
 LAMP_END = 0.36  # the head lamps' outer tips round the corners (the shell's ahead)
-SCREEN = (1.62, 2.32)  # windscreen: base, top (the roof's front)
-REAR_GLASS = (3.10, 3.74)  # the roof's end, the glass's foot
+SCREEN = (1.62, 2.30)  # windscreen: base, top (the roof's front)
+REAR_GLASS = (2.90, 3.60)  # the roof's end, the glass's foot
 TAIL_TOP = 4.38  # the engine lid's rear edge (the ducktail's place)
-BUMPER_BACK = 4.492  # where the rear bumper's top meets the tail panel
-DOOR = (1.62, 2.84)
-ROOF_HALF = 0.57  # half the roof's width at the glass's top
-QUARTER_END = 3.40  # the side glass's pointed rear end
+BUMPER_BACK = 4.492  # where the rear bumper's top meets the tail
+DOOR = (1.62, 2.80)
+ROOF_HALF = 0.565  # half the roof's width at the glass's top, narrowing to the rear
+ROOF_PINCH = 0.09  # how much narrower it is at the rear glass's top
+QUARTER_END = 3.30  # the side glass's pointed rear end
 SAIL = 1.7  # how far the sails reach in over the rear glass's foot (places along the ring)
 
-# The centreline's top: the bumper's nose, the lamps' band, the front lid, windscreen,
-# roof, rear glass, engine lid, tail panel, bumper. The ends' tips are the bumpers'.
+# The centreline's top: the bumper's nose, the lamps' band, the short front lid falling
+# low between the wings, a short steep windscreen, the roof peaking over the driver, then
+# one falling sweep over the long rear glass and the engine lid to the ducktail's edge, the
+# tail rounding down into the bumper. The ends' tips are the bumpers'.
 UP = car.Curve([
-    (0.0, 0.46), (0.005, 0.50), (0.016, 0.54), (0.035, 0.572), (BUMPER_TOP, 0.60),
-    (0.09, 0.625), (0.12, 0.648), (0.15, 0.668), (0.18, 0.684), (LID[0], 0.694),
-    (0.28, 0.72), (0.4, 0.75), (0.6, 0.79), (0.8, 0.823), (1.0, 0.851), (1.2, 0.875),
-    (1.4, 0.895), (LID[1], 0.907), (SCREEN[0], 0.918), (1.7, 0.958), (1.8, 1.008),
-    (1.9, 1.057), (2.0, 1.103), (2.1, 1.147), (2.2, 1.19), (2.27, 1.218),
-    (SCREEN[1], 1.236), (2.42, 1.262), (2.55, 1.281), (2.68, 1.29), (2.82, 1.285),
-    (2.95, 1.272), (3.03, 1.258), (REAR_GLASS[0], 1.242), (3.2, 1.216), (3.3, 1.186),
-    (3.4, 1.155), (3.5, 1.124), (3.6, 1.095), (3.68, 1.074), (REAR_GLASS[1], 1.06),
-    (3.85, 1.045), (4.0, 1.028), (4.15, 1.01), (4.28, 0.99), (TAIL_TOP, 0.975),
-    (4.41, 0.958), (4.435, 0.93), (4.455, 0.89), (4.47, 0.845), (4.482, 0.795),
-    (BUMPER_BACK, 0.74), (4.502, 0.68), (4.51, 0.62), (4.516, 0.56), (LENGTH, 0.50),
+    (0.0, 0.45), (0.005, 0.49), (0.016, 0.525), (0.035, 0.555), (BUMPER_TOP, 0.58),
+    (0.09, 0.603), (0.12, 0.622), (0.15, 0.638), (0.18, 0.651), (LID[0], 0.659),
+    (0.28, 0.683), (0.4, 0.712), (0.6, 0.75), (0.8, 0.782), (1.0, 0.81), (1.2, 0.836),
+    (1.4, 0.861), (LID[1], 0.874), (1.56, 0.893), (SCREEN[0], 0.912), (1.7, 0.958),
+    (1.8, 1.014), (1.9, 1.068), (2.0, 1.12), (2.1, 1.168), (2.2, 1.21),
+    (SCREEN[1], 1.248), (2.4, 1.272), (2.5, 1.286), (2.6, 1.29), (2.7, 1.284),
+    (DOOR[1], 1.268), (REAR_GLASS[0], 1.243), (3.0, 1.212), (3.1, 1.178), (3.2, 1.142),
+    (QUARTER_END, 1.105), (3.4, 1.067), (3.5, 1.03), (REAR_GLASS[1], 0.995), (3.7, 0.96),
+    (3.8, 0.928), (3.9, 0.90), (4.0, 0.876), (4.1, 0.856), (4.2, 0.84), (4.3, 0.828),
+    (TAIL_TOP, 0.82), (4.41, 0.808), (4.435, 0.79), (4.455, 0.765), (4.47, 0.737),
+    (4.482, 0.705), (BUMPER_BACK, 0.668), (4.502, 0.625), (4.51, 0.585), (4.516, 0.545),
+    (LENGTH, 0.50),
 ])
 # The underside: the bumper's face leaning back under the nose's tip, the chin, the floor,
 # the rear valance under the engine.
 LOW = car.Curve([
-    (0.0, 0.46), (0.004, 0.435), (0.012, 0.41), (0.025, 0.38), (0.045, 0.34),
-    (0.07, 0.29), (0.095, 0.245), (NOSE_FACE, 0.21), (0.16, 0.192), (0.3, 0.178),
+    (0.0, 0.45), (0.004, 0.425), (0.012, 0.40), (0.025, 0.37), (0.045, 0.33),
+    (0.07, 0.285), (0.095, 0.243), (NOSE_FACE, 0.21), (0.16, 0.192), (0.3, 0.178),
     (0.5, 0.165), (0.75, 0.14), (0.95, FLOOR), (3.25, FLOOR), (3.5, 0.16), (3.8, 0.20),
-    (4.05, 0.24), (4.25, 0.29), (4.38, 0.33), (4.45, 0.37), (4.49, 0.41), (4.51, 0.45),
-    (4.518, 0.48), (LENGTH, 0.50),
+    (4.05, 0.24), (4.25, 0.29), (4.38, 0.33), (4.45, 0.37), (4.49, 0.40), (4.51, 0.43),
+    (4.518, 0.46), (LENGTH, 0.50),
 ])
-# The belt (the side glass's foot), rising to the rear and meeting the engine lid.
+# The belt (the side glass's foot), rising to the rear glass's foot.
 BELT = car.Curve([
-    (SCREEN[0], 0.893), (2.1, 0.905), (2.6, 0.925), (3.0, 0.952), (3.35, 0.99),
-    (REAR_GLASS[1], 1.035),
+    (SCREEN[0], 0.887), (2.0, 0.905), (2.5, 0.93), (3.0, 0.958), (3.3, 0.98),
+    (REAR_GLASS[1], 1.0),
 ])
+# The hips' tops behind the rear glass: standing over the engine lid either side of it,
+# falling to the tail.
+HIPLINE = car.Curve([
+    (REAR_GLASS[1], 1.0), (3.8, 0.99), (4.0, 0.962), (4.2, 0.915), (4.35, 0.865),
+    (4.45, 0.805), (LENGTH, 0.70),
+])
+# How far the front wings' tops stand over the front lid's edges, round the front wheels.
+WING = 0.08
 # The flank's line: from over the front wheel back along the doors, rising onto the hips;
 # and the bumpers' top line along the side.
-CREASE = car.Curve([(0.35, 0.64), (2.0, 0.66), (3.0, 0.71), (4.42, 0.80)])
-BUMPER_LINE = car.Curve([(0.3, 0.50), (0.6, 0.52), (3.85, 0.58), (4.45, 0.64)])
+CREASE = car.Curve([(0.35, 0.62), (2.0, 0.65), (3.0, 0.70), (4.42, 0.74)])
+BUMPER_LINE = car.Curve([(0.3, 0.49), (0.6, 0.51), (3.85, 0.56), (4.45, 0.60)])
 
 FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
 P, side_y, outline, section = FRAME.P, FRAME.side_y, FRAME.outline, FRAME.section
@@ -186,24 +202,30 @@ def hollow(s):
 
 
 def side_top(s):
-    """The lower body's top edge at the side: the lids' edges, the belt along the
-    greenhouse."""
+    """The lower body's top edge at the side: the front wings' tops, the belt along the
+    greenhouse, the hips' tops over the engine lid."""
     if SCREEN[0] <= s <= REAR_GLASS[1]:
         t = (s - SCREEN[0]) / (REAR_GLASS[1] - SCREEN[0])
         e0 = UP(SCREEN[0]) - 0.025 - BELT(SCREEN[0])
-        e1 = UP(REAR_GLASS[1]) - 0.025 - BELT(REAR_GLASS[1])
+        e1 = 0.0
         return BELT(s) + lerp(e0, e1, t)
-    return max(UP(s) - (0.025 - wing(s) + hump(s)) * fade(s), LOW(s))
+    if s > REAR_GLASS[1]:
+        return max(UP(s) + (HIPLINE(s) - UP(s)) * fade(s), LOW(s))
+    return max(UP(s) - (0.025 - wing(s)) * fade(s), LOW(s))
 
 
 def wing(s):
-    """How far the front wings' tops stand over the front lid's edges at s."""
-    return 0.03 * smooth((s - 0.22) / 0.45) * (1 - smooth((s - 1.3) / 0.28))
+    """How far the front wings' tops stand over the front lid's edges at s: up round the
+    front wheel, falling away to the nose and to the cowl."""
+    return WING * smooth((s - 0.2) / 0.6) * (1 - smooth((s - 1.2) / 0.38))
 
 
-def hump(s):
-    """How far the engine lid stands over the hips' tops at s, more towards the tail."""
-    return 0.07 * smooth((s - REAR_GLASS[1]) / 0.55)
+def lift(s):
+    """How far the side's top stands over the deck's crown at its edge (the wings', the
+    hips')."""
+    if SCREEN[0] <= s <= REAR_GLASS[1]:
+        return 0.0
+    return max(0.0, side_top(s) - (UP(s) - 0.025 * fade(s)))
 
 
 # The deck's top points from its edge in, as parts of the half-width: the front lid's
@@ -213,8 +235,9 @@ DECK_F = (0.84, 0.77, 0.64, 0.50, 0.37, 0.25, 0.12, 0.0)
 
 def deck_drop(f, s):
     """How far the deck's top is under the middle's at `f` of the half-width out at s: a
-    crown, less towards the front wings' tops, more over the hips."""
-    return 0.035 * f**1.5 - wing(s) * smooth((f - 0.5) / 0.34) + hump(s) * smooth((f - 0.4) / 0.45)
+    crown, its edges rising onto the wings' and the hips' tops (the lids dip between
+    them)."""
+    return 0.035 * f**1.5 - lift(s) * smooth((f - 0.5) / 0.34)
 
 
 def deck_top(w, s):
@@ -225,7 +248,7 @@ def deck_top(w, s):
 
 
 def roof_top(s, rear=False):
-    rw = ROOF_HALF - 0.045 * clamp((s - 2.9) / 0.4)
+    rw = ROOF_HALF - ROOF_PINCH * smooth((s - 2.4) / (REAR_GLASS[0] - 2.4))
     edge = 0.05 if rear else 0.035
     return [(rw, 0.075), (rw - edge, 0.042)] + [(f * rw, 0.032 * f**1.5) for f in (0.8, 0.65, 0.5, 0.35, 0.18, 0.0)]
 
@@ -304,11 +327,11 @@ def ring(s, wide=None):
 
 def stations():
     xs = [0, 0.005, 0.016, 0.035, BUMPER_TOP, 0.09, NOSE_FACE, 0.15, 0.18, LID[0], 0.27]
-    xs += [LAMP_END, 0.45, 0.6, 0.8, 1.0, 1.2, 1.4, LID[1], DOOR[0]]
-    xs += [lerp(*SCREEN, i / 8) for i in range(9)]
-    xs += [2.42, 2.55, 2.68, DOOR[1], 2.95, 3.03]
-    xs += [lerp(*REAR_GLASS, i / 8) for i in range(9)]
-    xs += [QUARTER_END, 3.85, 4.0, 4.15, 4.28, TAIL_TOP, 4.41, 4.435, 4.455, 4.47]
+    xs += [LAMP_END, 0.45, 0.6, 0.8, 1.0, 1.2, 1.4, LID[1], 1.56, DOOR[0]]
+    xs += [lerp(*SCREEN, i / 6) for i in range(7)]
+    xs += [2.45, 2.6, DOOR[1]]
+    xs += [lerp(*REAR_GLASS, i / 6) for i in range(7)]
+    xs += [QUARTER_END, 3.75, 3.95, 4.15, TAIL_TOP, 4.41, 4.435, 4.455, 4.47]
     xs += [4.482, BUMPER_BACK, 4.502, 4.51, 4.516, LENGTH]
     # Round the arches, but not crowding the stations above; their edges in pairs, one
     # just outside, one just in.
@@ -362,7 +385,7 @@ def classify(k, xm):
 
 # The front trunk's floor (under the lid, over the tank) and the bulkhead between the
 # rear seats and the engine.
-TRUNK = (0.28, 1.50, 0.25, 0.53)  # from, to, height, half-width
+TRUNK = (0.28, 1.47, 0.25, 0.53)  # from, to, height, half-width
 BULKHEAD = 3.38
 
 
@@ -375,9 +398,9 @@ def body(pieces):
     shell.slab(floor, z - 0.012, z, "Carpet", "Dark")
     # The trunk's rear wall (the cowl's), and a dashboard under the windscreen.
     fw = LID[1] + 0.03
-    wall = [P(fw, 0, z), P(fw, 0.72, z), P(fw, 0.72, 0.88), P(fw, 0, 0.88)]
+    wall = [P(fw, 0, z), P(fw, 0.72, z), P(fw, 0.72, 0.82), P(fw, 0, 0.82)]
     pieces.face("Shell", wall, (0, 1, 0), "Inside", "Trim")
-    pieces.mesh("Shell").box(P(1.78, 0.40, 0.85), (0.28, 0.28, 0.1), "Trim")
+    pieces.mesh("Shell").box(P(1.78, 0.40, 0.83), (0.28, 0.28, 0.1), "Trim")
     # The bulkhead behind the rear seats, its bay side the engine's.
     wall = [P(BULKHEAD, 0, FLOOR), P(BULKHEAD, 0.60, FLOOR), P(BULKHEAD, 0.60, 0.95), P(BULKHEAD, 0, 0.95)]
     pieces.face("Shell", wall, (0, 1, 0), "Trim", "Inside")
@@ -454,18 +477,18 @@ def decals(pieces):
     def paint(name, polygon, view, tone, lift=0.004, cell=0.06):
         car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
 
-    # Side glass: one frameless window in the door, a fixed quarter light behind it whose
-    # rear edge runs in a straight rake to a sharp point at the belt over the rear wheel
-    # (paint over the band's glass above the rake), a dark rim round both.
+    # Side glass: one frameless window in the door, a small fixed quarter light behind it
+    # tapering to a point at the belt over the rear wheel, its top following the falling
+    # roof down (paint over the band's glass above it), a dark rim round both.
     belt = lambda x: side_top(x) + 0.004  # noqa: E731
     top = lambda x: glass_top(x) - 0.004  # noqa: E731
-    c_top, c_foot = 3.02, QUARTER_END - 0.01
+    c_top, c_foot = 2.86, QUARTER_END - 0.01
 
     def raked(x):
         if x <= c_top:
             return top(x)
         t = (x - c_top) / (c_foot - c_top)
-        return min(top(x), lerp(top(c_top), belt(c_foot), t))
+        return min(top(x), lerp(top(c_top), belt(c_foot), t**1.25))
 
     rim = 0.016
     paint("Shell", outline(max(c_top, DOOR[1]), QUARTER_END, raked, top, 10), SIDE, "Paint", 0.003, 0.1)
@@ -480,9 +503,10 @@ def decals(pieces):
 
     # The rear glass between broad sails: the C pillars' paint over its sides, narrowing
     # it towards its foot, in a dark rim.
-    sail = [(REAR_GLASS[0] + 0.02, ROOF), (REAR_GLASS[1], ROOF), (REAR_GLASS[1], ROOF + SAIL), (3.5, ROOF + 0.75 * SAIL), (3.32, ROOF + 0.45 * SAIL), (3.2, ROOF + 0.7)]
+    g0, g = REAR_GLASS[0], REAR_GLASS[1] - REAR_GLASS[0]
+    sail = [(g0 + 0.02, ROOF), (REAR_GLASS[1], ROOF), (REAR_GLASS[1], ROOF + SAIL), (g0 + 0.6 * g, ROOF + 0.75 * SAIL), (g0 + 0.33 * g, ROOF + 0.45 * SAIL), (g0 + 0.15 * g, ROOF + 0.7)]
     on_body(pieces.mesh("Shell"), sail, "Paint", 0.003, (0.04, 0.25))
-    rim_ = [(REAR_GLASS[1] - 0.006, ROOF + SAIL), (3.5, ROOF + 0.75 * SAIL), (3.32, ROOF + 0.45 * SAIL), (3.2, ROOF + 0.7), (REAR_GLASS[0] + 0.02, ROOF)]
+    rim_ = [(REAR_GLASS[1] - 0.006, ROOF + SAIL), (g0 + 0.6 * g, ROOF + 0.75 * SAIL), (g0 + 0.33 * g, ROOF + 0.45 * SAIL), (g0 + 0.15 * g, ROOF + 0.7), (g0 + 0.02, ROOF)]
     rim_ = rim_ + [(x - 0.02, u + 0.12) for x, u in reversed(rim_)]
     on_body(pieces.mesh("Shell"), rim_, "Dark", 0.0045, (0.04, 0.25))
     foot = [(REAR_GLASS[1] - 0.022, ROOF + SAIL - 0.1), (REAR_GLASS[1] - 0.004, ROOF + SAIL - 0.1), (REAR_GLASS[1] - 0.004, ROOF + 7), (REAR_GLASS[1] - 0.022, ROOF + 7)]
@@ -538,20 +562,20 @@ def decals(pieces):
             if len(part) >= 3:
                 paint(piece, part, REAR, tone, lift, 0.02)
 
-    dz = -0.03
+    dz = -0.14
     lamp = [(0.40, 0.872), (0.43, 0.908), (0.64, 0.914), (0.688, 0.899), (0.683, 0.866), (0.62, 0.85), (0.44, 0.85)]
     tail([(a, z + dz) for a, z in lamp], "Dark", 0.003)
     lens = [(0.412, 0.873), (0.436, 0.901), (0.638, 0.907), (0.679, 0.895), (0.675, 0.871), (0.618, 0.857), (0.446, 0.857)]
     tail([(a, z + dz) for a, z in lens], "TailLamp", 0.005)
     tail([(0.45, 0.8585 + dz), (0.53, 0.8585 + dz), (0.53, 0.872 + dz), (0.45, 0.872 + dz)], "Lamp", 0.006)
-    grille = [(0.0, 0.775), (0.33, 0.775), (0.355, 0.795), (0.355, 0.885), (0.33, 0.905), (0.0, 0.905)]
+    grille = [(0.0, 0.68), (0.33, 0.68), (0.355, 0.695), (0.355, 0.77), (0.33, 0.788), (0.0, 0.788)]
     paint("Hatch", grille, REAR, "Dark", 0.003, 0.03)
-    for z in (0.792, 0.813, 0.834, 0.855, 0.876):
+    for z in (0.694, 0.713, 0.732, 0.751, 0.77):
         paint("Hatch", strip([(0.0, z), (0.345, z)], 0.007), REAR, "Trim", 0.005, 0.05)
-    plate = [(0.0, 0.58), (0.25, 0.58), (0.255, 0.585), (0.255, 0.68), (0.25, 0.685), (0.0, 0.685)]
+    plate = [(0.0, 0.52), (0.25, 0.52), (0.255, 0.525), (0.255, 0.62), (0.25, 0.625), (0.0, 0.625)]
     paint("RearBumper", plate, REAR, "Inside", 0.0045, 0.08)
-    paint("RearBumper", [(0.60, 0.59), (0.72, 0.59), (0.72, 0.61), (0.60, 0.61)], REAR, "TailLamp", 0.004, 0.05)
-    paint("RearBumper", [(0.0, 0.43), (0.60, 0.43), (0.66, 0.50), (0.0, 0.50)], REAR, "Dark", 0.003, 0.08)
+    paint("RearBumper", [(0.58, 0.55), (0.70, 0.55), (0.70, 0.57), (0.58, 0.57)], REAR, "TailLamp", 0.004, 0.05)
+    paint("RearBumper", [(0.0, 0.42), (0.58, 0.42), (0.64, 0.48), (0.0, 0.48)], REAR, "Dark", 0.003, 0.08)
 
     # An intake ahead of each rear wheel, on the hip under the quarter window: a slim dark
     # slot, its ends raked back, its top following the crease's rise.
