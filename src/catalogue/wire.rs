@@ -172,6 +172,7 @@ fields!(Chassis {
     damping,
     bars,
     camber,
+    caster,
     pressure,
     max_steer,
     wheel_range,

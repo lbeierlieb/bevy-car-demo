@@ -108,6 +108,13 @@ pub struct ArmGeometry {
     /// than nothing).
     pub arm_axis: Vec3,
     pub arm_pivot_z: f32,
+    /// A wishbone's or strut's steering axis leaning back (radians: its top behind its
+    /// foot), and how far its foot, the lower ball joint, sits behind the axle (m; ahead:
+    /// less than nothing). Seen from the side only: the front-view linkage is the same.
+    /// Steered about it, the outside wheel leans in and the inside one out, and the
+    /// wheels rise and fall.
+    pub caster: f32,
+    pub kingpin_z: f32,
 }
 
 impl Default for ArmGeometry {
@@ -127,6 +134,8 @@ impl Default for ArmGeometry {
             static_toe: 0.0,
             arm_axis: Vec3::X,
             arm_pivot_z: 0.0,
+            caster: 0.0,
+            kingpin_z: 0.0,
         }
     }
 }
@@ -186,6 +195,8 @@ impl ArmGeometry {
             static_toe: 0.0,
             arm_axis: Vec3::X,
             arm_pivot_z: -0.65,
+            caster: 0.0,
+            kingpin_z: 0.0,
         }
     }
 
@@ -356,7 +367,13 @@ impl ArmGeometry {
         let l = g.solve(theta);
         let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
         let camber = g.static_camber - l.upright_angle;
-        let (lower_ball, upper_ball) = (to_3d(l.lower_ball), to_3d(l.upper_ball));
+        // The ball joints on the steering axis, leaning back by the caster from the lower
+        // one, `kingpin_z` behind the axle.
+        let on_axis = |p: Vec2| {
+            let back = g.kingpin_z + (p.y - l.lower_ball.y) * g.caster.tan();
+            Vec3::new(side * p.x, p.y, axle_z + back)
+        };
+        let (lower_ball, upper_ball) = (on_axis(l.lower_ball), on_axis(l.upper_ball));
         // Steering turns the upright about the kingpin axis through both ball joints, from
         // its toe angle (positive steer turns left, towards -x, the left side).
         let steer = steer + side * g.static_toe;
@@ -697,6 +714,9 @@ pub struct Corner {
     pub slips: [f32; 2],
     // Inputs, set by the car before each step.
     pub steer: f32,
+    /// How fast `steer` is turning (rad/s): the patch sweeps across the road as the wheel
+    /// turns about its axis, and the tire feels it.
+    pub steer_rate: f32,
     pub drive_torque: f32,
     /// What the anti-roll bar pushes the wheel up with (N, in the chassis frame), from how
     /// far this wheel is up relative to the other one on the axle.
@@ -734,6 +754,7 @@ impl Corner {
             brake: Default::default(),
             slips: [0.0; 2],
             steer: 0.0,
+            steer_rate: 0.0,
             drive_torque: 0.0,
             bar_force: 0.0,
             drive_inertia: 0.0,
@@ -806,6 +827,16 @@ impl Corner {
         // A live axle's hub moves with its other end too.
         if let Some(c) = &coupling {
             hub_velocity += chassis.rotation * (c.center * c.partner.theta_dot);
+        }
+        // A steered wheel's patch sweeps as it turns about the steering axis (its trail
+        // behind where the axis meets the road).
+        if self.steer_rate != 0.0 {
+            let at = |steer: f32| {
+                let pose = axle.geometry.pose(theta, steer, side, z);
+                pose.contact_point(tire.radius)
+            };
+            let swept = (at(steer + EPS) - at(steer - EPS)) / (2.0 * EPS);
+            hub_velocity += chassis.rotation * (swept * self.steer_rate);
         }
 
         // Each rib's lowest point (perpendicular to the axle, towards the road), and how far
@@ -1046,6 +1077,7 @@ crate::snapshot::snapshot!(Corner {
     brake,
     slips,
     steer,
+    steer_rate,
     drive_torque,
     bar_force,
     drive_inertia,

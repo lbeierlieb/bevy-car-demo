@@ -620,6 +620,8 @@ fn harlow() -> Car {
             bars(&[16, 18, 20, 22, 24], 2, 300.0),
         ],
         camber: [-0.8, -1.0],
+        // A modern rear-drive coupé's: much caster for the stability and the weight at speed.
+        caster: 7.0,
         pressure: [2.4, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -810,15 +812,15 @@ fn harlow() -> Car {
         )
     };
     // The V8 made to drift: the modified knuckles' lock, the track kit with the front's
-    // camber set so the outside front stands upright at full opposite lock (more drifts
-    // no deeper; `drift_setups`), bucket seats; the 5.0's sport tires all round (street
-    // tires at the rear kicked out a tenth sooner but oversteered on the road).
+    // camber as far negative as it goes (at opposite lock the caster leans the loaded
+    // outside front out; `drift_setups`), bucket seats; the 5.0's sport tires all round
+    // (street tires at the rear kicked out a tenth sooner but oversteered on the road).
     let drift = || TrimSpec {
         name: "5.0 Drift".into(),
         suspension: TRACK_KIT,
         knuckle: "knuckle.modified",
         bucket_seats: true,
-        camber: Some([-3.5, -1.0]),
+        camber: Some([-4.5, -1.0]),
         ..eight()
     };
     let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {
@@ -923,6 +925,8 @@ fn corwin() -> Car {
             bars(&[0, 16, 18, 20], 0, 250.0),
         ],
         camber: [-0.3, 0.0],
+        // Little, as a sixties car's built for manual steering.
+        caster: 1.5,
         pressure: [2.5, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -1155,6 +1159,8 @@ fn bothy() -> Car {
             bars(&[14, 16, 18, 20, 22], 1, 420.0),
         ],
         camber: [-0.5, -0.8],
+        // A front-drive car's: little, the drive shafts' pull is in the wheel already.
+        caster: 3.0,
         pressure: [2.65, 2.1],
         max_steer: 0.58,
         wheel_range: 540.0,
@@ -1372,6 +1378,8 @@ fn aldine() -> Car {
             bars(&[14, 16, 18, 20, 22], 1, 420.0),
         ],
         camber: [-0.6, -1.0],
+        // A front-drive car's.
+        caster: 3.5,
         pressure: [2.6, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1591,6 +1599,8 @@ fn tessel() -> Car {
             bars(&[14, 16, 18, 20, 22], 1, 380.0),
         ],
         camber: [-0.8, -1.2],
+        // A front-drive car's, a little more for the 2.0R's sport tires.
+        caster: 4.0,
         pressure: [2.55, 1.95],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1805,6 +1815,8 @@ fn vireo() -> Car {
             bars(&[14, 16, 18, 20, 22], 1, 340.0),
         ],
         camber: [-1.0, -1.0],
+        // A front-drive car's.
+        caster: 3.5,
         pressure: [2.45, 2.1],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2019,6 +2031,8 @@ fn pipit() -> Car {
             bars(&[14, 16, 18, 20, 22], 1, 340.0),
         ],
         camber: [-0.8, -1.2],
+        // A front-drive car's.
+        caster: 3.5,
         pressure: [2.4, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2250,6 +2264,8 @@ fn shrike() -> Car {
             bars(&[16, 18, 20, 22, 24], 0, 280.0),
         ],
         camber: [-1.2, -2.0],
+        // Much, as its kind's: the light nose's steering kept steady at speed.
+        caster: 7.5,
         pressure: [2.0, 2.15],
         max_steer: 0.56,
         wheel_range: 450.0,
@@ -2629,6 +2645,8 @@ fn merrow() -> Car {
             bars(&[16, 18, 20, 22, 24], 2, 300.0),
         ],
         camber: [-0.8, -1.0],
+        // More than the Vireo's: rear-drive, and its nose is light.
+        caster: 5.0,
         pressure: [2.1, 1.85],
         max_steer: 0.5,
         wheel_range: 540.0,
@@ -2818,6 +2836,8 @@ fn skerry() -> Car {
             bars(&[10, 12, 14, 16, 18], 2, 700.0),
         ],
         camber: [-2.5, -1.5],
+        // A single-seater's.
+        caster: 5.0,
         pressure: [1.4, 1.4],
         max_steer: 0.38,
         wheel_range: 240.0,
@@ -3019,6 +3039,8 @@ fn linnet() -> Car {
             bars(&[0, 11, 13, 15, 17], 1, 250.0),
         ],
         camber: [-0.8, -1.2],
+        // A light rear-drive roadster's.
+        caster: 4.5,
         // The rear's a little high for its load, for a touch more understeer.
         pressure: [2.25, 2.2],
         max_steer: 0.58,

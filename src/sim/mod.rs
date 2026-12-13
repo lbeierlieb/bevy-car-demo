@@ -538,6 +538,7 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
         // The pads, as hot and worn as they are.
         let grip = corner.brake.grip(&setup.brakes[usize::from(!corner.front)]);
         let pads = if corner.front {
+            corner.steer_rate = (steer - corner.steer) / dt;
             corner.steer = steer;
             brake * setup.brake_torque * setup.brake_bias / 2.0
         } else {

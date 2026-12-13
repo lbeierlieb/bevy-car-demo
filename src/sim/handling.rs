@@ -1339,7 +1339,8 @@ struct FullLock {
 }
 
 /// The car in first gear at walking pace (2 m/s), steering to full lock to the left (or
-/// the right) over a second, then going round for 10 s.
+/// the right) over a second, easing into it as a hand does (stopped dead, the power
+/// steering's damping drops away at once), then going round for 10 s.
 fn full_lock(setup: CarSetup, left: bool) -> FullLock {
     let terrain = Terrain::flat();
     let scale = super::steering::full_scale(&setup);
@@ -1358,7 +1359,8 @@ fn full_lock(setup: CarSetup, left: bool) -> FullLock {
         let t = step as f32 * dt;
         let forward = car.forward_speed();
         let c = &mut car.controls;
-        c.steer = side * ((t - 2.0) / 1.0).clamp(0.0, 1.0);
+        let x = ((t - 2.0) / 1.0).clamp(0.0, 1.0);
+        c.steer = side * x * x * (3.0 - 2.0 * x);
         c.throttle = (0.12 + 0.3 * (2.0 - forward)).clamp(0.0, 0.5);
         c.brake = if forward > 2.6 { 0.3 } else { 0.0 };
         step_car(&mut car, &terrain, dt);
@@ -1568,8 +1570,10 @@ fn modified_knuckles_hold_a_deeper_drift() {
 }
 
 /// The Harlow 5.0 Drift (the 5.0 on modified knuckles, the track kit and a drifter's
-/// camber) holds a 46° drift the 5.0 can't, its outside front standing nearly upright at
-/// 40°, and on the road it still understeers at 0.8 of its grip. See `drift_setups`.
+/// camber) holds a 46° drift the 5.0 can't, its outside front leaning out far less than
+/// the 5.0's at 40° (the caster leans it out at opposite lock: about 5° on the 5.0's
+/// camber, 2° on the Drift's), and on the road it still understeers at 0.8 of its grip.
+/// See `drift_setups`.
 #[test]
 fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
     use super::Air;
@@ -1578,13 +1582,18 @@ fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
     let [stock, made] =
         ["harlow.5-0", "harlow.5-0-drift"].map(|id| CarSetup::of_trim(&catalogue, id).unwrap());
     assert!(made.max_steer > 1.4 * stock.max_steer);
-    assert!(!drift(stock, 46.0).held(46.0));
+    assert!(!drift(stock.clone(), 46.0).held(46.0));
+    let cambered = drift(with_knuckles("harlow.5-0", "knuckle.modified"), 40.0);
     let deep = drift(made.clone(), 46.0);
     assert!(deep.held(46.0), "{deep:?}");
     let forty = drift(made.clone(), 40.0);
     assert!(forty.held(40.0), "{forty:?}");
     // The outside front (the right, on this left-hand circle) against the road.
-    assert!(forty.front_camber[1].abs() < 1.0, "{forty:?}");
+    assert!(forty.front_camber[1] < 2.5, "{forty:?}");
+    assert!(
+        forty.front_camber[1] < cambered.front_camber[1] - 2.5,
+        "{forty:?} against {cambered:?}"
+    );
     for kmh in [60.0, 100.0] {
         let limit = grip_at(&made, kmh);
         let k = circling(made.clone(), kmh, 0.8 * limit, Air::CLEAR).gradient;

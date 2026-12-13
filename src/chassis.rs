@@ -158,6 +158,9 @@ pub struct Chassis {
     pub bars: [RollBars; 2],
     /// Static camber front and rear (degrees).
     pub camber: [f32; 2],
+    /// The front steering axes' caster (degrees, leaning back): see
+    /// `ArmGeometry::caster`.
+    pub caster: f32,
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],

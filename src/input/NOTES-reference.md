@@ -41,20 +41,22 @@ chassis step.
 
 Vireo 1.6 hands off, strength 0.5, damper off / middle / max (decay per cycle; ~1.5 Hz):
 
-- the defaults (road feel 1.5, the split at `DETAIL` 0.08 s, no smoothing):
-  1.41 / 0.96 / 0.67 (settles in 3 s at max)
-- road feel 2.5, the split at 0.03 s, the force smoothed by 0.5: 1.59 / 1.12 / 0.80; the
-  same without the smoothing: 1.29 / 0.91 / 0.65
-- road feel 1.5 at 0.03 s: 2.84 / 1.58 / 1.09. Road feel 1: grows even at max damper.
-- The Harlow 5.0 settles better (0.75 / 0.66 / 0.41); at strength 1.0 both settle in
-  under 1 s with any damper.
-- At 60 frames a second (two steps a frame): 1.92 / 1.23 / 0.79.
+- the defaults (road feel 1.5, the split at `DETAIL` 0.08 s, no smoothing; real caster
+  and the rack's damping `RACK_DAMPING`): 1.25 / 0.96 / 0.83. Without the rack's
+  damping: 1.84 / 1.27 / 0.96; it at 0.3: 0.96 / 0.85 / 0.71.
+- The Harlow 5.0 settles better (0.44 / 0.45 / 0.36); at strength 1.0 both settle in
+  under 1 s with any damper (the Vireo 0.60 / 0.57 / 0.64).
+- Measured before the caster was real and the rack had its damping (the defaults then
+  1.69 / 1.21 / 0.87): road feel 2.5, the split at 0.03 s, the force smoothed by 0.5,
+  and road feel 1 all settled worse than the defaults; at 60 frames a second (two steps
+  a frame) the swing grew more.
 
 Harlow drift knocks, damper off / middle / max (standard; modified knuckles):
 
-- strength 0.5: 15 / 9.9 / 4.0; 15 / 4.6 / 4.1. Strength 1: 15 / 9.8 / 4.3;
-  15 / 10.0 / 10.3 (a ~6 Hz wobble of the stiff loop: modified knuckles turn the front
-  wheels 1.5× as far per degree of rim).
+- strength 0.5: 12.2 / 1.8 / 3.0; 3.6 / 2.5 / 2.3. Strength 1: 3.3 / 2.3 / 2.1;
+  12.1 / 10.4 / 9.8 (a ~6 Hz wobble of the stiff loop: modified knuckles turn the front
+  wheels 1.5× as far per degree of rim). None spins (before the rack's damping, the
+  standard knuckles' drift spun at strength 0.5).
 - Road feel 2.5 with the 0.08 s split: hands off settles in under 1 s even without a
   damper, but at strength 1 the modified knuckles' drift knocks at the cap and can spin.
 - A lower `MAX_SLEW` (8) caps the knock, but at strength 1 the rate limit makes the

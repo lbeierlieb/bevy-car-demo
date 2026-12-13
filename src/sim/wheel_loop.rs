@@ -459,9 +459,8 @@ fn wheel_in_the_loop() {
 }
 
 /// Let go at 100 km/h at the default strength and road feel, the wheel settles with the base's
-/// damper set to the most (the Vireo swings on with less: on the middle setting, since its
-/// driver's mass, the swing grows: the backlog), and the Harlow's settles even without
-/// (slowly).
+/// damper set to the most (the Vireo's swing dies away only slowly on the middle setting
+/// and grows without the damper), and the Harlow's settles even without.
 #[test]
 fn the_wheel_settles_hands_off_with_the_bases_damper() {
     let config = WheelConfig::default();

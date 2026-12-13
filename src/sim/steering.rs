@@ -16,7 +16,8 @@
 //!   as the nose lifts: torque steer;
 //! - the load through the inclined, castered axis: centring when steered (the car is lifted)
 //!   and a pull towards the more loaded side (a bump under one wheel);
-//! - the drive force acting where the carcass has moved the patch sideways in a corner.
+//! - the drive force acting where the carcass has moved the patch sideways in a corner;
+//! - the power steering's damping against the wheels turning (`RACK_DAMPING`).
 //!
 //! Equal forces on both sides cancel at the rack, as on a real car.
 
@@ -26,10 +27,11 @@ use crate::car::CarSetup;
 use crate::chassis::GearboxKind;
 use crate::physics::suspension::{AxleSetup, Corner};
 
-/// Distance the front tires' contact points trail the steering axes (from caster, m).
-/// Past the peak slip angle the pneumatic trail is gone and this is all that keeps
-/// the wheel pulling towards where the front tires roll: into countersteer in a slide.
-/// The linkage itself has no caster; the steering axis is tilted back for this only.
+/// Distance the front tires' contact points trail the steering axes (from caster, m), as
+/// the front linkage is built (`ArmGeometry::kingpin_z`): whatever the caster, its axis
+/// meets the road this far ahead of the patch. Past the peak slip angle the pneumatic
+/// trail is gone and this is all that keeps the wheel pulling towards where the front
+/// tires roll: into countersteer in a slide.
 pub const MECHANICAL_TRAIL: f32 = 0.03;
 /// Sideways stiffness of a tire's carcass (N/m): how far a lateral force moves the patch
 /// out of the wheel's plane, where the longitudinal force then acts.
@@ -39,6 +41,11 @@ const CARCASS_RATE: f32 = 180_000.0;
 const TRANSVERSE_DIFFERENTIAL: f32 = -0.12;
 /// Full scale per newton on the front axle (m): see `full_scale`.
 const FULL_SCALE_LEVER: f32 = 0.055;
+/// The power steering's damping: full scale per rad/s the front wheels turn (s). The
+/// tires' side force lags the steering (their relaxation) and pushes a swing on; the load
+/// through a castered axis damps it only a little, so without this a front-drive car's
+/// wheel let go on a straight swung on with the base's damper at its most.
+const RACK_DAMPING: f32 = 0.15;
 
 /// The moments about the front wheels' steering axes, summed at the rack, by what makes
 /// them (N·m, positive turns the wheels left).
@@ -53,11 +60,13 @@ pub struct Rack {
     pub vertical: f32,
     /// The driveshafts' torque on the hubs.
     pub drive: f32,
+    /// The power steering's damping, against the wheels turning.
+    pub damping: f32,
 }
 
 impl Rack {
     pub fn total(&self) -> f32 {
-        self.lateral + self.longitudinal + self.vertical + self.drive
+        self.lateral + self.longitudinal + self.vertical + self.drive + self.damping
     }
 
     /// The moments of one front corner about its own steering axis, added, its chassis at
@@ -91,10 +100,7 @@ impl Rack {
         let normal = to_local * contact.normal;
         let forward = normal.cross(pose.upright * Vec3::X).normalize();
         let right = forward.cross(normal);
-        // The axis tilted back so that it meets the road the mechanical trail ahead of
-        // the patch (forward is -z).
-        let below = (pose.lower_ball.y - point.y).max(0.05);
-        let axis = (kingpin + Vec3::Z * MECHANICAL_TRAIL * kingpin.y / below).normalize();
+        let axis = kingpin;
         let arm = point - pose.lower_ball;
         let moment = |force: Vec3| arm.cross(force).dot(axis);
         // The tire's own aligning moment about the road's normal: the lateral force
@@ -118,6 +124,8 @@ impl Rack {
         for corner in corners.iter().filter(|corner| corner.front) {
             rack.add(&setup.front, corner, differential, position, rotation);
         }
+        let rate = (corners.iter().find(|corner| corner.front)).map_or(0.0, |c| c.steer_rate);
+        rack.damping = -RACK_DAMPING * full_scale(setup) * rate;
         rack
     }
 
@@ -127,6 +135,7 @@ impl Rack {
             longitudinal: self.longitudinal * by,
             vertical: self.vertical * by,
             drive: self.drive * by,
+            damping: self.damping * by,
         }
     }
 }
@@ -137,6 +146,7 @@ impl std::ops::AddAssign for Rack {
         self.longitudinal += other.longitudinal;
         self.vertical += other.vertical;
         self.drive += other.drive;
+        self.damping += other.damping;
     }
 }
 
@@ -153,7 +163,8 @@ crate::snapshot::snapshot!(Rack {
     lateral,
     longitudinal,
     vertical,
-    drive
+    drive,
+    damping
 });
 
 #[cfg(test)]
@@ -266,8 +277,9 @@ mod tests {
         let (floored, _) = shake(hatch, 256.0, true);
         // (On the smooth road the torque swings about twice what it did symmetric: the front
         // wheels loaded unevenly with the driver on the left, the test's driver corrects
-        // more.)
-        assert!(rough[0] > 1.6 * smooth[0], "{rough:?} against {smooth:?}");
+        // more. A bump's pull through the steering axis is the car's own caster's: the
+        // hatch's is small, so the rough road shakes it about half as much again.)
+        assert!(rough[0] > 1.4 * smooth[0], "{rough:?} against {smooth:?}");
         assert!(floored[0] > 1.5 * rough[0], "{floored:?} against {rough:?}");
         assert!(floored[4] > 0.008, "the driveshafts: {floored:?}");
         let mut rear = CarSetup::factory(0, 0);

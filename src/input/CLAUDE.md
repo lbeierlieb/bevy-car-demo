@@ -18,9 +18,11 @@ check on the real wheel is in `docs/backlog.md`.
   too light. "Road feel" (`ffb_road`) scales what's above a low-pass (`DETAIL`). It's
   rate-limited (`MAX_SLEW`), with no other smoothing, and fades in with speed. The chain
   from rack to level is `wheel_base::Feel`, shared with the tests.
-- **The base's damper is how it's meant to be set up** (user's decision: the game adds
-  no damping of its own). Damping and friction come from the base's tuning menu, and the
-  menu says so under Force feedback. Hands off on a straight, wheel and car make a loop
+- **The base's damper is how it's meant to be set up** (user's decision). The game adds
+  only the power steering's damping, a part of the rack's torque
+  (`steering::RACK_DAMPING`, user's decision: with real caster a front-drive car's wheel
+  swung on without it); the rest of the damping and the friction come from the base's
+  tuning menu, and the menu says so under Force feedback. Hands off on a straight, wheel and car make a loop
   that only the base's damper and the lead from road feel keep from swinging on; any
   delay in the chain makes it worse.
 - **Check any change to `wheel_base.rs`'s chain with `wheel_in_the_loop`** (ignored

@@ -494,6 +494,14 @@ impl CarSetup {
             let shift = Vec2::new(track[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
             let mut geometry = base.moved(shift);
             geometry.static_camber = build.camber[i].to_radians();
+            // The front's steering axis leans back by the chassis' caster, its foot where
+            // the axis meets the road `MECHANICAL_TRAIL` ahead of the patch.
+            if i == 0 {
+                geometry.caster = chassis.caster.to_radians();
+                let above_road = geometry.lower_ball.y - (geometry.wheel_center.y - radius);
+                geometry.kingpin_z =
+                    above_road * geometry.caster.tan() - crate::sim::steering::MECHANICAL_TRAIL;
+            }
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();
             let unsprung_mass = unsprung(i);

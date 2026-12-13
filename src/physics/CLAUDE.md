@@ -40,6 +40,15 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `SEMI_TRAILING_SWEEP` is small on purpose: with much more the Bothy's inside rear
     locked braking hard in a turn. Springs stay tuned through each linkage's motion
     ratio.
+  - **Caster** (`Chassis::caster`, the front only; `ArmGeometry::caster`, `kingpin_z`):
+    the steering axis through the ball joints leans back, seen from the side only (the
+    front-view linkage, its springs and roll centre are as without). Its foot sits where
+    the axis meets the road `steering::MECHANICAL_TRAIL` ahead of the patch, whatever
+    the caster (`CarSetup` works it out from the tire), so the force feedback's trail is
+    the same on every car. Steered, the outside wheel of the turn leans in and the
+    inside one out, and they rise and fall: at opposite lock in a drift the loaded
+    outside front leans out. The patch's sweep as the wheel turns about the axis is in
+    the tire's slip (`Corner::steer_rate`).
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.

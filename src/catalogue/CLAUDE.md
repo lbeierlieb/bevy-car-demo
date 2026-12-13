@@ -483,8 +483,8 @@ their numbers are there and in the tests that hold them, not here.
   its own: `scaled_brakes` would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
     on modified knuckles (`TrimSpec::knuckle`), the track kit with its own camber
-    (`TrimSpec::camber`: the front's so the outside front stands upright at full
-    opposite lock), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
+    (`TrimSpec::camber`: the front's as far negative as the kit goes, as at opposite
+    lock the caster leans the loaded outside front out), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed
     last, after the automatics, so the others keep their places.
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like
