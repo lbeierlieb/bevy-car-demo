@@ -199,6 +199,25 @@ couple of degrees, a little drift when straddling the kerb).
   (`width`). All solid, gates always open.
 - **Trees**: `natural=tree_row`, `landuse=orchard` (see "The open country" in the
   notes).
+- **The world's detail** (kept for `docs/world-detail.md`'s phases; the bake doesn't
+  read them yet): `bake detail` brought them into the map file (`detail::KINDS` says
+  which elements; `import` fetches them for new areas too). Power: `power`
+  (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
+  `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),
+  `design` (donau, one-level, barrel …), `material`, `colour`, `height`; lines'
+  `voltage`, `cables`, `wires`, `line` (busbar, bay), `location` (underground cables,
+  rooftop panels), insulators' `line_attachment` (suspension, anchor, pin);
+  generators' `generator:source` (solar, wind), `generator:method`, `generator:type`,
+  `generator:place`, `rotor:diameter`; plants' `plant:source`. Tall things: `man_made`
+  (mast, tower, water_tower, chimney, silo, storage_tank, cross, flagpole),
+  `tower:type`, `tower:construction`. By the way: `historic` (wayside_cross,
+  wayside_shrine, tree_shrine, memorial), `memorial` (stone, stele, plaque, statue …),
+  `support` (wall_mounted, tree: not free-standing), `direction` (which way a cross,
+  shrine or stop faces). Bus stops: `highway=bus_stop` (often a node on the road),
+  `public_transport=platform` (beside it), `bus`, `shelter`, `bench`;
+  `amenity=shelter` with `shelter_type` (public_transport, picnic_shelter …). Hunting
+  stands: `amenity=hunting_stand`, `hunting_stand`, `shelter`, `height`. Pitches:
+  `leisure=pitch|track` with `sport`.
 - **Ours**: `ele` on a node (m above sea level) pins the road's height there.
   A closed way with `carsim:terrain=flatten` (to `carsim:height`), `raise` (by
   `carsim:offset`, negative lowers), `smooth` (over `carsim:radius`, default 6 m) or

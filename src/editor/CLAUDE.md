@@ -16,7 +16,11 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
 - `bake import` adds new areas without touching what's there: the OSM data of the
   listed chunks that lie in none of the file's `bounds` boxes yet. Deleted elements stay
   in the file as `action='delete'`. `bake retag` adds the keys in `RETAG` that elements
-  lack; it never changes a value or touches a deleted element.
+  lack; it never changes a value or touches a deleted element. `bake detail`
+  (`tools/bake/src/detail.rs`) adds the world's detail (power lines, crosses, bus stops
+  …, `detail::KINDS`) to all listed chunks the same way: new elements by id (never a
+  deleted one, nor a way needing a deleted node) and the keys in `detail::KEYS` that
+  elements lack; `import` fetches the same kinds for new areas.
 - Only the tags in `KEEP` (`src/osm.rs`, shared with the bake) are kept: a tag the bake
   is to read goes into the map file and into `KEEP`.
 - The bake is deterministic (BTreeMaps where it iterates; what it generates is hashed

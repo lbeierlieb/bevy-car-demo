@@ -4,8 +4,9 @@
 //!
 //! Usage (see `USAGE`): `bake import …` adds what OpenStreetMap has for a map's chunks or
 //! rectangle to the map file (`osm.rs`), which is then ours and edited in JOSM;
-//! `bake route …` adds a train route and its tracks (`rails.rs`); `bake <map.osm> …` bakes
-//! from the map file.
+//! `bake detail …` adds the world's detail (power lines, crosses, bus stops …) to areas
+//! imported before import fetched it (`detail.rs`); `bake route …` adds a train route and
+//! its tracks (`rails.rs`); `bake <map.osm> …` bakes from the map file.
 //!
 //! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
 //! administration (`Region`, picked from the map's centre), so this only works inside
@@ -17,6 +18,7 @@ mod chunks;
 mod clearance;
 mod corners;
 mod country;
+mod detail;
 mod fences;
 // Shared with the game: what both must agree on.
 #[allow(dead_code)]
@@ -79,6 +81,7 @@ const OVERPASS: &[&str] = &[
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
 
 type Error = Box<dyn std::error::Error>;
@@ -692,7 +695,8 @@ fn rings(
 }
 
 /// Everything the map uses in a lat/lon box around the map, with one Overpass query: the
-/// ways with tags that roads, buildings or land use read, the multipolygon relations, and
+/// ways with tags that roads, buildings or land use read, the world's detail
+/// (`detail::clauses`), the multipolygon relations, and
 /// (recursively) all their member ways and nodes, also those outside the box (the bake
 /// clips to the map in local metres). Tags the bake doesn't need are dropped.
 fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
@@ -723,9 +727,10 @@ fn fetch_osm_box(geo: [f64; 4]) -> Result<Osm, Error> {
     .iter()
     .map(|key| format!("way[\"{key}\"]({bbox});"))
     .collect();
+    let detail = detail::clauses(&bbox);
     let query = format!(
         "[out:xml][timeout:600];\
-         ({ways}relation[\"type\"=\"multipolygon\"]({bbox}););(._;>;);out body;"
+         ({ways}{detail}relation[\"type\"=\"multipolygon\"]({bbox}););(._;>;);out body;"
     );
     // Named by the query too, so asking for more fetches again (FNV-1a).
     let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
@@ -882,6 +887,7 @@ const USAGE: &str = "usage:
   bake import <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <map.osm>
   bake retag <map.osm> [<extract.osm>]
   bake retag <map.osm> <lat> <lon> <map.chunks>
+  bake detail <map.osm> <lat> <lon> <map.chunks>
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
@@ -893,6 +899,9 @@ fn main() -> Result<(), Error> {
         [command, map, extract] if command == "retag" => retag(map, Some(extract), None),
         [command, map, lat, lon, list] if command == "retag" => {
             retag(map, None, Some((lat, lon, list)))
+        }
+        [command, map, lat, lon, list] if command == "detail" => {
+            detail::detail(map, lat, lon, list)
         }
         [command, map, lat, lon, list, id] if command == "route" => {
             let (center, chunks) = extent(lat, lon, list)?;
