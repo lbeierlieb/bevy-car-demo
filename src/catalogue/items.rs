@@ -2107,7 +2107,8 @@ pub(super) struct TrimSpec {
     /// It leaves the factory with the light sound deadening in place of the full one.
     pub(super) light_deadening: bool,
     /// It leaves the factory with the rear wing on its lid (in the spoiler's place, at its
-    /// knob's factory angle) and the splitter on its front bumper.
+    /// knob's factory angle), no splitter: on a rear-engined car the splitter's downforce,
+    /// growing as the nose dips lifting off, spun it at speed.
     pub(super) wing: bool,
 }
 
@@ -2212,13 +2213,6 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                         let mut nose = made(&format!("{id}.front-bumper"));
                         nose.slots[0] = Some(made(&format!("{id}.front-lip")));
                         *item = Some(nose);
-                        continue;
-                    }
-                    // A winged trim's with its splitter.
-                    Kind::Body(Panel::FrontBumper) if spec.wing => {
-                        let mut bumper = made(&format!("{id}.front-bumper"));
-                        bumper.slots[0] = Some(made(&format!("{id}.front-lip")));
-                        *item = Some(bumper);
                         continue;
                     }
                     Kind::Body(Panel::FrontBumper) => format!("{id}.front-bumper"),

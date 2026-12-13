@@ -3,7 +3,6 @@ version 5
 fuel 21.5 95
 part	0	-	shrike	Pale beige	0	Brake force=1	Brake balance=0
 part	1	Front bumper	shrike.front-bumper	Pale beige	0
-part	2	Front lip	shrike.front-lip	Pale beige	0
 part	1	Front lid	shrike.bonnet	Pale beige	0
 part	1	Left fender	shrike.fender.wide	Pale beige	0
 part	1	Right fender	shrike.fender.wide	Pale beige	0
@@ -33,17 +32,17 @@ part	1	Spring, front right	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, front right	shrike.damper.sport	-	0	Camber=-2	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	20×11.0"
-part	2	Tire	tire.sport	-	325/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	325/30 R20	Pressure=2.15
 part	1	Brake, rear left	shrike.brake.rear-vented-large	-	0
 part	1	Spring, rear left	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear left	shrike.damper.sport	-	0	Camber=-2.8	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	20×11.0"
-part	2	Tire	tire.sport	-	325/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	325/30 R20	Pressure=2.15
 part	1	Brake, rear right	shrike.brake.rear-vented-large	-	0
 part	1	Spring, rear right	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	shrike.damper.sport	-	0	Camber=-2.8	Toe=0.25
-part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	3
+part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	4
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	0
 part	1	Gearbox	gearbox.s-7-speed-dual-clutch-close-ratio-transaxle	-	0
 part	2	Final drive	final-drive	-	0	Ratio=4.7

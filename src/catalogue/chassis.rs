@@ -2230,11 +2230,11 @@ fn shrike() -> Car {
         ride: [1.9, 1.75],
         damping: 0.34,
         bars: [
-            bars(&[20, 22, 24, 26, 28], 3, 300.0),
+            bars(&[20, 22, 24, 26, 28], 4, 300.0),
             bars(&[16, 18, 20, 22, 24], 0, 280.0),
         ],
         camber: [-1.2, -2.0],
-        pressure: [2.0, 2.35],
+        pressure: [2.0, 2.15],
         max_steer: 0.56,
         wheel_range: 450.0,
         // Cd ~0.30 on ~2.0 m², and the cooling air through the nose and round the engine
@@ -2448,7 +2448,7 @@ fn shrike() -> Car {
         ..base.clone()
     };
     // The R: the high-revving 4.0, a shorter final drive, the light sound deadening (user's
-    // decision), the fixed rear wing and the splitter.
+    // decision), the fixed rear wing.
     let r = TrimSpec {
         engine: "S40".into(),
         name: "4.0 R".into(),
@@ -2487,7 +2487,7 @@ fn shrike() -> Car {
         horn: Horn::Dual,
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [5800.0, 7200.0, 4600.0],
+        shafts: [5800.0, 7600.0, 4800.0],
         engine_subframe: false,
         wide: Some(Wide {
             track: [0.02, 0.05],
@@ -2529,7 +2529,7 @@ fn shrike() -> Car {
 /// The Shrike's bare shell (kg), where its centre is, and where the engine's is (m behind
 /// the front axle: behind the rear one).
 const SHRIKE_SHELL: f32 = 750.0;
-const SHRIKE_SHELL_AT: f32 = 1.4;
+const SHRIKE_SHELL_AT: f32 = 1.2;
 const SHRIKE_ENGINE_AT: f32 = 2.8;
 
 /// The Pipit's bare shell (kg) and where its centre is behind the front axle (m).

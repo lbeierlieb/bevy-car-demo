@@ -523,7 +523,7 @@ their numbers are there and in the tests that hold them, not here.
     Shrike's, so swapping it anywhere else is a known gap (`S_PATTERN` in
     `every_swap_drives`).
   - The R leaves the factory with the light sound deadening (user's decision), the
-    rear wing and the splitter (`TrimSpec::wing`).
+    rear wing, without a splitter (`TrimSpec::wing`: it spun the car lifting off at speed).
 - **The N gearbox takes a K-series four** through `adapter-plate.k-to-n` (user's
   decision). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;

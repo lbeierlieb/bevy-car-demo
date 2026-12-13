@@ -488,8 +488,9 @@ Never measured:
 - The Shrike: the S flat six goes into no other car (its only gearbox is the Shrike's
   transaxle, `S_PATTERN`); the TT tops out near 360 km/h, past its kind's 330 (its drag
   is the body's); a Roots blower's cut-out is in the front lid (`bonnet.cut-out`) though
-  the engine is at the rear; the R and the TT are near neutral at 0.8 g in fast bends
-  (`road_car_balance`).
+  the engine is at the rear; lifting off at 0.95 of the grip near 100 km/h the R's tail
+  still swings out some 13° (the TT's 8°) before it's caught: its short gearing's engine
+  braking on the rears (`balance_by_speed`).
 
 ## Ideas and wishes
 

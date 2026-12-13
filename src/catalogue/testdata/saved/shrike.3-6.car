@@ -31,17 +31,17 @@ part	1	Spring, front right	shrike.spring.stock	-	0
 part	1	Damper, front right	shrike.damper.stock	-	0	Camber=-1.2	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	20×10.5"
-part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.15
 part	1	Brake, rear left	shrike.brake.rear-vented	-	0
 part	1	Spring, rear left	shrike.spring.stock	-	0
 part	1	Damper, rear left	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	20×10.5"
-part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.15
 part	1	Brake, rear right	shrike.brake.rear-vented	-	0
 part	1	Spring, rear right	shrike.spring.stock	-	0
 part	1	Damper, rear right	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
-part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	3
+part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	4
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	0
 part	1	Gearbox	gearbox.s-8-speed-dual-clutch-transaxle	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.3

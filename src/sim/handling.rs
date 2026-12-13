@@ -1797,10 +1797,12 @@ fn the_shrike_goes_and_stops_in_its_time() {
     }
 }
 
-/// The Shrike's trims understeer in a steady turn at half the grip at 60 and 100 km/h
-/// (the levers: the tires' stagger, the limited slips, the springs' and bars' share
-/// moved forward), and lifting off in a fast bend at 0.8 of the limit swings the tail
-/// out, but only so far: the rear-engined lift-off oversteer, caught.
+/// The Shrike's trims understeer in a steady turn up to the limit, from 60 to 200 km/h
+/// (the levers: its weight 39 % on the front, the tires' stagger, the limited slips, the
+/// front bar stiffest; at speed, no splitter on the R), and lifting off in a bend swings
+/// the tail out, but only so far: a little at 0.8 of the limit, at 0.95 the rear-engined
+/// lift-off oversteer, caught (at 33 % front it spun at medium speeds and ever more the
+/// faster it went). `balance_by_speed` prints the numbers.
 #[test]
 fn the_shrike_understeers_and_its_tail_comes_round_lifting_off() {
     use super::Air;
@@ -1808,16 +1810,25 @@ fn the_shrike_understeers_and_its_tail_comes_round_lifting_off() {
     let catalogue = crate::catalogue::builtin();
     for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
         let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
-        for kmh in [60.0, 100.0] {
+        for kmh in [60.0, 100.0, 150.0, 200.0] {
             let limit = grip_at(&setup, kmh);
-            let k = circling(setup.clone(), kmh, 0.5 * limit, Air::CLEAR).gradient;
-            assert!(k > 0.0, "{trim} at {kmh} km/h: K {k}");
+            let gear = gear_for(&setup, kmh / 3.6);
+            let k = circling(setup.clone(), kmh, 0.95 * limit, Air::CLEAR).gradient;
+            let (_, tail) = throttle_step(setup.clone(), kmh, 0.8 * limit, gear, 0.0);
+            let (_, hard) = throttle_step(setup.clone(), kmh, 0.95 * limit, gear, 0.0);
+            println!(
+                "{trim} at {kmh} km/h: K {k:.2} °/g, lifting off the tail out {tail:.1}° / {hard:.1}°"
+            );
+            assert!(k > 0.2, "{trim} at {kmh} km/h: K {k}");
+            assert!(
+                tail < 5.0,
+                "{trim} at {kmh} km/h: the tail out {tail}° at 0.8"
+            );
+            assert!(
+                hard < 18.0,
+                "{trim} at {kmh} km/h: the tail out {hard}° at 0.95"
+            );
         }
-        let limit = grip_at(&setup, 100.0);
-        let gear = gear_for(&setup, 100.0 / 3.6);
-        let (_, tail) = throttle_step(setup, 100.0, 0.8 * limit, gear, 0.0);
-        println!("{trim}: lifting off, the tail out {tail:.1}°");
-        assert!(tail < 15.0, "{trim}: the tail out {tail}°");
     }
 }
 
@@ -1851,6 +1862,48 @@ fn dual_clutch_launch() {
                 d.rpm,
                 d.clutch_heat,
                 car.controls.throttle
+            );
+        }
+    }
+}
+
+/// Prints the trims' make-up and balance up to motorway speeds (Shrikes and others to
+/// compare): front weight, tires, aero, the understeer gradient at half and 0.8 of the
+/// grip and lifting off at 0.8 at each speed. `TRIMS` (ids by commas) picks them.
+/// `cargo test --profile release-dev balance_by_speed -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn balance_by_speed() {
+    use super::Air;
+    use super::aero::{circling, gear_for, grip_at, throttle_step};
+    let catalogue = crate::catalogue::builtin();
+    let trims = std::env::var("TRIMS").unwrap_or(
+        "shrike.3-6,shrike.4-0-r,shrike.3-7-tt,harlow.5-0,corwin.4-7,tessel.2-0r".into(),
+    );
+    for trim in trims.split(',') {
+        let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+        let tire = |w: &crate::wheels::Wheel| {
+            format!("{}/{} c{}", w.tire.width, w.tire.aspect, w.compound)
+        };
+        println!(
+            "{trim}: {:.0} kg, front {:.1} %, tires {} / {}, downforce area {:?}, drag {:.2}",
+            setup.corner_mass(true) * 2.0 + setup.corner_mass(false) * 2.0,
+            100.0 * front_weight(&setup),
+            tire(&setup.build.wheels[0]),
+            tire(&setup.build.wheels[1]),
+            setup.downforce_area,
+            setup.drag_area,
+        );
+        for kmh in [60.0, 100.0, 150.0, 200.0] {
+            let limit = grip_at(&setup, kmh);
+            let gear = gear_for(&setup, kmh / 3.6);
+            let k = [0.5, 0.8, 0.95].map(|s| circling(setup.clone(), kmh, s * limit, Air::CLEAR));
+            let (_, lift) = throttle_step(setup.clone(), kmh, 0.8 * limit, gear, 0.0);
+            let (_, lift9) = throttle_step(setup.clone(), kmh, 0.95 * limit, gear, 0.0);
+            println!(
+                "  {kmh:3.0} km/h limit {limit:.2} g: K {:5.2} / {:5.2} / {:5.2} °/g (0.5, 0.8, 0.95), \
+                 body {:4.1}° at 0.95; lifting at 0.8 tail {:5.1}°, at 0.95 {:5.1}°",
+                k[0].gradient, k[1].gradient, k[2].gradient, k[2].body, lift, lift9
             );
         }
     }
