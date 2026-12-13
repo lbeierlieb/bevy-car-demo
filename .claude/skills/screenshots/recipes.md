@@ -352,6 +352,19 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
+## Objects by the way
+
+90 frames, `BUILDINGS=detailed` (the small pieces; `simple` for the shapes):
+- A sandstone wayside cross by a country road: `EYE="2209,-456,1.7,2216.5,-466.2"`.
+- A bus stop with a wooden shelter and its "H" sign in Reckendorf:
+  `EYE="-1356,-864,1.8,-1368.5,-875"`; a glass one with a bench beyond the sidewalk:
+  `EYE="-1060,692,1.7,-1066.5,701"`.
+- An open hunting stand at a wood's edge: `EYE="-1061,2843,2.2,-1073.8,2834.6"`.
+- A Bildstock in a village: `EYE="467.5,3053,1.6,462.9,3048"`.
+- More: list `terrain.things` of kinds from `format::thing::GARDEN` on (kind, variant,
+  place, angle) in a throwaway ignored test; a thing's front faces its axis's `perp`
+  (angle a: front (-sin a, cos a)), so put the eye a few metres that way.
+
 ## Plots, borders and drives
 
 The plots (see "Plots" in `src/editor/CLAUDE.md`), `TRAFFIC=0 BUILDINGS=detailed`, 150
