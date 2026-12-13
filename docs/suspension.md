@@ -17,8 +17,10 @@ items go to `docs/backlog.md` and this file is deleted.
   the patch gets its force effects with no new force code; the drive shaft's torque works
   through the upright's pitch (`d.pitch`).
 - Toe changes with travel (bump and roll steer, `ArmGeometry::toe_gain`). The front
-  wheels steer with Ackermann (`steering::wheel_steer`). The joints are rigid. The damper is linear, the same both ways. Springs are
-  linear, with a hard `BUMP_STOP` past `TRAVEL_LIMIT`.
+  wheels steer with Ackermann (`steering::wheel_steer`). The bushings give quasi-statically
+  under the tire's force (`ArmGeometry::give`), with no degree of freedom of their own.
+  The damper is linear, the same both ways. Springs are linear, with a hard `BUMP_STOP`
+  past `TRAVEL_LIMIT`.
 
 ## Approach (user's decision)
 
@@ -39,19 +41,21 @@ feels; their mass goes into the corner's generalised inertia instead.
    keep their own.
 3. **Ackermann: done** (see "Cars"). Left open: the numbers per chassis are Claude's,
    to tune by driving; the modified knuckles' none (parallel) too.
-4. **Bushings (compliance).** Quasi-static: toe, camber and fore-aft offset as small
-   coefficients times the last substep's tire force, through a short first-order lag (a
-   state or two per corner, in `snapshot!`). A polyurethane bushings part (less give,
-   harsher). Later perhaps a real fore-aft compliance degree of freedom for impact
-   harshness.
+4. **Bushings (compliance): done** (see "Cars" and "Suspension bushings"). Left open:
+   the numbers per chassis and the polyurethane factor are Claude's, to tune by driving
+   (the compliance roughly doubled every road car's understeer gradient); later perhaps a
+   real fore-aft compliance degree of freedom, so impacts are harsher and harder
+   bushings pass more of them to the force feedback and the rumble (backlog).
 5. **Dampers.** Bump and rebound rates and a digressive curve (a knee); coilover kits
    adjustable in clicks at the alignment shop. `AxleSetup::tune` keeps setting the base.
 6. **Springs and bump stops.** Progressive rubber bump stops with a gap per kit instead of
    the hard stop; perhaps progressive springs on some kits.
 7. **Adjustable caster and camber plates.** Caster within a range at the alignment shop
    on cars with plates; a camber plate part past the kits' camber range (the Drift's
-   outside front upright at opposite lock). Whether more caster also adds trail (today
-   the trail is the same on every car) is for the user to decide.
+   outside front upright at opposite lock). Changed caster changes the trail as on a
+   real car (user's decision): the axis turns about its lower ball joint, so more caster
+   means more trail, heavier steering and stronger self-centring. The factory caster
+   keeps the factory trail (`steering::MECHANICAL_TRAIL`).
 
 Order: 1 and 2 together (both pose kinematics, one re-check of every car's balance), then
 3, 7, 4, 5, 6.

@@ -476,7 +476,8 @@ fn running_gear(
     slots.push(slot("ECU", Kind::Ecu, true));
     slots.extend(gadget_slots());
     // A horn on every road car (not the race car); any horn fits. Sound deadening made for
-    // the chassis, likewise.
+    // the chassis, likewise, and the suspension's bushings (any car's; the race car's arms
+    // are on rod ends).
     if !layout.formula {
         slots.push(slot("Horn", Kind::Horn, true));
         slots.push(own(
@@ -485,6 +486,7 @@ fn running_gear(
             true,
             "sound-deadening",
         ));
+        slots.push(slot("Suspension bushings", Kind::Bushings, true));
     }
     slots
 }
@@ -707,6 +709,9 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
     ),
 ];
 const CENTRE_MASS: f32 = 8.0;
+
+/// Polyurethane bushings' factor on the chassis' compliance (the rubber ones' 1).
+pub const POLYURETHANE: f32 = 0.4;
 
 /// Sound deadening's mass (kg) per square metre of a shell's floor (its wheelbase times
 /// its width) at the most insulation (`Chassis::insulation`).
@@ -1537,6 +1542,26 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         [0.35, 0.25, 0.2],
         3.5,
     ));
+    // Suspension bushings, for any road car, the whole set: the factory's rubber gives as
+    // the chassis says (`Chassis::compliance_steer` and the rest); polyurethane ones give
+    // less than half as much (a typical figure for poly against rubber), so the car
+    // answers the wheel more sharply and understeers less. Their mass is in the arms'.
+    add(Def::new(
+        "bushings.rubber",
+        "Rubber bushings",
+        Kind::Bushings,
+        Does::Bushings(1.0),
+        [0.4, 0.3, 0.2],
+        0.0,
+    ));
+    add(Def::new(
+        "bushings.polyurethane",
+        "Polyurethane bushings",
+        Kind::Bushings,
+        Does::Bushings(POLYURETHANE),
+        [0.4, 0.3, 0.2],
+        0.0,
+    ));
     add(Def::new(
         "seat.bucket",
         "Bucket seat",
@@ -2278,6 +2303,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                         format!("{id}.sound-deadening.light")
                     }
                     Kind::Deadening => format!("{id}.sound-deadening"),
+                    Kind::Bushings => "bushings.rubber".into(),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])

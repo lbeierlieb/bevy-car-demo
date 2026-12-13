@@ -91,7 +91,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     (it roughly doubled every road car's understeer gradient); the Corwin's leaves and
     the Bothy's trailing arms toe out at the rear (compliance oversteer, small). Linear
     in the force, so toe with braking at a driven rear would be toe-out under power:
-    the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`).
+    the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`). The
+    fitted bushings scale it all (`items::bushing_give`, see "Suspension bushings").
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.

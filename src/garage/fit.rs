@@ -1445,6 +1445,16 @@ fn ware_screen(
                         );
                     }
                 }
+                Does::Bushings(give) => {
+                    kit::info(ui, "Give", &format!("{:.0} % of rubber's", give * 100.0));
+                    if give < 1.0 {
+                        kit::note(
+                            ui,
+                            "The wheels toe and lean less under cornering and braking: \
+                             the car answers the wheel more sharply and understeers less.",
+                        );
+                    }
+                }
                 Does::FrontSubframe { linkage, wider }
                 | Does::RearSubframe { linkage, wider, .. } => {
                     track_readout(ui, wider);
@@ -2230,9 +2240,12 @@ fn group(kind: Kind) -> &'static str {
         Kind::Gadget(_) | Kind::Ecu | Kind::Horn => "Electronics",
         Kind::Wheel | Kind::Rim | Kind::Tire => "Wheels",
         Kind::Brake => "Brakes",
-        Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::FrontSubframe | Kind::Knuckle => {
-            "Suspension"
-        }
+        Kind::Spring
+        | Kind::Damper
+        | Kind::AntiRollBar
+        | Kind::FrontSubframe
+        | Kind::Knuckle
+        | Kind::Bushings => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
         | Kind::FinalDrive
@@ -2413,6 +2426,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             "Keeps some of the engine and the road out of the cabin, for less weight".into()
         }
         Does::Deadening(_) => "Keeps the engine and the road out of the cabin".into(),
+        Does::Bushings(give) if give < 1.0 => "Less give: sharper, less understeer".into(),
         _ => return None,
     })
 }

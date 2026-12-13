@@ -1864,6 +1864,56 @@ mod tests {
         assert!(run(&catalogue, &workshop, &before, &[fit(&knuckles)]).is_err());
     }
 
+    /// Every road car leaves the factory on rubber bushings, which give as the chassis
+    /// says, as does a car whose bushings are out; polyurethane ones fitted at a car
+    /// workshop give `POLYURETHANE` of it, front and rear, weighing nothing more.
+    #[test]
+    fn polyurethane_bushings_give_less() {
+        let catalogue = builtin();
+        let workshop = shop(ShopKind::Car, &["bushings.*"]);
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
+        let slots = slots_of(&catalogue, &before.car, Kind::Bushings);
+        assert_eq!(slots.len(), 1);
+        let blank = crate::physics::engine::maps::EngineMaps::blank;
+        let rubber = before.setup_with(blank());
+        let chassis = rubber.build.chassis();
+        let front = rubber.front.geometry;
+        let wanted = chassis.compliance_steer[0].to_radians() / 1000.0;
+        assert!((front.compliance_steer - wanted).abs() < 1e-12);
+        assert!(front.compliance_steer < 0.0 && rubber.rear.geometry.compliance_steer > 0.0);
+        let fit = Work::Fit {
+            slots: vec![slots.clone()],
+            supply: new(&catalogue, "bushings.polyurethane"),
+            keep: Vec::new(),
+        };
+        let done = run(&catalogue, &workshop, &before, &[fit]).unwrap();
+        let poly = done.spec.setup_with(blank());
+        let factor = crate::catalogue::items::POLYURETHANE;
+        for (stiff, soft) in [(&poly.front, &rubber.front), (&poly.rear, &rubber.rear)] {
+            let (s, r) = (&stiff.geometry, &soft.geometry);
+            for (s, r) in [
+                (s.compliance_steer, r.compliance_steer),
+                (s.compliance_camber, r.compliance_camber),
+                (s.recession, r.recession),
+                (s.recession_steer, r.recession_steer),
+            ] {
+                assert!((s - factor * r).abs() <= 1e-6 * r.abs(), "{s} {r}");
+            }
+            assert_eq!(stiff.unsprung_mass, soft.unsprung_mass);
+        }
+        assert_eq!(poly.mass_with(0.0), rubber.mass_with(0.0));
+        // Without any, the chassis' own.
+        let mut bare = before.car.clone();
+        let def_slots = bare.def(&catalogue).slots.clone();
+        for (slot, place) in def_slots.iter().zip(&mut bare.slots) {
+            if slot.kind == Kind::Bushings {
+                *place = None;
+            }
+        }
+        let none = CarSetup::looked_at(&catalogue, &bare, &[]).expect("a car");
+        assert_eq!(none.front.geometry, rubber.front.geometry);
+    }
+
     #[test]
     fn a_gearbox_keeps_its_final_drive_and_differential() {
         let catalogue = builtin();

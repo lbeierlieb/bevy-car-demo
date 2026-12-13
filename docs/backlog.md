@@ -461,8 +461,9 @@ On real hardware, by ear, by eye:
 - The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift
   into second peaks at 885 N·m or anywhere up to 1480 by chance, against the 1500 they
   take (`factory_cars_keep_their_shafts` holds them only to that there).
-- Bushings: harder ones pass no more bump harshness to the force feedback or the rumble
-  (no fore-aft degree of freedom, the give's rate isn't a slip; see "Cars").
+- Bushings: the polyurethane ones pass no more bump harshness to the force feedback or
+  the rumble (no fore-aft degree of freedom, the give's rate isn't a slip; a real one is
+  the suspension plan's "later", `docs/suspension.md`).
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
   is the body's lean coming late visible?
 - Map's edge: from inside, the face of earth isn't seen ("The map's edge").

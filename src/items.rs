@@ -260,6 +260,9 @@ pub enum Kind {
     /// Sound deadening: the mats and foam lining a road car's shell, made for its chassis.
     /// Without it the cabin lets more of the engine and the road in (`CarBuild::deadening`).
     Deadening,
+    /// The suspension's bushings, the whole set (the arms' pivots, front and rear): how
+    /// much the uprights give under the tires' force (`bushing_give`).
+    Bushings,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -378,6 +381,21 @@ pub enum Does {
     /// Sound deadening, as much of the shell's full lining as it is (a share: 1 the full
     /// one, less a light one; `CarBuild::deadening`).
     Deadening(f32),
+    /// The suspension's bushings: a factor on all the chassis' compliance (its rubber
+    /// ones' 1; stiffer ones less: see `Chassis::compliance_steer`).
+    Bushings(f32),
+}
+
+/// The factor on the chassis' compliance a car's bushings give (1 without any: what's
+/// missing keeps the factory's figures).
+pub fn bushing_give(catalogue: &Catalogue, car: &Item) -> f32 {
+    match car.fitted(catalogue, Kind::Bushings).next() {
+        Some(bushings) => match bushings.def(catalogue).does {
+            Does::Bushings(give) => give,
+            _ => 1.0,
+        },
+        None => 1.0,
+    }
 }
 
 /// The factors on the chassis' steering lock and Ackermann a car's knuckles give (the left

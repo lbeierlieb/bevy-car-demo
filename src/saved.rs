@@ -21,9 +21,10 @@
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
 //! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
-//! engine part, horn or sound deadening slot new (`fill_new_slots`: an engine part slot
-//! filled with the engine version's factory part where it's in a long block, else its
-//! first part, a horn or sound deadening slot with the chassis' first trim's; a required slot left empty is saved as
+//! engine part, horn, sound deadening or bushings slot new (`fill_new_slots`: an engine
+//! part slot filled with the engine version's factory part where it's in a long block,
+//! else its first part, a horn, sound deadening or bushings slot with the chassis' first
+//! trim's; a required slot left empty is saved as
 //! `empty=<slot>` on its part's line and stays empty). Anything else
 //! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
 //! saved in another is refused (see `read`).
@@ -586,7 +587,7 @@ fn fill_slots_in(
             }
             // The horn and the sound deadening the chassis' first trim has (any that
             // fits otherwise).
-            (None, kind @ (Kind::Horn | Kind::Deadening)) if slot.required => {
+            (None, kind @ (Kind::Horn | Kind::Deadening | Kind::Bushings)) if slot.required => {
                 let stock = (catalogue.trims.iter())
                     .find(|trim| trim.car.def == item.def)
                     .and_then(|trim| {

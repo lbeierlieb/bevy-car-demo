@@ -413,6 +413,22 @@ Its numbers are assumptions.
   and outside" in `src/audio/CLAUDE.md`).
 - Car workshops sell the full one, tuning shops the light one (the shops file).
 
+## Suspension bushings
+
+A part chosen by Claude (the suspension plan's phase 4): one set per road car, any car's
+(the Skerry's arms are on rod ends: no slot). Its numbers are assumptions.
+- `Kind::Bushings`, `Does::Bushings` with a factor on all the chassis' compliance (see
+  "Bushings" in "Cars"): `bushings.rubber` (1, every trim's), `bushings.polyurethane`
+  (`catalogue::items::POLYURETHANE`: less give, about 0.4 °/g less understeer at half
+  grip). `CarSetup` scales the chassis' figures by `items::bushing_give` (1 without
+  any: an empty slot gives as rubber).
+- In a required slot on the shell after the sound deadening, so trims and cars saved
+  before it get rubber (`fill_new_slots`). Weighs nothing (in the arms' mass), so
+  factory cars weigh what they did.
+- A slot of its own rather than a factor on the suspension kits: the kits are springs,
+  dampers and camber, and bushings are bought and fitted on their own.
+- Car workshops sell both, tuning shops the polyurethane ones (the shops file).
+
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock

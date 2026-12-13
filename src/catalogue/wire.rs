@@ -530,6 +530,7 @@ tagged!(Kind {
     31 => Gadget(gadget),
     32 => Horn,
     33 => Deadening,
+    34 => Bushings,
 });
 
 tagged!(Does {
@@ -565,7 +566,14 @@ tagged!(Does {
     30 => Knuckle { lock: knuckle_lock, ackermann: knuckle_ackermann },
     31 => Horn(horn),
     32 => Deadening(share),
+    33 => Bushings(factor: give),
 });
+
+/// Bushings' factor on the chassis' compliance: none (rigid) to three times as soft.
+fn give(r: &mut Reader) -> Option<f32> {
+    let factor = r.get::<f32>()?;
+    factor.is_finite().then_some(factor.clamp(0.0, 3.0))
+}
 
 /// The front or rear (anything past is the rear).
 fn axle(r: &mut Reader) -> Option<usize> {

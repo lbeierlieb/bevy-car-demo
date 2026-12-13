@@ -516,11 +516,12 @@ impl CarSetup {
             }
             geometry.ride = -build.ride_height[i] / 1000.0;
             geometry.toe_gain = chassis.bump_toe[i].to_radians();
-            // The bushings' give, per newton (the chassis' per kN).
-            let per_newton = |degrees: f32| degrees.to_radians() / 1000.0;
+            // The bushings' give, per newton (the chassis' per kN), as the fitted ones make it.
+            let give = crate::items::bushing_give(catalogue, &car);
+            let per_newton = |degrees: f32| give * degrees.to_radians() / 1000.0;
             geometry.compliance_steer = per_newton(chassis.compliance_steer[i]);
             geometry.compliance_camber = per_newton(chassis.compliance_camber[i]);
-            geometry.recession = chassis.recession[i] / 1e6;
+            geometry.recession = give * chassis.recession[i] / 1e6;
             geometry.recession_steer = per_newton(chassis.recession_steer[i]);
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();
