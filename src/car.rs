@@ -212,7 +212,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 /// (m): the rear subframe and rear flares at the rear axle, front drive shafts, the front
 /// subframe and the fenders at the front axle, the prop shaft, side skirts and the exhaust
 /// from the catalyst back halfway along, engine mounts where the engine is; the front
-/// bumper and cooling at the nose, the bonnet over the shell's own engine bay, doors,
+/// bumper and cooling at the nose, the bonnet over the shell's own engine bay (a rear-engined car's front lid at the front axle), doors,
 /// mirrors, the ECU and gadgets at the front seats, the horn at the nose, rear doors at the rear bench, the lid
 /// and a spoiler on the shell halfway from the rear axle to the tail, the rear bumper and
 /// diffuser at the tail; springs, dampers and anti-roll bars at their axle (sprung: what
@@ -251,6 +251,9 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::Horn => -body.front_overhang,
                 Kind::Body(panel) => match panel {
                     Panel::FrontBumper | Panel::FrontLip => -body.front_overhang,
+                    // A rear-engined car's front lid is over its front trunk, about the
+                    // front axle.
+                    Panel::Bonnet if made.bay.engine_at > made.wheelbase => 0.0,
                     Panel::Bonnet => made.bay.engine_at,
                     Panel::Fender => 0.0,
                     Panel::Door | Panel::Mirror => seat_at(made, Seat::Front),
@@ -2090,8 +2093,8 @@ mod tests {
         let builtin = crate::catalogue::builtin();
         for def in &builtin.defs {
             if let Does::FrontSubframe { wider, .. } | Does::RearSubframe { wider, .. } = def.does {
-                let own = ["pipit.front-subframe.wide", "pipit.rear-subframe.wide"];
-                assert!(wider == 0.0 || own.contains(&def.id.as_str()), "{}", def.id);
+                // Only the wide-track subframes made for a car (`Wide`).
+                assert!(wider == 0.0 || def.id.ends_with(".wide"), "{}", def.id);
             }
         }
         let stock = CarSetup::of_trim(&builtin, "vireo.1-6").unwrap();
@@ -2160,6 +2163,7 @@ mod tests {
                 "Skerry" => 250.0,
                 "Linnet" => 615.0,
                 "Pipit" => 700.0,
+                "Shrike" => 969.6,
                 name => panic!("{name}: no mass to hold it to"),
             };
             assert_eq!(factory_body(&catalogue, chassis), before, "{}", made.name);

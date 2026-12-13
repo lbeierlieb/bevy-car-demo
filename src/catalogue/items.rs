@@ -260,6 +260,8 @@ pub fn gearbox_mount(kind: GearboxKind) -> String {
 /// doors (a four-door).
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
+    /// The lid at the front: a bonnet, or a rear-engined car's front trunk lid.
+    pub(super) bonnet: &'static str,
     pub(super) lid: &'static str,
     pub(super) spoiler: &'static str,
     pub(super) rear_bench: bool,
@@ -273,6 +275,7 @@ pub(super) struct Layout {
 
 impl Layout {
     pub(super) const HATCH: Self = Self {
+        bonnet: "Bonnet",
         lid: "Hatch",
         spoiler: "Roof spoiler",
         rear_bench: true,
@@ -324,7 +327,7 @@ fn chassis_slots(catalogue: &Catalogue, car: &Car) -> Vec<SlotDef> {
 fn formed_body(layout: &Layout, body: impl Fn(&str, Panel, &str) -> SlotDef) -> Vec<SlotDef> {
     let mut slots = vec![
         body("Front bumper", Panel::FrontBumper, "front-bumper"),
-        body("Bonnet", Panel::Bonnet, "bonnet"),
+        body(layout.bonnet, Panel::Bonnet, "bonnet"),
         body("Left fender", Panel::Fender, "fender"),
         body("Right fender", Panel::Fender, "fender"),
         body("Left door", Panel::Door, "door"),
@@ -886,6 +889,15 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
             ),
         ]));
     }
+    // Behind a transaxle the wide one carries only the drive shafts, as the plain one.
+    if car.wide.is_some() && transaxle {
+        add(subframe(
+            format!("{id}.rear-subframe.wide"),
+            "Wide-track rear subframe",
+            false,
+            car.wide,
+        ));
+    }
     if chassis.tunnel == Tunnel::Never {
         return;
     }
@@ -897,7 +909,7 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
             None,
         ));
     }
-    if car.wide.is_some() {
+    if car.wide.is_some() && !transaxle {
         add(subframe(
             format!("{id}.rear-subframe.wide"),
             "Wide-track rear subframe with a differential mount",
@@ -2074,6 +2086,9 @@ pub(super) struct TrimSpec {
     pub(super) fitted: &'static [(&'static str, &'static str)],
     /// It leaves the factory with the light sound deadening in place of the full one.
     pub(super) light_deadening: bool,
+    /// It leaves the factory with the rear wing on its lid (in the spoiler's place, at its
+    /// knob's factory angle) and the splitter on its front bumper.
+    pub(super) wing: bool,
 }
 
 impl TrimSpec {
@@ -2102,6 +2117,7 @@ impl TrimSpec {
             suspension: 0,
             fitted: &[],
             light_deadening: false,
+            wing: false,
         }
     }
 }
@@ -2177,6 +2193,13 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                         *item = Some(nose);
                         continue;
                     }
+                    // A winged trim's with its splitter.
+                    Kind::Body(Panel::FrontBumper) if spec.wing => {
+                        let mut bumper = made(&format!("{id}.front-bumper"));
+                        bumper.slots[0] = Some(made(&format!("{id}.front-lip")));
+                        *item = Some(bumper);
+                        continue;
+                    }
                     Kind::Body(Panel::FrontBumper) => format!("{id}.front-bumper"),
                     Kind::Body(Panel::Bonnet) => format!("{id}.bonnet"),
                     Kind::Body(Panel::Fender) if spec.wide => format!("{id}.fender.wide"),
@@ -2194,9 +2217,13 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     }
                     Kind::Body(Panel::RearDoor) => format!("{id}.rear-door"),
                     Kind::Body(Panel::Hatch) => {
-                        // With its spoiler, if the trim has one.
+                        // With its spoiler or its wing, if the trim has one.
                         let mut lid = made(&format!("{id}.hatch"));
-                        lid.slots[0] = spec.spoiler.then(|| made(&format!("{id}.rear-spoiler")));
+                        lid.slots[0] = if spec.wing {
+                            Some(made(&format!("{id}.wing")))
+                        } else {
+                            spec.spoiler.then(|| made(&format!("{id}.rear-spoiler")))
+                        };
                         *item = Some(lid);
                         continue;
                     }
@@ -2242,7 +2269,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 let part = if spec.wide { "wide" } else { "awd" };
                 let subframe =
                     rear_subframe(catalogue, &format!("{id}.rear-subframe.{part}"), None)
-                        .expect("a rear subframe with a mount");
+                        .expect("a wide or all-wheel-drive rear subframe");
                 let prop = spec.awd.then(|| made(&format!("{id}.prop-shaft")));
                 (subframe, prop)
             } else {
@@ -2266,7 +2293,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             build.final_drive = spec.final_drive.unwrap_or(build.final_drive);
             // A formula car's rear wing at its knob's factory angle (`assemble` sets it
             // from the build).
-            if formula {
+            if formula || spec.wing {
                 build.wing = wing_knobs()[0].default;
             }
             let option = (chassis.engines.iter())

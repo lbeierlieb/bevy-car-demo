@@ -1770,3 +1770,18 @@ fn road_car_balance() {
         }
     }
 }
+
+/// The Shrike's trims: 0-100 km/h, 100-0 and top speed.
+/// `cargo test --profile release-dev shrike_times -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn shrike_times() {
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
+        let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
+        let hundred = time_to_hundred(setup());
+        let stop = stopping_distance(setup());
+        let top = top_speed(setup());
+        println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+    }
+}

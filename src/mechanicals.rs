@@ -188,7 +188,9 @@ pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
     };
     let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);
-    let rear = crate::items::rear_engine(catalogue, car).is_some();
+    // An engine subframe's, or the chassis' own bay behind the rear axle.
+    let rear = crate::items::rear_engine(catalogue, car).is_some()
+        || chassis.bay.engine_at > chassis.wheelbase;
     underneath(&mut b, &frame, chassis, exhaust, rear);
     b.build()
 }
@@ -219,7 +221,7 @@ fn engine_bay(
 ) -> Option<(Vec<Vec3>, Engine)> {
     let body = frame.body;
     let (bay, holder) = bay_of(catalogue, chassis, car);
-    let rear = !std::ptr::eq(holder, car);
+    let rear = !std::ptr::eq(holder, car) || bay.engine_at > chassis.wheelbase;
     let block = holder.find(catalogue, Kind::LongBlock);
     let engine = block.and_then(|block| match block.def(catalogue).does {
         Does::Block { family, version } => Some(Engine::of(catalogue, car, family, version)),
@@ -617,25 +619,26 @@ fn engine_bay(
         };
         (vec![collector], mouth)
     };
-    // Behind a longitudinal engine its gearbox (the bell housing, then the case).
+    // Behind a longitudinal engine its gearbox (the bell housing, then the case); ahead
+    // of one hung behind the rear axle.
     let mut prop_from = None;
     if !transverse && gearbox {
-        let start = x + along / 2.0;
-        let end = (body.front_overhang + bay.gearbox_at + 0.35).max(start + 0.4);
+        let ahead = bay.gearbox_at < bay.engine_at;
+        let way = if ahead { -1.0 } else { 1.0 };
+        let start = x + way * along / 2.0;
+        let reach = (way * (body.front_overhang + bay.gearbox_at + way * 0.35 - start)).max(0.4);
+        let end = start + way * reach;
         let y = bottom + 0.3 * height;
+        let bell = start + way * 0.16;
         b.cylinder(
             frame.at(start, y, 0.0),
-            frame.at(start + 0.16, y, 0.0),
+            frame.at(bell, y, 0.0),
             0.19,
             10,
             CAST,
         );
-        let case = Vec3::new(0.24, 0.24, end - start - 0.16);
-        b.cuboid(
-            frame.at((start + 0.16 + end) / 2.0, y - 0.02, 0.0),
-            case,
-            CAST,
-        );
+        let case = Vec3::new(0.24, 0.24, reach - 0.16);
+        b.cuboid(frame.at((bell + end) / 2.0, y - 0.02, 0.0), case, CAST);
         prop_from = Some((end, y));
     }
     // A prop shaft (behind an inline gearbox, or from a transverse one's transfer output)

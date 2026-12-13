@@ -22,6 +22,7 @@ const MODELS: &[(&str, &str)] = &[
     ("linnet", include_str!("models/linnet.model")),
     ("skerry", include_str!("models/skerry.model")),
     ("pipit", include_str!("models/pipit.model")),
+    ("shrike", include_str!("models/shrike.model")),
 ];
 
 /// The models of rigs (traffic that isn't a catalogue car), by name: drawn whole, the

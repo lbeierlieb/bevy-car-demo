@@ -451,7 +451,8 @@ their numbers are there and in the tests that hold them, not here.
 - Index: Vireo (hatch; B family, the start car), Merrow (R80), Tessel, Aldine, Bothy
   (the K cars, front drive), Harlow (D23T, H50), Corwin (F47), Skerry (formula car;
   K20R, K20S), Linnet (roadster; N16), Pipit (small hatch; the T triples: T15, and
-  the T16T in the all-wheel-drive 1.6 R4). The D and H families share a bellhousing.
+  the T16T in the all-wheel-drive 1.6 R4), Shrike (rear-engined 2+2; the S flat sixes:
+  S36, S40, S37T). The D and H families share a bellhousing.
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
   automatic) and the Pipit 1.6 R4, which also has the sport silencer
@@ -500,6 +501,19 @@ their numbers are there and in the tests that hold them, not here.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
     says otherwise (the backlog).
+- **Shrike** (name, trims and the flat six are the user's decisions; while it's built
+  the plan is `docs/shrike.md`): one shell for every trim, as the Pipit's; the R and the
+  TT come wide (`TrimSpec::wide`). Its bay is the chassis' own, behind the rear axle
+  (`place` "rear"), lengthwise, the transaxle ahead of the engine (`gearbox_at` <
+  `engine_at`); only the flat six is low enough for it. The bonnet is the front trunk's
+  lid (`Layout::bonnet`), hung at the front axle (`car::hung_at`), the hatch the engine
+  lid. Its wide rear subframe carries only drive shafts, as behind any transaxle.
+  - **The S series needs 98 RON** (user's decision): `Version::octane`, so its stock
+    ECUs are calibrated for it and the cars come filled with it. Its only gearbox is the
+    Shrike's, so swapping it anywhere else is a known gap (`S_PATTERN` in
+    `every_swap_drives`).
+  - The R leaves the factory with the light sound deadening (user's decision), the
+    rear wing and the splitter (`TrimSpec::wing`).
 - **The N gearbox takes a K-series four** through `adapter-plate.k-to-n` (user's
   decision). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;

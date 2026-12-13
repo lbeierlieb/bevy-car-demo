@@ -638,7 +638,7 @@ mod tests {
     }
 
     /// Widebody fenders and welded rear flares are drawn where the model has the pieces
-    /// (the Pipit's): each side's arch stands further out, the fender's only while a
+    /// (the Pipit's, the Shrike's): each side's arch stands further out, the fender's only while a
     /// fender is fitted there. The other models draw the car as it was.
     #[test]
     fn widebody_pieces_are_drawn_where_a_model_has_them() {
@@ -651,15 +651,15 @@ mod tests {
                 continue;
             }
             // How far out the body reaches at an axle (0 front) on a side (-1 left),
-            // below the mirrors.
+            // below the mirrors (the arches' lips: the Shrike's stand high).
             let reach = |dress: &Dress, axle: usize, side: f32| {
                 let z = (axle as f32 - 0.5) * chassis.wheelbase;
                 (positions(&mesh(chassis, dress)).iter())
-                    .filter(|p| (p.z - z).abs() < 0.1 && p.y < 0.7)
+                    .filter(|p| (p.z - z).abs() < 0.1 && p.y < 0.8)
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            if chassis.name != "Pipit" {
+            if !["Pipit", "Shrike"].contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),
                     positions(&mesh(chassis, &plain)),

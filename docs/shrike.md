@@ -45,18 +45,20 @@ window says which grade a car needs.
 
 Each step is one or more commits that pass `check.sh`.
 
-1. **A factory rear-engine bay**: the chassis' own bay behind the rear axle, lengthwise,
-   with the gearbox ahead of the engine.
-   - Check whatever assumes the gearbox sits behind the engine or the bay sits in front:
-     the hung masses, `mechanicals.rs`, exhaust room, the cabin's nearness to the engine
-     (`CabinShape::of_bay`).
-   - The bonnet becomes the front trunk's lid, and an engine lid goes at the rear
-     (`Panel::Bonnet`). The front trunk becomes the cargo hold.
-   - The radiators stay in the nose (`Nose`).
-2. **A flat-six family** with three versions (3.6, 4.0, 3.7 TT): heads, a manifold for
-   each bank, twin turbos on the TT (`turbos: 2`), the 98 RON grade (see "Fuel"). Bake their stock maps and add a test of
-   their numbers.
+Done: the rear bay, the S flat sixes (`the_flat_sixes_make_their_numbers`) and the car
+with its model and its three trims. For now every trim is on the 6-speed manual
+transaxle and the TT drives only its rear wheels.
+
 3. **A dual-clutch gearbox**, a third kind beside the manual and the automatic.
+   - Built on the automatic (`Automatic::dual_clutch`): the lever, its controller in D
+     and S, `hold_gear`, the gear label; no torque converter: the clutch closes by the
+     pedal pulling away (the engine held at a launch speed that rises with the pedal,
+     creeping at idle off the brake), then stays shut; a shift blends the ratios over
+     its short `shift_time` with the engine pulled to the new gear's speed (no cut).
+   - M (manual) past S on the lever: there up and down shift gears (refusing an
+     over-rev), down in first goes back to S. Launch control: in D, S or M standing,
+     brake and throttle held, the engine is held at a launch speed; letting go of the
+     brake launches.
    - Two clutches with the next gear preselected; a shift hands the torque over with
      almost no gap.
    - It pulls away and creeps on clutch slip.
@@ -70,11 +72,9 @@ Each step is one or more commits that pass `check.sh`.
    forward to a front differential, and the centre coupling with the rear as the main
    axle (`Differential::centre_transfer` assumes the front). It opens with the handbrake,
    as the front-based one does.
-5. **The car**:
-   - its constructor and trims, its `Wide`, its shafts and brakes, the R's aero (aero
-     balance behind the weight balance: see "Aero balance");
-   - the Blender model (narrow and wide body, the R's wing) and the cockpit;
-   - fixtures, `every_swap_drives`, the shops file, the dealers.
+5. **The car's gearboxes**: the DCT on every trim (8 speeds, 7 on the R), the manual as
+   an extra 3.6 trim; the TT on its AWD transaxle. The R's aero balance behind its
+   weight balance (see "Aero balance").
 6. **Tuning and tests**: 0–100 km/h and top speed, handling (lift-off oversteer), the DCT
    on the dyno and on the drag strip.
 7. **Notes and backlog**: move what's worth keeping into the topic notes, then delete this

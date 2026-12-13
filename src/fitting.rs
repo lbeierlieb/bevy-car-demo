@@ -1759,7 +1759,7 @@ mod tests {
         let catalogue = builtin();
         let stock = |name: &str| match name {
             "Skerry" => None,
-            "Merrow" | "Aldine" | "Bothy" | "Pipit" => Some(Horn::Dual),
+            "Merrow" | "Aldine" | "Bothy" | "Pipit" | "Shrike" => Some(Horn::Dual),
             "Harlow" => Some(Horn::LowDual),
             "Corwin" => Some(Horn::Classic),
             "Vireo" | "Tessel" | "Linnet" => Some(Horn::Single),
@@ -3910,6 +3910,19 @@ mod tests {
         ("Skerry", Bay::Front, "t-series", TRANSAXLE),
         ("Pipit", Bay::Front, "n-series", ACROSS),
         ("Pipit", Bay::Rear, "n-series", ACROSS),
+        ("Vireo", Bay::Front, "s-series", S_PATTERN),
+        ("Vireo", Bay::Rear, "s-series", S_PATTERN),
+        ("Merrow", Bay::Front, "s-series", S_PATTERN),
+        ("Tessel", Bay::Front, "s-series", S_PATTERN),
+        ("Tessel", Bay::Rear, "s-series", S_PATTERN),
+        ("Aldine", Bay::Front, "s-series", S_PATTERN),
+        ("Aldine", Bay::Rear, "s-series", S_PATTERN),
+        ("Bothy", Bay::Front, "s-series", S_PATTERN),
+        ("Harlow", Bay::Front, "s-series", S_PATTERN),
+        ("Corwin", Bay::Front, "s-series", S_PATTERN),
+        ("Linnet", Bay::Front, "s-series", S_PATTERN),
+        ("Pipit", Bay::Front, "s-series", S_PATTERN),
+        ("Pipit", Bay::Rear, "s-series", S_PATTERN),
     ];
     /// A family whose gearboxes are all inline (D, H, F, N) in a transverse bay: none
     /// goes on its bellhousing across the car, and the shell has no slot for an inline one.
@@ -3919,6 +3932,9 @@ mod tests {
     const ALONG: &str = "no inline gearbox or adapter plate for the B pattern";
     /// The T series likewise: both its gearboxes are transverse.
     const T_ALONG: &str = "no inline gearbox or adapter plate for the T pattern";
+    /// The S series' only gearbox is the Shrike's transaxle (across a front bay the flat six
+    /// is too long besides), and no adapter plate bolts another to it.
+    const S_PATTERN: &str = "no gearbox of the S pattern but the Shrike's transaxle";
     /// The Skerry's slot takes a transaxle; both are of the K pattern, and no adapter
     /// plate bolts one to another family.
     const TRANSAXLE: &str = "no transaxle but the K pattern's, no adapter plate for it";
@@ -4244,6 +4260,7 @@ mod tests {
             skerry: "Skerry",
             linnet: "Linnet",
             pipit: "Pipit",
+            shrike: "Shrike",
         }
     }
 

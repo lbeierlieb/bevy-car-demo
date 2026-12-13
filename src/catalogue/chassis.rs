@@ -354,6 +354,23 @@ pub fn gearboxes() -> Vec<Gearbox> {
             dogs: false,
             automatic: None,
         },
+        // The S series' manual transaxle: six speeds ahead of the flat six, made for its
+        // torque with a margin.
+        Gearbox {
+            name: SHRIKE_GEARBOX.into(),
+            kind: GearboxKind::Transaxle,
+            bellhousing: super::engines::S_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![3.82, 2.26, 1.64, 1.29, 1.06, 0.88],
+            reverse: 3.55,
+            mass: 58.0,
+            clutch_torque: 560.0,
+            torque: 560.0,
+            shift_time: 0.2,
+            engage_time: 0.14,
+            dogs: false,
+            automatic: None,
+        },
     ]
 }
 
@@ -476,6 +493,8 @@ const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
 /// The Pipit's gearboxes, by name: the front-drive one and the all-wheel-drive one.
 const PIPIT_GEARBOX: &str = "T 6-speed (transverse)";
 const PIPIT_AWD_GEARBOX: &str = "T 6-speed AWD (transverse)";
+/// The Shrike's gearbox, by name.
+const SHRIKE_GEARBOX: &str = "S 6-speed (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
@@ -491,6 +510,7 @@ pub(super) fn cars() -> Vec<Car> {
         skerry(),
         linnet(),
         pipit(),
+        shrike(),
     ]
 }
 
@@ -2108,6 +2128,331 @@ fn pipit() -> Car {
     }
 }
 
+/// The rear-engined 2+2 coupé: a flat six hung behind the rear axle, a front trunk, a
+/// long fastback roof over a pair of small rear seats; in three trims (user's decisions:
+/// the 3.6, the 4.0 R and the 3.7 TT, see `docs/shrike.md` while it's built).
+fn shrike() -> Car {
+    let chassis = Chassis {
+        name: "Shrike".into(),
+        class: "Sports car".into(),
+        about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the \
+                rear axle, a short front trunk, a long fastback roof and wide hips. The 3.6 \
+                is the one for the road; the 4.0 R the one for the track, revving to 9000, \
+                winged and wide; the 3.7 TT the fastest, twin-turbo and all four wheels \
+                driven. All of them want 98 RON"
+            .into(),
+        // The bare shell, without the seats and the parts on it (see `items`).
+        mass: SHRIKE_SHELL,
+        mass_at: SHRIKE_SHELL_AT,
+        cg_height: 0.46,
+        wheelbase: 2.45,
+        track: [1.59, 1.56],
+        // The 3.6's staggered wheels (the model is built round them); the wide trims have
+        // their own (see `items`).
+        wheels: [
+            wheel(19, 85, 235, 40, STREET),
+            wheel(20, 105, 295, 30, STREET),
+        ],
+        // The wide-track subframes move the wheels out: with them, tires this wide need
+        // the widebody arches (see `Wide`).
+        room: [
+            WheelRoom {
+                diameter: 0.72,
+                width: 255,
+                min_rim: 18,
+            },
+            WheelRoom {
+                diameter: 0.73,
+                width: 315,
+                min_rim: 19,
+            },
+        ],
+        // Without the brakes (see `items`).
+        hub: [6.0, 8.0],
+        ride: [1.7, 2.0],
+        damping: 0.34,
+        bars: [
+            bars(&[20, 22, 24, 26, 28], 1, 300.0),
+            bars(&[16, 18, 20, 22, 24], 1, 280.0),
+        ],
+        camber: [-1.2, -1.6],
+        pressure: [2.0, 2.35],
+        max_steer: 0.56,
+        wheel_range: 450.0,
+        // Cd ~0.30 on ~2.0 m².
+        drag_area: 0.6,
+        downforce_area: [0.0, 0.0],
+        // In the nose, ahead of the front axle, under the front trunk's floor.
+        tank: Tank {
+            litres: 64.0,
+            at: -0.15,
+            height: 0.3,
+        },
+        // Behind the rear axle, along the car: the transaxle ahead of the engine, its
+        // differential at the axle. Low: only a flat six fits under the engine lid.
+        bay: EngineBay {
+            place: "rear".into(),
+            orientation: Orientation::Longitudinal,
+            length: 0.8,
+            width: 1.1,
+            height: 0.6,
+            engine_at: SHRIKE_ENGINE_AT,
+            gearbox_at: 2.35,
+            header_room: 1.2,
+        },
+        tunnel: Tunnel::Never,
+        // The radiators and intercoolers in the nose, piped from the engine at the rear.
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 5,
+        },
+        gearbox: gearbox(SHRIKE_GEARBOX),
+        final_drive: 3.44,
+        engines: codes(&["S36", "S40", "S37T"]),
+        paint: 10,
+        body: Body {
+            length: 4.52,
+            width: 1.852,
+            front_overhang: 1.0,
+            floor: 0.12,
+            // As its model (`tools/models/shrike.py`, sampled from its curves): the
+            // bumper's rounded nose under the lamps' band, the front lid rising over the
+            // trunk to the cowl, the belt rising along the greenhouse to the rear glass's
+            // foot, the engine lid falling gently to its ducktail edge, the tail rounding
+            // down to the bumper.
+            deck: vec![
+                [0.0, 0.46],
+                [0.005, 0.5],
+                [0.016, 0.54],
+                [0.035, 0.572],
+                [0.06, 0.6],
+                [0.09, 0.625],
+                [0.12, 0.648],
+                [0.15, 0.668],
+                [0.18, 0.684],
+                [0.2, 0.694],
+                [0.28, 0.72],
+                [0.4, 0.75],
+                [0.6, 0.79],
+                [0.8, 0.823],
+                [1.0, 0.851],
+                [1.2, 0.875],
+                [1.4, 0.895],
+                [1.54, 0.907],
+                [1.62, 0.893],
+                [1.973, 0.901],
+                [2.327, 0.913],
+                [2.68, 0.929],
+                [3.033, 0.955],
+                [3.387, 0.994],
+                [3.74, 1.035],
+                [3.85, 1.045],
+                [4.0, 1.028],
+                [4.15, 1.01],
+                [4.28, 0.99],
+                [4.38, 0.975],
+                [4.41, 0.958],
+                [4.435, 0.93],
+                [4.455, 0.89],
+                [4.47, 0.845],
+                [4.482, 0.795],
+                [4.492, 0.74],
+                [4.502, 0.68],
+                [4.51, 0.62],
+                [4.516, 0.56],
+                [4.52, 0.5],
+            ],
+            // A steeply raked windscreen, the roof highest just behind the front seats,
+            // the long fastback glass falling to the engine lid.
+            cabin: vec![
+                [1.62, 0.918],
+                [1.72, 0.968],
+                [1.82, 1.018],
+                [1.92, 1.066],
+                [2.02, 1.112],
+                [2.12, 1.156],
+                [2.22, 1.198],
+                [2.32, 1.236],
+                [2.42, 1.262],
+                [2.55, 1.281],
+                [2.68, 1.29],
+                [2.82, 1.285],
+                [2.95, 1.272],
+                [3.03, 1.258],
+                [3.1, 1.242],
+                [3.191, 1.218],
+                [3.283, 1.191],
+                [3.374, 1.163],
+                [3.466, 1.134],
+                [3.557, 1.107],
+                [3.649, 1.082],
+                [3.74, 1.06],
+            ],
+            nose: 0.8,
+            tail: 0.88,
+            // A rounded nose tapering to the front wings, a waist along the doors, the
+            // rear hips the widest, a rounded tail (the model's half-width under the
+            // deck).
+            plan: vec![
+                [0.0, 0.107],
+                [0.03, 0.223],
+                [0.08, 0.34],
+                [0.15, 0.464],
+                [0.25, 0.631],
+                [0.35, 0.793],
+                [0.452, 0.854],
+                [0.6, 0.885],
+                [0.8, 0.905],
+                [1.0, 0.913],
+                [1.2, 0.905],
+                [1.4, 0.889],
+                [1.65, 0.874],
+                [1.9, 0.865],
+                [2.2, 0.863],
+                [2.5, 0.867],
+                [2.8, 0.883],
+                [3.1, 0.907],
+                [3.35, 0.924],
+                [3.6, 0.923],
+                [3.85, 0.91],
+                [4.068, 0.888],
+                [4.2, 0.866],
+                [4.3, 0.834],
+                [4.38, 0.725],
+                [4.44, 0.552],
+                [4.48, 0.394],
+                [4.52, 0.157],
+            ],
+            // The roof (0.57 m across at the glass's top) over the cabin's base at the
+            // doors' waist.
+            tumblehome: 0.77,
+            openings: vec![],
+            bumpers: [0.3, 0.3],
+            bumper_top: 0.6,
+            side_pipes: false,
+            open_wheels: false,
+            model: super::models::fingerprint("shrike"),
+        },
+        // Checked against the model: 0.76 m behind the windscreen's base (the dash's
+        // front, `DASH_REACH` + 0.35 ahead, at 1.60 under the cowl at 0.915; its top
+        // 0.17 under the eye at 0.89), 0.19 under the roof, the roof lining (the cabin
+        // from 2.42 to 3.03, lowest 1.258) 0.2 over it.
+        eye: [2.38, 1.06, 0.37],
+        // Its shell is lined less than a grand tourer's: the engine comes through.
+        insulation: 0.4,
+        traffic: 0.4,
+        // The front trunk, the small rear seats' place while they're out and the
+        // passenger seat's.
+        hold: Hold {
+            from: 0.3,
+            left: -0.5,
+            base: 0.25,
+            areas: vec![
+                area([0, 9], [0, 10], 0, 4, None),
+                area([25, 29], [1, 10], 1, 6, Some("Rear bench")),
+                area([19, 24], [7, 11], 0, 7, Some("Passenger seat")),
+            ],
+        },
+    };
+    let base = TrimSpec {
+        wheels: [
+            wheel(19, 85, 235, 40, STREET),
+            wheel(20, 105, 295, 30, STREET),
+        ],
+        ..TrimSpec::new(
+            "S36",
+            "3.6",
+            wheel(19, 85, 235, 40, STREET),
+            "rim.alloy",
+            ["front-vented", "rear-vented"],
+        )
+    };
+    // The wide trims: widebody fenders, welded rear flares and the wide-track subframes,
+    // 20s on sport tires, the large brakes, a limited slip, the sport suspension.
+    let wide = TrimSpec {
+        wheels: [
+            wheel(20, 90, 255, 35, SPORT),
+            wheel(20, 110, 315, 30, SPORT),
+        ],
+        brakes: ["front-vented-large", "rear-vented-large"],
+        limited_slip: true,
+        wide: true,
+        suspension: SPORT_KIT,
+        ..base.clone()
+    };
+    // The R: the high-revving 4.0, a shorter final drive, the light sound deadening (user's
+    // decision), the fixed rear wing and the splitter.
+    let r = TrimSpec {
+        engine: "S40".into(),
+        name: "4.0 R".into(),
+        final_drive: Some(3.97),
+        light_deadening: true,
+        wing: true,
+        ..wide.clone()
+    };
+    // The TT: the twin-turbo 3.7 (driving the rear wheels until the rear-engined
+    // all-wheel drive is built, `docs/shrike.md`).
+    let tt = TrimSpec {
+        engine: "S37T".into(),
+        name: "3.7 TT".into(),
+        ..wide.clone()
+    };
+    Car {
+        chassis,
+        layout: Layout {
+            bonnet: "Front lid",
+            lid: "Engine lid",
+            spoiler: "Rear spoiler",
+            ..Layout::HATCH
+        },
+        horn: Horn::Dual,
+        // Struts in front, multi-link at the rear (wishbones stand in for it).
+        linkages: [Linkage::Strut, Linkage::Wishbone],
+        shafts: [2000.0, 4500.0, 1300.0],
+        engine_subframe: false,
+        wide: Some(Wide {
+            track: [0.02, 0.05],
+            rear: Linkage::Wishbone,
+            mass: [34.0, 52.0],
+            arches: 60,
+        }),
+        // Rear-engined: the rears carry more of the braking than a front-engined car's.
+        brakes: vec![
+            (
+                "front-vented",
+                "Vented front disc brake, four-piston",
+                11.0,
+                brake(2000.0, 19, 5000.0, [14.0, 3.2], 700.0, 700.0),
+            ),
+            (
+                "front-vented-large",
+                "Large vented front disc brake, six-piston",
+                13.0,
+                brake(2400.0, 20, 6200.0, [16.0, 3.8], 730.0, 850.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake, four-piston",
+                9.0,
+                brake(1100.0, 19, 4000.0, [10.0, 2.4], 690.0, 550.0),
+            ),
+            (
+                "rear-vented-large",
+                "Large vented rear disc brake, four-piston",
+                10.0,
+                brake(1300.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
+            ),
+        ],
+        trims: vec![base, r, tt],
+    }
+}
+
+/// The Shrike's bare shell (kg), where its centre is, and where the engine's is (m behind
+/// the front axle: behind the rear one).
+const SHRIKE_SHELL: f32 = 750.0;
+const SHRIKE_SHELL_AT: f32 = 1.4;
+const SHRIKE_ENGINE_AT: f32 = 2.8;
+
 /// The Pipit's bare shell (kg) and where its centre is behind the front axle (m).
 const PIPIT_SHELL: f32 = 478.0;
 const PIPIT_SHELL_AT: f32 = 1.07;
@@ -2900,11 +3245,11 @@ mod tests {
                 .is_err()
         );
         assert!(made.fit(&catalogue, vee).is_ok());
-        // Rare in traffic: one car in 40 to 70.
+        // Rare in traffic: one car in 40 to 80.
         let all: f32 = catalogue.chassis.iter().map(|c| c.traffic).sum();
         let one_in = all / made.traffic;
         assert!(
-            (40.0..70.0).contains(&one_in),
+            (40.0..80.0).contains(&one_in),
             "one traffic car in {one_in}"
         );
     }
@@ -3242,13 +3587,13 @@ mod harlow {
         let catalogue = builtin();
         let c = catalogue.find_chassis("Harlow").expect("the coupé");
         let made = &catalogue.chassis[c];
-        // Its sides have a waist: the only road car's body with a plan outline of its own
-        // (the formula car's narrow tub and sidepods have one too).
+        // Its sides have a waist: a road car's body with a plan outline of its own, as the
+        // Shrike's hips (the formula car's narrow tub and sidepods have one too).
         let planned: Vec<&str> = (catalogue.chassis.iter())
             .filter(|c| !c.body.plan.is_empty())
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(planned, ["Harlow", "Skerry"]);
+        assert_eq!(planned, ["Harlow", "Skerry", "Shrike"]);
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
             (

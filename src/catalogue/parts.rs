@@ -20,6 +20,9 @@ pub const HEAD_GASKET: usize = 3;
 pub const FORGED_PISTONS: [usize; 4] = [4, 5, 6, 3];
 /// The connecting rods' parts are cast and forged.
 pub const FORGED_RODS: usize = 1;
+/// The air filter's and the throttle body's slots.
+pub const AIR_FILTER: usize = 8;
+pub const THROTTLE_BODY: usize = 9;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
 pub const TURBO: usize = 10;
 pub const SUPERCHARGER: usize = 11;
@@ -81,14 +84,14 @@ pub const BLOWER_MANIFOLD: usize = 3;
 /// The factory versions with a knock sensor (their stock ECUs do knock control): the K
 /// family, the D and H families and the B16R. The 8-valve B series, the R80 and the
 /// carburetted F47 have none.
-pub const KNOCK_SENSED: [&str; 9] = [
-    "B16R", "K20", "K20R", "K24", "K20S", "D23T", "H50", "T15", "T16T",
+pub const KNOCK_SENSED: [&str; 12] = [
+    "B16R", "K20", "K20R", "K24", "K20S", "D23T", "H50", "T15", "T16T", "S36", "S40", "S37T",
 ];
 
 /// Every factory version's injectors, by its code: the flow (cc/min) of the set it comes
 /// with (one of `INJECTOR_SETS`), the nearest to holding them open about 80 % of the time
 /// where the factory engine flat out burns the most fuel. The carburetted F47 has none.
-pub const FACTORY_INJECTORS: [(&str, f32); 13] = [
+pub const FACTORY_INJECTORS: [(&str, f32); 16] = [
     ("B16", 140.0),
     ("B20", 170.0),
     ("B16R", 260.0),
@@ -102,6 +105,9 @@ pub const FACTORY_INJECTORS: [(&str, f32); 13] = [
     ("N16", 190.0),
     ("T15", 260.0),
     ("T16T", 630.0),
+    ("S36", 350.0),
+    ("S40", 550.0),
+    ("S37T", 750.0),
 ];
 /// The sets of injectors there are, for any engine: flow (cc/min) and dead time (s),
 /// which grows a little with the size.

@@ -33,7 +33,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the
   first-generation pony car's 1965–66 fastback, the Linnet the first-generation small
   Japanese roadster, the Pipit the three-door supermini of the twenty-twenties built
-  for rallying), from public dimensions and photos (which stay out of the repo),
+  for rallying, the Shrike a rear-engined 2+2 sports coupé of the twenty-twenties whose
+  face, tail and lamps are deliberately not the best-known one's), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -157,7 +158,8 @@ of one loft per part). What they don't say, or what is easy to get wrong:
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
-- **Widebody pieces** (only where a car has wide-track subframes; `car.WIDE`):
+- **Widebody pieces** (only where a car has wide-track subframes; `car.WIDE`; the
+  Pipit's and the Shrike's):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
   one, and `RearFlare.L`/`.R`, a skin over the shell's rear arch drawn when flares are
   welded on (no inside; a few mm off the shell, or the two flicker). Without them a

@@ -4,10 +4,11 @@
 use std::f32::consts::PI;
 
 use super::parts::{
-    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, LARGE_INTERCOOLER, NO_DIVERTER,
-    RADIATOR, SLOTS, SUPERCHARGER, TURBO, injectors_part, radiator_part,
+    AIR_FILTER, DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, LARGE_INTERCOOLER,
+    NO_DIVERTER, RADIATOR, SLOTS, SUPERCHARGER, THROTTLE_BODY, TURBO, injectors_part,
+    radiator_part,
 };
-use super::{Catalogue, EcuDef, Shared};
+use super::{Catalogue, EXHAUST, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
 use crate::physics::engine::families::{
     Family, HeadDef, Layout, ManifoldDef, Version, relative_size,
@@ -180,6 +181,12 @@ impl Head {
         lift: 0.11,
         ports: FLAT_PORTS,
     };
+    /// Big valves through sporting ports, the intakes a little narrower than the valves:
+    /// a big-bore six's, its charge fast enough to burn in time.
+    const SPORT_BIG_VALVES: Self = Self {
+        ports: SPORT_PORTS,
+        ..Self::BIG_VALVES
+    };
     /// Two cams over four big valves, lifting far (about a third of their diameter).
     const BIG_VALVES: Self = Self {
         layout: ValveLayout {
@@ -191,6 +198,26 @@ impl Head {
         lift: 0.126,
         ports: RACY_PORTS,
         ..Self::TWIN_CAM
+    };
+    /// A racing engine's head made for the road: the biggest valves a pent roof takes,
+    /// lifting far, through big-throated intake ports a little narrower than the valves
+    /// (for the charge's speed, which its big bores need to burn in time).
+    const RACE_VALVES: Self = Self {
+        layout: ValveLayout {
+            drive: CamDrive::Dohc,
+            valves: 4,
+            intake_diameter: 0.43,
+            exhaust_diameter: 0.365,
+        },
+        lift: 0.13,
+        ports: Ports {
+            intake: Port {
+                area: 0.6,
+                ..RACY_PORTS.intake
+            },
+            ..RACY_PORTS
+        },
+        ..Self::BIG_VALVES
     };
     /// Big valves under two switching cams, the mild profile lifting very little: it
     /// runs out of breath past the middle, where the wild one takes over.
@@ -240,6 +267,13 @@ impl Head {
         lift: 0.117,
         ports: RACY_PORTS,
         ..Self::TWIN_CAM
+    };
+    /// The modern turbo twin-cam's lift through sporting ports (the intakes a little
+    /// narrower than the valves): a big-bore turbo six's, its charge fast enough to burn
+    /// in time.
+    const SPORT_TURBO_TWIN_CAM: Self = Self {
+        ports: SPORT_PORTS,
+        ..Self::TURBO_TWIN_CAM
     };
     /// One cam in the block, hydraulic roller lifters and long pushrods to 1.6:1 rockers
     /// over two big valves.
@@ -728,6 +762,58 @@ fn t_manifolds() -> Vec<ManifoldDef> {
             Cast,
         ),
     ]
+}
+
+/// The S series' bellhousing pattern, and the fuel its engines are made for (RON; user's
+/// decision: they need it, and the cars come filled with it).
+pub(super) const S_BELLHOUSING: &str = "S-series";
+const S_OCTANE: f32 = 98.0;
+
+/// The S series' manifolds, a pair (one per bank, the primaries running back under the
+/// heads): the factory's cast ones, long-tube headers (the 4.0's from the factory: the
+/// long primaries make its top end), and cast turbo manifolds with a turbo on each bank
+/// (the 3.7 TT's).
+fn s_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "s.manifolds.stock",
+            "Stock cast manifolds (pair)",
+            450.0,
+            2,
+            false,
+            Cast,
+        ),
+        manifold(
+            "s.headers.long-tube",
+            "Long-tube headers (pair)",
+            1000.0,
+            2,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "s.manifolds.turbo",
+            "Turbo manifolds (pair)",
+            400.0,
+            2,
+            true,
+            Cast,
+        ),
+    ]
+}
+
+/// The S series' 3.7 TT's turbos (their place among the turbos, one on each bank) and
+/// their wastegate's boost (bar).
+const S37T_TURBO: usize = 3;
+const S37T_BOOST: f32 = 0.95;
+
+/// A version made for `S_OCTANE`.
+fn on_98(version: Version) -> Version {
+    Version {
+        octane: S_OCTANE,
+        ..version
+    }
 }
 
 /// The N series' bellhousing pattern: its own gearbox bolts to it, nothing else's.
@@ -1376,6 +1462,117 @@ pub fn families() -> Vec<Family> {
             heads: Vec::new(),
             bellhousing: T_BELLHOUSING.into(),
         },
+        Family {
+            name: "S-series flat six".into(),
+            about: "A twin-cam flat six made to hang behind a sports car's rear axle: low, \
+                    short and wide, all of them on 98 RON"
+                .into(),
+            layout: Layout::Flat6,
+            length: 0.64,
+            width: 0.88,
+            height: 0.56,
+            mass: 180.0,
+            versions: vec![
+                on_98(version(
+                    "S36",
+                    "3.6 DOHC flat six",
+                    || {
+                        // Oversquare, high compression for 98 RON, big valves under two
+                        // cams (the intake's phased) and middling runners: strong all
+                        // through, done by 7500.
+                        block(Block {
+                            cylinders: 6,
+                            bore: 97.0,
+                            stroke: 81.5,
+                            compression: 12.0,
+                            duration: 244.0,
+                            separation: 112.0,
+                            high: None,
+                            phaser: 50.0,
+                            exhaust_phaser: 0.0,
+                            redline: 7500.0,
+                            runner: 380.0,
+                            inertia: 0.2,
+                            shroud: 0.0,
+                            head: Head::SPORT_BIG_VALVES,
+                        })
+                    },
+                    none,
+                )),
+                on_98(version(
+                    "S40",
+                    "4.0 DOHC flat six",
+                    || {
+                        // Big bores on the same stroke, very high compression, a racing
+                        // head's valves under a mild cam and a wild one switched in from
+                        // the middle up, both phased, short runners and light internals:
+                        // it revs to 9000.
+                        block(Block {
+                            cylinders: 6,
+                            bore: 102.0,
+                            stroke: 81.5,
+                            compression: 13.3,
+                            duration: 224.0,
+                            separation: 112.0,
+                            high: Some((250.0, 108.0, 1.25)),
+                            phaser: 50.0,
+                            exhaust_phaser: 30.0,
+                            redline: 9000.0,
+                            runner: 300.0,
+                            inertia: 0.16,
+                            shroud: 0.0,
+                            head: Head::RACE_VALVES,
+                        })
+                    },
+                    // From the factory: the long-tube headers, a sport filter, the
+                    // biggest throttle and a free exhaust (a high-flow catalyst, the sport
+                    // silencer, the big-bore pipe), which it needs high up.
+                    |preset| {
+                        preset.manifold = 1;
+                        preset.chosen[AIR_FILTER] = 1;
+                        preset.chosen[THROTTLE_BODY] = 2;
+                        preset.chosen[EXHAUST[0]] = 1;
+                        preset.chosen[EXHAUST[1]] = 1;
+                        preset.chosen[EXHAUST[2]] = 1;
+                    },
+                )),
+                on_98(version(
+                    "S37T",
+                    "3.7 twin-turbo flat six",
+                    || {
+                        // The 4.0's bores on a shorter stroke, low compression for its
+                        // boost, both cams phased.
+                        block(Block {
+                            cylinders: 6,
+                            bore: 102.0,
+                            stroke: 75.5,
+                            compression: 9.0,
+                            duration: 240.0,
+                            separation: 112.0,
+                            high: None,
+                            phaser: 50.0,
+                            exhaust_phaser: 40.0,
+                            redline: 7200.0,
+                            runner: 350.0,
+                            inertia: 0.2,
+                            shroud: 0.0,
+                            head: Head::SPORT_TURBO_TWIN_CAM,
+                        })
+                    },
+                    // From the factory: a turbo on each bank's cast manifold, the large
+                    // intercooler, the wastegates' boost.
+                    |preset| {
+                        preset.manifold = 2;
+                        preset.chosen[TURBO] = S37T_TURBO;
+                        preset.chosen[INTERCOOLER] = LARGE_INTERCOOLER;
+                        preset.boost = S37T_BOOST;
+                    },
+                )),
+            ],
+            manifolds: s_manifolds(),
+            heads: Vec::new(),
+            bellhousing: S_BELLHOUSING.into(),
+        },
     ]
     .into_iter()
     .map(with_factory_manifolds)
@@ -1471,7 +1668,7 @@ mod tests {
                 let hardware = &version.block;
                 let redline = hardware.redline();
                 assert!(
-                    (5800.0..=8700.0).contains(&redline) && redline % 100.0 == 0.0,
+                    (5800.0..=9000.0).contains(&redline) && redline % 100.0 == 0.0,
                     "{}: {redline} rpm",
                     version.code
                 );

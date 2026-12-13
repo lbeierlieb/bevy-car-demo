@@ -1674,6 +1674,76 @@ mod tests {
         }
     }
 
+    /// The S series on the 98 RON they're made for, with their own ECUs, against the plan's
+    /// targets (`docs/shrike.md`, Claude's): the S36 within 5 % of 390 N·m and 260 kW
+    /// near the top of its revs; the S40 within 5 % of 385 kW at 8500 and a little over its
+    /// 465 N·m (about 490, from 5000 rpm on: its long-tube headers and the wild cam). The
+    /// S37T makes its power (about 490 kW at the top) and, without direct injection, not
+    /// its 800 N·m: about 720 from 4000 rpm, where its turbos are in.
+    #[test]
+    fn the_flat_sixes_make_their_numbers() {
+        let peaks = |code: &str| {
+            let curve = factory_curve(code, 250.0);
+            let torque = (curve.iter())
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|p| (p.1, p.0))
+                .unwrap();
+            let power = (curve.iter())
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|p| (p.2, p.0))
+                .unwrap();
+            (torque, power, curve)
+        };
+        let near = |value: f32, target: f32| (value - target).abs() <= 0.05 * target;
+        let (torque, power, curve) = peaks("S36");
+        assert!(near(torque.0, 390.0), "{torque:?}");
+        assert!((4250.0..=5500.0).contains(&torque.1), "{torque:?}");
+        assert!(near(power.0, 260.0), "{power:?}");
+        assert!((6500.0..=7400.0).contains(&power.1), "{power:?}");
+        assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
+        let (torque, power, curve) = peaks("S40");
+        assert!((460.0..=500.0).contains(&torque.0), "{torque:?}");
+        assert!((5000.0..=7000.0).contains(&torque.1), "{torque:?}");
+        assert!(near(power.0, 385.0), "{power:?}");
+        assert!((8000.0..=8900.0).contains(&power.1), "{power:?}");
+        assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
+        let (torque, power, curve) = peaks("S37T");
+        assert!(near(power.0, 480.0), "{power:?}");
+        assert!((6500.0..=7100.0).contains(&power.1), "{power:?}");
+        assert!((700.0..=760.0).contains(&torque.0), "{torque:?}");
+        let at = |rpm: f32| *curve.iter().find(|p| p.0 == rpm).unwrap();
+        assert!(at(4000.0).1 > 0.9 * torque.0, "{:?}", at(4000.0));
+        assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
+        let limit = |code: &str| {
+            let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
+            EngineBuild::of_parts(&parts).ecu.rev_limit
+        };
+        assert_eq!(
+            (limit("S36"), limit("S40"), limit("S37T")),
+            (7500.0, 9000.0, 7200.0)
+        );
+    }
+
+    /// The S series' curves with their own ECUs (on the 98 RON they're made for).
+    /// `cargo test --profile release-dev flat_six_engine_curves -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn flat_six_engine_curves() {
+        let only = std::env::var("MEASURE").ok().filter(|v| !v.is_empty());
+        for code in ["S36", "S40", "S37T"] {
+            if (only.as_ref()).is_some_and(|o| !o.split(',').any(|c| c == code)) {
+                continue;
+            }
+            factory_peaks(code);
+            for (rpm, torque, kw, boost, spark, knock) in factory_curve(code, 250.0) {
+                println!(
+                    "  {rpm:5.0} rpm {torque:4.0} N·m {kw:4.0} kW {boost:4.2} bar spark \
+                     {spark:4.1}° knock {knock:3.1}°"
+                );
+            }
+        }
+    }
+
     /// The 60s pony car's F47 curve with its own ECU.
     /// `cargo test --profile release-dev classic_engine_curves -- --ignored --nocapture`
     #[test]
