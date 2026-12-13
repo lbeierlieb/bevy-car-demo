@@ -278,8 +278,10 @@ mod tests {
         // (On the smooth road the torque swings about twice what it did symmetric: the front
         // wheels loaded unevenly with the driver on the left, the test's driver corrects
         // more. A bump's pull through the steering axis is the car's own caster's: the
-        // hatch's is small, so the rough road shakes it about half as much again.)
-        assert!(rough[0] > 1.4 * smooth[0], "{rough:?} against {smooth:?}");
+        // hatch's is small, so the rough road shakes it about half as much again; a third
+        // since the side view: its caster changing with the travel, the driver corrects a
+        // tenth more on the smooth road too.)
+        assert!(rough[0] > 1.25 * smooth[0], "{rough:?} against {smooth:?}");
         assert!(floored[0] > 1.5 * rough[0], "{floored:?} against {rough:?}");
         assert!(floored[4] > 0.008, "the driveshafts: {floored:?}");
         let mut rear = CarSetup::factory(0, 0);

@@ -173,6 +173,8 @@ fields!(Chassis {
     bars,
     camber,
     caster,
+    side_angle,
+    side_arm,
     pressure,
     max_steer,
     wheel_range,

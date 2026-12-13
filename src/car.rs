@@ -502,6 +502,14 @@ impl CarSetup {
                 geometry.kingpin_z =
                     above_road * geometry.caster.tan() - crate::sim::steering::MECHANICAL_TRAIL;
             }
+            // The upright pitches about the side view's centre, `side_arm` behind the front
+            // axle (ahead of the rear one), up the side angle's line from the patch.
+            let (angle, arm) = (chassis.side_angle[i].to_radians(), chassis.side_arm[i]);
+            if arm > 0.0 {
+                geometry.side_swing = if i == 0 { 1.0 / arm } else { -1.0 / arm };
+                geometry.side_centre = geometry.wheel_center.y - radius + arm * angle.tan();
+            }
+            geometry.ride = -build.ride_height[i] / 1000.0;
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();
             let unsprung_mass = unsprung(i);

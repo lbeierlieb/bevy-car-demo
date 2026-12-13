@@ -1263,6 +1263,8 @@ mod tests {
 #[cfg(test)]
 mod aero;
 #[cfg(test)]
+mod anti;
+#[cfg(test)]
 mod automatic;
 #[cfg(test)]
 mod blown;

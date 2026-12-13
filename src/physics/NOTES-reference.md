@@ -17,7 +17,10 @@ workflow"); each one's doc comment lists its environment variables.
   control), `trace_power_slide` (one slide step by step: `SLIDE_CAR=chassis,engine`,
   `SLIDE_TRACE=1`, `SLIDE_GEAR`, `SLIDE_TC`), `step_cost` (what simulating one car
   costs), `road_car_balance` (every trim's understeer gradient in steady turns and its
-  yaw and tail on lifting, a little and full throttle mid-turn; `TRIMS=id,id`).
+  yaw and tail on lifting, a little and full throttle mid-turn; `TRIMS=id,id`),
+  `anti_geometry` (`sim/anti.rs`: every trim's anti-dive, anti-lift and anti-squat as
+  its side view has them and as measured, and its pitch braking and pulling with and
+  without; `TRIMS=id,id`).
 - Drivetrain: `automatic_numbers` (stall, creep, 0–100, shift points),
   `shaft_torques_of_the_stock_cars` (each car's shafts' most torque against what they
   take), `supercharged_cars_through_the_gears` (`sim::blown`: every manual trim stock and

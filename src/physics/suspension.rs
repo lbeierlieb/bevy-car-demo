@@ -6,6 +6,12 @@
 //! spin) at a high rate against a frozen chassis, and reports the force it exerts on the
 //! chassis back to the caller.
 //!
+//! Seen from the side (wishbones and struts), the steering axis leans back by its caster,
+//! and the upright pitches about a side-view centre as the wheel travels
+//! (`ArmGeometry::side_swing`): the patch and the hub move fore and aft, so braking at the
+//! patch and driving through the shaft hold the body up (anti-dive, anti-lift,
+//! anti-squat) through the generalised force alone.
+//!
 //! A live axle's two wheels sit on one beam: each corner's θ is its end's travel, and its
 //! pose takes the other end's too (`Partner`): the beam's tilt is both wheels' camber, it
 //! shifts sideways about its location (the roll centre) and yaws as the leaf springs move
@@ -115,6 +121,18 @@ pub struct ArmGeometry {
     /// wheels rise and fall.
     pub caster: f32,
     pub kingpin_z: f32,
+    /// A wishbone's or strut's side view (a trailing arm and a live axle have their own):
+    /// the upright pitches about a side-view instant centre as the wheel travels, so the
+    /// hub and the patch move fore and aft and the caster changes. `side_swing` is the
+    /// pitch per metre of travel (rad/m, the top going back for more: one over how far
+    /// the centre is behind the axle, ahead of it less than nothing; 0 none), and
+    /// `side_centre` the centre's height (m, in this frame). The braking force at the
+    /// patch pushes along the patch's path (anti-dive, anti-lift), the drive through the
+    /// shafts along the hub's (anti-squat), see `Corner::step`.
+    pub side_swing: f32,
+    pub side_centre: f32,
+    /// The travel at the car's ride height (m, up): the side view counts from there.
+    pub ride: f32,
 }
 
 impl Default for ArmGeometry {
@@ -136,6 +154,9 @@ impl Default for ArmGeometry {
             arm_pivot_z: 0.0,
             caster: 0.0,
             kingpin_z: 0.0,
+            side_swing: 0.0,
+            side_centre: 0.0,
+            ride: 0.0,
         }
     }
 }
@@ -197,6 +218,9 @@ impl ArmGeometry {
             arm_pivot_z: -0.65,
             caster: 0.0,
             kingpin_z: 0.0,
+            side_swing: 0.0,
+            side_centre: 0.0,
+            ride: 0.0,
         }
     }
 
@@ -303,6 +327,9 @@ pub struct CornerPose {
     pub upright: Quat,
     /// Camber relative to the chassis, in radians.
     pub camber: f32,
+    /// How far the upright has pitched in the side view (rad, about the chassis' x: its
+    /// top going back for more; see `ArmGeometry::side_swing`).
+    pub pitch: f32,
 }
 
 impl CornerPose {
@@ -367,27 +394,35 @@ impl ArmGeometry {
         let l = g.solve(theta);
         let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
         let camber = g.static_camber - l.upright_angle;
+        // The upright pitches about the side view's centre as the wheel travels from the
+        // ride height (to first order: each point on it moves only fore and aft, its
+        // height the front view's).
+        let travel = l.wheel_center.y - g.wheel_center.y - g.ride;
+        let pitch = g.side_swing * travel;
+        let pitched = |p: Vec3| p + Vec3::Z * (pitch * (p.y - g.side_centre));
         // The ball joints on the steering axis, leaning back by the caster from the lower
         // one, `kingpin_z` behind the axle.
         let on_axis = |p: Vec2| {
             let back = g.kingpin_z + (p.y - l.lower_ball.y) * g.caster.tan();
-            Vec3::new(side * p.x, p.y, axle_z + back)
+            pitched(Vec3::new(side * p.x, p.y, axle_z + back))
         };
         let (lower_ball, upper_ball) = (on_axis(l.lower_ball), on_axis(l.upper_ball));
         // Steering turns the upright about the kingpin axis through both ball joints, from
         // its toe angle (positive steer turns left, towards -x, the left side).
         let steer = steer + side * g.static_toe;
         let steer = Quat::from_axis_angle((upper_ball - lower_ball).normalize(), steer);
+        let wheel_center = pitched(to_3d(l.wheel_center));
         CornerPose {
             lower_pivot: to_3d(g.lower_pivot),
             upper_pivot: to_3d(g.upper_pivot),
             lower_ball,
             upper_ball,
-            wheel_center: lower_ball + steer * (to_3d(l.wheel_center) - lower_ball),
+            wheel_center: lower_ball + steer * (wheel_center - lower_ball),
             spring_top: to_3d(g.spring_top),
             spring_bottom: to_3d(l.spring_bottom),
-            upright: steer * Quat::from_rotation_z(-side * camber),
+            upright: steer * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(-side * camber),
             camber,
+            pitch,
         }
     }
 }
@@ -427,6 +462,7 @@ impl ArmGeometry {
             spring_bottom,
             upright,
             camber,
+            pitch: 0.0,
         }
     }
 }
@@ -476,6 +512,7 @@ impl ArmGeometry {
             spring_bottom,
             upright,
             camber,
+            pitch: 0.0,
         }
     }
 }
@@ -570,6 +607,8 @@ struct Derivatives {
     center: Vec3,
     contact: Vec3,
     length: f32,
+    /// The upright's pitch (rad per rad of θ, see `CornerPose::pitch`).
+    pitch: f32,
 }
 
 /// Step for the central differences of a linkage's points (rad, or a live axle's m).
@@ -585,6 +624,7 @@ impl Derivatives {
             center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
             contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
             length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
+            pitch: (plus.pitch - minus.pitch) / (2.0 * EPS),
             pose,
         }
     }
@@ -598,6 +638,7 @@ impl Derivatives {
             center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
             contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
             length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
+            pitch: (plus.pitch - minus.pitch) / (2.0 * EPS),
             pose: pose(theta),
         }
     }
@@ -901,8 +942,13 @@ impl Corner {
             };
             (patch, n, forward, right, vx, vy, relaxation)
         });
+        let spun = self.omega;
         self.omega = apply_brake(omega, self.brake_torque, inertia, dt);
         self.spin += self.omega * dt;
+        // What the drive shaft turns the wheel with: the drive, less what spins up the
+        // engine's side (the brakes and the tire act on the upright, the shaft from the
+        // body).
+        let shaft = drive - self.drive_inertia * (self.omega - spun) / dt;
 
         let omega = self.omega;
         let speed = hub_velocity.length();
@@ -920,6 +966,7 @@ impl Corner {
                 chassis,
                 (&d, coupling.as_ref()),
                 None,
+                shaft,
                 force,
                 torque,
             );
@@ -968,6 +1015,7 @@ impl Corner {
             chassis,
             (&d, coupling.as_ref()),
             Some(contact),
+            shaft,
             force,
             torque,
         );
@@ -984,6 +1032,7 @@ impl Corner {
         chassis: &ChassisFrame,
         (d, coupling): (&Derivatives, Option<&Coupling>),
         contact: Option<Contact>,
+        shaft: f32,
         force: &mut Vec3,
         torque: &mut Vec3,
     ) {
@@ -1006,7 +1055,12 @@ impl Corner {
             + (to_local * GRAVITY * axle.unsprung_mass).dot(d.center)
             + spring * d.length
             + self.bar_force * d.center.y
-            + bump_stop;
+            + bump_stop
+            // The drive shaft's torque (from the body, rolling the wheel forward: about
+            // -x) works on the upright as it pitches. With the tire's force at the patch
+            // that is the drive's share of it pushing along the hub's path, not the
+            // patch's: the brakes are on the upright, the shaft's other end on the body.
+            - shaft * d.pitch;
         match coupling {
             None => q -= axle.damping * d.length * d.length * self.theta_dot,
             // A live axle's end: its damper also moves with the other end, and the other
@@ -1216,6 +1270,52 @@ mod tests {
         assert!((a.spring_rate / spring - 4.0).abs() < 1e-3);
     }
 
+    /// The side view: the upright pitches about its centre as the wheel travels, so the
+    /// patch moves along the line square to the one up to the centre (forward in bump at
+    /// the front for anti-dive, back at the rear) and the hub along its own, flatter by the
+    /// wheel's radius over the arm; the caster grows in bump at the front. It counts from
+    /// the ride height.
+    #[test]
+    fn the_side_view_moves_patch_and_hub_fore_and_aft() {
+        let radius = 0.3;
+        let (angle, arm) = (6f32.to_radians(), 3.0);
+        for front in [true, false] {
+            let mut g = ArmGeometry::default();
+            g.side_swing = if front { 1.0 / arm } else { -1.0 / arm };
+            g.side_centre = g.wheel_center.y - radius + arm * angle.tan();
+            let theta = g.design_angle();
+            let design = g.pose(theta, 0.0, 1.0, 0.0);
+            assert!(design.pitch.abs() < 1e-6 && design.wheel_center.z.abs() < 1e-6);
+            let (low, high) = (
+                g.pose(theta - 0.01, 0.0, 1.0, 0.0),
+                g.pose(theta + 0.01, 0.0, 1.0, 0.0),
+            );
+            let rise = high.wheel_center.y - low.wheel_center.y;
+            let back = |p: Vec3, q: Vec3| (q.z - p.z) / rise;
+            let patch = back(low.contact_point(radius), high.contact_point(radius));
+            let hub = back(low.wheel_center, high.wheel_center);
+            let ahead = if front { -1.0 } else { 1.0 };
+            assert!(
+                (patch - ahead * angle.tan()).abs() < 1e-3,
+                "{front}: {patch}"
+            );
+            assert!(
+                (hub - ahead * (angle.tan() - radius / arm)).abs() < 1e-3,
+                "{front}: {hub}"
+            );
+            let pitch = (high.pitch - low.pitch) / rise;
+            assert!((pitch - g.side_swing).abs() < 1e-3, "{front}: {pitch}");
+            // The steering axis leans back further in bump at the front.
+            let caster = |p: &CornerPose| {
+                (p.upper_ball.z - p.lower_ball.z).atan2(p.upper_ball.y - p.lower_ball.y)
+            };
+            assert!((caster(&high) > caster(&low)) == front);
+            // Lowered 2 cm, it stands unpitched 2 cm up.
+            g.ride = 0.02;
+            let lifted = g.pose(theta + 0.02 / (rise / 0.02), 0.0, 1.0, 0.0);
+            assert!(lifted.pitch.abs() < 1e-4, "{}", lifted.pitch);
+        }
+    }
     #[test]
     fn preload_compresses_spring() {
         let a = axle();

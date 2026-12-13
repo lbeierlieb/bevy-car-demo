@@ -161,6 +161,14 @@ pub struct Chassis {
     /// The front steering axes' caster (degrees, leaning back): see
     /// `ArmGeometry::caster`.
     pub caster: f32,
+    /// The side view of the front and the rear suspension (wishbones and struts; see
+    /// `ArmGeometry::side_swing`): the angle of the line from the patch to the side view's
+    /// instant centre (degrees, rising towards the car's middle: anti-dive at the front,
+    /// anti-lift at the rear) and how far along the car the centre is from the axle (m;
+    /// the drive's anti-squat or anti-lift goes by the line from the hub, lower by the
+    /// wheel's radius over this).
+    pub side_angle: [f32; 2],
+    pub side_arm: [f32; 2],
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],

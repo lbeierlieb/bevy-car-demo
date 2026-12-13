@@ -451,6 +451,11 @@ On real hardware, by ear, by eye:
 - To tune by ear: everything in `audio/mod.rs`, the ambience (`write_ambience_wavs`),
   horns (`write_horn_wavs`), the water's sounds; traffic's honking by watching ("Audio").
 - The Corwin's live axle over bumps and kerbs was only checked by geometry ("Cars").
+- The Corwin's live axle held on its brakes on a slope settles with its leaves wound, how
+  far depending on how it landed (with a little front anti-dive the rear stood 4 cm
+  down, so its front has no side view): `every_car_stands_on_its_wheels_and_pulls_away`.
+- To tune by driving: the side view's anti-dive, anti-lift and anti-squat per chassis
+  (`Chassis::side_angle`, `side_arm`; printer `anti_geometry`) ("Cars").
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
   is the body's lean coming late visible?
 - Map's edge: from inside, the face of earth isn't seen ("The map's edge").

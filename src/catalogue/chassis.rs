@@ -622,6 +622,10 @@ fn harlow() -> Car {
         camber: [-0.8, -1.0],
         // A modern rear-drive coupé's: much caster for the stability and the weight at speed.
         caster: 7.0,
+        // A modern rear-drive coupé's: some anti-dive, the rear's line from the hub
+        // rising for anti-squat.
+        side_angle: [4.0, 12.0],
+        side_arm: [3.5, 2.5],
         pressure: [2.4, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -927,6 +931,11 @@ fn corwin() -> Car {
         camber: [-0.3, 0.0],
         // Little, as a sixties car's built for manual steering.
         caster: 1.5,
+        // None, as many a sixties car's (with a little anti-dive, held on its brakes on a
+        // slope it settled with its live axle's leaves wound, the rear 4 cm down); the live
+        // axle has its leaves' own.
+        side_angle: [0.0, 0.0],
+        side_arm: [0.0, 0.0],
         pressure: [2.5, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -1161,6 +1170,10 @@ fn bothy() -> Car {
         camber: [-0.5, -0.8],
         // A front-drive car's: little, the drive shafts' pull is in the wheel already.
         caster: 3.0,
+        // The front as a front-drive car's; the trailing arms at the rear have their
+        // own.
+        side_angle: [4.0, 0.0],
+        side_arm: [7.0, 0.0],
         pressure: [2.65, 2.1],
         max_steer: 0.58,
         wheel_range: 540.0,
@@ -1380,6 +1393,10 @@ fn aldine() -> Car {
         camber: [-0.6, -1.0],
         // A front-drive car's.
         caster: 3.5,
+        // A front-drive car's: the front's centre far back, so its line from the hub
+        // still rises (anti-lift pulling away); some anti-lift at the rear braking.
+        side_angle: [4.0, 8.0],
+        side_arm: [7.0, 3.0],
         pressure: [2.6, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1601,6 +1618,10 @@ fn tessel() -> Car {
         camber: [-0.8, -1.2],
         // A front-drive car's, a little more for the 2.0R's sport tires.
         caster: 4.0,
+        // A front-drive car's: the front's centre far back, so its line from the hub
+        // still rises (anti-lift pulling away); some anti-lift at the rear braking.
+        side_angle: [4.0, 8.0],
+        side_arm: [7.0, 3.0],
         pressure: [2.55, 1.95],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1817,6 +1838,10 @@ fn vireo() -> Car {
         camber: [-1.0, -1.0],
         // A front-drive car's.
         caster: 3.5,
+        // A front-drive car's: the front's centre far back, so its line from the hub
+        // still rises (anti-lift pulling away); some anti-lift at the rear braking.
+        side_angle: [4.0, 8.0],
+        side_arm: [7.0, 3.0],
         pressure: [2.45, 2.1],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2033,6 +2058,11 @@ fn pipit() -> Car {
         camber: [-0.8, -1.2],
         // A front-drive car's.
         caster: 3.5,
+        // A front-drive car's: the front's centre far back, so its line from the hub
+        // still rises (anti-lift pulling away); the rear's for the wide wishbones (the
+        // trailing arms have their own).
+        side_angle: [4.0, 10.0],
+        side_arm: [7.0, 2.5],
         pressure: [2.4, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2266,6 +2296,11 @@ fn shrike() -> Car {
         camber: [-1.2, -2.0],
         // Much, as its kind's: the light nose's steering kept steady at speed.
         caster: 7.5,
+        // Its kind's: some anti-dive and anti-lift, little anti-squat (with more the R's
+        // tail came further round lifting off at 150 km/h, and at 12° traction control
+        // hunted launching the 3.6).
+        side_angle: [4.0, 8.0],
+        side_arm: [3.5, 2.5],
         pressure: [2.0, 2.15],
         max_steer: 0.56,
         wheel_range: 450.0,
@@ -2647,6 +2682,10 @@ fn merrow() -> Car {
         camber: [-0.8, -1.0],
         // More than the Vireo's: rear-drive, and its nose is light.
         caster: 5.0,
+        // A rear-drive car's: some anti-dive, the rear's line from the hub rising for
+        // anti-squat.
+        side_angle: [4.0, 12.0],
+        side_arm: [3.5, 2.5],
         pressure: [2.1, 1.85],
         max_steer: 0.5,
         wheel_range: 540.0,
@@ -2838,6 +2877,9 @@ fn skerry() -> Car {
         camber: [-2.5, -1.5],
         // A single-seater's.
         caster: 5.0,
+        // A single-seater's: little of either.
+        side_angle: [2.0, 6.0],
+        side_arm: [3.0, 4.0],
         pressure: [1.4, 1.4],
         max_steer: 0.38,
         wheel_range: 240.0,
@@ -3041,6 +3083,10 @@ fn linnet() -> Car {
         camber: [-0.8, -1.2],
         // A light rear-drive roadster's.
         caster: 4.5,
+        // A rear-drive roadster's: some anti-dive, the rear's line from the hub rising
+        // for anti-squat.
+        side_angle: [4.0, 12.0],
+        side_arm: [3.5, 2.5],
         // The rear's a little high for its load, for a touch more understeer.
         pressure: [2.25, 2.2],
         max_steer: 0.58,

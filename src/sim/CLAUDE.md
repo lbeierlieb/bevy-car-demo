@@ -19,7 +19,8 @@ bot that floors it in a circle and catches the slide.
   `throttle_step` from `sim/aero.rs`): a road car understeers at neutral and slight
   throttle (its understeer gradient clearly positive). The levers that move it are the
   tires (a wider rear: the Harlow 2.3T's stagger) and the pressures; the anti-roll bars
-  and static camber barely do. **Check it at the limit and at speed too**
+  and static camber barely do, nor does the side view (anti-dive, anti-squat; a touch
+  more understeer). **Check it at the limit and at speed too**
   (`balance_by_speed`: 0.95 of the grip, lifting off, up to 200 km/h): a car can
   understeer at half its grip and still spin there. The weight's balance moves it most
   (the Shrike, rear-engined, spun at a third on the front and is stable at 39 %), and a

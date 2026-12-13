@@ -3948,7 +3948,6 @@ mod tests {
         ("Merrow", Bay::Front, "K20S", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20R", HEAVY_DUTY),
-        ("Harlow", Bay::Front, "K24", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20S", HEAVY_DUTY),
         ("Corwin", Bay::Front, "K20", HEAVY_DUTY),
         ("Corwin", Bay::Front, "K20R", HEAVY_DUTY),
@@ -3956,7 +3955,7 @@ mod tests {
     ];
     /// The R80's gearbox, through the K-to-R plate: 2.66 × the final drive (3.07 in the
     /// Merrow: 8.2 to 1 in first) is too long a first gear for a K to pull away in with
-    /// the automatic clutch, but for the K24 in the Merrow and the Corwin; the N gearbox
+    /// the automatic clutch, but for the K24 (in the Harlow only just); the N gearbox
     /// through the K-to-N plate takes them all.
     const HEAVY_DUTY: &str = "6-speed heavy duty (inline)";
 

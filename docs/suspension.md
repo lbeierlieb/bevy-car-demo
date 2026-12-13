@@ -9,17 +9,16 @@ items go to `docs/backlog.md` and this file is deleted.
 
 - `src/physics/suspension.rs`: one degree of freedom per corner (the lower arm's angle θ),
   integrated `SUBSTEPS` times per chassis step (`CHASSIS_HZ`) against a frozen chassis.
-  The linkage (`ArmGeometry`, `pose_with`) is solved in the front view only (`Vec2`
-  hardpoints); caster (`ArmGeometry::caster`, `kingpin_z`) is the one side-view addition.
+  The linkage (`ArmGeometry`, `pose_with`) is solved in the front view (`Vec2`
+  hardpoints); the side view is caster (`ArmGeometry::caster`, `kingpin_z`) and the
+  upright's pitch about a side-view centre (`side_swing`, `side_centre`).
 - Forces reach the body by virtual work through the contact patch's path
   (`(to_local * tire_force).dot(d.contact)` in `Corner::step`), so any geometry that moves
-  the patch gets its force effects with no new force code.
-- The whole tire force goes into the body at the patch: right for outboard brakes, not
-  for drive through driveshafts (reacted at the hub). With no fore-aft patch motion that
-  makes no difference today; with phase 1 it does.
-- Toe is fixed (`static_toe`); roll steer only on the live axle. Steering is parallel. The
-  joints are rigid. The damper is linear, the same both ways. Springs are linear, with a
-  hard `BUMP_STOP` past `TRAVEL_LIMIT`.
+  the patch gets its force effects with no new force code; the drive shaft's torque works
+  through the upright's pitch (`d.pitch`).
+- Roll steer only on the live axle. Steering is parallel. The joints are rigid. The
+  damper is linear, the same both ways. Springs are linear, with a hard `BUMP_STOP` past
+  `TRAVEL_LIMIT`.
 
 ## Approach (user's decision)
 
@@ -31,13 +30,10 @@ feels; their mass goes into the corner's generalised inertia instead.
 
 ## Phases
 
-1. **Side-view geometry: anti-dive, anti-squat, anti-lift.** A side-view angle per axle
-   (the line from the patch to the side-view instant centre): the hub moves fore and aft
-   with travel. Drive torque through driveshafts acts on the body along the hub's path,
-   brakes (outboard) along the patch's; the live axle keeps its leaf wind-up. Caster then
-   changes with travel. The arms' mass into the generalised inertia. Numbers per chassis
-   modest and real-world-like (front anti-dive 10–30 %, rear anti-squat on rear-drive
-   cars), picked by Claude, to tune by driving.
+1. **Side-view geometry: done** (see "Cars"). Left open: the numbers per chassis are
+   Claude's, to tune by driving; the semi-trailing arm and the live axle keep their own
+   side view; the arms' mass isn't in the corner's inertia (skipped: by estimate a few
+   per cent of the unsprung mass, a wheel-hop frequency a per cent or two lower).
 2. **Toe curves: bump steer and roll steer.** A toe change per metre of travel per axle,
    in the pose's steer, no state. Rear toe-in in bump as a stability lever; a little
    front bump steer.

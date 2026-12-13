@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 206;
+pub const PROTOCOL: u32 = 207;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -772,6 +772,9 @@ fields!(ArmGeometry {
     arm_pivot_z,
     caster,
     kingpin_z,
+    side_swing,
+    side_centre,
+    ride,
 });
 
 /// A direction, made a unit vector (a zero one is refused).

@@ -49,6 +49,20 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     inside one out, and they rise and fall: at opposite lock in a drift the loaded
     outside front leans out. The patch's sweep as the wheel turns about the axis is in
     the tire's slip (`Corner::steer_rate`).
+  - **Side view: anti-dive, anti-lift, anti-squat** (`Chassis::side_angle`,
+    `side_arm`, per axle; `ArmGeometry::side_swing`, `side_centre`; wishbones and struts
+    only, the trailing arm and the live axle have their own): the upright pitches about a
+    side-view centre as the wheel travels (sheared, so heights stay the front view's), so
+    the hub and patch move fore and aft and the caster changes with travel. No new force
+    code: the tire's force works through the patch's path as before (braking: the brakes
+    are on the upright), and the drive shaft's torque through the upright's pitch
+    (`CornerPose::pitch`), which together put the drive's share along the hub's path.
+    The body still takes the whole tire force at the patch: that is right wherever the
+    drive is reacted (the shaft's reaction on the body and the upright's cancel). The
+    side view counts from the ride height (`ArmGeometry::ride`, a kit's lowering), so a
+    lowered car keeps its caster and its anti figures shift only as its travel does.
+    The arms' own mass isn't in the corner's inertia (a few per cent of the unsprung
+    mass, nothing to feel). Printer: `anti_geometry`.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.
