@@ -21,6 +21,11 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
   …, `detail::KINDS`) to all listed chunks the same way: new elements by id (never a
   deleted one, nor a way needing a deleted node) and the keys in `detail::KEYS` that
   elements lack; `import` fetches the same kinds for new areas.
+- **Survey tiles** (`tools/bake/src/survey.rs`): the Bavarian survey's tiles (DGM1,
+  DOP40, DOM20 1 km, LoD2 2 km at even kilometres; `survey::Product`) download once
+  into `tools/bake/cache` (`bake tiles` lists what a map needs and has, `bake fetch`
+  downloads; a missing tile is an error naming it). The bake's lidar reaches the chunks and the ring round them
+  (`survey::reach`). Only the bake reads them, never the game (user's decision).
 - Only the tags in `KEEP` (`src/osm.rs`, shared with the bake) are kept: a tag the bake
   is to read goes into the map file and into `KEEP`.
 - The bake is deterministic (BTreeMaps where it iterates; what it generates is hashed

@@ -74,6 +74,8 @@ cd tools/bake && cargo build --release
 ./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
 ./target/release/bake detail ../../map/<name>.osm <lat> <lon> <map.chunks>
 ./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
+./target/release/bake tiles <lat> <lon> <map.chunks>
+./target/release/bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
@@ -82,7 +84,8 @@ nothing for yet and the bake bakes exactly the listed chunks; with a size, both 
 rectangle round the centre. `route` adds a train route relation of OpenStreetMap and its
 tracks on the map's chunks (the line a train runs on). `detail` adds the smaller things
 OpenStreetMap has (power lines, wayside crosses, bus stops …) to chunks imported before
-`import` fetched them. Gerach is baked with `../../map/gerach.osm 50.0118569
+`import` fetched them. `tiles` and `fetch` list and download the Bavarian survey's
+tiles the bake reads. Gerach is baked with `../../map/gerach.osm 50.0118569
 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
 same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
 have a lidar source.
@@ -93,6 +96,10 @@ have a lidar source.
   contributors, available under the Open Database License (ODbL). `map/*.osm` is
   derived from it (with our edits) and is available under the ODbL too.
 - Elevation: Digitales Geländemodell 1 m (DGM1) © Bayerische
+  Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
+  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Buildings, aerial photos and the surface model: 3D-Gebäudemodelle LoD2, Digitale
+  Orthophotos (DOP40) and Digitales Oberflächenmodell (DOM20) © Bayerische
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Elevation of maps baked in Saxony (none in the repo): Digitales Geländemodell 1 m

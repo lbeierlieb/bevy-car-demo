@@ -166,6 +166,12 @@ impl Chunks {
         self.on((self.first.0 + cx, self.first.1 + cz))
     }
 
+    /// Whether a chunk of the grid is on the map or beside one on it (the ring the bake's
+    /// work reaches into).
+    pub fn near(&self, (x, z): (i64, i64)) -> bool {
+        (-1..=1).any(|dz| (-1..=1).any(|dx| self.on((x + dx, z + dz))))
+    }
+
     /// Whether a grid vertex (of the rectangle's cells) is on a chunk on the map: a corner
     /// of one, or in one.
     pub fn vertex_on(&self, i: usize, j: usize) -> bool {

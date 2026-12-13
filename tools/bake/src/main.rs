@@ -6,7 +6,8 @@
 //! rectangle to the map file (`osm.rs`), which is then ours and edited in JOSM;
 //! `bake detail …` adds the world's detail (power lines, crosses, bus stops …) to areas
 //! imported before import fetched it (`detail.rs`); `bake route …` adds a train route and
-//! its tracks (`rails.rs`); `bake <map.osm> …` bakes from the map file.
+//! its tracks (`rails.rs`); `bake tiles …` and `bake fetch …` list and download the
+//! survey's tiles (`survey.rs`); `bake <map.osm> …` bakes from the map file.
 //!
 //! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
 //! administration (`Region`, picked from the map's centre), so this only works inside
@@ -40,6 +41,7 @@ mod roads;
 mod sidewalks;
 mod smooth;
 mod split;
+mod survey;
 mod terrain;
 mod things;
 mod underpass;
@@ -74,6 +76,9 @@ const FOOT_BRIDGE_WIDTH: f64 = 2.5;
 const HOUSE_FRONT_REACH: f64 = 40.0;
 /// Houses this near a church are in the village's old core (m).
 const OLD_CORE: f64 = 150.0;
+/// How far past the chunks near the map the lidar is read (m): the 3×3 box filter and
+/// the bilinear sampling.
+const LIDAR_MARGIN: f64 = 3.0;
 const USER_AGENT: &str = "car-sim-bake/0.3 (Bevy car simulation demo)";
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
 /// Public Overpass servers, tried in turn (one is often at capacity).
@@ -253,11 +258,10 @@ impl Region {
     /// to south; downloaded once, then from the cache.
     fn tile(self, e: i64, n: i64) -> Result<Vec<f32>, Error> {
         let (name, tiff) = match self {
-            Self::Bavaria => {
-                let url = format!("https://download1.bayernwolke.de/a/dgm/dgm1/{e}_{n}.tif");
-                let name = format!("bavaria_dgm1_{e}_{n}.tif");
-                (name.clone(), cached(&name, || get(&url))?)
-            }
+            Self::Bavaria => (
+                format!("bavaria_dgm1_{e}_{n}.tif"),
+                survey::Product::Dgm1.tile((e, n))?,
+            ),
             Self::Saxony => {
                 let file = format!("dgm1_33{e}_{n}_2_sn_tiff.zip");
                 let url = format!(
@@ -337,18 +341,10 @@ struct Dgm1 {
 impl Dgm1 {
     /// The tiles covering these boxes (UTM east and north ranges, m), each with what needs
     /// it (for the message when there's no lidar there).
-    fn fetch(region: Region, boxes: &[((f64, f64), (f64, f64), String)]) -> Result<Self, Error> {
+    fn fetch(region: Region, boxes: &[survey::Area]) -> Result<Self, Error> {
         let size = region.tile_size();
-        let index = |v: f64| (v / size as f64).floor() as i64;
         let km = |i: i64| i * size / 1000;
-        let mut wanted: std::collections::BTreeMap<(i64, i64), &str> = Default::default();
-        for (east, north, what) in boxes {
-            for e in index(east.0)..=index(east.1) {
-                for n in index(north.0)..=index(north.1) {
-                    wanted.entry((e, n)).or_insert(what);
-                }
-            }
-        }
+        let wanted = survey::covering(size, boxes);
         let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
         for &(e, n) in wanted.keys() {
             lo = (lo.0.min(e), lo.1.min(n));
@@ -888,6 +884,8 @@ const USAGE: &str = "usage:
   bake retag <map.osm> [<extract.osm>]
   bake retag <map.osm> <lat> <lon> <map.chunks>
   bake detail <map.osm> <lat> <lon> <map.chunks>
+  bake tiles <lat> <lon> <map.chunks>
+  bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
@@ -902,6 +900,10 @@ fn main() -> Result<(), Error> {
         }
         [command, map, lat, lon, list] if command == "detail" => {
             detail::detail(map, lat, lon, list)
+        }
+        [command, lat, lon, list] if command == "tiles" => survey::list(lat, lon, list),
+        [command, product, lat, lon, list, tiles @ ..] if command == "fetch" => {
+            survey::fetch(product, lat, lon, list, tiles)
         }
         [command, map, lat, lon, list, id] if command == "route" => {
             let (center, chunks) = extent(lat, lon, list)?;
@@ -1033,29 +1035,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // The chunks the work reaches into: those on the map and the ring round them (the
     // lidar's filters, the roads' shoulders and the coarse vertices' averages read a little
     // past the edge). The rest of the rectangle is left at a level, never written.
-    let near = |cx: i64, cz: i64| {
-        (-1..=1).any(|dz| (-1..=1).any(|dx| chunks.on_cell_chunk(cx + dx, cz + dz)))
-    };
     let near_chunks: Vec<bool> = (0..chunks_x * chunks_z)
-        .map(|c| near((c % chunks_x) as i64, (c / chunks_x) as i64))
+        .map(|c| chunks.near(chunks.grid_chunk(c)))
         .collect();
 
     // Terrain: lidar heights, box-filtered over 3×3 metres to smooth out tiny bumps (near
     // roads more softly, `smooth.rs`, once the roads are known). Tiles only where chunks
     // near the map are.
-    let margin = 3.0;
-    let boxes: Vec<_> = (0..chunks_x * chunks_z)
-        .filter(|&c| near_chunks[c])
-        .map(|c| {
-            let (x, z) = chunks.grid_chunk(c);
-            let (a, b) = chunks.square((x, z));
-            (
-                (frame.east + a.0 - margin, frame.east + b.0 + margin),
-                (frame.north - b.1 - margin, frame.north - a.1 + margin),
-                format!("chunk {x} {z} (or the ring round the map)"),
-            )
-        })
-        .collect();
+    let boxes = survey::reach(&chunks, &frame, LIDAR_MARGIN);
     let dgm = Dgm1::fetch(region, &boxes)?;
     let height_at = |x: f64, z: f64| {
         let (e, n) = (frame.east + x, frame.north - z);
@@ -1582,9 +1569,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         lo,
     };
     let weights = smooth::weights(&roads, &grid);
-    // Past the map's chunks the lidar is taken as it is `margin` beyond them.
+    // Past the map's chunks the lidar is taken as it is `LIDAR_MARGIN` beyond them.
     smooth::soften(&mut heights, &grid, &weights, |x, z| {
-        let (x, z) = chunks.clamp_onto((x, z), margin);
+        let (x, z) = chunks.clamp_onto((x, z), LIDAR_MARGIN);
         dgm.sample(frame.east + x, frame.north - z)
     });
     drop(weights);
