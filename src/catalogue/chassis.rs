@@ -629,6 +629,13 @@ fn harlow() -> Car {
         // A little toe-out in bump at the front (roll understeer); none at the rear (with
         // toe-in in bump the power-slide bot in third left the 5.0 in a steady drift).
         bump_toe: [-1.0, 0.0],
+        // The bushings: a modern coupé's, firm-ish. Toe-out at the front, toe-in at the
+        // rear under cornering (both steer the car out of a bend); none with the drive at
+        // the rear (linear in the force, toe-in braking would be toe-out under power).
+        compliance_steer: [-0.12, 0.05],
+        compliance_camber: [0.12, 0.1],
+        recession: [1.5, 1.5],
+        recession_steer: [0.02, 0.0],
         pressure: [2.4, 2.2],
         max_steer: 0.52,
         // Partial, as a modern coupé's: enough to park without scrubbing.
@@ -944,6 +951,14 @@ fn corwin() -> Car {
         // A little toe-out in bump at the front (roll understeer); the live axle has its
         // own roll steer.
         bump_toe: [-1.0, 0.0],
+        // The bushings: a sixties car's soft rubber. Toe-out at the front under
+        // cornering, and the leaves let the axle yaw a little with the side force
+        // (compliance oversteer); the beam doesn't camber. Positive scrub: toe-out
+        // braking at the front; the leaves' eyes let the axle back a long way.
+        compliance_steer: [-0.22, -0.05],
+        compliance_camber: [0.25, 0.0],
+        recession: [3.0, 3.0],
+        recession_steer: [-0.05, 0.0],
         pressure: [2.5, 2.2],
         max_steer: 0.52,
         // Much, as a sixties car's: parking it with manual steering.
@@ -1187,6 +1202,13 @@ fn bothy() -> Car {
         // A little toe-out in bump at the front (roll understeer); the trailing arms have
         // their own.
         bump_toe: [-1.0, 0.0],
+        // The bushings: a comfortable box's, soft. Toe-out at the front under cornering;
+        // the trailing arms toe out under cornering and braking, as simple arms on rubber
+        // do (a little compliance oversteer). Negative scrub: toe-in braking at the front.
+        compliance_steer: [-0.2, -0.08],
+        compliance_camber: [0.2, 0.15],
+        recession: [2.5, 2.5],
+        recession_steer: [0.03, -0.05],
         pressure: [2.65, 2.1],
         max_steer: 0.58,
         // Much, as a town car's, for its tight turning circle.
@@ -1415,6 +1437,13 @@ fn aldine() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a comfortable saloon's, soft. Toe-out at the front, toe-in at the
+        // rear under cornering (both steer the car out of a bend); toe-in braking at both
+        // ends (negative scrub in front, the rear's links made for it).
+        compliance_steer: [-0.18, 0.05],
+        compliance_camber: [0.18, 0.1],
+        recession: [2.5, 2.0],
+        recession_steer: [0.03, 0.03],
         pressure: [2.6, 2.0],
         max_steer: 0.55,
         // Half, as a family saloon's.
@@ -1645,6 +1674,12 @@ fn tessel() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a hatch's. Toe-out at the front, toe-in at the rear under
+        // cornering (both steer the car out of a bend); toe-in braking at both ends.
+        compliance_steer: [-0.15, 0.05],
+        compliance_camber: [0.15, 0.1],
+        recession: [2.0, 2.0],
+        recession_steer: [0.03, 0.03],
         pressure: [2.55, 1.95],
         max_steer: 0.55,
         // Half, as a hatch's, for town.
@@ -1870,6 +1905,12 @@ fn vireo() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a hatch's. Toe-out at the front, toe-in at the rear under
+        // cornering (both steer the car out of a bend); toe-in braking at both ends.
+        compliance_steer: [-0.15, 0.05],
+        compliance_camber: [0.15, 0.1],
+        recession: [2.0, 2.0],
+        recession_steer: [0.03, 0.03],
         pressure: [2.45, 2.1],
         max_steer: 0.55,
         // A little under half, as a light hatch's.
@@ -2096,6 +2137,13 @@ fn pipit() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend (the rear's for the wide wishbones).
         bump_toe: [-1.0, 2.0],
+        // The bushings: a modern hatch's. Toe-out at the front under cornering; the
+        // trailing arms' bushings set to toe in a touch (a modern rear's), nothing with
+        // braking; toe-in braking at the front.
+        compliance_steer: [-0.15, 0.03],
+        compliance_camber: [0.15, 0.1],
+        recession: [2.0, 2.0],
+        recession_steer: [0.03, 0.0],
         pressure: [2.4, 2.0],
         max_steer: 0.55,
         // Much, as a small town car's, for its tight turning circle.
@@ -2339,6 +2387,13 @@ fn shrike() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a sports car's, stiff. Toe-out at the front, toe-in at the rear
+        // under cornering (both steer the car out of a bend; the tail-heavy car wants
+        // it); none with the drive at the rear.
+        compliance_steer: [-0.1, 0.06],
+        compliance_camber: [0.1, 0.08],
+        recession: [1.0, 1.0],
+        recession_steer: [0.02, 0.0],
         pressure: [2.0, 2.15],
         max_steer: 0.56,
         // Little, as a sports car's: the front wheels work alike at speed.
@@ -2729,6 +2784,13 @@ fn merrow() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a sports car's, stiff. Toe-out at the front, toe-in at the rear
+        // under cornering (both steer the car out of a bend); none with the drive at the
+        // rear.
+        compliance_steer: [-0.1, 0.04],
+        compliance_camber: [0.1, 0.08],
+        recession: [1.0, 1.0],
+        recession_steer: [0.02, 0.0],
         pressure: [2.1, 1.85],
         max_steer: 0.5,
         // Little, as a sports car's: the front wheels work alike at speed.
@@ -2927,6 +2989,12 @@ fn skerry() -> Car {
         side_arm: [3.0, 4.0],
         // Little: a single-seater's, a touch of toe-in in bump at the rear.
         bump_toe: [0.0, 1.0],
+        // Rod ends, not rubber: next to nothing gives (the uprights and the arms' own
+        // flex).
+        compliance_steer: [-0.02, 0.0],
+        compliance_camber: [0.02, 0.02],
+        recession: [0.1, 0.1],
+        recession_steer: [0.0, 0.0],
         pressure: [1.4, 1.4],
         max_steer: 0.38,
         // Next to none, as a single-seater's: it turns no tight corners, and at speed both
@@ -3140,6 +3208,13 @@ fn linnet() -> Car {
         // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
         // both steer the car out of a bend.
         bump_toe: [-1.0, 2.0],
+        // The bushings: a light roadster's, firm-ish. Toe-out at the front, toe-in at the
+        // rear under cornering (both steer the car out of a bend); none with the drive at
+        // the rear.
+        compliance_steer: [-0.12, 0.05],
+        compliance_camber: [0.12, 0.1],
+        recession: [1.5, 1.5],
+        recession_steer: [0.02, 0.0],
         // The rear's a little high for its load, for a touch more understeer.
         pressure: [2.25, 2.2],
         max_steer: 0.58,

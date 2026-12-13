@@ -441,9 +441,12 @@ fn a_held_key_at_speed_turns_to_the_grips_peak() {
 }
 
 /// A handbrake pulled for 0.3 s in a bend at 80 km/h (0.64–0.71 g) puts a rear-drive car
-/// 16–26° sideways; the front wheels let go catch it by themselves, swinging past
-/// straight once at most and only a degree or two, and a driver on the keys (0.25 s to
-/// react) catches it too. (Harlow 15.9° deepest, 0.3° back; Merrow 26.9°, 1.2°.)
+/// sideways; the front wheels let go catch it by themselves, swinging past straight once
+/// at most and only a degree or two, and a driver on the keys (0.25 s to react) catches it
+/// too. (Harlow 7.4° deepest, 0.3° back; Merrow 9.6°, 0.5°.) The bound on how deep was
+/// 10°: the bushings' compliance steer (the outside front toeing out under the side force)
+/// takes the Harlow's from 12.2° to 7.4° and the Merrow's from 14.9° to 9.6° (any of it:
+/// half the Harlow's front's gives 8.4°), so a slide is now 6° or more.
 #[test]
 fn a_handbrake_slide_is_caught() {
     for trim in ["harlow.5-0", "merrow.r80"] {
@@ -458,7 +461,7 @@ fn a_handbrake_slide_is_caught() {
         );
         println!("{trim}: alone {alone:?}, on keys {keys:?}");
         for (who, caught) in [("alone", alone), ("on keys", keys)] {
-            assert!(caught.deepest > 10.0, "{trim} {who}: a slide: {caught:?}");
+            assert!(caught.deepest > 6.0, "{trim} {who}: a slide: {caught:?}");
             assert!(
                 !caught.spun && caught.deepest < 35.0,
                 "{trim} {who}: {caught:?}"

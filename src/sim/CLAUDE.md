@@ -20,7 +20,10 @@ bot that floors it in a circle and catches the slide.
   throttle (its understeer gradient clearly positive). The levers that move it are the
   tires (a wider rear: the Harlow 2.3T's stagger) and the pressures; the anti-roll bars
   and static camber barely do, nor does the side view (anti-dive, anti-squat; a touch
-  more understeer); bump steer (`Chassis::bump_toe`) adds roll understeer. **Check it
+  more understeer); bump steer (`Chassis::bump_toe`) adds roll understeer; the
+  bushings' compliance steer (`Chassis::compliance_steer`) moves it most after the tires
+  (front toe-out and rear toe-in under the side force: compliance understeer; it also
+  takes depth from a handbrake slide, `a_handbrake_slide_is_caught`). **Check it
   at the limit and at speed too**
   (`balance_by_speed`: 0.95 of the grip, lifting off, up to 200 km/h): a car can
   understeer at half its grip and still spin there. The weight's balance moves it most

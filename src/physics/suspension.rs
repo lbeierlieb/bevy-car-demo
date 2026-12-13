@@ -12,6 +12,11 @@
 //! patch and driving through the shaft hold the body up (anti-dive, anti-lift,
 //! anti-squat) through the generalised force alone.
 //!
+//! The bushings give (`ArmGeometry::compliance_steer` and the rest): the tire's force, a
+//! little late (`BUSHING_LAG`), toes, cambers and moves the upright back from where the
+//! linkage puts it (`Give`, `CornerPose::given`), quasi-statically: a pose offset, no
+//! degree of freedom of its own.
+//!
 //! A live axle's two wheels sit on one beam: each corner's θ is its end's travel, and its
 //! pose takes the other end's too (`Partner`): the beam's tilt is both wheels' camber, it
 //! shifts sideways about its location (the roll centre) and yaws as the leaf springs move
@@ -46,6 +51,13 @@ const LEAF_DAMPING: f32 = 36.0;
 /// at the classic semi-trailing 20° the Bothy's inside rear wheel unloaded and locked
 /// braking hard while turning, `brakes_without_rear_lock_or_spinning`).
 const SEMI_TRAILING_SWEEP: f32 = 0.1;
+/// How long the bushings take to take up a changed tire force (s, a first-order lag; the
+/// time constant). Quick against anything one feels, yet several substeps long, so the
+/// give can't chatter against the tire's force from one substep to the next. The loop it
+/// closes with the tire's relaxation (force, toe, slip, force) has a gain well under one
+/// at the bushings' rates (a tire's cornering stiffness times the compliance steer: a
+/// tenth to a third), so it settles without ringing whatever the speed.
+pub const BUSHING_LAG: f32 = 0.005;
 
 /// How a corner's wheel is located: what moves it as the suspension travels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -138,6 +150,14 @@ pub struct ArmGeometry {
     /// height (rad/m; toe-out: less than nothing). In roll the outside wheel goes up and
     /// the inside one down, so it is roll steer too.
     pub toe_gain: f32,
+    /// What the bushings give, any linkage (see `Give`): the toe-in (rad) and the camber
+    /// (rad, the top out) per newton of the tire's force towards the car's middle
+    /// (compliance steer and camber), and how far the upright moves back (m) and toes in
+    /// (rad) per newton of it backwards (recession, and the toe change that comes with it).
+    pub compliance_steer: f32,
+    pub compliance_camber: f32,
+    pub recession: f32,
+    pub recession_steer: f32,
 }
 
 impl Default for ArmGeometry {
@@ -163,6 +183,10 @@ impl Default for ArmGeometry {
             side_centre: 0.0,
             ride: 0.0,
             toe_gain: 0.0,
+            compliance_steer: 0.0,
+            compliance_camber: 0.0,
+            recession: 0.0,
+            recession_steer: 0.0,
         }
     }
 }
@@ -228,6 +252,10 @@ impl ArmGeometry {
             side_centre: 0.0,
             ride: 0.0,
             toe_gain: 0.0,
+            compliance_steer: 0.0,
+            compliance_camber: 0.0,
+            recession: 0.0,
+            recession_steer: 0.0,
         }
     }
 
@@ -339,7 +367,46 @@ pub struct CornerPose {
     pub pitch: f32,
 }
 
+/// What the bushings give under the tire's force: the upright toed in (rad), cambered (rad,
+/// the top out) and moved back (m) from where the linkage puts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Give {
+    pub toe: f32,
+    pub camber: f32,
+    pub back: f32,
+}
+
+impl ArmGeometry {
+    /// What the bushings give under `force` (N): towards the car's middle, and backwards
+    /// (see `Corner::bushed`).
+    pub fn give(&self, [inward, back]: [f32; 2]) -> Give {
+        Give {
+            toe: self.compliance_steer * inward + self.recession_steer * back,
+            camber: self.compliance_camber * inward,
+            back: self.recession * back,
+        }
+    }
+}
+
 impl CornerPose {
+    /// The pose with the upright where the bushings' `give` puts it, on the `side` (+1
+    /// right, -1 left): turned about the hub (toe about the chassis' vertical, camber about
+    /// its length) and moved back with its ball joints. The arms' inner ends stay.
+    pub fn given(mut self, give: Give, side: f32) -> Self {
+        if give == Give::default() {
+            return self;
+        }
+        let turn =
+            Quat::from_rotation_y(side * give.toe) * Quat::from_rotation_z(-side * give.camber);
+        let back = Vec3::Z * give.back;
+        self.upright = turn * self.upright;
+        self.wheel_center += back;
+        self.lower_ball += back;
+        self.upper_ball += back;
+        self.camber += give.camber;
+        self
+    }
+
     /// The point on the upright that sits at the bottom of the tire.
     pub fn contact_point(&self, radius: f32) -> Vec3 {
         self.wheel_center + self.upright * Vec3::new(0.0, -radius, 0.0)
@@ -624,10 +691,14 @@ const EPS: f32 = 1e-4;
 
 impl Derivatives {
     fn at(axle: &AxleSetup, theta: f32, steer: f32, side: f32, axle_z: f32) -> Self {
+        Self::given(axle, theta, steer, side, axle_z, Give::default())
+    }
+
+    /// With the bushings' `give`.
+    fn given(axle: &AxleSetup, theta: f32, steer: f32, side: f32, axle_z: f32, give: Give) -> Self {
         let r = axle.tire.radius;
-        let pose = axle.geometry.pose(theta, steer, side, axle_z);
-        let plus = axle.geometry.pose(theta + EPS, steer, side, axle_z);
-        let minus = axle.geometry.pose(theta - EPS, steer, side, axle_z);
+        let pose = |t: f32| axle.geometry.pose(t, steer, side, axle_z).given(give, side);
+        let (pose, plus, minus) = (pose(theta), pose(theta + EPS), pose(theta - EPS));
         Self {
             center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
             contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
@@ -637,10 +708,20 @@ impl Derivatives {
         }
     }
 
-    /// A live axle's end's, its other end held at `other`.
-    fn with(axle: &AxleSetup, theta: f32, other: f32, steer: f32, side: f32, axle_z: f32) -> Self {
+    /// A live axle's end's, its other end held at `other`, with the bushings' `give`.
+    #[allow(clippy::too_many_arguments)]
+    fn with(
+        axle: &AxleSetup,
+        theta: f32,
+        other: f32,
+        steer: f32,
+        side: f32,
+        axle_z: f32,
+        give: Give,
+    ) -> Self {
         let r = axle.tire.radius;
-        let pose = |t: f32| axle.geometry.pose_with(t, other, steer, side, axle_z);
+        let pose =
+            |t: f32| (axle.geometry.pose_with(t, other, steer, side, axle_z)).given(give, side);
         let (plus, minus) = (pose(theta + EPS), pose(theta - EPS));
         Self {
             center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
@@ -786,6 +867,10 @@ pub struct Corner {
     /// leaf (rad, positive turned by the drive) and how fast.
     pub windup: f32,
     pub windup_rate: f32,
+    /// The tire's force the bushings have taken up (N, in the chassis' frame: towards the
+    /// car's middle, and backwards), lagging the tire's by `BUSHING_LAG`; what they give
+    /// for it is `ArmGeometry::give`.
+    pub bushed: [f32; 2],
 }
 
 impl Corner {
@@ -815,6 +900,7 @@ impl Corner {
             travel: 0.0,
             windup: 0.0,
             windup_rate: 0.0,
+            bushed: [0.0; 2],
         }
     }
 
@@ -859,12 +945,14 @@ impl Corner {
         };
         let tire = &axle.tire;
         let (theta, steer, side, z) = (self.theta, self.steer, self.side, self.axle_z);
+        // The upright where the bushings have it under the tire's force so far.
+        let give = axle.geometry.give(self.bushed);
         let (d, coupling) = match partner {
             Some(p) => (
-                Derivatives::with(axle, theta, p.theta, steer, side, z),
+                Derivatives::with(axle, theta, p.theta, steer, side, z, give),
                 Some(Coupling::of(axle, theta, self.theta_dot, p, steer, side, z)),
             ),
-            None => (Derivatives::at(axle, theta, steer, side, z), None),
+            None => (Derivatives::given(axle, theta, steer, side, z, give), None),
         };
         let pose = d.pose;
         let to_world = |p: Vec3| chassis.position + chassis.rotation * p;
@@ -1121,6 +1209,17 @@ impl Corner {
 
         self.pose = pose;
         self.travel = travel;
+        self.take_up(to_local * tire_force, dt);
+    }
+
+    /// The bushings take up the tire's force `local` (N, in the chassis' frame) over `dt`,
+    /// `BUSHING_LAG` late (stepped implicitly: steady for any step).
+    pub fn take_up(&mut self, local: Vec3, dt: f32) {
+        let share = dt / (BUSHING_LAG + dt);
+        let now = [-self.side * local.x, local.z];
+        for (bushed, now) in self.bushed.iter_mut().zip(now) {
+            *bushed += (now - *bushed) * share;
+        }
     }
 }
 
@@ -1150,6 +1249,7 @@ crate::snapshot::snapshot!(Corner {
     travel,
     windup,
     windup_rate,
+    bushed,
 });
 
 crate::snapshot::snapshot!(Contact {
@@ -1351,6 +1451,88 @@ mod tests {
                     toe(t)
                 );
             }
+        }
+    }
+
+    /// The bushings: under a steady tire force each corner toes, cambers and moves back by
+    /// its coefficients times the force (both sides alike, mirrored), and takes the force
+    /// up `BUSHING_LAG` late. Fed a force at a factor, it gives that factor of it.
+    #[test]
+    fn the_bushings_give_by_the_tires_force() {
+        let mut g = ArmGeometry::strut();
+        let per_kn = |degrees: f32| degrees.to_radians() / 1000.0;
+        g.compliance_steer = per_kn(-0.15);
+        g.compliance_camber = per_kn(0.15);
+        g.recession = 2.0e-6;
+        g.recession_steer = per_kn(0.03);
+        let a = AxleSetup {
+            geometry: g,
+            ..axle()
+        };
+        let theta = g.design_angle();
+        let dt = 1.0 / 1200.0;
+        // 4 kN towards the car's middle, 3 kN back (braking).
+        let (inward, back) = (4000.0, 3000.0);
+        for side in [-1.0, 1.0] {
+            let mut corner = Corner::new(&a, side, 0.0, true);
+            let force = Vec3::new(-side * inward, 0.0, back);
+            // One lag's time in: about 60 % taken up (stepped implicitly).
+            let lag = (BUSHING_LAG / dt).round() as usize;
+            for _ in 0..lag {
+                corner.take_up(force, dt);
+            }
+            let share = corner.bushed[0] / inward;
+            assert!((0.55..0.7).contains(&share), "{share}");
+            for _ in 0..200 {
+                corner.take_up(force, dt);
+            }
+            assert!(
+                (corner.bushed[0] - inward).abs() < 1.0,
+                "{:?}",
+                corner.bushed
+            );
+            assert!((corner.bushed[1] - back).abs() < 1.0, "{:?}", corner.bushed);
+            let rigid = g.pose(theta, 0.0, side, 0.0);
+            let given = rigid.given(g.give(corner.bushed), side);
+            // Toe-in: the heading towards the car's middle; camber: the axle's lean up
+            // outwards.
+            let toe = |p: &CornerPose| {
+                let forward = p.upright * Vec3::NEG_Z;
+                (-side * forward.x).atan2(-forward.z)
+            };
+            let camber = |p: &CornerPose| -side * (p.upright * Vec3::X).y.asin();
+            let toed = toe(&given) - toe(&rigid);
+            let wanted = g.compliance_steer * inward + g.recession_steer * back;
+            assert!(
+                (toed - wanted).abs() < 0.02 * wanted.abs(),
+                "{side}: {toed} {wanted}"
+            );
+            let cambered = camber(&given) - camber(&rigid);
+            let wanted = g.compliance_camber * inward;
+            assert!(
+                (cambered - wanted).abs() < 0.02 * wanted.abs(),
+                "{side}: {cambered} {wanted}"
+            );
+            assert!((given.camber - rigid.camber - wanted).abs() < 1e-6);
+            let moved = given.wheel_center - rigid.wheel_center;
+            assert!(
+                (moved - Vec3::Z * g.recession * back).length() < 1e-6,
+                "{moved}"
+            );
+            // At a factor (a stiffer part's), that factor of it.
+            let mut stiff = g;
+            for coefficient in [
+                &mut stiff.compliance_steer,
+                &mut stiff.compliance_camber,
+                &mut stiff.recession,
+                &mut stiff.recession_steer,
+            ] {
+                *coefficient *= 0.4;
+            }
+            let (all, part) = (g.give(corner.bushed), stiff.give(corner.bushed));
+            assert!((part.toe - 0.4 * all.toe).abs() < 1e-9);
+            assert!((part.camber - 0.4 * all.camber).abs() < 1e-9);
+            assert!((part.back - 0.4 * all.back).abs() < 1e-9);
         }
     }
 

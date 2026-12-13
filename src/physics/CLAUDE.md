@@ -76,6 +76,22 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     steer next to the static toe, no state. Rolling, the outside wheel goes up and the
     inside one down, so it is roll steer too: toe-out in bump at the front and toe-in at
     the rear both steer the car out of a bend (roll understeer, a stability lever).
+  - **Bushings (compliance)** (`Chassis::compliance_steer`, `compliance_camber`,
+    `recession`, `recession_steer`, per axle, any linkage; `ArmGeometry::give`,
+    `CornerPose::given`): the tire's force in the chassis' frame (towards the car's
+    middle, and backwards) toes, cambers and moves the upright back from where the
+    linkage puts it, quasi-statically: no degree of freedom, a pose offset only, so the
+    tire's slip and the virtual-work routing take it up with no new force code. The force
+    is taken up `BUSHING_LAG` late (`Corner::bushed`, state; stepped implicitly), so it
+    can't chatter against the tire from one substep to the next; the loop with the
+    tire's relaxation has a gain well under one. The offset's own rate isn't in the
+    hub's velocity (a recession moving the patch back isn't a slip), so impacts aren't
+    harsher for it. Toe-out at the outside front and toe-in at the outside rear under
+    cornering are compliance understeer, **the biggest balance lever after the tires**
+    (it roughly doubled every road car's understeer gradient); the Corwin's leaves and
+    the Bothy's trailing arms toe out at the rear (compliance oversteer, small). Linear
+    in the force, so toe with braking at a driven rear would be toe-out under power:
+    the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`).
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.

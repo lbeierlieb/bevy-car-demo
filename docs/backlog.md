@@ -453,9 +453,16 @@ On real hardware, by ear, by eye:
 - The Corwin's live axle held on its brakes on a slope settles with its leaves wound, how
   far depending on how it landed (with a little front anti-dive the rear stood 4 cm
   down, so its front has no side view): `every_car_stands_on_its_wheels_and_pulls_away`.
-- To tune by driving: the side view's anti-dive, anti-lift and anti-squat and the bump
-  steer per chassis (`Chassis::side_angle`, `side_arm`, `bump_toe`; printer
-  `anti_geometry`) ("Cars").
+- To tune by driving: the side view's anti-dive, anti-lift and anti-squat, the bump
+  steer and the bushings' compliance per chassis (`Chassis::side_angle`, `side_arm`,
+  `bump_toe`, `compliance_steer` and the rest; printer `anti_geometry`) ("Cars"). The
+  compliance roughly doubled every road car's understeer gradient at half grip (realistic
+  magnitudes, but a big change in feel).
+- The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift
+  into second peaks at 885 N·m or anywhere up to 1480 by chance, against the 1500 they
+  take (`factory_cars_keep_their_shafts` holds them only to that there).
+- Bushings: harder ones pass no more bump harshness to the force feedback or the rumble
+  (no fore-aft degree of freedom, the give's rate isn't a slip; see "Cars").
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
   is the body's lean coming late visible?
 - Map's edge: from inside, the face of earth isn't seen ("The map's edge").

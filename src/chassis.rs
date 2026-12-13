@@ -172,6 +172,16 @@ pub struct Chassis {
     /// Bump steer front and rear (wishbones and struts; see `ArmGeometry::toe_gain`): toe-in
     /// per metre of travel (degrees/m; toe-out: less than nothing).
     pub bump_toe: [f32; 2],
+    /// The rubber bushings' give front and rear, any linkage (see `ArmGeometry::give`):
+    /// compliance steer, toe-in per kN of the tire's force towards the car's middle
+    /// (degrees/kN; toe-out: less than nothing; at the front toe-out steers the car out of
+    /// a bend, at the rear toe-in); compliance camber (degrees/kN of it, the top going out); recession, how far the
+    /// upright moves back per kN of the tire's force backwards (mm/kN, braking and
+    /// impacts), and the toe-in that comes with it (degrees/kN).
+    pub compliance_steer: [f32; 2],
+    pub compliance_camber: [f32; 2],
+    pub recession: [f32; 2],
+    pub recession_steer: [f32; 2],
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],
