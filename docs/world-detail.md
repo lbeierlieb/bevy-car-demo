@@ -1,0 +1,95 @@
+# Plan: a more detailed world
+
+Make the map more immersive with what's really there: small and tall objects, power
+lines, pitches and cemeteries, solar parks from OpenStreetMap; real trees, hedges,
+buildings and ground from the Bavarian survey data. Phases run one after another, each
+by an agent of its own; a phase done moves what's worth knowing into the topic notes
+and is marked done here. The plan is deleted when all are done (open ends to the
+backlog).
+
+## Decisions for every phase
+
+- Everything comes from the map and is baked into the terrain file (user's decision):
+  server and game agree; solid things go into `obstacles::build`.
+- Solid (user's decision): pylons, transformer stations, turbine and mast bases,
+  crosses, shrines, bus shelters and sign poles, goals, gravestones, hunting stands. Not
+  solid: wires, pitch lines, solar panels' tops (their posts are solid).
+- The keep-outs apply (roads, drives, races' grids and checkpoints); a mapped object on a
+  road moves to the verge. If an AI or event test fails over a new object, fix the
+  keep-outs, never the test (user's decision).
+- Objects are drawn in code as `src/things.rs` does, on both building detail levels
+  (user's decision).
+- Survey data (Bayerische Vermessungsverwaltung, CC BY 4.0) only ever feeds the bake,
+  boiled down once per tile into small cached products so the bake stays within its
+  memory; the game never downloads it (user's decision).
+- No limit on the terrain file's or the web download's size (user's decision).
+- The phases go in the order listed (user's decision).
+
+## Read first (every phase)
+
+- "Map editing" in `src/editor/CLAUDE.md` and its mapping guide in
+  `src/editor/NOTES-reference.md` (which tags the bake reads, `bake detail`, the survey
+  tiles), `src/osm.rs` (`KEEP`), `src/terrain/format.rs` (what the bake and the game
+  share).
+- The garden things as the model for objects: `tools/bake/src/things.rs` and
+  `src/things.rs` (format, keep-outs, drawing, solid boxes), street lanterns
+  (`tools/bake/src/lanterns.rs`, `src/lanterns.rs`).
+- Re-bake Gerach after a bake change and commit `assets/gerach.terrain`; compare a
+  refactor's output with a bake of the code before it, not with the asset.
+
+## Phases
+
+0. **Plumbing** (in progress). OSM's objects of the new kinds in `map/gerach.osm` (`bake
+   detail`; the keys in `KEEP`, each in the mapping guide), the survey tile fetcher
+   (`bake tiles`, `bake fetch`), the attribution in the README.
+1. **Small objects from OSM**: wayside crosses, shrines, memorials, bus stops (a sign
+   pole; a shelter where tagged or mapped, else hashed), hunting stands
+   (`amenity=hunting_stand`). No maypoles (user's decision: none mapped, leave out).
+   Designs the objects' format in the terrain file. Read: the things above,
+   `src/obstacles.rs`.
+2. **Tall things**: masts, towers, small transformer stations (`power=substation`), the
+   wind turbine (the only one on the map: its rotor turns, red aviation lights at night;
+   no distant turbines beyond the map, more come later). Read: the `visuals` skill's
+   night.md (lights).
+3. **Power lines**: lattice towers and wooden poles turned to the line, sagging wires,
+   insulators; lines run on past the map's edge. Read: "The map's edge".
+4. **Sport pitches and cemeteries**: pitch markings, goals, tennis nets, running tracks;
+   cemeteries as a land use class, graves in hashed rows, hedges, cypresses. Read:
+   `src/terrain/mesh.rs` (the classes' colours), `land_class` in `tools/bake/src/main.rs`.
+5. **Solar parks**: ground-mounted panel rows and their fences; rooftop panels where
+   tagged. Read: `src/buildings.rs`.
+6. **Real trees and hedges** from the surface model (DOM20 minus DGM1, the nDSM): crowns
+   (position, height, width) and hedge lines replace the generated ones of
+   `tools/bake/src/country.rs` and the garden trees; the game still grows its own trees
+   in forests. Read: "The open country", `src/trees.rs`.
+7. **LoD2 buildings**: matched to OSM outlines by overlap, real walls and roof faces;
+   windows, half-timbering and lit windows on any wall shape; collision as several
+   boxes; unmatched houses keep the fitted box. OSM stays the authority for what exists;
+   plots, gardens and clearance keep OSM's outlines. Read: `tools/bake/src/houses.rs`,
+   `src/buildings.rs`, the `visuals` skill's night.md.
+8. **Ground from aerial photos** (DOP40): field strips and crop choice from the photo,
+   real tracks across fields, a subtle per-cell (2 m) tint of the class colour (user's
+   decision: facts and a subtle tint, the flat-shaded style kept, no photo textures).
+   Read: "Fields", the `visuals` skill's crops.md, `src/terrain/mesh.rs`.
+9. **Map data streaming on the web** (queued last, the user's request). Today the web
+   game has no map built in: it downloads the whole terrain file from the server over
+   the game connection in pieces (`ToServer::MapPiece`, `src/net/map_file.rs`), caches
+   it and parses it whole into RAM; only the meshes stream per chunk
+   (`src/scenery.rs`). After phase 8 the file is much bigger. First measure (the file's
+   size, the wasm heap after the parse, the first join's download time); then, if worth
+   it, serve the map per chunk over HTTP (e.g. the server's nginx), cache it in the
+   browser's persistent storage, keep only chunks near the player in memory, with a
+   small whole-map layer for what needs all of it (the map (M), rescue, the edges). The
+   306 MB "general mesh slab" in the `visuals` skill's night.md is a sandbox artefact
+   (Vulkan with WebGL 2's limits), not a sign the map must stream.
+
+## What's in the data (phase 0's counts, Gerach's chunks)
+
+OSM in the area: 3 high-voltage lines with 56 towers, 48 minor lines with 393 poles,
+one wind turbine, about 5 ground-mounted solar plants (400 solar entries with the
+rooftop ones), 126 wayside crosses, 36 shrines, 55 memorials, 8 masts, 10 towers, 113
+bus stops, 70 pitches, 24 cemeteries, 166 hunting stands, 67 substations.
+
+Survey tiles (1 km, named by their south-west corner in UTM kilometres, zone 32):
+LoD2 CityGML (about 7.5 MB a tile), DOP40 (about 17 MB), DOM20 (about 43 MB), DGM1 as
+the bake has always used it. `bake fetch` takes them into `tools/bake/cache`.
