@@ -131,8 +131,13 @@ pub struct ArmGeometry {
     /// shafts along the hub's (anti-squat), see `Corner::step`.
     pub side_swing: f32,
     pub side_centre: f32,
-    /// The travel at the car's ride height (m, up): the side view counts from there.
+    /// The travel at the car's ride height (m, up): the side view and the bump steer count
+    /// from there.
     pub ride: f32,
+    /// A wishbone's or strut's bump steer: its toe-in per metre of travel from the ride
+    /// height (rad/m; toe-out: less than nothing). In roll the outside wheel goes up and
+    /// the inside one down, so it is roll steer too.
+    pub toe_gain: f32,
 }
 
 impl Default for ArmGeometry {
@@ -157,6 +162,7 @@ impl Default for ArmGeometry {
             side_swing: 0.0,
             side_centre: 0.0,
             ride: 0.0,
+            toe_gain: 0.0,
         }
     }
 }
@@ -221,6 +227,7 @@ impl ArmGeometry {
             side_swing: 0.0,
             side_centre: 0.0,
             ride: 0.0,
+            toe_gain: 0.0,
         }
     }
 
@@ -408,8 +415,9 @@ impl ArmGeometry {
         };
         let (lower_ball, upper_ball) = (on_axis(l.lower_ball), on_axis(l.upper_ball));
         // Steering turns the upright about the kingpin axis through both ball joints, from
-        // its toe angle (positive steer turns left, towards -x, the left side).
-        let steer = steer + side * g.static_toe;
+        // its toe angle, which bump steer changes with the travel (positive steer turns left,
+        // towards -x, the left side).
+        let steer = steer + side * (g.static_toe + g.toe_gain * travel);
         let steer = Quat::from_axis_angle((upper_ball - lower_ball).normalize(), steer);
         let wheel_center = pitched(to_3d(l.wheel_center));
         CornerPose {
@@ -1316,6 +1324,36 @@ mod tests {
             assert!(lifted.pitch.abs() < 1e-4, "{}", lifted.pitch);
         }
     }
+
+    /// Bump steer: each wheel toes in by its gain per metre it goes up from the ride
+    /// height (both sides alike, mirrored), on top of its static toe.
+    #[test]
+    fn bump_steer_toes_the_wheels_by_the_travel() {
+        let mut g = ArmGeometry::strut();
+        g.static_toe = 0.2f32.to_radians();
+        g.toe_gain = 4f32.to_radians();
+        g.ride = 0.01;
+        let theta = g.design_angle();
+        let rise = |t: f32| g.pose(t, 0.0, 1.0, 0.0).wheel_center.y - g.wheel_center.y;
+        for side in [-1.0, 1.0] {
+            // A wheel's toe-in: its heading towards the car's middle.
+            let toe = |t: f32| {
+                let forward = g.pose(t, 0.0, side, 0.0).upright * Vec3::NEG_Z;
+                (-side * forward.x).atan2(-forward.z)
+            };
+            for t in [theta - 0.05, theta, theta + 0.05] {
+                let wanted = g.static_toe + g.toe_gain * (rise(t) - g.ride);
+                // (Turned about the leaning steering axis, the heading turns a little less.)
+                let off = (toe(t) - wanted).abs();
+                assert!(
+                    off < 0.03 * wanted.abs() + 1e-5,
+                    "{side}: {} {wanted}",
+                    toe(t)
+                );
+            }
+        }
+    }
+
     #[test]
     fn preload_compresses_spring() {
         let a = axle();

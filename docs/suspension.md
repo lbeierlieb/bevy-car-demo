@@ -16,9 +16,9 @@ items go to `docs/backlog.md` and this file is deleted.
   (`(to_local * tire_force).dot(d.contact)` in `Corner::step`), so any geometry that moves
   the patch gets its force effects with no new force code; the drive shaft's torque works
   through the upright's pitch (`d.pitch`).
-- Roll steer only on the live axle. Steering is parallel. The joints are rigid. The
-  damper is linear, the same both ways. Springs are linear, with a hard `BUMP_STOP` past
-  `TRAVEL_LIMIT`.
+- Toe changes with travel (bump and roll steer, `ArmGeometry::toe_gain`). Steering is
+  parallel. The joints are rigid. The damper is linear, the same both ways. Springs are
+  linear, with a hard `BUMP_STOP` past `TRAVEL_LIMIT`.
 
 ## Approach (user's decision)
 
@@ -34,9 +34,9 @@ feels; their mass goes into the corner's generalised inertia instead.
    Claude's, to tune by driving; the semi-trailing arm and the live axle keep their own
    side view; the arms' mass isn't in the corner's inertia (skipped: by estimate a few
    per cent of the unsprung mass, a wheel-hop frequency a per cent or two lower).
-2. **Toe curves: bump steer and roll steer.** A toe change per metre of travel per axle,
-   in the pose's steer, no state. Rear toe-in in bump as a stability lever; a little
-   front bump steer.
+2. **Toe curves: done** (see "Cars"). Left open: the numbers per chassis are Claude's, to
+   tune by driving; linear only (no curve), and the semi-trailing arm and the live axle
+   keep their own.
 3. **Ackermann.** A per-chassis percentage; the steer split per front corner in
    `sim/mod.rs`; the rack takes each front wheel's own sweep rate. Little or none (or
    reverse) with the modified knuckles / on the Drift trim.

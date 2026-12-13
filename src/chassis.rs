@@ -169,6 +169,9 @@ pub struct Chassis {
     /// wheel's radius over this).
     pub side_angle: [f32; 2],
     pub side_arm: [f32; 2],
+    /// Bump steer front and rear (wishbones and struts; see `ArmGeometry::toe_gain`): toe-in
+    /// per metre of travel (degrees/m; toe-out: less than nothing).
+    pub bump_toe: [f32; 2],
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],

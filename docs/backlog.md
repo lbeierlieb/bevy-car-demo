@@ -454,8 +454,9 @@ On real hardware, by ear, by eye:
 - The Corwin's live axle held on its brakes on a slope settles with its leaves wound, how
   far depending on how it landed (with a little front anti-dive the rear stood 4 cm
   down, so its front has no side view): `every_car_stands_on_its_wheels_and_pulls_away`.
-- To tune by driving: the side view's anti-dive, anti-lift and anti-squat per chassis
-  (`Chassis::side_angle`, `side_arm`; printer `anti_geometry`) ("Cars").
+- To tune by driving: the side view's anti-dive, anti-lift and anti-squat and the bump
+  steer per chassis (`Chassis::side_angle`, `side_arm`, `bump_toe`; printer
+  `anti_geometry`) ("Cars").
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
   is the body's lean coming late visible?
 - Map's edge: from inside, the face of earth isn't seen ("The map's edge").

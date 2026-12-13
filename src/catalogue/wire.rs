@@ -175,6 +175,7 @@ fields!(Chassis {
     caster,
     side_angle,
     side_arm,
+    bump_toe,
     pressure,
     max_steer,
     wheel_range,

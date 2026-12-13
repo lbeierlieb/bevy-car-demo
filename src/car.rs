@@ -510,6 +510,7 @@ impl CarSetup {
                 geometry.side_centre = geometry.wheel_center.y - radius + arm * angle.tan();
             }
             geometry.ride = -build.ride_height[i] / 1000.0;
+            geometry.toe_gain = chassis.bump_toe[i].to_radians();
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();
             let unsprung_mass = unsprung(i);

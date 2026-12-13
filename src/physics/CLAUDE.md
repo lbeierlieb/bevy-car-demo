@@ -63,6 +63,11 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     lowered car keeps its caster and its anti figures shift only as its travel does.
     The arms' own mass isn't in the corner's inertia (a few per cent of the unsprung
     mass, nothing to feel). Printer: `anti_geometry`.
+  - **Bump steer** (`Chassis::bump_toe`, per axle; `ArmGeometry::toe_gain`; wishbones
+    and struts only): toe-in per metre of travel from the ride height, in the pose's
+    steer next to the static toe, no state. Rolling, the outside wheel goes up and the
+    inside one down, so it is roll steer too: toe-out in bump at the front and toe-in at
+    the rear both steer the car out of a bend (roll understeer, a stability lever).
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.

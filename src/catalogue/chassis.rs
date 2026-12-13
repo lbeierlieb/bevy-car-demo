@@ -626,6 +626,9 @@ fn harlow() -> Car {
         // rising for anti-squat.
         side_angle: [4.0, 12.0],
         side_arm: [3.5, 2.5],
+        // A little toe-out in bump at the front (roll understeer); none at the rear (with
+        // toe-in in bump the power-slide bot in third left the 5.0 in a steady drift).
+        bump_toe: [-1.0, 0.0],
         pressure: [2.4, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -936,6 +939,9 @@ fn corwin() -> Car {
         // axle has its leaves' own.
         side_angle: [0.0, 0.0],
         side_arm: [0.0, 0.0],
+        // A little toe-out in bump at the front (roll understeer); the live axle has its
+        // own roll steer.
+        bump_toe: [-1.0, 0.0],
         pressure: [2.5, 2.2],
         max_steer: 0.52,
         wheel_range: 540.0,
@@ -1174,6 +1180,9 @@ fn bothy() -> Car {
         // own.
         side_angle: [4.0, 0.0],
         side_arm: [7.0, 0.0],
+        // A little toe-out in bump at the front (roll understeer); the trailing arms have
+        // their own.
+        bump_toe: [-1.0, 0.0],
         pressure: [2.65, 2.1],
         max_steer: 0.58,
         wheel_range: 540.0,
@@ -1397,6 +1406,9 @@ fn aldine() -> Car {
         // still rises (anti-lift pulling away); some anti-lift at the rear braking.
         side_angle: [4.0, 8.0],
         side_arm: [7.0, 3.0],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         pressure: [2.6, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1622,6 +1634,9 @@ fn tessel() -> Car {
         // still rises (anti-lift pulling away); some anti-lift at the rear braking.
         side_angle: [4.0, 8.0],
         side_arm: [7.0, 3.0],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         pressure: [2.55, 1.95],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -1842,6 +1857,9 @@ fn vireo() -> Car {
         // still rises (anti-lift pulling away); some anti-lift at the rear braking.
         side_angle: [4.0, 8.0],
         side_arm: [7.0, 3.0],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         pressure: [2.45, 2.1],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2063,6 +2081,9 @@ fn pipit() -> Car {
         // trailing arms have their own).
         side_angle: [4.0, 10.0],
         side_arm: [7.0, 2.5],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend (the rear's for the wide wishbones).
+        bump_toe: [-1.0, 2.0],
         pressure: [2.4, 2.0],
         max_steer: 0.55,
         wheel_range: 540.0,
@@ -2301,6 +2322,9 @@ fn shrike() -> Car {
         // hunted launching the 3.6).
         side_angle: [4.0, 8.0],
         side_arm: [3.5, 2.5],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         pressure: [2.0, 2.15],
         max_steer: 0.56,
         wheel_range: 450.0,
@@ -2686,6 +2710,9 @@ fn merrow() -> Car {
         // anti-squat.
         side_angle: [4.0, 12.0],
         side_arm: [3.5, 2.5],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         pressure: [2.1, 1.85],
         max_steer: 0.5,
         wheel_range: 540.0,
@@ -2880,6 +2907,8 @@ fn skerry() -> Car {
         // A single-seater's: little of either.
         side_angle: [2.0, 6.0],
         side_arm: [3.0, 4.0],
+        // Little: a single-seater's, a touch of toe-in in bump at the rear.
+        bump_toe: [0.0, 1.0],
         pressure: [1.4, 1.4],
         max_steer: 0.38,
         wheel_range: 240.0,
@@ -3087,6 +3116,9 @@ fn linnet() -> Car {
         // for anti-squat.
         side_angle: [4.0, 12.0],
         side_arm: [3.5, 2.5],
+        // A little toe-out in bump at the front, toe-in in bump at the rear: as it rolls,
+        // both steer the car out of a bend.
+        bump_toe: [-1.0, 2.0],
         // The rear's a little high for its load, for a touch more understeer.
         pressure: [2.25, 2.2],
         max_steer: 0.58,
