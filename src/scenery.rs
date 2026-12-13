@@ -68,6 +68,7 @@ impl Plugin for SceneryPlugin {
             crate::water::WaterPlugin,
             crate::wind::WindPlugin,
             crate::crops::CropsPlugin,
+            crate::things::tall::TallPlugin,
         ))
         .add_message::<Reload>()
         .add_systems(Startup, setup)

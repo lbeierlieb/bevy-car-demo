@@ -52,10 +52,14 @@ backlog).
    drawn in `src/things/` (a module per phase beside `wayside.rs`, dispatched in
    `things::draw`, its shadow in `things::casts`); solid by its `BOX` with no more
    code. The file's layout doesn't change, so a new kind needs no version bump.
-2. **Tall things**: masts, towers, small transformer stations (`power=substation`), the
-   wind turbine (the only one on the map: its rotor turns, red aviation lights at night;
-   no distant turbines beyond the map, more come later). Read: the `visuals` skill's
-   night.md (lights).
+2. **Tall things** (done): masts, towers, flagpoles, transformer stations (kiosks, old
+   towers, a substation's fenced yard), the power's mapped buildings drawn as theirs,
+   the wind turbine kind (none placed: the only one is north of the chunks); see "Tall
+   things" in `src/editor/CLAUDE.md`, the mapping guide, and the `visuals` skill (far
+   copies, aviation lights). **What later phases reuse**: `src/things/tall.rs`' far
+   copies (anything from `FAR` tall is seen past its chunk; phase 3's lattice towers
+   are) and its one aviation lights mesh; a yard's fence is a fence the bake makes
+   (`tall::Tall::fences`, into the generated fences before the gaps are cut).
 3. **Power lines**: lattice towers and wooden poles turned to the line, sagging wires,
    insulators; lines run on past the map's edge. Read: "The map's edge".
 4. **Sport pitches and cemeteries**: pitch markings, goals, tennis nets, running tracks;
@@ -100,9 +104,8 @@ platforms); 29 shelters; 118 hunting stands; 5 masts, 9 towers; 65 pitches and 8
 tracks with `sport`; 20 cemeteries.
 - The only wind turbine near (`generator:source=wind`, a 5.5 MW Enercon of 2025, OSM
   node 12660891537 at 50.1051, 10.8351) stands about 1.5 km north of the map's chunks,
-  so it is not in the map file; three older ones nearby are disused. Phase 2 must add
-  its chunks (or place it past the edge) to have one; its `height:hub` (166 m) isn't
-  kept yet.
+  so it is not in the map file; three older ones nearby are disused. Phase 2 placed
+  none (the backlog); `height:hub` is kept since, for when its chunks are added.
 
 Survey tiles (named by their south-west corner in UTM kilometres, zone 32): DGM1,
 DOP40 (about 17 MB a tile) and DOM20 (about 43 MB) 1 km; LoD2 CityGML 2 km at even

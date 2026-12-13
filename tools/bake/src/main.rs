@@ -42,6 +42,7 @@ mod sidewalks;
 mod smooth;
 mod split;
 mod survey;
+mod tall;
 mod terrain;
 mod things;
 mod underpass;
@@ -1749,7 +1750,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .map(|(b, front)| gardens::House {
             id: building_id(b.source),
             outline: &b.points,
-            kind: b.kind,
+            kind: houses::for_plots(b.kind),
             may: b.garden && !b.piece,
             front: *front,
         })
@@ -1808,7 +1809,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         // room for them.
         let inside = |p: Point| chunks.has(p);
         let mut placer = wayside::Placer::new(&map, &all, &plots.gates, &races, &inside);
-        let wayside = wayside::wayside(&osm, &frame, &mut placer);
+        let mut wayside = wayside::wayside(&osm, &frame, &mut placer);
+        // The tall things (masts, towers, turbines) and transformer stations, the
+        // substations' yards fenced.
+        let tall = tall::tall(&osm, &frame, &mut placer);
+        wayside.extend(tall.placed);
+        generated.extend(tall.fences);
         gardens.plants.retain(|p| {
             (wayside.things.iter()).all(|t| {
                 let room = format::thing::REACH[t.kind as usize] + 1.0;

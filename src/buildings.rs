@@ -47,6 +47,12 @@ pub enum BuildingKind {
     Church,
     /// Schools, shops, offices, industry: plainer and bigger.
     Plain,
+    /// An old transformer tower ("Turmstation", `building=transformer_tower`): tall and
+    /// narrow, brick or rendered, a pyramid or hipped roof, no windows, a steel door.
+    TransformerTower,
+    /// A transformer station's or substation's building (`power=substation`): low, plain,
+    /// no windows, steel doors.
+    Station,
 }
 
 impl BuildingKind {
@@ -59,6 +65,8 @@ impl BuildingKind {
             Self::Shed,
             Self::Church,
             Self::Plain,
+            Self::TransformerTower,
+            Self::Station,
         ]
         .get(usize::from(byte))
         .copied()
@@ -130,6 +138,14 @@ const RENDER: [[f32; 4]; 10] = [
     [0.75, 0.75, 0.72, 1.0],
     [0.88, 0.86, 0.80, 1.0],
 ];
+/// Old transformer towers' bricks.
+const BRICK: [[f32; 4]; 3] = [
+    [0.45, 0.17, 0.11, 1.0],
+    [0.52, 0.24, 0.15, 1.0],
+    [0.38, 0.16, 0.12, 1.0],
+];
+/// The power's buildings' steel doors.
+const STEEL_DOOR: [f32; 4] = [0.36, 0.38, 0.38, 1.0];
 /// Plain buildings: greys, white, beige.
 const PLAIN: [[f32; 4]; 4] = [
     [0.78, 0.78, 0.76, 1.0],
@@ -309,6 +325,8 @@ impl Shell {
             // Barns are tall, a church's nave taller: in storeys' height.
             BuildingKind::Barn => 2.0 + roll(building, 1),
             BuildingKind::Church => 3.0 + roll(building, 1),
+            BuildingKind::TransformerTower => 2.9 + 0.6 * roll(building, 1),
+            BuildingKind::Station => 0.95,
             BuildingKind::Plain if area > 400.0 => 3.0,
             BuildingKind::Plain => 2.0,
             // Town blocks (pieces of split outlines) have three.
@@ -328,6 +346,10 @@ impl Shell {
             Some(shape) => shape,
             None => match kind {
                 BuildingKind::Garage => RoofShape::Flat,
+                BuildingKind::TransformerTower if r < 0.6 => RoofShape::Pyramidal,
+                BuildingKind::TransformerTower => RoofShape::Hipped,
+                BuildingKind::Station if r < 0.6 => RoofShape::Flat,
+                BuildingKind::Station => RoofShape::Gabled,
                 BuildingKind::Shed if area < 12.0 || r < 0.5 => RoofShape::Flat,
                 BuildingKind::Shed => RoofShape::Gabled,
                 BuildingKind::Plain if r < 0.7 => RoofShape::Flat,
@@ -345,7 +367,9 @@ impl Shell {
         let degrees = match kind {
             BuildingKind::Church => 52.0 + 4.0 * roll(building, 4),
             BuildingKind::Barn => 40.0 + 10.0 * roll(building, 4),
-            BuildingKind::Shed | BuildingKind::Plain => 25.0 + 10.0 * roll(building, 4),
+            BuildingKind::Shed | BuildingKind::Plain | BuildingKind::Station => {
+                25.0 + 10.0 * roll(building, 4)
+            }
             _ => 35.0 + 15.0 * roll(building, 4),
         };
         let pitch = match roof {
@@ -408,7 +432,13 @@ impl<'a> House<'a> {
         let wall = match (building.wall_colour, kind) {
             (Some(c), _) => c,
             (None, BuildingKind::Barn | BuildingKind::Shed) => pick(&BOARDS, roll(building, 6)),
-            (None, BuildingKind::Plain | BuildingKind::Garage) => pick(&PLAIN, roll(building, 6)),
+            (None, BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station) => {
+                pick(&PLAIN, roll(building, 6))
+            }
+            (None, BuildingKind::TransformerTower) if roll(building, 9) < 0.6 => {
+                pick(&BRICK, roll(building, 6))
+            }
+            (None, BuildingKind::TransformerTower) => pick(&RENDER[..3], roll(building, 6)),
             (None, BuildingKind::Church) => pick(&RENDER[..3], roll(building, 6)),
             // A light infill between the beams.
             (None, _) if timbered => pick(&RENDER[..3], roll(building, 6)),
@@ -468,7 +498,13 @@ impl<'a> House<'a> {
     fn place_windows(&mut self) {
         let kind = self.shell.kind;
         if self.shell.footprint.area() < SHED_AREA
-            || matches!(kind, BuildingKind::Garage | BuildingKind::Shed)
+            || matches!(
+                kind,
+                BuildingKind::Garage
+                    | BuildingKind::Shed
+                    | BuildingKind::TransformerTower
+                    | BuildingKind::Station
+            )
         {
             return;
         }
@@ -878,7 +914,8 @@ impl<'a> House<'a> {
         }
         // The door, on the side facing the road (else the first long side).
         let corners = self.corners();
-        if !matches!(kind, BuildingKind::Shed) && self.shell.footprint.area() >= 12.0 {
+        let power = matches!(kind, BuildingKind::TransformerTower | BuildingKind::Station);
+        if !matches!(kind, BuildingKind::Shed) && (self.shell.footprint.area() >= 12.0 || power) {
             let k = self.front.unwrap_or(0);
             let (c0, along, out) = self.side(k);
             let length = corners[k].distance(corners[(k + 1) % 4]);
@@ -893,6 +930,10 @@ impl<'a> House<'a> {
                     shade(self.wall, 0.7),
                 ),
                 BuildingKind::Church => (Vec2::new(1.8, 3.2), DOORS[0]),
+                BuildingKind::TransformerTower => (Vec2::new(1.0, 2.0), STEEL_DOOR),
+                BuildingKind::Station => {
+                    (Vec2::new((length - 0.8).clamp(0.9, 1.8), 2.0), STEEL_DOOR)
+                }
                 _ => (DOOR, pick(&DOORS, roll(b, 17))),
             };
             let sill = self.door_ground;

@@ -31,26 +31,26 @@ const PAPER: [f32; 4] = [0.92, 0.92, 0.90, 1.0];
 
 /// Whether a kind is one of these.
 pub fn is_wayside(kind: u8) -> bool {
-    usize::from(kind) >= thing::GARDEN
+    (thing::GARDEN..thing::TALL).contains(&usize::from(kind))
 }
 
 /// The thing's frame: a point along its axis (`l`), towards its front (`w`) and up from
 /// the ground at its middle.
-struct Frame {
-    base: Vec3,
-    axis: Vec2,
-    side: Vec2,
+pub(super) struct Frame {
+    pub(super) base: Vec3,
+    pub(super) axis: Vec2,
+    pub(super) side: Vec2,
 }
 
 impl Frame {
-    fn at(&self, l: f32, w: f32, up: f32) -> Vec3 {
+    pub(super) fn at(&self, l: f32, w: f32, up: f32) -> Vec3 {
         let p = self.axis * l + self.side * w;
         self.base + Vec3::new(p.x, up, p.y)
     }
 
     /// A box round (l, w) of half sides `hl`, `hw`, from `y0` to `y1`.
     #[allow(clippy::too_many_arguments)]
-    fn cuboid(
+    pub(super) fn cuboid(
         &self,
         mesh: &mut FlatMesh,
         l: f32,
@@ -74,7 +74,7 @@ impl Frame {
 
     /// A flat plate facing `+w` (and `-w` behind), centred at (l, w, up), `hl` by `hu`.
     #[allow(clippy::too_many_arguments)]
-    fn plate(
+    pub(super) fn plate(
         &self,
         mesh: &mut FlatMesh,
         l: f32,
@@ -96,7 +96,7 @@ impl Frame {
     /// A Latin cross: its post from `y0` to `top` (`t` thick), its bar `half` each way
     /// along the axis at `bar`, at `w`.
     #[allow(clippy::too_many_arguments)]
-    fn cross(
+    pub(super) fn cross(
         &self,
         mesh: &mut FlatMesh,
         w: f32,
@@ -638,8 +638,33 @@ fn stand(f: &Frame, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    /// Asserts that `t`'s box is clear of drives, paths and the roads for cars by the AI
+    /// drivers' room (`OFF_ROAD` in the bake).
+    pub(in crate::things) fn stands_clear(terrain: &Terrain, t: &Thing) {
+        // Its box's corners, sides' middles and middle.
+        let (half, _) = t.size();
+        let (a, s) = (Vec2::from_angle(t.angle), Vec2::from_angle(t.angle).perp());
+        for i in [-1.0, 0.0, 1.0] {
+            for j in [-1.0, 0.0, 1.0] {
+                let p = t.at + a * half.x * i + s * half.y * j;
+                assert!(terrain.drive_at(p).is_none(), "{t:?} on a drive");
+                assert!(terrain.road_clearance(p, 1.0) > 0.5, "{t:?} on a path");
+                for road in terrain.roads.iter().filter(|r| r.for_cars() && !r.bridge) {
+                    for (i, w) in road.points.windows(2).enumerate() {
+                        let length = w[0].distance(w[1]).max(1e-6);
+                        let along =
+                            ((p - w[0]).dot(w[1] - w[0]) / (length * length)).clamp(0.0, 1.0);
+                        let off = w[0].lerp(w[1], along).distance(p)
+                            - road.width_at(road.along[i] + along * length) / 2.0;
+                        assert!(off > 1.7, "{t:?} {off:.2} m off a road's edge");
+                    }
+                }
+            }
+        }
+    }
 
     /// Gerach's objects: about as many of each as mapped on its chunks, every one clear of
     /// the roads for cars by the AI drivers' room (`OFF_ROAD` in the bake), of paths and
@@ -667,33 +692,8 @@ mod tests {
         for (what, n, least) in counts {
             assert!(n >= least, "{n} {what}");
         }
-        // A thing's box: its corners, sides' middles and middle.
-        let samples = |t: &Thing| {
-            let (half, _) = t.size();
-            let (a, s) = (Vec2::from_angle(t.angle), Vec2::from_angle(t.angle).perp());
-            let mut out = Vec::new();
-            for i in [-1.0, 0.0, 1.0] {
-                for j in [-1.0, 0.0, 1.0] {
-                    out.push(t.at + a * half.x * i + s * half.y * j);
-                }
-            }
-            out
-        };
         for t in &objects {
-            for p in samples(t) {
-                assert!(terrain.drive_at(p).is_none(), "{t:?} on a drive");
-                assert!(terrain.road_clearance(p, 1.0) > 0.5, "{t:?} on a path");
-                for road in terrain.roads.iter().filter(|r| r.for_cars() && !r.bridge) {
-                    for (i, w) in road.points.windows(2).enumerate() {
-                        let length = w[0].distance(w[1]).max(1e-6);
-                        let along =
-                            ((p - w[0]).dot(w[1] - w[0]) / (length * length)).clamp(0.0, 1.0);
-                        let off = w[0].lerp(w[1], along).distance(p)
-                            - road.width_at(road.along[i] + along * length) / 2.0;
-                        assert!(off > 1.7, "{t:?} {off:.2} m off a road's edge");
-                    }
-                }
-            }
+            stands_clear(&terrain, t);
             let solid = super::super::solid(&terrain, t);
             assert!(solid.top - solid.bottom > t.height, "{t:?}");
         }

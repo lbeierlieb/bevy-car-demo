@@ -89,7 +89,7 @@ pub struct Piece {
 }
 
 impl Piece {
-    fn new(kind: u8, variant: u8, height: f64) -> Self {
+    pub fn new(kind: u8, variant: u8, height: f64) -> Self {
         Self {
             kind,
             variant,
@@ -125,7 +125,7 @@ pub struct Placer<'a> {
     drive_index: DriveIndex,
     gates: &'a [Point],
     races: &'a [Point],
-    inside: &'a dyn Fn(Point) -> bool,
+    pub inside: &'a dyn Fn(Point) -> bool,
     /// The bridges' segments with their half widths.
     bridges: Vec<(Point, Point, f64)>,
     /// The objects placed so far, with their reach, in cells.
@@ -448,6 +448,53 @@ pub struct Wayside {
     /// Objects moved from their nodes, by why, and the farthest moved (m).
     pub moved: BTreeMap<&'static str, usize>,
     pub farthest: f64,
+}
+
+impl Wayside {
+    /// Counts an object `what` (its element `id`, mapped `at`) as `Placer::place` placed
+    /// it, keeping its things, or drops it.
+    pub fn record(
+        &mut self,
+        what: &'static str,
+        id: i64,
+        at: Point,
+        result: Result<(Vec<Thing>, Option<&'static str>), &'static str>,
+    ) {
+        let count = self.counts.entry(what).or_default();
+        count[0] += 1;
+        match result {
+            Ok((things, moved)) => {
+                count[if moved.is_some() { 2 } else { 1 }] += 1;
+                if let Some(why) = moved {
+                    *self.moved.entry(why).or_default() += 1;
+                    let p = things[0].at;
+                    self.farthest = self.farthest.max((p.0 - at.0).hypot(p.1 - at.1));
+                }
+                self.things.extend(things);
+            }
+            Err(why) => {
+                count[3] += 1;
+                self.dropped.push(Dropped { at, id, what, why });
+            }
+        }
+    }
+
+    /// Adds `other`'s things, counts and drops to these.
+    pub fn extend(&mut self, other: Wayside) {
+        self.things.extend(other.things);
+        self.dropped.extend(other.dropped);
+        for (what, c) in other.counts {
+            let mine = self.counts.entry(what).or_default();
+            (0..4).for_each(|i| mine[i] += c[i]);
+        }
+        for (why, n) in other.skipped {
+            *self.skipped.entry(why).or_default() += n;
+        }
+        for (why, n) in other.moved {
+            *self.moved.entry(why).or_default() += n;
+        }
+        self.farthest = self.farthest.max(other.farthest);
+    }
 }
 
 /// A height between `lo` and `hi` by a roll of `id`.
@@ -831,32 +878,11 @@ pub fn wayside(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Wayside {
             *out.skipped.entry("off the map's chunks").or_default() += 1;
             continue;
         }
-        let count = out.counts.entry(o.what).or_default();
-        count[0] += 1;
         let mut result = placer.place(o.at, &o.pieces, o.side, o.facing, o.roads);
         if let (Err(_), Some(fewer)) = (&result, &o.fallback) {
             result = placer.place(o.at, fewer, o.side, o.facing, o.roads);
         }
-        match result {
-            Ok((things, moved)) => {
-                count[if moved.is_some() { 2 } else { 1 }] += 1;
-                if let Some(why) = moved {
-                    *out.moved.entry(why).or_default() += 1;
-                    let p = things[0].at;
-                    out.farthest = out.farthest.max((p.0 - o.at.0).hypot(p.1 - o.at.1));
-                }
-                out.things.extend(things);
-            }
-            Err(why) => {
-                count[3] += 1;
-                out.dropped.push(Dropped {
-                    at: o.at,
-                    id: o.id,
-                    what: o.what,
-                    why,
-                });
-            }
-        }
+        out.record(o.what, o.id, o.at, result);
     }
     out
 }

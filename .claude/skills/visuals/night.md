@@ -75,6 +75,15 @@ the camera when changing them).
   without. `WGPU_SETTINGS_PRIO=webgl2` quits in shots here on a 306 MB "general mesh
   slab" also without lanterns or garden things (the backlog).
 
+## Aviation lights (`things/tall.rs`)
+
+Red lights on turbines' nacelles (and their towers some way down, a tall one's) and on
+masts and towers from `LIT` up: one mesh for the whole map (`AviationLights`), its
+material not fogged (seen as far as the sky dome), hidden by day and blinking in step
+at night (all turbines alike, as Germany's "BNK" synchronises them: `BLINK`, from the
+game's clock, so `STEP` shots catch either phase). Their housings are in the chunks'
+objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
+
 ## Houses (`buildings.rs`)
 
 - Walls stand on each outline's fitted rectangle (`Footprint`); the kind is by the

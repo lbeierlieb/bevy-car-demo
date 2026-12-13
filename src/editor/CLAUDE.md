@@ -188,6 +188,18 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   `format::thing` (its `BOX`, `REACH`, `VARIANTS`), placed with `wayside::Placer`,
   drawn in `src/things/`; the file needn't change.
   `gerachs_objects_stand_off_the_roads_as_mapped` checks Gerach.
+- **Tall things** (`tools/bake/src/tall.rs`, its header has the rules; drawn by
+  `src/things/tall.rs`): masts, towers, flagpoles, transformer stations (kiosks, old
+  transformer towers, a big substation's fenced yard with transformers and gantries) and
+  wind turbines, things of the same list placed with the same `Placer` after the objects
+  by the way. User's decisions: solid by their box (a lattice mast's footprint, a
+  turbine's tower), heights tagged or hashed by kind. A station or tower mapped as a
+  building isn't placed: the building is drawn as the power's
+  (`buildings::BuildingKind::TransformerTower`, `Station`; the plots see them as
+  untagged buildings, `houses::for_plots`). The only working turbine near Gerach stands
+  north of its chunks: none is placed (the shots' `TURBINE` puts one in the game's map);
+  Gerach has no substation yard on its chunks either (`tall_things_are_placed_from_the_map`
+  checks one). `gerachs_tall_things_stand_clear` checks Gerach.
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

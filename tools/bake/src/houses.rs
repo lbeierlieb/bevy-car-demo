@@ -14,6 +14,12 @@ pub fn kind(tags: &crate::Tags) -> u8 {
     if tag("amenity") == Some("place_of_worship") {
         return 4;
     }
+    if tag("building") == Some("transformer_tower") {
+        return TRANSFORMER_TOWER;
+    }
+    if tag("power") == Some("substation") {
+        return STATION;
+    }
     match tag("building").unwrap_or("yes") {
         "garage" | "garages" | "carport" => 1,
         "barn" | "farm_auxiliary" | "stable" | "cowshed" | "sty" | "silo" | "hangar" => 2,
@@ -24,6 +30,22 @@ pub fn kind(tags: &crate::Tags) -> u8 {
         | "supermarket" | "manufacture" | "service" | "sports_hall" | "fire_station"
         | "train_station" | "hotel" | "transportation" => 5,
         _ => 0,
+    }
+}
+
+/// An old transformer tower ("Turmstation"), and a transformer station's or substation's
+/// small building: no windows, a steel door (the plots take them as untagged buildings,
+/// `for_plots`).
+pub const TRANSFORMER_TOWER: u8 = 6;
+pub const STATION: u8 = 7;
+
+/// The kind the plots and gardens see a building as: the power's buildings as untagged
+/// ones, as before they had kinds of their own.
+pub fn for_plots(kind: u8) -> u8 {
+    if matches!(kind, TRANSFORMER_TOWER | STATION) {
+        0
+    } else {
+        kind
     }
 }
 
@@ -185,5 +207,13 @@ mod tests {
             4
         );
         assert_eq!(kind(&tags(&[("building", "house")])), 0);
+        assert_eq!(
+            kind(&tags(&[("building", "transformer_tower")])),
+            TRANSFORMER_TOWER
+        );
+        assert_eq!(
+            kind(&tags(&[("building", "yes"), ("power", "substation")])),
+            STATION
+        );
     }
 }

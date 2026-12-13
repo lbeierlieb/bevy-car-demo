@@ -70,6 +70,11 @@ settled with the user.
   shelters (`SHELTER_SHARE`), crosses' and shrines' untagged materials hashed; the
   "H" sign drawn as the real Zeichen 224 (yellow disc, green ring and H); shrines on
   trees, plaques and things on walls left out; hunting stands face the most open land.
+- Tall things (`tools/bake/src/tall.rs`, `src/things/tall.rs`): their looks; untagged
+  masts' and communication towers' construction and heights hashed, untagged
+  `man_made=tower` an observation tower, a share of village stations old towers
+  (`TOWER_SHARE`); the turbine's red marks, its lights' blink (`BLINK`), its rotor's
+  speed; buildings tagged `power=substation` or `transformer_tower` drawn windowless.
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street
@@ -250,6 +255,13 @@ settled with the user.
 ## Not done yet, limitations
 
 Map, water, scenery:
+
+- The only working wind turbine (OSM node 12660891537) stands about 1.5 km north of
+  Gerach's chunks: none on the map until chunks are added there; a substation's yard
+  (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks
+  (`tools/bake/src/tall.rs`).
+- Tall things and their aviation lights aren't drawn beyond the sky dome (900 m): a
+  turbine's lights would be seen for kilometres at night (`src/things/tall.rs`).
 
 - Bus shelters mapped as buildings (`amenity=shelter` + `building`) are drawn as plain
   buildings, and some mapped bus shelters stand at railway platforms, away from a road

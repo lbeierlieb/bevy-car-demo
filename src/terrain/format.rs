@@ -132,7 +132,37 @@ pub mod thing {
     /// A hunting stand (`amenity=hunting_stand`), its height the seat's: variants 0 an
     /// open high seat, 1 a covered one (a cabin).
     pub const HUNTING_STAND: u8 = 21;
-    pub const KINDS: usize = 22;
+    /// The kinds from this on are the tall things and the power's (the bake's `tall.rs`).
+    pub const TALL: usize = 22;
+    /// A free-standing square steel lattice mast or tower (`man_made=mast|tower`, of
+    /// lattice construction).
+    pub const LATTICE_MAST: u8 = 22;
+    /// A tubular mast: variants 0 a radio mast (antennas at its top), 1 an advertising
+    /// pylon (a panel at its top).
+    pub const MAST: u8 = 23;
+    /// A concrete telecommunication tower: a shaft with antenna platforms.
+    pub const TELECOM_TOWER: u8 = 24;
+    /// An observation tower: a timber frame with stairs and a roofed platform.
+    pub const OBSERVATION_TOWER: u8 = 25;
+    /// A free-standing bell tower.
+    pub const BELL_TOWER: u8 = 26;
+    /// A flagpole: variants by its flag, 0 Bavaria's, 1 Germany's, 2 Franconia's.
+    pub const FLAGPOLE: u8 = 27;
+    /// A small transformer station (`power=substation`): a kiosk, variants 0 concrete
+    /// with a flat roof, 1 rendered with a gabled roof.
+    pub const KIOSK: u8 = 28;
+    /// An old transformer tower ("Turmstation"): variants 0 brick, 1 rendered.
+    pub const TRANSFORMER_TOWER: u8 = 29;
+    /// A substation yard's transformer.
+    pub const TRANSFORMER: u8 = 30;
+    /// A substation yard's gantry: a steel portal across its axis.
+    pub const GANTRY: u8 = 31;
+    /// A wind turbine, its height the hub's; its variant is its rotor's diameter in
+    /// units of `ROTOR_STEP` (m).
+    pub const TURBINE: u8 = 32;
+    pub const KINDS: usize = 33;
+    /// A turbine's variant counts its rotor's diameter in steps of this (m).
+    pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
     /// height (the height the file gives each thing may differ: a hunting stand's).
     /// Things with a front (crosses, shrines, memorials, bus stops' pieces, hunting
@@ -161,15 +191,27 @@ pub mod thing {
         [1.7, 0.75, 2.5],
         [0.9, 0.3, 0.85],
         [0.9, 0.9, 4.0],
+        [1.6, 1.6, 40.0],
+        [0.5, 0.5, 30.0],
+        [2.6, 2.6, 60.0],
+        [2.5, 2.5, 20.0],
+        [1.6, 1.6, 12.0],
+        [0.12, 0.12, 8.0],
+        [1.5, 1.2, 2.8],
+        [1.6, 1.6, 10.0],
+        [2.2, 1.6, 4.0],
+        [5.0, 0.5, 10.0],
+        [3.2, 3.2, 140.0],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
-        0.3, 2.0, 1.0, 1.6,
+        0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
+        1, 1, 128,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;

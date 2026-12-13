@@ -2,11 +2,14 @@
 //! them; see "Plots" in `src/editor/CLAUDE.md`): patios, sheds, trampolines and swings,
 //! vegetable beds, washing lines, firewood, bushes along hedges, bins, letterboxes, and on
 //! farms hay bales, trailers and manure heaps; and the objects from OSM by the way and in
-//! the country (`wayside`: crosses, shrines, memorials, bus stops, hunting stands). Simple
+//! the country (`wayside`: crosses, shrines, memorials, bus stops, hunting stands); and the
+//! tall things and the power's (`tall`: masts, towers, flagpoles, transformer stations,
+//! substations' yards, wind turbines; seen from afar, see its head). Simple
 //! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
 //! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
 //! height), the same on the server and in the game, as the map is.
 
+pub mod tall;
 mod wayside;
 
 use bevy::prelude::*;
@@ -91,7 +94,8 @@ impl Things {
 
 /// Whether a kind casts a shadow: the bulky ones (sheds, trampolines, bushes, hay bales,
 /// trailers, manure heaps) and the objects seen from afar (crosses, shrines, chapels,
-/// memorials, bus shelters, hunting stands). The rest (patio sets, swings, beds, washing
+/// memorials, bus shelters, hunting stands) and the tall things and the power's (`tall`:
+/// masts, towers, transformer stations, turbines …). The rest (patio sets, swings, beds, washing
 /// lines, firewood, bins, letterboxes, bus stops' signs and benches) are too small or
 /// open for their shadow to show and stay out of the shadow pass (and are drawn only
 /// near).
@@ -111,7 +115,7 @@ pub fn casts(kind: u8) -> bool {
             | thing::WAR_MEMORIAL
             | thing::BUS_SHELTER
             | thing::HUNTING_STAND
-    )
+    ) || tall::is_tall(kind)
 }
 
 const WOOD: [f32; 4] = [0.45, 0.32, 0.20, 1.0];
@@ -145,6 +149,10 @@ const LIDS: [[f32; 4]; 4] = [
 fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh, detailed: bool) {
     if wayside::is_wayside(thing.kind) {
         wayside::draw(terrain, thing, mesh, detailed);
+        return;
+    }
+    if tall::is_tall(thing.kind) {
+        tall::draw(terrain, thing, mesh, detailed);
         return;
     }
     let ground = terrain.sample(thing.at.x, thing.at.y).0;
@@ -718,6 +726,9 @@ mod tests {
                 }
                 let most = if usize::from(kind) < thing::GARDEN {
                     160
+                } else if tall::is_tall(kind) {
+                    // (A lattice mast's braces; a turbine's rotor is drawn apart.)
+                    4000
                 } else {
                     400
                 };

@@ -66,6 +66,7 @@ pub const KEEP: &[&str] = &[
     "generator:type",
     "hazard",
     "height",
+    "height:hub",
     "highway",
     "historic",
     "hunting_stand",

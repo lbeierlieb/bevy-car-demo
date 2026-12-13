@@ -32,6 +32,15 @@ terrain data shared the same way. Measure a chunk's parts with the ignored
   only within `FINE_RANGE`: in a village it was a third of a chunk's triangles.
   Something new and that thin goes there; what's seen from afar as a line (guard rails,
   the track, low hedges and walls) goes in `Small`.
+- **Tall things** (`src/things/tall.rs`, `TallPlugin` in `SceneryPlugin`): masts,
+  towers and turbines from `FAR` up are drawn in their chunk's objects as every thing,
+  and also as a far copy (their simple mesh, an entity each) from the fog's end on, so
+  they don't vanish where their chunk is unloaded. Beyond the fog's end everything is
+  the fog's colour; the copies fade out (a material each, blended) towards `FADE_END`,
+  inside the sky dome, which hides what's beyond it (and the camera's far plane): no
+  pop. Turbines' rotors are entities of their own (turning, opaque near, fading far).
+  On Gerach a handful, a few thousand triangles: frame times in a shot were the same
+  with and without them (`CAR_SIM_NO_FAR` leaves them out, for comparing).
 
 ## Graphics settings (`src/graphics.rs`)
 
@@ -97,7 +106,8 @@ its early and late halves (occlusion culling), the late one empty.
   costs about the casters' triangles near the camera times the cascades.
 - What casts: houses, trees, cars, bridges and piers, closed fences, walls and hedges
   from `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
-  (`things::casts`). Nothing else: ground, roads, markings, kerbs, glass, open and low
+  and the objects and tall things (`things::casts`; a turbine's rotor too, not the far
+  copies). Nothing else: ground, roads, markings, kerbs, glass, open and low
   fences (rails, metal, guard rails), small garden things, lantern poles, the track,
   delineator posts, crops, water, tire marks (`NotShadowCaster`, or the chunk's `Small`
   and `Fine` layers). Something new drawn per chunk goes into `Objects` only if its

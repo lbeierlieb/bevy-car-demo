@@ -118,7 +118,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   builds the car, also one no shop would, and gives it like any car.
 - `EYE="x,z,height,tx,tz[,1]"`: from (x, z), `height` m above the ground, looking at
   (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
-  lane (a view down a street; recipes in `recipes.md`, "Villages").
+  lane (a view down a street; recipes in `recipes.md`, "Villages"); a seventh value
+  looks at (tx, tz) that high up instead (tall things; the sixth `0` then).
+- `TURBINE="x,z[,hub,rotor,bearing]"` stands a wind turbine there in the game's map
+  (drawn, not solid; the map has none): recipes in `recipes.md`, "Tall things".
 - `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
   which is saved: pass it in every village shot).
 - `PRESET="lowest|low|medium|high"` sets the graphics preset (before `BUILDINGS`, `WATER`).

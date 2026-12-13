@@ -215,8 +215,21 @@ couple of degrees, a little drift when straddling the kerb).
   or N, NE …) turns an object no road is near. In the terrain file every placed thing
   (the gardens' and these) is a kind and a variant byte (`format::thing`), x, z, angle
   and height; the bake's write comment in `main.rs` has the layout.
+- **Tall things** (`tools/bake/src/tall.rs`): `man_made=mast` (`tower:construction` or
+  `structure` with `lattice` a lattice mast, `tube`/`freestanding`/`monopole`/`concrete`
+  a tubular one, untagged hashed; `tower:type=advertising` a pylon with a panel),
+  `man_made=tower` by `tower:type` (`communication` or `amenity=bts`: concrete or
+  lattice as above; `observation` or untagged an observation tower; `bell_tower`; others
+  left out; an outline that's a `building` is drawn as the building), `man_made=flagpole`,
+  `height` (m; out of reason or untagged, hashed by kind). A mast or tower node in a
+  building is left out. `power=substation`: a node or a small outline that isn't a
+  building is a kiosk (a few in villages an old tower), a big outline a fenced yard with
+  transformers and gantries; a building with `power=substation` or
+  `building=transformer_tower` is drawn as the power's (`houses::kind`).
+  `generator:source=wind` (with `power=generator`): `height:hub`, `rotor:diameter` (m;
+  else `height` less the rotor's radius, or hashed).
 - **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
-  doesn't read them yet but for the objects above): `bake detail` brought them into the map file (`detail::KINDS` says
+  doesn't read them yet but for the objects and tall things above): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),
@@ -224,7 +237,7 @@ couple of degrees, a little drift when straddling the kerb).
   `voltage`, `cables`, `wires`, `line` (busbar, bay), `location` (underground cables,
   rooftop panels), insulators' `line_attachment` (suspension, anchor, pin);
   generators' `generator:source` (solar, wind), `generator:method`, `generator:type`,
-  `generator:place`, `rotor:diameter`; plants' `plant:source`. Tall things: `man_made`
+  `generator:place`, `rotor:diameter`, `height:hub`; plants' `plant:source`. Tall things: `man_made`
   (mast, tower, water_tower, chimney, silo, storage_tank, cross, flagpole),
   `tower:type`, `tower:construction`. By the way: `historic` (wayside_cross,
   wayside_shrine, tree_shrine, memorial), `memorial` (stone, stele, plaque, statue …),
