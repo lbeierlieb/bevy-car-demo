@@ -338,6 +338,9 @@ Cars and handling:
   `AxleSetup`'s per axle); cargo isn't on the scales (`corner_loads`) ("Shops").
 - Steering: angle kits as front arms, a steering rack slot, Ackermann, modified knuckles
   drawn ("Parts with physics", "Handling").
+- Drifting: a hydraulic handbrake and a locking or welded differential (the Harlow 5.0
+  Drift has only the limited slip); a drift test in a bigger, faster circle, where the
+  front's grip rather than the lock limits it ("The cars and engines", "Handling").
 - Tires: a real bias-ply model (the Corwin's "Classic" compound stands in); rim width
   affecting the sidewall; brake heat into the rim and the tire's air ("Handling").
 - Tires that pop: no punctures, shredding or slow leaks; a flat's carcass doesn't bottom

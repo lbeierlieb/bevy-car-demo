@@ -2433,6 +2433,7 @@ mod tests {
                 "harlow.5-0",
                 "harlow.2-3t-auto",
                 "harlow.5-0-auto",
+                "harlow.5-0-drift",
                 "corwin.4-7",
                 "corwin.4-7-auto",
                 "skerry.2-0",

@@ -33,9 +33,14 @@ bot that floors it in a circle and catches the slide.
   a quicker ratio (user's decision; nothing on the input side changes). Steering is
   parallel (no Ackermann), so the fronts scrub in tight circles
   (`modified_knuckles_turn_tighter`).
-- **Drifts** (`handling.rs`'s `drift`, a driver holding a set body slip angle):
-  `modified_knuckles_hold_a_deeper_drift`, the ignored `knuckle_drifts`. The power
-  slide's catching bot isn't the tool for comparing locks.
+- **Drifts** (`handling.rs`'s `drift`, a driver holding a set body slip angle round a
+  15 m circle): `modified_knuckles_hold_a_deeper_drift`,
+  `the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road`, the ignored
+  `knuckle_drifts` and `drift_setups` (the 5.0 on modified knuckles with other tires,
+  kits, camber and toe: depth, steadiness, the kick, the outside front's camber, the
+  road balance). The power slide's catching bot isn't the tool for comparing locks or
+  setups (it spins them all). In that circle the lock limits the depth, not the front's
+  grip, so camber and toe barely show; the tires do.
 - Keys and pads with modified knuckles are not tuned for (user's decision: drifting is
   for wheels); the ignored `keys_and_pads_with_knuckles` only prints what happens. How
   keys steer: "Keys and buttons" (`src/input/CLAUDE.md`).

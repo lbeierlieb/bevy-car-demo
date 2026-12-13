@@ -2110,6 +2110,12 @@ pub(super) struct TrimSpec {
     /// knob's factory angle), no splitter: on a rear-engined car the splitter's downforce,
     /// growing as the nose dips lifting off, spun it at speed.
     pub(super) wing: bool,
+    /// The steering knuckles it leaves the factory with (a knuckle's id).
+    pub(super) knuckle: &'static str,
+    /// It leaves the factory with bucket seats in front.
+    pub(super) bucket_seats: bool,
+    /// Its camber front and rear (degrees) where it isn't the suspension kit's as aligned.
+    pub(super) camber: Option<[f32; 2]>,
 }
 
 impl TrimSpec {
@@ -2139,6 +2145,9 @@ impl TrimSpec {
             fitted: &[],
             light_deadening: false,
             wing: false,
+            knuckle: "knuckle.standard",
+            bucket_seats: false,
+            camber: None,
         }
     }
 }
@@ -2247,6 +2256,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::Body(Panel::Mirror) if formula => format!("{id}.mirror"),
                     Kind::Body(Panel::RearSpoiler) if formula => format!("{id}.rear-spoiler"),
                     Kind::Body(Panel::Diffuser) if formula => format!("{id}.diffuser"),
+                    Kind::Seat(Seat::Front) if spec.bucket_seats => "seat.bucket".into(),
                     Kind::Seat(Seat::Front) => "seat.stock".into(),
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
                     // A rear transaxle's front shafts and differential only with
@@ -2254,7 +2264,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::DriveShafts if transaxle && !spec.awd => continue,
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Differential if spec.awd => "differential.open".into(),
-                    Kind::Knuckle => "knuckle.standard".into(),
+                    Kind::Knuckle => spec.knuckle.into(),
                     Kind::Horn => format!("horn.{}", model.horn.slug()),
                     Kind::Deadening if spec.light_deadening => {
                         format!("{id}.sound-deadening.light")
@@ -2339,6 +2349,9 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 let spring = def(&format!("{id}.spring.{kit}"));
                 let height = (catalogue.defs[spring].knobs.first()).map_or(0.0, |k| k.default);
                 build.ride_height = [height; 2];
+            }
+            if let Some(camber) = spec.camber {
+                build.camber = camber;
             }
             // The front subframe with engine mounts for the factory engine.
             let mut front = made(&if spec.wide {

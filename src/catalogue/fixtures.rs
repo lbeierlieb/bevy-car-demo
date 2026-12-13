@@ -16,7 +16,7 @@ use crate::spec::CarSpec;
 const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
 
 /// The saved cars: (name, text).
-const SAVED: [(&str, &str); 29] = [
+const SAVED: [(&str, &str); 30] = [
     ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
     ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
     ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
@@ -45,6 +45,10 @@ const SAVED: [(&str, &str); 29] = [
     (
         "harlow.5-0-auto",
         include_str!("testdata/saved/harlow.5-0-auto.car"),
+    ),
+    (
+        "harlow.5-0-drift",
+        include_str!("testdata/saved/harlow.5-0-drift.car"),
     ),
     ("corwin.4-7", include_str!("testdata/saved/corwin.4-7.car")),
     (

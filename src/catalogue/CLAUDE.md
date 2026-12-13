@@ -455,7 +455,7 @@ their numbers are there and in the tests that hold them, not here.
   S36, S40, S37T). The D and H families share a bellhousing.
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
-  automatic), the Shrike 4.0 R and 3.7 TT, and the Pipit 1.6 R4, which also has the sport silencer
+  automatic; the Drift on the track kit), the Shrike 4.0 R and 3.7 TT, and the Pipit 1.6 R4, which also has the sport silencer
   (`TrimSpec::suspension`, `TrimSpec::fitted`).
 - `items::trim_of` is the first trim with an engine, so automatic trims are listed
   after the manuals. The K20S is listed last in its family so the other versions keep
@@ -481,6 +481,12 @@ their numbers are there and in the tests that hold them, not here.
   car (no per-trim mass), and the test
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: `scaled_brakes` would be far too front-biased.
+  - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
+    on modified knuckles (`TrimSpec::knuckle`), the track kit with its own camber
+    (`TrimSpec::camber`: the front's so the outside front stands upright at full
+    opposite lock), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
+    round (street rears kicked out hardly sooner and oversteered on the road). Listed
+    last, after the automatics, so the others keep their places.
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like
   automatics, by a bit of the driver's seed (user's decision; `Powertrain::automatic`).
 - **Linnet** (name, engine family and closed pop-ups are the user's decisions): the

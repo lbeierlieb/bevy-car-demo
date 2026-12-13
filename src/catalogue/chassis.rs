@@ -540,6 +540,8 @@ pub(super) struct Wide {
 
 /// The sport suspension kit (in `suspensions`) the hot trims leave the factory on.
 const SPORT_KIT: usize = 1;
+/// The track suspension kit (in `suspensions`), the drift trim's.
+const TRACK_KIT: usize = 2;
 /// The Harlow's automatic gearbox, by name (its automatic trims').
 const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
 /// The supercharged formula car's gearbox.
@@ -807,6 +809,18 @@ fn harlow() -> Car {
             ["front-vented-large", "rear-vented"],
         )
     };
+    // The V8 made to drift: the modified knuckles' lock, the track kit with the front's
+    // camber set so the outside front stands upright at full opposite lock (more drifts
+    // no deeper; `drift_setups`), bucket seats; the 5.0's sport tires all round (street
+    // tires at the rear kicked out a tenth sooner but oversteered on the road).
+    let drift = || TrimSpec {
+        name: "5.0 Drift".into(),
+        suspension: TRACK_KIT,
+        knuckle: "knuckle.modified",
+        bucket_seats: true,
+        camber: Some([-3.5, -1.0]),
+        ..eight()
+    };
     let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {
         name: format!("{} Automatic", trim.name),
         gearbox: Some(HARLOW_AUTOMATIC),
@@ -862,6 +876,8 @@ fn harlow() -> Car {
             eight(),
             automatic(four(), "2-3t-auto"),
             automatic(eight(), "5-0-auto"),
+            // Last, so the others keep their places.
+            drift(),
         ],
     }
 }

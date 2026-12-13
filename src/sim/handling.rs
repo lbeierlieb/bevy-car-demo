@@ -1437,6 +1437,13 @@ pub(super) struct Drift {
     pub(super) spun: bool,
     /// The lowest and highest gear while holding the drift.
     pub(super) gears: (i8, i8),
+    /// How long full throttle took to kick the tail out (s), if it did.
+    pub(super) kick: Option<f32>,
+    /// While holding it: the mean speed (m/s), share of the lock used, and the front
+    /// wheels' camber against the road (degrees, left and right, as `Patch::camber`).
+    pub(super) speed: f32,
+    pub(super) lock: f32,
+    pub(super) front_camber: [f32; 2],
 }
 
 impl Drift {
@@ -1474,6 +1481,7 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
     let target = target.to_radians();
     let (mut kicked, mut integral, mut spun) = (None, 0.3, false);
     let (mut sum, mut squares, mut n) = (0.0f32, 0.0f32, 0.0f32);
+    let (mut speed, mut lock, mut front_camber) = (0.0f32, 0.0f32, [0.0f32; 2]);
     let mut t = 0.0;
     let trace = std::env::var("SLIDE_TRACE").is_ok();
     while t < 18.0 {
@@ -1503,6 +1511,13 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
                 sum += -slip;
                 squares += slip * slip;
                 n += 1.0;
+                speed += car.body.velocity.length();
+                lock += c.steer.abs();
+                for (k, corner) in car.corners.iter().filter(|c| c.front).enumerate() {
+                    if let Some(contact) = corner.contact {
+                        front_camber[k] += contact.patch.camber.to_degrees();
+                    }
+                }
             }
         } else {
             c.throttle = 1.0;
@@ -1523,6 +1538,10 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
             .to_degrees(),
         spun,
         gears,
+        kick: kicked.map(|at| at - 6.0),
+        speed: speed / n.max(1.0),
+        lock: lock / n.max(1.0),
+        front_camber: front_camber.map(|c| c / n.max(1.0)),
     }
 }
 
@@ -1545,6 +1564,31 @@ fn modified_knuckles_hold_a_deeper_drift() {
             setup.max_steer.to_degrees()
         );
         assert_eq!(drift.held(target), holds, "{target}°: {drift:?}");
+    }
+}
+
+/// The Harlow 5.0 Drift (the 5.0 on modified knuckles, the track kit and a drifter's
+/// camber) holds a 46° drift the 5.0 can't, its outside front standing nearly upright at
+/// 40°, and on the road it still understeers at 0.8 of its grip. See `drift_setups`.
+#[test]
+fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
+    use super::Air;
+    use super::aero::{circling, grip_at};
+    let catalogue = crate::catalogue::builtin();
+    let [stock, made] =
+        ["harlow.5-0", "harlow.5-0-drift"].map(|id| CarSetup::of_trim(&catalogue, id).unwrap());
+    assert!(made.max_steer > 1.4 * stock.max_steer);
+    assert!(!drift(stock, 46.0).held(46.0));
+    let deep = drift(made.clone(), 46.0);
+    assert!(deep.held(46.0), "{deep:?}");
+    let forty = drift(made.clone(), 40.0);
+    assert!(forty.held(40.0), "{forty:?}");
+    // The outside front (the right, on this left-hand circle) against the road.
+    assert!(forty.front_camber[1].abs() < 1.0, "{forty:?}");
+    for kmh in [60.0, 100.0] {
+        let limit = grip_at(&made, kmh);
+        let k = circling(made.clone(), kmh, 0.8 * limit, Air::CLEAR).gradient;
+        assert!(k > 0.2, "{kmh} km/h: K {k}");
     }
 }
 
@@ -1906,5 +1950,131 @@ fn balance_by_speed() {
                 k[0].gradient, k[1].gradient, k[2].gradient, k[2].body, lift, lift9
             );
         }
+    }
+}
+
+/// The Harlow 5.0 with modified knuckles, its build changed by `change`.
+fn drift_variant(change: &dyn Fn(&mut crate::chassis::CarBuild)) -> CarSetup {
+    use crate::items::{Item, Kind};
+    let catalogue = crate::catalogue::builtin();
+    let def = crate::items::by_id(&catalogue, "knuckle.modified").expect("a knuckle");
+    let trim = (catalogue.trims.iter())
+        .find(|t| t.id == "harlow.5-0")
+        .expect("a trim");
+    let mut car = trim.car.clone();
+    let slots = car.def(&catalogue).slots.clone();
+    for (slot, item) in slots.iter().zip(&mut car.slots) {
+        if slot.kind == Kind::Knuckle {
+            *item = Some(Item::new(&catalogue, def, 0));
+        }
+    }
+    let (mut build, parts) = car.resolve(&catalogue).expect("a car");
+    change(&mut build);
+    let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+    CarSetup::with_car(build, parts, engine, car)
+}
+
+/// Compares drift setups of the Harlow 5.0 on modified knuckles: tires, camber, toe and
+/// suspension. For each: the deepest drift held and its spread, how long full throttle
+/// takes to kick the tail out, the power slide in second caught, and on the road the
+/// understeer gradient at 0.8 of the grip and the tail out lifting off and flooring it.
+/// `cargo test --profile release-dev drift_setups -- --ignored --nocapture`
+/// (`VARIANTS=…` picks the names containing any of them, by commas).
+#[test]
+#[ignore]
+fn drift_setups() {
+    use super::Air;
+    use super::aero::{circling, gear_for, grip_at, throttle_step};
+    use crate::chassis::CarBuild;
+    use crate::physics::tire::{RACE, SPORT, STREET};
+    type Change = Box<dyn Fn(&mut CarBuild) + Send + Sync>;
+    let tires = |f: usize, r: usize| -> Change {
+        Box::new(move |b: &mut CarBuild| {
+            b.wheels[0].compound = f;
+            b.wheels[1].compound = r;
+        })
+    };
+    let track = |front: f32, rear: f32, toe: [f32; 2]| -> Change {
+        Box::new(move |b: &mut CarBuild| {
+            b.set_suspension(2);
+            b.camber = [front, rear];
+            b.toe = toe;
+        })
+    };
+    let sport = |front: f32, rear: f32, toe: [f32; 2]| -> Change {
+        Box::new(move |b: &mut CarBuild| {
+            b.camber = [front, rear];
+            b.toe = toe;
+        })
+    };
+    let variants: Vec<(&str, Change)> = vec![
+        ("5.0 as it is", Box::new(|_: &mut CarBuild| {})),
+        ("tires sport/street", tires(SPORT, STREET)),
+        ("tires street/street", tires(STREET, STREET)),
+        ("tires race/sport", tires(RACE, SPORT)),
+        ("tires race/race", tires(RACE, RACE)),
+        ("sport kit cam -2.6/-1.8", sport(-2.6, -1.8, [0.0, 0.25])),
+        ("sport kit cam -1.6/-0.8", sport(-1.6, -0.8, [0.0, 0.25])),
+        ("track kit as aligned", track(-2.6, -2.8, [0.0, 0.25])),
+        ("track cam -4.5/-2.8", track(-4.5, -2.8, [0.0, 0.25])),
+        ("track cam -4.5/-1.0", track(-4.5, -1.0, [0.0, 0.25])),
+        ("track cam -3.5/-1.0", track(-3.5, -1.0, [0.0, 0.25])),
+        ("track cam -1.0/-1.0", track(-1.0, -1.0, [0.0, 0.25])),
+        ("track -4.5/-1.0 toe out", track(-4.5, -1.0, [-0.3, 0.25])),
+        ("track -4.5/-1.0 rear toe 0", track(-4.5, -1.0, [0.0, 0.0])),
+        ("track -4.5/-1.0 rear toe in", track(-4.5, -1.0, [0.0, 0.6])),
+    ];
+    let only = std::env::var("VARIANTS").unwrap_or_default();
+    let lines: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (variants.iter())
+            .filter(|(name, _)| only.is_empty() || only.split(',').any(|o| name.contains(o)))
+            .map(|(name, change)| {
+                scope.spawn(move || {
+                    let setup = drift_variant(change.as_ref());
+                    let mut deepest = 0.0;
+                    let mut at40 = None;
+                    let mut kick = None;
+                    for target in (30..=60).step_by(2).map(|t| t as f32) {
+                        let d = drift(setup.clone(), target);
+                        if d.held(target) {
+                            deepest = target;
+                        }
+                        if target == 40.0 {
+                            at40 = Some(d);
+                        } else {
+                            kick = kick.or(d.kick);
+                        }
+                    }
+                    let d = at40.unwrap();
+                    let mut road = String::new();
+                    for kmh in [60.0, 100.0] {
+                        let limit = grip_at(&setup, kmh);
+                        let gear = gear_for(&setup, kmh / 3.6);
+                        let k = circling(setup.clone(), kmh, 0.8 * limit, Air::CLEAR).gradient;
+                        let (_, lift) = throttle_step(setup.clone(), kmh, 0.8 * limit, gear, 0.0);
+                        let (_, floor) = throttle_step(setup.clone(), kmh, 0.8 * limit, gear, 1.0);
+                        road += &format!(
+                            " | {kmh:.0}: {limit:.2} g K {k:5.2} lift {lift:4.1}° floor {floor:5.1}°"
+                        );
+                    }
+                    format!(
+                        "{name:28} holds {deepest:2.0}°, at 40: {:4.1}±{:3.1}{} {:4.1} m/s lock \
+                         {:3.0} % front camber {:5.1}/{:5.1}° kick {:.2}s{road}",
+                        d.slip,
+                        d.spread,
+                        if d.spun { " SPUN" } else { "" },
+                        d.speed,
+                        100.0 * d.lock,
+                        d.front_camber[0],
+                        d.front_camber[1],
+                        d.kick.or(kick).unwrap_or(f32::NAN),
+                    )
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for line in lines {
+        println!("{line}");
     }
 }
