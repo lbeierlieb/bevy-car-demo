@@ -258,7 +258,7 @@ pub enum Kind {
     /// The horn (every road car has a slot for one: see `Horn`).
     Horn,
     /// Sound deadening: the mats and foam lining a road car's shell, made for its chassis.
-    /// Without it the cabin lets more of the engine and the road in (`CarBuild::deadened`).
+    /// Without it the cabin lets more of the engine and the road in (`CarBuild::deadening`).
     Deadening,
 }
 
@@ -267,8 +267,7 @@ pub enum Kind {
 pub enum Does {
     /// The catalogue's chassis (by its place).
     Chassis(usize),
-    /// A seat, sound deadening: only there (its mass counts; what sound deadening does is
-    /// its kind's, `CarBuild::deadened`).
+    /// A seat: only there (its mass counts).
     Nothing,
     /// A body panel, and what it does to the air.
     Body(Aero),
@@ -373,6 +372,9 @@ pub enum Does {
     },
     /// A horn of its kind.
     Horn(Horn),
+    /// Sound deadening, as much of the shell's full lining as it is (a share: 1 the full
+    /// one, less a light one; `CarBuild::deadening`).
+    Deadening(f32),
 }
 
 /// The steering lock's factor a car's knuckles give (the left one counts; 1 without any).
@@ -986,7 +988,13 @@ impl Item {
         // is driven then: `driveline`).
         let holder = powertrain(catalogue, self);
         build.rear_bay = (!std::ptr::eq(holder, self)).then_some(holder.def);
-        build.deadened = self.find(catalogue, Kind::Deadening).is_some();
+        build.deadening = match self
+            .find(catalogue, Kind::Deadening)
+            .map(|item| &item.def(catalogue).does)
+        {
+            Some(Does::Deadening(share)) => *share,
+            _ => 0.0,
+        };
         if let Some(gearbox) = holder.find(catalogue, Kind::Gearbox) {
             let Does::Gearbox(g) = gearbox.def(catalogue).does else {
                 return Err(Unfit("not a gearbox".into()));

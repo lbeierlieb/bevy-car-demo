@@ -1674,7 +1674,7 @@ fn update_engine(
     let cabin = paths::CabinShape::of_bay(
         looks.build.chassis(),
         looks.build.bay(),
-        looks.build.deadened,
+        looks.build.deadening,
     );
     listening.0.set(inside, cabin);
 }

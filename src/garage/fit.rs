@@ -2404,9 +2404,10 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::EngineSubframe(_) => "Moves the engine behind the seats".into(),
         Does::Horn(horn) => horn.about().into(),
-        Does::Nothing if def.kind == Kind::Deadening => {
-            "Keeps the engine and the road out of the cabin".into()
+        Does::Deadening(share) if share < 1.0 => {
+            "Keeps some of the engine and the road out of the cabin, for less weight".into()
         }
+        Does::Deadening(_) => "Keeps the engine and the road out of the cabin".into(),
         _ => return None,
     })
 }

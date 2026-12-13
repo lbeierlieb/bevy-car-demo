@@ -339,9 +339,9 @@ pub struct CarBuild {
     /// The engine subframe the engine and gearbox sit in (in the catalogue's `defs`), if
     /// they aren't in the chassis' own bay (see `bay`).
     pub rear_bay: Option<usize>,
-    /// Whether the shell has its sound deadening (`Kind::Deadening`): without it the cabin
-    /// keeps out less sound (`audio::paths::CabinShape`).
-    pub deadened: bool,
+    /// How much sound deadening the shell has (`Does::Deadening`'s share; 0 without any):
+    /// with less the cabin keeps out less sound (`audio::paths::CabinShape`).
+    pub deadening: f32,
 }
 
 impl CarBuild {
@@ -372,7 +372,7 @@ impl CarBuild {
             ride_height: [0.0; 2],
             wing: 0.0,
             rear_bay: None,
-            deadened: true,
+            deadening: 1.0,
         }
     }
 

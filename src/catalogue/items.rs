@@ -690,7 +690,11 @@ const CENTRE_MASS: f32 = 8.0;
 /// its width) at the most insulation (`Chassis::insulation`).
 const DEADENING_MASS: f32 = 12.0;
 
-/// What a road car's sound deadening weighs (kg): more on a bigger shell, and on a quieter
+/// How much of the full sound deadening the light one is: what it weighs, and what it
+/// keeps out of the cabin (`Does::Deadening`).
+const LIGHT_DEADENING: f32 = 0.4;
+
+/// What a road car's full sound deadening weighs (kg): more on a bigger shell, and on a quieter
 /// one. The shells' masses are without it.
 pub(super) fn deadening_mass(chassis: &Chassis) -> f32 {
     let floor = chassis.wheelbase * chassis.body.width;
@@ -1331,15 +1335,25 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                     .slots(panel_slots(car, panel))
                     .painted());
             }
-            add(Def::new(
-                &format!("{id}.sound-deadening"),
-                "Sound deadening",
-                Kind::Deadening,
-                Does::Nothing,
-                [1.2, 0.6, 0.4],
-                deadening_mass(chassis),
-            )
-            .on(&format!("{id}.sound-deadening")));
+            // The full lining, and a light one (less of it, for less weight).
+            for (part, title, share) in [
+                ("sound-deadening", "Sound deadening", 1.0),
+                (
+                    "sound-deadening.light",
+                    "Light sound deadening",
+                    LIGHT_DEADENING,
+                ),
+            ] {
+                add(Def::new(
+                    &format!("{id}.{part}"),
+                    title,
+                    Kind::Deadening,
+                    Does::Deadening(share),
+                    [1.2, 0.6, 0.4],
+                    (deadening_mass(chassis) * share * 10.0).round() / 10.0,
+                )
+                .on(&format!("{id}.sound-deadening")));
+            }
             // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider
             // (or as the car's wide-track subframes need).
             let wider = car.wide.map_or(ARCH_WIDER, |wide| wide.arches);
@@ -2058,6 +2072,8 @@ pub(super) struct TrimSpec {
     /// Engine parts the factory fits in place of the version's own, as (slot, part)
     /// names in the catalogue's `slots` (the car's exhaust, say).
     pub(super) fitted: &'static [(&'static str, &'static str)],
+    /// It leaves the factory with the light sound deadening in place of the full one.
+    pub(super) light_deadening: bool,
 }
 
 impl TrimSpec {
@@ -2085,6 +2101,7 @@ impl TrimSpec {
             id: None,
             suspension: 0,
             fitted: &[],
+            light_deadening: false,
         }
     }
 }
@@ -2193,6 +2210,9 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Knuckle => "knuckle.standard".into(),
                     Kind::Horn => format!("horn.{}", model.horn.slug()),
+                    Kind::Deadening if spec.light_deadening => {
+                        format!("{id}.sound-deadening.light")
+                    }
                     Kind::Deadening => format!("{id}.sound-deadening"),
                     Kind::Brake => {
                         let front = slot.name.contains("front");

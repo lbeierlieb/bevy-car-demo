@@ -39,8 +39,9 @@ const GROUND_LINE: usize = 512;
 const TRANSMISSION: (f32, f32) = (700.0, 350.0);
 const LEAK: (f32, f32) = (0.3, 0.08);
 const ENGINE_NEAR: f32 = 1.5;
-/// The share of a shell's insulation (`Chassis::insulation`, with its sound deadening) it
-/// keeps without the deadening: the glass, the panels and the seals.
+/// The share of a shell's insulation (`Chassis::insulation`, with its full sound
+/// deadening) it keeps without any deadening: the glass, the panels and the seals. A light
+/// deadening keeps its share of the rest.
 const BARE: f32 = 0.35;
 const NEARNESS: (f32, f32) = (0.5, 2.0);
 /// The cabin's resonances, lowest first: Q and gain. Their frequencies are those of
@@ -100,15 +101,15 @@ impl CabinShape {
 
     #[cfg(test)]
     pub(super) fn of(chassis: &Chassis) -> Self {
-        Self::of_bay(chassis, &chassis.bay, true)
+        Self::of_bay(chassis, &chassis.bay, 1.0)
     }
 
     /// `chassis`' cabin with its engine in `bay` (its own, or an engine subframe's right
-    /// behind the seats), `deadened` or not (`CarBuild::deadened`).
+    /// behind the seats), with `deadening` of its sound deadening (`CarBuild::deadening`).
     pub(super) fn of_bay(
         chassis: &Chassis,
         bay: &crate::chassis::EngineBay,
-        deadened: bool,
+        deadening: f32,
     ) -> Self {
         let body = &chassis.body;
         let closed = body.cabin.len() > 2;
@@ -126,7 +127,8 @@ impl CabinShape {
         let engine = body.front_overhang + bay.engine_at;
         let distance = (engine - chassis.eye[0]).abs().max(0.3);
         let nearness = (ENGINE_NEAR / distance).clamp(NEARNESS.0, NEARNESS.1);
-        let insulation = chassis.insulation.clamp(0.0, 1.0) * if deadened { 1.0 } else { BARE };
+        let deadening = deadening.clamp(0.0, 1.0);
+        let insulation = chassis.insulation.clamp(0.0, 1.0) * (BARE + (1.0 - BARE) * deadening);
         Self {
             modes,
             transmission: (TRANSMISSION.0 + (TRANSMISSION.1 - TRANSMISSION.0) * insulation)
@@ -425,9 +427,12 @@ mod tests {
         (quiet.insulation, stripped.insulation) = (1.0, 0.0);
         assert!(CabinShape::of(&quiet).leak < 0.5 * CabinShape::of(&stripped).leak);
         // Without its sound deadening a shell lets in more, and brighter.
-        let bare = CabinShape::of_bay(&quiet, &quiet.bay, false);
+        let bare = CabinShape::of_bay(&quiet, &quiet.bay, 0.0);
         assert!(bare.leak > 1.5 * CabinShape::of(&quiet).leak);
         assert!(bare.transmission > CabinShape::of(&quiet).transmission);
+        // A light one lets in less than none, more than the full one.
+        let light = CabinShape::of_bay(&quiet, &quiet.bay, 0.5);
+        assert!(light.leak < bare.leak && light.leak > CabinShape::of(&quiet).leak);
         // The engine right behind the driver comes through brighter than one up front.
         let mut mid = hatch();
         mid.bay.engine_at = mid.eye[0] - mid.body.front_overhang + 0.6;

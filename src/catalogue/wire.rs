@@ -553,6 +553,7 @@ tagged!(Does {
     29 => Arch { wider: arch },
     30 => Knuckle { lock: knuckle_lock },
     31 => Horn(horn),
+    32 => Deadening(share),
 });
 
 /// The front or rear (anything past is the rear).

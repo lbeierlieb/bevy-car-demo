@@ -118,7 +118,7 @@ sound but the relay and the trumpet goes through `Cabin`, crossfaded.
 - Our road reflection keeps its delay inside: dropping it clicks.
 - Each car has its own cabin (`CabinShape::of`): modes from the cabin outline and body,
   how much comes through from `Chassis::insulation` (less without the sound deadening,
-  `CarBuild::deadened`: see "Sound deadening" in `src/catalogue/CLAUDE.md`) and where the
+  `CarBuild::deadening`: see "Sound deadening" in `src/catalogue/CLAUDE.md`) and where the
   engine is (`CabinShape::of_bay`). Open cars get a fraction of the cabin.
 
 ### Ambience

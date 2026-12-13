@@ -1009,13 +1009,14 @@ mod tests {
             }
         }
         let setup = CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
-        assert!(!setup.build.deadened);
+        assert_eq!(setup.build.deadening, 0.0);
         // Lighter by what it weighs.
         let deadening = (catalogue.defs.iter())
             .find(|def| def.kind == Kind::Deadening && def.id == "vireo.sound-deadening")
             .expect("the Vireo's")
             .mass;
-        let lighter = car.setup.mass_with(0.0) - setup.mass_with(0.0);
+        let full = car.setup.mass_with(0.0);
+        let lighter = full - setup.mass_with(0.0);
         assert!(
             (lighter - deadening).abs() < 0.01,
             "{lighter} kg, {deadening} kg"
@@ -1026,7 +1027,21 @@ mod tests {
         let (read_back, _) = read(&catalogue, &text).expect("a car");
         // (A car only looked at has no engine maps: its tree and build are what count.)
         assert_eq!(read_back.car, bare.car);
-        assert!(!read_back.build.deadened);
+        assert_eq!(read_back.build.deadening, 0.0);
+        // The light one: lighter than the full one, part of its deadening.
+        let mut tree = spec.car.clone();
+        let light = (catalogue.defs.iter())
+            .position(|def| def.id == "vireo.sound-deadening.light")
+            .expect("the Vireo's light one");
+        for (slot, place) in slots.iter().zip(&mut tree.slots) {
+            if slot.kind == Kind::Deadening {
+                *place = Some(crate::items::Item::new(&catalogue, light, 0));
+            }
+        }
+        let setup = CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        assert!(setup.build.deadening > 0.0 && setup.build.deadening < 1.0);
+        let lighter = full - setup.mass_with(0.0);
+        assert!(lighter > 0.0 && lighter < deadening, "{lighter} kg");
     }
 
     /// What's in a part gone from the catalogue goes with it.

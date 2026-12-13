@@ -396,17 +396,20 @@ numbers are assumptions.
 ## Sound deadening
 
 User's decisions: removable on every road car (not the Skerry), to save weight; it
-changes what's heard in the cabin; the Shrike (`docs/shrike.md`) has light deadening,
-by its low insulation. Its numbers are assumptions.
-- `Kind::Deadening` (`Does::Nothing`: what it does is its kind's), made per chassis
-  (`<id>.sound-deadening`), a required slot after the horn, so trims and cars saved
-  before it have it; taken out, a car is saved with it empty and stays so.
-- Its mass is `deadening_mass` (bigger and quieter shells carry more); `Chassis::mass`
-  is without it, so factory cars weigh what they did. It hangs at the shell's centre.
-- `CarBuild::deadened` (on the wire) says whether it's in: the cabin keeps `BARE` of the
-  shell's `Chassis::insulation` without it (see "Inside and outside" in
-  `src/audio/CLAUDE.md`).
-- Car workshops sell it (the shops file).
+changes what's heard in the cabin; a light one as well as the full one, the Shrike R
+(`docs/shrike.md`) leaving the factory with the light one (`TrimSpec::light_deadening`).
+Its numbers are assumptions.
+- `Kind::Deadening`, `Does::Deadening` with its share of the full lining, made per
+  chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`, `LIGHT_DEADENING`),
+  in a required slot after the horn, so trims and cars saved before it have it (the
+  chassis' first trim's); taken out, a car is saved with it empty and stays so.
+- The full one's mass is `deadening_mass` (bigger and quieter shells carry more), the
+  light one's its share of it; `Chassis::mass` is without it, so factory cars weigh
+  what they did. It hangs at the shell's centre.
+- `CarBuild::deadening` (on the wire) is the share fitted: the cabin keeps `BARE` of the
+  shell's `Chassis::insulation` without any, and that share of the rest (see "Inside
+  and outside" in `src/audio/CLAUDE.md`).
+- Car workshops sell the full one, tuning shops the light one (the shops file).
 
 ## ECUs
 
