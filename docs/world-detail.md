@@ -42,11 +42,16 @@ backlog).
 0. **Plumbing** (done). OSM's objects of the new kinds in `map/gerach.osm` (`bake
    detail`; the keys in `KEEP`, each in the mapping guide), the survey tile fetcher
    (`bake tiles`, `bake fetch`), the attribution in the README.
-1. **Small objects from OSM**: wayside crosses, shrines, memorials, bus stops (a sign
-   pole; a shelter where tagged or mapped, else hashed), hunting stands
-   (`amenity=hunting_stand`). No maypoles (user's decision: none mapped, leave out).
-   Designs the objects' format in the terrain file. Read: the things above,
-   `src/obstacles.rs`.
+1. **Small objects from OSM** (done): wayside crosses, shrines, memorials, bus stops,
+   hunting stands; see "Objects by the way" in `src/editor/CLAUDE.md` and the mapping
+   guide. **What later phases reuse**: the one things list in the terrain file (kind,
+   variant, x, z, angle, height per thing; `format::thing`). A new kind is a number at
+   the end of `format::thing` with its line in `BOX`, `REACH` and `VARIANTS` (the
+   height is per thing, up to `TALLEST`), placed in the bake with `wayside::Placer`
+   (`place` takes the object's pieces: keep-outs, the move to a verge, the conflicts),
+   drawn in `src/things/` (a module per phase beside `wayside.rs`, dispatched in
+   `things::draw`, its shadow in `things::casts`); solid by its `BOX` with no more
+   code. The file's layout doesn't change, so a new kind needs no version bump.
 2. **Tall things**: masts, towers, small transformer stations (`power=substation`), the
    wind turbine (the only one on the map: its rotor turns, red aviation lights at night;
    no distant turbines beyond the map, more come later). Read: the `visuals` skill's

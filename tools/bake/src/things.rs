@@ -22,16 +22,30 @@ use crate::format::{class, thing};
 use crate::gardens::{Index, Plant, PlantKind, add, roll, scale, to_segment};
 use crate::plots::{Drive, DriveIndex, Map, OFF_ROAD, Plots, Span, thickness};
 
-/// A thing in a garden: its kind (`format::thing`), its middle and which way its length
-/// runs (radians from +x towards +z).
+/// A placed thing (in a garden here, by the way in `wayside.rs`): its kind and look
+/// (`format::thing`), its middle, which way its length runs (radians from +x towards +z)
+/// and its height (m).
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
     pub kind: u8,
+    pub variant: u8,
     pub at: Point,
     pub angle: f64,
+    pub height: f64,
 }
 
 impl Thing {
+    /// A thing of `kind` in its first look and its box's height.
+    pub fn new(kind: u8, at: Point, angle: f64) -> Self {
+        Self {
+            kind,
+            variant: 0,
+            at,
+            angle,
+            height: thing::BOX[kind as usize][2],
+        }
+    }
+
     fn axis(&self) -> Point {
         (self.angle.cos(), self.angle.sin())
     }
@@ -47,7 +61,7 @@ impl Thing {
     }
 
     /// Points over its box grown by `margin`: corners, sides' middles, its middle.
-    fn samples(&self, margin: f64) -> Vec<Point> {
+    pub fn samples(&self, margin: f64) -> Vec<Point> {
         let [l, w, _] = thing::BOX[self.kind as usize];
         let (l, w) = (l + margin, w + margin);
         let (a, s) = (self.axis(), (-self.axis().1, self.axis().0));
@@ -120,9 +134,15 @@ pub struct Things {
     pub plants: Vec<Plant>,
 }
 
-/// The things in `plots`' gardens, with `fences` (the map's and the bake's) and `plants`
-/// (the gardens') on the map.
-pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> Things {
+/// The things in `plots`' gardens, with `fences` (the map's and the bake's), `plants`
+/// (the gardens') and `objects` (`wayside.rs`) on the map.
+pub fn things(
+    map: &Map,
+    plots: &Plots,
+    fences: &[Fence],
+    plants: &[Plant],
+    objects: &[Thing],
+) -> Things {
     let all: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
     let drives = DriveIndex::new(&all);
     let fence_index =
@@ -135,6 +155,9 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
     };
     for p in plants {
         placed.remember(p.at, plant_room(p.kind));
+    }
+    for t in objects {
+        placed.remember(t.at, thing::REACH[t.kind as usize]);
     }
     let mut drives_of: HashMap<usize, Vec<&Drive>> = HashMap::new();
     for d in &all {
@@ -188,11 +211,7 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
          -> bool {
             for &(s, d) in spots {
                 for &axis in axes {
-                    let thing = Thing {
-                        kind,
-                        at: frame.at(s, d),
-                        angle: angle_of(axis),
-                    };
+                    let thing = Thing::new(kind, frame.at(s, d), angle_of(axis));
                     if fits(&thing, clear, placed) {
                         placed.add(thing);
                         return true;
@@ -266,11 +285,7 @@ pub fn things(map: &Map, plots: &Plots, fences: &[Fence], plants: &[Plant]) -> T
                         add(drive.mouth, scale(a, back + w)),
                         scale(side, sign * out),
                     );
-                    let thing = Thing {
-                        kind,
-                        at,
-                        angle: side.1.atan2(side.0),
-                    };
+                    let thing = Thing::new(kind, at, side.1.atan2(side.0));
                     if fits(&thing, BESIDE, &placed) {
                         placed.add(thing);
                         done = true;
@@ -535,7 +550,7 @@ mod tests {
         let land = |_: Point| class::RESIDENTIAL;
         let map = Map::new(&houses, &roads, &[false], &[], &[], &land);
         let plots = plots(&map);
-        let made = things(&map, &plots, &plots.fences, &[]);
+        let made = things(&map, &plots, &plots.fences, &[], &[]);
         assert!(made.things.len() >= 8, "{} things", made.things.len());
         let drives: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
         for (i, t) in made.things.iter().enumerate() {
@@ -569,7 +584,7 @@ mod tests {
                 assert!(apart >= reach, "{t:?} and {u:?} overlap");
             }
         }
-        let again = things(&map, &plots, &plots.fences, &[]);
+        let again = things(&map, &plots, &plots.fences, &[], &[]);
         assert_eq!(again.things.len(), made.things.len());
     }
 }

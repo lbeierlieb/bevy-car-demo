@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 39 {
+        if version != 40 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -562,19 +562,32 @@ impl Terrain {
         let gates = (0..r.count(8)?)
             .map(|_| r.point(&layout))
             .collect::<Result<Vec<Vec2>, String>>()?;
-        // A thing in a garden: its kind, where, which way.
-        let things = (0..r.count(1 + 3 * 4)?)
+        // A placed thing: its kind and look, where, which way, how tall.
+        let things = (0..r.count(2 + 4 * 4)?)
             .map(|_| {
-                let kind = r.u8()?;
+                let (kind, variant) = (r.u8()?, r.u8()?);
                 if usize::from(kind) >= format::thing::KINDS {
                     return Err(format!("no thing is of kind {kind}"));
                 }
+                if variant >= format::thing::VARIANTS[usize::from(kind)] {
+                    return Err(format!("no thing of kind {kind} looks like {variant}"));
+                }
                 let at = r.point(&layout)?;
                 let angle = r.f32()?;
-                if !angle.is_finite() {
+                if angle.abs() > 100.0 {
                     return Err(format!("a thing turned {angle}"));
                 }
-                Ok(crate::things::Thing { kind, at, angle })
+                let height = r.f32()?;
+                if !(height > 0.0 && height <= format::thing::TALLEST as f32) {
+                    return Err(format!("a thing {height} m tall"));
+                }
+                Ok(crate::things::Thing {
+                    kind,
+                    variant,
+                    at,
+                    angle,
+                    height,
+                })
             })
             .collect::<Result<Vec<_>, String>>()?;
         // A street lantern: where, which way its arm reaches, whether on a wall.
@@ -843,7 +856,7 @@ mod tests {
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
     /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree,
-    /// a parking lot, a railway line, a drive and a gate.
+    /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross and a lantern.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
@@ -917,10 +930,12 @@ mod tests {
         floats(&mut out, &[35.0, 4.0, 35.0, 15.0, 2.8]);
         u32s(&mut out, 1);
         floats(&mut out, &[25.0, 18.0]);
-        // A shed behind the house.
-        u32s(&mut out, 1);
-        out.push(format::thing::SHED);
-        floats(&mut out, &[25.0, 36.0, 0.0]);
+        // A shed behind the house, a wayside cross by the road.
+        u32s(&mut out, 2);
+        out.extend_from_slice(&[format::thing::SHED, 0]);
+        floats(&mut out, &[25.0, 36.0, 0.0, 2.3]);
+        out.extend_from_slice(&[format::thing::CROSS, 1]);
+        floats(&mut out, &[6.0, -30.0, 1.0, 3.2]);
         // A lantern beside the road.
         u32s(&mut out, 1);
         floats(&mut out, &[6.0, 30.0, std::f32::consts::PI]);
@@ -944,9 +959,19 @@ mod tests {
         assert_eq!(terrain.land_class(35.5, 10.0), PAVED);
         assert_eq!(terrain.surface(35.5, 10.0), Surface::Asphalt);
         assert_eq!(terrain.gates, vec![Vec2::new(25.0, 18.0)]);
-        // And the shed.
-        assert_eq!(terrain.things.len(), 1);
+        // And the shed and the cross, as written.
+        assert_eq!(terrain.things.len(), 2);
         assert_eq!(terrain.things[0].kind, format::thing::SHED);
+        assert_eq!(
+            terrain.things[1],
+            crate::things::Thing {
+                kind: format::thing::CROSS,
+                variant: 1,
+                at: Vec2::new(6.0, -30.0),
+                angle: 1.0,
+                height: 3.2,
+            }
+        );
         // And the lantern.
         assert_eq!(terrain.lanterns.len(), 1);
     }
@@ -1038,7 +1063,12 @@ mod tests {
             }
         }
         assert!(panics.is_empty(), "{} panicked: {panics:?}", panics.len());
-        for why in ["the file ends too soon", "no road is of kind 128"] {
+        for why in [
+            "the file ends too soon",
+            "no road is of kind 128",
+            "no thing is of kind 128",
+            "no thing of kind 13 looks like 128",
+        ] {
             assert!(errors.contains(why), "{errors:?}");
         }
     }

@@ -80,9 +80,12 @@ pub mod water {
 /// `grid::distance_out`, the bake's `Chunks::distance_out`).
 pub const LOOK: i32 = 2;
 
-/// The things in the gardens (the bake's `things.rs` places them, the game's `things.rs`
-/// draws them and makes them solid): their kinds as the file numbers them, and each
-/// kind's solid box and the room it takes (m).
+/// The map's placed things, one list for every kind (the bake places them, the game's
+/// `things.rs` draws them and makes them solid): the things in the gardens (the bake's
+/// `things.rs`) and the objects from OSM by the roads and in the country (the bake's
+/// `wayside.rs`). Their kinds as the file numbers them, each kind's solid box, the room
+/// it takes (m) and how many looks (variants) it has. A later kind is added at the end:
+/// a number, a line in `BOX`, `REACH` and `VARIANTS` each, its drawing in the game.
 pub mod thing {
     /// A patio table with chairs and a parasol.
     pub const PATIO: u8 = 0;
@@ -104,9 +107,37 @@ pub mod thing {
     pub const HAY: u8 = 10;
     pub const TRAILER: u8 = 11;
     pub const MANURE: u8 = 12;
-    pub const KINDS: usize = 13;
+    /// The kinds below this are the gardens'.
+    pub const GARDEN: usize = 13;
+    /// A wayside cross (`historic=wayside_cross`, `man_made=cross`): variants 0 sandstone
+    /// with a Corpus, 1 wood under a small roof, 2 an iron cross on a sandstone base.
+    pub const CROSS: u8 = 13;
+    /// A wayside shrine (`historic=wayside_shrine`): variants 0 a sandstone Bildstock (a
+    /// pillar with a niche), 1 a wooden Marterl (a post with a roofed box).
+    pub const SHRINE: u8 = 14;
+    /// A small chapel-like shrine (a hashed share of the shrines, where it fits).
+    pub const CHAPEL: u8 = 15;
+    /// A memorial (`historic=memorial`): variants 0 a stone, 1 a stele, 2 an obelisk,
+    /// 3 a statue on a plinth.
+    pub const MEMORIAL: u8 = 16;
+    /// A war memorial: a stepped plinth with a stele; variants 0 a cross on it, 1 a
+    /// statue.
+    pub const WAR_MEMORIAL: u8 = 17;
+    /// A bus stop's sign: the "H" on a pole with a timetable box.
+    pub const BUS_SIGN: u8 = 18;
+    /// A bus shelter: variants by bits, 1 wooden (else glass and steel), 2 a bench in it.
+    pub const BUS_SHELTER: u8 = 19;
+    /// A bench by a bus stop without a shelter.
+    pub const BENCH: u8 = 20;
+    /// A hunting stand (`amenity=hunting_stand`), its height the seat's: variants 0 an
+    /// open high seat, 1 a covered one (a cabin).
+    pub const HUNTING_STAND: u8 = 21;
+    pub const KINDS: usize = 22;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
-    /// height.
+    /// height (the height the file gives each thing may differ: a hunting stand's).
+    /// Things with a front (crosses, shrines, memorials, bus stops' pieces, hunting
+    /// stands) face their axis's perpendicular to the left (the game's `perp`, towards
+    /// +z for an axis along +x).
     pub const BOX: [[f64; 3]; KINDS] = [
         [1.1, 1.1, 2.3],
         [1.3, 1.0, 2.3],
@@ -121,9 +152,25 @@ pub mod thing {
         [0.75, 0.75, 1.3],
         [2.2, 1.1, 1.4],
         [2.0, 1.5, 1.1],
+        [0.3, 0.25, 3.0],
+        [0.3, 0.3, 2.6],
+        [1.2, 1.0, 3.6],
+        [0.45, 0.35, 1.6],
+        [1.1, 0.8, 3.0],
+        [0.08, 0.08, 2.7],
+        [1.7, 0.75, 2.5],
+        [0.9, 0.3, 0.85],
+        [0.9, 0.9, 4.0],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
-        1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5,
+        1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
+        0.3, 2.0, 1.0, 1.6,
     ];
+    /// Per kind, how many looks it has: a thing's variant is below this.
+    pub const VARIANTS: [u8; KINDS] = [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2,
+    ];
+    /// The tallest any thing may be (m): a file's heights are checked against it.
+    pub const TALLEST: f64 = 300.0;
 }

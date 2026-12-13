@@ -283,33 +283,59 @@ pub fn lanterns(
     placed
 }
 
-/// The bake's fences (`way` 0: plots' borders, front fences) with a gap where a lantern
-/// stands in their line: no piece of them within `GAP` of a pole's side.
-pub fn cut_gaps(fences: Vec<Fence>, lanterns: &[Lantern]) -> Vec<Fence> {
-    let mut near: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
-    for l in lanterns.iter().filter(|l| !l.wall) {
-        near.entry(Cells::cell(l.at)).or_default().push(l.at);
+/// The lanterns' poles as `cut_gaps` takes them.
+pub fn poles(lanterns: &[Lantern]) -> Vec<(Point, f64)> {
+    (lanterns.iter().filter(|l| !l.wall))
+        .map(|l| (l.at, POLE))
+        .collect()
+}
+
+/// The bake's fences (`way` 0: plots' borders, front fences) with a gap where something
+/// stands in their line (a lantern's pole, a wayside object: its middle and how far it
+/// reaches, at most `Cells::CELL`): no piece of them within `GAP` of it.
+pub fn cut_gaps(fences: Vec<Fence>, standing: &[(Point, f64)]) -> Vec<Fence> {
+    let mut near: HashMap<(i64, i64), Vec<(Point, f64)>> = HashMap::new();
+    for &(at, r) in standing {
+        near.entry(Cells::cell(at)).or_default().push((at, r));
     }
-    let poles = |p: Point| {
+    let standing_near = |p: Point| {
         let (cx, cz) = Cells::cell(p);
         (cx - 1..=cx + 1)
             .flat_map(move |x| (cz - 1..=cz + 1).map(move |z| (x, z)))
             .flat_map(|c| near.get(&c).into_iter().flatten().copied())
-            .collect::<Vec<Point>>()
+            .collect::<Vec<(Point, f64)>>()
     };
     let mut out = Vec::new();
     for fence in fences {
-        let reach = POLE + thickness(fence.kind) / 2.0 + GAP;
-        let here: Vec<Point> = (fence.points.iter())
-            .flat_map(|&p| poles(p))
-            .filter(|&q| (fence.points.windows(2)).any(|w| to_segment(q, w[0], w[1]) < reach))
+        let reach = |r: f64| r + thickness(fence.kind) / 2.0 + GAP;
+        // (Along each segment every cell's width, so a long one finds what's by its middle.)
+        let along = fence.points.windows(2).flat_map(|w| {
+            let n = ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) / Cells::CELL).ceil() as usize;
+            (0..=n.max(1)).map(move |k| {
+                add(
+                    w[0],
+                    scale(
+                        (w[1].0 - w[0].0, w[1].1 - w[0].1),
+                        k as f64 / n.max(1) as f64,
+                    ),
+                )
+            })
+        });
+        let mut here: Vec<(Point, f64)> = along
+            .flat_map(&standing_near)
+            .filter(|&(q, r)| {
+                (fence.points.windows(2)).any(|w| to_segment(q, w[0], w[1]) < reach(r))
+            })
             .collect();
+        here.sort_by(|a, b| (a.0.0, a.0.1).partial_cmp(&(b.0.0, b.0.1)).unwrap());
+        here.dedup_by(|a, b| a.0 == b.0);
         if fence.way != 0 || here.is_empty() {
             out.push(fence);
             continue;
         }
         // Along the fence in steps of a few centimetres, its runs clear of every pole.
-        let clear = |p: Point| here.iter().all(|q| (q.0 - p.0).hypot(q.1 - p.1) >= reach);
+        let clear =
+            |p: Point| (here.iter()).all(|&(q, r)| (q.0 - p.0).hypot(q.1 - p.1) >= reach(r));
         let mut run: Vec<Point> = Vec::new();
         let mut runs: Vec<Vec<Point>> = Vec::new();
         for (k, w) in fence.points.windows(2).enumerate() {
@@ -414,7 +440,7 @@ mod tests {
             angle: 0.0,
             wall: false,
         };
-        let cut = cut_gaps(vec![fence], &[pole]);
+        let cut = cut_gaps(vec![fence], &poles(&[pole]));
         assert_eq!(cut.len(), 2);
         let reach = POLE + thickness(crate::fences::FenceKind::Metal) / 2.0 + GAP;
         for f in &cut {

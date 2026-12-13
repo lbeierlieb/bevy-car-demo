@@ -199,8 +199,24 @@ couple of degrees, a little drift when straddling the kerb).
   (`width`). All solid, gates always open.
 - **Trees**: `natural=tree_row`, `landuse=orchard` (see "The open country" in the
   notes).
-- **The world's detail** (kept for `docs/world-detail.md`'s phases; the bake doesn't
-  read them yet): `bake detail` brought them into the map file (`detail::KINDS` says
+- **Objects by the way** (`tools/bake/src/wayside.rs`): `historic=wayside_cross`,
+  `man_made=cross` and `memorial=cross` are crosses (`material`: `wood` a wooden one
+  under a small roof, iron or metal with stone an iron cross on a pedestal, else
+  sandstone; untagged hashed); `historic=wayside_shrine` a Bildstock (`material=wood` a
+  Marterl; untagged a few are chapels); `historic=memorial` by `memorial` (`stone`,
+  `stele`, `obelisk`, `statue`/`sculpture`/`bust`, `war_memorial`, `cross`; `plaque` and
+  `support=wall_mounted` left out); `historic=tree_shrine` left out. Bus stops:
+  `public_transport=platform` with `bus=yes` or `highway=bus_stop` (node or way, not
+  `railway`), or a lone `highway=bus_stop` node (none of those within 25 m); `shelter`
+  (`yes`, `no`, untagged hashed), `bench=yes` (a bench where no shelter);
+  `amenity=shelter` with `shelter_type=public_transport` (or none, near a stop) is that
+  stop's shelter, a `building` one is drawn as a building. `amenity=hunting_stand`:
+  `shelter` (covered or open), `height` (the seat's, m). `direction` (compass degrees
+  or N, NE …) turns an object no road is near. In the terrain file every placed thing
+  (the gardens' and these) is a kind and a variant byte (`format::thing`), x, z, angle
+  and height; the bake's write comment in `main.rs` has the layout.
+- **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
+  doesn't read them yet but for the objects above): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),

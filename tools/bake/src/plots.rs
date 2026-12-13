@@ -360,6 +360,15 @@ impl<'a> Map<'a> {
         })
     }
 
+    /// The road (index) covering `p` or within the room `room` gives it (by the road).
+    pub fn road_within(&self, p: Point, room: impl Fn(&Road) -> f64) -> Option<usize> {
+        self.road_index.near(p).iter().find_map(|&(r, i)| {
+            let road = &self.roads[r];
+            let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
+            (to_segment(p, road.points[i], road.points[i + 1]) < half + room(road)).then_some(r)
+        })
+    }
+
     /// Whether `p` is within `room` of a waterway's bed (its reach, as the game's
     /// `road_clearance` has it).
     pub fn near_water(&self, p: Point, room: f64) -> bool {

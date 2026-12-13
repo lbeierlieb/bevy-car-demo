@@ -1,7 +1,7 @@
 //! Low-poly trees scattered over the forest areas (and bushes over scrub), and the plants
 //! the bake placed (`Terrain::plants`: front gardens, the open country's avenues, banks,
 //! orchards and field trees); trunks are obstacles (see `obstacles.rs`), bushes aren't.
-//! Positions come from a jittered grid, kept clear of roads and streams. Trees are meshed
+//! Positions come from a jittered grid, kept clear of roads, streams and the placed things (`Terrain::things`). Trees are meshed
 //! per terrain chunk, so a whole forest costs a few draw calls: a mesh of their own
 //! (`TreeMesh`), whose vertices say how they sway in the wind (`wind::SwayMaterial`).
 
@@ -390,6 +390,19 @@ impl RoadMask {
                         if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
                             mask.blocked[(z * size.x + x) as usize] = true;
                         }
+                    }
+                }
+            }
+        }
+        // The placed things (a hunting stand at a wood's edge, a shrine in it).
+        for t in &terrain.things {
+            let reach = crate::terrain::format::thing::REACH[t.kind as usize] as f32 + 1.0;
+            let (lo, hi) = (mask.cell(t.at - reach), mask.cell(t.at + reach));
+            for z in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
+                    if p.distance(t.at) < reach + MASK_CELL * 0.71 {
+                        mask.blocked[(z * size.x + x) as usize] = true;
                     }
                 }
             }

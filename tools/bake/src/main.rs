@@ -46,6 +46,7 @@ mod terrain;
 mod things;
 mod underpass;
 mod water;
+mod wayside;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -1772,7 +1773,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
         .unwrap_or_default();
-    let (plots, mut gardens, generated, things, lanterns) = {
+    let (plots, mut gardens, generated, things, lanterns, wayside) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1802,26 +1803,57 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let index = plots::DriveIndex::new(&all);
         let borders: Vec<fences::Fence> = borders.into_iter().map(|(f, _)| f).collect();
         generated.extend(plots::attached(borders, &others, &map, &index, &all));
+        // The objects mapped by the way and in the country (crosses, shrines, bus stops
+        // …), as mapped or moved off roads, drives and houses; the gardens' plants make
+        // room for them.
+        let inside = |p: Point| chunks.has(p);
+        let mut placer = wayside::Placer::new(&map, &all, &plots.gates, &races, &inside);
+        let wayside = wayside::wayside(&osm, &frame, &mut placer);
+        gardens.plants.retain(|p| {
+            (wayside.things.iter()).all(|t| {
+                let room = format::thing::REACH[t.kind as usize] + 1.0;
+                (p.at.0 - t.at.0).hypot(p.at.1 - t.at.1) >= room
+            })
+        });
         // The things in the gardens, among every fence there now is.
         let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
-        let things = things::things(&map, &plots, &fences, &gardens.plants);
+        let things = things::things(&map, &plots, &fences, &gardens.plants, &wayside.things);
         // The street lanterns, clear of all that.
         let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&things.plants))
             .map(|p| gardens::Plant { ..*p })
             .collect();
-        let lanterns = lanterns::lanterns(
-            &map,
-            &all,
-            &plots.gates,
-            &fences,
-            &things.things,
-            &plants,
-            &races,
-        );
-        // (The lanterns standing in a fence's line: a gap in it.)
-        let generated = lanterns::cut_gaps(generated, &lanterns);
-        (plots, gardens, generated, things, lanterns)
+        let placed: Vec<things::Thing> = (things.things.iter().chain(&wayside.things))
+            .copied()
+            .collect();
+        let lanterns =
+            lanterns::lanterns(&map, &all, &plots.gates, &fences, &placed, &plants, &races);
+        // (The lanterns and objects standing in a fence's line: a gap in it.)
+        let mut standing = lanterns::poles(&lanterns);
+        standing
+            .extend((wayside.things.iter()).map(|t| (t.at, format::thing::REACH[t.kind as usize])));
+        let generated = lanterns::cut_gaps(generated, &standing);
+        (plots, gardens, generated, things, lanterns, wayside)
     };
+    for (what, [mapped, kept, moved, dropped]) in &wayside.counts {
+        eprintln!(
+            "{what}: {mapped} mapped, {kept} placed as mapped, {moved} moved, {dropped} dropped"
+        );
+    }
+    eprintln!(
+        "objects left out on purpose: {:?}; moved off: {:?}, up to {:.1} m",
+        wayside.skipped, wayside.moved, wayside.farthest
+    );
+    markers.extend(wayside.dropped.iter().map(|d| Marker {
+        at: d.at,
+        name: format!("{} dropped", d.what),
+        desc: format!(
+            "{} {} ({}): no room for it by {}",
+            if d.id < 0 { "way" } else { "node" },
+            d.id.abs(),
+            d.what,
+            d.why
+        ),
+    }));
     let lanterns: Vec<lanterns::Lantern> =
         lanterns.into_iter().filter(|l| chunks.has(l.at)).collect();
     eprintln!("{} street lanterns", lanterns.len());
@@ -1837,8 +1869,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     gardens
         .plants
         .extend(things.plants.into_iter().filter(|p| chunks.has(p.at)));
+    // The gardens' things first (their places in the list hash their colours), then the
+    // objects.
     let things: Vec<things::Thing> = (things.things.iter())
         .filter(|t| chunks.has(t.at))
+        .chain(&wayside.things)
         .copied()
         .collect();
     for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
@@ -2281,8 +2316,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // belongs to u32 (by its place among the buildings), its mouth (at the road, or the
     // gate) and its end (x, z) f32 each, its width f32,
     // gate count u32, then per gate in a front fence (before a door) x, z f32,
-    // thing count u32, then per thing in a garden (`things.rs`): kind u8
-    // (`format::thing`), x, z, the way its length runs f32 (radians from x towards z),
+    // thing count u32, then per placed thing (the gardens' `things.rs` first, then
+    // `wayside.rs`' objects): kind u8 and variant u8 (`format::thing`), x, z, the way its
+    // length runs (radians from x towards z) and its height (m) f32,
     // lantern count u32, then per street lantern (`lanterns.rs`): its pole's (or its
     // bracket's on a wall) x, z and the way its arm reaches over the road f32 (radians from
     // x towards z), on a house's wall u8 (0 or 1).
@@ -2316,7 +2352,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&39u32.to_le_bytes());
+    put(&40u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2574,8 +2610,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
     put(&(things.len() as u32).to_le_bytes());
     for thing in &things {
-        put(&[thing.kind]);
-        for v in [thing.at.0, thing.at.1, thing.angle] {
+        put(&[thing.kind, thing.variant]);
+        for v in [thing.at.0, thing.at.1, thing.angle, thing.height] {
             put(&(v as f32).to_le_bytes());
         }
     }

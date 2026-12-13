@@ -534,7 +534,7 @@ enum Layer {
     Roads,
     Paint,
     /// What casts shadows of the rest: bridges, closed fences and hedges from
-    /// `fences::CASTS` up, the bulky things in the gardens (`things::casts`).
+    /// `fences::CASTS` up, the bulky things (`things::casts`: in the gardens, crosses, shelters …).
     Objects,
     /// What's too small, thin or low for its shadow to show and seen from afar (kerbs,
     /// glass, low closed fences, walls and hedges, guard rails, the track): no shadows.
@@ -610,7 +610,9 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     parts
         .fences
         .mesh(terrain, index, &mut objects, &mut small, &mut fine);
-    parts.things.mesh(terrain, index, &mut objects, &mut fine);
+    parts
+        .things
+        .mesh(terrain, index, &mut objects, &mut fine, options.detailed);
     parts.lanterns.mesh(terrain, index, &mut fine, &mut windows);
     parts.track.mesh(index, &mut small);
     drop(objects_span);
@@ -1168,7 +1170,7 @@ mod tests {
             lap(2, &mut times);
             fences.mesh(&terrain, index, &mut objects, &mut small, &mut fine);
             lap(3, &mut times);
-            things.mesh(&terrain, index, &mut objects, &mut fine);
+            things.mesh(&terrain, index, &mut objects, &mut fine, true);
             lap(4, &mut times);
             lanterns.mesh(&terrain, index, &mut fine, &mut windows);
             lap(5, &mut times);

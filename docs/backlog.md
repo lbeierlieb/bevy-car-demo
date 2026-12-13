@@ -65,6 +65,11 @@ settled with the user.
   fade (`POOL`, `LIGHT`, `FADE` in `src/lanterns.rs`); lanterns on house walls where a
   house stands at the verge; a few gaps up to about 80 m where houses, drives and gates
   leave no room (`tools/bake/src/lanterns.rs`).
+- Objects by the way (`tools/bake/src/wayside.rs`, `src/things/wayside.rs`): their looks
+  and sizes; untagged shrines as chapels by a hash (`CHAPEL_SHARE`), untagged stops'
+  shelters (`SHELTER_SHARE`), crosses' and shrines' untagged materials hashed; the
+  "H" sign drawn as the real Zeichen 224 (yellow disc, green ring and H); shrines on
+  trees, plaques and things on walls left out; hunting stands face the most open land.
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street
@@ -246,6 +251,9 @@ settled with the user.
 
 Map, water, scenery:
 
+- Bus shelters mapped as buildings (`amenity=shelter` + `building`) are drawn as plain
+  buildings, and some mapped bus shelters stand at railway platforms, away from a road
+  (`tools/bake/src/wayside.rs`).
 - Road markings: no text, hatched areas, parking bays, one-sided lines; no
   retroreflection at night; wet paint isn't slippery; a dual carriageway mapped as one
   line is painted as one road; a stop or give-way node on a junction's own point gets no

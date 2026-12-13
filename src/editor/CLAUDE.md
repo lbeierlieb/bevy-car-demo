@@ -172,6 +172,22 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   due). `village_streets_are_lit_every_fifty_metres` checks the gaps. The pole is solid (a
   box in `obstacles::build`): a lantern by the ring's grid once held AI racers up (if an
   AI or event test fails over a lantern, widen the keep-outs, never the test).
+- **Objects by the way** (`tools/bake/src/wayside.rs`, its header has the rules; drawn
+  by `src/things/wayside.rs`): wayside crosses, shrines (a hashed few as small chapels),
+  memorials, bus stops (the "H" sign always, shelters, benches) and hunting stands from
+  OSM, in the things list with the gardens' things (`format::thing`: kind, variant,
+  position, angle, height). User's decisions: from the map, solid, no maypoles, no
+  people. As mapped where they fit, facing the nearest road; on a road, path, house,
+  barrier or drive they move to the verge (`OFF_ROAD` off a road for cars) or nearby;
+  what finds no place is dropped into the conflicts file. Placed after the plots and
+  before the gardens' things: the gardens' plants near one go, the bake's fences get a
+  gap (`lanterns::cut_gaps`), things, lanterns and the open country keep off them, and
+  so do the game's forest trees (`trees.rs`' mask). Off the map's chunks, shrines on
+  trees, plaques and things on walls, bus shelters mapped as buildings are left out.
+  **A later phase's objects** go into the same list: a kind at the end of
+  `format::thing` (its `BOX`, `REACH`, `VARIANTS`), placed with `wayside::Placer`,
+  drawn in `src/things/`; the file needn't change.
+  `gerachs_objects_stand_off_the_roads_as_mapped` checks Gerach.
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

@@ -1,10 +1,13 @@
-//! Things in the gardens (the bake's `things.rs` places them; see "Plots" in
-//! `src/editor/CLAUDE.md`): patios, sheds, trampolines and swings, vegetable beds,
-//! washing lines, firewood, bushes along hedges, bins, letterboxes, and on farms hay
-//! bales, trailers and manure heaps. Simple meshes built here, drawn with the other
-//! objects of their chunk (`Things::mesh`), and solid: a box each in the obstacle grid
-//! (`solid`, `format::thing::BOX`), the same on the server and in the game, as the map
-//! is.
+//! The map's placed things: the things in the gardens (the bake's `things.rs` places
+//! them; see "Plots" in `src/editor/CLAUDE.md`): patios, sheds, trampolines and swings,
+//! vegetable beds, washing lines, firewood, bushes along hedges, bins, letterboxes, and on
+//! farms hay bales, trailers and manure heaps; and the objects from OSM by the way and in
+//! the country (`wayside`: crosses, shrines, memorials, bus stops, hunting stands). Simple
+//! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
+//! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
+//! height), the same on the server and in the game, as the map is.
+
+mod wayside;
 
 use bevy::prelude::*;
 
@@ -12,20 +15,23 @@ use crate::physics::collision::Upright;
 use crate::terrain::format::thing::{self, BOX};
 use crate::terrain::{FlatMesh, Terrain};
 
-/// A thing in a garden: its kind (`format::thing`), its middle and the way its length
-/// runs (radians from +x towards +z, as the bake writes it).
+/// A placed thing: its kind (`format::thing`), its look (`format::thing::VARIANTS`), its
+/// middle, the way its length runs (radians from +x towards +z, as the bake writes it)
+/// and its height (m).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thing {
     pub kind: u8,
+    pub variant: u8,
     pub at: Vec2,
     pub angle: f32,
+    pub height: f32,
 }
 
 impl Thing {
     /// Its solid box's half length and half width, and its height.
     pub fn size(&self) -> (Vec2, f32) {
-        let [l, w, h] = BOX[self.kind as usize];
-        (Vec2::new(l as f32, w as f32), h as f32)
+        let [l, w, _] = BOX[self.kind as usize];
+        (Vec2::new(l as f32, w as f32), self.height)
     }
 
     fn axis(&self) -> Vec2 {
@@ -61,13 +67,15 @@ impl Things {
     }
 
     /// The things of one chunk: the bulky ones, which cast shadows, into `casting`
-    /// (`casts`), the others into `small` (the scenery's `Fine` layer: drawn only near).
+    /// (`casts`), the others into `small` (the scenery's `Fine` layer: drawn only near);
+    /// `detailed` as the houses (the objects' small pieces).
     pub fn mesh(
         &self,
         terrain: &Terrain,
         index: usize,
         casting: &mut FlatMesh,
         small: &mut FlatMesh,
+        detailed: bool,
     ) {
         for &i in &self.by_chunk[index] {
             let thing = &terrain.things[i];
@@ -76,19 +84,33 @@ impl Things {
             } else {
                 &mut *small
             };
-            draw(terrain, thing, i as u32, mesh);
+            draw(terrain, thing, i as u32, mesh, detailed);
         }
     }
 }
 
 /// Whether a kind casts a shadow: the bulky ones (sheds, trampolines, bushes, hay bales,
-/// trailers, manure heaps). The rest (patio sets, swings, beds, washing lines, firewood,
-/// bins, letterboxes) are too small or open for their shadow to show and stay out of the
-/// shadow pass.
+/// trailers, manure heaps) and the objects seen from afar (crosses, shrines, chapels,
+/// memorials, bus shelters, hunting stands). The rest (patio sets, swings, beds, washing
+/// lines, firewood, bins, letterboxes, bus stops' signs and benches) are too small or
+/// open for their shadow to show and stay out of the shadow pass (and are drawn only
+/// near).
 pub fn casts(kind: u8) -> bool {
     matches!(
         kind,
-        thing::SHED | thing::TRAMPOLINE | thing::BUSH | thing::HAY | thing::TRAILER | thing::MANURE
+        thing::SHED
+            | thing::TRAMPOLINE
+            | thing::BUSH
+            | thing::HAY
+            | thing::TRAILER
+            | thing::MANURE
+            | thing::CROSS
+            | thing::SHRINE
+            | thing::CHAPEL
+            | thing::MEMORIAL
+            | thing::WAR_MEMORIAL
+            | thing::BUS_SHELTER
+            | thing::HUNTING_STAND
     )
 }
 
@@ -120,7 +142,11 @@ const LIDS: [[f32; 4]; 4] = [
 ];
 
 /// One thing, `n` its place (for its hashed colours).
-fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh) {
+fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh, detailed: bool) {
+    if wayside::is_wayside(thing.kind) {
+        wayside::draw(terrain, thing, mesh, detailed);
+        return;
+    }
     let ground = terrain.sample(thing.at.x, thing.at.y).0;
     let axis = thing.axis();
     let side = axis.perp();
@@ -542,7 +568,7 @@ mod tests {
         }
         println!("{} things by kind: {kinds:?}", terrain.things.len());
         // (Farms are few: hay, trailers and manure heaps together.)
-        let farms = thing::HAY as usize..;
+        let farms = thing::HAY as usize..thing::GARDEN;
         assert!(kinds[..farms.start].iter().all(|&k| k > 100), "{kinds:?}");
         assert!(kinds[farms].iter().sum::<usize>() > 0, "{kinds:?}");
         // The box's corners, sides' middles and middle.
@@ -646,7 +672,7 @@ mod tests {
         let (mut mesh, mut small) = Default::default();
         for _ in 0..10 {
             (mesh, small) = Default::default();
-            things.mesh(&terrain, chunk, &mut mesh, &mut small);
+            things.mesh(&terrain, chunk, &mut mesh, &mut small, true);
         }
         let ms = start.elapsed().as_secs_f32() * 100.0;
         let with: Vec<usize> = (0..terrain.chunk_count())
@@ -654,7 +680,7 @@ mod tests {
             .map(|c| {
                 let mut m = FlatMesh::default();
                 let mut n = FlatMesh::default();
-                things.mesh(&terrain, c, &mut m, &mut n);
+                things.mesh(&terrain, c, &mut m, &mut n, true);
                 m.triangles() + n.triangles()
             })
             .collect();
@@ -669,23 +695,41 @@ mod tests {
         );
     }
 
-    /// Every kind draws something, within a sane budget of triangles.
+    /// Every kind and look draws something, within a sane budget of triangles (the
+    /// gardens' small, the objects' a little more), and more on the detailed level but
+    /// for the gardens'.
     #[test]
     fn every_thing_draws_in_a_few_triangles() {
         let terrain = Terrain::flat();
         for kind in 0..thing::KINDS as u8 {
-            let mut mesh = FlatMesh::default();
-            let t = Thing {
-                kind,
-                at: Vec2::ZERO,
-                angle: 0.3,
-            };
-            draw(&terrain, &t, 1, &mut mesh);
-            let triangles = mesh.triangles();
-            assert!(
-                (8..=160).contains(&triangles),
-                "kind {kind}: {triangles} triangles"
-            );
+            for variant in 0..thing::VARIANTS[kind as usize] {
+                let t = Thing {
+                    kind,
+                    variant,
+                    at: Vec2::ZERO,
+                    angle: 0.3,
+                    height: BOX[kind as usize][2] as f32,
+                };
+                let mut counts = [0; 2];
+                for (k, detailed) in [false, true].into_iter().enumerate() {
+                    let mut mesh = FlatMesh::default();
+                    draw(&terrain, &t, 1, &mut mesh, detailed);
+                    counts[k] = mesh.triangles();
+                }
+                let most = if usize::from(kind) < thing::GARDEN {
+                    160
+                } else {
+                    400
+                };
+                assert!(
+                    (8..=most).contains(&counts[1]),
+                    "kind {kind} ({variant}): {counts:?} triangles"
+                );
+                assert!(
+                    counts[0] >= 8 && (counts[0] < counts[1] || usize::from(kind) < thing::GARDEN),
+                    "kind {kind} ({variant}): {counts:?} triangles"
+                );
+            }
         }
     }
 }
