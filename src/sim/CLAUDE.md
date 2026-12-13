@@ -127,6 +127,8 @@ road-car and platoon figures, to be tuned by driving (user's decision).
 - **Side by side** (`alongside`): overlapped along their length, a car is pulled
   sideways towards the other where they overlap (`Air::pull`, `Air::twist`, over its own
   drag): a nose beside another's tail turns in; the one in front feels less, at its tail.
+  Level, both feel halfway, the share blending smoothly about level (`SIDE_LEVEL`): no
+  step, or the server and the game, a hair apart, pull differently.
   A few percent of the drag at close quarters, nothing past a lane or so: held straight,
   two cars a lane's half metre apart drift a few cm together in seconds. Kept modest so
   it never unsettles a car at speed.

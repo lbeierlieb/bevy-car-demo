@@ -55,10 +55,15 @@ const COOLING_MOST: f32 = 0.8;
 const FRONTAL: f32 = 0.85;
 /// Side by side: the most sideways pull, as a share of the car's own drag, wholly
 /// overlapped with no gap between the boxes; fading with the gap over `SIDE_FADE` (m,
-/// e-folding), and the car further ahead feeling `SIDE_FRONT` of it.
+/// e-folding), and the car further ahead feeling `SIDE_FRONT` of it, the one behind all
+/// of it. Level they feel halfway between, the share blending smoothly (a smoothstep)
+/// over `SIDE_LEVEL` of their mean length either side of level: a step there would swap
+/// the pull as two cars side by side swap who is ahead by a millimetre (the server and the
+/// game, a hair apart, then pull differently).
 const SIDE_MOST: f32 = 0.05;
 const SIDE_FADE: f32 = 0.8;
 const SIDE_FRONT: f32 = 0.5;
+const SIDE_LEVEL: f32 = 0.1;
 
 /// The air a car meets in a step, as factors on what it would meet alone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,7 +259,11 @@ fn alongside(own: &Mover, other: &Mover) -> Option<(Vec3, Vec3)> {
         return None;
     }
     let overlap = (to - from) / (2.0 * a.min(b));
-    let front = if along < 0.0 { SIDE_FRONT } else { 1.0 };
+    // `along` < 0: `own` is ahead. The blend's half width is SIDE_LEVEL of the mean
+    // length (a + b is half of each length summed).
+    let level = SIDE_LEVEL * (a + b);
+    let behind = ((along + level) / (2.0 * level)).clamp(0.0, 1.0);
+    let front = SIDE_FRONT + (1.0 - SIDE_FRONT) * behind * behind * (3.0 - 2.0 * behind);
     let share = SIDE_MOST * overlap * (-gap / SIDE_FADE).exp() * facing * fade * front;
     let force = towards * share;
     let torque = (ahead * (from + to) / 2.0).cross(force);

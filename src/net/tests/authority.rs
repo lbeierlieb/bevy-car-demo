@@ -772,14 +772,12 @@ fn a_horn_held_is_heard_by_the_server_and_other_players() {
 }
 
 /// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (`beside`:
-/// alongside her, half a metre between them and a metre behind, so she's clearly the one
-/// ahead: level, which of them is ahead flips by mm and the pull by `SIDE_FRONT`; in
-/// another realm with `apart`): for `frames`
-/// frames each holding the speed, steering straight. After it: the air Anna's car met on
-/// the server (from where the cars were) and in her game (from its `sim::Wakes`), the
-/// distance between their middles (m), how many of the server's states corrected her car
-/// of how many compared and the farthest correction (m), and her speed on the server and
-/// in her game (m/s).
+/// level alongside her, half a metre between them; in another realm with `apart`): for
+/// `frames` frames each holding the speed, steering straight. After it: the air Anna's
+/// car met on the server (from where the cars were) and in her game's last step
+/// (`sim::AirMet`, from where the cars were as it started), the distance between their
+/// middles (m), how many of the server's states corrected her car of how many compared
+/// and the farthest correction (m), and her speed on the server and in her game (m/s).
 fn draft(
     apart: bool,
     beside: bool,
@@ -793,7 +791,7 @@ fn draft(
     let length = 2.0 * CarSetup::default().hull.half.z;
     let width = 2.0 * CarSetup::default().hull.half.x;
     let spot = match beside {
-        true => Vec2::new(width + 0.5, 1.0),
+        true => Vec2::new(width + 0.5, 0.0),
         false => Vec2::new(0.0, -(length + 10.0)),
     };
     let mut ben = driver_at(&listener, "Ben", spot);
@@ -834,12 +832,10 @@ fn draft(
     let on_server = air((&a.body, &a.setup.hull), [(&b.body, &b.setup.hull)]);
     let apart = a.body.position.distance(b.body.position);
     let speed_there = a.forward_speed();
-    let wakes = anna.world().resource::<crate::sim::Wakes>().0.clone();
+    // The air her car met in the game's last step (from where it and the wakes were as
+    // the step started: her car after it is a step further on than the wakes).
+    let here = anna.world().resource::<crate::sim::AirMet>().0;
     let ours = car(&mut anna).clone();
-    let here = air(
-        (&ours.body, &ours.setup.hull),
-        wakes.iter().map(|(body, hull)| (body, hull)),
-    );
     let prediction = anna.world().resource::<crate::net::predict::Prediction>();
     (
         [on_server, here],
