@@ -953,11 +953,11 @@ pub(super) fn top_speed(setup: CarSetup) -> f32 {
     let top = setup.engine.gears.len() as i8;
     let mut fastest = 0;
     for gear in top - 2..=top {
-        // The last speed it gained at (39: none) and the first it didn't (100: none
+        // The last speed it gained at (39: none) and the first it didn't (130: none
         // below it).
-        let (mut good, mut bad) = (39, 100);
+        let (mut good, mut bad) = (39, 130);
         let mut speed = 40;
-        while speed < 100 {
+        while speed < 130 {
             if !gains(gear, speed) {
                 bad = speed;
                 break;
@@ -1771,23 +1771,53 @@ fn road_car_balance() {
     }
 }
 
-/// The Shrike's trims: 0-100 km/h, 100-0 and top speed.
-/// `cargo test --profile release-dev shrike_times -- --ignored --nocapture`
+/// The Shrike's trims as the real cars of their kind (Claude's targets, `docs/shrike.md`):
+/// the 3.6 to 100 km/h in about 4.5 s (the manual a little slower), the R about 4, the
+/// TT, all four wheels driven, well under 3.5; all stop from 100 in 31 to 36 m; the 3.6
+/// and the R run out near 300 km/h (the R's 9000 rpm in seventh), the TT past 330
+/// (faster than its kind's 330: its drag would have to be far over the body's).
 #[test]
-#[ignore]
-fn shrike_times() {
+fn the_shrike_goes_and_stops_in_its_time() {
     let catalogue = crate::catalogue::builtin();
-    for trim in [
-        "shrike.3-6",
-        "shrike.3-6-manual",
-        "shrike.4-0-r",
-        "shrike.3-7-tt",
-    ] {
+    let limits = [
+        ("shrike.3-6", 4.0..5.0, 280.0..310.0),
+        ("shrike.3-6-manual", 4.2..5.2, 280.0..315.0),
+        ("shrike.4-0-r", 3.5..4.4, 290.0..315.0),
+        ("shrike.3-7-tt", 2.8..3.6, 330.0..375.0),
+    ];
+    for (trim, go, tops) in limits {
         let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
         let hundred = time_to_hundred(setup());
         let stop = stopping_distance(setup());
         let top = top_speed(setup());
         println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+        assert!(go.contains(&hundred), "{trim}: {hundred} s");
+        assert!((30.0..37.0).contains(&stop), "{trim}: {stop} m");
+        assert!(tops.contains(&top), "{trim}: {top} km/h");
+    }
+}
+
+/// The Shrike's trims understeer in a steady turn at half the grip at 60 and 100 km/h
+/// (the levers: the tires' stagger, the limited slips, the springs' and bars' share
+/// moved forward), and lifting off in a fast bend at 0.8 of the limit swings the tail
+/// out, but only so far: the rear-engined lift-off oversteer, caught.
+#[test]
+fn the_shrike_understeers_and_its_tail_comes_round_lifting_off() {
+    use super::Air;
+    use super::aero::{circling, gear_for, grip_at, throttle_step};
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
+        let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+        for kmh in [60.0, 100.0] {
+            let limit = grip_at(&setup, kmh);
+            let k = circling(setup.clone(), kmh, 0.5 * limit, Air::CLEAR).gradient;
+            assert!(k > 0.0, "{trim} at {kmh} km/h: K {k}");
+        }
+        let limit = grip_at(&setup, 100.0);
+        let gear = gear_for(&setup, 100.0 / 3.6);
+        let (_, tail) = throttle_step(setup, 100.0, 0.8 * limit, gear, 0.0);
+        println!("{trim}: lifting off, the tail out {tail:.1}°");
+        assert!(tail < 15.0, "{trim}: the tail out {tail}°");
     }
 }
 

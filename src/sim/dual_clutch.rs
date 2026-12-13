@@ -107,7 +107,12 @@ fn launch_control_holds_the_revs_and_launches() {
             let rpm = car.drivetrain.rpm;
             println!("held at {rpm:.0} rpm");
             assert!((3600.0..4400.0).contains(&rpm), "{rpm} rpm");
-            assert!(car.forward_speed().abs() < 0.05);
+            let speed = car.forward_speed();
+            assert!(
+                speed.abs() < 0.05,
+                "{speed} m/s, {:?}",
+                car.drivetrain.gear_label(&car.setup.engine)
+            );
             car.controls.brake = 0.0;
         }
         let mut time = 0.0;

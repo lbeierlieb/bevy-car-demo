@@ -17,35 +17,35 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	19×8.5"
-part	2	Tire	tire.street	-	235/40 R19	Pressure=2
+part	2	Tire	tire.sport	-	235/40 R19	Pressure=2
 part	1	Brake, front left	shrike.brake.front-vented	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
 part	1	Spring, front left	shrike.spring.stock	-	0
 part	1	Damper, front left	shrike.damper.stock	-	0	Camber=-1.2	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	19×8.5"
-part	2	Tire	tire.street	-	235/40 R19	Pressure=2
+part	2	Tire	tire.sport	-	235/40 R19	Pressure=2
 part	1	Brake, front right	shrike.brake.front-vented	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
 part	1	Spring, front right	shrike.spring.stock	-	0
 part	1	Damper, front right	shrike.damper.stock	-	0	Camber=-1.2	Toe=0
 part	1	Wheel, rear left	wheel	-	0
 part	2	Rim	rim.alloy	-	20×10.5"
-part	2	Tire	tire.street	-	295/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.35
 part	1	Brake, rear left	shrike.brake.rear-vented	-	0
 part	1	Spring, rear left	shrike.spring.stock	-	0
-part	1	Damper, rear left	shrike.damper.stock	-	0	Camber=-1.6	Toe=0.25
+part	1	Damper, rear left	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
 part	1	Wheel, rear right	wheel	-	0
 part	2	Rim	rim.alloy	-	20×10.5"
-part	2	Tire	tire.street	-	295/30 R20	Pressure=2.35
+part	2	Tire	tire.sport	-	305/30 R20	Pressure=2.35
 part	1	Brake, rear right	shrike.brake.rear-vented	-	0
 part	1	Spring, rear right	shrike.spring.stock	-	0
-part	1	Damper, rear right	shrike.damper.stock	-	0	Camber=-1.6	Toe=0.25
-part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	1
-part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	1
+part	1	Damper, rear right	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
+part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	3
+part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	0
 part	1	Gearbox	gearbox.s-8-speed-dual-clutch-transaxle	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.3
-part	2	Differential	differential.open	-	0
+part	2	Differential	differential.limited-slip	-	0
 part	1	Front subframe	shrike.front-subframe	-	0
 part	2	Engine mounts	shrike.engine-mounts.s-series	-	0
 part	3	Engine	s36	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6

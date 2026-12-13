@@ -75,10 +75,11 @@ impl Drivetrain {
         &self,
         engine: &EngineSetup,
         pedal: f32,
+        braking: bool,
         wheel_omega: f32,
     ) -> bool {
         self.gear >= 1
-            && self.braking
+            && braking
             && pedal > LAUNCH_PEDAL
             && engine.rpm_in(self.gear, wheel_omega).abs() < STANDING
     }
@@ -94,12 +95,12 @@ impl Drivetrain {
 
     /// What the clutch passes at most this step (N·m) with the gear's side at `turbine`
     /// (rad/s), and whether it's shut (`lockup` 1): shut it passes all it can; pulling away
-    /// it bites by the engine's speed against the launch speed for `pedal`; open braking or
-    /// under launch control.
+    /// it bites by the engine's speed against the launch speed for the pedal; open with the
+    /// pedal up `braking`, or under launch control.
     pub(super) fn dual_clutch(
         &mut self,
         engine: &EngineSetup,
-        pedal: f32,
+        (pedal, braking): (f32, bool),
         turbine: f32,
         wheel_omega: f32,
         launching: bool,
@@ -130,7 +131,7 @@ impl Drivetrain {
         if self.lockup >= 1.0 || self.shift.is_some() {
             return full;
         }
-        if self.braking && pedal < 0.05 {
+        if braking && pedal < 0.05 {
             return 0.0;
         }
         let bite = BITE * (self.rpm - (self.launch_rpm(pedal) - BITE_FROM)).max(0.0);

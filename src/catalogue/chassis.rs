@@ -2208,8 +2208,8 @@ fn shrike() -> Car {
         // The 3.6's staggered wheels (the model is built round them); the wide trims have
         // their own (see `items`).
         wheels: [
-            wheel(19, 85, 235, 40, STREET),
-            wheel(20, 105, 295, 30, STREET),
+            wheel(19, 85, 235, 40, SPORT),
+            wheel(20, 105, 305, 30, SPORT),
         ],
         // The wide-track subframes move the wheels out: with them, tires this wide need
         // the widebody arches (see `Wide`).
@@ -2227,18 +2227,19 @@ fn shrike() -> Car {
         ],
         // Without the brakes (see `items`).
         hub: [6.0, 8.0],
-        ride: [1.7, 2.0],
+        ride: [1.9, 1.75],
         damping: 0.34,
         bars: [
-            bars(&[20, 22, 24, 26, 28], 1, 300.0),
-            bars(&[16, 18, 20, 22, 24], 1, 280.0),
+            bars(&[20, 22, 24, 26, 28], 3, 300.0),
+            bars(&[16, 18, 20, 22, 24], 0, 280.0),
         ],
-        camber: [-1.2, -1.6],
+        camber: [-1.2, -2.0],
         pressure: [2.0, 2.35],
         max_steer: 0.56,
         wheel_range: 450.0,
-        // Cd ~0.30 on ~2.0 m².
-        drag_area: 0.6,
+        // Cd ~0.30 on ~2.0 m², and the cooling air through the nose and round the engine
+        // (its top speeds as the real cars of its kind).
+        drag_area: 0.72,
         downforce_area: [0.0, 0.0],
         // In the nose, ahead of the front axle, under the front trunk's floor.
         tank: Tank {
@@ -2413,15 +2414,18 @@ fn shrike() -> Car {
             ],
         },
     };
+    // The 3.6: a limited slip and sport tires (with the street compound or an open
+    // differential it swung its tail out hard lifting off in a fast bend).
     let base = TrimSpec {
+        limited_slip: true,
         wheels: [
-            wheel(19, 85, 235, 40, STREET),
-            wheel(20, 105, 295, 30, STREET),
+            wheel(19, 85, 235, 40, SPORT),
+            wheel(20, 105, 305, 30, SPORT),
         ],
         ..TrimSpec::new(
             "S36",
             "3.6",
-            wheel(19, 85, 235, 40, STREET),
+            wheel(19, 85, 235, 40, SPORT),
             "rim.alloy",
             ["front-vented", "rear-vented"],
         )
@@ -2431,7 +2435,7 @@ fn shrike() -> Car {
     let wide = TrimSpec {
         wheels: [
             wheel(20, 90, 255, 35, SPORT),
-            wheel(20, 110, 315, 30, SPORT),
+            wheel(20, 110, 325, 30, SPORT),
         ],
         brakes: ["front-vented-large", "rear-vented-large"],
         limited_slip: true,
@@ -2445,7 +2449,7 @@ fn shrike() -> Car {
         engine: "S40".into(),
         name: "4.0 R".into(),
         gearbox: Some(SHRIKE_R_DCT),
-        final_drive: Some(4.47),
+        final_drive: Some(4.7),
         light_deadening: true,
         wing: true,
         ..wide.clone()
@@ -2458,6 +2462,7 @@ fn shrike() -> Car {
         gearbox: Some(SHRIKE_AWD_DCT),
         final_drive: Some(3.15),
         awd: true,
+        spoiler: true,
         ..wide.clone()
     };
     // The 3.6 with the six-speed manual (user's decision: the only one with a choice).

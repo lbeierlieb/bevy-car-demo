@@ -338,6 +338,7 @@ impl Drivetrain {
         }
         // The pedals (set before each step) go to the controller and are used up.
         let lockup = self.controller(engine, pedal, wheel_omega, grounded, dt);
+        let braking = self.braking;
         self.braking = false;
         self.spinning = false;
         let mut progress = 1.0;
@@ -374,10 +375,10 @@ impl Drivetrain {
         // A dual-clutch gearbox's clutch (its `lockup` says whether it's shut), launch
         // control holding the engine at its launch speed; a converter's lock-up closes
         // and opens.
-        let launching = dual && self.launch_control(engine, pedal, wheel_omega);
+        let launching = dual && self.launch_control(engine, pedal, braking, wheel_omega);
         let throttle = self.launch_throttle(throttle, launching);
         let dual_capacity = if dual {
-            self.dual_clutch(engine, pedal, turbine, wheel_omega, launching)
+            self.dual_clutch(engine, (pedal, braking), turbine, wheel_omega, launching)
         } else {
             self.lockup = if lockup && self.shift.is_none() && ratio != 0.0 {
                 (self.lockup + dt / LOCKUP_CLOSE).min(1.0)
