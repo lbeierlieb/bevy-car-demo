@@ -75,8 +75,14 @@ settled with the user.
   figures, its traffic share and the dealers selling it are Claude's picks; its model
   waits for the user's review (`pipit` in `catalogue/chassis.rs`,
   `tools/models/pipit.py`).
-- Wide-track subframes are made only for the Pipit (`Car::wide`); an engine subframe
-  has the chassis' own track ("Parts with physics").
+- The Shrike: the targets it was built to (3.6 about 260 kW and 390 N·m, the R about
+  385 kW at 8500 and 465 N·m, the TT about 470 kW and 800 N·m), the 8- and 7-speed
+  dual-clutches and the 6-speed manual, the 3.6 on sport tires with a limited slip (its
+  lift-off oversteer), its springs, bars and camber, its traffic share, its model
+  (`tools/models/shrike.py`) and the light sound deadening's share are Claude's picks
+  ("Shrike" in `src/catalogue/CLAUDE.md`).
+- Wide-track subframes are made only for the Pipit and the Shrike (`Car::wide`); an
+  engine subframe has the chassis' own track ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
   `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
 - Car models: the user's review of the Tessel, Merrow, Aldine, Bothy and Corwin (its A
@@ -267,7 +273,7 @@ Map, water, scenery:
 - Tire smoke and dirt: soft particles, dirt left on the cars (`visuals` skill).
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Pipit; the other
+- Widebody fenders and rear flares have model pieces only on the Pipit and the Shrike; the other
   models draw a widebody fender as the stock one and no flares ("Car models", "The
   chassis shop").
 
@@ -479,8 +485,17 @@ Never measured:
   rows per AI driver), and a client refuses such a view: never tried.
 - Tests: baking on fewer threads under `cfg(test)`, so the long `events::ai` laps don't
   share the cores with the engine bakes (`store::bake_once`).
+- The Shrike: the S flat six goes into no other car (its only gearbox is the Shrike's
+  transaxle, `S_PATTERN`); the TT tops out near 360 km/h, past its kind's 330 (its drag
+  is the body's); a Roots blower's cut-out is in the front lid (`bonnet.cut-out`) though
+  the engine is at the rear; the R and the TT are near neutral at 0.8 g in fast bends
+  (`road_car_balance`).
 
 ## Ideas and wishes
+
+- The Shrike: rear-wheel steering (user's decision: left out for now); direct injection
+  (the TT's torque, as the D23T's and T16T's); a full race trim without sound deadening
+  (user's idea).
 
 - Harlow 5.0: spins its rears on the power too easily (second gear above all, driving
   with a controller); the user has a fix in mind, to come (`road_car_balance`).

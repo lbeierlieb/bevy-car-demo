@@ -1675,7 +1675,7 @@ mod tests {
     }
 
     /// The S series on the 98 RON they're made for, with their own ECUs, against the plan's
-    /// targets (`docs/shrike.md`, Claude's): the S36 within 5 % of 390 N·m and 260 kW
+    /// targets (Claude's, see the backlog): the S36 within 5 % of 390 N·m and 260 kW
     /// near the top of its revs; the S40 within 5 % of 385 kW at 8500 and a little over its
     /// 465 N·m (about 490, from 5000 rpm on: its long-tube headers and the wild cam). The
     /// S37T makes its power (about 490 kW at the top) and, without direct injection, not

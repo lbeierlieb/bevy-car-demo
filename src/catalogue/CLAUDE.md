@@ -397,7 +397,7 @@ numbers are assumptions.
 
 User's decisions: removable on every road car (not the Skerry), to save weight; it
 changes what's heard in the cabin; a light one as well as the full one, the Shrike R
-(`docs/shrike.md`) leaving the factory with the light one (`TrimSpec::light_deadening`).
+leaving the factory with the light one (`TrimSpec::light_deadening`).
 Its numbers are assumptions.
 - `Kind::Deadening`, `Does::Deadening` with its share of the full lining, made per
   chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`, `LIGHT_DEADENING`),
@@ -455,7 +455,7 @@ their numbers are there and in the tests that hold them, not here.
   S36, S40, S37T). The D and H families share a bellhousing.
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
-  automatic) and the Pipit 1.6 R4, which also has the sport silencer
+  automatic), the Shrike 4.0 R and 3.7 TT, and the Pipit 1.6 R4, which also has the sport silencer
   (`TrimSpec::suspension`, `TrimSpec::fitted`).
 - `items::trim_of` is the first trim with an engine, so automatic trims are listed
   after the manuals. The K20S is listed last in its family so the other versions keep
@@ -501,9 +501,14 @@ their numbers are there and in the tests that hold them, not here.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
     says otherwise (the backlog).
-- **Shrike** (name, trims and the flat six are the user's decisions; while it's built
-  the plan is `docs/shrike.md`): one shell for every trim, as the Pipit's; the R and the
-  TT come wide (`TrimSpec::wide`). Its bay is the chassis' own, behind the rear axle
+- **Shrike** (user's decisions: a rear-engined flat-six 2+2 of a 911's kind with its
+  own name, body and lamps, never the 911's; the 3.6, the 4.0 R and the 3.7 TT;
+  dual-clutch gearboxes, a manual only on the 3.6; the R and the TT wide, the TT
+  all-wheel drive; no rear-wheel steering or direct injection for now): one shell for
+  every trim, as the Pipit's; the R and the TT come wide (`TrimSpec::wide`). Each trim
+  weighs what its parts make it (as the Harlow's), so the R isn't the lightest. The 3.6
+  is on sport tires with a limited slip (Claude's: without, it swung its tail far out
+  lifting off), the hot trims also on the sport suspension. Its bay is the chassis' own, behind the rear axle
   (`place` "rear"), lengthwise, the transaxle ahead of the engine (`gearbox_at` <
   `engine_at`); only the flat six is low enough for it. The bonnet is the front trunk's
   lid (`Layout::bonnet`), hung at the front axle (`car::hung_at`), the hatch the engine

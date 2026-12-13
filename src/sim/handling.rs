@@ -1771,7 +1771,7 @@ fn road_car_balance() {
     }
 }
 
-/// The Shrike's trims as the real cars of their kind (Claude's targets, `docs/shrike.md`):
+/// The Shrike's trims as the real cars of their kind (Claude's targets):
 /// the 3.6 to 100 km/h in about 4.5 s (the manual a little slower), the R about 4, the
 /// TT, all four wheels driven, well under 3.5; all stop from 100 in 31 to 36 m; the 3.6
 /// and the R run out near 300 km/h (the R's 9000 rpm in seventh), the TT past 330

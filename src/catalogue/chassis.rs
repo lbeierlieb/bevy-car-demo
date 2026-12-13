@@ -2188,7 +2188,7 @@ fn pipit() -> Car {
 
 /// The rear-engined 2+2 coupé: a flat six hung behind the rear axle, a front trunk, a
 /// long fastback roof over a pair of small rear seats; in three trims (user's decisions:
-/// the 3.6, the 4.0 R and the 3.7 TT, see `docs/shrike.md` while it's built).
+/// the 3.6, the 4.0 R and the 3.7 TT; see "Shrike" in `src/catalogue/CLAUDE.md`).
 fn shrike() -> Car {
     let chassis = Chassis {
         name: "Shrike".into(),
