@@ -17,8 +17,10 @@ are" in `CLAUDE.md`).
 - No rear-wheel steering (user's decision, for now).
 - No direct injection yet (user's decision): the TT will miss its torque targets the way the
   D23T does (it's knock-limited on boost).
-- The R leaves the factory without sound deadening (see "Sound deadening" in
-  `src/catalogue/CLAUDE.md`). It has a fixed big rear
+- Light sound deadening on every trim, the R's too (user's decision; see "Sound deadening"
+  in `src/catalogue/CLAUDE.md`): the shell's `Chassis::insulation` is low, so its
+  deadening weighs little (`deadening_mass`). A full race trim, if one comes, would leave
+  without it. The R has a fixed big rear
   wing (angle in `CarBuild::wing`) and a front splitter, but no moving aero.
 - One shell for every trim, as the Pipit's. The wide trims come with widebody fenders,
   welded rear flares and wide-track subframes (`TrimSpec::wide`).

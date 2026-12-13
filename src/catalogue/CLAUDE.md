@@ -396,8 +396,8 @@ numbers are assumptions.
 ## Sound deadening
 
 User's decisions: removable on every road car (not the Skerry), to save weight; it
-changes what's heard in the cabin; the Shrike R (`docs/shrike.md`) leaves the factory
-without it. Its numbers are assumptions.
+changes what's heard in the cabin; the Shrike (`docs/shrike.md`) has light deadening,
+by its low insulation. Its numbers are assumptions.
 - `Kind::Deadening` (`Does::Nothing`: what it does is its kind's), made per chassis
   (`<id>.sound-deadening`), a required slot after the horn, so trims and cars saved
   before it have it; taken out, a car is saved with it empty and stays so.
