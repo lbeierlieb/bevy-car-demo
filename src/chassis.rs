@@ -175,8 +175,14 @@ pub struct Chassis {
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],
-    /// Front wheels' angle at full lock (radians).
+    /// Front wheels' angle at full lock (radians): the steering's own angle, a bicycle's
+    /// front wheel's on the axle's middle (each wheel's is that with the Ackermann's split).
     pub max_steer: f32,
+    /// The steering's Ackermann (per cent, with standard knuckles; see
+    /// `steering::wheel_steer`): 100 both front wheels' axes meet on the rear axle's line,
+    /// the inside wheel of a turn steered more; 0 parallel; less than nothing the outside
+    /// wheel steered more.
+    pub ackermann: f32,
     /// Steering wheel rotation lock to lock (degrees): full lock at either end. A wheel
     /// base is set to it, or held in it by the soft lock (`wheel_base`).
     pub wheel_range: f32,

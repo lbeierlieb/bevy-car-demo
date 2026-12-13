@@ -1399,9 +1399,10 @@ fn full_lock(setup: CarSetup, left: bool) -> FullLock {
 /// The Harlow 5.0 at full lock at walking pace, both ways, with standard and modified
 /// knuckles: the modified ones take it round a circle about as much tighter as their
 /// lock says, it stays on its wheels, and the steering neither pulls hard nor jumps at the
-/// end of its travel. Both go round wider than rolling without slipping would (parallel
-/// steer: the front wheels scrub against each other, the more the further they're turned:
-/// 10 % at the standard lock, 21 % at the modified one).
+/// end of its travel. Both go round wider than rolling without slipping would (the front
+/// wheels scrub against each other where their axes don't meet the rear axle's line: 6 %
+/// with the standard knuckles' partial Ackermann, 22 % with the modified ones, which steer
+/// parallel, at their greater lock).
 #[test]
 fn modified_knuckles_turn_tighter() {
     let mut radii = Vec::new();
@@ -1416,9 +1417,9 @@ fn modified_knuckles_turn_tighter() {
             assert!(lock.roll < 3.0 && lock.lift < 0.03, "{knuckle}: {lock:?}");
             assert!(lock.jolt < 0.1, "{knuckle}: {lock:?}");
             // At walking pace the steering pulls a little further into the lock (the front
-            // wheels scrub against each other without Ackermann, and the tires' aligning
-            // moments outweigh the lift's centring), more with the modified knuckles (0.28 of
-            // full scale against 0.14); from about 6 m/s it centres.
+            // wheels scrub against each other, and the tires' aligning moments outweigh the
+            // lift's centring), more with the modified knuckles (0.35 of full scale against
+            // 0.13: parallel, at more lock); from about 6 m/s it centres.
             assert!(lock.torque.abs() < 0.4, "{knuckle}: {lock:?}");
             let wider = lock.radius / lock.rolling - 1.0;
             assert!((0.0..0.3).contains(&wider), "{knuckle}: {lock:?}");

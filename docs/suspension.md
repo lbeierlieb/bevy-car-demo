@@ -16,8 +16,8 @@ items go to `docs/backlog.md` and this file is deleted.
   (`(to_local * tire_force).dot(d.contact)` in `Corner::step`), so any geometry that moves
   the patch gets its force effects with no new force code; the drive shaft's torque works
   through the upright's pitch (`d.pitch`).
-- Toe changes with travel (bump and roll steer, `ArmGeometry::toe_gain`). Steering is
-  parallel. The joints are rigid. The damper is linear, the same both ways. Springs are
+- Toe changes with travel (bump and roll steer, `ArmGeometry::toe_gain`). The front
+  wheels steer with Ackermann (`steering::wheel_steer`). The joints are rigid. The damper is linear, the same both ways. Springs are
   linear, with a hard `BUMP_STOP` past `TRAVEL_LIMIT`.
 
 ## Approach (user's decision)
@@ -37,9 +37,8 @@ feels; their mass goes into the corner's generalised inertia instead.
 2. **Toe curves: done** (see "Cars"). Left open: the numbers per chassis are Claude's, to
    tune by driving; linear only (no curve), and the semi-trailing arm and the live axle
    keep their own.
-3. **Ackermann.** A per-chassis percentage; the steer split per front corner in
-   `sim/mod.rs`; the rack takes each front wheel's own sweep rate. Little or none (or
-   reverse) with the modified knuckles / on the Drift trim.
+3. **Ackermann: done** (see "Cars"). Left open: the numbers per chassis are Claude's,
+   to tune by driving; the modified knuckles' none (parallel) too.
 4. **Bushings (compliance).** Quasi-static: toe, camber and fore-aft offset as small
    coefficients times the last substep's tire force, through a short first-order lag (a
    state or two per corner, in `snapshot!`). A polyurethane bushings part (less give,

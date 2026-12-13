@@ -63,6 +63,14 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     lowered car keeps its caster and its anti figures shift only as its travel does.
     The arms' own mass isn't in the corner's inertia (a few per cent of the unsprung
     mass, nothing to feel). Printer: `anti_geometry`.
+  - **Ackermann** (`Chassis::ackermann`, a percentage; `CarSetup::ackermann`, a share,
+    the chassis' times the knuckles' factor; `steering::wheel_steer`): each front
+    wheel's steer is the steering's own angle (`max_steer` at full lock: a bicycle's on
+    the axle's middle, so the turning circle is as without) moved that share of the way
+    to where its axis passes through the bicycle's turning centre on the rear axle's
+    line; the inside wheel steers more. Road cars a partial one, the modified knuckles
+    none. Each front corner has its own `steer` and `steer_rate`; the rack adds each
+    wheel's moment by its own ratio and damps the wheels' mean sweep (`Rack::of`).
   - **Bump steer** (`Chassis::bump_toe`, per axle; `ArmGeometry::toe_gain`; wishbones
     and struts only): toe-in per metre of travel from the ride height, in the pose's
     steer next to the static toe, no state. Rolling, the outside wheel goes up and the

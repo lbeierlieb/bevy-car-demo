@@ -102,7 +102,8 @@ pub(super) fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balan
             let forward = car.forward_speed();
             let (slip, yaw) = slip_and_yaw(&car);
             let felt = forward * yaw / 9.81;
-            let steer = car.corners[0].steer.to_degrees();
+            // The steering's own angle (the front wheels' differ by the Ackermann).
+            let steer = (car.controls.steer * car.setup.max_steer).to_degrees();
             let axle = |i: usize| {
                 (car.corners[i].slips[1].atan() + car.corners[i + 1].slips[1].atan()).to_degrees()
                     / 2.0

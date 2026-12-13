@@ -631,6 +631,8 @@ fn harlow() -> Car {
         bump_toe: [-1.0, 0.0],
         pressure: [2.4, 2.2],
         max_steer: 0.52,
+        // Partial, as a modern coupé's: enough to park without scrubbing.
+        ackermann: 40.0,
         wheel_range: 540.0,
         // Cd ~0.35 on ~2.2 m², a little downforce from the boot lid's lip.
         drag_area: 0.75,
@@ -944,6 +946,8 @@ fn corwin() -> Car {
         bump_toe: [-1.0, 0.0],
         pressure: [2.5, 2.2],
         max_steer: 0.52,
+        // Much, as a sixties car's: parking it with manual steering.
+        ackermann: 60.0,
         wheel_range: 540.0,
         // Cd ~0.48 on ~2.0 m², no downforce.
         drag_area: 0.95,
@@ -1185,6 +1189,8 @@ fn bothy() -> Car {
         bump_toe: [-1.0, 0.0],
         pressure: [2.65, 2.1],
         max_steer: 0.58,
+        // Much, as a town car's, for its tight turning circle.
+        ackermann: 55.0,
         wheel_range: 540.0,
         drag_area: 1.25,
         downforce_area: [0.0, 0.0],
@@ -1411,6 +1417,8 @@ fn aldine() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.6, 2.0],
         max_steer: 0.55,
+        // Half, as a family saloon's.
+        ackermann: 50.0,
         wheel_range: 540.0,
         drag_area: 0.66,
         downforce_area: [0.0, 0.0],
@@ -1639,6 +1647,8 @@ fn tessel() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.55, 1.95],
         max_steer: 0.55,
+        // Half, as a hatch's, for town.
+        ackermann: 50.0,
         wheel_range: 540.0,
         drag_area: 0.7,
         downforce_area: [0.0, 0.0],
@@ -1862,6 +1872,8 @@ fn vireo() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.45, 2.1],
         max_steer: 0.55,
+        // A little under half, as a light hatch's.
+        ackermann: 45.0,
         wheel_range: 540.0,
         drag_area: 0.62,
         downforce_area: [0.0, 0.0],
@@ -2086,6 +2098,8 @@ fn pipit() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.4, 2.0],
         max_steer: 0.55,
+        // Much, as a small town car's, for its tight turning circle.
+        ackermann: 55.0,
         wheel_range: 540.0,
         // Cd ~0.31 on ~2.1 m².
         drag_area: 0.66,
@@ -2327,6 +2341,8 @@ fn shrike() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.0, 2.15],
         max_steer: 0.56,
+        // Little, as a sports car's: the front wheels work alike at speed.
+        ackermann: 30.0,
         wheel_range: 450.0,
         // Cd ~0.30 on ~2.0 m², and the cooling air through the nose and round the engine
         // (its top speeds as the real cars of its kind).
@@ -2715,6 +2731,8 @@ fn merrow() -> Car {
         bump_toe: [-1.0, 2.0],
         pressure: [2.1, 1.85],
         max_steer: 0.5,
+        // Little, as a sports car's: the front wheels work alike at speed.
+        ackermann: 25.0,
         wheel_range: 540.0,
         drag_area: 0.82,
         downforce_area: [0.0, 0.0],
@@ -2911,6 +2929,9 @@ fn skerry() -> Car {
         bump_toe: [0.0, 1.0],
         pressure: [1.4, 1.4],
         max_steer: 0.38,
+        // Next to none, as a single-seater's: it turns no tight corners, and at speed both
+        // fronts slip alike.
+        ackermann: 10.0,
         wheel_range: 240.0,
         // The tub, the open wheels and the driver's head in the air; the wings' drag is
         // theirs (`items`).
@@ -3122,6 +3143,8 @@ fn linnet() -> Car {
         // The rear's a little high for its load, for a touch more understeer.
         pressure: [2.25, 2.2],
         max_steer: 0.58,
+        // Partial, as a light roadster's.
+        ackermann: 35.0,
         wheel_range: 540.0,
         // Cd ~0.47 with the top down (0.38 with it up) on ~1.7 m², no downforce.
         drag_area: 0.8,

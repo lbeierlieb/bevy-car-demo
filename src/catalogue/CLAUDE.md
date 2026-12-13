@@ -319,8 +319,10 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   size** (user's decision): `Chassis::nose`, through mounts (`room_mounts`), so a part
   too big takes no slot and the shop doesn't list it. A trim's parts must fit its nose.
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
-  two parts for any car, no subframe arms or rack slot): `Does::Knuckle` with its lock;
-  `CarSetup::max_steer` is the chassis' times `items::knuckle_lock`. A mixed pair
+  two parts for any car, no subframe arms or rack slot): `Does::Knuckle` with its lock
+  and its factor on the Ackermann (the steering arm's angle); `CarSetup::max_steer` and
+  `CarSetup::ackermann` are the chassis' times `items::knuckle_steering`'s. The modified
+  ones steer parallel, as drift knuckles do. A mixed pair
   doesn't make a car, so the window fits them only as a pair. See "Handling".
 - **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): a Roots
   blower needs `BONNET_CUT_OUT`, provided by the bonnet with a cut-out and by no bonnet

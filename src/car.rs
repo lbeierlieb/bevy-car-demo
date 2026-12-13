@@ -92,7 +92,12 @@ pub struct CarSetup {
     pub front: AxleSetup,
     pub rear: AxleSetup,
     pub corners: [AxleSetup; 4],
+    /// The steering's angle at full lock (rad): a bicycle's front wheel's, on the front
+    /// axle's middle; each wheel's is that split by `ackermann` (`steering::wheel_steer`).
     pub max_steer: f32,
+    /// The steering's Ackermann (a share: 1 the front wheels' axes meet on the rear
+    /// axle's line, 0 parallel), the chassis' as the knuckles make it.
+    pub ackermann: f32,
     /// Engine, clutch, gearbox and differentials.
     pub engine: EngineSetup,
     /// Total brake torque, the front axle's share of it, and handbrake torque per rear wheel.
@@ -615,6 +620,7 @@ impl CarSetup {
         }
         let [eye_x, eye_y, eye_left] = chassis.eye;
         let wheels = chassis.wheels();
+        let knuckles = crate::items::knuckle_steering(catalogue, &car);
         let mut hull = body_box(chassis, track, &build.wheels);
         hull.center += body_offset;
         Self {
@@ -631,8 +637,10 @@ impl CarSetup {
             front: axles[0],
             rear: axles[1],
             corners: corner_setups,
-            // The chassis' lock, as far as the knuckles turn the wheels.
-            max_steer: chassis.max_steer * crate::items::knuckle_lock(catalogue, &car),
+            // The chassis' lock, as far as the knuckles turn the wheels, and its Ackermann
+            // as their steering arms make it.
+            max_steer: chassis.max_steer * knuckles.0,
+            ackermann: (chassis.ackermann / 100.0 * knuckles.1).clamp(-1.0, 1.5),
             engine: EngineSetup {
                 parts,
                 build: engine,

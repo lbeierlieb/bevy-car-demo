@@ -122,7 +122,10 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             line(crate::items::CORNERS[n], format!("{corner:?}"));
         }
     }
-    line("steer", format!("{:?}", setup.max_steer));
+    line(
+        "steer",
+        format!("{:?} {:?}", setup.max_steer, setup.ackermann),
+    );
     line(
         "brakes",
         format!(

@@ -1424,12 +1424,17 @@ fn ware_screen(
                 Does::PropShaft { torque } => {
                     kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
                 }
-                Does::Knuckle { lock } => {
-                    let chassis = bench.car.setup.build.chassis().max_steer * lock;
+                Does::Knuckle { lock, ackermann } => {
+                    let chassis = bench.car.setup.build.chassis();
                     kit::info(
                         ui,
                         "Steering lock",
-                        &format!("{:.0}°", chassis.to_degrees()),
+                        &format!("{:.0}°", (chassis.max_steer * lock).to_degrees()),
+                    );
+                    kit::info(
+                        ui,
+                        "Ackermann",
+                        &format!("{:.0} %", chassis.ackermann * ackermann),
                     );
                     if lock > 1.0 {
                         kit::note(
@@ -2383,7 +2388,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::DriveShafts { torque } => format!("Take {torque:.0} N·m each"),
         Does::PropShaft { torque } => format!("Takes {torque:.0} N·m"),
-        Does::Knuckle { lock } if lock > 1.0 => "More steering lock, for drifting".into(),
+        Does::Knuckle { lock, .. } if lock > 1.0 => "More steering lock, for drifting".into(),
         Does::EngineMounts { family } => {
             format!("Carry the {}", catalogue.families.get(family)?.name)
         }

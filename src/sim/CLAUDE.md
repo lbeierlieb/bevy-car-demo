@@ -36,9 +36,12 @@ bot that floors it in a circle and catches the slide.
   Vireo's wheel settling hands off (`the_wheel_settles_hands_off_with_the_bases_damper`).
 - **Steering lock** is the chassis' `max_steer` times the front knuckles' factor (see
   "Parts with physics"). The steering wheel's range stays the full lock, so more lock is
-  a quicker ratio (user's decision; nothing on the input side changes). Steering is
-  parallel (no Ackermann), so the fronts scrub in tight circles
-  (`modified_knuckles_turn_tighter`).
+  a quicker ratio (user's decision; nothing on the input side changes). `max_steer` and
+  `Controls::steer` are the steering's own angle (a bicycle's front wheel's, which sets
+  the turning circle, as the AI and the tests reckon it), split between the front wheels
+  by the Ackermann (see "Cars"); a test measuring the steering takes that, not a
+  corner's `steer`. The modified knuckles steer parallel, so the fronts scrub in tight
+  circles (`modified_knuckles_turn_tighter`).
 - **Drifts** (`handling.rs`'s `drift`, a driver holding a set body slip angle round a
   15 m circle): `modified_knuckles_hold_a_deeper_drift`,
   `the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road`, the ignored

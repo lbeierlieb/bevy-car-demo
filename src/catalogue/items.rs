@@ -1509,15 +1509,20 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         [0.6, 0.55, 1.0],
         16.0,
     ));
-    // Steering knuckles, for any car: the standard one gives the chassis' lock; the
-    // modified one's steering arm is shorter (the tie rod's pickup nearer the steering
-    // axis), so the same rack travel turns the wheel half as far again: more lock for
-    // drifting, and a quicker ratio.
+    // Steering knuckles, for any car: the standard one gives the chassis' lock and
+    // Ackermann; the modified one's steering arm is shorter (the tie rod's pickup nearer
+    // the steering axis), so the same rack travel turns the wheel half as far again: more
+    // lock for drifting, and a quicker ratio. Its arm also points straight back, as drift
+    // knuckles' do, so the wheels steer parallel: no Ackermann (sliding, both front wheels
+    // go much the same way, and Ackermann's toe-out at that much lock has them fight).
     add(Def::new(
         "knuckle.standard",
         "Standard knuckle",
         Kind::Knuckle,
-        Does::Knuckle { lock: 1.0 },
+        Does::Knuckle {
+            lock: 1.0,
+            ackermann: 1.0,
+        },
         [0.35, 0.25, 0.2],
         3.0,
     ));
@@ -1525,7 +1530,10 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         "knuckle.modified",
         "Modified knuckle",
         Kind::Knuckle,
-        Does::Knuckle { lock: 1.5 },
+        Does::Knuckle {
+            lock: 1.5,
+            ackermann: 0.0,
+        },
         [0.35, 0.25, 0.2],
         3.5,
     ));

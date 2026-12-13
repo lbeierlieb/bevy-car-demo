@@ -336,8 +336,7 @@ Cars and handling:
   without a driver ("Cars", "The driver").
 - Shops: corner weighting at the alignment shop (needs ride height per corner instead of
   `AxleSetup`'s per axle); cargo isn't on the scales (`corner_loads`) ("Shops").
-- Steering: angle kits as front arms, a steering rack slot, Ackermann, modified knuckles
-  drawn ("Parts with physics", "Handling").
+- Steering: angle kits as front arms, a steering rack slot, modified knuckles drawn ("Parts with physics", "Handling").
 - Drifting: a hydraulic handbrake and a locking or welded differential (the Harlow 5.0
   Drift has only the limited slip); a drift test in a bigger, faster circle, where the
   front's grip rather than the lock limits it ("The cars and engines", "Handling").
@@ -439,7 +438,7 @@ On real hardware, by ear, by eye:
   defaults with the base's damper up; whether the game can set the rotation range, and
   the soft lock where it can't ("Wheel support", `src/input/NOTES-reference.md`).
 - Wheel: modified steering knuckles: whether the force feedback should weigh more with
-  them (`items::knuckle_lock`), and the pull into the lock at walking pace ("Handling").
+  them (`items::knuckle_steering`), and the pull into the lock at walking pace ("Handling").
 - Never driven with a real wheel, clutch pedal and H-shifter: the pedal clutch, drag
   race launches, the automatics; drag races never by two real games at once nor in a
   browser ("Cars", "Drag races").

@@ -19,7 +19,9 @@
 //! - the drive force acting where the carcass has moved the patch sideways in a corner;
 //! - the power steering's damping against the wheels turning (`RACK_DAMPING`).
 //!
-//! Equal forces on both sides cancel at the rack, as on a real car.
+//! Equal forces on both sides cancel at the rack, as on a real car. With Ackermann the two
+//! wheels turn by different amounts for the same rack travel (`wheel_steer`), so each
+//! one's moment reaches the rack by its own ratio.
 
 use bevy::prelude::*;
 
@@ -121,10 +123,22 @@ impl Rack {
             GearboxKind::Inline | GearboxKind::Transaxle => 0.0,
         };
         let mut rack = Self::default();
+        let (mut rate, mut fronts) = (0.0, 0.0);
         for corner in corners.iter().filter(|corner| corner.front) {
-            rack.add(&setup.front, corner, differential, position, rotation);
+            // By virtual work: the wheel's moment times how far it turns per the steering's
+            // own angle (the rack's travel).
+            let mut own = Self::default();
+            own.add(&setup.front, corner, differential, position, rotation);
+            rack += own.scaled(steer_ratio(
+                setup,
+                steering_angle(setup, corner),
+                corner.side,
+            ));
+            rate += corner.steer_rate;
+            fronts += 1.0;
         }
-        let rate = (corners.iter().find(|corner| corner.front)).map_or(0.0, |c| c.steer_rate);
+        // The rack's speed: the front wheels' mean sweep.
+        let rate = rate / f32::max(fronts, 1.0);
         rack.damping = -RACK_DAMPING * full_scale(setup) * rate;
         rack
     }
@@ -148,6 +162,45 @@ impl std::ops::AddAssign for Rack {
         self.drive += other.drive;
         self.damping += other.damping;
     }
+}
+
+/// A front wheel's steer (rad, positive left; the toe aside) on the side `side` (+1 right,
+/// -1 left) of a car built as `setup`, for the steering's own angle `steer` (a bicycle's
+/// front wheel's on the axle's middle, what `CarSetup::max_steer` is at full lock): the
+/// share `ackermann` of the way from parallel (both at `steer`) to full Ackermann, where
+/// each wheel's axis passes through the point on the rear axle's line that the bicycle
+/// turns about. The inside wheel of the turn steers more, the outside one less; less than
+/// nothing, the other way round.
+pub fn wheel_steer(setup: &CarSetup, steer: f32, side: f32) -> f32 {
+    let wheelbase = setup.rear_z - setup.front_z;
+    ackermann(steer, side, setup.ackermann, wheelbase, setup.track[0])
+}
+
+/// `wheel_steer` for a wheelbase and front track (m).
+fn ackermann(steer: f32, side: f32, share: f32, wheelbase: f32, track: f32) -> f32 {
+    // The turn's centre is `wheelbase / tan(steer)` to the left of the rear axle's middle;
+    // the wheel `side * track / 2` to the right of the front axle's.
+    let tan = steer.tan();
+    let full = (wheelbase * tan).atan2(wheelbase + side * track / 2.0 * tan);
+    steer + share * (full - steer)
+}
+
+/// The steering's own angle a front corner was steered for (rad, the inverse of
+/// `wheel_steer`; it gives the same for either wheel).
+fn steering_angle(setup: &CarSetup, corner: &Corner) -> f32 {
+    // Newton's method from the wheel's own angle: `wheel_steer` is smooth and near 1:1.
+    let mut steer = corner.steer;
+    for _ in 0..3 {
+        let off = wheel_steer(setup, steer, corner.side) - corner.steer;
+        steer -= off / steer_ratio(setup, steer, corner.side);
+    }
+    steer
+}
+
+/// How far a front wheel turns per the steering's own angle at `steer` (rad/rad).
+fn steer_ratio(setup: &CarSetup, steer: f32, side: f32) -> f32 {
+    const H: f32 = 1e-3;
+    (wheel_steer(setup, steer + H, side) - wheel_steer(setup, steer - H, side)) / (2.0 * H)
 }
 
 /// Steering torque that drives the wheel at full force with the strength at 1 (N·m): in
@@ -174,6 +227,52 @@ mod tests {
     use crate::physics::drivetrain::Drive;
     use crate::sim::{CHASSIS_HZ, step_car};
     use crate::terrain::Terrain;
+
+    /// At full Ackermann both front wheels' axes meet the rear axle's line where the
+    /// bicycle of the steering's own angle turns about; parallel, both steer that angle;
+    /// in between the split is the share of full; reversed, the outside wheel steers more.
+    /// A car steps with its wheels so steered.
+    #[test]
+    fn the_front_wheels_steer_by_the_ackermann() {
+        let (wheelbase, track) = (2.7, 1.55);
+        // Where a front wheel's axis meets the rear axle's line: how far left of the car's
+        // middle (m). The wheel sits `side * track / 2` right of it, `wheelbase` ahead.
+        let centre = |steer: f32, side: f32| -side * track / 2.0 + wheelbase / steer.tan();
+        for steer in [0.05f32, 0.3, 0.6, -0.4] {
+            let at = |share: f32, side: f32| ackermann(steer, side, share, wheelbase, track);
+            let bicycle = wheelbase / steer.tan();
+            for side in [-1.0, 1.0] {
+                let full = centre(at(1.0, side), side);
+                assert!(
+                    (full - bicycle).abs() < 1e-3 * bicycle.abs(),
+                    "{steer} {side}"
+                );
+                assert_eq!(at(0.0, side), steer);
+            }
+            // The inside wheel (the left turning left, positive) steers more.
+            let (inside, outside) = if steer > 0.0 {
+                (-1.0, 1.0)
+            } else {
+                (1.0, -1.0)
+            };
+            let split = |share: f32| at(share, inside).abs() - at(share, outside).abs();
+            assert!(split(1.0) > 0.0, "{steer}");
+            assert!((split(0.4) - 0.4 * split(1.0)).abs() < 1e-6, "{steer}");
+            assert!(split(-0.5) < 0.0, "{steer}");
+        }
+
+        let terrain = Terrain::flat();
+        let setup = CarSetup::default();
+        assert!(setup.ackermann > 0.2, "{}", setup.ackermann);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+        car.controls.steer = 0.5;
+        step_car(&mut car, &terrain, 1.0 / CHASSIS_HZ as f32);
+        let steer = 0.5 * car.setup.max_steer;
+        let [left, right] = [0, 1].map(|i| car.corners[i].steer);
+        assert_eq!(left, wheel_steer(&car.setup, steer, -1.0));
+        assert_eq!(right, wheel_steer(&car.setup, steer, 1.0));
+        assert!(left > steer && right < steer, "{left} {right} {steer}");
+    }
 
     /// Steering torque (shares of full scale) on a 60 m left-hand circle at `lateral` g,
     /// held steady, then with the throttle floored for half a second (traction control on).

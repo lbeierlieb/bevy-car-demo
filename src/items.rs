@@ -366,10 +366,12 @@ pub enum Does {
         wider: u16,
     },
     /// A steering knuckle: the chassis' steering lock times `lock` (a shorter steering
-    /// arm turns the wheel further for the same rack travel). Both front corners take the
-    /// same kind (`knuckle_misfit`).
+    /// arm turns the wheel further for the same rack travel), and its Ackermann times
+    /// `ackermann` (the steering arm's angle). Both front corners take the same kind
+    /// (`knuckle_misfit`).
     Knuckle {
         lock: f32,
+        ackermann: f32,
     },
     /// A horn of its kind.
     Horn(Horn),
@@ -378,14 +380,15 @@ pub enum Does {
     Deadening(f32),
 }
 
-/// The steering lock's factor a car's knuckles give (the left one counts; 1 without any).
-pub fn knuckle_lock(catalogue: &Catalogue, car: &Item) -> f32 {
+/// The factors on the chassis' steering lock and Ackermann a car's knuckles give (the left
+/// one counts; 1 without any).
+pub fn knuckle_steering(catalogue: &Catalogue, car: &Item) -> (f32, f32) {
     match car.fitted(catalogue, Kind::Knuckle).next() {
         Some(knuckle) => match knuckle.def(catalogue).does {
-            Does::Knuckle { lock } => lock,
-            _ => 1.0,
+            Does::Knuckle { lock, ackermann } => (lock, ackermann),
+            _ => (1.0, 1.0),
         },
-        None => 1.0,
+        None => (1.0, 1.0),
     }
 }
 

@@ -523,6 +523,7 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
             1.0
         };
     }
+    // The steering's own angle, split between the front wheels by the Ackermann.
     let steer = c.steer * setup.max_steer;
     for (i, corner) in corners.iter_mut().enumerate() {
         let brake = (c.brake * abs_pressure[i] + traction_brake[i]).min(1.0);
@@ -538,6 +539,7 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
         // The pads, as hot and worn as they are.
         let grip = corner.brake.grip(&setup.brakes[usize::from(!corner.front)]);
         let pads = if corner.front {
+            let steer = steering::wheel_steer(setup, steer, corner.side);
             corner.steer_rate = (steer - corner.steer) / dt;
             corner.steer = steer;
             brake * setup.brake_torque * setup.brake_bias / 2.0

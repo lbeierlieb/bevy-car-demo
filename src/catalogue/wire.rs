@@ -178,6 +178,7 @@ fields!(Chassis {
     bump_toe,
     pressure,
     max_steer,
+    ackermann,
     wheel_range,
     drag_area,
     downforce_area,
@@ -557,7 +558,7 @@ tagged!(Does {
     27 => FrontSubframe { linkage, wider: track_wider },
     28 => EngineMounts { family },
     29 => Arch { wider: arch },
-    30 => Knuckle { lock: knuckle_lock },
+    30 => Knuckle { lock: knuckle_lock, ackermann: knuckle_ackermann },
     31 => Horn(horn),
     32 => Deadening(share),
 });
@@ -581,6 +582,12 @@ fn arch(r: &mut Reader) -> Option<u16> {
 /// A knuckle's steering lock: half to twice the chassis'.
 fn knuckle_lock(r: &mut Reader) -> Option<f32> {
     Some(r.get::<f32>()?.clamp(0.5, 2.0))
+}
+
+/// A knuckle's factor on the chassis' Ackermann: reversing it at most as far as it goes.
+fn knuckle_ackermann(r: &mut Reader) -> Option<f32> {
+    let factor = r.get::<f32>()?;
+    factor.is_finite().then_some(factor.clamp(-1.0, 2.0))
 }
 
 fields!(Differential {
