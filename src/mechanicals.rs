@@ -675,6 +675,32 @@ fn engine_bay(
             );
         }
     }
+    // A rear transaxle's prop shaft forward to the front differential, a shaft out to
+    // each front wheel.
+    let front_axle = car.fitted(catalogue, Kind::Differential).next().is_some();
+    if transaxle && front_axle && car.fitted(catalogue, Kind::PropShaft).next().is_some() {
+        let (end, y) =
+            prop_from.unwrap_or((body.front_overhang + bay.gearbox_at - 0.3, bottom + 0.1));
+        let wheels = &frame.wheels;
+        let axle = body.front_overhang;
+        let hub = wheels.radius[0];
+        b.bar(
+            frame.at(end, y, 0.0),
+            frame.at(axle + 0.15, hub, 0.0),
+            0.07,
+            DARK,
+        );
+        b.cuboid(frame.at(axle, hub, 0.0), Vec3::new(0.26, 0.2, 0.26), CAST);
+        let reach = wheels.track[0] / 2.0 - wheels.width[0] / 2.0 - 0.04;
+        for side in [-1.0, 1.0] {
+            b.bar(
+                frame.at(axle, hub, side * 0.13),
+                frame.at(axle, hub, side * reach),
+                0.05,
+                DARK,
+            );
+        }
+    }
     if car.fitted(catalogue, Kind::PropShaft).next().is_some() && rear_axle {
         let (end, y) =
             prop_from.unwrap_or((body.front_overhang + bay.gearbox_at + 0.1, bottom + 0.1));

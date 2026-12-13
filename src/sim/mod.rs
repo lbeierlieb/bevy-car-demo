@@ -479,15 +479,30 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
             torque[right] += moved;
         }
     }
-    if matches!(driving, Some(Drive::All { .. })) {
-        let (front, rear) = ((omega[0] + omega[1]) / 2.0, (omega[2] + omega[3]) / 2.0);
+    if let Some(Drive::All { front: share }) = driving {
+        // The fronts' speed as the rears' would be at the same road speed: with smaller
+        // tires in front (staggered) the fronts turn faster, which the front
+        // differential's ratio makes up for.
+        let stagger = setup.front.tire.radius / setup.rear.tire.radius;
+        let (front, rear) = (
+            (omega[0] + omega[1]) / 2.0 * stagger,
+            (omega[2] + omega[3]) / 2.0,
+        );
+        // The coupling moves torque from the axle it's at (the main one, which gets most
+        // of the drive: the front, or a rear transaxle's rear) to the other.
+        let main_front = share >= 0.5;
+        let (main, other) = if main_front {
+            (front, rear)
+        } else {
+            (rear, front)
+        };
         let moved =
             engine
                 .centre
-                .centre_transfer(front, rear, drive.torque, c.throttle, c.handbrake)
+                .centre_transfer(main, other, drive.torque, c.throttle, c.handbrake)
                 / 2.0;
         for (i, torque) in torque.iter_mut().enumerate() {
-            *torque += if i < 2 { -moved } else { moved };
+            *torque += if (i < 2) == main_front { -moved } else { moved };
         }
     }
     // ABS eases each wheel's brake while the wheel turns slower than the tire grips best at
@@ -1354,6 +1369,37 @@ mod all_wheel_drive {
         let share = rear / (front + rear);
         println!("floored on the meadow: the rear's share {share:.2}");
         assert!(share > 0.3, "the rear's share {share}");
+    }
+
+    /// A rear transaxle's reactive coupling (the Shrike TT's) works the other way round:
+    /// the rear is its main axle, the fronts get a share with the pedal and once the rears
+    /// spin. Cruising the fronts pull little; floored, a good share.
+    #[test]
+    fn a_rear_transaxle_sends_the_front_its_share() {
+        let setup = CarSetup::of_trim(&crate::catalogue::builtin(), "shrike.3-7-tt").unwrap();
+        assert_eq!(setup.engine.drive, Drive::All { front: 0.0 });
+        let (mut car, _, _) =
+            pull_away(setup.clone(), &Terrain::flat(), 0.0, (true, 0.3), 15.0, 0.0);
+        let (mut front, mut rear) = (0.0, 0.0);
+        for _ in 0..120 {
+            step_car(&mut car, &Terrain::flat(), STEP);
+            let (f, r) = pulls(&car);
+            (front, rear) = (front + f, rear + r);
+        }
+        let speed = car.forward_speed();
+        println!("cruising at {speed:.1} m/s: front {front:.0}, rear {rear:.0}");
+        // (Held in first.)
+        assert!(speed > 12.0 && rear > 0.0, "{speed} m/s, rear {rear}");
+        // The fronts only roll (nothing holds them back but their rolling resistance).
+        let (front, rear) = (front / 120.0, rear / 120.0);
+        assert!(
+            front < 0.2 * rear && front > -100.0,
+            "front {front}, rear {rear} N"
+        );
+        let (_, front, rear) = pull_away(setup, &Terrain::flat(), 0.0, (true, 1.0), 1.5, 1.5);
+        let share = front / (front + rear);
+        println!("floored on asphalt: the front's share {share:.2}");
+        assert!((0.2..0.55).contains(&share), "the front's share {share}");
     }
 
     /// `setup` floored in first with its nose against a wall on `terrain` at `x` (with

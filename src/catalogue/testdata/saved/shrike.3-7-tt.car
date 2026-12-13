@@ -43,9 +43,12 @@ part	1	Spring, rear right	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	shrike.damper.sport	-	0	Camber=-2.4	Toe=0.25
 part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	1
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	1
-part	1	Gearbox	gearbox.s-8-speed-dual-clutch-transaxle	-	0
+part	1	Gearbox	gearbox.s-8-speed-dual-clutch-awd-transaxle	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.15
 part	2	Differential	differential.limited-slip	-	0
+part	2	Centre coupling	centre.reactive	-	0
+part	1	Front differential	differential.open	-	0
+part	1	Front drive shafts	shrike.drive-shafts	-	0
 part	1	Front subframe	shrike.front-subframe.wide	-	0
 part	2	Engine mounts	shrike.engine-mounts.s-series	-	0
 part	3	Engine	s37t	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.95
@@ -73,6 +76,7 @@ part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	shrike.rear-subframe.wide	-	0
 part	2	Rear drive shafts	shrike.rear-drive-shafts	-	0
 part	1	Rear flares	shrike.flares.rear	Pale beige	0
+part	1	Prop shaft	shrike.prop-shaft	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0

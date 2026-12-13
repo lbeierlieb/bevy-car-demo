@@ -58,7 +58,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   every driven wheel, the rears through the coupling too. With AWD, locked fronts drag
   the rears along through the centre. A coupling with a preload has a controller, which
   opens it while the handbrake is pulled (`HANDBRAKE_OPENS`), as real ones do: closed, the
-  locked rears braked the fronts harder than themselves; the viscous centre has none. Tests: `sim::all_wheel_drive`.
+  locked rears braked the fronts harder than themselves; the viscous centre has none.
+  **A rear transaxle's** (the Shrike TT's) works the other way round: a coupling's share
+  is the axle its gearbox drives (`Does::Centre`), so `Drive::All { front: 0.0 }` there,
+  and the step moves torque from the main axle to the other. The axles' speeds are
+  compared at the road (`stagger`: smaller front tires turn faster; as wheel speeds the
+  coupling braked the TT's fronts cruising). Tests: `sim::all_wheel_drive`.
 - **Shafts** (see "Drive shafts"): `EngineSetup::shafts` is what each takes,
   `Drivetrain::shaft_wear` their wear. `sim::shaft_torques` takes each step's torque from
   the corners, the wheel's own acceleration included (a wheel catching grip is a shock);

@@ -336,9 +336,10 @@ pub enum Does {
     DriveShafts {
         torque: f32,
     },
-    /// A centre coupling: the share of the torque it sends to the front axle, and how it
-    /// moves torque from the faster axle to the slower one (a reactive coupling sends
-    /// everything to the front and only moves torque once the fronts spin faster).
+    /// A centre coupling: the share of the torque it sends to the axle its gearbox drives
+    /// (`front`: the front axle, or a rear transaxle's rear one), and how it moves torque
+    /// from the faster axle to the slower one (a reactive coupling sends everything to
+    /// that axle and only moves torque once its wheels spin faster).
     Centre {
         front: f32,
         coupling: Differential,
@@ -1494,10 +1495,13 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     // A transfer output turns only through a centre coupling.
     let centre = gearbox.fitted(catalogue, Kind::Centre).next();
     let output = match made.kind {
-        GearboxKind::Transverse => made.transfer && centre.is_some(),
+        GearboxKind::Transverse | GearboxKind::Transaxle => made.transfer && centre.is_some(),
         GearboxKind::Inline => true,
-        GearboxKind::Transaxle => false,
     };
+    // A rear transaxle's prop shaft runs forward to a differential on the shell.
+    let forward = made.kind == GearboxKind::Transaxle;
+    let front_differential = (car.fitted(catalogue, Kind::Differential).next())
+        .map(|differential| differential_of(catalogue, Some(differential)));
     if let Some(prop) = prop {
         let name = prop.def(catalogue).name.to_lowercase();
         if !output {
@@ -1512,7 +1516,11 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
                     made.name
                 )
             });
-        } else if rear.is_none() {
+        } else if forward && front_differential.is_none() {
+            line.problem = Some(format!(
+                "The {name} has nothing to drive: it needs a front differential"
+            ));
+        } else if !forward && rear.is_none() {
             line.problem = Some(format!(
                 "The {name} has nothing to drive: it needs a rear subframe with a \
                  differential and drive shafts"
@@ -1559,10 +1567,28 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
                 );
             }
         }
-        // At the rear axle, its differential turning the rear subframe's drive shafts.
+        // At the rear axle, its differential turning the rear subframe's drive shafts; with
+        // a transfer output, through its centre coupling and a prop shaft forward, the
+        // front differential and drive shafts too. The coupling's share of the torque is
+        // the axle it's at's (the rear): `Drive::All`'s front share is the rest.
         (GearboxKind::Transaxle, _) => {
             line.drive = Drive::Rear;
             line.differentials[1] = own;
+            let front =
+                front_differential.filter(|_| output && prop.is_some() && front_shafts.is_some());
+            if let Some(front) = front {
+                let (share, coupling) = match centre.map(|centre| &centre.def(catalogue).does) {
+                    Some(&Does::Centre { front, coupling }) => (front, coupling),
+                    _ => (1.0, Differential::OPEN),
+                };
+                line.drive = Drive::All { front: 1.0 - share };
+                line.differentials[0] = front;
+                line.centre = coupling;
+            } else if prop.is_some() && output && front_shafts.is_none() {
+                line.problem.get_or_insert(
+                    "The front wheels aren't driven: there are no front drive shafts".into(),
+                );
+            }
             if rear_shafts.is_none() {
                 return nothing(
                     line,

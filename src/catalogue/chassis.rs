@@ -388,6 +388,17 @@ pub fn gearboxes() -> Vec<Gearbox> {
             66.0,
             600.0,
         ),
+        // The TT's: the eight speeds with a transfer output forward, through the centre
+        // coupling, to the front differential.
+        Gearbox {
+            transfer: true,
+            ..dual_clutch(
+                SHRIKE_AWD_DCT,
+                &[4.89, 3.17, 2.27, 1.72, 1.34, 1.05, 0.84, 0.65],
+                84.0,
+                850.0,
+            )
+        },
     ]
 }
 
@@ -540,6 +551,7 @@ const PIPIT_AWD_GEARBOX: &str = "T 6-speed AWD (transverse)";
 /// the manual.
 const SHRIKE_DCT: &str = "S 8-speed dual-clutch (transaxle)";
 const SHRIKE_R_DCT: &str = "S 7-speed dual-clutch close-ratio (transaxle)";
+const SHRIKE_AWD_DCT: &str = "S 8-speed dual-clutch AWD (transaxle)";
 const SHRIKE_GEARBOX: &str = "S 6-speed (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
@@ -2246,7 +2258,8 @@ fn shrike() -> Car {
             gearbox_at: 2.35,
             header_room: 1.2,
         },
-        tunnel: Tunnel::Never,
+        // Room along the floor for a prop shaft forward to the front axle (the TT's).
+        tunnel: Tunnel::Factory,
         // The radiators and intercoolers in the nose, piped from the engine at the rear.
         nose: Nose {
             intercoolers: 3,
@@ -2437,12 +2450,14 @@ fn shrike() -> Car {
         wing: true,
         ..wide.clone()
     };
-    // The TT: the twin-turbo 3.7 (driving the rear wheels until the rear-engined
-    // all-wheel drive is built, `docs/shrike.md`).
+    // The TT: the twin-turbo 3.7 driving all four wheels, the transaxle's output through
+    // the reactive coupling and a prop shaft forward to an open front differential.
     let tt = TrimSpec {
         engine: "S37T".into(),
         name: "3.7 TT".into(),
+        gearbox: Some(SHRIKE_AWD_DCT),
         final_drive: Some(3.15),
+        awd: true,
         ..wide.clone()
     };
     // The 3.6 with the six-speed manual (user's decision: the only one with a choice).
@@ -2463,7 +2478,7 @@ fn shrike() -> Car {
         horn: Horn::Dual,
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [2000.0, 5800.0, 1300.0],
+        shafts: [5800.0, 7200.0, 4600.0],
         engine_subframe: false,
         wide: Some(Wide {
             track: [0.02, 0.05],

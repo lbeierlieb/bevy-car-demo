@@ -305,9 +305,10 @@ impl Differential {
         (self.coupling * (a - b)).clamp(-self.limit, self.limit)
     }
 
-    /// Torque a centre coupling moves from the front axle (its wheels turning at `front`
-    /// on average, rad/s) to the rear (`rear`), with `drive` (N·m at the wheels) driving
-    /// the front at `pedal` (0..1): its preload's share of the drive while the rears don't
+    /// Torque a centre coupling moves from the main axle, the one it's at (its wheels
+    /// turning at `front` on average, rad/s: the front, or a rear transaxle's rear) to the
+    /// other (`rear`), with `drive` (N·m at the wheels) driving the main one at `pedal`
+    /// (0..1): its preload's share of the drive while the rears don't
     /// outrun the fronts (fading out over `PRELOAD_FADE`: a clutch pack passes
     /// torque only towards its slower side), and what it moves for the speeds between
     /// them, together within its limit. A coupling with a controller (a preload) opens as

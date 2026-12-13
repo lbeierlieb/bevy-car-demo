@@ -47,15 +47,10 @@ Each step is one or more commits that pass `check.sh`.
 
 Done: the rear bay, the S flat sixes (`the_flat_sixes_make_their_numbers`), the car
 with its model and its trims, the dual-clutch gearbox (the 3.6 and the TT on the
-8-speed, the R on the 7-speed, the 3.6 manual on the 6-speed). For now the TT drives
-only its rear wheels.
+8-speed, the R on the 7-speed, the 3.6 manual on the 6-speed), the TT's all-wheel drive
+from the rear transaxle.
 
-4. **AWD with the engine at the rear**: a transaxle with a front output, a prop shaft
-   forward to a front differential, and the centre coupling with the rear as the main
-   axle (`Differential::centre_transfer` assumes the front). It opens with the handbrake,
-   as the front-based one does.
-5. **The R's aero** balance behind its weight balance (see "Aero balance"); the TT on its
-   AWD transaxle.
+5. **The R's aero** balance behind its weight balance (see "Aero balance").
 6. **Tuning and tests**: 0–100 km/h and top speed, handling (lift-off oversteer), the DCT
    on the dyno and on the drag strip.
 7. **Notes and backlog**: move what's worth keeping into the topic notes, then delete this

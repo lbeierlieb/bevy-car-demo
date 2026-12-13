@@ -508,6 +508,11 @@ their numbers are there and in the tests that hold them, not here.
   `engine_at`); only the flat six is low enough for it. The bonnet is the front trunk's
   lid (`Layout::bonnet`), hung at the front axle (`car::hung_at`), the hatch the engine
   lid. Its wide rear subframe carries only drive shafts, as behind any transaxle.
+  - **All-wheel drive from a rear transaxle** (the TT): the gearbox's transfer output
+    through its centre coupling and a prop shaft forward (the floor has a factory
+    tunnel) to a front differential and front drive shafts on the shell, slots only a
+    rear transaxle with a tunnel has (`transaxle_awd`); `items::driveline`'s transaxle
+    arm.
   - **The S series needs 98 RON** (user's decision): `Version::octane`, so its stock
     ECUs are calibrated for it and the cars come filled with it. Its only gearbox is the
     Shrike's, so swapping it anywhere else is a known gap (`S_PATTERN` in

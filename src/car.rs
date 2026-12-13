@@ -238,6 +238,8 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
             use crate::items::Panel;
             match kind {
                 Kind::Spring | Kind::Damper => axle(2),
+                // A rear transaxle's front differential, at the front axle.
+                Kind::Differential => 0.0,
                 Kind::AntiRollBar => axle(1),
                 Kind::Flares => made.wheelbase,
                 // The exhaust from the catalyst back, and cooling (in the car).

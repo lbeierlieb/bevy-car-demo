@@ -413,12 +413,23 @@ fn running_gear(
             &gearbox_mount(gearbox),
         ));
     }
-    // The front drive shafts, where the gearbox sits across the car and drives the front.
+    // The front drive shafts, where the gearbox sits across the car and drives the front;
+    // behind a rear transaxle with a prop shaft forward, a front differential and its
+    // shafts (all-wheel drive: `transaxle_awd`).
     if gearbox == GearboxKind::Transverse {
         slots.push(own(
             "Front drive shafts",
             Kind::DriveShafts,
             true,
+            "drive-shafts",
+        ));
+    }
+    if transaxle_awd(catalogue, made) {
+        slots.push(slot("Front differential", Kind::Differential, false));
+        slots.push(own(
+            "Front drive shafts",
+            Kind::DriveShafts,
+            false,
             "drive-shafts",
         ));
     }
@@ -476,6 +487,14 @@ fn running_gear(
         ));
     }
     slots
+}
+
+/// Whether `chassis`' factory gearbox is a transaxle at the rear with a floor for a prop
+/// shaft forward: all-wheel drive takes a front differential and front drive shafts on
+/// the shell (the Shrike's).
+fn transaxle_awd(catalogue: &Catalogue, chassis: &Chassis) -> bool {
+    catalogue.gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle
+        && chassis.tunnel != Tunnel::Never
 }
 
 /// Every chassis' slots for gadgets (`Gadget`): a tire temperature sensor at each corner,
@@ -755,8 +774,9 @@ fn shaft_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let name = &chassis.name;
     let id = name.to_lowercase();
     let stock = car.shafts;
-    let front = gearboxes[chassis.gearbox].kind == GearboxKind::Transverse;
     let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
+    let front = gearboxes[chassis.gearbox].kind == GearboxKind::Transverse
+        || (transaxle && chassis.tunnel != Tunnel::Never);
     let rear = chassis.tunnel != Tunnel::Never;
     // "Front drive shafts", "Uprated front drive shafts".
     let title = |grade: &str, what: &str| {
@@ -901,7 +921,7 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     if chassis.tunnel == Tunnel::Never {
         return;
     }
-    if !mounted {
+    if !mounted && !transaxle {
         add(subframe(
             format!("{id}.rear-subframe.awd"),
             "Rear subframe with a differential mount",
@@ -2184,6 +2204,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             let made = |part: &str| Item::new(catalogue, def(part), chassis.paint);
             let slots = catalogue.defs[car.def].slots.clone();
             let formula = model.layout.formula;
+            let transaxle = catalogue.gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 let part = match slot.kind {
                     // A formula car's nose with its front wing.
@@ -2234,7 +2255,11 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::Body(Panel::Diffuser) if formula => format!("{id}.diffuser"),
                     Kind::Seat(Seat::Front) => "seat.stock".into(),
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
+                    // A rear transaxle's front shafts and differential only with
+                    // all-wheel drive.
+                    Kind::DriveShafts if transaxle && !spec.awd => continue,
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
+                    Kind::Differential if spec.awd => "differential.open".into(),
                     Kind::Knuckle => "knuckle.standard".into(),
                     Kind::Horn => format!("horn.{}", model.horn.slug()),
                     Kind::Deadening if spec.light_deadening => {
@@ -2265,7 +2290,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 "differential.open"
             });
             let inline = catalogue.gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
-            let (subframe, prop) = if spec.awd || spec.wide {
+            let (subframe, prop) = if spec.wide || (spec.awd && !transaxle) {
                 let part = if spec.wide { "wide" } else { "awd" };
                 let subframe =
                     rear_subframe(catalogue, &format!("{id}.rear-subframe.{part}"), None)
@@ -2274,7 +2299,10 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 (subframe, prop)
             } else {
                 let rear = inline.then(|| differential.clone());
-                factory_rear(catalogue, c, rear).expect("a rear subframe")
+                let (subframe, prop) = factory_rear(catalogue, c, rear).expect("a rear subframe");
+                // Forward from a rear transaxle.
+                let forward = (spec.awd && transaxle).then(|| made(&format!("{id}.prop-shaft")));
+                (subframe, prop.or(forward))
             };
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 match slot.kind {
