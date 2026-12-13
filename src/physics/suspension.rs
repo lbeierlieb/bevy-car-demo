@@ -58,6 +58,10 @@ const SEMI_TRAILING_SWEEP: f32 = 0.1;
 /// at the bushings' rates (a tire's cornering stiffness times the compliance steer: a
 /// tenth to a third), so it settles without ringing whatever the speed.
 pub const BUSHING_LAG: f32 = 0.005;
+/// The shaft speed (m/s) at which a damper's mean of bump and rebound is its axle's
+/// linear `damping`'s (`Valving`): a brisk road input's, past the knees, short of a kerb's
+/// strike.
+pub const REFERENCE_SPEED: f32 = 0.25;
 
 /// How a corner's wheel is located: what moves it as the suspension travels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -432,9 +436,12 @@ pub struct AxleSetup {
     /// How far below the design ride height the springs' perches have the body (m).
     pub lowered: f32,
     pub geometry: ArmGeometry,
-    /// Coilover spring rate (N/m) and damping (N·s/m), measured along the coilover.
+    /// Coilover spring rate (N/m) and damping (N·s/m), measured along the coilover: the
+    /// damper's mean of its bump and rebound rates below the knee (`Valving`).
     pub spring_rate: f32,
     pub damping: f32,
+    /// How the damper's force goes with its shaft's speed about `damping`.
+    pub valving: Valving,
     /// The anti-roll bar's rate at the wheels (N/m): the force on each wheel per metre one
     /// wheel has moved up relative to the other. 0 without a bar.
     pub roll_bar: f32,
@@ -447,6 +454,77 @@ pub struct AxleSetup {
     /// it), without a damper `damping` 0, an axle without a bar `roll_bar` 0.
     pub contact: bool,
     pub braked: bool,
+}
+
+/// A damper's valving: how its force grows with the shaft's speed either way, about its
+/// axle's `damping`. Rebound is stiffer than bump, as on road cars, so the body is held
+/// down over a crest and a bump comes through softer. Past the knee the rate falls away
+/// (digressive): a pothole's or a kerb's quick strike passes less force than the low
+/// speeds' rate, which holds the body's slow motions (roll, pitch, heave), would.
+///
+/// `damping` (and the damping ratio `AxleSetup::tune` sets it from) is the linear damper
+/// with the same mean force of bump and rebound at `REFERENCE_SPEED`: below the knee the
+/// mean rate is higher by `scale`, past it lower. Holding the low speeds' mean to
+/// `damping` instead softened every damper at a road's shaft speeds, and the wheels
+/// travelled further into their bump stops over a kerb.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Valving {
+    /// Rebound's rate over bump's below the knee.
+    pub rebound: f32,
+    /// The shaft speed (m/s) past which the rate falls to `past_knee` of itself.
+    pub knee: f32,
+    pub past_knee: f32,
+    /// The clicks' factors on bump's and rebound's rate (1: as valved; an adjustable
+    /// damper's `CarBuild::dampers`).
+    pub bump_click: f32,
+    pub rebound_click: f32,
+}
+
+impl Default for Valving {
+    fn default() -> Self {
+        Self::LINEAR
+    }
+}
+
+impl Valving {
+    /// The same both ways, linear (tests).
+    pub const LINEAR: Self = Self {
+        rebound: 1.0,
+        knee: f32::INFINITY,
+        past_knee: 1.0,
+        bump_click: 1.0,
+        rebound_click: 1.0,
+    };
+
+    /// The damper's force along the coilover (N, positive pushing it longer) at shaft
+    /// speed `speed` (m/s, positive getting longer: rebound; negative: bump), with
+    /// `damping` the mean rate below the knee (N·s/m). Continuous through the knee, so
+    /// the corner's explicit step sees no jump.
+    pub fn force(&self, damping: f32, speed: f32) -> f32 {
+        let (share, click) = if speed > 0.0 {
+            (
+                2.0 * self.rebound / (1.0 + self.rebound),
+                self.rebound_click,
+            )
+        } else {
+            (2.0 / (1.0 + self.rebound), self.bump_click)
+        };
+        let fast = speed.abs();
+        let past = (fast - self.knee).max(0.0);
+        -speed.signum()
+            * damping
+            * self.scale()
+            * share
+            * click
+            * (fast - past * (1.0 - self.past_knee))
+    }
+
+    /// The factor on `damping` below the knee that makes the mean of bump and rebound
+    /// at `REFERENCE_SPEED` what a linear damper of `damping` gives there.
+    pub fn scale(&self) -> f32 {
+        let past = (REFERENCE_SPEED - self.knee).max(0.0);
+        REFERENCE_SPEED / (REFERENCE_SPEED - past * (1.0 - self.past_knee))
+    }
 }
 
 impl ArmGeometry {
@@ -749,10 +827,11 @@ pub struct Partner {
     pub theta: f32,
     pub theta_dot: f32,
     pub force: Vec3,
-    /// Its spring's rate and its damper's damping (its corner's `AxleSetup`'s: 0 where
-    /// it has none).
+    /// Its spring's rate and its damper's damping and valving (its corner's
+    /// `AxleSetup`'s: `damping` 0 where it has none).
     pub spring_rate: f32,
     pub damping: f32,
+    pub valving: Valving,
 }
 
 /// How a live axle's two ends move each other: this end's hub with the other end's
@@ -1167,14 +1246,14 @@ impl Corner {
             // patch's: the brakes are on the upright, the shaft's other end on the body.
             - shaft * d.pitch;
         match coupling {
-            None => q -= axle.damping * d.length * d.length * self.theta_dot,
+            None => q += axle.valving.force(axle.damping, d.length * self.theta_dot) * d.length,
             // A live axle's end: its damper also moves with the other end, and the other
             // end's tire, spring and damper push this one through the beam.
             Some(c) => {
                 let rate = d.length * self.theta_dot + c.own_length * c.partner.theta_dot;
                 let theirs = c.partner.spring_rate * (spring_rest_length - c.spring_length)
-                    - c.partner.damping * c.spring_rate;
-                q += -axle.damping * d.length * rate
+                    + (c.partner.valving).force(c.partner.damping, c.spring_rate);
+                q += axle.valving.force(axle.damping, rate) * d.length
                     + theirs * c.length
                     + (to_local * c.partner.force).dot(c.contact);
             }
@@ -1281,6 +1360,7 @@ mod tests {
             geometry: ArmGeometry::default(),
             spring_rate: 80_000.0,
             damping: 5_000.0,
+            valving: Valving::LINEAR,
             roll_bar: 0.0,
             unsprung_mass: 40.0,
             wheel_inertia: 1.2,
@@ -1367,6 +1447,44 @@ mod tests {
         assert!(semi.camber_gain > 0.05 && trailing.camber_gain.abs() < 0.01);
         assert!((-0.05..0.25).contains(&wishbone.roll_centre));
         assert!((-0.05..0.25).contains(&strut.roll_centre));
+    }
+
+    /// A damper's force against its shaft's speed: rebound `rebound` times bump's below
+    /// the knee, linear up to it, `past_knee` of the rate past it, continuous through it,
+    /// and the mean of bump and rebound at `REFERENCE_SPEED` the linear damper's.
+    #[test]
+    fn dampers_are_stiffer_in_rebound_and_digressive() {
+        let damping = 3_000.0;
+        let v = Valving {
+            rebound: 1.8,
+            knee: 0.1,
+            past_knee: 0.4,
+            ..Valving::LINEAR
+        };
+        let force = |speed: f32| v.force(damping, speed);
+        // Resisting either way, rebound the stiffer.
+        assert!(force(0.05) < 0.0 && force(-0.05) > 0.0);
+        assert!((force(0.05) / force(-0.05) + 1.8).abs() < 1e-4);
+        assert!((force(0.6) / force(-0.6) + 1.8).abs() < 1e-4);
+        // Linear below the knee, the rate past it `past_knee` of that.
+        let low = force(0.08) - force(0.04);
+        assert!((low / (force(0.04) - force(0.0)) - 1.0).abs() < 1e-4);
+        let high = (force(0.5) - force(0.3)) / 0.2;
+        assert!((high / (low / 0.04) - 0.4).abs() < 1e-3, "{high} {low}");
+        let knee = v.knee;
+        assert!((force(knee + 1e-4) - force(knee - 1e-4)).abs() < 1.0);
+        // The mean at the reference speed.
+        let mean = (force(-REFERENCE_SPEED) - force(REFERENCE_SPEED)) / 2.0;
+        assert!(
+            (mean / (damping * REFERENCE_SPEED) - 1.0).abs() < 1e-4,
+            "{mean}"
+        );
+        // So below the knee it's stiffer than the linear damper, well past it softer.
+        let mean_at = |speed: f32| (force(-speed) - force(speed)) / 2.0 / speed;
+        assert!(mean_at(0.05) > damping && mean_at(1.0) < 0.75 * damping);
+        // Linear valving is the plain damper.
+        let linear = Valving::LINEAR.force(damping, 0.7);
+        assert!((linear + damping * 0.7).abs() < 1e-2);
     }
 
     #[test]

@@ -106,7 +106,8 @@ state and switches another off).
 - **Alignment shop** (`alignment.rs`): the window is `garage::alignment`, shown live on
   the parked car through `shops::set`. The console shows camber measured from the car's
   pose. On camber and caster plates the window also sets the front's caster (a knob of
-  the plates, checked by the server like any). The corner-weight scales show `garage::corner_weights`
+  the plates, checked by the server like any); on adjustable dampers each axle's bump
+  and rebound clicks (see "Adjustable dampers"). The corner-weight scales show `garage::corner_weights`
   (= `CarSetup::corner_loads`, see "The driver"): worked out from the setup for the car
   standing level, not read off the parked car (it may stand on a slope). Nothing of them
   goes to the server.

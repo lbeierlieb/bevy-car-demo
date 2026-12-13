@@ -19,7 +19,8 @@ items go to `docs/backlog.md` and this file is deleted.
 - Toe changes with travel (bump and roll steer, `ArmGeometry::toe_gain`). The front
   wheels steer with Ackermann (`steering::wheel_steer`). The bushings give quasi-statically
   under the tire's force (`ArmGeometry::give`), with no degree of freedom of their own.
-  The damper is linear, the same both ways. Springs are linear, with a hard `BUMP_STOP`
+  The dampers are stiffer in rebound and digressive (`Valving`). Springs are linear, with
+  a hard `BUMP_STOP`
   past `TRAVEL_LIMIT`.
 
 ## Approach (user's decision)
@@ -46,8 +47,10 @@ feels; their mass goes into the corner's generalised inertia instead.
    (the compliance roughly doubled every road car's understeer gradient); later perhaps a
    real fore-aft compliance degree of freedom, so impacts are harsher and harder
    bushings pass more of them to the force feedback and the rumble (backlog).
-5. **Dampers.** Bump and rebound rates and a digressive curve (a knee); coilover kits
-   adjustable in clicks at the alignment shop. `AxleSetup::tune` keeps setting the base.
+5. **Dampers: done** (see "Dampers" in "Cars" and "Adjustable dampers"). Left open: the
+   valving per kit and the clicks are Claude's, to tune by driving; the digressive curve
+   lets a kerb's strike travel further, into the hard bump stop (phase 6's progressive
+   stops are what takes that up).
 6. **Springs and bump stops.** Progressive rubber bump stops with a gap per kit instead of
    the hard stop; perhaps progressive springs on some kits.
 7. **Adjustable caster and camber plates: done** (see "Caster" in "Cars" and "Camber and

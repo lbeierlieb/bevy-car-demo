@@ -141,7 +141,17 @@ fields!(AdapterDef {
     engine as LongText,
     mass,
 });
-fields!(Suspension { name as LongText, ride, damping, camber, reach });
+fields!(Suspension {
+    name as LongText,
+    ride,
+    damping,
+    camber,
+    reach,
+    rebound,
+    knee,
+    past_knee,
+    adjustable,
+});
 fields!(Paint { name as LongText, color, shop });
 fields!(Compound {
     grip,

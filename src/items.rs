@@ -983,6 +983,11 @@ impl Item {
             if let Some(damper) = pair.iter().find_map(|corner| corner.damper) {
                 build.camber[axle] = damper.knobs[0];
                 build.toe[axle] = damper.knobs[1];
+                // An adjustable damper's clicks, bump and rebound (whole clicks).
+                build.dampers[axle] = match damper.knobs[..] {
+                    [_, _, bump, rebound, ..] => Some([bump.round(), rebound.round()]),
+                    _ => None,
+                };
             }
             if let Some(bar) = bar_of(catalogue, self, axle) {
                 build.bars[axle] = bar.variant;
@@ -2150,8 +2155,11 @@ impl Settle<'_> {
             }
             Kind::Spring => set_knob(catalogue, item, build.ride_height[axle]),
             Kind::Damper => {
-                if let [camber, toe, ..] = &mut item.knobs[..] {
+                if let [camber, toe, rest @ ..] = &mut item.knobs[..] {
                     (*camber, *toe) = (build.camber[axle], build.toe[axle]);
+                    if let ([bump, rebound, ..], Some(clicks)) = (rest, build.dampers[axle]) {
+                        [*bump, *rebound] = clicks;
+                    }
                 }
             }
             Kind::AntiRollBar => item.variant = build.bars[n.min(1)],
@@ -2388,12 +2396,20 @@ pub fn wing_knobs() -> Vec<Knob> {
     vec![knob("Wing angle", 0.0, 16.0, 6.0)]
 }
 
-/// A damper's knobs: its camber (degrees; its range is the kit's) and toe.
-pub fn damper_knobs() -> Vec<Knob> {
-    vec![
+/// A damper's knobs: its camber (degrees; its range is the kit's) and toe; an
+/// `adjustable` one's also its bump and rebound clicks (`chassis::CLICKS`, from the
+/// valving as made).
+pub fn damper_knobs(adjustable: bool) -> Vec<Knob> {
+    let mut knobs = vec![
         knob("Camber", -9.0, 3.0, -1.0),
         knob("Toe", *TOES.start(), *TOES.end(), 0.0),
-    ]
+    ];
+    if adjustable {
+        let clicks = crate::chassis::CLICKS;
+        knobs.push(knob("Bump", *clicks.start(), *clicks.end(), 0.0));
+        knobs.push(knob("Rebound", *clicks.start(), *clicks.end(), 0.0));
+    }
+    knobs
 }
 
 /// Camber and caster plates' knob: the caster from the chassis' (degrees).

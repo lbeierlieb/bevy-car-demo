@@ -1511,7 +1511,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 3.0,
             )
             .on(&format!("{id}.damper"))
-            .knobs(damper_knobs()));
+            .knobs(damper_knobs(suspension.adjustable)));
         }
     }
     add(Def::new(

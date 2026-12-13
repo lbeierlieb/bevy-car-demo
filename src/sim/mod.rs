@@ -229,6 +229,7 @@ pub fn step_car_in(
                 force: other.contact.map_or(Vec3::ZERO, |c| c.force),
                 spring_rate: setup.corners[i ^ 1].spring_rate,
                 damping: setup.corners[i ^ 1].damping,
+                valving: setup.corners[i ^ 1].valving,
             })
         });
         for ((corner, partner), axle) in corners.iter_mut().zip(partners).zip(&setup.corners) {

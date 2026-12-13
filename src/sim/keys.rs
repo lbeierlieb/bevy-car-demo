@@ -128,7 +128,12 @@ fn a_launch_on_keys_spins_less() {
              went {went_at_once:.1}, {went_ramped:.1} m"
         );
         assert!(ramped < most * at_once, "{ramped} against {at_once}");
-        assert!(went_ramped > 0.95 * went_at_once);
+        // Within a tenth (from 5 %): on dampers stiffer in rebound than bump the ramp's
+        // launch goes 3.8 m against 4.1 with traction control (linear ones: 4.3 and 4.5).
+        assert!(
+            went_ramped > 0.9 * went_at_once,
+            "{went_ramped} against {went_at_once}"
+        );
     }
 }
 

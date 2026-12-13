@@ -23,7 +23,8 @@ bot that floors it in a circle and catches the slide.
   more understeer); bump steer (`Chassis::bump_toe`) adds roll understeer; the
   bushings' compliance steer (`Chassis::compliance_steer`) moves it most after the tires
   (front toe-out and rear toe-in under the side force: compliance understeer; it also
-  takes depth from a handbrake slide, `a_handbrake_slide_is_caught`). **Check it
+  takes depth from a handbrake slide, `a_handbrake_slide_is_caught`); the dampers'
+  valving doesn't move the steady balance (half grip within a hundredth or two). **Check it
   at the limit and at speed too**
   (`balance_by_speed`: 0.95 of the grip, lifting off, up to 200 km/h): a car can
   understeer at half its grip and still spin there. The weight's balance moves it most

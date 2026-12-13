@@ -98,6 +98,17 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     in the force, so toe with braking at a driven rear would be toe-out under power:
     the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`). The
     fitted bushings scale it all (`items::bushing_give`, see "Suspension bushings").
+  - **Dampers** (`suspension::Valving`, from the damper's kit: `Suspension::rebound`,
+    `knee`, `past_knee`): rebound stiffer than bump, linear up to the knee's shaft speed,
+    flatter past it (digressive); no state (the shaft speed is `d.length * theta_dot`).
+    `AxleSetup::damping` (`tune`'s ratio) is the linear damper with the same mean of bump
+    and rebound at `REFERENCE_SPEED`, so below the knee the mean is stiffer, a strike's
+    softer (`Valving::scale`). Holding the low speeds' mean to `damping` softened them all
+    at a road's shaft speeds and sent the wheels further into the hard bump stop over a
+    kerb. The live axle's coupled damping goes through the same curve (its own and its
+    `Partner`'s). The track kit's coilovers are set in clicks (`CarBuild::dampers`, see
+    "Adjustable dampers"). Even the stiffest rebound at the most clicks is far inside the
+    corner step's explicit limit.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.

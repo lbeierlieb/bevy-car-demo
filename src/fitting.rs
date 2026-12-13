@@ -1979,6 +1979,54 @@ mod tests {
         assert_eq!(bare.build.camber[0], *kit.start());
     }
 
+    /// The track kit's coilovers are set at an alignment shop in clicks, bump and rebound
+    /// each within `CLICKS`, each click putting `DAMPER_CLICK` on that way's rate; other
+    /// dampers have no clicks, and the shop refuses to set them.
+    #[test]
+    fn coilovers_are_set_in_clicks() {
+        use crate::chassis::{CLICKS, DAMPER_CLICK};
+        use crate::physics::engine::maps::EngineMaps;
+        let catalogue = builtin();
+        let aligner = shop(ShopKind::Alignment, &[]);
+        let knob = |at: u8, knob: u8, value: f32| Work::Knob {
+            at: vec![at],
+            knob,
+            value,
+        };
+        let stock = spec(0);
+        assert_eq!(stock.build.dampers, [None; 2]);
+        let damper = slots_of(&catalogue, &stock.car, Kind::Damper)[0];
+        assert!(run(&catalogue, &aligner, &stock, &[knob(damper, 2, 1.0)]).is_err());
+        // The drift trim's track kit, its front dampers 2 clicks softer in bump and 3
+        // harder in rebound.
+        let drift = CarSpec::of(&CarSetup::of_trim(&catalogue, "harlow.5-0-drift").unwrap());
+        assert_eq!(drift.build.dampers, [Some([0.0; 2]); 2]);
+        let dampers = slots_of(&catalogue, &drift.car, Kind::Damper);
+        let set: Vec<Work> = (dampers[..2].iter())
+            .flat_map(|&at| [knob(at, 2, -2.0), knob(at, 3, 3.0)])
+            .collect();
+        let done = run(&catalogue, &aligner, &drift, &set).unwrap().spec;
+        assert_eq!(done.build.dampers, [Some([-2.0, 3.0]), Some([0.0; 2])]);
+        let (before, after) = (
+            drift.setup_with(EngineMaps::blank()),
+            done.setup_with(EngineMaps::blank()),
+        );
+        let (old, new) = (before.front, after.front);
+        assert_eq!(old.damping, new.damping);
+        for speed in [0.05, 0.5] {
+            let rebound =
+                new.valving.force(new.damping, speed) / old.valving.force(old.damping, speed);
+            let bump =
+                new.valving.force(new.damping, -speed) / old.valving.force(old.damping, -speed);
+            assert!((rebound - DAMPER_CLICK.powi(3)).abs() < 1e-4, "{rebound}");
+            assert!((bump - DAMPER_CLICK.powi(-2)).abs() < 1e-4, "{bump}");
+        }
+        assert_eq!(before.rear.valving, after.rear.valving);
+        // Not past the clicks.
+        let far = knob(dampers[0], 3, CLICKS.end() + 1.0);
+        assert!(run(&catalogue, &aligner, &drift, &[far]).is_err());
+    }
+
     #[test]
     fn a_gearbox_keeps_its_final_drive_and_differential() {
         let catalogue = builtin();
@@ -4063,6 +4111,7 @@ mod tests {
         ("Merrow", Bay::Front, "K20S", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20R", HEAVY_DUTY),
+        ("Harlow", Bay::Front, "K24", HEAVY_DUTY),
         ("Harlow", Bay::Front, "K20S", HEAVY_DUTY),
         ("Corwin", Bay::Front, "K20", HEAVY_DUTY),
         ("Corwin", Bay::Front, "K20R", HEAVY_DUTY),
@@ -4070,8 +4119,9 @@ mod tests {
     ];
     /// The R80's gearbox, through the K-to-R plate: 2.66 × the final drive (3.07 in the
     /// Merrow: 8.2 to 1 in first) is too long a first gear for a K to pull away in with
-    /// the automatic clutch, but for the K24 (in the Harlow only just); the N gearbox
-    /// through the K-to-N plate takes them all.
+    /// the automatic clutch, but for the K24 in the Merrow and the Corwin (in the Harlow it
+    /// pulled away only just, and stalls on the dampers' valving, rebound stiffer than
+    /// bump); the N gearbox through the K-to-N plate takes them all.
     const HEAVY_DUTY: &str = "6-speed heavy duty (inline)";
 
     /// `chassis`' first trim with the factory engine `code` swapped into `bay` at a car

@@ -772,7 +772,9 @@ fn a_horn_held_is_heard_by_the_server_and_other_players() {
 }
 
 /// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (`beside`:
-/// alongside her, half a metre between them; in another realm with `apart`): for `frames`
+/// alongside her, half a metre between them and a metre behind, so she's clearly the one
+/// ahead: level, which of them is ahead flips by mm and the pull by `SIDE_FRONT`; in
+/// another realm with `apart`): for `frames`
 /// frames each holding the speed, steering straight. After it: the air Anna's car met on
 /// the server (from where the cars were) and in her game (from its `sim::Wakes`), the
 /// distance between their middles (m), how many of the server's states corrected her car
@@ -791,7 +793,7 @@ fn draft(
     let length = 2.0 * CarSetup::default().hull.half.z;
     let width = 2.0 * CarSetup::default().hull.half.x;
     let spot = match beside {
-        true => Vec2::new(width + 0.5, 0.0),
+        true => Vec2::new(width + 0.5, 1.0),
         false => Vec2::new(0.0, -(length + 10.0)),
     };
     let mut ben = driver_at(&listener, "Ben", spot);

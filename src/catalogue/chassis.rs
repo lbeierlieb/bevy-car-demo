@@ -26,18 +26,29 @@ pub fn clutches() -> Vec<Clutch> {
     ]
 }
 
+/// The suspension kits. Their dampers (Claude's numbers, to tune by driving): rebound
+/// half as stiff again as bump on the stock twin-tubes, more on the firmer kits; the knee
+/// lower and the rate past it flatter the firmer the kit (stiff at the body's slow
+/// motions, yet a kerb's strike comes through no harder); the track kit's coilovers
+/// adjustable in clicks.
 pub fn suspensions() -> Vec<Suspension> {
-    let kit = |name: &str, ride, damping, camber, reach| Suspension {
-        name: name.into(),
-        ride,
-        damping,
-        camber,
-        reach,
+    let kit = |name: &str, ride, damping, camber, reach, (rebound, knee, past_knee), adjustable| {
+        Suspension {
+            name: name.into(),
+            ride,
+            damping,
+            camber,
+            reach,
+            rebound,
+            knee,
+            past_knee,
+            adjustable,
+        }
     };
     vec![
-        kit("Stock", 1.0, 1.0, 0.0, 0.5),
-        kit("Sport", 1.2, 1.15, 0.8, 1.0),
-        kit("Track", 1.45, 1.3, 1.8, 2.0),
+        kit("Stock", 1.0, 1.0, 0.0, 0.5, (1.5, 0.12, 0.45), false),
+        kit("Sport", 1.2, 1.15, 0.8, 1.0, (1.7, 0.1, 0.4), false),
+        kit("Track", 1.45, 1.3, 1.8, 2.0, (2.0, 0.08, 0.35), true),
     ]
 }
 

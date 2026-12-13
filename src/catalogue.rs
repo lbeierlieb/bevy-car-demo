@@ -146,7 +146,9 @@ pub struct Clutch {
 
 /// A suspension kit: the ride frequency and damping relative to the chassis' own, the
 /// extra negative camber it's aligned to, and how far either side of that the camber can
-/// be set (degrees).
+/// be set (degrees); its dampers' valving (`suspension::Valving`): rebound's rate over
+/// bump's, the knee's shaft speed (m/s) and the share of the rate past it, and whether
+/// they're adjustable in clicks (`CarBuild::dampers`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Suspension {
     pub name: String,
@@ -154,6 +156,10 @@ pub struct Suspension {
     pub damping: f32,
     pub camber: f32,
     pub reach: f32,
+    pub rebound: f32,
+    pub knee: f32,
+    pub past_knee: f32,
+    pub adjustable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

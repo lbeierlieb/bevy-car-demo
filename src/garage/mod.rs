@@ -9,7 +9,7 @@ use bevy_egui::egui;
 
 use crate::car::{Car, CarSetup};
 use crate::catalogue::Shared;
-use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CarBuild, PRESSURES, TOES};
+use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CLICKS, CarBuild, PRESSURES, TOES};
 use crate::items::{Kind, Panel};
 use crate::menu::kit;
 
@@ -127,6 +127,18 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
         kit::slider(ui, "Toe-in", &mut build.toe[axle], TOES, 0.05, |v| {
             format!("{v:.2}°")
         });
+        // Adjustable dampers: their bump and rebound in clicks.
+        if let Some(clicks) = &mut build.dampers[axle] {
+            for (name, click) in ["Damper bump", "Damper rebound"].iter().zip(clicks) {
+                kit::slider(ui, name, click, CLICKS, 1.0, |v| {
+                    if v.abs() < 0.5 {
+                        "as made".to_string()
+                    } else {
+                        format!("{v:+.0} clicks")
+                    }
+                });
+            }
+        }
         if let Some(range) = knob_range(setup, Kind::Spring, 2 * axle) {
             kit::slider(
                 ui,
@@ -165,6 +177,15 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
          shoulders, too much and on their middle. Toe-in steadies an axle, toe-out makes it \
          keener to turn.",
     );
+    if build.dampers.iter().any(Option::is_some) {
+        kit::note(
+            ui,
+            "The coilovers' dampers are set in clicks: harder bump holds the body flatter \
+             as it rolls and pitches but passes more of the road; harder rebound keeps it \
+             down over crests and slows a wheel dropping back, too much and it can't follow \
+             the road.",
+        );
+    }
     if build.plates.is_some() {
         kit::note(
             ui,

@@ -447,6 +447,21 @@ pair, for any road car (not the Skerry). Its numbers are assumptions.
   clamps it for any shop but the alignment shop, which refuses what's out of range).
 - Car workshops and tuning shops sell them (the shops file).
 
+## Adjustable dampers
+
+The track kit's dampers (coilovers; `Suspension::adjustable`, chosen by Claude) are set in
+clicks, bump and rebound each, at alignment shops; its valving and the clicks' numbers
+are assumptions.
+- The track damper's def has two more knobs, "Bump" and "Rebound"
+  (`items::damper_knobs`), in `chassis::CLICKS` from the valving as made (0), each click
+  `chassis::DAMPER_CLICK` on that way's rate. `CarBuild::dampers` per axle (none: not
+  adjustable; `click_range`), the axle's first damper's knobs, rounded to whole clicks;
+  checked by the server as any knob and in `CarSpec`'s settings. Not on the wire (others
+  don't need it).
+- Cars saved before have no such knobs: they load at 0 (a knob saved by name, missing,
+  is the def's default), so the fixtures stay as they were.
+- The valving comes from the damper's kit (the axle's first damper's), not the springs'.
+
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock

@@ -111,6 +111,8 @@ impl Wire for CarSpec {
             within(build.toe[axle], &TOES)
                 && within(build.pressure[axle], &PRESSURES)
                 && within(build.camber[axle], &build.camber_range(axle))
+                && (build.dampers[axle].iter().flatten())
+                    .all(|click| within(*click, &build.click_range(axle)))
         }) && within(build.caster, &build.caster_range())
             && within(build.brake_force, &BRAKE_FORCES)
             && within(build.brake_balance, &BRAKE_BALANCES)

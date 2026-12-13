@@ -127,6 +127,10 @@ pub const FACTORY_TOE: [f32; 2] = [0.0, 0.25];
 /// How far the front's caster can be set from the chassis' own with camber and caster
 /// plates (degrees, more: leaning back further). Without plates it stays the chassis'.
 pub const CASTERS: std::ops::RangeInclusive<f32> = -1.0..=3.0;
+/// The clicks an adjustable damper's bump and rebound can be set to either way from its
+/// valving as made (0), and the factor each click puts on that way's rate.
+pub const CLICKS: std::ops::RangeInclusive<f32> = -6.0..=6.0;
+pub const DAMPER_CLICK: f32 = 1.08;
 /// How much stronger or weaker the brakes can be set than the factory's (a share of its
 /// torque), and how far their balance can be moved from the factory's (a share of the
 /// braking at the front).
@@ -382,6 +386,9 @@ pub struct CarBuild {
     /// How much further either way than the suspension kit's reach the front camber can
     /// be set (degrees): the camber and caster plates' (`Does::Plates`); none: no plates.
     pub plates: Option<f32>,
+    /// Each axle's dampers' clicks, bump and rebound (within `CLICKS`): an adjustable
+    /// damper's knobs (`Suspension::adjustable`); none: not adjustable.
+    pub dampers: [Option<[f32; 2]>; 2],
 }
 
 impl CarBuild {
@@ -415,6 +422,7 @@ impl CarBuild {
             deadening: 1.0,
             caster: 0.0,
             plates: None,
+            dampers: [None; 2],
         }
     }
 
@@ -454,6 +462,15 @@ impl CarBuild {
         }
     }
 
+    /// The clicks `axle`'s dampers can be set to: `CLICKS` if they're adjustable, else
+    /// none.
+    pub fn click_range(&self, axle: usize) -> std::ops::RangeInclusive<f32> {
+        match self.dampers[axle] {
+            Some(_) => CLICKS,
+            None => 0.0..=0.0,
+        }
+    }
+
     /// The suspension kit.
     pub fn suspension(&self) -> &Suspension {
         &self.catalogue.suspensions[self.suspension]
@@ -481,6 +498,11 @@ impl CarBuild {
         let casters = self.caster_range();
         self.caster = self.caster.clamp(*casters.start(), *casters.end());
         for axle in 0..2 {
+            if let Some(clicks) = &mut self.dampers[axle] {
+                for click in clicks {
+                    *click = click.clamp(*CLICKS.start(), *CLICKS.end());
+                }
+            }
             let range = self.camber_range(axle);
             self.camber[axle] = self.camber[axle].clamp(*range.start(), *range.end());
             let pressure = self.pressure[axle];

@@ -20,16 +20,36 @@ pub(super) struct Run {
     /// The slowest it went forwards on the way (m/s): a wheel stuck at the kerb stops it.
     slowest: f32,
     airborne: f32,
+    /// The most any tire carried (N), and the furthest any wheel travelled from its ride
+    /// height (m; past `TRAVEL_LIMIT` it's on its bump or droop stop).
+    load: f32,
+    travel: f32,
+    /// It turned past heading along the kerb.
+    turned: bool,
 }
 
 /// A car rolling at `speed` (m/s) in `gear` on the road `off` m left of the kerb, heading `angle`
 /// (rad) towards it, holding that heading and speed for `seconds`.
 pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds: f32) -> Run {
+    let run = drive_at_kerb_in(CarSetup::default(), off, angle, speed, gear, seconds);
+    assert!(!run.turned, "turned round");
+    run
+}
+
+/// `drive_at_kerb` in the car `setup` makes.
+fn drive_at_kerb_in(
+    setup: CarSetup,
+    off: f32,
+    angle: f32,
+    speed: f32,
+    gear: i8,
+    seconds: f32,
+) -> Run {
     let terrain = Terrain::flat_road_with_sidewalk();
     let kerb = terrain.roads[1].points[0].x - terrain.roads[1].width / 2.0;
     // The road runs along -z; turned by -angle it heads towards +x.
     let yaw = -angle;
-    let mut car = Car::spawn_at(CarSetup::default(), &terrain, kerb - off, 300.0, yaw);
+    let mut car = Car::spawn_at(setup, &terrain, kerb - off, 300.0, yaw);
     car.parking_brake = false;
     car.drivetrain.shift_to(&car.setup.engine, gear);
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -45,6 +65,9 @@ pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds:
         all_up: false,
         slowest: f32::MAX,
         airborne: 0.0,
+        load: 0.0,
+        travel: 0.0,
+        turned: false,
     };
     let mut last = car.body.velocity.y;
     let mut off_ground = [0.0f32; 4];
@@ -66,6 +89,8 @@ pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds:
         let (_, roll, _) = car.body.rotation.to_euler(EulerRot::YXZ);
         run.roll = run.roll.max(roll.abs());
         for (k, corner) in car.corners.iter().enumerate() {
+            run.load = run.load.max(corner.contact.map_or(0.0, |c| c.load));
+            run.travel = run.travel.max(corner.travel.abs());
             off_ground[k] = if corner.contact.is_some() {
                 0.0
             } else {
@@ -82,12 +107,35 @@ pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds:
         let ahead = (car.body.rotation * Vec3::NEG_Z).dot(car.body.velocity);
         run.slowest = run.slowest.min(ahead);
     }
-    assert_eq!(
-        heading(car.body.rotation).signum(),
-        yaw.signum(),
-        "turned round"
-    );
+    run.turned = heading(car.body.rotation).signum() != yaw.signum();
     run
+}
+
+/// Prints how hard a few cars hit the kerb (the body's highest vertical acceleration, the
+/// most a tire carried) at 30 km/h at 20° and 50 km/h at 45°:
+/// `cargo test --profile release-dev kerb_hits -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn kerb_hits() {
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["vireo.1-6", "harlow.5-0", "corwin.4-7", "harlow.5-0-drift"] {
+        for (kmh, angle) in [(30.0, 20.0), (50.0, 45.0)] {
+            let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+            let run = drive_at_kerb_in(setup, 2.0, f32::to_radians(angle), kmh / 3.6, 3, 2.5);
+            println!(
+                "{trim} at {kmh} km/h, {angle}°: jolt {:.1} m/s², load {:.0} N, travel {:.0} mm, \
+                 rise {:.2} / fall {:.2} m/s, roll {:.2}°, airborne {:.3} s{}",
+                run.jolt,
+                run.load,
+                1000.0 * run.travel,
+                run.rise,
+                run.fall,
+                run.roll.to_degrees(),
+                run.airborne,
+                if run.turned { ", turned round" } else { "" }
+            );
+        }
+    }
 }
 
 /// Rolling up at walking pace at 30°: every wheel climbs it, none gets stuck.

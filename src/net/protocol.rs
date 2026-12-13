@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 212;
+pub const PROTOCOL: u32 = 213;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -723,6 +723,7 @@ impl Wire for CarBuild {
             // Not sent: the geometry others draw has the caster (`AxleLooks`).
             caster: 0.0,
             plates: None,
+            dampers: [None; 2],
         };
         let chassis = catalogue.chassis.get(build.chassis)?;
         let fine = build.paint < catalogue.paints.len()

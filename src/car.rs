@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::catalogue::{Catalogue, Shared};
-use crate::chassis::{CarBuild, Chassis};
+use crate::chassis::{CarBuild, Chassis, DAMPER_CLICK};
 use crate::input::WheelInput;
 use crate::items::{Aero, Does, Item, Kind, PartDef, Seat};
 use crate::net::wire::{Reader, Wire, decode, encode};
@@ -14,7 +14,7 @@ use crate::physics::engine::EngineBuild;
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
-use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner};
+use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner, Valving};
 use crate::physics::tire::TireParams;
 
 use crate::storage::Folder;
@@ -459,7 +459,8 @@ impl CarSetup {
             + fuel_mass * (rear_z - tank_at.z)
             + DRIVER_MASS * (rear_z - driver_at.z))
             / (laden * chassis.wheelbase);
-        let (ride, damping) = (build.suspension().ride, build.suspension().damping);
+        let kit = build.suspension();
+        let (ride, damping) = (kit.ride, kit.damping);
         let share = |i: usize| {
             if i == 0 {
                 front_share
@@ -540,6 +541,7 @@ impl CarSetup {
                 geometry,
                 spring_rate: 0.0,
                 damping: 0.0,
+                valving: Valving::LINEAR,
                 roll_bar,
                 unsprung_mass,
                 wheel_inertia: wheel.inertia() + HUB_INERTIA * (chassis.hub[i] + knuckles[i]),
@@ -555,6 +557,23 @@ impl CarSetup {
                 chassis.damping * damping,
                 laden * share / 2.0,
             );
+            // The dampers' valving (the axle's first damper's kit, else the springs'), at
+            // their clicks if they're adjustable.
+            let dampers = (corners[2 * i..2 * i + 2].iter()).find_map(|corner| {
+                match corner.damper.map(|damper| &damper.def(catalogue).does) {
+                    Some(Does::Damper(kit)) => catalogue.suspensions.get(*kit),
+                    _ => None,
+                }
+            });
+            let valved = dampers.unwrap_or(kit);
+            let [bump, rebound] = build.dampers[i].unwrap_or([0.0; 2]);
+            axle.valving = Valving {
+                rebound: valved.rebound,
+                knee: valved.knee,
+                past_knee: valved.past_knee,
+                bump_click: DAMPER_CLICK.powf(bump),
+                rebound_click: DAMPER_CLICK.powf(rebound),
+            };
             axle
         };
         let axles = [axle(0), axle(1)];
