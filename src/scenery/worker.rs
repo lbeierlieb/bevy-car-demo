@@ -334,6 +334,10 @@ impl Builder {
                 let around = self.outlines.around(terrain, index);
                 let mut built = build_chunk(parts, index, options, around);
                 self.outlines.merge(std::mem::take(&mut built.outlines));
+                if built.missed {
+                    // (Not spawned: no need to hand its meshes over.)
+                    return Some(missed(self.revision));
+                }
                 Some(FromWorker::Built {
                     generation,
                     revision: self.revision,

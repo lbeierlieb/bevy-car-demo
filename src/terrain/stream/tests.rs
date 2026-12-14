@@ -472,7 +472,7 @@ fn stream_sizes() {
         mib(miniz_oxide::deflate::compress_to_vec_zlib(&out.0, 8).len() as isize)
     );
     // The groups round the default spawn: at least 220 chunks (the view's reach and a
-    // margin, "The first sketch of streaming" in `docs/world-detail.md`).
+    // margin).
     let spawn = whole.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
     let chunks_of = |near: &[UVec2]| {
         near.iter()
@@ -501,7 +501,7 @@ fn stream_sizes() {
         &format!("streamed, {} groups ({chunks} chunks) here", files.len()),
         &took,
     );
-    println!("  {} obstacles", part.obstacles.boxes.len());
+    println!("  {} obstacles", part.obstacles.len());
     let one = (split.groups.iter())
         .find(|(g, _)| !near.contains(g))
         .map(|(_, f)| f.as_slice())
