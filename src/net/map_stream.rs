@@ -53,13 +53,12 @@ pub const EVICT: f32 = 1100.0;
 pub const HOLD: f32 = 50.0;
 /// How many files are asked for at once.
 pub const IN_FLIGHT: usize = 4;
-/// Groups that came are handed to the map at most this often (s; a batch costs a frame's
-/// hitch, about 40 ms natively however many groups it has: `change_groups` puts the
-/// obstacles and road grid together again over every group here), at once while our car
-/// waits for them, or when nothing more is coming.
+/// Groups that came are handed to the map at most this often (s; a batch of one costs
+/// about 5 ms natively, a few ms more each group more: `Changing`'s steps), at once while
+/// our car waits for them, or when nothing more is coming.
 pub const BATCH_EVERY: f64 = 1.0;
-/// The most groups handed over in one batch while driving (each costs its reading too,
-/// some 10 ms natively), and while our car waits for them.
+/// The most groups handed over in one batch while driving, and while our car waits for
+/// them.
 pub const BATCH: usize = 3;
 pub const MOST_BATCH: usize = 16;
 /// Groups beyond the eviction ring go with the next batch, or on their own after this

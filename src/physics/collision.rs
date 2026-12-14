@@ -576,8 +576,14 @@ impl Upright {
     }
 }
 
+/// A box's place in the whole map's order of obstacles (`obstacles::build`'s): what made
+/// it, which of those, which of its boxes (`obstacles::Key`).
+pub type Key = (u8, u32, u32);
+
 /// Things that don't move, in a uniform grid over the xz plane: each cell lists the boxes
-/// reaching into it.
+/// reaching into it. A streamed map's are tiles instead (`tiled`): a grid per group of
+/// chunks, its boxes keyed by their place in the whole map's order, so a group coming or
+/// going changes only its own.
 #[derive(Clone, Default)]
 pub struct Obstacles {
     /// Shared by clones (as the terrain's lists are), so a terrain's clone is cheap.
@@ -593,6 +599,70 @@ pub struct Obstacles {
     /// (`PARKED_CELL`): changing them leaves the rest as it is. `near` gives the map's
     /// first, then theirs, each in their order.
     parked: Option<std::sync::Arc<Obstacles>>,
+    /// A streamed map's tiles (then the grid above has no boxes); `near` gives their boxes
+    /// in the order of their keys, each once (a box two groups carry is in both).
+    tiles: std::sync::Arc<Vec<std::sync::Arc<Tile>>>,
+}
+
+/// A grid of its own over some boxes, each with its key (ascending), and their extent.
+pub struct Tile {
+    keys: Vec<Key>,
+    grid: Obstacles,
+    lo: Vec2,
+    hi: Vec2,
+}
+
+impl Default for Tile {
+    fn default() -> Self {
+        Self::new(Vec::new(), 1.0)
+    }
+}
+
+impl Tile {
+    /// The tile of `boxes` (their keys ascending, each once) in cells of `cell` metres.
+    pub fn new(boxes: Vec<(Key, Upright)>, cell: f32) -> Self {
+        let (keys, boxes): (Vec<Key>, Vec<Upright>) = boxes.into_iter().unzip();
+        debug_assert!(keys.windows(2).all(|w| w[0] < w[1]));
+        let grid = Obstacles::new(boxes, cell);
+        let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+        for b in grid.boxes.iter() {
+            let (a, c) = b.extent();
+            (lo, hi) = (lo.min(a), hi.max(c));
+        }
+        Self { keys, grid, lo, hi }
+    }
+
+    /// Its boxes, with their keys.
+    pub fn boxes(&self) -> impl Iterator<Item = (Key, &Upright)> {
+        self.keys.iter().copied().zip(self.grid.boxes.iter())
+    }
+
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+}
+
+/// What `Obstacles::near` goes through: one grid's boxes by their places, or a tiled
+/// grid's gathered.
+enum Near<'a> {
+    Grid(&'a Obstacles, std::vec::IntoIter<u32>),
+    Tiles(std::vec::IntoIter<&'a Upright>),
+}
+
+impl<'a> Iterator for Near<'a> {
+    type Item = &'a Upright;
+
+    #[inline]
+    fn next(&mut self) -> Option<&'a Upright> {
+        match self {
+            Near::Grid(grid, places) => places.next().map(|k| &grid.boxes[k as usize]),
+            Near::Tiles(boxes) => boxes.next(),
+        }
+    }
 }
 
 /// The parked cars' grid's cells (m): coarse, as they're few and far between (a cell
@@ -641,6 +711,7 @@ impl Obstacles {
             starts: Default::default(),
             items: Default::default(),
             parked: None,
+            tiles: Default::default(),
         };
         // Count, then fill: one flat list, no list per cell.
         let mut counts = vec![0u32; columns * rows + 1];
@@ -687,12 +758,16 @@ impl Obstacles {
     /// map's, then the parked cars'.
     pub fn near(&self, center: Vec2, reach: f32) -> impl Iterator<Item = &Upright> {
         let parked = self.parked.as_deref().map(|p| p.near_own(center, reach));
-        self.near_own(center, reach)
-            .chain(parked.into_iter().flatten())
+        let own = if self.tiles.is_empty() {
+            self.near_own(center, reach)
+        } else {
+            Near::Tiles(self.near_tiles(center, reach).into_iter())
+        };
+        own.chain(parked.into_iter().flatten())
     }
 
     /// Those in this grid's own cells (not the parked cars').
-    fn near_own(&self, center: Vec2, reach: f32) -> impl Iterator<Item = &Upright> {
+    fn near_own(&self, center: Vec2, reach: f32) -> Near<'_> {
         let mut seen: Vec<u32> = Vec::new();
         self.for_cells((center - reach, center + reach), |i| {
             let range = self.starts[i] as usize..self.starts[i + 1] as usize;
@@ -700,7 +775,60 @@ impl Obstacles {
         });
         seen.sort_unstable();
         seen.dedup();
-        seen.into_iter().map(|k| &self.boxes[k as usize])
+        Near::Grid(self, seen.into_iter())
+    }
+
+    /// A tiled grid's (`tiled`): those near in each tile reaching there, in the order of
+    /// their keys, each once.
+    fn near_tiles(&self, center: Vec2, reach: f32) -> Vec<&Upright> {
+        let (lo, hi) = (center - reach, center + reach);
+        let mut found: Vec<(Key, &Upright)> = Vec::new();
+        let mut tiles = 0;
+        for tile in self.tiles.iter() {
+            if tile.is_empty() || tile.hi.cmplt(lo).any() || tile.lo.cmpgt(hi).any() {
+                continue;
+            }
+            tiles += 1;
+            let mut seen: Vec<u32> = Vec::new();
+            tile.grid.for_cells((lo, hi), |i| {
+                let range = tile.grid.starts[i] as usize..tile.grid.starts[i + 1] as usize;
+                seen.extend_from_slice(&tile.grid.items[range]);
+            });
+            seen.sort_unstable();
+            seen.dedup();
+            found.extend(
+                (seen.into_iter()).map(|k| (tile.keys[k as usize], &tile.grid.boxes[k as usize])),
+            );
+        }
+        if tiles > 1 {
+            found.sort_unstable_by_key(|(key, _)| *key);
+            found.dedup_by_key(|(key, _)| *key);
+        }
+        found.into_iter().map(|(_, b)| b).collect()
+    }
+
+    /// A streamed map's obstacles: the tiles `tiles` together (a box in several, by its
+    /// key, counts once).
+    pub fn tiled(tiles: Vec<std::sync::Arc<Tile>>) -> Self {
+        Self {
+            tiles: std::sync::Arc::new(tiles),
+            ..Self::new(Vec::new(), 1.0)
+        }
+    }
+
+    /// Its tiles (none unless `tiled`).
+    pub fn tiles(&self) -> &[std::sync::Arc<Tile>] {
+        &self.tiles
+    }
+
+    /// How many boxes it has (of the map, not the parked cars; a tiled grid's as many as
+    /// its tiles have, a box in two counted twice).
+    pub fn len(&self) -> usize {
+        self.boxes.len() + self.tiles.iter().map(|t| t.len()).sum::<usize>()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// Contacts of `shape` with the obstacles near it (pushing `shape` out).

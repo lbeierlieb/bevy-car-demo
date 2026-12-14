@@ -644,10 +644,12 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
 - **Obstacles** are made per group as it comes (`obstacles::each` with `Which::Group`),
   each thing only if all ground it stands on is here (else left out, the group marked
   partial and made again when a group beside it comes), keyed by their place in the
-  whole map's order (`obstacles::Key`) and put together sorted, each once
-  (`gather_obstacles`): any box there is the whole map's, in its order, so contacts come
-  in the same order as the server's. The layer's (parapets, piers, barricades) only on
-  chunks here. Rebuilding keeps the parked cars' grid (`Obstacles::keeping_parked`).
+  whole map's order (`obstacles::Key`), into a tile of the group's own; the map's
+  obstacles are the tiles (`Obstacles::tiled`), `near` giving their boxes in key order,
+  each once (a box two groups carry is in both tiles): any box there is the whole map's,
+  in its order, so contacts come in the same order as the server's. The layer's
+  (parapets, piers, barricades) only on chunks here, a tile made again with every change.
+  Rebuilding keeps the parked cars' grid (`Obstacles::keeping_parked`).
 - The tree mask (`trees::RoadMask`) can be a window of the whole lattice
   (`Forest::within`, worked out on the whole lattice's cells; a streamed map's
   `Forest::new` is the window round the chunks here); a chunk's trees may stand up to a
@@ -666,7 +668,18 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
   a clone of the map on a thread and puts it in place (`stream::put_changed`).
 - **Groups coming and going**: `stream::change_groups` (the world's terrain's
   `Terrain::change_groups`, evicting and adding at once, then the parked cars put back
-  by `traffic::parked::park`), or `put_changed` with a clone changed elsewhere. Everything else made of the chunks here follows
+  by `traffic::parked::park`), or `put_changed` with a clone changed elsewhere. A change
+  costs about what came, not what's here: a group brings its blocks of the road grid
+  (`ribbons::Blocks`, put together by `RoadGrid::assemble`) and its obstacles' tile; the
+  chunks and lists are gathered from the groups again (no deep copy of the lists twice);
+  what looks at a window of the map passes the roads far off by (`Terrain::road_bounds`,
+  the layer's: the tree mask); the edge barricades are found once, from the layer.
+  `stream::Changing` takes a change a step at a time (a file read, the chunks, the lists,
+  the road grid, a group's obstacles, the obstacles together; `change_costs`, ignored,
+  times them), for a frame to take a few (the web's, see "The fetcher" in
+  `src/net/CLAUDE.md`); `change_groups` takes them one after another, and must stay
+  equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
+  Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
   `Parts` made again (sharing the road-only parts), its chunks of groups gone despawned;
   the edge barricades drawn again (those whose ground is here); the parked cars; markers

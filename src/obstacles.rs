@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::buildings::Shell;
 use crate::fences;
-use crate::physics::collision::{Obstacles, Upright};
+use crate::physics::collision::{Obstacles, Tile, Upright};
 use crate::terrain::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, RoadKind, Terrain};
 use crate::trees::Forest;
 
@@ -32,16 +32,16 @@ pub fn build(terrain: &Terrain) -> Obstacles {
     Obstacles::new(boxes, CELL)
 }
 
-/// The grid of a streamed map's obstacles from its boxes with their keys (sorted and
-/// without repeats: the whole map's boxes in `build`'s order, those here).
-pub(crate) fn grid(boxes: Vec<Upright>) -> Obstacles {
-    Obstacles::new(boxes, CELL)
+/// A tile of a streamed map's obstacles (`Obstacles::tiled`) from boxes with their keys
+/// (ascending, each once: the whole map's boxes in `build`'s order, some of those here).
+pub(crate) fn tile(boxes: Vec<(Key, Upright)>) -> Tile {
+    Tile::new(boxes, CELL)
 }
 
 /// A box's place in `build`'s order: what made it (houses, trees, parapets, piers, fences,
 /// lanterns, things, barricades), which of those on the whole map (a chunk for trees),
 /// which of its boxes.
-pub(crate) type Key = (u8, u32, u32);
+pub(crate) use crate::physics::collision::Key;
 
 /// Which of the map's obstacles `each` makes: all (a whole map), or for a streamed map
 /// those of what a group brought (by their places in the terrain's lists, and its

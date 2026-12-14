@@ -252,10 +252,15 @@ churches, 68 light heads, 916 parking spots); before the overview 6.6 MiB.
 
 Per group coming or going, with the 256 chunks round the spawn here
 (`stream_update_costs`, ignored, in `scenery.rs`; natively, the web's about twice):
-`add_group` 40 ms; the scenery's `Parts::again` 30 ms (the road ribbons' index and the
-forest's mask window 10 ms each, the rest a few ms; the markings and the posts'
-junctions kept); the parked cars, their grid, the edge barricades and the railway a few
-ms together. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
+`add_group` 8 ms (it was 40 when every change put the road grid, the obstacles' grid
+and the tree mask's roads together over all the groups here); the scenery's
+`Parts::again` 10 ms (the forest's mask window 6 ms, the rest a ms or two; the
+markings, the posts' junctions and the ribbons' runs by chunk kept); the parked cars,
+their grid, the edge barricades and the railway about a ms together. Step by step
+(`change_costs`, ignored, in `terrain/stream/tests.rs`: 25 groups here, one coming and
+one going at a time, `Changing`'s steps): a file read 0.7 ms, the chunks 1.2 (the
+longest 4), the lists 1.0, the road grid 0.6, a group's obstacles 1.0 (up to 1.8), the
+obstacles together 0.3; about 5 ms a batch of one. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
 markings over every road, once per map). The layer's peak is `find_meetings` and
 `join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
 6.5.

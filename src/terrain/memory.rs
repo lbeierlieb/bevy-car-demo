@@ -90,7 +90,7 @@ pub(crate) fn mib(bytes: isize) -> f64 {
 /// One line of the table: what, its heap held and peak (MiB), its time.
 pub(crate) fn line(what: &str, took: &Took) {
     println!(
-        "{what:<40} {:>8.1} MiB held {:>8.1} MiB peak {:>7.2} s",
+        "{what:<40} {:>8.1} MiB held {:>8.1} MiB peak {:>8.3} s",
         mib(took.held),
         mib(took.peak),
         took.seconds

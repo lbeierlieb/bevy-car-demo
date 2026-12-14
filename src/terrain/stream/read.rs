@@ -151,6 +151,17 @@ impl Terrain {
             ids: Default::default(),
             overview: Arc::new(overview),
             revision: 0,
+            road_bounds: Arc::new(
+                (roads.iter())
+                    .map(|road| {
+                        (road.points.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
+                            (lo.min(p), hi.max(p))
+                        })
+                    })
+                    .collect(),
+            ),
+            barricades: Default::default(),
+            solid: true,
         };
         let mut layout = layout;
         layout.table = vec![HERE_NOT; count];
@@ -190,7 +201,11 @@ impl Terrain {
             fingerprint,
             stream: Some(Arc::new(stream)),
         };
-        terrain.gather();
+        let barricades = Arc::new(terrain.find_barricades());
+        Arc::make_mut(terrain.stream.as_mut().expect("streamed")).barricades = barricades;
+        terrain.gather_chunks();
+        terrain.gather_lists();
+        terrain.gather_roads();
         terrain.gather_obstacles();
         Ok(terrain)
     }
@@ -330,14 +345,27 @@ pub(super) fn group(
     }
     let items = read_items(&mut r, layout, &stream.totals)?;
     r.finish()?;
+    // Its chunks' blocks of the road grid, from the roads and corners reaching into them.
+    let split = roads.partition_point(|&r| (r as usize) < terrain.roads.len());
+    let corners: Vec<u32> = (roads[split..].iter())
+        .map(|&c| c - terrain.roads.len() as u32)
+        .collect();
+    let grid = super::super::ribbons::Blocks::of(
+        &terrain.roads,
+        Some(&roads[..split]),
+        &terrain.corners,
+        Some(&corners),
+        layout,
+        |i| terrain.group_of_chunk(i) == g,
+    );
     Ok((
         index,
         Group {
             chunks,
             lakes,
-            roads,
+            grid,
             items,
-            boxes: Vec::new(),
+            tile: Default::default(),
             partial: false,
         },
     ))

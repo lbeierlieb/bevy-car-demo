@@ -99,8 +99,17 @@ impl Terrain {
     /// A barricade across every road for cars but tracks where it crosses the line
     /// `EDGE_BARRICADES` in from the map's edge (`edge_distance`; each time it does),
     /// facing out: the race's barrier, `WIDER` than the road there. Found from the map
-    /// alone, so the server and every game have the same.
+    /// alone, so the server and every game have the same. (A streamed map's are found once,
+    /// from its layer.)
     pub fn edge_barricades(&self) -> Vec<Barrier> {
+        match self.stream.as_ref().and_then(|s| s.barricades()) {
+            Some(barricades) => barricades.to_vec(),
+            None => self.find_barricades(),
+        }
+    }
+
+    /// `edge_barricades` worked out.
+    pub(super) fn find_barricades(&self) -> Vec<Barrier> {
         let mut barricades = Vec::new();
         let inside = |p: Vec2| self.within(p, EDGE_BARRICADES);
         for road in (self.roads.iter()).filter(|r| r.for_cars() && r.class != RoadClass::Track) {

@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::obstacles::Key;
-use crate::physics::collision::Upright;
+use crate::physics::collision::{Obstacles, Tile, Upright};
 
 mod overview;
 mod read;
@@ -96,6 +96,13 @@ pub(super) struct Streamed {
     overview: Arc<Overview>,
     /// How often groups came or went (`Terrain::revision`).
     revision: u64,
+    /// Each road's points' box (corners), so what looks at a window of the map passes the
+    /// roads far off by (`Terrain::road_bounds`).
+    road_bounds: Arc<Vec<(Vec2, Vec2)>>,
+    /// The whole map's edge barricades (`Terrain::edge_barricades`), found once.
+    barricades: Arc<Vec<crate::events::barriers::Barrier>>,
+    /// Whether obstacles are made (not for a map only drawn: `Terrain::drawn_only`).
+    solid: bool,
 }
 
 /// What a group brought.
@@ -104,13 +111,14 @@ pub(super) struct Group {
     /// Its chunks on the map (ascending), and the lakes in them.
     chunks: Vec<Chunk>,
     lakes: Vec<(u32, water::LakeChunk)>,
-    /// The roads and corners (corners numbered after the roads, as in the road grid)
-    /// reaching into its chunks' blocks of the road grid, ascending.
-    roads: Vec<u32>,
+    /// Its chunks' blocks of the road grid (from the roads and corners its file says reach
+    /// into them).
+    grid: ribbons::Blocks,
     items: Items,
-    /// Its obstacles (`obstacles::each`), with their keys, and whether some were left
-    /// out for ground that wasn't here (then made again when a group beside it comes).
-    boxes: Vec<(Key, Upright)>,
+    /// Its obstacles (`obstacles::each`) in a tile of their own, and whether some were
+    /// left out for ground that wasn't here (then made again when a group beside it
+    /// comes).
+    tile: Arc<Tile>,
     partial: bool,
 }
 
@@ -137,6 +145,10 @@ impl Streamed {
     pub(super) fn edge_low(&self) -> f32 {
         self.edge_low
     }
+
+    pub(super) fn barricades(&self) -> Option<&[crate::events::barriers::Barrier]> {
+        Some(&self.barricades)
+    }
 }
 
 impl Terrain {
@@ -157,6 +169,26 @@ impl Terrain {
             None => Some(id),
             Some(stream) => stream.ids[list as usize].binary_search(&(id as u32)).ok(),
         }
+    }
+
+    /// Road `r`'s points' box (its lowest and highest corner) on a streamed map, whose
+    /// roads are the whole map's: what looks at a window of the map passes those far off
+    /// by. (`None` on a whole map.)
+    #[inline]
+    pub fn road_bounds(&self, r: usize) -> Option<(Vec2, Vec2)> {
+        self.stream
+            .as_ref()
+            .and_then(|s| s.road_bounds.get(r).copied())
+    }
+
+    /// The same streamed map, its groups coming and going from now on without obstacles
+    /// (a map only drawn from: the web's Worker building chunk meshes, `scenery`).
+    pub fn drawn_only(mut self) -> Self {
+        if let Some(stream) = &mut self.stream {
+            Arc::make_mut(stream).solid = false;
+            self.obstacles = Default::default();
+        }
+        self
     }
 
     /// Whether this is a streamed map (`stream`): only some of its chunks may be here.
@@ -296,67 +328,19 @@ impl Terrain {
     /// Takes the groups `evict` away and adds the groups' files `files`, putting things
     /// together once (as `evict_group` and `add_groups`): all of it, or nothing if a file
     /// is damaged. Returns which groups came. (The game calls `stream::change_groups`,
-    /// which puts the parked cars back too.)
+    /// which puts the parked cars back too.) The same as `Changing`'s steps one after
+    /// another.
     pub fn change_groups(
         &mut self,
         files: &[&[u8]],
         evict: &[UVec2],
     ) -> Result<Vec<UVec2>, String> {
-        let Some(stream) = &self.stream else {
-            return Err("not a streamed map".into());
-        };
-        let gx = stream.groups_x as u32;
-        let read = (files.iter())
-            .map(|file| read::group(self, stream, file))
-            .collect::<Result<Vec<_>, String>>()?;
-        let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
-        let indices: Vec<u32> = read.iter().map(|(index, _)| *index).collect();
-        let gone: Vec<u32> = (evict.iter())
-            .map(|g| g.y * gx + g.x)
-            .filter(|i| stream.groups.contains_key(i) && !indices.contains(i))
-            .collect();
-        if indices.is_empty() && gone.is_empty() {
-            return Ok(Vec::new());
+        let mut changing = Changing::new(evict);
+        loop {
+            if let Some(done) = changing.step(self, files) {
+                return done;
+            }
         }
-        stream.revision += 1;
-        for i in &gone {
-            stream.groups.remove(i);
-        }
-        for (index, group) in read {
-            stream.groups.insert(index, Arc::new(group));
-        }
-        self.gather();
-        // Their obstacles, made now that they're here with the rest, and again those of
-        // the groups beside them that left some out. (Only those beside: what else needs
-        // ground farther off is carried by each group it stands on, and made by the last
-        // of them to come.)
-        let stream = self.stream.as_ref().expect("streamed");
-        let beside = |&(&i, g): &(&u32, &Arc<Group>)| {
-            let (x, z) = ((i % gx) as i64, (i / gx) as i64);
-            g.partial
-                && indices.iter().any(|&n| {
-                    let (nx, nz) = ((n % gx) as i64, (n / gx) as i64);
-                    (x - nx).abs() <= 1 && (z - nz).abs() <= 1
-                })
-        };
-        let mut again: Vec<u32> = (stream.groups.iter())
-            .filter(beside)
-            .map(|(&i, _)| i)
-            .collect();
-        again.extend(&indices);
-        again.sort_unstable();
-        again.dedup();
-        for index in again {
-            let (boxes, complete) = self.group_boxes(index);
-            let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
-            let group = Arc::make_mut(stream.groups.get_mut(&index).expect("here"));
-            group.boxes = boxes;
-            group.partial = !complete;
-        }
-        self.gather_obstacles();
-        Ok((indices.iter())
-            .map(|&i| UVec2::new(i % gx, i / gx))
-            .collect())
     }
 
     /// Takes group `g` away from a streamed map (nothing if it isn't here).
@@ -364,17 +348,14 @@ impl Terrain {
         let _ = self.change_groups(&[], &[g]);
     }
 
-    /// Puts what the groups here brought together into the terrain: the chunks and lakes,
-    /// the lists (each item once, in the whole map's order, cross references as places in
-    /// them), the road grid and the drives' grid.
-    fn gather(&mut self) {
+    /// Puts the chunks and lakes the groups here brought into the terrain, and where each
+    /// chunk of the rectangle finds its own.
+    fn gather_chunks(&mut self) {
         let stream = self.stream.as_ref().expect("streamed").clone();
         let groups: Vec<&Group> = stream.groups.values().map(|g| &**g).collect();
-        // The chunks, and where each chunk of the rectangle finds its own.
-        let mut chunks: Vec<Chunk> = groups
-            .iter()
-            .flat_map(|g| g.chunks.iter().cloned())
-            .collect();
+        // (The groups' chunks are ascending within each, and the groups in the order of
+        // their index, row by row: sorted again across them.)
+        let mut chunks: Vec<&Chunk> = groups.iter().flat_map(|g| g.chunks.iter()).collect();
         chunks.sort_unstable_by_key(|c| c.index);
         let mut table = vec![HERE_NOT; self.chunk_count()];
         for (slot, chunk) in chunks.iter().enumerate() {
@@ -389,24 +370,33 @@ impl Terrain {
         for (index, lake) in groups.iter().flat_map(|g| &g.lakes) {
             lakes[*index as usize] = Some(Box::new(lake.clone()));
         }
-        self.chunks = Arc::new(chunks);
+        self.chunks = Arc::new(chunks.into_iter().cloned().collect());
         self.lakes = Arc::new(lakes);
+    }
+
+    /// Puts the groups' area things together into the terrain's lists (each item once, in
+    /// the whole map's order, cross references as places in them), and the drives' grid.
+    fn gather_lists(&mut self) {
+        let stream = self.stream.as_ref().expect("streamed").clone();
+        let groups: Vec<&Group> = stream.groups.values().map(|g| &**g).collect();
         // Each list, every item once.
-        fn union<T: Clone>(lists: impl Iterator<Item = Vec<(u32, T)>>) -> (Vec<u32>, Vec<T>) {
-            let mut all: Vec<(u32, T)> = lists.flatten().collect();
+        fn union<'a, T: Clone + 'a>(
+            lists: impl Iterator<Item = &'a Vec<(u32, T)>>,
+        ) -> (Vec<u32>, Vec<T>) {
+            let mut all: Vec<&(u32, T)> = lists.flatten().collect();
             // (Stable: of repeats, the first group's.)
             all.sort_by_key(|(id, _)| *id);
             all.dedup_by_key(|(id, _)| *id);
-            all.into_iter().unzip()
+            all.into_iter().map(|(id, t)| (*id, t.clone())).unzip()
         }
-        let (building_ids, mut buildings) = union(groups.iter().map(|g| g.items.buildings.clone()));
-        let (shape_ids, mut shapes) = union(groups.iter().map(|g| g.items.shapes.clone()));
-        let (fence_ids, fences) = union(groups.iter().map(|g| g.items.fences.clone()));
-        let (plant_ids, plants) = union(groups.iter().map(|g| g.items.plants.clone()));
-        let (thing_ids, things) = union(groups.iter().map(|g| g.items.things.clone()));
-        let (lantern_ids, lanterns) = union(groups.iter().map(|g| g.items.lanterns.clone()));
-        let (drive_ids, mut drives) = union(groups.iter().map(|g| g.items.drives.clone()));
-        let (gate_ids, gates) = union(groups.iter().map(|g| g.items.gates.clone()));
+        let (building_ids, mut buildings) = union(groups.iter().map(|g| &g.items.buildings));
+        let (shape_ids, mut shapes) = union(groups.iter().map(|g| &g.items.shapes));
+        let (fence_ids, fences) = union(groups.iter().map(|g| &g.items.fences));
+        let (plant_ids, plants) = union(groups.iter().map(|g| &g.items.plants));
+        let (thing_ids, things) = union(groups.iter().map(|g| &g.items.things));
+        let (lantern_ids, lanterns) = union(groups.iter().map(|g| &g.items.lanterns));
+        let (drive_ids, mut drives) = union(groups.iter().map(|g| &g.items.drives));
+        let (gate_ids, gates) = union(groups.iter().map(|g| &g.items.gates));
         // Cross references from places on the whole map to places here (a group carries
         // what its things refer to, so each is here).
         let local = |ids: &[u32], id: usize| ids.binary_search(&(id as u32)).unwrap_or_else(|k| k);
@@ -429,26 +419,6 @@ impl Terrain {
         self.lanterns = lanterns.into();
         self.drives = drives.into();
         self.gates = gates.into();
-        // The road grid of the chunks here, from the roads and corners reaching into them.
-        let mut reaching: Vec<u32> = groups
-            .iter()
-            .flat_map(|g| g.roads.iter().copied())
-            .collect();
-        reaching.sort_unstable();
-        reaching.dedup();
-        let split = reaching.partition_point(|&r| (r as usize) < self.roads.len());
-        let corners: Vec<u32> = reaching[split..]
-            .iter()
-            .map(|&c| c - self.roads.len() as u32)
-            .collect();
-        self.road_grid = Arc::new(RoadGrid::of(
-            &self.roads,
-            Some(&reaching[..split]),
-            &self.corners,
-            Some(&corners),
-            &self.layout,
-            |i| own[i] != HERE_NOT,
-        ));
         let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
         stream.ids = [
             building_ids,
@@ -462,8 +432,18 @@ impl Terrain {
         ];
     }
 
-    /// The obstacles a group here makes (`obstacles::each`), with their keys.
-    fn group_boxes(&self, index: u32) -> (Vec<(Key, Upright)>, bool) {
+    /// The road grid of the chunks here: the groups' blocks together.
+    fn gather_roads(&mut self) {
+        let stream = self.stream.as_ref().expect("streamed");
+        let parts = (stream.groups.values())
+            .map(|g| std::borrow::Cow::Borrowed(&g.grid))
+            .collect();
+        self.road_grid = Arc::new(RoadGrid::assemble(&self.layout, parts));
+    }
+
+    /// The obstacles a group here makes (`obstacles::each`), as a tile, and whether none
+    /// was left out.
+    fn group_boxes(&self, index: u32) -> (Tile, bool) {
         let stream = self.stream.as_ref().expect("streamed");
         let group = &stream.groups[&index];
         let places = |list: List, items: &mut dyn Iterator<Item = u32>| -> Vec<usize> {
@@ -485,30 +465,189 @@ impl Terrain {
         };
         let mut boxes = Vec::new();
         let complete = crate::obstacles::each(self, &which, &mut |key, b| boxes.push((key, b)));
-        (boxes, complete)
+        // (In the order of their keys: `each` makes them so but for the kinds' order.)
+        boxes.sort_by_key(|(key, _)| *key);
+        (crate::obstacles::tile(boxes), complete)
     }
 
-    /// The obstacles of the groups here and the layer's (parapets, piers, barricades) on
-    /// the chunks here together, in the whole map's order, each once.
+    /// The obstacles of the groups here (their tiles) and the layer's (parapets, piers,
+    /// barricades) on the chunks here together: any box there the whole map's, `near`
+    /// giving them in the whole map's order, each once.
     fn gather_obstacles(&mut self) {
         let stream = self.stream.as_ref().expect("streamed");
-        let mut boxes: Vec<(Key, Upright)> = stream
-            .groups
-            .values()
-            .flat_map(|g| g.boxes.iter().copied())
-            .collect();
+        if !stream.solid {
+            return;
+        }
+        let mut tiles: Vec<Arc<Tile>> = stream.groups.values().map(|g| g.tile.clone()).collect();
         // (The layer's that stand on chunks here: those elsewhere would only stretch the
         // grid over the whole map.)
+        let mut layer: Vec<(Key, Upright)> = Vec::new();
         crate::obstacles::each(self, &crate::obstacles::Which::Layer, &mut |key, b| {
             if self.resident(b.center.x, b.center.y) {
-                boxes.push((key, b));
+                layer.push((key, b));
             }
         });
-        boxes.sort_by_key(|(key, _)| *key);
-        boxes.dedup_by_key(|(key, _)| *key);
+        layer.sort_by_key(|(key, _)| *key);
+        tiles.push(Arc::new(crate::obstacles::tile(layer)));
         // (The parked cars stay: `traffic::parked` takes those away whose ground left.)
-        self.obstacles = crate::obstacles::grid(boxes.into_iter().map(|(_, b)| b).collect())
-            .keeping_parked(&self.obstacles);
+        self.obstacles = Obstacles::tiled(tiles).keeping_parked(&self.obstacles);
+    }
+}
+
+/// Groups coming and going on a streamed map a step at a time (`step`), each a small part
+/// of `Terrain::change_groups` (which takes them all one after another): reading a file,
+/// putting the chunks together, the lists, the road grid, a group's obstacles, the
+/// obstacles together. Where there are no threads (the web) a frame takes a few and the
+/// next the rest, on a copy of the map put in place once done
+/// (`net::map_stream`). The terrain stepped must be the same one each step, changed by
+/// nothing else meanwhile.
+pub struct Changing {
+    evict: Vec<UVec2>,
+    stage: Stage,
+    /// The groups read so far.
+    read: Vec<(u32, Group)>,
+    /// The groups that came, and those whose obstacles are made again.
+    indices: Vec<u32>,
+    again: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Stage {
+    Read(usize),
+    Apply,
+    Chunks,
+    Lists,
+    Roads,
+    Boxes(usize),
+    Obstacles,
+}
+
+impl Changing {
+    /// To take the groups `evict` away and add the files `step` is given.
+    pub fn new(evict: &[UVec2]) -> Self {
+        Self {
+            evict: evict.to_vec(),
+            stage: Stage::Read(0),
+            read: Vec::new(),
+            indices: Vec::new(),
+            again: Vec::new(),
+        }
+    }
+
+    /// Takes the next step on `terrain` with the files `files` (the same each time): done,
+    /// which groups came (or why none: a file damaged, and nothing changed), or not yet.
+    pub fn step(
+        &mut self,
+        terrain: &mut Terrain,
+        files: &[&[u8]],
+    ) -> Option<Result<Vec<UVec2>, String>> {
+        let Some(stream) = &terrain.stream else {
+            return Some(Err("not a streamed map".into()));
+        };
+        let (gx, solid) = (stream.groups_x as u32, stream.solid);
+        match self.stage {
+            Stage::Read(k) => {
+                let _span = crate::profile_span!("map: a group read");
+                if let Some(file) = files.get(k) {
+                    match read::group(terrain, stream, file) {
+                        Ok(group) => self.read.push(group),
+                        Err(why) => return Some(Err(why)),
+                    }
+                }
+                self.stage = if k + 1 < files.len() {
+                    Stage::Read(k + 1)
+                } else {
+                    Stage::Apply
+                };
+            }
+            Stage::Apply => {
+                let stream = Arc::make_mut(terrain.stream.as_mut().expect("streamed"));
+                self.indices = self.read.iter().map(|(index, _)| *index).collect();
+                let gone: Vec<u32> = (self.evict.iter())
+                    .map(|g| g.y * gx + g.x)
+                    .filter(|i| stream.groups.contains_key(i) && !self.indices.contains(i))
+                    .collect();
+                if self.indices.is_empty() && gone.is_empty() {
+                    return Some(Ok(Vec::new()));
+                }
+                stream.revision += 1;
+                for i in &gone {
+                    stream.groups.remove(i);
+                }
+                for (index, group) in self.read.drain(..) {
+                    stream.groups.insert(index, Arc::new(group));
+                }
+                self.stage = Stage::Chunks;
+            }
+            Stage::Chunks => {
+                let _span = crate::profile_span!("map: the chunks together");
+                terrain.gather_chunks();
+                self.stage = Stage::Lists;
+            }
+            Stage::Lists => {
+                let _span = crate::profile_span!("map: the lists together");
+                terrain.gather_lists();
+                self.stage = Stage::Roads;
+            }
+            Stage::Roads => {
+                let _span = crate::profile_span!("map: the road grid together");
+                terrain.gather_roads();
+                if !solid {
+                    return Some(Ok(self.came(gx)));
+                }
+                // Their obstacles, made now that they're here with the rest, and again
+                // those of the groups beside them that left some out. (Only those beside:
+                // what else needs ground farther off is carried by each group it stands
+                // on, and made by the last of them to come.)
+                let stream = terrain.stream.as_ref().expect("streamed");
+                let indices = &self.indices;
+                let beside = |&(&i, g): &(&u32, &Arc<Group>)| {
+                    let (x, z) = ((i % gx) as i64, (i / gx) as i64);
+                    g.partial
+                        && indices.iter().any(|&n| {
+                            let (nx, nz) = ((n % gx) as i64, (n / gx) as i64);
+                            (x - nx).abs() <= 1 && (z - nz).abs() <= 1
+                        })
+                };
+                let mut again: Vec<u32> = (stream.groups.iter())
+                    .filter(beside)
+                    .map(|(&i, _)| i)
+                    .collect();
+                again.extend(indices);
+                again.sort_unstable();
+                again.dedup();
+                self.again = again;
+                self.stage = Stage::Boxes(0);
+            }
+            Stage::Boxes(k) => {
+                if let Some(&index) = self.again.get(k) {
+                    let _span = crate::profile_span!("map: a group's obstacles");
+                    let (tile, complete) = terrain.group_boxes(index);
+                    let stream = Arc::make_mut(terrain.stream.as_mut().expect("streamed"));
+                    let group = Arc::make_mut(stream.groups.get_mut(&index).expect("here"));
+                    group.tile = Arc::new(tile);
+                    group.partial = !complete;
+                }
+                self.stage = if k + 1 < self.again.len() {
+                    Stage::Boxes(k + 1)
+                } else {
+                    Stage::Obstacles
+                };
+            }
+            Stage::Obstacles => {
+                let _span = crate::profile_span!("map: the obstacles together");
+                terrain.gather_obstacles();
+                return Some(Ok(self.came(gx)));
+            }
+        }
+        None
+    }
+
+    /// The groups that came.
+    fn came(&self, gx: u32) -> Vec<UVec2> {
+        (self.indices.iter())
+            .map(|&i| UVec2::new(i % gx, i / gx))
+            .collect()
     }
 }
 

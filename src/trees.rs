@@ -434,8 +434,15 @@ impl RoadMask {
         let middle = |c: UVec2| (c.as_vec2() + 0.5) * MASK_CELL + lo;
         let (size, first) = (mask.size, mask.first);
         let index = move |c: UVec2| ((c.y - first.y) * size.x + c.x - first.x) as usize;
-        for road in &terrain.roads {
+        for (r, road) in terrain.roads.iter().enumerate() {
             let reach = road.widest() / 2.0 + CLEARANCE;
+            // (A road whose points' box doesn't reach the window has no segment that does.)
+            if let Some((lo, hi)) = terrain.road_bounds(r) {
+                let (lo, hi) = (mask.cell(lo - reach), mask.cell(hi + reach));
+                if hi.cmplt(first).any() || lo.cmpgt(last).any() {
+                    continue;
+                }
+            }
             for pair in road.points.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));

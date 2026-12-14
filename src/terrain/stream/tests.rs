@@ -210,6 +210,91 @@ fn every_chunk_of_gerach_answers_as_on_the_whole_map() {
     assert_eq!(checked, on_map);
 }
 
+/// Groups coming and going in any order, a few at a time and some evicted on the way
+/// (each change only puts together what changed: the groups' road grid blocks and
+/// obstacle tiles), leave the map as the same groups all at once: the chunks, lists,
+/// road grid and obstacles the same, and the chunks inside answering as the whole map's
+/// (`check_chunk`). Round a few spots of every kind (the village, the motorway, the
+/// map's edge).
+#[test]
+fn groups_coming_and_going_in_any_order_are_as_all_at_once() {
+    let (whole, split) = gerach();
+    let files = files(split);
+    let mut seed = 0x2545_f491_u32;
+    let mut random = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % n
+    };
+    let spots = [
+        whole.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0,
+        Vec2::new(11000.0, -8900.0),
+        Vec2::new(3489.0, -76.0),
+    ];
+    for spot in spots {
+        let mut wanted: Vec<UVec2> = (whole.groups_near(spot, 500.0).into_iter())
+            .filter(|g| files.contains_key(&(g.x, g.y)))
+            .collect();
+        let mut part = Terrain::from_layer(&split.layer).unwrap();
+        // In a random order, up to three at a time; now and then one here evicted (and
+        // wanted again later).
+        while !wanted.is_empty() {
+            let mut batch = Vec::new();
+            for _ in 0..=random(3) {
+                if !wanted.is_empty() {
+                    batch.push(wanted.swap_remove(random(wanted.len())));
+                }
+            }
+            let here = part.groups_here();
+            let evict: Vec<UVec2> = match random(3) {
+                0 if !here.is_empty() => vec![here[random(here.len())]],
+                _ => Vec::new(),
+            };
+            wanted.extend(&evict);
+            let add: Vec<&[u8]> = batch.iter().map(|g| files[&(g.x, g.y)]).collect();
+            part.change_groups(&add, &evict).unwrap();
+        }
+        let here = part.groups_here();
+        let all: Vec<&[u8]> = here.iter().map(|g| files[&(g.x, g.y)]).collect();
+        let mut once = Terrain::from_layer(&split.layer).unwrap();
+        once.add_groups(&all).unwrap();
+        assert_eq!(once.groups_here(), here);
+        assert_eq!(part.layout.table, once.layout.table);
+        let indices = |t: &Terrain| t.chunks.iter().map(|c| c.index).collect::<Vec<_>>();
+        assert_eq!(indices(&part), indices(&once));
+        let (a, b) = (part.stream.as_ref().unwrap(), once.stream.as_ref().unwrap());
+        assert_eq!(a.ids, b.ids, "the lists round {spot}");
+        assert!(
+            *part.road_grid == *once.road_grid,
+            "the road grid round {spot}"
+        );
+        let boxes = |t: &Terrain| {
+            let mut all: Vec<(Key, [u32; 7])> = (t.obstacles.tiles().iter())
+                .flat_map(|tile| tile.boxes().map(|(k, b)| (k, bits(b))))
+                .collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        };
+        assert_eq!(boxes(&part), boxes(&once), "the obstacles round {spot}");
+        // The chunks whose groups round them are here answer as the whole map's.
+        let mut checked = 0;
+        for &g in &here {
+            let round = (g.x.saturating_sub(1)..=g.x + 1)
+                .flat_map(|x| (g.y.saturating_sub(1)..=g.y + 1).map(move |z| UVec2::new(x, z)))
+                .all(|h| part.group_here(h) || whole.group_chunks(h).is_empty());
+            if round {
+                for index in whole.group_chunks(g) {
+                    check_chunk(whole, &part, index);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "round {spot}");
+    }
+}
+
 /// The layer carries what the game needs of the whole map beyond the chunks here, as the
 /// whole map has it (`Overview`): with no group here, the map view's image and houses,
 /// the tall things, the churches, the traffic lights and the parking spots are the whole
@@ -435,4 +520,81 @@ fn stream_sizes() {
     });
     line("the whole map: parse and obstacles", &took);
     println!("  {} obstacles", whole.obstacles.boxes.len());
+}
+
+/// What groups coming and going cost, step by step (`Changing`; the web takes them a few
+/// a frame, natively they run on a thread one after another): with the groups within the
+/// load ring of the spawn here, ten more come one at a time while as many go, and each
+/// step's mean and longest are printed (one thread, natively; the web's about 1.5–2.5
+/// times). Run alone: `cargo test --profile release-dev change_costs -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore]
+fn change_costs() {
+    let (whole, split) = gerach();
+    let spawn = whole.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    let load = crate::net::map_stream::LOAD;
+    let near = whole.groups_near(spawn, load);
+    let file = |g: UVec2| {
+        (split.groups.iter())
+            .find(|(h, _)| *h == g)
+            .map(|(_, f)| f.as_slice())
+    };
+    let files: Vec<&[u8]> = near.iter().filter_map(|&g| file(g)).collect();
+    let mut part = Terrain::from_layer(&split.layer).unwrap();
+    part.add_groups(&files).unwrap();
+    println!(
+        "{} groups here, {} obstacles",
+        near.len(),
+        part.obstacles.len()
+    );
+    // Along a line away from the spawn: a group comes, the farthest goes.
+    let mut times: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+    let mut batches = Vec::new();
+    let ring: Vec<UVec2> = (whole.groups_near(spawn, load + 800.0).into_iter())
+        .filter(|g| !near.contains(g) && file(*g).is_some())
+        .take(10)
+        .collect();
+    for g in ring {
+        let here = part.groups_here();
+        let far = (here.iter())
+            .copied()
+            .max_by(|a, b| {
+                let d = |h: UVec2| part.group_bounds(h).0.distance(spawn);
+                d(*a).total_cmp(&d(*b))
+            })
+            .unwrap();
+        let mut changing = Changing::new(&[far]);
+        let files = [file(g).unwrap()];
+        let start = std::time::Instant::now();
+        loop {
+            let stage = format!("{:?}", changing.stage);
+            let name = stage.split('(').next().unwrap().to_string();
+            let t = std::time::Instant::now();
+            let done = changing.step(&mut part, &files);
+            times
+                .entry(name)
+                .or_default()
+                .push(t.elapsed().as_secs_f32());
+            if let Some(done) = done {
+                done.unwrap();
+                break;
+            }
+        }
+        batches.push(start.elapsed().as_secs_f32());
+    }
+    for (stage, t) in &times {
+        let mean = t.iter().sum::<f32>() / t.len() as f32;
+        let most = t.iter().copied().fold(0.0, f32::max);
+        println!(
+            "{stage:<10} {:>5.2} ms mean, {:>5.2} ms the longest",
+            mean * 1e3,
+            most * 1e3
+        );
+    }
+    let mean = batches.iter().sum::<f32>() / batches.len() as f32;
+    println!(
+        "a batch of one group (and one gone): {:.1} ms together",
+        mean * 1e3
+    );
 }

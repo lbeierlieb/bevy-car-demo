@@ -11,7 +11,7 @@ use super::*;
 /// cell elsewhere has none. A cell's entries are runs of one road's segments one after
 /// another (a road's ribbon crosses a cell in about ten), so it holds its runs, in
 /// compressed rows.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Debug)]
 pub(super) struct RoadGrid {
     lo: Vec2,
     /// A cell's side (m): `ROAD_CELL`, or a little more so a chunk is a whole number of
@@ -32,7 +32,7 @@ pub(super) struct RoadGrid {
 }
 
 /// One road's segments `first`, `first` + 1 … (`count` of them) in a cell.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 struct Run {
     road: u32,
     first: u32,
@@ -42,25 +42,27 @@ struct Run {
 /// Where each kept cell's runs start: per block where its cells' start (`u32`) and per
 /// cell an offset from there (`u16`, and one more per block: where its last cell's end),
 /// unless a block has more runs than that reaches.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Debug)]
 enum Starts {
     Blocks { blocks: Vec<u32>, cells: Vec<u16> },
     Cells(Vec<u32>),
 }
 
-/// A block's place in `RoadGrid::blocks` when its chunk is on the map but not here.
-const BLOCK_NOT_HERE: u32 = u32::MAX - 1;
+/// Some blocks of a road grid (a streamed map's group's chunks'), to put together with
+/// others' (`RoadGrid::assemble`).
+#[derive(Clone, Default)]
+pub(super) struct Blocks {
+    /// The blocks (chunks), ascending.
+    blocks: Vec<u32>,
+    /// Where each of their cells' runs start in `runs` (block by block, one more than
+    /// there are cells).
+    starts: Vec<u32>,
+    runs: Vec<Run>,
+}
 
-impl RoadGrid {
-    pub(super) fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
-        Self::of(roads, None, corners, None, layout, |_| true)
-    }
-
-    /// The grid over the chunks on the map `here` says are here (the others are
-    /// `BLOCK_NOT_HERE`), from the roads and corners `road_ids` and `corner_ids` name
-    /// (ascending; all if `None`): every one reaching into those blocks must be among
-    /// them. A block's cells then hold what the whole map's grid holds there, in the same
-    /// order.
+impl Blocks {
+    /// The blocks of the chunks on the map `here` says are, from the roads and corners
+    /// `road_ids` and `corner_ids` name (as `RoadGrid::of`).
     pub(super) fn of(
         roads: &[Road],
         road_ids: Option<&[u32]>,
@@ -69,35 +71,20 @@ impl RoadGrid {
         layout: &Layout,
         here: impl Fn(usize) -> bool,
     ) -> Self {
-        let per_block = ((layout.side / ROAD_CELL).floor() as usize).max(1);
-        let cell = layout.side / per_block as f32;
+        let mut grid = RoadGrid::shell(layout);
         let mut kept = 0;
-        let blocks = (layout.edge.iter().enumerate())
-            .map(|(i, &e)| {
-                if e == OUT {
-                    u32::MAX
-                } else if !here(i) {
-                    BLOCK_NOT_HERE
-                } else {
-                    kept += 1;
-                    kept - 1
-                }
-            })
-            .collect();
-        let mut grid = Self {
-            lo: layout.lo,
-            cell,
-            cells_x: layout.chunks_x * per_block,
-            cells_z: layout.chunks_z * per_block,
-            per_block,
-            blocks_x: layout.chunks_x,
-            blocks,
-            starts: Starts::Cells(Vec::new()),
-            runs: Vec::new(),
-        };
+        let mut held = Vec::new();
+        for (i, slot) in grid.blocks.iter_mut().enumerate() {
+            if *slot != u32::MAX && here(i) {
+                *slot = kept;
+                kept += 1;
+                held.push(i as u32);
+            }
+        }
+        let per_block = grid.per_block;
         // Every entry with the cells it covers, in order.
         let mut entries: Vec<((u32, u32), [u32; 4])> = Vec::new();
-        let cells = |grid: &Self, lo: Vec2, hi: Vec2| {
+        let cells = |grid: &RoadGrid, lo: Vec2, hi: Vec2| {
             let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
             [x0, z0, x1, z1].map(|c| c as u32)
         };
@@ -168,24 +155,23 @@ impl RoadGrid {
         let blocks_x = grid.blocks_x;
         let mut cells: Vec<Vec<Run>> = vec![Vec::new(); b * b];
         let mut starts = Vec::with_capacity(kept as usize * b * b + 1);
-        let mut block_starts = Vec::with_capacity(kept as usize + 1);
         starts.push(0u32);
-        for (block, &s) in grid.blocks.iter().enumerate() {
-            if s >= BLOCK_NOT_HERE {
-                continue;
-            }
+        let mut runs = Vec::new();
+        for &block in &held {
+            let s = grid.blocks[block as usize] as usize;
+            let block = block as usize;
             let (bx, bz) = (block % blocks_x * b, block / blocks_x * b);
-            for &e in &by_block[counts[s as usize] as usize..counts[s as usize + 1] as usize] {
+            for &e in &by_block[counts[s] as usize..counts[s + 1] as usize] {
                 let ((road, i), span) = entries[e as usize];
                 let [x0, z0, x1, z1] = span.map(|c| c as usize);
                 for cz in z0.max(bz)..=z1.min(bz + b - 1) {
                     for cx in x0.max(bx)..=x1.min(bx + b - 1) {
-                        let runs = &mut cells[(cz - bz) * b + cx - bx];
-                        match runs.last_mut() {
+                        let cell = &mut cells[(cz - bz) * b + cx - bx];
+                        match cell.last_mut() {
                             Some(run) if run.road == road && run.first + run.count == i => {
                                 run.count += 1;
                             }
-                            _ => runs.push(Run {
+                            _ => cell.push(Run {
                                 road,
                                 first: i,
                                 count: 1,
@@ -194,20 +180,108 @@ impl RoadGrid {
                     }
                 }
             }
-            block_starts.push(grid.runs.len() as u32);
-            for runs in &mut cells {
-                grid.runs.append(runs);
-                starts.push(grid.runs.len() as u32);
+            for cell in &mut cells {
+                runs.append(cell);
+                starts.push(runs.len() as u32);
             }
         }
-        grid.runs.shrink_to_fit();
+        runs.shrink_to_fit();
+        Self {
+            blocks: held,
+            starts,
+            runs,
+        }
+    }
+}
+
+/// A block's place in `RoadGrid::blocks` when its chunk is on the map but not here.
+const BLOCK_NOT_HERE: u32 = u32::MAX - 1;
+
+impl RoadGrid {
+    pub(super) fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
+        Self::of(roads, None, corners, None, layout, |_| true)
+    }
+
+    /// The grid over the chunks on the map `here` says are here (the others are
+    /// `BLOCK_NOT_HERE`), from the roads and corners `road_ids` and `corner_ids` name
+    /// (ascending; all if `None`): every one reaching into those blocks must be among
+    /// them. A block's cells then hold what the whole map's grid holds there, in the same
+    /// order.
+    pub(super) fn of(
+        roads: &[Road],
+        road_ids: Option<&[u32]>,
+        corners: &[Corner],
+        corner_ids: Option<&[u32]>,
+        layout: &Layout,
+        here: impl Fn(usize) -> bool,
+    ) -> Self {
+        let blocks = Blocks::of(roads, road_ids, corners, corner_ids, layout, here);
+        Self::assemble(layout, vec![std::borrow::Cow::Owned(blocks)])
+    }
+
+    /// A grid over the layout's chunks without any block (`assemble` fills them in).
+    fn shell(layout: &Layout) -> Self {
+        let per_block = ((layout.side / ROAD_CELL).floor() as usize).max(1);
+        let cell = layout.side / per_block as f32;
+        Self {
+            lo: layout.lo,
+            cell,
+            cells_x: layout.chunks_x * per_block,
+            cells_z: layout.chunks_z * per_block,
+            per_block,
+            blocks_x: layout.chunks_x,
+            blocks: (layout.edge.iter())
+                .map(|&e| if e == OUT { u32::MAX } else { BLOCK_NOT_HERE })
+                .collect(),
+            starts: Starts::Cells(Vec::new()),
+            runs: Vec::new(),
+        }
+    }
+
+    /// The grid of the blocks `parts` hold (each block in one of them; the others on the
+    /// map `BLOCK_NOT_HERE`): as `of` over all of them at once, to the bit.
+    pub(super) fn assemble(layout: &Layout, parts: Vec<std::borrow::Cow<'_, Blocks>>) -> Self {
+        let mut grid = Self::shell(layout);
+        let cells_per_block = grid.per_block * grid.per_block;
+        // Every block held, in order, with its part and place in it.
+        let mut held: Vec<(u32, usize, usize)> = (parts.iter().enumerate())
+            .flat_map(|(p, part)| (part.blocks.iter().enumerate()).map(move |(k, &b)| (b, p, k)))
+            .collect();
+        held.sort_unstable();
+        for (slot, &(block, ..)) in held.iter().enumerate() {
+            grid.blocks[block as usize] = slot as u32;
+        }
+        let kept = held.len();
+        let mut block_starts = Vec::with_capacity(kept + 1);
+        let starts: Vec<u32> =
+            if parts.len() == 1 && held.iter().enumerate().all(|(i, &(.., k))| i == k) {
+                // One part, in order: its lists as they are.
+                let part = parts.into_iter().next().expect("one").into_owned();
+                block_starts.extend((0..kept).map(|k| part.starts[k * cells_per_block]));
+                grid.runs = part.runs;
+                part.starts
+            } else {
+                let total: usize = parts.iter().map(|p| p.runs.len()).sum();
+                grid.runs.reserve_exact(total);
+                let mut flat = Vec::with_capacity(kept * cells_per_block + 1);
+                flat.push(0u32);
+                for &(_, p, k) in &held {
+                    let part = &parts[p];
+                    let cells = &part.starts[k * cells_per_block..=(k + 1) * cells_per_block];
+                    let (from, to) = (cells[0] as usize, cells[cells_per_block] as usize);
+                    let base = grid.runs.len() as u32;
+                    block_starts.push(base);
+                    grid.runs.extend_from_slice(&part.runs[from..to]);
+                    flat.extend(cells[1..].iter().map(|&c| base + c - cells[0]));
+                }
+                flat
+            };
         // Offsets within a block, if every block's runs are few enough.
-        let cells_per_block = b * b;
-        let short = (0..kept as usize).all(|k| {
+        let short = (0..kept).all(|k| {
             starts[(k + 1) * cells_per_block] - starts[k * cells_per_block] <= u32::from(u16::MAX)
         });
         grid.starts = if short {
-            let cells = (0..kept as usize * (cells_per_block + 1))
+            let cells = (0..kept * (cells_per_block + 1))
                 .map(|c| {
                     let (k, local) = (c / (cells_per_block + 1), c % (cells_per_block + 1));
                     (starts[k * cells_per_block + local] - block_starts[k]) as u16
@@ -338,10 +412,11 @@ impl RoadGrid {
 /// and the bridges' structure under and beside their decks.
 pub struct RoadRibbons {
     /// Per chunk, the (road, point) pairs whose quads start there, as runs of one road's
-    /// points after another (road, first, count; see `segments`).
-    by_chunk: Vec<Vec<[u32; 3]>>,
-    /// Per chunk, the corners whose first point is in it.
-    pub(super) corners: Vec<Vec<usize>>,
+    /// points after another (road, first, count; see `segments`). Of the roads alone, so
+    /// shared by a streamed map's ribbons made again (`again`).
+    by_chunk: std::sync::Arc<Vec<Vec<[u32; 3]>>>,
+    /// Per chunk, the corners whose first point is in it (shared as `by_chunk`).
+    pub(super) corners: std::sync::Arc<Vec<Vec<usize>>>,
     /// Per chunk, the foot bridges' piers standing in it.
     piers: Vec<Vec<Pier>>,
     /// The chunks whose piers aren't known (a streamed map's: a pier's place needed ground
@@ -351,6 +426,31 @@ pub struct RoadRibbons {
 
 impl RoadRibbons {
     pub fn new(terrain: &Terrain) -> Self {
+        Self::again(None, terrain)
+    }
+
+    /// The ribbons of `terrain`, taking what's made of its roads alone from `old` (the
+    /// same map's, its groups changed since) if given.
+    pub fn again(old: Option<&RoadRibbons>, terrain: &Terrain) -> Self {
+        let (by_chunk, corners) = match old {
+            Some(old) => (old.by_chunk.clone(), old.corners.clone()),
+            None => {
+                let (by_chunk, corners) = Self::of_roads(terrain);
+                (by_chunk.into(), corners.into())
+            }
+        };
+        let (piers, unsure) = Self::piers(terrain);
+        Self {
+            by_chunk,
+            corners,
+            piers,
+            unsure,
+        }
+    }
+
+    /// Per chunk, the runs of road points and the corners starting in it.
+    #[allow(clippy::type_complexity)]
+    fn of_roads(terrain: &Terrain) -> (Vec<Vec<[u32; 3]>>, Vec<Vec<usize>>) {
         let mut by_chunk: Vec<Vec<[u32; 3]>> = vec![Vec::new(); terrain.chunk_count()];
         for (r, road) in terrain.roads.iter().enumerate() {
             for (i, p) in road.points[..road.points.len() - 1].iter().enumerate() {
@@ -371,6 +471,11 @@ impl RoadRibbons {
         for (c, corner) in terrain.corners.iter().enumerate() {
             corners[terrain.chunk_at(corner.points[0].xz())].push(c);
         }
+        (by_chunk, corners)
+    }
+
+    /// Per chunk, the foot bridges' piers in it, and the chunks whose piers aren't known.
+    fn piers(terrain: &Terrain) -> (Vec<Vec<Pier>>, Vec<usize>) {
         // (As `Terrain::piers`, each watched: one found with ground missing may be
         // elsewhere, anywhere along its bridge.)
         let mut piers = vec![Vec::new(); terrain.chunk_count()];
@@ -392,12 +497,7 @@ impl RoadRibbons {
         }
         unsure.sort_unstable();
         unsure.dedup();
-        Self {
-            by_chunk,
-            corners,
-            piers,
-            unsure,
-        }
+        (piers, unsure)
     }
 
     /// The chunks whose piers aren't known (a streamed map's, where ground is missing).

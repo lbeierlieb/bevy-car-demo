@@ -139,7 +139,8 @@ impl Parts {
     }
 
     /// The parts of `terrain`, taking what's made of the roads alone (the markings, the
-    /// junctions the posts keep off) from `old` if it's of the same map.
+    /// junctions the posts keep off, the ribbons' runs by chunk) from `old` if it's of the
+    /// same map.
     fn again(old: Option<&Parts>, terrain: &Terrain) -> Self {
         let mut clone = terrain.clone();
         clone.obstacles = Default::default();
@@ -150,7 +151,7 @@ impl Parts {
             |o| o.junctions.clone(),
         );
         let mut parts = Self {
-            roads: RoadRibbons::new(terrain),
+            roads: RoadRibbons::again(old.map(|o| &o.roads), terrain),
             markings,
             buildings: Buildings::new(terrain),
             fences: Fences::new(terrain),
@@ -1170,7 +1171,10 @@ mod tests {
             };
         }
         part!("the terrain's clone", part.clone());
-        part!("RoadRibbons", RoadRibbons::new(&part));
+        part!(
+            "RoadRibbons (the runs by chunk kept)",
+            RoadRibbons::again(Some(&parts.roads), &part)
+        );
         part!("Buildings", Buildings::new(&part));
         part!("Fences", Fences::new(&part));
         part!("Things", crate::things::Things::new(&part));
