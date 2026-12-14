@@ -616,7 +616,7 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
 `stream/read.rs`, `stream/overview.rs`. Streamed or not is asked of the map
 (`Terrain::is_streamed`, `overview`), never of the target.
 - **Split** (`Terrain::split`, from the parsed whole map, so it never disagrees with the
-  file; `server [--map file] split DIR` writes `DIR/<fingerprint in hex>/`, `stream::folder`):
+  file; `server [--map file] split DIR` writes `DIR/<fingerprint in hex>-<the files' version>/`, `stream::folder`: an older layout never read from a cache):
   the layer (`stream::LAYER`: the rectangle, the chunks' steps, roads with their features,
   junction lines and zebras, corners as settled, lots, rails, power lines, patches, the
   lowest ground on the outline, how far things reach, the overview) and a file per group
@@ -656,16 +656,23 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
   lattice cell past its side.
 - **The overview** (`stream::Overview`, in the layer, worked out from the whole map by
   the consumers' own functions, so a streamed map's are the whole map's: the map view's
-  image bytes and houses, the tall things with their ground, the churches, the traffic
-  lights' heads and cycles, the parking spots; the power supports' ground goes into the
-  layer's lines). A consumer that needs the whole map asks `Terrain::overview` and, on a
+  image bytes and houses, the tall things with their ground, the churches, the houses'
+  middles (where roads are built up: the markings' village rules), the clearances beside
+  the roads with lines (`markings::clearances`: the ground beside all of a road), the
+  traffic lights' heads and cycles, the parking spots; the power supports' ground goes
+  into the layer's lines). The scenery's road markings are made once, from the layer, so
+  nothing they need may come from the groups
+  (`a_streamed_maps_chunks_built_here_are_the_whole_maps` checks every chunk spawned). A consumer that needs the whole map asks `Terrain::overview` and, on a
   whole map, works it out itself (`map::houses`, `things::tall::list`,
   `audio::ambience::churches`, `lights::Signalling`, `traffic::parked`'s `spots_of`)
   (`the_layer_carries_what_the_game_needs_of_the_whole_map`). Something new of that
   kind goes there (and `stream::write::VERSION` up).
 - **The game's side** (which groups, when, fetched how, the car held where they aren't
   here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. Natively it changes
-  a clone of the map on a thread and puts it in place (`stream::put_changed`).
+  a clone of the map on a thread, on the web a few steps a frame, and puts it in place
+  (`stream::put_changed`); on the web the Worker that builds the chunk meshes gets the same
+  files into a map of its own (`Terrain::drawn_only`; see "The map's chunks" in the
+  `visuals` skill).
 - **Groups coming and going**: `stream::change_groups` (the world's terrain's
   `Terrain::change_groups`, evicting and adding at once, then the parked cars put back
   by `traffic::parked::park`), or `put_changed` with a clone changed elsewhere. A change

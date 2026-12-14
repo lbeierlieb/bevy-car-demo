@@ -34,13 +34,14 @@ local_up() {
     local maps="$LOCAL_REPO/target/local-map"
     LOCAL_LOGS="${LOCAL_LOGS:-$(mktemp -d)}"
     mkdir -p "$maps/map" "$LOCAL_LOGS"
-    # The map split once per fingerprint; folders of maps before go.
+    # The map split once per fingerprint (and layout version: the folder's name); folders
+    # of maps before go.
     local said fp
     said=$(cd "$LOCAL_REPO" && "$bin" split "$maps/map") || {
         echo "local-server: splitting the map failed: $said" >&2
         return 1
     }
-    fp=$(grep -oE '[0-9a-f]{16}' <<<"$said" | tail -1)
+    fp=$(grep -oE '[0-9a-f]{16}-[0-9]+' <<<"$said" | tail -1)
     local dir
     for dir in "$maps"/map/*; do
         [ "$(basename "$dir")" = "$fp" ] || rm -rf "$dir"

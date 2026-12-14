@@ -1692,14 +1692,27 @@ impl Houses {
             rows,
             cells: vec![Vec::new(); columns * rows],
         };
-        for building in &terrain.buildings {
-            let n = building.outline.len().max(1) as f32;
-            let middle = building.outline.iter().copied().sum::<Vec2>() / n;
+        // (A streamed map's are its layer's, the whole map's.)
+        let middles = match terrain.overview() {
+            Some(overview) => overview.middles.clone(),
+            None => Self::middles(terrain),
+        };
+        for middle in middles {
             if let Some(cell) = houses.cell(middle) {
                 houses.cells[cell].push(middle);
             }
         }
         houses
+    }
+
+    /// The middles of a whole map's houses (each its outline's mean).
+    pub(crate) fn middles(terrain: &Terrain) -> Vec<Vec2> {
+        (terrain.buildings.iter())
+            .map(|building| {
+                let n = building.outline.len().max(1) as f32;
+                building.outline.iter().copied().sum::<Vec2>() / n
+            })
+            .collect()
     }
 
     fn cell(&self, p: Vec2) -> Option<usize> {

@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 2;
+pub(super) const VERSION: u32 = 3;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 

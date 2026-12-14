@@ -45,9 +45,10 @@ pub const MARGIN: f32 = 16.0;
 pub const LAYER: &str = "layer.bin";
 
 /// The folder a map's layer and groups are in: its fingerprint (as the server's `MapIs`
-/// says it), in hex.
+/// says it), in hex, and the files' layout's version (so files cached for good of an
+/// older layout are never asked for again).
 pub fn folder(fingerprint: u64) -> String {
-    format!("{fingerprint:016x}")
+    format!("{fingerprint:016x}-{}", write::VERSION)
 }
 
 /// Group `g`'s file in the map's folder.

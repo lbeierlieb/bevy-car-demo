@@ -134,7 +134,7 @@ impl Terrain {
         let rail_lines = rail_lines(&mut r, &layout)?;
         let power = power_lines(&mut r, &layout)?;
         let patches = patches(&mut r, &layout)?;
-        let overview = Overview::read(&mut r, &layout, totals[List::Things as usize])?;
+        let overview = Overview::read(&mut r, &layout, totals[List::Things as usize], roads.len())?;
         r.finish()?;
         let lot_grid = lots::LotGrid::new(&lots, &layout);
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);

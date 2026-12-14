@@ -17,7 +17,7 @@
 //! it was built from); the shops, events and spawn are on that map. `--map-url` is where
 //! the game (which has no map of its own) fetches the map's split files
 //! from over HTTP (`split DIR`'s folder served as they are, the fingerprint's folder under
-//! that URL: `URL/<fingerprint>/layer.bin`; see `net::map_stream`): absolute
+//! that URL: `URL/<fingerprint>-<version>/layer.bin`; see `net::map_stream`): absolute
 //! (`https://cdn.example.org/map`) or a path on the server's own host (`/map`: the web
 //! game's page and the native game alike fetch from `https://<that host>/map`). Without it a
 //! game on another map (every game, joining) is refused, saying so. `--spawn` is where players
@@ -362,7 +362,7 @@ impl Options {
 }
 
 /// `split DIR`: writes the map (`--map` in `before`, else Gerach's from the repo) split for
-/// streaming into `DIR/<fingerprint>/` (`terrain::stream`: the layer and a file per group
+/// streaming into `DIR/<fingerprint>-<version>/` (`terrain::stream`: the layer and a file per group
 /// of chunks, for a web server to serve), unless it's there already (`Split::written`).
 /// The process's exit code.
 #[cfg(not(target_arch = "wasm32"))]

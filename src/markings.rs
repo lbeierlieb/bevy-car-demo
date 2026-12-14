@@ -217,21 +217,29 @@ impl<'a> Beside<'a> {
         }
     }
 
-    /// Road `r`'s clearances, per point (each `CLEAR_EVERY`th looked at, the rest copied).
+    /// Road `r`'s clearances, per point (each `CLEAR_EVERY`th looked at, the rest copied;
+    /// a streamed map's from its layer, as they need the ground beside the whole road).
     fn of(&self, r: usize) -> &[[f32; 2]] {
         self.roads[r].get_or_init(|| {
-            let road = &self.terrain.roads[r];
-            let n = road.points.len();
-            let mut last = [0.0; 2];
-            (0..n)
-                .map(|i| {
-                    if i % CLEAR_EVERY == 0 {
-                        last = self.at(road, i);
-                    }
-                    last
-                })
-                .collect()
+            let n = self.terrain.roads[r].points.len();
+            let looked = (self.terrain.overview())
+                .and_then(|o| o.clearances(r))
+                .filter(|c| c.len() == n.div_ceil(CLEAR_EVERY));
+            let looked = match looked {
+                Some(looked) => looked.to_vec(),
+                None => self.looked(r),
+            };
+            (0..n).map(|i| looked[i / CLEAR_EVERY]).collect()
         })
+    }
+
+    /// Road `r`'s clearances at each `CLEAR_EVERY`th point.
+    fn looked(&self, r: usize) -> Vec<[f32; 2]> {
+        let road = &self.terrain.roads[r];
+        (0..road.points.len())
+            .step_by(CLEAR_EVERY)
+            .map(|i| self.at(road, i))
+            .collect()
     }
 
     /// The clearances beside a road's point `i`.
@@ -552,6 +560,16 @@ fn cycled(road: &Road) -> bool {
 /// A road for cars that makes a junction where it meets another.
 fn joins(road: &Road) -> bool {
     road.for_cars() && !road.raised
+}
+
+/// The clearances beside every road with lines (`Beside`, at each `CLEAR_EVERY`th point),
+/// worked out on a whole map for its layer (`stream::Overview::clearances`).
+pub(crate) fn clearances(terrain: &Terrain) -> Vec<(u32, Vec<[f32; 2]>)> {
+    let beside = Beside::new(terrain);
+    (terrain.roads.iter().enumerate())
+        .filter(|(_, road)| lined(road))
+        .map(|(r, _)| (r as u32, beside.looked(r)))
+        .collect()
 }
 
 impl Markings {

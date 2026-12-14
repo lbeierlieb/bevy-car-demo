@@ -24,6 +24,12 @@ pub struct Overview {
     pub tall: Vec<Tall>,
     /// The churches, for their bells (`audio::ambience::churches`).
     pub churches: Vec<Vec2>,
+    /// The houses' middles, for where the roads are built up (`traffic::network::Houses`:
+    /// the road markings' village rules).
+    pub middles: Vec<Vec2>,
+    /// How far one sees past beside each road with lines (`markings::clearances`: by road,
+    /// ascending), which needs the ground along all of it.
+    pub clearances: Vec<(u32, Vec<[f32; 2]>)>,
     /// The traffic lights (`Signalling::of` the road network).
     pub signals: Signalling,
     /// Where cars are parked (`traffic::parked::spots`, against the map's obstacles).
@@ -31,6 +37,12 @@ pub struct Overview {
 }
 
 impl Overview {
+    /// Road `r`'s clearances (`clearances`), if it has lines.
+    pub fn clearances(&self, r: usize) -> Option<&[[f32; 2]]> {
+        let k = (self.clearances).binary_search_by_key(&(r as u32), |(road, _)| *road);
+        k.ok().map(|k| &self.clearances[k].1[..])
+    }
+
     /// A whole map's.
     pub fn of(terrain: &Terrain) -> Self {
         let obstacles = if terrain.obstacles.boxes.is_empty() {
@@ -44,6 +56,8 @@ impl Overview {
             houses: crate::map::houses(terrain),
             tall: crate::things::tall::list(terrain),
             churches: crate::audio::ambience::churches(terrain),
+            middles: crate::traffic::network::Houses::middles(terrain),
+            clearances: crate::markings::clearances(terrain),
             signals: Signalling::of(&network, terrain),
             spots: crate::traffic::parked::spots(terrain, &obstacles),
         }
@@ -51,7 +65,7 @@ impl Overview {
 
     /// Into the layer: the image's size and bytes; the houses' corners; the tall things
     /// (place among the things, kind, variant, middle, angle, height, ground); the
-    /// churches; the lights' cycles (phases of each leg in, greens, offset) and heads
+    /// churches; the houses' middles; the clearances by road; the lights' cycles (phases of each leg in, greens, offset) and heads
     /// (foot, facing, whose: 0 none, else 1, the cycle and its leg in); the parking spots
     /// (middle, nose's way, hash).
     pub(super) fn write(&self, out: &mut Out, size: [usize; 2]) {
@@ -76,6 +90,16 @@ impl Overview {
             out.f32(t.ground);
         }
         out.points(&self.churches);
+        out.points(&self.middles);
+        out.len(self.clearances.len());
+        for (r, looked) in &self.clearances {
+            out.u32(*r);
+            out.len(looked.len());
+            for [left, right] in looked {
+                out.f32(*left);
+                out.f32(*right);
+            }
+        }
         out.len(self.signals.lights.len());
         for lights in &self.signals.lights {
             out.len(lights.phase.len());
@@ -112,7 +136,12 @@ impl Overview {
 
     /// From the layer (`write`'s), checked: every count within the file, every place and
     /// index in range, every number within reason.
-    pub(super) fn read(r: &mut Bytes, layout: &Layout, things: u32) -> Result<Self, String> {
+    pub(super) fn read(
+        r: &mut Bytes,
+        layout: &Layout,
+        things: u32,
+        roads: usize,
+    ) -> Result<Self, String> {
         let (w, h) = (r.u32()? as usize, r.u32()? as usize);
         let n = r.count(1)?;
         if n != w.saturating_mul(h) || n > MOST_PIXELS {
@@ -163,6 +192,29 @@ impl Overview {
             .collect::<Result<Vec<_>, String>>()?;
         let churches = (0..r.count(8)?)
             .map(|_| r.point(layout))
+            .collect::<Result<Vec<_>, String>>()?;
+        let middles = (0..r.count(8)?)
+            .map(|_| r.point(layout))
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut last: Option<u32> = None;
+        let clearances = (0..r.count(8)?)
+            .map(|_| {
+                let road = r.u32()?;
+                if road as usize >= roads || last.is_some_and(|l| road <= l) {
+                    return Err(format!("clearances of road {road} out of order"));
+                }
+                last = Some(road);
+                let looked = (0..r.count(8)?)
+                    .map(|_| {
+                        let (left, right) = (r.f32()?, r.f32()?);
+                        if !(0.0..=1e4).contains(&left) || !(0.0..=1e4).contains(&right) {
+                            return Err(format!("a clearance of {left}, {right} m"));
+                        }
+                        Ok([left, right])
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok((road, looked))
+            })
             .collect::<Result<Vec<_>, String>>()?;
         let lights = (0..r.count(4 + 4 + 4)?)
             .map(|_| {
@@ -228,6 +280,8 @@ impl Overview {
             houses,
             tall,
             churches,
+            middles,
+            clearances,
             signals: Signalling { heads, lights },
             spots,
         })

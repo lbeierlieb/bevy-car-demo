@@ -209,9 +209,10 @@ in
       default = mapFiles;
       defaultText = lib.literalExpression "server split of `map` (or the package's Gerach), at build time";
       description = ''
-        The map's split files (`server split DIR`'s folder: `<fingerprint>/layer.bin` and a
-        file per group of chunks), served under `/map/` with the web version. Their names
-        are the map's fingerprint, so they're cached for good (`immutable`).
+        The map's split files (`server split DIR`'s folder:
+        `<fingerprint>-<version>/layer.bin` and a file per group of chunks), served under
+        `/map/` with the web version. Their folder is named by the map's fingerprint and
+        the files' version, so they're cached for good (`immutable`).
       '';
     };
 

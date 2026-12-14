@@ -60,7 +60,7 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
   - With the module's `web.enable` the web build updates with the server
     (`nixos-rebuild` restarts it, dropping everyone).
 - **The map's files** (see "The server's map" in the notes): `server [--map F] split DIR`
-  writes `DIR/<fingerprint>/` (the layer and a file per group); any static web server
+  writes `DIR/<fingerprint>-<version>/` (the layer and a file per group); any static web server
   serves `DIR` as it is, and the server is told where with `--map-url` (absolute, or a
   path on its own host: `/map` is `https://<the host joined>/map` natively, the page's
   origin on the web). The names are the map's fingerprint, so the files never change
@@ -72,7 +72,7 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
     to `/map` (`--map-url`). Without `web.enable`, `mapUrl` is null and the server
     refuses every game (none has its map: "no map URL").
   - Checking a deployed server's files from outside:
-    `curl -sI https://<domain>/map/<fingerprint>/layer.bin` (200, the cache header).
+    `curl -sI https://<domain>/map/<fingerprint>-<version>/layer.bin` (200, the cache header).
 - **Telegram**: `--telegram-token-file F --telegram-chat-file F` (systemd credentials
   in the module) sends "The server started" and who joined and left, from a thread of
   its own.
