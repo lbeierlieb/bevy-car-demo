@@ -2568,11 +2568,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         refine(t.at, 4.0, STEP_DETAIL);
     }
     // Lakes and waterways' beds (the game draws a lake's surface per cell).
-    for (v, level) in lakes.levels.iter().enumerate() {
+    lakes.levels.each_held(|i, j, level| {
         if !level.is_nan() {
-            refine((grid_x(v % n), grid_z(v / n)), 4.0, STEP_DETAIL);
+            refine((grid_x(i), grid_z(j)), 4.0, STEP_DETAIL);
         }
-    }
+    });
     for road in roads.iter().filter(|r| r.kind == RoadKind::Water) {
         for &point in &road.points {
             refine(point, water::reach(road.width) + 4.0, STEP_DETAIL);
@@ -2591,8 +2591,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let lake_at = |(x, z): Point| {
         let (gx, gz) = (index_x(x), index_z(z));
         (gz.saturating_sub(1)..=(gz + 2).min(cells_z)).any(|j| {
-            (gx.saturating_sub(1)..=(gx + 2).min(cells_x))
-                .any(|i| !lakes.levels[j * n + i].is_nan())
+            (gx.saturating_sub(1)..=(gx + 2).min(cells_x)).any(|i| !lakes.levels.get(i, j).is_nan())
         })
     };
     // (The drives, things and lanterns keep the bushes off as houses do.)
@@ -3123,7 +3122,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|&c| {
             let (i0, j0) = (c % chunks_x * CHUNK_CELLS, c / chunks_x * CHUNK_CELLS);
             (j0..=j0 + CHUNK_CELLS)
-                .any(|j| (i0..=i0 + CHUNK_CELLS).any(|i| !lakes.levels[j * n + i].is_nan()))
+                .any(|j| (i0..=i0 + CHUNK_CELLS).any(|i| !lakes.levels.get(i, j).is_nan()))
         })
         .collect();
     put(&(lake_chunks.len() as u32).to_le_bytes());
@@ -3137,7 +3136,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         };
         let cm: Vec<u16> = vertices()
             .map(|v| {
-                let level = lakes.levels[v];
+                let level = lakes.levels.at(v);
                 if level.is_nan() {
                     u16::MAX
                 } else {
@@ -3148,7 +3147,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&cm.iter().map(|v| *v as u8).collect::<Vec<_>>());
         put(&cm.iter().map(|v| (*v >> 8) as u8).collect::<Vec<_>>());
         put(&vertices()
-            .map(|v| (lakes.shore[v] * 2.0).round().min(255.0) as u8)
+            .map(|v| (lakes.shore.at(v) * 2.0).round().min(255.0) as u8)
             .collect::<Vec<_>>());
     }
     put(&(lot_list.len() as u32).to_le_bytes());

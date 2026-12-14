@@ -66,10 +66,6 @@ impl<T: Copy> Sparse<T> {
         }
     }
 
-    pub fn width(&self) -> usize {
-        self.width
-    }
-
     fn tile(&self, i: usize, j: usize) -> usize {
         debug_assert!(i < self.width && j < self.height);
         (j >> SHIFT) * self.tiles_x + (i >> SHIFT)
@@ -124,6 +120,20 @@ impl<T: Copy> Sparse<T> {
     pub fn held_spans(&self, j: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
         (0..self.tiles_x)
             .filter(move |&tx| self.tiles[(j >> SHIFT) * self.tiles_x + tx].is_some())
+            .map(|tx| tx * SIDE..((tx + 1) * SIDE).min(self.width))
+    }
+
+    /// The same of the tiles that are allocated or touch one that is (also at a corner):
+    /// every place within a tile's width of an allocated tile is in them.
+    pub fn near_held_spans(&self, j: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        let ty = j >> SHIFT;
+        let rows = ty.saturating_sub(1)..=(ty + 1).min((self.height - 1) >> SHIFT);
+        (0..self.tiles_x)
+            .filter(move |&tx| {
+                let columns = tx.saturating_sub(1)..=(tx + 1).min(self.tiles_x - 1);
+                (rows.clone())
+                    .any(|y| (columns.clone()).any(|x| self.tiles[y * self.tiles_x + x].is_some()))
+            })
             .map(|tx| tx * SIDE..((tx + 1) * SIDE).min(self.width))
     }
 }

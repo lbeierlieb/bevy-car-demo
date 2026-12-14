@@ -27,6 +27,7 @@
 
 use crate::Point;
 use crate::roads::{Road, RoadKind};
+use crate::sparse::Sparse;
 
 /// A waterway's depth, the half width of its flat bottom and how far its bed reaches from
 /// its centre line, by its mapped width (the game's too).
@@ -77,10 +78,6 @@ impl Grid {
         self.cells_x + 1
     }
 
-    fn vertices(&self) -> usize {
-        self.n() * (self.cells_z + 1)
-    }
-
     fn vertex(&self, ix: usize, iz: usize) -> Point {
         (
             ix as f64 * self.cell + self.lo.0,
@@ -98,13 +95,17 @@ impl Grid {
     /// A value per vertex at a point, linearly between the cell's corners (on triangles
     /// split along the cell's diagonal from its low corner; the game splits full-detail
     /// cells by their heights, `split_bc`, but nothing here needs to match it exactly).
-    pub fn at(&self, values: &[f64], (x, z): Point) -> f64 {
+    pub fn at(&self, values: &[f64], p: Point) -> f64 {
+        let n = self.n();
+        self.at_with(|i, j| values[j * n + i], p)
+    }
+
+    /// The same of values per vertex given by `v(i, j)`.
+    pub fn at_with(&self, v: impl Fn(usize, usize) -> f64, (x, z): Point) -> f64 {
         let fx = ((x - self.lo.0) / self.cell).clamp(0.0, self.cells_x as f64 - 1e-9);
         let fz = ((z - self.lo.1) / self.cell).clamp(0.0, self.cells_z as f64 - 1e-9);
         let (i, j) = (fx as usize, fz as usize);
         let (tx, tz) = (fx - i as f64, fz - j as f64);
-        let n = self.n();
-        let v = |i: usize, j: usize| values[j * n + i];
         let (a, d) = (v(i, j), v(i + 1, j + 1));
         if tx > tz {
             let b = v(i + 1, j);
@@ -128,12 +129,13 @@ impl Grid {
 }
 
 /// The lakes' surface: per grid vertex its level (NaN where there's no lake) and how far
-/// it is from the shore (m).
+/// it is from the shore (m; 0 where there's no lake). Held only around the lakes
+/// (`Sparse`), as are the work's own grids.
 pub struct Lakes {
-    pub levels: Vec<f64>,
-    pub shore: Vec<f64>,
+    pub levels: Sparse<f64>,
+    pub shore: Sparse<f64>,
     /// Per grid vertex, whether it's a lake cell's corner (not only in a lake's ring).
-    pub core: Vec<bool>,
+    pub core: Sparse<bool>,
     /// Per lake: its area (m²), middle, and lowest and highest level.
     pub lakes: Vec<(f64, Point, f64, f64)>,
 }
@@ -142,7 +144,8 @@ impl Lakes {
     /// The level at a point in a lake cell (all its corners wet), if it is in one.
     pub fn level_at(&self, grid: &Grid, classes: &[u8], water: u8, p: Point) -> Option<f64> {
         let (i, j) = grid.cell_at(p)?;
-        (classes[j * grid.cells_x + i] == water).then(|| grid.at(&self.levels, p))
+        (classes[j * grid.cells_x + i] == water)
+            .then(|| grid.at_with(|i, j| self.levels.get(i, j), p))
     }
 }
 
@@ -165,22 +168,22 @@ pub fn lakes(
             && classes[j as usize * cx + i as usize] == water
     };
     // Lakes as connected cells.
-    let mut label = vec![u32::MAX; cx * cz];
+    let mut label = Sparse::new(cx, cz, u32::MAX);
     let mut count = 0u32;
     for start in 0..cx * cz {
-        if classes[start] != water || label[start] != u32::MAX {
+        if classes[start] != water || label.at(start) != u32::MAX {
             continue;
         }
         let mut stack = vec![start];
-        label[start] = count;
+        label.set(start % cx, start / cx, count);
         while let Some(c) = stack.pop() {
             let (i, j) = ((c % cx) as isize, (c / cx) as isize);
             for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let (a, b) = (i + di, j + dj);
                 if wet_cell(a, b) {
                     let k = b as usize * cx + a as usize;
-                    if label[k] == u32::MAX {
-                        label[k] = count;
+                    if label.get(a as usize, b as usize) == u32::MAX {
+                        label.set(a as usize, b as usize, count);
                         stack.push(k);
                     }
                 }
@@ -190,44 +193,44 @@ pub fn lakes(
     }
     // Per vertex: its lake (any wet cell around it), and whether it's on the shore (a dry
     // cell or the map's edge beside it).
-    let mut lake_of = vec![u32::MAX; grid.vertices()];
-    let mut on_shore = vec![false; grid.vertices()];
+    let mut lake_of = Sparse::new(n, cz + 1, u32::MAX);
+    let mut on_shore = Sparse::new(n, cz + 1, false);
     for j in 0..=cz {
         for i in 0..=cx {
-            let mut dry = false;
+            let (mut dry, mut lake) = (false, u32::MAX);
             for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (ci, cj) = (i as isize - a, j as isize - b);
                 if wet_cell(ci, cj) {
-                    lake_of[j * n + i] = label[cj as usize * cx + ci as usize];
+                    lake = label.get(ci as usize, cj as usize);
                 } else {
                     dry = true;
                 }
             }
-            on_shore[j * n + i] = dry && lake_of[j * n + i] != u32::MAX;
+            lake_of.set(i, j, lake);
+            on_shore.set(i, j, dry && lake != u32::MAX);
         }
     }
     // Per lake: its vertices' bounds and its shore.
     let lakes = count as usize;
     let mut bounds = vec![(usize::MAX, usize::MAX, 0usize, 0usize); lakes];
     let mut shores: Vec<Vec<usize>> = vec![Vec::new(); lakes];
-    for (v, &lake) in lake_of.iter().enumerate() {
+    lake_of.each_held(|i, j, lake| {
         if lake == u32::MAX {
-            continue;
+            return;
         }
-        let (i, j) = (v % n, v / n);
         let b = &mut bounds[lake as usize];
         *b = (b.0.min(i), b.1.min(j), b.2.max(i), b.3.max(j));
-        if on_shore[v] {
-            shores[lake as usize].push(v);
+        if on_shore.get(i, j) {
+            shores[lake as usize].push(j * n + i);
         }
-    }
-    let mut levels = vec![f64::NAN; grid.vertices()];
+    });
+    let mut levels = Sparse::new(n, cz + 1, f64::NAN);
     let window = (LEVEL_REACH / grid.cell).round() as usize;
     let surface_window = (SURFACE_REACH / grid.cell).round() as usize;
     for lake in 0..lakes {
         let (i0, j0, i1, j1) = bounds[lake];
         let (w, h) = (i1 - i0 + 1, j1 - j0 + 1);
-        let ours = |v: usize| lake_of[v] == lake as u32;
+        let ours = |i: usize, j: usize| lake_of.get(i, j) == lake as u32;
         let median = |mut values: Vec<f64>, share: f64| {
             values.sort_by(f64::total_cmp);
             values
@@ -239,9 +242,8 @@ pub fn lakes(
         let mut inside = Vec::new();
         for j in j0..=j1 {
             for i in i0..=i1 {
-                let v = j * n + i;
-                if ours(v) && !on_shore[v] {
-                    inside.push(v);
+                if ours(i, j) && !on_shore.get(i, j) {
+                    inside.push(j * n + i);
                 }
             }
         }
@@ -257,8 +259,8 @@ pub fn lakes(
         if w.max(h) <= 2 * window || inside.is_empty() {
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    if ours(j * n + i) {
-                        levels[j * n + i] = level;
+                    if ours(i, j) {
+                        levels.set(i, j, level);
                     }
                 }
             }
@@ -293,9 +295,9 @@ pub fn lakes(
         };
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if ours(j * n + i) {
+                if ours(i, j) {
                     let (s, k) = (boxed(&sum, i - i0, j - j0), boxed(&count, i - i0, j - j0));
-                    levels[j * n + i] = if k > 0.5 { s / k } else { level };
+                    levels.set(i, j, if k > 0.5 { s / k } else { level });
                 }
             }
         }
@@ -303,8 +305,7 @@ pub fn lakes(
         for _ in 0..30 {
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    let v = j * n + i;
-                    if lake_of[v] != lake as u32 {
+                    if !ours(i, j) {
                         continue;
                     }
                     let (mut sum, mut k) = (0.0, 0.0);
@@ -313,76 +314,78 @@ pub fn lakes(
                         if x < 0 || z < 0 || x as usize > cx || z as usize > cz {
                             continue;
                         }
-                        let u = z as usize * n + x as usize;
-                        if lake_of[u] == lake as u32 {
-                            sum += levels[u];
+                        let (x, z) = (x as usize, z as usize);
+                        if ours(x, z) {
+                            sum += levels.get(x, z);
                             k += 1.0;
                         }
                     }
                     if k > 0.0 {
-                        levels[v] = levels[v].min(sum / k);
+                        levels.set(i, j, levels.get(i, j).min(sum / k));
                     }
                 }
             }
         }
     }
     // How far each wet vertex is from the shore (chamfer distances: forward, then back).
-    let mut shore = vec![0.0f64; grid.vertices()];
-    for v in 0..grid.vertices() {
-        shore[v] = if lake_of[v] == u32::MAX || on_shore[v] {
-            0.0
-        } else {
-            f64::INFINITY
-        };
-    }
+    // Distances are never negative, so a vertex at 0 stays there: only the tiles holding
+    // the lakes' insides are walked.
+    let mut shore = Sparse::new(n, cz + 1, 0.0f64);
+    lake_of.each_held(|i, j, lake| {
+        if lake != u32::MAX && !on_shore.get(i, j) {
+            shore.set(i, j, f64::INFINITY);
+        }
+    });
     let (c, d) = (grid.cell, grid.cell * std::f64::consts::SQRT_2);
     for j in 0..=cz {
-        for i in 0..=cx {
-            let v = j * n + i;
-            let mut best = shore[v];
+        let spans: Vec<_> = shore.held_spans(j).collect();
+        for i in spans.into_iter().flatten() {
+            let mut best = shore.get(i, j);
             if i > 0 {
-                best = best.min(shore[v - 1] + c);
+                best = best.min(shore.get(i - 1, j) + c);
             }
             if j > 0 {
-                best = best.min(shore[v - n] + c);
+                best = best.min(shore.get(i, j - 1) + c);
                 if i > 0 {
-                    best = best.min(shore[v - n - 1] + d);
+                    best = best.min(shore.get(i - 1, j - 1) + d);
                 }
                 if i < cx {
-                    best = best.min(shore[v - n + 1] + d);
+                    best = best.min(shore.get(i + 1, j - 1) + d);
                 }
             }
-            shore[v] = best;
+            shore.set(i, j, best);
         }
     }
     for j in (0..=cz).rev() {
-        for i in (0..=cx).rev() {
-            let v = j * n + i;
-            let mut best = shore[v];
+        let spans: Vec<_> = shore.held_spans(j).collect();
+        for i in spans.into_iter().rev().flat_map(|s| s.rev()) {
+            let mut best = shore.get(i, j);
             if i < cx {
-                best = best.min(shore[v + 1] + c);
+                best = best.min(shore.get(i + 1, j) + c);
             }
             if j < cz {
-                best = best.min(shore[v + n] + c);
+                best = best.min(shore.get(i, j + 1) + c);
                 if i < cx {
-                    best = best.min(shore[v + n + 1] + d);
+                    best = best.min(shore.get(i + 1, j + 1) + d);
                 }
                 if i > 0 {
-                    best = best.min(shore[v + n - 1] + d);
+                    best = best.min(shore.get(i - 1, j + 1) + d);
                 }
             }
-            shore[v] = best;
+            shore.set(i, j, best);
         }
     }
     // The ring: the dry vertices up to `RING` steps from a lake's, at its level (per
     // vertex how many steps; 0 in the lake).
-    let mut ring = vec![0u8; grid.vertices()];
+    // (Only near the tiles holding lakes: the ring is narrower than a tile.)
+    let mut ring = Sparse::new(n, cz + 1, 0u8);
     for step in 1..=RING {
-        let had = |u: usize, ring: &[u8]| lake_of[u] != u32::MAX || (ring[u] > 0 && ring[u] < step);
+        let had = |x: usize, z: usize, ring: &Sparse<u8>| {
+            lake_of.get(x, z) != u32::MAX || (ring.get(x, z) > 0 && ring.get(x, z) < step)
+        };
         for j in 0..=cz {
-            for i in 0..=cx {
-                let v = j * n + i;
-                if lake_of[v] != u32::MAX || ring[v] > 0 {
+            for i in lake_of.near_held_spans(j).flatten() {
+                if lake_of.get(i, j) != u32::MAX || ring.get(i, j) > 0 {
                     continue;
                 }
                 for (a, b) in [
@@ -399,10 +402,10 @@ pub fn lakes(
                     if x < 0 || z < 0 || x as usize > cx || z as usize > cz {
                         continue;
                     }
-                    let u = z as usize * n + x as usize;
-                    if had(u, &ring) {
-                        levels[v] = levels[u];
-                        ring[v] = step;
+                    let (x, z) = (x as usize, z as usize);
+                    if had(x, z, &ring) {
+                        levels.set(i, j, levels.get(x, z));
+                        ring.set(i, j, step);
                         break;
                     }
                 }
@@ -410,56 +413,64 @@ pub fn lakes(
         }
     }
     // The bed: by how far inside the mapped outline (near it), else the cells' edge.
-    let core: Vec<bool> = lake_of.iter().map(|&l| l != u32::MAX).collect();
-    let wanted: Vec<bool> = (0..grid.vertices())
-        .map(|v| core[v] || ring[v] > 0)
-        .collect();
-    let outline = outline_distances(outlines, grid, &wanted);
-    for v in 0..grid.vertices() {
-        if !wanted[v] {
-            continue;
+    let mut core = Sparse::new(n, cz + 1, false);
+    lake_of.each_held(|i, j, lake| core.set(i, j, lake != u32::MAX));
+    let mut wanted = Sparse::new(n, cz + 1, false);
+    for j in 0..=cz {
+        for i in lake_of.near_held_spans(j).flatten() {
+            wanted.set(i, j, core.get(i, j) || ring.get(i, j) > 0);
         }
-        let cells = if ring[v] > 0 {
-            -grid.cell * ring[v] as f64
+    }
+    let outline = outline_distances(outlines, grid, &wanted);
+    wanted.each_held(|i, j, wanted| {
+        if !wanted {
+            return;
+        }
+        let v = j * n + i;
+        let ring = ring.get(i, j);
+        let cells = if ring > 0 {
+            -grid.cell * ring as f64
         } else {
-            shore[v]
+            shore.get(i, j)
         };
-        let inside = if outline[v].is_nan() {
+        let outline = outline.get(i, j);
+        let inside = if outline.is_nan() {
             cells
         } else {
-            outline[v].min(cells.max(0.0) + OUTLINE_SLACK)
+            outline.min(cells.max(0.0) + OUTLINE_SLACK)
         };
         // Outside, rising at `BANK` up to `BANK_CUT` from the outline, then at `CLIFF`:
         // the bank is cut down to it (where the outline is known; else next to the
         // cells), so its foot follows the outline too.
         let beyond = (-inside - BANK_CUT).max(0.0);
-        let bed =
-            (levels[v] - BANK * inside.max(-BANK_CUT) + CLIFF * beyond).max(levels[v] - MAX_DEPTH);
-        let cut = !outline[v].is_nan() || ring[v] <= 1;
-        if on_shore[v] || ring[v] > 0 || inside < 0.0 {
+        let level = levels.get(i, j);
+        let bed = (level - BANK * inside.max(-BANK_CUT) + CLIFF * beyond).max(level - MAX_DEPTH);
+        let cut = !outline.is_nan() || ring <= 1;
+        if on_shore.get(i, j) || ring > 0 || inside < 0.0 {
             if cut {
                 heights[v] = bed.min(heights[v]);
             }
         } else {
             heights[v] = bed;
         }
-        shore[v] = inside.max(0.0);
-    }
+        shore.set(i, j, inside.max(0.0));
+    });
     let mut summary = vec![(0.0, (0.0, 0.0), f64::INFINITY, f64::NEG_INFINITY); lakes];
-    for (c, &lake) in label.iter().enumerate() {
+    label.each_held(|i, j, lake| {
         if lake != u32::MAX {
             let s = &mut summary[lake as usize];
-            let (x, z) = grid.vertex(c % cx, c / cx);
+            let (x, z) = grid.vertex(i, j);
             s.0 += grid.cell * grid.cell;
             s.1 = (s.1.0 + x, s.1.1 + z);
         }
-    }
-    for (v, &lake) in lake_of.iter().enumerate() {
+    });
+    lake_of.each_held(|i, j, lake| {
         if lake != u32::MAX {
             let s = &mut summary[lake as usize];
-            (s.2, s.3) = (s.2.min(levels[v]), s.3.max(levels[v]));
+            let level = levels.get(i, j);
+            (s.2, s.3) = (s.2.min(level), s.3.max(level));
         }
-    }
+    });
     for s in &mut summary {
         let cells = s.0 / (grid.cell * grid.cell);
         s.1 = (
@@ -477,7 +488,11 @@ pub fn lakes(
 
 /// How far inside the `outlines` (m, negative outside) each `wanted` vertex is, where one
 /// is within `OUTLINE_REACH` (NaN elsewhere).
-fn outline_distances(outlines: &[Vec<Vec<Point>>], grid: &Grid, wanted: &[bool]) -> Vec<f64> {
+fn outline_distances(
+    outlines: &[Vec<Vec<Point>>],
+    grid: &Grid,
+    wanted: &Sparse<bool>,
+) -> Sparse<f64> {
     const BUCKET: f64 = 16.0;
     let key = |(x, z): Point| ((x / BUCKET).floor() as i64, (z / BUCKET).floor() as i64);
     let mut buckets: std::collections::HashMap<(i64, i64), Vec<(Point, Point)>> =
@@ -520,33 +535,33 @@ fn outline_distances(outlines: &[Vec<Vec<Point>>], grid: &Grid, wanted: &[bool])
                     == 1
         })
     };
-    let n = grid.n();
-    (0..grid.vertices())
-        .map(|v| {
-            if !wanted[v] {
-                return f64::NAN;
-            }
-            let p = grid.vertex(v % n, v / n);
-            let Some(edges) = buckets.get(&key(p)) else {
-                return f64::NAN;
-            };
-            let d = (edges.iter())
-                .map(|&(a, b)| {
-                    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-                    let len2 = (dx * dx + dz * dz).max(1e-12);
-                    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-                    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
-                })
-                .fold(f64::INFINITY, f64::min);
-            if d > OUTLINE_REACH {
-                f64::NAN
-            } else if inside(p) {
-                d
-            } else {
-                -d
-            }
-        })
-        .collect()
+    let distance = |p: Point| {
+        let Some(edges) = buckets.get(&key(p)) else {
+            return f64::NAN;
+        };
+        let d = (edges.iter())
+            .map(|&(a, b)| {
+                let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+                let len2 = (dx * dx + dz * dz).max(1e-12);
+                let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
+                (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
+            })
+            .fold(f64::INFINITY, f64::min);
+        if d > OUTLINE_REACH {
+            f64::NAN
+        } else if inside(p) {
+            d
+        } else {
+            -d
+        }
+    };
+    let mut out = Sparse::new(grid.n(), grid.cells_z + 1, f64::NAN);
+    wanted.each_held(|i, j, wanted| {
+        if wanted {
+            out.set(i, j, distance(grid.vertex(i, j)));
+        }
+    });
+    out
 }
 
 /// Sets every waterway's surface heights and carves their beds into `heights`, outside
@@ -603,7 +618,7 @@ pub fn waterways(
         }
     }
     // Vertices inside buildings keep their height.
-    let mut housed = vec![false; grid.vertices()];
+    let mut housed = Sparse::new(n, grid.cells_z + 1, false);
     for outline in buildings {
         let (lo, hi) = outline.iter().fold(
             ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
@@ -617,13 +632,13 @@ pub fn waterways(
         for iz in grid.span(lo.1, hi.1, true) {
             for ix in grid.span(lo.0, hi.0, false) {
                 if crate::terrain::inside(outline, grid.vertex(ix, iz)) {
-                    housed[iz * n + ix] = true;
+                    housed.set(ix, iz, true);
                 }
             }
         }
     }
     // The beds: per vertex the lowest bed over it, and the floor under that one.
-    let mut bed = vec![(f64::INFINITY, f64::NEG_INFINITY); grid.vertices()];
+    let mut bed = Sparse::new(n, grid.cells_z + 1, (f64::INFINITY, f64::NEG_INFINITY));
     for &r in &ways {
         let road = &roads[r];
         let (depth, bottom, reach) = (depth(road.width), bottom(road.width), reach(road.width));
@@ -637,8 +652,7 @@ pub fn waterways(
             let outer = reach + BANK_CUT + CLIFF_REACH;
             for iz in grid.span(z0.min(z1) - outer, z0.max(z1) + outer, true) {
                 for ix in grid.span(x0.min(x1) - outer, x0.max(x1) + outer, false) {
-                    let v = iz * n + ix;
-                    if housed[v] || lakes.core[v] {
+                    if housed.get(ix, iz) || lakes.core.get(ix, iz) {
                         continue;
                     }
                     let (px, pz) = grid.vertex(ix, iz);
@@ -653,18 +667,19 @@ pub fn waterways(
                     let out = (off - reach).max(0.0);
                     let bank = BANK * out.min(BANK_CUT) + CLIFF * (out - BANK_CUT).max(0.0);
                     let here = surface - depth * (1.0 - rise) + bank;
-                    if here < bed[v].0 {
-                        bed[v] = (here, surface - depth);
+                    if here < bed.get(ix, iz).0 {
+                        *bed.slot(ix, iz) = (here, surface - depth);
                     }
                 }
             }
         }
     }
-    for (h, &(here, floor)) in heights.iter_mut().zip(&bed) {
+    bed.each_held(|i, j, (here, floor)| {
         if here.is_finite() {
+            let h = &mut heights[j * n + i];
             *h = h.min(here).max(*h - MAX_CARVE).max(floor);
         }
-    }
+    });
 }
 
 /// Lowers heights so they never rise along the way.
@@ -750,13 +765,13 @@ mod tests {
         // The shore's lowest vertex is at x index 6.
         let level = 6.0 * 0.02;
         for v in 0..21 * 21 {
-            if lakes.levels[v].is_nan() {
+            if lakes.levels.at(v).is_nan() {
                 assert_eq!(heights[v], before[v]);
                 continue;
             }
-            assert!((lakes.levels[v] - level).abs() < 1e-9);
+            assert!((lakes.levels.at(v) - level).abs() < 1e-9);
             let depth = level - heights[v];
-            if lakes.core[v] {
+            if lakes.core.at(v) {
                 assert!(depth >= -1e-9 && depth <= MAX_DEPTH + 1e-9, "{depth}");
             } else {
                 // The ring around it: its land as it was here.
@@ -765,7 +780,7 @@ mod tests {
         }
         // The middle is 8 m from the shore: the deepest.
         let middle = 10 * 21 + 10;
-        assert_eq!(lakes.shore[middle], 8.0);
+        assert_eq!(lakes.shore.at(middle), 8.0);
         assert!((level - heights[middle] - MAX_DEPTH).abs() < 1e-9);
     }
 
@@ -809,12 +824,12 @@ mod tests {
         let mut near = 0;
         for v in 0..41 * 41 {
             let inside = radius - from_centre(grid.vertex(v % 41, v / 41));
-            if lakes.levels[v].is_nan() || inside.abs() > 1.4 {
+            if lakes.levels.at(v).is_nan() || inside.abs() > 1.4 {
                 continue;
             }
             // The bed crosses the level on the outline (a 90-gon: within 1 cm of the
             // circle).
-            let depth = lakes.levels[v] - heights[v];
+            let depth = lakes.levels.at(v) - heights[v];
             assert!(
                 (depth - BANK * inside).abs() < 0.12 * 0.02,
                 "{inside} {depth}"
