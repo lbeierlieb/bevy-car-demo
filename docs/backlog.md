@@ -273,6 +273,20 @@ settled with the user.
 
 ## Not done yet, limitations
 
+Optimisations the user approved, to do after streaming (phase 9 in `docs/world-detail.md`):
+
+- Parked cars in a small obstacle grid of their own, so they don't rebuild the whole
+  one (`Obstacles::with_parked`); contacts in the same order as now.
+- The map view (M) draws every road point each frame (`src/map.rs`): simplified roads
+  per zoom, clipped to the screen (the user finds the map laggy).
+- The bake's peak memory: the conforming of roads keeps a record per vertex of the
+  whole rectangle (`tools/bake/src/roads.rs`), the heights grid is cloned, the lakes'
+  arrays cover the whole grid; the output must stay byte for byte the same.
+- The dedicated server holds the chunks' tint, which only drawing uses: drop it there.
+- Other cars' states packed for the network (`CarState`): rotation in three small
+  integers, wheels and engine as small integers, one time stamp per message, positions
+  as they are; a `PROTOCOL` bump.
+
 Map, water, scenery:
 
 - Ground from the aerial photo ("Fields"): unmapped land the photo shows as fields stays
@@ -577,6 +591,12 @@ Never measured:
   braking on the rears (`balance_by_speed`).
 
 ## Ideas and wishes
+
+- Car models more polished and closer to the real cars' shapes (user's wish, not urgent):
+  each body one continuous surface in `tools/models/car.py` (no gaps at the pillars, even
+  faces), mesh checks in the build, hard points and sections measured from references
+  with a silhouette overlay check; lamps, grilles and bumpers stay our own. A pilot on
+  one car first.
 
 - The Shrike: rear-wheel steering (user's decision: left out for now); direct injection
   (the TT's torque, as the D23T's and T16T's); a full race trim without sound deadening
