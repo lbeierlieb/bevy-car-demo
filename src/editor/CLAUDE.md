@@ -401,7 +401,10 @@ only the chunks on it.
   build nothing for a chunk that's out (`Terrain::has_chunk`; `has(x, z)` for a place).
 - Each chunk keeps its own heights and splits (`Chunk`, found through `Layout::table`).
   A vertex two chunks share has one height in both (`share_edges`), so a cell reads all
-  four corners from its own chunk. Past the edge the ground is the nearest chunk's last
+  four corners from its own chunk. The heights are kept as the file has them
+  (`Heights::Packed`: centimetres at the chunk's own step, the sides' vertices as `f32`
+  only where `share_edges` changed them) and read through `Chunk::height`, exactly as a
+  list of every vertex's `f32` would read (`every_vertex_reads_the_height_of_a_list_of_them_all`). Past the edge the ground is the nearest chunk's last
   triangles' planes (`locate`).
 - The chunks, the lakes and the road grid are shared by a terrain's clones (`Arc`s: the
   tests clone Gerach a lot, the scenery's builds hold one); `chunks_mut` copies the

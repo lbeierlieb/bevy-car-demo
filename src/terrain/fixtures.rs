@@ -25,7 +25,7 @@ impl Terrain {
                     index,
                     step: chunk_cells,
                     classes: vec![PAVED],
-                    heights: vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)],
+                    heights: Heights::Full(vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)]),
                     splits: Vec::new(),
                     tint: Vec::new(),
                 })
@@ -317,7 +317,7 @@ impl Terrain {
         let corners: Vec<(usize, usize)> =
             self.chunks.iter().map(|c| self.chunk_corner(c)).collect();
         for (chunk, (x0, z0)) in self.chunks_mut().iter_mut().zip(corners) {
-            for (v, h) in chunk.heights.iter_mut().enumerate() {
+            for (v, h) in chunk.heights.full(n, chunk.step).iter_mut().enumerate() {
                 let (ix, iz) = ((x0 + v % (n + 1)) as f32, (z0 + v / (n + 1)) as f32);
                 *h = height(ix * cell + lo.x, iz * cell + lo.y);
             }

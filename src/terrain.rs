@@ -220,10 +220,8 @@ struct Chunk {
     step: usize,
     /// Land use class per cell at that resolution, row-major in z (classes as in `tools/bake`).
     classes: Vec<u8>,
-    /// Heights at its full-detail grid vertices, `(chunk cells + 1)²`, row-major in z (a
-    /// coarse chunk's on its coarse triangles, `on_coarse_grid`). A vertex on the side
-    /// two chunks share has the same height in both (`Terrain::share_edges`).
-    heights: Vec<f32>,
+    /// Heights at its full-detail grid vertices (`Heights`; read with `height`).
+    heights: Heights,
     /// Per full-detail cell (row-major in z), one bit: split along its b–c diagonal rather
     /// than a–d (`split_bc`; empty for coarse chunks: always a–d). Every user of the
     /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
@@ -235,12 +233,152 @@ struct Chunk {
 }
 
 impl Chunk {
+    /// The height of its full-detail vertex (`lx`, `lz`), `n` cells a side.
+    #[inline]
+    fn height(&self, lx: usize, lz: usize, n: usize) -> f32 {
+        self.heights.at(lx, lz, n, self.step)
+    }
+
     /// Whether its cell (`lx`, `lz`) (in full-detail cells from its corner) is split b–c.
     fn splits_bc(&self, lx: usize, lz: usize, n: usize) -> bool {
         let k = lz * n + lx;
         self.splits
             .get(k / 64)
             .is_some_and(|w| w >> (k % 64) & 1 != 0)
+    }
+}
+
+/// A chunk's heights at its full-detail grid vertices (`(n + 1)²` for `n` cells a side,
+/// row-major in z; a coarse chunk's on its coarse triangles, `on_coarse_grid`). A vertex
+/// on the side two chunks share has the same height in both (`Terrain::share_edges`).
+/// Every height reads exactly as it would from a list of every vertex's `f32`.
+#[derive(Clone)]
+enum Heights {
+    /// As the file has them: centimetres at the chunk's own vertices (`(n / step + 1)²`),
+    /// the full-detail ones between on its coarse triangles; and its sides' vertices
+    /// (`rim`) where `share_edges` gave them other heights (none if it gave none).
+    Packed {
+        cm: Vec<u16>,
+        rim: Option<Box<[f32]>>,
+    },
+    /// Every vertex's (the tests' made-up terrains).
+    Full(Vec<f32>),
+}
+
+impl Heights {
+    /// Vertex (`lx`, `lz`)'s height in a chunk of `n` cells a side stored at `step`.
+    #[inline]
+    fn at(&self, lx: usize, lz: usize, n: usize, step: usize) -> f32 {
+        match self {
+            Self::Full(heights) => heights[lz * (n + 1) + lx],
+            Self::Packed { cm, rim } => {
+                if let Some(rim) = rim
+                    && let Some(k) = rim_index(lx, lz, n)
+                {
+                    return rim[k];
+                }
+                packed(cm, lx, lz, n, step)
+            }
+        }
+    }
+
+    /// Gives vertex (`lx`, `lz`) the height `value`.
+    fn set(&mut self, lx: usize, lz: usize, n: usize, step: usize, value: f32) {
+        if let Self::Packed { cm, rim } = self {
+            match rim_index(lx, lz, n) {
+                Some(_)
+                    if rim.is_none()
+                        && packed(cm, lx, lz, n, step).to_bits() == value.to_bits() =>
+                {
+                    return;
+                }
+                Some(k) => {
+                    let rim = rim.get_or_insert_with(|| {
+                        (0..4 * n)
+                            .map(|k| {
+                                let (lx, lz) = rim_vertex(k, n);
+                                packed(cm, lx, lz, n, step)
+                            })
+                            .collect()
+                    });
+                    rim[k] = value;
+                    return;
+                }
+                None => {
+                    self.full(n, step);
+                }
+            }
+        }
+        if let Self::Full(heights) = self {
+            heights[lz * (n + 1) + lx] = value;
+        }
+    }
+
+    /// Every vertex's height, to change any of them.
+    fn full(&mut self, n: usize, step: usize) -> &mut Vec<f32> {
+        if let Self::Packed { .. } = self {
+            let all = (0..(n + 1) * (n + 1))
+                .map(|v| self.at(v % (n + 1), v / (n + 1), n, step))
+                .collect();
+            *self = Self::Full(all);
+        }
+        match self {
+            Self::Full(heights) => heights,
+            Self::Packed { .. } => unreachable!("made full above"),
+        }
+    }
+
+    /// The heap it holds (bytes).
+    #[cfg(test)]
+    fn memory(&self) -> usize {
+        match self {
+            Self::Full(heights) => heights.capacity() * 4,
+            Self::Packed { cm, rim } => cm.capacity() * 2 + rim.as_ref().map_or(0, |r| r.len() * 4),
+        }
+    }
+}
+
+/// A packed chunk's vertex (`lx`, `lz`) from its centimetres (as `Heights::at` without the
+/// sides' own heights).
+#[inline]
+fn packed(cm: &[u16], lx: usize, lz: usize, n: usize, step: usize) -> f32 {
+    let height = |cm: u16| f32::from(cm) / 100.0;
+    if step == 1 {
+        height(cm[lz * (n + 1) + lx])
+    } else {
+        let m = n / step;
+        on_coarse_grid(|i, j| height(cm[j * (m + 1) + i]), m, step, lx, lz)
+    }
+}
+
+/// A side's vertex (`lx`, `lz`)'s place in `Heights::Packed`'s `rim` (`4n` of them: the
+/// first row, the last, then the first and last columns between), or `None` inside.
+#[inline]
+fn rim_index(lx: usize, lz: usize, n: usize) -> Option<usize> {
+    if lz == 0 {
+        Some(lx)
+    } else if lz == n {
+        Some(n + 1 + lx)
+    } else if lx == 0 {
+        Some(2 * (n + 1) + lz - 1)
+    } else if lx == n {
+        Some(2 * (n + 1) + n - 1 + lz - 1)
+    } else {
+        None
+    }
+}
+
+/// The vertex at place `k` of `rim` (`rim_index` the other way).
+fn rim_vertex(k: usize, n: usize) -> (usize, usize) {
+    let row = n + 1;
+    if k < row {
+        (k, 0)
+    } else if k < 2 * row {
+        (k - row, n)
+    } else if k < 2 * row + n - 1 {
+        (0, k - 2 * row + 1)
+    } else {
+        (n, k - 2 * row - (n - 1) + 1)
     }
 }
 
@@ -566,7 +704,7 @@ impl Terrain {
             let i = cz * w + cx;
             self.layout.has_index(i).then(|| {
                 let chunk = &self.chunks[self.layout.table[i] as usize];
-                chunk.heights[(iz - cz * n) * (n + 1) + ix - cx * n]
+                chunk.height(ix - cx * n, iz - cz * n, n)
             })
         };
         let (left, below) = (ix == cx * n && cx > 0, iz == cz * n && cz > 0);
@@ -585,7 +723,7 @@ impl Terrain {
             let chunk = self.chunk(index);
             let (x0, z0) = self.chunk_corner(chunk);
             let (lx, lz) = (ix.clamp(x0, x0 + n) - x0, iz.clamp(z0, z0 + n) - z0);
-            chunk.heights[lz * (n + 1) + lx]
+            chunk.height(lx, lz, n)
         });
         Vec3::new(
             ix as f32 * self.cell + self.layout.lo.x,
@@ -627,7 +765,7 @@ impl Terrain {
         let vertex = |ix: usize, iz: usize| {
             Vec3::new(
                 ix as f32 * self.cell + lo.x,
-                chunk.heights[(iz - z0) * (n + 1) + ix - x0],
+                chunk.height(ix - x0, iz - z0, n),
                 iz as f32 * self.cell + lo.y,
             )
         };
@@ -684,14 +822,15 @@ impl Terrain {
                 let mut shared = Vec::new();
                 for lz in span(d.y) {
                     for lx in span(d.x) {
-                        let value = self.chunks[k].heights[lz * (n + 1) + lx];
+                        let value = self.chunks[k].height(lx, lz, n);
                         let (ox, oz) = (lx as i32 - d.x * n as i32, lz as i32 - d.y * n as i32);
-                        shared.push((oz as usize * (n + 1) + ox as usize, value));
+                        shared.push((ox as usize, oz as usize, value));
                     }
                 }
                 let o = self.layout.table[other] as usize;
-                for (v, value) in shared {
-                    self.chunks_mut()[o].heights[v] = value;
+                let chunk = &mut self.chunks_mut()[o];
+                for (lx, lz, value) in shared {
+                    chunk.heights.set(lx, lz, n, chunk.step, value);
                 }
             }
         }
@@ -722,12 +861,12 @@ impl Terrain {
                         );
                         let (lx, lz) = (ix.wrapping_sub(x0), iz.wrapping_sub(z0));
                         h[j * p + i] = if lx <= n && lz <= n {
-                            chunk.heights[lz * (n + 1) + lx]
+                            chunk.height(lx, lz, n)
                         } else {
                             self.covered(ix, iz).unwrap_or_else(|| {
                                 let (lx, lz) =
                                     (ix.clamp(x0, x0 + n) - x0, iz.clamp(z0, z0 + n) - z0);
-                                chunk.heights[lz * (n + 1) + lx]
+                                chunk.height(lx, lz, n)
                             })
                         };
                     }
@@ -807,7 +946,7 @@ impl Terrain {
         let (x0, z0) = self.chunk_corner(chunk);
         let (ix, iz) = (gx as usize / s * s, gz as usize / s * s);
         let (fx, fz) = ((gx - ix as f32) / s as f32, (gz - iz as f32) / s as f32);
-        let h = |ix: usize, iz: usize| chunk.heights[(iz - z0) * (n + 1) + ix - x0];
+        let h = |ix: usize, iz: usize| chunk.height(ix - x0, iz - z0, n);
         let (a, b) = (h(ix, iz), h(ix + s, iz));
         let (c, d) = (h(ix, iz + s), h(ix + s, iz + s));
         on_cell_triangles([a, b, c, d], chunk.splits_bc(ix - x0, iz - z0, n), fx, fz)
@@ -1131,13 +1270,21 @@ impl Terrain {
 }
 
 /// Height at full-detail vertex (`lx`, `lz`) of a chunk stored at `step`, from its
-/// `(m + 1)²` coarse vertices: on the coarse triangles, split along the same diagonal as
-/// `Terrain::triangle`, so every full-detail triangle lies flat within a coarse one.
-fn on_coarse_grid(coarse: &[f32], m: usize, step: usize, lx: usize, lz: usize) -> f32 {
+/// `(m + 1)²` coarse vertices (`coarse(i, j)`): on the coarse triangles, split along the
+/// same diagonal as `Terrain::triangle`, so every full-detail triangle lies flat within a
+/// coarse one.
+#[inline]
+fn on_coarse_grid(
+    coarse: impl Fn(usize, usize) -> f32,
+    m: usize,
+    step: usize,
+    lx: usize,
+    lz: usize,
+) -> f32 {
     let (ix, iz) = ((lx / step).min(m - 1), (lz / step).min(m - 1));
     let u = (lx - ix * step) as f32 / step as f32;
     let v = (lz - iz * step) as f32 / step as f32;
-    let h = |i: usize, j: usize| coarse[(iz + j) * (m + 1) + ix + i];
+    let h = |i: usize, j: usize| coarse(ix + i, iz + j);
     on_cell_triangles([h(0, 0), h(1, 0), h(0, 1), h(1, 1)], false, u, v)
 }
 

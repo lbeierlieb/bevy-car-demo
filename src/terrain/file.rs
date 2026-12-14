@@ -177,7 +177,6 @@ impl Terrain {
         if kept.saturating_mul(10) > r.0.len() {
             return Err(CUT_SHORT.into());
         }
-        let n = chunk_cells;
         let mut chunks = Vec::with_capacity(kept);
         for (index, _) in inside.iter().enumerate().filter(|(_, i)| **i) {
             let step = r.u8()? as usize;
@@ -185,13 +184,10 @@ impl Terrain {
                 return Err(format!("a chunk in steps of {step} cells"));
             }
             let m = chunk_cells / step;
-            let coarse = predicted_heights(&mut r, m + 1)?;
-            let mut heights = Vec::with_capacity((n + 1) * (n + 1));
-            for lz in 0..=n {
-                for lx in 0..=n {
-                    heights.push(on_coarse_grid(&coarse, m, step, lx, lz));
-                }
-            }
+            let heights = Heights::Packed {
+                cm: predicted_heights(&mut r, m + 1)?,
+                rim: None,
+            };
             let classes = r.take(m * m)?.to_vec();
             chunks.push(Chunk {
                 index,
@@ -921,9 +917,9 @@ pub fn fingerprint(file: &[u8]) -> u64 {
     })
 }
 
-/// A chunk's `side`² heights (m), stored as centimetres predicted from their neighbours
-/// before them (see `tools/bake`): low bytes, then high bytes.
-fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<f32>, String> {
+/// A chunk's `side`² heights (cm), stored as predicted from their neighbours before them
+/// (see `tools/bake`): low bytes, then high bytes.
+fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
     let count = side * side;
     let (low, high) = (r.take(count)?, r.take(count)?);
     let mut cm = vec![0u16; count];
@@ -942,7 +938,7 @@ fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<f32>, String> {
             cm[k] = guess.wrapping_add(u16::from_le_bytes([low[k], high[k]]));
         }
     }
-    Ok(cm.into_iter().map(|h| h as f32 / 100.0).collect())
+    Ok(cm)
 }
 
 /// Little-endian reader over the baked file; reading past its end is an error (a file
@@ -1486,5 +1482,95 @@ mod tests {
         ] {
             assert!(errors.contains(why), "{errors:?}");
         }
+    }
+
+    /// Every vertex of Gerach's chunks reads exactly the height it had when each chunk
+    /// kept every vertex's `f32`: the file's centimetres, a coarse chunk's full-detail
+    /// vertices on its coarse triangles, then the sides two chunks share made one (the last
+    /// of them's, row-major).
+    #[test]
+    fn every_vertex_reads_the_height_of_a_list_of_them_all() {
+        let terrain = Terrain::baked();
+        let inflated =
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(BAKED, MOST_INFLATED).unwrap();
+        let mut r = Bytes(&inflated);
+        // The header (as `parse` reads it) up to the rectangle's size and its mask.
+        r.take(4 + 4 + 4).unwrap();
+        let n = r.u32().unwrap() as usize;
+        r.take(4 + 8 + 8 + 1 + 4 * 4).unwrap();
+        let (w, h) = (r.u32().unwrap() as usize, r.u32().unwrap() as usize);
+        let mask = r.take((w * h).div_ceil(8)).unwrap();
+        let inside: Vec<usize> = (0..w * h)
+            .filter(|&k| mask[k / 8] >> (k % 8) & 1 != 0)
+            .collect();
+        let mut lists: Vec<Vec<f32>> = Vec::new();
+        for _ in &inside {
+            let step = r.u8().unwrap() as usize;
+            let m = n / step;
+            let cm = predicted_heights(&mut r, m + 1).unwrap();
+            let coarse: Vec<f32> = cm.iter().map(|&h| h as f32 / 100.0).collect();
+            let mut list = Vec::new();
+            for lz in 0..=n {
+                for lx in 0..=n {
+                    let at = |i: usize, j: usize| coarse[j * (m + 1) + i];
+                    list.push(on_coarse_grid(at, m, step, lx, lz));
+                }
+            }
+            lists.push(list);
+            r.take(m * m).unwrap();
+        }
+        let slot = |c: IVec2| -> Option<usize> {
+            let inside_rect = c.x >= 0 && c.y >= 0 && (c.x as usize) < w && (c.y as usize) < h;
+            let index = c.y as usize * w + c.x as usize;
+            inside_rect
+                .then(|| inside.binary_search(&index).ok())
+                .flatten()
+        };
+        for k in 0..inside.len() {
+            let c = IVec2::new((inside[k] % w) as i32, (inside[k] / w) as i32);
+            for d in [
+                IVec2::NEG_X,
+                IVec2::NEG_Y,
+                IVec2::NEG_ONE,
+                IVec2::new(1, -1),
+            ] {
+                let Some(o) = slot(c + d) else { continue };
+                let span = |d: i32| match d {
+                    -1 => 0..=0,
+                    0 => 0..=n,
+                    _ => n..=n,
+                };
+                for lz in span(d.y) {
+                    for lx in span(d.x) {
+                        let value = lists[k][lz * (n + 1) + lx];
+                        let (ox, oz) = (lx as i32 - d.x * n as i32, lz as i32 - d.y * n as i32);
+                        lists[o][oz as usize * (n + 1) + ox as usize] = value;
+                    }
+                }
+            }
+        }
+        assert_eq!(terrain.chunks.len(), lists.len());
+        let (mut coarse, mut rims) = (0, 0);
+        for (chunk, list) in terrain.chunks.iter().zip(&lists) {
+            for (v, want) in list.iter().enumerate() {
+                let (lx, lz) = (v % (n + 1), v / (n + 1));
+                let here = chunk.height(lx, lz, n);
+                assert_eq!(
+                    here.to_bits(),
+                    want.to_bits(),
+                    "chunk {} at ({lx}, {lz})",
+                    chunk.index
+                );
+            }
+            coarse += usize::from(chunk.step > 1);
+            rims += usize::from(matches!(
+                chunk.heights,
+                Heights::Packed { rim: Some(_), .. }
+            ));
+        }
+        assert!(
+            coarse > 1000 && rims > 100,
+            "{coarse} coarse, {rims} with sides of their own"
+        );
     }
 }

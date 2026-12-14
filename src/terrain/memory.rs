@@ -104,7 +104,7 @@ fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
     let sum = |f: &dyn Fn(&Chunk) -> usize| chunks.iter().map(f).sum::<usize>();
     let lakes = terrain.lakes.iter().flatten();
     vec![
-        ("chunks: heights", sum(&|c| c.heights.capacity() * 4)),
+        ("chunks: heights", sum(&|c| c.heights.memory())),
         ("chunks: classes", sum(&|c| c.classes.capacity())),
         ("chunks: tint", sum(&|c| c.tint.capacity() * 2)),
         ("chunks: splits", sum(&|c| c.splits.capacity() * 8)),
