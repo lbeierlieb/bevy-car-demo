@@ -277,7 +277,8 @@ impl Terrain {
         // the base; all low bytes, then all high bytes; `u16::MAX`: none), their distances
         // from the shore (half metres).
         let side = (chunk_cells + 1) * (chunk_cells + 1);
-        let mut lakes: Vec<Option<Box<water::LakeChunk>>> = vec![None; chunks_x * chunks_z];
+        let mut lakes: Vec<Option<std::sync::Arc<water::LakeChunk>>> =
+            vec![None; chunks_x * chunks_z];
         for _ in 0..r.count(4 + 3 * side)? {
             let c = r.u32()? as usize;
             let full = (layout.has_index(c)).then(|| &chunks[layout.table[c] as usize]);
@@ -292,7 +293,7 @@ impl Terrain {
                 })
                 .collect();
             let shore = r.take(side)?.to_vec();
-            lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));
+            lakes[c] = Some(std::sync::Arc::new(water::LakeChunk { levels, shore }));
         }
         let lots = lots(&mut r, &layout)?;
         let lot_grid = lots::LotGrid::new(&lots, &layout);
@@ -402,7 +403,7 @@ impl Terrain {
             road_grid: std::sync::Arc::new(RoadGrid::new(&roads, &corners, &layout)),
             layout,
             first,
-            chunks: chunks.into(),
+            chunks: std::sync::Arc::new(chunks.into_iter().map(std::sync::Arc::new).collect()),
             base,
             frame,
             roads: roads.into(),
@@ -981,6 +982,21 @@ impl<'a> Bytes<'a> {
             at: 0,
             inflated: 0,
             end: false,
+        }
+    }
+
+    /// A reader of bytes inflated already (`stream::read::Inflating`'s).
+    pub(super) fn inflated(data: Vec<u8>) -> Self {
+        Self {
+            input: &[],
+            most: data.len(),
+            state: miniz_oxide::inflate::stream::InflateState::new_boxed(
+                miniz_oxide::DataFormat::Zlib,
+            ),
+            inflated: data.len(),
+            held: data,
+            at: 0,
+            end: true,
         }
     }
 

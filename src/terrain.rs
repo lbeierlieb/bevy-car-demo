@@ -158,9 +158,11 @@ pub struct Terrain {
     /// The rectangle's first chunk on the map's chunk grid (see `grid_origin`).
     first: IVec2,
     /// The chunks on the map (row-major in z over the rectangle), each with its heights;
-    /// `Layout::table` finds a chunk's. Shared by clones (`chunks_mut` copies them for one
-    /// that changes them), so a clone is cheap (the scenery's builds hold one).
-    chunks: std::sync::Arc<Vec<Chunk>>,
+    /// `Layout::table` finds a chunk's. Shared by clones (`chunks_mut` copies the list for
+    /// one that changes it, `Arc::make_mut` a chunk), so a clone is cheap (the scenery's
+    /// builds hold one), and so is a streamed map's list put together again (each chunk
+    /// its group's).
+    chunks: std::sync::Arc<Vec<std::sync::Arc<Chunk>>>,
     /// Height above sea level of the map's y = 0 (its lowest point).
     pub base: f32,
     /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
@@ -201,7 +203,7 @@ pub struct Terrain {
     pub zebras: Shared<Zebra>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
     /// Shared by clones as `chunks` are.
-    lakes: std::sync::Arc<Vec<Option<Box<water::LakeChunk>>>>,
+    lakes: std::sync::Arc<Vec<Option<std::sync::Arc<water::LakeChunk>>>>,
     /// The road segments and corners near each cell, for `surface`.
     /// Shared by clones (it never changes once built; a map made anew builds its own).
     road_grid: std::sync::Arc<RoadGrid>,
@@ -752,8 +754,9 @@ impl Terrain {
         self.layout.has(self.layout.chunk_of(Vec2::new(x, z)))
     }
 
-    /// The chunks to change (copied first if a clone shares them).
-    fn chunks_mut(&mut self) -> &mut Vec<Chunk> {
+    /// The chunks to change (the list copied first if a clone shares it; a chunk to
+    /// change through `Arc::make_mut`).
+    fn chunks_mut(&mut self) -> &mut Vec<std::sync::Arc<Chunk>> {
         std::sync::Arc::make_mut(&mut self.chunks)
     }
 
@@ -762,7 +765,7 @@ impl Terrain {
     #[cfg(test)]
     pub fn untinted(mut self) -> Self {
         for chunk in self.chunks_mut() {
-            chunk.tint.clear();
+            std::sync::Arc::make_mut(chunk).tint.clear();
         }
         self
     }
@@ -1008,7 +1011,7 @@ impl Terrain {
                     }
                 }
                 let o = self.layout.table[other] as usize;
-                let chunk = &mut self.chunks_mut()[o];
+                let chunk = std::sync::Arc::make_mut(&mut self.chunks_mut()[o]);
                 for (lx, lz, value) in shared {
                     chunk.heights.set(lx, lz, n, chunk.step, value);
                 }
@@ -1067,7 +1070,7 @@ impl Terrain {
             })
             .collect();
         for (chunk, splits) in self.chunks_mut().iter_mut().zip(splits) {
-            chunk.splits = splits;
+            std::sync::Arc::make_mut(chunk).splits = splits;
         }
     }
 

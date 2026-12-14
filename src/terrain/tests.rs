@@ -124,6 +124,7 @@ fn full_detail(height: impl Fn(f32, f32) -> f32) -> Terrain {
     let mut terrain = Terrain::flat();
     let m = terrain.chunk_cells;
     for chunk in terrain.chunks_mut() {
+        let chunk = std::sync::Arc::make_mut(chunk);
         chunk.step = 1;
         chunk.classes = vec![PAVED; m * m];
     }

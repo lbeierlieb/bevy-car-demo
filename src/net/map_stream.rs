@@ -5,8 +5,9 @@
 //! (`map_file::Loaded::streamed`, `map_file::switch`) and says hello again, then fetches
 //! the groups round where it's wanted (`stream::group_file`), nearest first, a few at a
 //! time (`IN_FLIGHT`), and hands what came to the map in batches
-//! (`terrain::stream::change_groups`, at most one a frame), evicting those beyond the
-//! eviction ring in the same call. A file that doesn't come, or doesn't read, is logged
+//! (`terrain::stream::Changing`: natively on a thread, on the web a few steps a frame,
+//! `STEP_BUDGET`; one batch at a time), evicting those beyond the eviction ring in the
+//! same batch. A file that doesn't come, or doesn't read, is logged
 //! and asked for again later (`backoff`); nothing here panics.
 //!
 //! **Where** (`focus`): the car we watch (`Following`), else our car, else where the
@@ -64,6 +65,11 @@ pub const MOST_BATCH: usize = 16;
 /// Groups beyond the eviction ring go with the next batch, or on their own after this
 /// long (s).
 const EVICT_EVERY: f64 = 5.0;
+/// Where a batch goes into the map in the frame (the web, `InFrame`), its steps
+/// (`Changing`) are taken until this much of the frame has gone to them (s), at least one
+/// a frame: each takes up to some 2 ms natively (`change_costs`), so a frame's are within
+/// about 4 ms natively, 8 on the web.
+pub const STEP_BUDGET: f32 = 0.001;
 /// The first wait before asking again for a file that didn't come (s), doubled each time
 /// up to `MOST_RETRY`.
 const FIRST_RETRY: f64 = 1.0;
@@ -118,6 +124,12 @@ pub struct Lookouts(pub Vec<Vec2>);
 /// The source of the map's files in place of HTTP from the server's URL (tests).
 #[derive(Resource, Clone)]
 pub struct MapFiles(pub Arc<dyn Source>);
+
+/// Natively a batch goes into a copy of the map on a thread; with this (tests measuring
+/// what the web's frames take), in the frame a few steps at a time as on the web, which
+/// has no threads (`STEP_BUDGET`).
+#[derive(Resource, Clone, Copy, Default, Debug)]
+pub struct InFrame;
 
 /// Whether `url` will do for `--map-url`: an `http(s)://` URL or a path on the server's
 /// host (from `/`).
@@ -276,23 +288,74 @@ pub struct Stats {
     /// Files that didn't come or read.
     pub failures: usize,
     /// Batches handed to the map; the longest and all of them on the frame (s: put in
-    /// place, the parked cars put back), and all of their work (s: natively on a thread).
+    /// place, the parked cars put back), and all of their work (s: natively on a thread,
+    /// on the web and `InFrame` in steps over frames: then the longest frame's steps too).
     pub batches: usize,
     pub longest: f32,
     pub total: f32,
     pub work: f32,
+    pub stepped: f32,
     /// Bytes handed to the map (the layer's and the groups').
     pub handed: usize,
     /// Bytes and groups handed to the map when our car was first placed (the join's cost).
     pub placed: Option<(usize, usize)>,
 }
 
-/// A batch's groups going into a copy of the map (natively on a thread), and the map's
-/// revision it was copied at.
+/// A batch's groups going into a copy of the map (natively on a thread, on the web in
+/// steps), and the map's revision it was copied at.
 struct Change {
-    task: Task<Changed>,
+    work: Work,
     revision: u64,
     groups: Vec<UVec2>,
+}
+
+enum Work {
+    Thread(Task<Changed>),
+    /// A few steps a frame (`InFrame`, the web).
+    Steps(Box<Stepping>),
+}
+
+/// A batch going into the copy `copy` step by step.
+struct Stepping {
+    copy: Option<Terrain>,
+    changing: stream::Changing,
+    batch: Vec<(UVec2, Vec<u8>, bool)>,
+    evict: Vec<UVec2>,
+    /// Its steps' time so far (s).
+    took: f32,
+    /// What they came to, once done (put in place the frame after).
+    done: Option<Changed>,
+}
+
+impl Stepping {
+    /// Its steps within `STEP_BUDGET` (at least one): done or not, and how long they took
+    /// (s).
+    fn steps(&mut self) -> (Option<Changed>, f32) {
+        let start = Instant::now();
+        let files: Vec<&[u8]> = (self.batch.iter())
+            .map(|(_, bytes, _)| bytes.as_slice())
+            .collect();
+        loop {
+            let copy = self.copy.as_mut().expect("not done yet");
+            let done = self.changing.step(copy, &files);
+            let took = start.elapsed().as_secs_f32();
+            if let Some(done) = done {
+                self.took += took;
+                let copy = self.copy.take().expect("not done yet");
+                let changed = (
+                    done.map(|_| copy),
+                    std::mem::take(&mut self.batch),
+                    std::mem::take(&mut self.evict),
+                    self.took,
+                );
+                return (Some(changed), took);
+            }
+            if took >= STEP_BUDGET {
+                self.took += took;
+                return (None, took);
+            }
+        }
+    }
 }
 
 /// A batch done: the copy changed (or why not), the batch (group, file, alone), the
@@ -515,14 +578,25 @@ impl Stream {
         for (g, why) in failures {
             self.failed(g, &why, now);
         }
-        if let Some(change) = &mut self.changing
-            && let Some(done) = change.task.poll()
-        {
-            let revision = change.revision;
-            self.changing = None;
-            match done {
-                Ok(done) => self.changed(world, done, revision, now),
-                Err(why) => warn!("The map's groups: {why}"),
+        if let Some(change) = &mut self.changing {
+            let done = match &mut change.work {
+                Work::Thread(task) => task.poll(),
+                Work::Steps(stepping) if stepping.done.is_some() => stepping.done.take().map(Ok),
+                Work::Steps(stepping) => {
+                    // (What they came to is put in place the frame after.)
+                    let (came, took) = stepping.steps();
+                    stepping.done = came;
+                    self.stats.stepped = self.stats.stepped.max(took);
+                    None
+                }
+            };
+            if let Some(done) = done {
+                let revision = change.revision;
+                self.changing = None;
+                match done {
+                    Ok(done) => self.changed(world, done, revision, now),
+                    Err(why) => warn!("The map's groups: {why}"),
+                }
             }
         }
         let terrain = world.resource::<Terrain>();
@@ -619,22 +693,35 @@ impl Stream {
                 self.came.drain(..n).collect()
             }
         };
-        // On a copy of the map (a cheap clone: its lists are shared), natively on a thread;
-        // put in place once done (`changed`).
+        // On a copy of the map (a cheap clone: its lists are shared), natively on a thread,
+        // on the web a few steps a frame; put in place once done (`changed`).
         let mut copy = terrain.clone();
         let revision = copy.revision();
         self.batched = now;
         let groups = batch.iter().map(|(g, ..)| *g).collect();
-        self.changing = Some(Change {
-            groups,
-            task: Task::spawn(move || {
+        let in_frame = cfg!(target_arch = "wasm32") || world.contains_resource::<InFrame>();
+        let work = if in_frame {
+            Work::Steps(Box::new(Stepping {
+                copy: Some(copy),
+                changing: stream::Changing::new(&evict),
+                batch,
+                evict,
+                took: 0.0,
+                done: None,
+            }))
+        } else {
+            Work::Thread(Task::spawn(move || {
                 let start = Instant::now();
                 let files: Vec<&[u8]> =
                     batch.iter().map(|(_, bytes, _)| bytes.as_slice()).collect();
                 let result = copy.change_groups(&files, &evict);
                 let took = start.elapsed().as_secs_f32();
                 (result.map(|_| copy), batch, evict, took)
-            }),
+            }))
+        };
+        self.changing = Some(Change {
+            groups,
+            work,
             revision,
         });
     }

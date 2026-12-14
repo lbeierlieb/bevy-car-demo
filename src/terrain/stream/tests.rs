@@ -524,7 +524,8 @@ fn stream_sizes() {
 
 /// What groups coming and going cost, step by step (`Changing`; the web takes them a few
 /// a frame, natively they run on a thread one after another): with the groups within the
-/// load ring of the spawn here, ten more come one at a time while as many go, and each
+/// eviction ring of the spawn here (the most there are), ten more come one at a time while
+/// as many go, and each
 /// step's mean and longest are printed (one thread, natively; the web's about 1.5–2.5
 /// times). Run alone: `cargo test --profile release-dev change_costs -- --ignored
 /// --nocapture`.
@@ -533,7 +534,7 @@ fn stream_sizes() {
 fn change_costs() {
     let (whole, split) = gerach();
     let spawn = whole.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
-    let load = crate::net::map_stream::LOAD;
+    let load = crate::net::map_stream::EVICT;
     let near = whole.groups_near(spawn, load);
     let file = |g: UVec2| {
         (split.groups.iter())

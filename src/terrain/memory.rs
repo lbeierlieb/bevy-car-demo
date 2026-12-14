@@ -101,14 +101,18 @@ pub(crate) fn line(what: &str, took: &Took) {
 fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
     use std::mem::size_of_val as size;
     let chunks = &terrain.chunks;
-    let sum = |f: &dyn Fn(&Chunk) -> usize| chunks.iter().map(f).sum::<usize>();
+    let sum = |f: &dyn Fn(&Chunk) -> usize| chunks.iter().map(|c| f(c)).sum::<usize>();
     let lakes = terrain.lakes.iter().flatten();
     vec![
         ("chunks: heights", sum(&|c| c.heights.memory())),
         ("chunks: classes", sum(&|c| c.classes.capacity())),
         ("chunks: tint", sum(&|c| c.tint.capacity() * 2)),
         ("chunks: splits", sum(&|c| c.splits.capacity() * 8)),
-        ("chunks: the list", chunks.capacity() * size_of::<Chunk>()),
+        (
+            "chunks: the list",
+            chunks.capacity() * size_of::<std::sync::Arc<Chunk>>()
+                + chunks.len() * (size_of::<Chunk>() + 16),
+        ),
         (
             "lakes",
             lakes

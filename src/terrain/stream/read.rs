@@ -204,22 +204,82 @@ impl Terrain {
         let barricades = Arc::new(terrain.find_barricades());
         Arc::make_mut(terrain.stream.as_mut().expect("streamed")).barricades = barricades;
         terrain.gather_chunks();
-        terrain.gather_lists();
+        terrain.gather_lists(0);
+        terrain.gather_lists(1);
         terrain.gather_roads();
         terrain.gather_obstacles();
         Ok(terrain)
     }
 }
 
-/// A group's file for the streamed map `terrain` (whose state is `stream`): its index and
-/// what it brought (no obstacles yet).
-pub(super) fn group(
+/// A group's file inflated a piece at a time (`more`), to read once it is
+/// (`group_inflated`).
+pub(super) struct Inflating {
+    state: Box<miniz_oxide::inflate::stream::InflateState>,
+    /// How much of the file is inflated, and into what.
+    consumed: usize,
+    out: Vec<u8>,
+}
+
+/// How much `Inflating::more` inflates at a time (bytes out).
+const PIECE: usize = 1 << 16;
+
+impl Inflating {
+    pub(super) fn new() -> Self {
+        Self {
+            state: miniz_oxide::inflate::stream::InflateState::new_boxed(
+                miniz_oxide::DataFormat::Zlib,
+            ),
+            consumed: 0,
+            out: Vec::new(),
+        }
+    }
+
+    /// Inflates more of `file` (the same each time), until `slice` seconds have gone:
+    /// the bytes once all are, an error if it doesn't inflate (or to more than a group
+    /// may), else none yet.
+    pub(super) fn more(&mut self, file: &[u8], slice: f32) -> Option<Result<Vec<u8>, String>> {
+        use miniz_oxide::{MZFlush, MZStatus, inflate::stream::inflate};
+        let start = bevy::platform::time::Instant::now();
+        loop {
+            let old = self.out.len();
+            self.out.resize(old + PIECE, 0);
+            let result = inflate(
+                &mut self.state,
+                &file[self.consumed..],
+                &mut self.out[old..],
+                MZFlush::None,
+            );
+            self.consumed += result.bytes_consumed;
+            self.out.truncate(old + result.bytes_written);
+            match result.status {
+                Ok(MZStatus::StreamEnd) => return Some(Ok(std::mem::take(&mut self.out))),
+                Ok(_) if result.bytes_written > 0 || result.bytes_consumed > 0 => {}
+                _ => return Some(Err("the file is corrupt".into())),
+            }
+            if self.out.len() > MOST_GROUP {
+                return Some(Err("the file is corrupt".into()));
+            }
+            if start.elapsed().as_secs_f32() >= slice {
+                return None;
+            }
+        }
+    }
+}
+
+/// A group's file inflated (`Inflating`), as `group` reads it.
+pub(super) fn group_inflated(
     terrain: &Terrain,
     stream: &Streamed,
-    file: &[u8],
+    data: Vec<u8>,
 ) -> Result<(u32, Group), String> {
+    read_group(terrain, stream, Bytes::inflated(data))
+}
+
+/// A group's file for the streamed map `terrain` (whose state is `stream`): its index and
+/// what it brought (no obstacles yet).
+fn read_group(terrain: &Terrain, stream: &Streamed, mut r: Bytes) -> Result<(u32, Group), String> {
     let layout = &terrain.layout;
-    let mut r = Bytes::at_most(file, MOST_GROUP);
     if !r.ahead(20)? || r.take(4)? != GROUP_MAGIC {
         return Err("not a map's group".into());
     }
@@ -299,14 +359,14 @@ pub(super) fn group(
             }
             _ => return Err(format!("a coarse chunk {index} with splits")),
         };
-        chunks.push(Chunk {
+        chunks.push(Arc::new(Chunk {
             index,
             step,
             classes,
             heights,
             splits,
             tint,
-        });
+        }));
         let side = (n + 1) * (n + 1);
         let levels: Vec<f32> = match r.u8()? {
             0 => continue,
@@ -333,7 +393,7 @@ pub(super) fn group(
             byte => return Err(format!("a lake of kind {byte}")),
         };
         let shore = r.take(side)?.to_vec();
-        lakes.push((index as u32, water::LakeChunk { levels, shore }));
+        lakes.push((index as u32, Arc::new(water::LakeChunk { levels, shore })));
     }
     // The roads and corners reaching into its blocks.
     let most = (terrain.roads.len() + terrain.corners.len()) as u32;

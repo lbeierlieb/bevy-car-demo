@@ -21,13 +21,15 @@ impl Terrain {
             layout,
             first: IVec2::ZERO,
             chunks: (0..count)
-                .map(|index| Chunk {
-                    index,
-                    step: chunk_cells,
-                    classes: vec![PAVED],
-                    heights: Heights::Full(vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)]),
-                    splits: Vec::new(),
-                    tint: Default::default(),
+                .map(|index| {
+                    std::sync::Arc::new(Chunk {
+                        index,
+                        step: chunk_cells,
+                        classes: vec![PAVED],
+                        heights: Heights::Full(vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)]),
+                        splits: Vec::new(),
+                        tint: Default::default(),
+                    })
                 })
                 .collect::<Vec<_>>()
                 .into(),
@@ -155,7 +157,7 @@ impl Terrain {
     pub fn empty() -> Self {
         let mut terrain = Self::flat();
         for chunk in terrain.chunks_mut() {
-            chunk.classes = vec![MEADOW];
+            std::sync::Arc::make_mut(chunk).classes = vec![MEADOW];
         }
         terrain
     }
@@ -294,7 +296,7 @@ impl Terrain {
     pub fn flat_meadow() -> Self {
         let mut terrain = Self::flat_road(0.0);
         for chunk in terrain.chunks_mut() {
-            chunk.classes = vec![MEADOW];
+            std::sync::Arc::make_mut(chunk).classes = vec![MEADOW];
         }
         for road in &mut terrain.roads {
             road.heights.fill(0.0);
@@ -318,6 +320,7 @@ impl Terrain {
         let corners: Vec<(usize, usize)> =
             self.chunks.iter().map(|c| self.chunk_corner(c)).collect();
         for (chunk, (x0, z0)) in self.chunks_mut().iter_mut().zip(corners) {
+            let chunk = std::sync::Arc::make_mut(chunk);
             for (v, h) in chunk.heights.full(n, chunk.step).iter_mut().enumerate() {
                 let (ix, iz) = ((x0 + v % (n + 1)) as f32, (z0 + v / (n + 1)) as f32);
                 *h = height(ix * cell + lo.x, iz * cell + lo.y);

@@ -340,8 +340,11 @@ server's map").
   state has ours: `Prediction::told_at`) are asked for nearest first, then those round
   the `Lookouts` (the shots' places and cameras; kept from eviction too), `IN_FLIGHT` at a
   time; those beyond `Rings::evict` go. What came goes into a clone of the map, natively
-  on a thread (`Terrain::change_groups`; on the web in the frame), one batch at a time,
-  then put in place (`stream::put_changed`, which puts the parked cars back): at once
+  on a thread (`Terrain::change_groups`), on the web (no threads) a few of
+  `stream::Changing`'s steps a frame (`STEP_BUDGET`; `map_stream::InFrame` does the same
+  natively, for tests: `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`
+  prints the longest frame's, `Stats::stepped`), one batch at a time, then put in place
+  the frame after (`stream::put_changed`, which puts the parked cars back): at once
   while our car waits for it, else at most every `BATCH_EVERY`. A file that doesn't come
   or read is logged and asked for again after a growing wait (`backoff`); a damaged group
   in a batch is found by handing the batch's groups over one by one; the layer is given

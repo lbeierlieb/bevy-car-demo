@@ -178,6 +178,18 @@ impl Corrections {
 /// game agrees with the server's car as Anna's does; the groups behind him go.
 #[test]
 fn a_streamed_player_drives_across_groups_as_one_on_the_whole_map() {
+    drives_across_groups(false);
+}
+
+/// The same with the groups going into the map in the frame, a few steps at a time, as
+/// on the web (`map_stream::InFrame`): it prints what the frames took of it
+/// (`Stats::stepped`, the longest frame's steps; `longest`, putting a batch in place).
+#[test]
+fn a_streamed_player_stepping_the_map_in_the_frame_drives_as_one() {
+    drives_across_groups(true);
+}
+
+fn drives_across_groups(in_frame: bool) {
     let (gerach, split) = crate::terrain::stream::tests::gerach();
     let path = motorway(gerach);
     // Anna 1.6 km ahead on the same carriageway: the two never meet or see each other.
@@ -193,6 +205,9 @@ fn a_streamed_player_drives_across_groups_as_one_on_the_whole_map() {
         evict: 600.0,
         hold: 50.0,
     });
+    if in_frame {
+        ben.insert_resource(crate::net::map_stream::InFrame);
+    }
     for app in [&mut anna, &mut ben] {
         teleport(app, move |car| {
             let engine = car.setup.engine.clone();
