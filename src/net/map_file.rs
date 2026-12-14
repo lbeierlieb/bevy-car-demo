@@ -118,6 +118,12 @@ pub enum Progress {
         size: u32,
     },
     Loading,
+    /// On a streamed map, our car waits for the ground round it: `here` of the `wanted`
+    /// groups are here (`map_stream`).
+    Ground {
+        here: u32,
+        wanted: u32,
+    },
 }
 
 impl Fetch {
@@ -194,12 +200,26 @@ pub(super) fn fetch_map(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
     sources: Option<Res<MapSources>>,
-    time: Res<Time<Real>>,
+    (time, terrain): (Res<Time<Real>>, Res<Terrain>),
 ) {
     let connection = &mut *connection;
     let Some(mut fetch) = connection.fetch.take() else {
         return;
     };
+    // On it already, whole (a join that asked which map, `Connection::join`): hello again.
+    if matches!(fetch.stage, Stage::Told)
+        && terrain.fingerprint == fetch.fingerprint
+        && !terrain.is_streamed()
+    {
+        let hello = ToServer::Hello {
+            protocol: PROTOCOL,
+            map: fetch.fingerprint,
+            name: connection.name.clone(),
+            password: connection.password.clone(),
+        };
+        connection.say(&hello);
+        return;
+    }
     let sources = sources.map_or_else(MapSources::default, |s| s.clone());
     let print = fetch.fingerprint;
     // Up at once, down over a few seconds.
@@ -282,10 +302,12 @@ pub(super) fn go_home(
     {
         return;
     }
-    let print = terrain.fingerprint;
+    // (A streamed map, even of the built-in map, goes too: its groups came for the server
+    // left.)
+    let (print, streamed) = (terrain.fingerprint, terrain.is_streamed());
     commands.insert_resource(Homecoming(Task::spawn(move || {
         let bytes = Terrain::built_in();
-        (fingerprint(&bytes) != print).then(|| load(&bytes))
+        (streamed || fingerprint(&bytes) != print).then(|| load(&bytes))
     })));
 }
 
@@ -320,10 +342,14 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// The map's fingerprint.
+    pub(super) fn fingerprint(&self) -> u64 {
+        self.terrain.fingerprint
+    }
+
     /// A streamed map from its layer's file (`Terrain::from_layer`), no group here yet:
-    /// what the web game switches to (`switch`) before its groups come
-    /// (`terrain::stream::change_groups`).
-    #[allow(dead_code)]
+    /// what a streamed join switches to (`switch`) before its groups come
+    /// (`net::map_stream`).
     pub(crate) fn streamed(layer: &[u8]) -> Result<Self, String> {
         let terrain = Terrain::from_layer(layer)
             .map_err(|e| format!("The server's map couldn't be read: {e}"))?;
@@ -360,7 +386,7 @@ fn load(bytes: &[u8]) -> Result<Loaded, String> {
 /// Puts the world on a map read while joining (before there's a car): the map and its
 /// road network, the scenery and the map view built anew, the camera's start on it. Our
 /// car (on the map before) goes: the server gives one on this.
-fn switch(world: &mut World, loaded: Loaded) {
+pub(super) fn switch(world: &mut World, loaded: Loaded) {
     let Loaded { terrain, network } = loaded;
     info!("On the server's map {:016x} now", terrain.fingerprint);
     world.insert_resource(Spawn::for_map(&terrain));
@@ -408,24 +434,37 @@ mod native {
     use super::{MapSources, Task};
     use crate::terrain::{Terrain, fingerprint};
 
-    pub type TaskInner<T> = Option<std::thread::JoinHandle<T>>;
+    pub enum TaskInner<T> {
+        Thread(Option<std::thread::JoinHandle<T>>),
+        Done(Option<Box<T>>),
+    }
 
     impl<T: Send + 'static> Task<T> {
-        pub(super) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+        pub(in crate::net) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
             let thread = std::thread::Builder::new()
                 .name("map".into())
                 .spawn(work)
                 .expect("couldn't start a thread");
-            Self(Some(thread))
+            Self(TaskInner::Thread(Some(thread)))
+        }
+
+        /// Done already, with `value`.
+        pub(in crate::net) fn done(value: T) -> Self {
+            Self(TaskInner::Done(Some(Box::new(value))))
         }
 
         /// What it came to, once done (an error if it failed).
-        pub(super) fn poll(&mut self) -> Option<Result<T, String>> {
-            if !self.0.as_ref()?.is_finished() {
-                return None;
+        pub(in crate::net) fn poll(&mut self) -> Option<Result<T, String>> {
+            match &mut self.0 {
+                TaskInner::Done(value) => value.take().map(|value| Ok(*value)),
+                TaskInner::Thread(thread) => {
+                    if !thread.as_ref()?.is_finished() {
+                        return None;
+                    }
+                    let done = thread.take()?.join();
+                    Some(done.map_err(|_| "The server's map couldn't be read".to_string()))
+                }
             }
-            let done = self.0.take()?.join();
-            Some(done.map_err(|_| "The server's map couldn't be read".to_string()))
         }
     }
 
@@ -565,13 +604,22 @@ mod web {
     impl<T: Send + 'static> Task<T> {
         /// Done the next time it's looked at (the frame after, so the screen can say what's
         /// going on while it holds the page up).
-        pub(super) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+        pub(in crate::net) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
             Self(std::sync::Arc::new(std::sync::Mutex::new(WebTask::Later(
                 Box::new(work),
             ))))
         }
 
-        fn from_future(future: impl std::future::Future<Output = T> + 'static) -> Self {
+        /// Done already, with `value`.
+        pub(in crate::net) fn done(value: T) -> Self {
+            Self(std::sync::Arc::new(std::sync::Mutex::new(WebTask::Done(
+                value,
+            ))))
+        }
+
+        pub(in crate::net) fn from_future(
+            future: impl std::future::Future<Output = T> + 'static,
+        ) -> Self {
             let task = std::sync::Arc::new(std::sync::Mutex::new(WebTask::Waiting));
             let done = task.clone();
             wasm_bindgen_futures::spawn_local(async move {
@@ -581,7 +629,7 @@ mod web {
             Self(task)
         }
 
-        pub(super) fn poll(&mut self) -> Option<Result<T, String>> {
+        pub(in crate::net) fn poll(&mut self) -> Option<Result<T, String>> {
             let mut task = self.0.lock().unwrap();
             match std::mem::replace(&mut *task, WebTask::Taken) {
                 WebTask::Later(work) => Some(Ok(work())),

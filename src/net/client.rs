@@ -140,6 +140,7 @@ impl Plugin for ClientPlugin {
             (
                 receive,
                 super::map_file::fetch_map,
+                super::map_stream::stream_map,
                 take_your_car,
                 take_retune,
                 super::predict::reconcile,
@@ -310,7 +311,7 @@ fn take_your_car(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
     mut prediction: ResMut<Prediction>,
-    terrain: Res<Terrain>,
+    (terrain, rings): (Res<Terrain>, Option<Res<super::map_stream::Rings>>),
     mut cars: Query<(Entity, &mut Car)>,
 ) {
     if connection.carless.is_some() {
@@ -338,6 +339,15 @@ fn take_your_car(
         }
     };
     if ours.is_none() && !prediction.told() {
+        connection.your_car = Some(spec);
+        return;
+    }
+    // On a streamed map, placed only once the map round it is here (`map_stream`).
+    let hold = rings.map_or(super::map_stream::HOLD, |rings| rings.hold);
+    if ours.is_none()
+        && let Some(at) = prediction.told_at()
+        && !terrain.settled(at.xz(), hold)
+    {
         connection.your_car = Some(spec);
         return;
     }
@@ -527,6 +537,10 @@ pub struct Connection {
     /// it came from the server.
     pub(super) fetch: Option<super::map_file::Fetch>,
     pub(super) map_downloaded: usize,
+    /// The server's map coming over HTTP (`map_stream`), from `MapIs` with a URL on, and
+    /// what a path the server gives for it is on (`map_stream::origin`; none: tests).
+    pub(super) stream: Option<super::map_stream::Stream>,
+    pub(super) origin: String,
 }
 
 /// How far new states landed from where the ones before predicted the cars, and how late
@@ -650,8 +664,27 @@ impl Connection {
     }
 
     /// Joins a server over `link` as `name` with `password` (an account's; empty: a guest),
-    /// playing on `terrain`'s map.
+    /// playing on `terrain`'s map (a streamed one is never taken for the server's: its
+    /// groups were another session's).
     pub fn login(link: impl Link, name: &str, password: &str, terrain: &Terrain) -> Self {
+        let map = if terrain.is_streamed() {
+            0
+        } else {
+            terrain.fingerprint
+        };
+        Self::hello(link, name, password, map, String::new())
+    }
+
+    /// Joins the server at `address` over `link` as `name` with `password`, on whatever
+    /// map it has: told it (`MapIs`), the game fetches it from the server's map URL
+    /// (`map_stream`, paths on `address`'s host) or, from a server without one, as the
+    /// file.
+    pub fn join(link: impl Link, name: &str, password: &str, address: &str) -> Self {
+        let origin = super::map_stream::origin(address);
+        Self::hello(link, name, password, 0, origin)
+    }
+
+    fn hello(link: impl Link, name: &str, password: &str, map: u64, origin: String) -> Self {
         let mut connection = Self {
             link: Box::new(link),
             status: Status::Joining,
@@ -711,19 +744,35 @@ impl Connection {
             password: password.to_string(),
             fetch: None,
             map_downloaded: 0,
+            stream: None,
+            origin,
         };
         connection.say(&ToServer::Hello {
             protocol: PROTOCOL,
-            map: terrain.fingerprint,
+            map,
             name: name.to_string(),
             password: password.to_string(),
         });
         connection
     }
 
+    /// The driver's latest inputs by step (as sent), the latest last.
+    pub(super) fn inputs(&self) -> impl Iterator<Item = (u32, DriverInput)> + '_ {
+        self.inputs.iter().copied()
+    }
+
     /// How far getting the server's map is, while joining on another.
     pub fn map_progress(&self) -> Option<super::map_file::Progress> {
-        self.fetch.as_ref().map(super::map_file::Fetch::progress)
+        match (&self.fetch, &self.stream) {
+            (Some(fetch), _) => Some(fetch.progress()),
+            (None, Some(stream)) => stream.progress(),
+            (None, None) => None,
+        }
+    }
+
+    /// What streaming the server's map cost so far, on a streamed map.
+    pub fn stream_stats(&self) -> Option<super::map_stream::Stats> {
+        self.stream.as_ref().map(|stream| stream.stats)
     }
 
     /// How many bytes of the server's map came from it (none if we had it).
@@ -1040,12 +1089,20 @@ fn receive(
                 warn!("The server refused: {why}");
                 connection.status = Status::Refused(why);
                 connection.fetch = None;
+                connection.stream = None;
             }
             ToClient::MapIs {
                 fingerprint,
                 size,
                 piece,
-            } => super::map_file::told(connection, fingerprint, size, piece),
+                url,
+            } => {
+                if url.is_empty() {
+                    super::map_file::told(connection, fingerprint, size, piece);
+                } else {
+                    super::map_stream::told(connection, fingerprint, &url);
+                }
+            }
             ToClient::MapPiece { index, bytes } => {
                 super::map_file::piece(connection, index, bytes.0);
             }
@@ -1353,7 +1410,7 @@ fn receive(
                 if newer {
                     connection.timeline = Some((yours.step, yours.time));
                 }
-                prediction.yours = Some(yours);
+                prediction.heard(yours);
             }
             ToClient::Pings(pings) => {
                 connection.pings = pings.into_iter().collect();
@@ -1557,7 +1614,9 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>) {
     // Still here (the inputs say so too, unless we have no car). Also while getting the
     // server's map: reading it can take longer than the server waits for a silent player.
     let joined = matches!(connection.status, Status::Joined { .. });
-    if (joined || connection.fetch.is_some()) && now - connection.sent >= 1.0 {
+    let fetching = connection.fetch.is_some()
+        || (connection.stream.as_ref()).is_some_and(super::map_stream::Stream::joining);
+    if (joined || fetching) && now - connection.sent >= 1.0 {
         connection.sent = now;
         connection.say(&ToServer::Here);
     }
@@ -1585,12 +1644,21 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>) {
 #[allow(clippy::type_complexity)]
 fn spectate(
     mut commands: Commands,
-    connection: Res<Connection>,
+    (connection, prediction): (Res<Connection>, Res<Prediction>),
     spectating: Option<Res<Spectating>>,
-    mut cars: Query<(Entity, &mut Car, &mut Transform, Has<ServerDriven>)>,
+    mut cars: Query<(
+        Entity,
+        &mut Car,
+        &mut Transform,
+        Has<ServerDriven>,
+        Option<&Visibility>,
+    )>,
     remote: Query<(Entity, &RemoteCar, &Transform, Option<&Visibility>), Without<Car>>,
 ) {
     let on = spectating.is_some_and(|s| s.0.is_some());
+    // Held on a streamed map where the ground isn't here (`predict::reconcile`): not
+    // driven or simulated here either, but shown as ours, the server's states loaded.
+    let held = !on && prediction.holding();
     let mut seen = None;
     for (entity, car, transform, visibility) in &remote {
         if Some(car.id) != connection.car {
@@ -1607,16 +1675,19 @@ fn spectate(
         let velocity = car.latest().map_or(Vec3::ZERO, |state| state.velocity);
         seen = Some((*transform, velocity));
     }
-    if let Ok((entity, mut car, mut transform, driven)) = cars.single_mut() {
-        if on && !driven {
-            commands
-                .entity(entity)
-                .insert((ServerDriven, Visibility::Hidden));
-        } else if !on && driven {
-            commands
-                .entity(entity)
-                .remove::<ServerDriven>()
-                .insert(Visibility::Inherited);
+    if let Ok((entity, mut car, mut transform, driven, visibility)) = cars.single_mut() {
+        if (on || held) && !driven {
+            commands.entity(entity).insert(ServerDriven);
+        } else if !on && !held && driven {
+            commands.entity(entity).remove::<ServerDriven>();
+        }
+        let wanted = if on {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if visibility.is_some_and(|v| *v != wanted) || (visibility.is_none() && on) {
+            commands.entity(entity).insert(wanted);
         }
         if on && let Some((at, velocity)) = seen {
             car.body.position = at.translation;

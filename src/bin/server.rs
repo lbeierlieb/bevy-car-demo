@@ -15,7 +15,12 @@
 //! see `net::daytime`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
 //! copy); the shops, events and spawn are on that map, and players on another get it from
-//! the server (and cache it). `--spawn` is where players
+//! the server (and cache it). `--map-url` is where the game fetches the map's split files
+//! from over HTTP (`split DIR`'s folder served as they are, the fingerprint's folder under
+//! that URL: `URL/<fingerprint>/layer.bin`; see `net::map_stream`): absolute
+//! (`https://cdn.example.org/map`) or a path on the server's own host (`/map`: the web
+//! game's page and the native game alike fetch from `https://<that host>/map`). Without it
+//! the map goes to players in pieces over the game's connection. `--spawn` is where players
 //! start: a map point (x east, z south, m, as the gizmos (1) and the map show them), each
 //! on a spot of their own in the lanes or on a parking lot, whichever are nearest it, clear
 //! of the shops' and events' markers, facing the way their lane goes or the lot's way
@@ -47,7 +52,7 @@ const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
     [--day-minutes 120] [--day-start 9:00]\n       \
-    [--map map.terrain] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
+    [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
     server [--map map.terrain] split DIR";
@@ -120,7 +125,8 @@ fn main() {
             .with_events(options.events)
             .with_ai_cars(options.ai_cars)
             .with_clock(options.clock)
-            .with_map_file(options.map_file),
+            .with_map_file(options.map_file)
+            .with_map_url(options.map_url),
         options.terrain.expect("parsed with the map"),
         options.traffic,
         true,
@@ -159,6 +165,8 @@ struct Options {
     /// The map (always there once parsed), and its baked file (sent to players on another).
     terrain: Option<car_sim::terrain::Terrain>,
     map_file: Vec<u8>,
+    /// Where the game fetches the map's split files (empty: none).
+    map_url: String,
     telegram_token_file: Option<std::path::PathBuf>,
     telegram_chat_file: Option<std::path::PathBuf>,
     database: Option<String>,
@@ -184,6 +192,7 @@ impl Options {
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
             map_file: Vec::new(),
+            map_url: String::new(),
             telegram_token_file: None,
             telegram_chat_file: None,
             database: None,
@@ -228,6 +237,12 @@ impl Options {
                         daytime::parse_hour(&text).map_err(|e| format!("--day-start: {e}"))?;
                 }
                 "--map" => map = Some(args.next().ok_or("--map needs a file")?.into()),
+                "--map-url" => {
+                    let url = args.next().ok_or("--map-url needs a URL or a path")?;
+                    car_sim::net::map_stream::check_url(&url)
+                        .map_err(|e| format!("--map-url: {e}"))?;
+                    options.map_url = url;
+                }
                 "--spawn" => {
                     let text = args.next().ok_or("--spawn needs \"x z [heading]\"")?;
                     spawn = Some(

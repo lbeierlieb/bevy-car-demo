@@ -1519,6 +1519,16 @@ impl crate::snapshot::Snapshot for Car {
     }
 }
 
+impl Car {
+    /// Where a car's saved state (`snapshot`) has its body, without a car to load it into:
+    /// the body comes first, its position first (checked as any load checks it).
+    pub fn position_in(state: &[u8]) -> Option<Vec3> {
+        let mut at = Vec3::ZERO;
+        crate::snapshot::Snapshot::load(&mut at, &mut crate::net::wire::Reader::new(state))?;
+        at.is_finite().then_some(at)
+    }
+}
+
 /// Yaw angle of an orientation's forward (-z) direction.
 pub fn heading(rotation: Quat) -> f32 {
     let forward = rotation * Vec3::NEG_Z;

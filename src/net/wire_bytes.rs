@@ -654,6 +654,7 @@ fn samples() -> Vec<Sample> {
             fingerprint: 0xdead_beef_0bad_f00d,
             size: 12_345_678,
             piece: 65_536,
+            url: "/map".into(),
         },
     );
     down(

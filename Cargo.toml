@@ -47,7 +47,7 @@ required-features = ["server"]
 # makes the cfgs of the same names that the code asks, native only).
 [features]
 default = ["solo", "editors"]
-server = ["dep:sqlx", "dep:argon2", "dep:rpassword", "dep:ureq"]
+server = ["dep:sqlx", "dep:argon2", "dep:rpassword"]
 solo = ["server"]
 editors = ["server"]
 shot = ["solo"]
@@ -71,7 +71,8 @@ spade = { version = "2", default-features = false }
 evdev = "0.13"
 
 # On the web, multiplayer goes through the browser's WebTransport (bound by hand in
-# `net/web.rs`, as web-sys only has it behind an unstable flag).
+# `net/web.rs`, as web-sys only has it behind an unstable flag); a streamed map's files
+# come through `fetch` (`net/map_stream.rs`).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { version = "0.20", default-features = false, features = ["web"] }
 js-sys = "0.3"
@@ -81,6 +82,7 @@ web-sys = { version = "0.3", features = [
   "Location",
   "ReadableStream",
   "ReadableStreamDefaultReader",
+  "Response",
   "Storage",
   "Window",
   "WritableStream",
@@ -93,9 +95,10 @@ web-sys = { version = "0.3", features = [
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 wtransport = { version = "0.7.2", default-features = false, features = ["ring", "self-signed", "dangerous-configuration"] }
-# The server tells a Telegram bot who joins and leaves (`bin/server.rs`); the map editor
-# asks Overpass for the map's data (`editor/chunks/overview.rs`). (`server`.)
-ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+# The game fetches a streamed map's files over HTTP (`net/map_stream.rs`); the server tells
+# a Telegram bot who joins and leaves (`bin/server.rs`); the map editor asks Overpass for
+# the map's data (`editor/chunks/overview.rs`).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Accounts and what players own, in a database (`db.rs`): SQLite playing alone (and by
 # default on a server), MySQL or PostgreSQL for a server that wants one.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite-bundled", "mysql", "postgres", "tls-rustls-ring-webpki"], optional = true }

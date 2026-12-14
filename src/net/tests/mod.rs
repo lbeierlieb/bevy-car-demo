@@ -34,6 +34,8 @@ mod map_download;
 mod players;
 mod race;
 mod shops;
+#[cfg(not(target_arch = "wasm32"))]
+mod streaming;
 mod watching;
 mod world;
 

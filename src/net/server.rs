@@ -215,6 +215,9 @@ pub struct Server {
     /// refused), and the pieces it's sent in (bytes).
     map_file: Option<std::sync::Arc<[u8]>>,
     map_piece: u32,
+    /// Where the map's split files are fetched from over HTTP (`--map-url`; told in
+    /// `MapIs`; none: the file goes in pieces, see `net::map_stream`).
+    map_url: Option<String>,
     /// The game clock (`daytime`).
     clock: GameClock,
 }
@@ -249,6 +252,7 @@ impl Server {
             ai_cars: AI_CARS,
             map_file: None,
             map_piece: super::map_file::PIECE,
+            map_url: None,
             clock: GameClock::default(),
         }
     }
@@ -258,6 +262,16 @@ impl Server {
     pub fn with_map_file(self, file: Vec<u8>) -> Self {
         Self {
             map_file: Some(file.into()),
+            ..self
+        }
+    }
+
+    /// Tells players on another map to fetch its split files (`Terrain::split`) from
+    /// `url` over HTTP (absolute, or a path on the server's host), instead of sending it.
+    pub fn with_map_url(self, url: impl Into<String>) -> Self {
+        let url: String = url.into();
+        Self {
+            map_url: (!url.trim().is_empty()).then(|| url.trim().to_string()),
             ..self
         }
     }
@@ -917,12 +931,14 @@ fn receive(
                     // On another map: told ours, to get it and say hello again on it.
                     if protocol == PROTOCOL
                         && map != terrain.fingerprint
-                        && let Some(file) = &server.map_file
+                        && (server.map_file.is_some() || server.map_url.is_some())
                     {
+                        let size = server.map_file.as_ref().map_or(0, |file| file.len());
                         peer.tell(&ToClient::MapIs {
                             fingerprint: terrain.fingerprint,
-                            size: file.len() as u32,
-                            piece: server.map_piece,
+                            size: size as u32,
+                            piece: if size > 0 { server.map_piece } else { 0 },
+                            url: server.map_url.clone().unwrap_or_default(),
                         });
                         continue;
                     }

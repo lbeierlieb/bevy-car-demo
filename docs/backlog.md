@@ -284,6 +284,12 @@ Optimisations the user approved, to do after streaming (phase 9 in `docs/world-d
 - Other cars' states packed for the network (`CarState`): rotation in three small
   integers, wheels and engine as small integers, one time stamp per message, positions
   as they are; a `PROTOCOL` bump.
+- Far moves aren't announced before the server makes them (a round's start, the end of
+  a rescue, watching another player): a streamed game holds the car there until its
+  groups come; telling the place first would let it prefetch ("The fetcher").
+- The web's streaming never ran in a browser: `fetch`, reading the layer and the
+  batches in the frame (some 170 ms each, estimated), CORS-free same-origin `/map/`
+  ("The fetcher"; the Web Worker of phase 9.3 takes the batches off the frame).
 - Local play without an in-process server (user's decision, `docs/world-detail.md`
   phase 9): bundles shipping the server binary, a small web server for the map's
   layer and groups, and a launcher script starting both, then the game pointed at

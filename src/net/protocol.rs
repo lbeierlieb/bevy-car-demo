@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 216;
+pub const PROTOCOL: u32 = 217;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -180,11 +180,15 @@ pub enum ToClient {
     Refused(String),
     /// The server's map, as the answer to a hello on another: its fingerprint (the baked
     /// file's hash, `terrain::fingerprint`), its size in bytes, and the size of the pieces
-    /// it's sent in (`ToServer::MapPiece`; the last one shorter).
+    /// it's sent in (`ToServer::MapPiece`; the last one shorter; 0 and 0 for a server
+    /// that doesn't send it), and where its split files are fetched from over HTTP (the
+    /// server's `--map-url`: absolute, or a path on the server's host; empty: nowhere, the
+    /// file comes in pieces). See `net::map_stream`.
     MapIs {
         fingerprint: u64,
         size: u32,
         piece: u32,
+        url: String,
     },
     /// Piece `index` of the server's map file.
     MapPiece {
@@ -506,7 +510,7 @@ tagged!(ToClient {
     26 => Carless { garage, said },
     28 => Tunes(tunes),
     29 => Model { fingerprint, text },
-    30 => MapIs { fingerprint, size, piece },
+    30 => MapIs { fingerprint, size, piece, url },
     31 => MapPiece { index, bytes },
     32 => Logging(status),
     33 => LogPiece { id, index, size, bytes },

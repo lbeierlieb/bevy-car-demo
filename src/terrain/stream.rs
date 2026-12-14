@@ -251,13 +251,32 @@ impl Terrain {
     /// on a whole map; on a streamed one when every group within `radius` and the farthest
     /// any area thing's ground reaches (`reach`) is here.
     pub fn settled(&self, p: Vec2, radius: f32) -> bool {
-        let Some(stream) = &self.stream else {
-            return true;
-        };
-        let gx = stream.groups_x as u32;
-        (self.groups_near(p, radius + stream.reach))
+        self.groups_to_settle(p, radius)
             .iter()
-            .all(|g| stream.groups.contains_key(&(g.y * gx + g.x)))
+            .all(|&g| self.group_here(g))
+    }
+
+    /// The groups `settled(p, radius)` needs here (none on a whole map).
+    pub fn groups_to_settle(&self, p: Vec2, radius: f32) -> Vec<UVec2> {
+        match &self.stream {
+            None => Vec::new(),
+            Some(stream) => self.groups_near(p, radius + stream.reach),
+        }
+    }
+
+    /// Whether group `g` is here (always on a whole map).
+    pub fn group_here(&self, g: UVec2) -> bool {
+        match &self.stream {
+            None => true,
+            Some(stream) => (stream.groups).contains_key(&(g.y * stream.groups_x as u32 + g.x)),
+        }
+    }
+
+    /// Group `g`'s square (its corners, m), whichever of its chunks are on the map.
+    pub fn group_bounds(&self, g: UVec2) -> (Vec2, Vec2) {
+        let size = (self.chunk_cells * GROUP) as f32 * self.cell;
+        let lo = self.layout.lo + g.as_vec2() * size;
+        (lo, lo + size)
     }
 
     /// Adds a group's file (`Terrain::split`'s) to a streamed map (one already here is
@@ -503,10 +522,23 @@ pub fn change_groups(
     add: &[&[u8]],
     evict: &[UVec2],
 ) -> Result<Vec<UVec2>, String> {
-    use bevy::ecs::system::RunSystemOnce;
     let came = (world.resource_mut::<Terrain>()).change_groups(add, evict)?;
+    groups_changed(world)?;
+    Ok(came)
+}
+
+/// The same with the world's map already changed (`terrain`, a clone of it with groups
+/// changed elsewhere, e.g. on a thread: `net::map_stream`), put in its place.
+pub fn put_changed(world: &mut bevy::prelude::World, terrain: Terrain) -> Result<(), String> {
+    world.insert_resource(terrain);
+    groups_changed(world)
+}
+
+/// The parked cars put back on the world's map after its groups changed.
+fn groups_changed(world: &mut bevy::prelude::World) -> Result<(), String> {
+    use bevy::ecs::system::RunSystemOnce;
     if world.contains_resource::<crate::traffic::parked::ParkedCars>() {
         (world.run_system_once(crate::traffic::parked::park)).map_err(|e| e.to_string())?;
     }
-    Ok(came)
+    Ok(())
 }

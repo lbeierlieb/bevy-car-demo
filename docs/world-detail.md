@@ -148,8 +148,34 @@ backlog).
         everything made of the chunks here following `Terrain::revision`, made only with
         all it needs here (watched); parked cars in a grid of their own; see "Streaming
         the map" in `src/editor/CLAUDE.md`, costs in the reference's "The map in memory".
-      - **9.2c**: the fetcher (every game build), joins waiting for their ring,
-        prefetch, a missing chunk holding the prediction, nginx and `nix/module.nix`.
+      - **9.2c-1, streaming end to end** (done): `MapIs` carries the server's
+        `--map-url`; "Join server" and the web's "Join" say hello on no map and stream
+        from it (`net::map_stream`: HTTP natively, `fetch` on the web, rings round the
+        focus, batches on a thread natively, retries); the car placed and held only
+        where the map round it is `settled`; the module splits the map at build time
+        and nginx serves it under `/map/`; see "The server's map" and "The fetcher" in
+        `src/net/CLAUDE.md`, deployment in its reference, costs in the editor
+        reference's "The map in memory".
+      - **9.2c-2**, what 9.2c-1 leaves (it kept the old paths so screenshots work):
+        - Remove `solo`, `net::local`, `BAKED` (and `Terrain::built_in`'s fallback in
+          the game), the start menu's "Play alone", `ToServer::MapPiece` /
+          `ToClient::MapPiece` and `MapIs`' size and piece, `map_file`'s `Fetch`, the
+          map cache (native folder and IndexedDB), `MapSources`, `go_home` /
+          `come_home`, `server::send_map` and `Server::with_map_file`; the game then
+          starts on `Terrain::empty` natively too, and a server without `--map-url`
+          refuses a hello on another map with a clear "this server has no map URL"
+          (the decision taken here: the server never serves files itself). Bump
+          `PROTOCOL`.
+        - `shot.sh` (and `src/shot.rs`' `JOIN`, which still uses `Connection::login` on
+          the whole map) and the fake-wheel tool: start a local `server` (with
+          `CAR_SIM_TRUST_PLACEMENTS=1`, the repo's shops and events, `--map-url
+          http://127.0.0.1:<port>/map`), a static file server over a `server split`
+          folder (e.g. `python3 -m http.server` in the dev shell), then the game joined
+          to it; what played alone (`TRAFFIC`, `PARKED`, `LINEUP`, the census) through
+          the local server's options.
+        - A dev run script doing the same for `cargo run`.
+        - The tests keep their loopback server; the whole-map test players
+          (`Connection::new`) stay as they are.
 
       **For 9.2b / 9.2c** (what 9.2a leaves):
       - Ready: the files and their reading (never a panic), the streamed `Terrain` with
@@ -184,7 +210,7 @@ backlog).
           (on the frame after: `scenery::reload`), the rest a few ms: batch the groups.
         - Not done: the obstacles' grid still stretches between far groups (a prefetch
           far off); `from_layer`'s 146 MiB peak.
-      - 9.2c: serve `DIR/<fingerprint>/` (`stream::folder`, `LAYER`, `group_file`) from
+      - 9.2c (done in 9.2c-1): serve `DIR/<fingerprint>/` (`stream::folder`, `LAYER`, `group_file`) from
         the server's map (`server [--map file] split DIR` at deploy); the game reads
         `MapIs`'s fingerprint, fetches the layer, then groups by distance (`groups_near`)
         with `add_groups` (several at once is one rebuild); a car steps only where

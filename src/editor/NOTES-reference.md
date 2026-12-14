@@ -260,6 +260,14 @@ markings over every road, once per map). The layer's peak is `find_meetings` and
 `join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
 6.5.
 
+The fetcher (`net::map_stream`; `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`
+prints its `Stats`, natively, release-dev, its rings smaller than the game's): a join
+on the motorway fetched the layer (7.41 MB) and 4 groups (0.55 MB) before the car was
+placed (`HOLD`, 50 m); a batch of 1–3 groups took some 85 ms of work on its thread
+(`Terrain::change_groups` over every group here) and under 1.1 ms on the frame
+(`stream::put_changed`; the scenery's `Parts::again` the frame after comes on top). On
+the web the work is on the frame (about twice: some 170 ms a batch, an estimate).
+
 ## Mapping guide: the tags the bake reads
 
 `bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,

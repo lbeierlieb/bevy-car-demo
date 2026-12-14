@@ -15,6 +15,12 @@
 //! first car is built from that state (`Prediction::start`): before it, we have none.
 //! Nothing our game does to the car outside the simulation counts: the server's next
 //! state undoes it.
+//!
+//! On a streamed map (`net::map_stream`) our car steps only where the map round it is
+//! here (`Terrain::settled` within `map_stream::HOLD`): elsewhere it holds, neither driven
+//! nor simulated here (`car::ServerDriven`, by `client::spectate`), the server's states
+//! loaded as they come (our inputs still go to the server, which drives it). Once the map
+//! is there, the server's latest state is driven on with our inputs since, as at the start.
 
 use std::collections::VecDeque;
 
@@ -43,6 +49,10 @@ pub struct Prediction {
     /// The server's latest state of our car, and how many of its moves we took up.
     pub(super) yours: Option<Yours>,
     moved: u32,
+    /// Where the server's latest state of our car has it (for the map's streaming).
+    told_at: Option<Vec3>,
+    /// Held: the map round our car isn't here (see the module's docs).
+    holding: bool,
     report: Report,
 }
 
@@ -81,6 +91,33 @@ impl Prediction {
         self.yours.is_some()
     }
 
+    /// The server's state of our car came.
+    pub(super) fn heard(&mut self, yours: Yours) {
+        if let Some(at) = Car::position_in(&yours.state) {
+            self.told_at = Some(at);
+        }
+        self.yours = Some(yours);
+    }
+
+    /// Where the server's latest state of our car has it.
+    pub fn told_at(&self) -> Option<Vec3> {
+        self.told_at
+    }
+
+    /// Whether our car holds where the streamed map isn't here round it.
+    pub fn holding(&self) -> bool {
+        self.holding
+    }
+
+    /// Our car holds from now on (see the module's docs).
+    fn hold(&mut self) {
+        if !self.holding {
+            info!("Our car holds: the map round it isn't here yet");
+        }
+        self.holding = true;
+        self.history.clear();
+    }
+
     /// Our car built as `setup` where and as the server's latest state has it, when we
     /// have none yet: the server started it and said so. Driven on from that state's step
     /// with our `inputs` since (by step, as sent), like any move taken up, so it's where
@@ -97,6 +134,7 @@ impl Prediction {
             return None;
         }
         self.moved = yours.moved;
+        self.holding = false;
         self.history.clear();
         for (step, input) in inputs {
             if (step.wrapping_sub(yours.step) as i32) > 0 {
@@ -137,7 +175,7 @@ pub fn note_step(
     spectating: Option<Res<Spectating>>,
     mut cars: Query<&mut Car>,
 ) {
-    if spectating.is_some_and(|s| s.0.is_some()) {
+    if spectating.is_some_and(|s| s.0.is_some()) || prediction.holding {
         return;
     }
     let Ok(car) = cars.single_mut() else {
@@ -167,11 +205,22 @@ pub fn reconcile(
     (terrain, time, fixed): (Res<Terrain>, Res<Time<Real>>, Res<Time<Fixed>>),
     (mut correction, barriers): (Option<ResMut<Correction>>, Res<crate::sim::Barriers>),
     (mut cars, remote): (Query<(&mut Car, Has<Ghost>)>, SolidCars),
-    railway: Option<Res<crate::rail::Railway>>,
+    (railway, rings): (
+        Option<Res<crate::rail::Railway>>,
+        Option<Res<super::map_stream::Rings>>,
+    ),
 ) {
     let prediction = &mut *prediction;
     log(&mut prediction.report, time.elapsed_secs_f64());
+    let hold = rings.map_or(super::map_stream::HOLD, |rings| rings.hold);
+    let unsettled = |at: Option<Vec3>| at.is_some_and(|at| !terrain.settled(at.xz(), hold));
     let Some(yours) = prediction.yours.take() else {
+        // Our car on its way off the map here (between the server's states): held.
+        let ours = cars.single().ok().map(|(car, _)| car.body.position);
+        let away = spectating.as_deref().is_some_and(|s| s.0.is_some());
+        if !prediction.holding && !away && unsettled(ours) {
+            prediction.hold();
+        }
         return;
     };
     let report = &mut prediction.report;
@@ -190,6 +239,52 @@ pub fn reconcile(
         return;
     }
     let moved = yours.moved != prediction.moved;
+    // Where the map isn't here round it (where the server has it, or ours): held, the
+    // server's state taken as it comes; once it is, driven on from the server's.
+    if terrain.is_streamed() {
+        let ours = cars.single().ok().map(|(car, _)| car.body.position);
+        if unsettled(Car::position_in(&yours.state)) || (!prediction.holding && unsettled(ours)) {
+            prediction.hold();
+            let Ok((mut car, _)) = cars.single_mut() else {
+                return;
+            };
+            let (was, turned) = (car.body.position, car.body.rotation);
+            if snapshot::load(&mut *car, &yours.state) {
+                prediction.moved = yours.moved;
+                if let Some(correction) = correction.as_deref_mut() {
+                    correction.moved(&car, was, turned);
+                }
+            }
+            return;
+        }
+        if prediction.holding {
+            let Ok((mut car, _)) = cars.single_mut() else {
+                return;
+            };
+            let (was, turned) = (car.body.position, car.body.rotation);
+            if !snapshot::load(&mut *car, &yours.state) {
+                return;
+            }
+            info!("Our car drives on: the map round it is here");
+            prediction.holding = false;
+            prediction.moved = yours.moved;
+            prediction.history.clear();
+            let knocks = car.knocks;
+            for (kept, input) in connection.inputs() {
+                if (kept.wrapping_sub(yours.step) as i32) > 0 {
+                    car.in_scene(input.away);
+                    car.drive(&input, STEP);
+                    step_car(&mut car, &terrain, STEP);
+                    (prediction.history).push_back((kept, input, snapshot::save(&*car)));
+                }
+            }
+            car.knocks = knocks;
+            if let Some(correction) = correction.as_deref_mut() {
+                correction.moved(&car, was, turned);
+            }
+            return;
+        }
+    }
     if !moved && step.input.away {
         prediction.report.away += 1;
         return;

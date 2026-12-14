@@ -17,6 +17,7 @@ pub mod local;
 #[cfg(any(test, server))]
 pub mod logging;
 pub mod map_file;
+pub mod map_stream;
 pub mod predict;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]

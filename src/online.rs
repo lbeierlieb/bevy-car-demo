@@ -150,7 +150,12 @@ fn menu(
     };
     if let Some(connection) = connection {
         match connection.status.clone() {
-            Status::Joined { .. } => {}
+            // On a streamed map, while our car waits for the ground round it.
+            Status::Joined { .. } => {
+                if let Some(Progress::Ground { here, wanted }) = connection.map_progress() {
+                    panel("Joining").show(ctx, |ui| ground(ui, here, wanted));
+                }
+            }
             Status::Joining => {
                 let title = if menu.alone { "Starting" } else { "Joining" };
                 panel(title).show(ctx, |ui| {
@@ -171,6 +176,7 @@ fn menu(
                             done as f32 / size as f32,
                         ),
                         Some(Progress::Loading) => kit::note(ui, "Loading the map …"),
+                        Some(Progress::Ground { here, wanted }) => ground(ui, here, wanted),
                     }
                     if kit::button(ui, "Cancel").clicked() {
                         net::client::leave(&mut commands);
@@ -231,7 +237,8 @@ fn menu(
             settings.save();
             let link = net::connect(&settings.address);
             let (name, password) = (settings.name.trim(), &menu.password);
-            commands.insert_resource(Connection::login(link, name, password, &terrain));
+            let address = &settings.address;
+            commands.insert_resource(Connection::join(link, name, password, address));
             menu.open = false;
             menu.alone = false;
         }
@@ -240,9 +247,19 @@ fn menu(
             play_alone(&mut commands, menu, &terrain);
         }
         #[cfg(not(solo))]
-        let _ = alone;
+        let _ = (alone, &terrain);
     });
     Ok(())
+}
+
+/// How far the ground round our car is here (streamed: `net::map_stream`).
+fn ground(ui: &mut bevy_egui::egui::Ui, here: u32, wanted: u32) {
+    let text = "Loading the map around you …";
+    if wanted == 0 {
+        kit::note(ui, text);
+    } else {
+        kit::progress(ui, text, here as f32 / wanted as f32);
+    }
 }
 
 /// The other players the server tells us of, on the map.

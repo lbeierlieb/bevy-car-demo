@@ -661,9 +661,12 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
   `audio::ambience::churches`, `lights::Signalling`, `traffic::parked`'s `spots_of`)
   (`the_layer_carries_what_the_game_needs_of_the_whole_map`). Something new of that
   kind goes there (and `stream::write::VERSION` up).
-- **Groups coming and going**: the game calls `stream::change_groups` (the world's
-  terrain's `Terrain::change_groups`, evicting and adding at once, then the parked cars
-  put back by `traffic::parked::park`). Everything else made of the chunks here follows
+- **The game's side** (which groups, when, fetched how, the car held where they aren't
+  here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. Natively it changes
+  a clone of the map on a thread and puts it in place (`stream::put_changed`).
+- **Groups coming and going**: `stream::change_groups` (the world's terrain's
+  `Terrain::change_groups`, evicting and adding at once, then the parked cars put back
+  by `traffic::parked::park`), or `put_changed` with a clone changed elsewhere. Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
   `Parts` made again (sharing the road-only parts), its chunks of groups gone despawned;
   the edge barricades drawn again (those whose ground is here); the parked cars; markers
