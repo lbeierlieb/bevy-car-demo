@@ -1740,7 +1740,7 @@ fn move_cars(
                 for ((wheel, rate), (to, was)) in
                     motion.wheels.iter_mut().zip(&mut rolling).zip(wheels)
                 {
-                    *rate = (to.spin - was.spin) / between;
+                    *rate = WheelMotion::turned(was.spin, to.spin) / between;
                     wheel.spin += *rate * ahead;
                 }
             }

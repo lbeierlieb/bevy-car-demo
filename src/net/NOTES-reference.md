@@ -30,6 +30,16 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
   3.5° behind at 100 ms each way) and don't overshoot.
 - `a_full_grid_costs`: see the load above.
 - `write_wire_bytes`: re-records the messages' bytes (see "Encodings").
+- `what_the_states_cost` (`-- --ignored --nocapture`): a car's bytes in `Cars`, a
+  message's header, 16 cars' messages, what they cost a player at `RATES`' nearest rate
+  and ten such players, and the largest `Yours` of the factory cars. As measured: 76 B a
+  car, 10 B a message; 16 cars 1236 B in two datagrams, 37 KB/s a player, 371 KB/s of
+  the server's upload for ten. `Yours` is 1354 B, over `MAX_DATAGRAM`, so it goes on
+  the stream (the backlog).
+- Corrections against remote cars, printed by the net tests (`-- --nocapture`): the
+  drafting tests (`draft`: how many states corrected, the farthest), the rear-end and
+  meeting tests in `authority.rs`, `how_far_off_a_watched_car_is_drawn`. Compare them
+  before and after anything that changes what a game has of other cars.
 - Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
   release-dev join_a_real_server -- --ignored --nocapture`.
 - Trial bakes in tests are finished by hand with blank maps (`bakes_by_hand`,

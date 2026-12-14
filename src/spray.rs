@@ -28,7 +28,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::graphics::{Graphics, Particles};
-use crate::looks::{Looks, Motion, Moving};
+use crate::looks::{Looks, Motion, Moving, WheelMotion};
 use crate::physics::G;
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
@@ -413,7 +413,10 @@ pub(crate) fn tread(
             let velocity = moving.velocity + moving.turning.cross(arm);
             (flat(velocity), moving.rolling[corner] * radius)
         }
-        None => (flat(moved), (wheel.spin - was.spin) / dt * radius),
+        None => (
+            flat(moved),
+            WheelMotion::turned(was.spin, wheel.spin) / dt * radius,
+        ),
     };
     let forward = flat(transform.rotation * pose.upright * Vec3::NEG_Z).normalize_or_zero();
     let slip = velocity - forward * rolling;

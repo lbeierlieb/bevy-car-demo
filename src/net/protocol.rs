@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 218;
+pub const PROTOCOL: u32 = 219;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -203,7 +203,8 @@ pub enum ToClient {
         car: CarId,
         rig: Box<Rig>,
     },
-    /// Where cars are and how they move.
+    /// Where cars are and how they move, all as of one time (made by `ToClient::cars`;
+    /// sent as `Stamped`).
     Cars(Vec<(CarId, CarState)>),
     /// The name a car shows over it from now on, or none.
     Tag {
@@ -379,9 +380,40 @@ impl ToClient {
                 | ToClient::Yours(_)
         )
     }
+
+    /// `Cars` messages of `states` (in their order): a message for each run of states of
+    /// one time, each split to fit `CARS_BYTES`.
+    pub fn cars(states: &[(CarId, CarState)]) -> Vec<ToClient> {
+        let mut messages = Vec::new();
+        let (mut start, mut bytes) = (0, CARS_HEADER);
+        for (i, (_, state)) in states.iter().enumerate() {
+            let length = state.wire_len();
+            if i > start && (bytes + length > CARS_BYTES || state.time != states[start].1.time) {
+                messages.push(ToClient::Cars(states[start..i].to_vec()));
+                (start, bytes) = (i, CARS_HEADER);
+            }
+            bytes += length;
+        }
+        if start < states.len() {
+            messages.push(ToClient::Cars(states[start..].to_vec()));
+        }
+        messages
+    }
 }
 
-/// Where a car is and how it moves, at `time` on the server's clock (s).
+/// The most bytes of a `Cars` message: what a datagram holds (`MAX_DATAGRAM`, 1200, less
+/// QUIC's and WebTransport's headers), with a margin; a longer one would go on the stream.
+pub const CARS_BYTES: usize = 1100;
+/// A `Cars` message's bytes before its states: the tag, the time, how many.
+const CARS_HEADER: usize = 1 + 8 + 1;
+/// A state's bytes in a `Cars` message (`CarState::wire_len`): its car's id and the state
+/// without a helicopter; one adds `HELI_BYTES`.
+const STATE_BYTES: usize = 4 + 12 + 8 + 8 + 8 + 4 * 6 + 10 + 2;
+const HELI_BYTES: usize = 12 + 12 + 8 + 4;
+
+/// Where a car is and how it moves, at `time` on the server's clock (s). The server keeps
+/// it exact; on the wire it's packed (see its encoding), so what a game has of another car
+/// is within the resolutions listed there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarState {
     pub time: f64,
@@ -476,7 +508,7 @@ tagged!(ToClient {
     2 => Joined { id, name, ai },
     3 => Left { id },
     4 => Looks { car, looks },
-    5 => Cars(cars),
+    5 => Cars(cars as Stamped),
     6 => Tag { car, tag },
     7 => Map(players),
     8 => Pings(pings),
@@ -527,17 +559,198 @@ tagged!(Taken {
     1 => Held,
 });
 
-fields!(CarState {
-    time,
-    position,
-    rotation,
-    velocity,
-    angular_velocity,
-    motion,
-    ghost,
-    scripted,
-    heli,
-});
+/// A state alone: its time, then as in a `Cars` message (see `CarState::put_packed`).
+impl Wire for CarState {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.time.put(out);
+        self.put_packed(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let time = r.get()?;
+        CarState::get_packed(r, time)
+    }
+}
+
+/// A `Cars` message's states: their one time (an `f64`), how many (a byte), then each
+/// car's id and state (`CarState::put_packed`). `ToClient::cars` makes the messages so.
+pub struct Stamped(pub Vec<(CarId, CarState)>);
+
+impl Wire for Stamped {
+    fn put(&self, out: &mut Vec<u8>) {
+        let time = self.0.first().map_or(0.0, |(_, state)| state.time);
+        debug_assert!(self.0.iter().all(|(_, state)| state.time == time));
+        time.put(out);
+        u8::try_from(self.0.len())
+            .expect("too many states")
+            .put(out);
+        for (id, state) in &self.0 {
+            id.put(out);
+            state.put_packed(out);
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let time: f64 = r.get()?;
+        let n = r.get::<u8>()?;
+        let states = (0..n).map(|_| Some((r.get()?, CarState::get_packed(r, time)?)));
+        Some(Self(states.collect::<Option<_>>()?))
+    }
+}
+
+// The resolutions of a car's state on the wire. Positions stay `f32` (the map is over
+// 10 km across). The others are picked well below what's seen or heard, and so that
+// another car carried on by our game, which our car's prediction meets (`others_at`,
+// `push_off_remote_cars`, the wakes), goes where it went: `predict` takes an acceleration
+// from two states a 30th of a second apart, so a velocity's error counts 30 times over
+// there. The rotation's resolution is `wire::put_rotation`'s.
+/// The velocity's (m/s): 0.25 mm/s at most off, so the acceleration taken from two
+/// states a 30th of a second apart is within 0.015 m/s² (0.3 mm carried on 0.2 s, 5 mm
+/// over `PREDICT`'s longest 0.8 s; the rotation's error, turning the velocity into the
+/// car's frame, adds a tenth of that at 40 m/s); up to 512 m/s.
+const VELOCITY_STEP: f32 = 1.0 / 2048.0;
+/// The angular velocity's (rad/s): at most 0.12 mrad/s off (0.1 mrad over 0.8 s); up to
+/// 256 rad/s.
+const ANGULAR_STEP: f32 = 1.0 / 4096.0;
+/// A lower arm's angle's (rad): 0.06 mrad at most off, under 0.05 mm at a hub; ±4 rad.
+const THETA_STEP: f32 = 1.0 / 8192.0;
+/// A wheel's steering angle's (rad): 0.03 mrad, 0.002°, at most off; ±2 rad.
+const STEER_STEP: f32 = 1.0 / 16384.0;
+/// A wheel's turn's (rad, modulo `looks::SPIN_PERIOD`): 0.35° at most off, 2 mm at a
+/// tread.
+const SPIN_STEP: f32 = crate::looks::SPIN_PERIOD / 65536.0;
+/// The engine's speed's (rpm): 0.25 rpm at most off, a sixtieth of a semitone at idle;
+/// up to 32767 rpm.
+const RPM_STEP: f32 = 0.5;
+/// How full the cylinders get's (up to 4).
+const FILL_STEP: f32 = 4.0 / 65535.0;
+/// The turbo's speed's (rad/s): 0.5 rad/s at most off; up to 65535 rad/s.
+const TURBO_STEP: f32 = 1.0;
+/// The air the diverter valves let out's (kg/s, up to 10).
+const DIVERTED_STEP: f32 = 1.0 / 4096.0;
+
+// A state's flags (`put_packed`): the lamps' and the horn's bits (`Lamps::bits`, five),
+// a flat tire's (a bit each) from bit 8, then whether it's a ghost, scripted, has a
+// helicopter and that helicopter has it hooked.
+const LAMP_BITS: u16 = 0b1_1111;
+const FLAT_BIT: u16 = 8;
+const GHOST_BIT: u16 = 12;
+const SCRIPTED_BIT: u16 = 13;
+const HELI_BIT: u16 = 14;
+const HOOKED_BIT: u16 = 15;
+const UNUSED_BITS: u16 = 0b1110_0000;
+
+impl CarState {
+    /// Its bytes in a `Cars` message, its car's id's with them.
+    pub fn wire_len(&self) -> usize {
+        STATE_BYTES + if self.heli.is_some() { HELI_BYTES } else { 0 }
+    }
+
+    /// Without its time (a `Cars` message's, its helicopter's the same): the position
+    /// (`f32`s), the rotation (`wire::put_rotation`), the velocity and angular velocity
+    /// (`wire::put_vector`), each wheel's arm angle, steering angle (`i16`s) and turn
+    /// (a `u16`), the engine's speed, fill, turbo speed and diverted air (`u16`s), its
+    /// bits (the dead cylinders', whether it runs, whether its ignition is cut), the
+    /// state's flags (a `u16`, see `GHOST_BIT`), then the helicopter if there's one
+    /// (position, velocity, rotation, cable). Each resolution is at its step's constant.
+    fn put_packed(&self, out: &mut Vec<u8>) {
+        use super::wire::{put_rotation, put_signed, put_unsigned, put_vector};
+        self.position.put(out);
+        put_rotation(self.rotation, out);
+        put_vector(self.velocity, VELOCITY_STEP, out);
+        put_vector(self.angular_velocity, ANGULAR_STEP, out);
+        let mut flags = u16::from(self.motion.lamps.bits()) & LAMP_BITS;
+        for (i, wheel) in self.motion.wheels.iter().enumerate() {
+            put_signed(wheel.theta, THETA_STEP, out);
+            put_signed(wheel.steer, STEER_STEP, out);
+            let turn = (wheel.spin.rem_euclid(crate::looks::SPIN_PERIOD) / SPIN_STEP).round();
+            (turn as u32 as u16).put(out);
+            flags |= u16::from(wheel.flat) << (FLAT_BIT + i as u16);
+        }
+        let engine = &self.motion.engine;
+        put_unsigned(engine.rpm, RPM_STEP, out);
+        put_unsigned(engine.fill, FILL_STEP, out);
+        put_unsigned(engine.turbo_speed, TURBO_STEP, out);
+        put_unsigned(engine.diverted, DIVERTED_STEP, out);
+        let bits = (engine.dead & DEAD_BITS)
+            | u16::from(engine.running) << RUNNING_BIT
+            | u16::from(engine.cut) << CUT_BIT;
+        bits.put(out);
+        flags |= u16::from(self.ghost) << GHOST_BIT
+            | u16::from(self.scripted) << SCRIPTED_BIT
+            | u16::from(self.heli.is_some()) << HELI_BIT
+            | u16::from(self.heli.is_some_and(|heli| heli.hooked)) << HOOKED_BIT;
+        flags.put(out);
+        if let Some(heli) = &self.heli {
+            heli.position.put(out);
+            heli.velocity.put(out);
+            put_rotation(heli.rotation, out);
+            heli.cable.put(out);
+        }
+    }
+
+    /// What `put_packed` wrote, at `time` (bits that mean nothing set are malformed).
+    fn get_packed(r: &mut Reader, time: f64) -> Option<Self> {
+        use super::wire::{get_rotation, get_signed, get_unsigned, get_vector};
+        let position = r.get()?;
+        let rotation = get_rotation(r)?;
+        let velocity = get_vector(r, VELOCITY_STEP)?;
+        let angular_velocity = get_vector(r, ANGULAR_STEP)?;
+        let mut wheels = [WheelMotion::default(); 4];
+        for wheel in &mut wheels {
+            wheel.theta = get_signed(r, THETA_STEP)?;
+            wheel.steer = get_signed(r, STEER_STEP)?;
+            wheel.spin = f32::from(r.get::<u16>()?) * SPIN_STEP;
+        }
+        let rpm = get_unsigned(r, RPM_STEP)?;
+        let fill = get_unsigned(r, FILL_STEP)?.min(4.0);
+        let turbo_speed = get_unsigned(r, TURBO_STEP)?;
+        let diverted = get_unsigned(r, DIVERTED_STEP)?.min(10.0);
+        let bits: u16 = r.get()?;
+        (bits & !(DEAD_BITS | 1 << RUNNING_BIT | 1 << CUT_BIT) == 0).then_some(())?;
+        let flags: u16 = r.get()?;
+        (flags & UNUSED_BITS == 0).then_some(())?;
+        let flag = |bit: u16| flags & 1 << bit != 0;
+        for (i, wheel) in wheels.iter_mut().enumerate() {
+            wheel.flat = flag(FLAT_BIT + i as u16);
+        }
+        let heli = match flag(HELI_BIT) {
+            true => Some(HeliPose {
+                time,
+                position: r.get()?,
+                velocity: r.get()?,
+                rotation: get_rotation(r)?,
+                cable: r
+                    .get::<f32>()
+                    .filter(|cable| (0.0..100.0).contains(cable))?,
+                hooked: flag(HOOKED_BIT),
+            }),
+            false if flag(HOOKED_BIT) => return None,
+            false => None,
+        };
+        Some(Self {
+            time,
+            position,
+            rotation,
+            velocity,
+            angular_velocity,
+            motion: Motion {
+                wheels,
+                engine: EngineRun {
+                    running: bits & 1 << RUNNING_BIT != 0,
+                    rpm,
+                    fill,
+                    turbo_speed,
+                    diverted,
+                    dead: bits & DEAD_BITS,
+                    cut: bits & 1 << CUT_BIT != 0,
+                },
+                lamps: Lamps::from_bits((flags & LAMP_BITS) as u8),
+            },
+            ghost: flag(GHOST_BIT),
+            scripted: flag(SCRIPTED_BIT),
+            heli,
+        })
+    }
+}
 
 fields!(HeliPose {
     time,
@@ -547,91 +760,6 @@ fields!(HeliPose {
     cable,
     hooked,
 } check |pose| pose.cable >= 0.0 && pose.cable < 100.0);
-
-/// The wheels, the engine, then the lamps' and the horn's bits (`Lamps::bits`) in the low
-/// byte of a `u16`, which wheels are flat (a bit each) in the high one.
-impl Wire for Motion {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.wheels.put(out);
-        self.engine.put(out);
-        let flats = (self.wheels.iter().enumerate()).fold(0u16, |bits, (i, wheel)| {
-            bits | u16::from(wheel.flat) << (8 + i)
-        });
-        (u16::from(self.lamps.bits()) | flats).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let mut wheels: [WheelMotion; 4] = r.get()?;
-        let engine = r.get()?;
-        let bits: u16 = r.get()?;
-        for (i, wheel) in wheels.iter_mut().enumerate() {
-            wheel.flat = bits & 1 << (8 + i) != 0;
-        }
-        Some(Self {
-            wheels,
-            engine,
-            lamps: Lamps::from_bits(bits as u8),
-        })
-    }
-}
-
-/// The lamps as a byte.
-impl Wire for Lamps {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.bits().put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Lamps::from_bits(r.get()?))
-    }
-}
-
-/// (`flat` goes with the other wheels', in `Motion`'s byte.)
-impl Wire for WheelMotion {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.theta.put(out);
-        self.steer.put(out);
-        self.spin.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            theta: r.get()?,
-            steer: r.get()?,
-            spin: r.get()?,
-            flat: false,
-        })
-    }
-}
-
-/// The numbers, then the dead cylinders' bits, whether it runs and whether its ignition is
-/// cut in one `u16` (a state's bytes count: `a_state_is_small`).
-impl Wire for EngineRun {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.rpm.put(out);
-        self.fill.put(out);
-        self.turbo_speed.put(out);
-        self.diverted.put(out);
-        let bits = (self.dead & DEAD_BITS)
-            | u16::from(self.running) << RUNNING_BIT
-            | u16::from(self.cut) << CUT_BIT;
-        bits.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let rpm = r.get()?;
-        // How full the cylinders get: up to 4; air let out: up to 10 kg/s.
-        let fill = r.get::<f32>()?.clamp(0.0, 4.0);
-        let turbo_speed = r.get()?;
-        let diverted = r.get::<f32>()?.clamp(0.0, 10.0);
-        let bits: u16 = r.get()?;
-        Some(Self {
-            running: bits & 1 << RUNNING_BIT != 0,
-            rpm,
-            fill,
-            turbo_speed,
-            diverted,
-            dead: bits & DEAD_BITS,
-            cut: bits & 1 << CUT_BIT != 0,
-        })
-    }
-}
 
 /// `EngineRun`'s bits: a dead cylinder's each (only those an engine can have), then
 /// whether it runs, then whether its ignition is cut.
@@ -900,42 +1028,279 @@ mod tests {
         }
     }
 
+    /// Numbers that look random, the same every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        /// In 0..1.
+        fn unit(&mut self) -> f32 {
+            self.0 = (self.0.wrapping_mul(6364136223846793005)).wrapping_add(1442695040888963407);
+            (self.0 >> 40) as f32 / (1u64 << 24) as f32
+        }
+    }
+
+    /// A state as a car might be in: every field away from round numbers.
+    fn odd_state(n: u32) -> CarState {
+        let mut random = Lcg(u64::from(n) + 1);
+        let mut x = |range: f32| (random.unit() * 2.0 - 1.0) * range;
+        let wheel = |x: &mut dyn FnMut(f32) -> f32| WheelMotion {
+            theta: x(0.4),
+            steer: x(0.6),
+            spin: x(1e5),
+            flat: x(1.0) > 0.5,
+        };
+        let wheels = [(); 4].map(|_| wheel(&mut x));
+        CarState {
+            time: 1234.567 + f64::from(n),
+            position: Vec3::new(x(6000.0), x(300.0), x(6000.0)),
+            rotation: Quat::from_euler(EulerRot::YXZ, x(3.1), x(1.5), x(3.1)),
+            velocity: Vec3::new(x(80.0), x(20.0), x(80.0)),
+            angular_velocity: Vec3::new(x(3.0), x(5.0), x(3.0)),
+            motion: Motion {
+                wheels,
+                engine: EngineRun {
+                    running: x(1.0) > 0.0,
+                    rpm: 4000.0 + x(3000.0),
+                    fill: 1.5 + x(1.5),
+                    turbo_speed: 9000.0 + x(9000.0),
+                    diverted: 0.2 + x(0.2),
+                    dead: 0b1010,
+                    cut: x(1.0) > 0.0,
+                },
+                lamps: Lamps::from_bits((x(16.0) + 16.0) as u8),
+            },
+            ghost: x(1.0) > 0.0,
+            scripted: x(1.0) > 0.0,
+            heli: n.is_multiple_of(3).then(|| HeliPose {
+                time: 1234.567 + f64::from(n),
+                position: Vec3::new(x(6000.0), 50.0 + x(30.0), x(6000.0)),
+                velocity: Vec3::new(x(30.0), x(5.0), x(30.0)),
+                rotation: Quat::from_rotation_y(x(3.1)),
+                cable: 10.0 + x(5.0),
+                hooked: x(1.0) > 0.0,
+            }),
+        }
+    }
+
+    /// `read` is `sent` as near as its encoding has it.
+    fn as_sent(sent: &CarState, read: &CarState) {
+        let near = |a: f32, b: f32, step: f32, what: &str| {
+            assert!((a - b).abs() <= step * 0.5001, "{what}: {a} sent, {b} read");
+        };
+        assert_eq!(read.time, sent.time);
+        assert_eq!(read.position, sent.position);
+        // (The angle between the two rotations: glam's `angle_between` is coarser.)
+        let turned = |a: Quat, b: Quat| {
+            let d = (a - b).length().min((a + b).length());
+            4.0 * (d / 2.0).asin()
+        };
+        let off = turned(sent.rotation, read.rotation);
+        assert!(off < 5e-6, "turned {off} rad");
+        for i in 0..3 {
+            near(
+                sent.velocity[i],
+                read.velocity[i],
+                VELOCITY_STEP,
+                "velocity",
+            );
+            near(
+                sent.angular_velocity[i],
+                read.angular_velocity[i],
+                ANGULAR_STEP,
+                "turning",
+            );
+        }
+        for (a, b) in sent.motion.wheels.iter().zip(&read.motion.wheels) {
+            near(a.theta, b.theta, THETA_STEP, "theta");
+            near(a.steer, b.steer, STEER_STEP, "steer");
+            let off = WheelMotion::turned(a.spin, b.spin);
+            // (The sent spin's own f32 is coarse that far out.)
+            near(
+                off,
+                0.0,
+                SPIN_STEP + 4.0 * a.spin.abs() * f32::EPSILON,
+                "spin",
+            );
+            assert_eq!(a.flat, b.flat);
+        }
+        let (a, b) = (&sent.motion.engine, &read.motion.engine);
+        near(a.rpm, b.rpm, RPM_STEP, "rpm");
+        near(a.fill, b.fill, FILL_STEP, "fill");
+        near(a.turbo_speed, b.turbo_speed, TURBO_STEP, "turbo");
+        near(a.diverted, b.diverted, DIVERTED_STEP, "diverted");
+        assert_eq!((a.running, a.dead, a.cut), (b.running, b.dead, b.cut));
+        assert_eq!(sent.motion.lamps, read.motion.lamps);
+        assert_eq!((sent.ghost, sent.scripted), (read.ghost, read.scripted));
+        assert_eq!(sent.heli.is_some(), read.heli.is_some());
+        if let (Some(a), Some(b)) = (sent.heli, read.heli) {
+            assert_eq!(
+                (a.position, a.velocity, a.cable),
+                (b.position, b.velocity, b.cable)
+            );
+            assert_eq!((a.time, a.hooked), (b.time, b.hooked));
+            assert!(turned(a.rotation, b.rotation) < 5e-6);
+        }
+    }
+
     #[test]
-    fn a_state_is_small() {
+    fn a_state_is_small_and_read_within_its_resolutions() {
+        for n in 0..200 {
+            let state = odd_state(n);
+            let message = ToClient::Cars(vec![(7, state)]);
+            let bytes = encode(&message);
+            assert_eq!(bytes.len(), CARS_HEADER + state.wire_len());
+            let Some(ToClient::Cars(read)) = decode::<ToClient>(&bytes) else {
+                panic!("didn't read back");
+            };
+            assert_eq!(read[0].0, 7);
+            as_sent(&state, &read[0].1);
+            // Read and written again, the same bytes.
+            assert_eq!(encode(&ToClient::Cars(read)), bytes);
+        }
+        assert_eq!(STATE_BYTES, 76);
+        assert_eq!(HELI_BYTES, 36);
+        let message = ToClient::Heli(odd_state(0).heli.unwrap());
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+    }
+
+    #[test]
+    fn a_stopped_car_reads_back_stopped() {
         let state = CarState {
             time: 12.5,
             position: Vec3::new(1.0, 2.0, 3.0),
-            rotation: Quat::from_rotation_y(0.3),
-            velocity: Vec3::X,
-            angular_velocity: Vec3::Y,
+            rotation: Quat::IDENTITY,
+            velocity: Vec3::ZERO,
+            angular_velocity: Vec3::ZERO,
             motion: Motion::default(),
-            ghost: true,
+            ghost: false,
             scripted: false,
             heli: None,
         };
-        let message = ToClient::Cars(vec![(7, state)]);
-        let bytes = encode(&message);
-        assert!(bytes.len() < 140, "{} bytes", bytes.len());
-        assert_eq!(decode::<ToClient>(&bytes), Some(message));
-        // With a helicopter coming for it.
-        let heli = HeliPose {
-            time: 12.4,
-            position: Vec3::new(4.0, 60.0, -3.0),
-            velocity: Vec3::X * 20.0,
-            rotation: Quat::from_rotation_y(1.0),
-            cable: 11.5,
-            hooked: true,
-        };
+        assert_eq!(decode::<CarState>(&encode(&state)), Some(state));
+    }
+
+    #[test]
+    fn the_cars_messages_fit_a_datagram_and_keep_their_order() {
+        let mut states: Vec<(CarId, CarState)> = (0..40).map(|n| (n, odd_state(n))).collect();
+        // Two times: the first 30 of one, the rest of another.
+        let time = states[0].1.time;
+        for (n, (_, state)) in states.iter_mut().enumerate() {
+            state.time = if n < 30 { time } else { time + 1.0 };
+            if let Some(heli) = &mut state.heli {
+                heli.time = state.time;
+            }
+        }
+        let messages = ToClient::cars(&states);
+        let mut read = Vec::new();
+        for message in &messages {
+            let bytes = encode(message);
+            assert!(bytes.len() <= CARS_BYTES, "{} bytes", bytes.len());
+            let Some(ToClient::Cars(cars)) = decode::<ToClient>(&bytes) else {
+                panic!("didn't read back");
+            };
+            assert!(cars.iter().all(|(_, state)| state.time == cars[0].1.time));
+            read.extend(cars);
+        }
+        assert_eq!(read.len(), states.len());
+        for ((id, sent), (read_id, read)) in states.iter().zip(&read) {
+            assert_eq!(id, read_id);
+            as_sent(sent, read);
+        }
+        assert!(ToClient::cars(&[]).is_empty());
+    }
+
+    /// A `Cars` message cut short or with bytes changed is refused or read as some state,
+    /// never a panic, and nothing read is out of what a state can be.
+    #[test]
+    fn a_damaged_cars_message_never_panics() {
+        let states: Vec<(CarId, CarState)> = (0..6).map(|n| (n, odd_state(n))).collect();
+        let mut states = states;
+        for (_, state) in &mut states {
+            state.time = 5.0;
+            if let Some(heli) = &mut state.heli {
+                heli.time = 5.0;
+            }
+        }
+        let bytes = encode(&ToClient::Cars(states));
+        for end in 0..bytes.len() {
+            assert_eq!(decode::<ToClient>(&bytes[..end]), None, "cut at {end}");
+        }
+        let mut random = Lcg(9);
+        let mut read = 0;
+        for _ in 0..20_000 {
+            let mut damaged = bytes.clone();
+            for _ in 0..1 + (random.unit() * 4.0) as usize {
+                let at = (random.unit() * damaged.len() as f32) as usize % damaged.len();
+                damaged[at] = (random.unit() * 256.0) as u8;
+            }
+            let Some(ToClient::Cars(cars)) = decode::<ToClient>(&damaged) else {
+                continue;
+            };
+            read += 1;
+            for (_, state) in cars {
+                assert!(state.time.is_finite() && state.position.is_finite());
+                assert!(state.rotation.is_normalized(), "{}", state.rotation);
+                assert!(state.velocity.is_finite() && state.angular_velocity.is_finite());
+                let engine = state.motion.engine;
+                assert!((0.0..=4.0).contains(&engine.fill), "{}", engine.fill);
+                assert!((0.0..=10.0).contains(&engine.diverted));
+                if let Some(heli) = state.heli {
+                    assert!(heli.rotation.is_normalized() && heli.position.is_finite());
+                }
+            }
+        }
+        assert!(read > 0, "some damage reads as a state");
+    }
+
+    /// What other cars' states cost a player and the server (`-- --ignored --nocapture`),
+    /// and how big our own car's state (`Yours`) is: over `MAX_DATAGRAM` (1200), it goes
+    /// on the stream.
+    #[test]
+    #[ignore]
+    fn what_the_states_cost() {
+        let terrain = crate::terrain::Terrain::flat();
+        let car = crate::car::Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         let state = CarState {
-            heli: Some(heli),
-            ..state
+            time: 1234.5,
+            position: car.body.position,
+            rotation: car.body.rotation,
+            velocity: car.body.velocity,
+            angular_velocity: car.body.angular_velocity,
+            motion: Motion::of(&car),
+            ghost: false,
+            scripted: false,
+            heli: None,
         };
-        let message = ToClient::Cars(vec![(7, state)]);
-        let bytes = encode(&message);
-        assert!(bytes.len() < 192, "{} bytes", bytes.len());
-        assert_eq!(decode::<ToClient>(&bytes), Some(message));
-        let message = ToClient::Heli(heli);
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        let header = encode(&ToClient::Cars(vec![])).len();
+        let one = encode(&ToClient::Cars(vec![(7, state)])).len() - header;
+        let states: Vec<_> = (0..16).map(|i| (1000 + i, state)).collect();
+        let messages: Vec<usize> = (ToClient::cars(&states).iter())
+            .map(|message| encode(message).len())
+            .collect();
+        let total: usize = messages.iter().sum();
+        let rate = super::super::RATES[0].1 as usize;
+        println!(
+            "a car {one} B ({header} B a message); 16 cars {messages:?} = {total} B; \
+             {} B/s to a player with 16 near; 10 such players {} B/s",
+            total * rate,
+            total * rate * 10
+        );
+        let mut most = 0;
+        for (chassis, model) in crate::catalogue::builtin().chassis.iter().enumerate() {
+            for option in 0..model.engines.len() {
+                let setup = CarSetup::factory(chassis, option);
+                let car = crate::car::Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+                let yours = ToClient::Yours(Yours {
+                    step: 1,
+                    time: 2.0,
+                    moved: 1,
+                    taken: None,
+                    state: crate::snapshot::save(&car),
+                });
+                most = most.max(encode(&yours).len());
+            }
+        }
+        println!("Yours: up to {most} B");
     }
 
     #[test]

@@ -223,11 +223,25 @@ pub struct WheelMotion {
     pub theta: f32,
     /// The steering angle (rad, positive turns left).
     pub steer: f32,
-    /// How far it has turned (rad, positive rolls forward).
+    /// How far it has turned (rad, positive rolls forward). Another car's, as sent, is
+    /// modulo `SPIN_PERIOD`: how far it turned between two states is `turned`.
     pub spin: f32,
     /// Its tire has popped (`Tread::popped`): drawn flat, and heard bursting. (Sent in
-    /// the lamps' byte: see `Motion`'s wire.)
+    /// the state's flags: see `CarState`'s wire.)
     pub flat: bool,
+}
+
+/// What a wheel's turn is sent modulo (rad, whole turns, so it's drawn the same): so the
+/// wheel mustn't turn half of it between two states a game takes the rate from, some
+/// 600 rad/s at the far cars' rate with one state lost.
+pub const SPIN_PERIOD: f32 = 128.0 * std::f32::consts::TAU;
+
+impl WheelMotion {
+    /// How far a wheel turned from `was` to `to` (rad, spins as sent: the nearest way
+    /// modulo `SPIN_PERIOD`).
+    pub fn turned(was: f32, to: f32) -> f32 {
+        (to - was + SPIN_PERIOD / 2.0).rem_euclid(SPIN_PERIOD) - SPIN_PERIOD / 2.0
+    }
 }
 
 impl Motion {

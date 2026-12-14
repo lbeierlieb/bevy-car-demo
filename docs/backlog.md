@@ -278,9 +278,6 @@ Optimisations the user approved, to do now that the map streams:
 - The bake's peak memory: the conforming of roads keeps a record per vertex of the
   whole rectangle (`tools/bake/src/roads.rs`), the heights grid is cloned, the lakes'
   arrays cover the whole grid; the output must stay byte for byte the same.
-- Other cars' states packed for the network (`CarState`): rotation in three small
-  integers, wheels and engine as small integers, one time stamp per message, positions
-  as they are; a `PROTOCOL` bump.
 - Far moves aren't announced before the server makes them (a round's start, the end of
   a rescue, watching another player): a streamed game holds the car there until its
   groups come; telling the place first would let it prefetch ("The fetcher").
@@ -305,6 +302,9 @@ Optimisations the user approved, to do now that the map streams:
 - A server stopped (SIGTERM, Ctrl+C) doesn't save its players' cars first (they're
   saved every `SAVE_EVERY` and on leaving; the local scripts wait for the player to
   have left).
+- Our own car's state (`ToClient::Yours`, a whole snapshot) is over `MAX_DATAGRAM`, so
+  it goes on the reliable stream ten times a second, behind anything else there, not
+  as a datagram (`what_the_states_cost` in `src/net/NOTES-reference.md`).
 - Screenshots: `TURBINE` puts its turbine into the empty map the game starts on, so
   it's gone on the server's streamed map; `TRAINCAM` may look at ground that isn't
   streamed ("Where the shot plays" in the `screenshots` skill).

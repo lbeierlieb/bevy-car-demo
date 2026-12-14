@@ -61,8 +61,6 @@ const FROZEN: f64 = 1.0;
 const TIMEOUT: f64 = 3600.0;
 /// The grid players are sorted into for finding who's near whom (m).
 const CELL: f32 = 128.0;
-/// The most states in one message (a datagram holds about 1200 bytes).
-const STATES_PER_MESSAGE: usize = 8;
 const MAP_PER_MESSAGE: usize = 32;
 /// How often the other players' places on the map are sent (per second).
 const MAP_RATE: f64 = 1.0;
@@ -2131,8 +2129,8 @@ fn send(
         for message in &messages {
             peer.tell(message);
         }
-        for chunk in states.chunks(STATES_PER_MESSAGE) {
-            peer.tell(&ToClient::Cars(chunk.to_vec()));
+        for message in ToClient::cars(&states) {
+            peer.tell(&message);
         }
 
         if map_due {

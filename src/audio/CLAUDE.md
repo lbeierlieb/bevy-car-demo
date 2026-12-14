@@ -95,8 +95,9 @@ Rules:
   the bank's pipes): `CRACK` at its first firing, crackles by `CRACKLE_CHANCE` while it
   lasts, `CRACK_BACK` at the first firing with the spark back. Bangs are drawn by the
   voice's own generator (`EngineVoice::luck`), so the rest sounds the same with them.
-- `EngineRun`'s bits (dead cylinders, running, cut) share one `u16` on the wire: a car's
-  state has a byte budget (`a_state_is_small`).
+- `EngineRun` goes packed on the wire with each car's state (`u16`s at the resolutions
+  of `CarState`'s encoding; its bits, dead cylinders, running and cut, share one): a
+  new field of it needs a resolution there (see "Encodings" in `src/net/CLAUDE.md`).
 - Overrun pops only from a carburettor (`ExhaustSound::carburetted`; injection's fuel cut
   leaves nothing to burn): each firing with the cylinders barely filling (`POP_FILL`)
   pops by a chance growing with the revs (`POP_CHANCE`, `POP_REVS`), a bang as the cut's

@@ -305,6 +305,16 @@ server's map").
   and a re-record (the ignored `write_wire_bytes`, which refuses without the bump).
   Samples made of the game's data (the catalogue, a factory car) are re-recorded when
   that data changes. A new message or variant gets a sample there.
+  - **Other cars' states are packed** (`CarState`'s encoding in `protocol.rs`, the
+    resolution of each field at its `*_STEP` constant, the rotation's at
+    `wire::put_rotation`): only the wire copy; the server's own states (`Peer::state`,
+    events, traffic) stay exact. Positions stay `f32`. A `Cars` message carries one time
+    for all its states (their helicopters' too) and is made by `ToClient::cars` (split
+    by time and to `CARS_BYTES`, so it stays a datagram). A remote wheel's `spin` comes
+    modulo `looks::SPIN_PERIOD`: how far it turned between two states or frames is
+    `WheelMotion::turned`, never a plain difference. A new field picks a resolution well
+    below what's seen or heard and, if our prediction meets it, keeps the corrections
+    the tests print (the reference's "Tests") as they were.
 - **The server's map** (`map_file.rs`, `map_stream.rs`). User's decisions: the server
   keeps the whole map and stays authoritative; the game streams it over HTTP in every
   build (see "Streaming the map" in `src/editor/CLAUDE.md`) and starts on

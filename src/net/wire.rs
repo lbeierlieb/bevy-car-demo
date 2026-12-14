@@ -401,6 +401,101 @@ impl Wire for Quat {
     }
 }
 
+/// `x` in whole steps of `step`, rounded and held to ±`most` of them (a NaN: none).
+pub fn steps(x: f32, step: f32, most: i32) -> i32 {
+    ((x / step).round() as i32).clamp(-most, most)
+}
+
+/// `x` in whole steps of `step` as a `u16`, rounded and held to 0..=`u16::MAX` of them.
+pub fn put_unsigned(x: f32, step: f32, out: &mut Vec<u8>) {
+    ((x / step).round().clamp(0.0, f32::from(u16::MAX)) as u16).put(out);
+}
+
+/// What `put_unsigned` wrote.
+pub fn get_unsigned(r: &mut Reader, step: f32) -> Option<f32> {
+    Some(f32::from(r.get::<u16>()?) * step)
+}
+
+/// `x` in whole steps of `step` as an `i16`, rounded and held to its range.
+pub fn put_signed(x: f32, step: f32, out: &mut Vec<u8>) {
+    (steps(x, step, i16::MAX.into()) as i16).put(out);
+}
+
+/// What `put_signed` wrote.
+pub fn get_signed(r: &mut Reader, step: f32) -> Option<f32> {
+    Some(f32::from(r.get::<i16>()?) * step)
+}
+
+/// The bits of each of `put_vector`'s three numbers.
+const VECTOR_BITS: u32 = 21;
+const VECTOR_MOST: i32 = (1 << (VECTOR_BITS - 1)) - 1;
+
+/// A vector in 8 bytes: each component in whole steps of `step` (rounded, held to
+/// ±(2²⁰ − 1) of them), 21 bits each (offset to be positive) in a `u64`, the top bit clear.
+pub fn put_vector(v: Vec3, step: f32, out: &mut Vec<u8>) {
+    let bits = v.to_array().iter().enumerate().fold(0u64, |bits, (i, &x)| {
+        let stored = (steps(x, step, VECTOR_MOST) + VECTOR_MOST + 1) as u64;
+        bits | stored << (VECTOR_BITS * i as u32)
+    });
+    bits.put(out);
+}
+
+/// What `put_vector` wrote (a top bit set is malformed).
+pub fn get_vector(r: &mut Reader, step: f32) -> Option<Vec3> {
+    let bits: u64 = r.get()?;
+    (bits >> (3 * VECTOR_BITS) == 0).then_some(())?;
+    let component = |i: u32| {
+        let stored = (bits >> (VECTOR_BITS * i)) & ((1 << VECTOR_BITS) - 1);
+        (stored as i32 - VECTOR_MOST - 1) as f32 * step
+    };
+    Some(Vec3::new(component(0), component(1), component(2)))
+}
+
+/// The bits of each of `put_rotation`'s three components.
+const ROTATION_BITS: u32 = 20;
+const ROTATION_MOST: i32 = (1 << (ROTATION_BITS - 1)) - 1;
+/// The step of `put_rotation`'s components: the smaller three of a unit quaternion are
+/// within ±1/√2.
+const ROTATION_STEP: f32 = std::f32::consts::FRAC_1_SQRT_2 / ROTATION_MOST as f32;
+
+/// A rotation in 8 bytes, "smallest three": which of the unit quaternion's components is
+/// largest (2 bits; the quaternion turned to make it positive, the same rotation), then
+/// the other three in their order, each in steps of `ROTATION_STEP` (1/√2 over 2¹⁹ − 1:
+/// 1.35e-6, so the rotation is within about 2.5e-6 rad, 0.00015°, of the one sent), 20
+/// bits each (offset to be positive); the top two bits clear. The largest is worked out
+/// from the others when read.
+pub fn put_rotation(q: Quat, out: &mut Vec<u8>) {
+    let q = q.normalize().to_array();
+    let largest = (0..4)
+        .max_by(|&a, &b| q[a].abs().total_cmp(&q[b].abs()))
+        .unwrap_or(3);
+    let sign = if q[largest] < 0.0 { -1.0 } else { 1.0 };
+    let others = (0..4).filter(|&i| i != largest);
+    let bits = others.enumerate().fold(largest as u64, |bits, (n, i)| {
+        let stored = (steps(sign * q[i], ROTATION_STEP, ROTATION_MOST) + ROTATION_MOST + 1) as u64;
+        bits | stored << (2 + ROTATION_BITS * n as u32)
+    });
+    bits.put(out);
+}
+
+/// What `put_rotation` wrote (top bits set are malformed): a unit quaternion.
+pub fn get_rotation(r: &mut Reader) -> Option<Quat> {
+    let bits: u64 = r.get()?;
+    (bits >> (2 + 3 * ROTATION_BITS) == 0).then_some(())?;
+    let largest = (bits & 3) as usize;
+    let mut q = [0.0f32; 4];
+    let mut squares = 0.0;
+    for (n, i) in (0..4).filter(|&i| i != largest).enumerate() {
+        let stored = (bits >> (2 + ROTATION_BITS * n as u32)) & ((1 << ROTATION_BITS) - 1);
+        q[i] = (stored as i32 - ROTATION_MOST - 1) as f32 * ROTATION_STEP;
+        squares += q[i] * q[i];
+    }
+    q[largest] = (1.0 - squares).max(0.0).sqrt();
+    // (Out of what a unit quaternion's smaller three can be, the largest comes out 0: the
+    // others are then still a rotation, normalised.)
+    Some(Quat::from_array(q).normalize())
+}
+
 /// Writes `value` into a new message.
 pub fn encode<T: Wire>(value: &T) -> Vec<u8> {
     let mut out = Vec::new();
@@ -446,6 +541,59 @@ mod tests {
         assert_eq!(r.get::<String>(), Some(v.3));
         assert_eq!(r.get::<Vec<u16>>(), Some(v.4));
         assert!(r.done());
+    }
+
+    #[test]
+    fn packed_rotations_and_vectors_read_back_near() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let rotations = [
+            Quat::IDENTITY,
+            -Quat::IDENTITY,
+            Quat::from_rotation_y(0.3),
+            Quat::from_rotation_x(std::f32::consts::PI),
+            // Two components as large: either may be taken.
+            Quat::from_xyzw(half, 0.0, 0.0, half),
+            Quat::from_xyzw(0.5, -0.5, 0.5, -0.5),
+            Quat::from_euler(EulerRot::YXZ, 2.0, -1.0, 0.4),
+        ];
+        for q in rotations {
+            let mut out = Vec::new();
+            put_rotation(q, &mut out);
+            assert_eq!(out.len(), 8);
+            let read = get_rotation(&mut Reader::new(&out)).unwrap();
+            assert!(read.is_normalized());
+            // The same rotation, whichever sign.
+            let off = (read - q).length().min((read + q).length());
+            assert!(off < 3e-6, "{q}: {read}");
+            // Written again, the same bytes, but where two components tie (either may come
+            // out the larger when read).
+            let mut again = Vec::new();
+            put_rotation(read, &mut again);
+            let tie = q.to_array().iter().filter(|x| x.abs() > 0.49).count() > 1;
+            assert!(tie || again == out, "{q}");
+        }
+        let v = Vec3::new(-12.345, 0.0, 1e9);
+        let mut out = Vec::new();
+        put_vector(v, 1.0 / 2048.0, &mut out);
+        let read = get_vector(&mut Reader::new(&out), 1.0 / 2048.0).unwrap();
+        assert!((read.x - v.x).abs() <= 0.5 / 2048.0);
+        assert_eq!(read.y, 0.0);
+        assert_eq!(read.z, VECTOR_MOST as f32 / 2048.0, "held to its range");
+        // A NaN is sent as nothing; what's read is always finite.
+        let mut out = Vec::new();
+        put_vector(Vec3::NAN, 1.0, &mut out);
+        assert_eq!(get_vector(&mut Reader::new(&out), 1.0), Some(Vec3::ZERO));
+        // Bits that mean nothing set: malformed.
+        let top = (1u64 << 63).to_le_bytes();
+        assert_eq!(get_vector(&mut Reader::new(&top), 1.0), None);
+        assert_eq!(get_rotation(&mut Reader::new(&top)), None);
+        // Smaller three out of a unit quaternion's: still a rotation.
+        let all = ((1u64 << 62) - 1).to_le_bytes();
+        assert!(
+            get_rotation(&mut Reader::new(&all))
+                .unwrap()
+                .is_normalized()
+        );
     }
 
     #[test]
