@@ -251,7 +251,7 @@ mod tests {
             .filter(|r| r.bridge && r.kind != RoadKind::Water)
             .collect();
         let on_road_for_cars = |p: Vec2| {
-            terrain.road_grid.near(p).iter().any(|&(r, i)| {
+            terrain.road_grid.near(p).any(|(r, i)| {
                 let road = &terrain.roads[r as usize];
                 let (a, b) = (road.points[i as usize], road.points[i as usize + 1]);
                 let t = ((p - a).dot(b - a) / a.distance_squared(b).max(1e-6)).clamp(0.0, 1.0);
@@ -304,7 +304,7 @@ mod tests {
             let mut over = 0;
             for (i, &p) in bridge.points.iter().enumerate() {
                 let below = terrain.ground(p.x, p.y, f32::NEG_INFINITY);
-                let motorway = terrain.road_grid.near(p).iter().any(|&(r, _)| {
+                let motorway = terrain.road_grid.near(p).any(|(r, _)| {
                     let road = &terrain.roads[r as usize];
                     road.class == RoadClass::Motorway && !road.bridge && terrain.under_road(p, 0.0)
                 });

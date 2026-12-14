@@ -116,10 +116,7 @@ fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
                 .sum::<usize>()
                 + size(&terrain.lakes[..]),
         ),
-        ("road grid", {
-            let g = &terrain.road_grid;
-            g.blocks.capacity() * 4 + g.starts.capacity() * 4 + g.entries.capacity() * 8
-        }),
+        ("road grid", terrain.road_grid.memory()),
     ]
 }
 
@@ -165,5 +162,41 @@ fn map_memory() {
         "{:<40} {:>8.1} MiB",
         "the map's data in the running game",
         mib(total)
+    );
+}
+
+/// Prints how long `Terrain::ground` takes along the roads and over the map, and a sum of
+/// its answers (unchanged by a change that keeps every answer).
+#[test]
+#[ignore]
+fn ground_cost() {
+    let t = Terrain::parse(BAKED).unwrap();
+    // Points along the roads (where cars drive) and spread over the map.
+    let mut pts = Vec::new();
+    for road in t.roads.iter() {
+        for p in road.points.iter().step_by(3) {
+            pts.push(*p + Vec2::new(0.7, -0.4));
+        }
+    }
+    let (lo, hi) = t.bounds();
+    for i in 0..400_000u32 {
+        let h = |k: u32| (k.wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32;
+        pts.push(lo + (hi - lo) * Vec2::new(h(i), h(i ^ 0x5555_5555)));
+    }
+    let mut best = f64::MAX;
+    let mut sum = 0.0f64;
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        for p in &pts {
+            let g = t.ground(p.x, p.y, 1000.0);
+            sum += g.height as f64 + g.normal.y as f64;
+        }
+        best = best.min(start.elapsed().as_secs_f64());
+    }
+    println!(
+        "ground: {} points, best {:.3} s, {:.0} ns each (sum {sum})",
+        pts.len(),
+        best,
+        best * 1e9 / pts.len() as f64
     );
 }

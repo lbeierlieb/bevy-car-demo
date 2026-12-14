@@ -820,8 +820,7 @@ impl Terrain {
         let max = max.min(JOIN_REACH);
         self.road_grid
             .near(p)
-            .iter()
-            .filter_map(|&(r, i)| {
+            .filter_map(|(r, i)| {
                 let road = self.roads.get(r as usize)?;
                 if road.bridge {
                     return None;
@@ -844,7 +843,7 @@ impl Terrain {
     /// away from that nearest edge (normalised; zero where there's none or on its line).
     pub fn road_edge(&self, p: Vec2, max: f32) -> (f32, Vec2) {
         let mut nearest = (max.min(EDGE_REACH), Vec2::ZERO);
-        for &(r, i) in self.road_grid.around(p) {
+        for (r, i) in self.road_grid.around(p) {
             let Some(road) = self.roads.get(r as usize).filter(|r| !r.bridge) else {
                 continue;
             };
@@ -899,7 +898,7 @@ impl Terrain {
     /// Whether `p` is on a road on the ground (not a bridge or waterway), at least
     /// `margin` in from its edge.
     fn under_road(&self, p: Vec2, margin: f32) -> bool {
-        self.road_grid.near(p).iter().any(|&(r, i)| {
+        self.road_grid.near(p).any(|(r, i)| {
             let (r, i) = (r as usize, i as usize);
             let Some(road) = self.roads.get(r) else {
                 return false;
@@ -927,7 +926,7 @@ impl Terrain {
         // The highest raised strip (sidewalk) covering it: height, slope, kind.
         let mut raised: Option<(f32, Vec2, RoadKind)> = None;
         let mut corner = None;
-        for &(r, i) in self.road_grid.near(p) {
+        for (r, i) in self.road_grid.near(p) {
             let (r, i) = (r as usize, i as usize);
             let Some(road) = self.roads.get(r) else {
                 let c = &self.corners[r - self.roads.len()];

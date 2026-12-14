@@ -67,8 +67,8 @@ impl Terrain {
         let mut found: Vec<LevelCrossing> = Vec::new();
         for k in 0..line.points.len() - 1 {
             let (a, b) = (line.points[k], line.points[k + 1]);
-            let mut near: Vec<(u32, u32)> = self.road_grid.near(a).to_vec();
-            near.extend_from_slice(self.road_grid.near(b));
+            let mut near: Vec<(u32, u32)> = self.road_grid.near(a).collect();
+            near.extend(self.road_grid.near(b));
             near.sort_unstable();
             near.dedup();
             for (r, i) in near {
@@ -105,7 +105,7 @@ impl Terrain {
 
     /// Whether `p` is on a road for cars on the ground (where rails lie flush in it).
     pub fn on_road_for_cars(&self, p: Vec2) -> bool {
-        self.road_grid.near(p).iter().any(|&(r, i)| {
+        self.road_grid.near(p).any(|(r, i)| {
             let Some(road) = self.roads.get(r as usize) else {
                 return false;
             };

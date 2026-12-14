@@ -31,7 +31,7 @@ fn roads_have_their_surface_and_the_land_its_own() {
         })
         .find(|&p| {
             terrain.land_class(p.x, p.y) == format::class::FOREST
-                && terrain.road_grid.near(p).is_empty()
+                && terrain.road_grid.near(p).next().is_none()
         })
         .unwrap();
     assert_eq!(terrain.surface(forest.x, forest.y), Surface::Forest);
@@ -49,12 +49,7 @@ fn potholes_and_bumps_are_in_the_road() {
         .find_map(|(r, road)| {
             let i = road.points.len() / 2;
             let p = road.points[i];
-            (terrain
-                .road_grid
-                .near(p)
-                .iter()
-                .all(|&(o, _)| o as usize == r))
-            .then_some((r, i))
+            (terrain.road_grid.near(p).all(|(o, _)| o as usize == r)).then_some((r, i))
         })
         .unwrap();
     let (p, along) = (terrain.roads[r].points[i], terrain.roads[r].along[i]);
@@ -516,7 +511,7 @@ fn fences_keep_off_drives_and_roads() {
         let (mut drive, mut road) = (None, false);
         for p in points {
             drive = drive.or(terrain.drive_at(p).map(|d| d.kind));
-            road |= terrain.road_grid.near(p).iter().any(|&(r, i)| {
+            road |= terrain.road_grid.near(p).any(|(r, i)| {
                 // (The grid lists curbed corners after the roads.)
                 let Some(road) = terrain.roads.get(r as usize) else {
                     return false;
@@ -682,7 +677,7 @@ fn gerachs_fields_follow_the_photo_and_drive_as_fields() {
                 terrain.layout.lo + Vec2::new(middle(c % m, x0), middle(c / m, z0)) * terrain.cell;
             let slot = &mut found[usize::from(class - FARMLAND)];
             if slot.is_none()
-                && terrain.road_grid.near(p).is_empty()
+                && terrain.road_grid.near(p).next().is_none()
                 && terrain.land_class(p.x, p.y) == class
             {
                 *slot = Some(p);

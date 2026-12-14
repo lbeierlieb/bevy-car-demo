@@ -361,7 +361,7 @@ the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRi
 (`Spawn` and where to put a car), `format.rs` (shared with the bake, see "Map
 editing"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
 allocator and the ignored `map_memory`, what the map and what's built from it take in
-memory and time; re-run it after changing any of them and update the reference's "The map in
+memory and time, and `ground_cost`; re-run it after changing any of them and update the reference's "The map in
 memory").
 
 Everything the crate uses is re-exported, so paths stay `terrain::X`. The files see

@@ -214,19 +214,21 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
 
 What Gerach's map takes natively (the ignored `map_memory`, release-dev; wasm32 within
 a few % of it, nearly all of it flat arrays): held after each step, the step's peak over
-where it began, its time on one thread.
+where it began, its time on one thread. `ground_cost` (ignored) times `Terrain::ground`
+along the roads and over the map (about 630 ns a call) and sums its answers: a change
+that keeps every answer keeps the sum.
 
 | What | Held | Peak | Time |
 |---|---|---|---|
 | Inflating the file (the whole copy) | 182 MiB | 182 MiB | 0.42 s |
-| `Terrain::parse` | 475 MiB | 835 MiB | 2.56 s |
-| of it: heights 113, classes 22, tint 44, splits 3; lakes 26; the road grid 192; roads, buildings and the rest 73 | | | |
+| `Terrain::parse` | 311 MiB | 566 MiB | 2.15 s |
+| of it: heights 113, classes 22, tint 44, splits 3; lakes 26; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
 | `obstacles::build` | 94 MiB | 190 MiB | 1.51 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
 | The scenery's `Parts::new` | 192 MiB | 347 MiB | 2.07 s |
 | of it: the terrain's clone 42, `RoadRibbons` 28, `Fences` 34, `Forest` 77, the rest 11 | | | |
 | The map view's image (3744 × 3379) | 48 MiB | 48 MiB | 0.67 s |
-| **The map's data in the running game** | **820 MiB** | | |
+| **The map's data in the running game** | **656 MiB** | | |
 
 ## Mapping guide: the tags the bake reads
 

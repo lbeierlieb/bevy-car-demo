@@ -159,7 +159,7 @@ impl Terrain {
         let (c0, c1) = (self.road_grid.cell(lo - 4.0), self.road_grid.cell(hi + 4.0));
         for cz in c0.1..=c1.1 {
             for cx in c0.0..=c1.0 {
-                for &(r, i) in self.road_grid.at(cx, cz) {
+                for (r, i) in self.road_grid.at(cx, cz) {
                     let (r, i) = (r as usize, i as usize);
                     let keep = self
                         .roads

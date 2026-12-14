@@ -167,8 +167,8 @@ impl Terrain {
 
     /// The water's level at `p`, roads or not (see `water_here`).
     fn level(&self, p: Vec2) -> Option<f32> {
-        let ways = self.road_grid.near(p).iter();
-        let ways = ways.filter_map(|&(r, i)| self.way(r as usize, i as usize));
+        let ways = self.road_grid.near(p);
+        let ways = ways.filter_map(|(r, i)| self.way(r as usize, i as usize));
         self.water_here(p, ways).level
     }
 
@@ -236,8 +236,10 @@ impl Terrain {
         let p = (tri[0] + tri[1] + tri[2]).xz() / 3.0;
         let near = |p: Vec2| {
             self.lake_value(p.x, p.y, |lake| &lake.levels).is_some()
-                || (self.road_grid.near(p).iter())
-                    .filter_map(|&(r, i)| self.way(r as usize, i as usize))
+                || self
+                    .road_grid
+                    .near(p)
+                    .filter_map(|(r, i)| self.way(r as usize, i as usize))
                     .any(|way| way.at(p).0 > -BANKS)
         };
         if tri.iter().any(|v| near(v.xz())) || near(p) {
