@@ -489,6 +489,8 @@ Traffic, events, the rest:
 - Wheel: force feedback runs at the frame rate, so the hands-off swing grows at 60 fps
   (`wheel_in_the_loop`); would need the wheel read and the force sent off the frame
   ("Wheel support").
+- Builds: switch the packages back to `release` (codegen-units 1) once deploys are rare
+  (user's decision) (`packageProfile` in `flake.nix`, "Apps").
 
 ## To check / never tried
 

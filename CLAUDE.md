@@ -154,6 +154,10 @@ server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.n
   `not(target_arch = "wasm32")`.
 - `check.sh` lints the game as packaged (`--no-default-features --bin car-sim`); tests
   need the default features.
+- The packages build with the `deploy` profile (`release` with our crate in 16 codegen
+  units, `packageProfile` in `flake.nix`): quicker deploys for a few percent of run
+  time; back to `release` once deploys are rare (user's decision). The dev shell's
+  `release-dev` and the web's `wasm-release` are apart from it.
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `spawn_sun`,

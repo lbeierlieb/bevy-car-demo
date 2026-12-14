@@ -9,8 +9,8 @@ description: Building, packaging and trying the Windows (mingw) build of the gam
 user's wish): the game cross-compiled for `x86_64-pc-windows-gnu` with
 `pkgsCross.mingwW64` (a toolchain of its own, `windowsCraneLib`, so the other packages'
 dependencies aren't rebuilt; ~25 min from scratch here). Like the native game package it
-is built without default features (`gameFeatures` in `flake.nix`, see "Apps" in the
-root note): no playing alone, it only
+is built with the `deploy` profile and without default features (`packageProfile`,
+`gameFeatures` in `flake.nix`, see "Apps" in the root note): no playing alone, it only
 joins a server (its README says so), and no SQLite, sqlx or argon2 in it. Out: `bin/car-sim.exe` (~95
 MB, everything compiled in; imports only system DLLs, pthreads linked statically) and
 `car-sim-windows.zip` (the exe, a README, the Ubuntu font's licence). No console window

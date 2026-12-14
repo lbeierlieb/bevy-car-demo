@@ -120,6 +120,18 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
+# The Nix packages (the game, the server, Windows; `CARGO_PROFILE` in `flake.nix`): our
+# crate in 16 codegen units, so a deploy's rebuild of it runs on all cores; the
+# dependencies (built once, cached) as `release` has them. `release`'s single unit gives a
+# few percent more speed at run time for a much slower build: the packages go back to it
+# once deploys are rare (user's decision).
+[profile.deploy]
+inherits = "release"
+codegen-units = 16
+
+[profile.deploy.package."*"]
+codegen-units = 1
+
 # `cargo run` in the dev shell: release optimizations without LTO, with fast incremental rebuilds.
 [profile.release-dev]
 inherits = "release"

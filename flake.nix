@@ -100,17 +100,23 @@
           };
           nativeDeps = craneLib.buildDepsOnly nativeArgs;
 
+          # The packages' profile (`Cargo.toml`): our crate in 16 codegen units, quick to
+          # rebuild on deploys. "release" (one unit) runs a few percent faster but builds
+          # much slower: switch back to it once deploys are rare (user's decision).
+          packageProfile = "deploy";
           # The packages' features: the game without playing alone (`solo`, which would
           # build the server's side into it too), the server with its side only.
           gameFeatures = "--locked --no-default-features";
           serverFeatures = "--locked --no-default-features --features server";
-          # Their dependencies, built with the same features as each package,
+          # Their dependencies, built with the same profile and features as each package,
           # so the package doesn't build any of them again.
           gameArgs = nativeArgs // {
+            CARGO_PROFILE = packageProfile;
             cargoExtraArgs = gameFeatures;
           };
           gameDeps = craneLib.buildDepsOnly gameArgs;
           serverArgs = nativeArgs // {
+            CARGO_PROFILE = packageProfile;
             cargoExtraArgs = serverFeatures;
           };
           serverDeps = craneLib.buildDepsOnly serverArgs;
@@ -208,7 +214,8 @@
             CC_x86_64_pc_windows_gnu = "${mingwBin}cc";
             AR_x86_64_pc_windows_gnu = "${mingwBin}ar";
             WINDRES = "${mingwBin}windres";
-            # As the native game's.
+            # As the native game's (see `packageProfile`).
+            CARGO_PROFILE = packageProfile;
             cargoExtraArgs = gameFeatures;
           };
           windowsDeps = windowsCraneLib.buildDepsOnly windowsArgs;
