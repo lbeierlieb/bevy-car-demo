@@ -220,8 +220,8 @@ that keeps every answer keeps the sum.
 
 | What | Held | Peak | Time |
 |---|---|---|---|
-| Inflating the file (the whole copy) | 182 MiB | 182 MiB | 0.42 s |
-| `Terrain::parse` | 231 MiB | 483 MiB | 1.7 s |
+| The file inflated whole (`parse` never holds it so) | 182 MiB | 182 MiB | 0.41 s |
+| `Terrain::parse` (inflating as it reads) | 231 MiB | 311 MiB | 1.53 s |
 | of it: heights 50, classes 22, tint 44, splits 3; lakes 10; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
 | `obstacles::build` | 94 MiB | 124 MiB | 1.46 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |

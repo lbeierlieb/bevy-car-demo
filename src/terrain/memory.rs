@@ -129,7 +129,7 @@ fn map_memory() {
     let (inflated, took) = measure(|| {
         miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(BAKED, usize::MAX).unwrap()
     });
-    line("inflating (the whole copy)", &took);
+    line("the file inflated whole (parse never is)", &took);
     drop(inflated);
     let (terrain, took) = measure(|| Terrain::parse(BAKED).unwrap());
     line("Terrain::parse", &took);

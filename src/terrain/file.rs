@@ -6,7 +6,7 @@
 use super::*;
 
 /// What a baked file may hold, so a damaged one (a server's map may be anything) can't
-/// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 94 MB),
+/// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 155 MB),
 /// cells in its chunks (Gerach 28 M; its rectangle up to four times that), cells across a
 /// chunk (48), the area of its chunks (m²; Gerach 1.14 × 10⁸),
 /// a road's width or taper (m), how far off the map anything lies (m).
@@ -96,18 +96,16 @@ impl Terrain {
         BAKED_MAP.clone()
     }
 
-    /// Parses a baked map (format described in `tools/bake`). Chunks are stored at
-    /// different resolutions; the full-detail height grid is rebuilt from them, with the
-    /// vertices of coarse chunks lying on their coarse triangles, so physics queries match
-    /// the rendered surface exactly.
+    /// Parses a baked map (format described in `tools/bake`), inflating it as it reads
+    /// (`Bytes`: the whole inflated file is never held). Chunks are stored at different
+    /// resolutions, their heights as the file has them (`Heights`), the vertices of coarse
+    /// chunks lying on their coarse triangles, so physics queries match the rendered
+    /// surface exactly.
     pub fn parse(file: &[u8]) -> Result<Self, String> {
-        let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(file, MOST_INFLATED)
-            .map_err(|_| "the file is corrupt".to_string())?;
-        if inflated.len() < 8 || &inflated[..4] != b"CSTR" {
+        let mut r = Bytes::new(file);
+        if !r.ahead(8)? || r.take(4)? != b"CSTR" {
             return Err("not a baked terrain file".into());
         }
-        let mut r = Bytes(&inflated);
-        r.take(4)?;
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
@@ -174,7 +172,7 @@ impl Terrain {
             return Err(format!("a map of {kept} chunks, {area} m², is too big"));
         }
         // The least a chunk takes: its step, 2 × 2 heights of 2 bytes, a class.
-        if kept.saturating_mul(10) > r.0.len() {
+        if !r.ahead(kept.saturating_mul(10))? {
             return Err(CUT_SHORT.into());
         }
         let mut chunks = Vec::with_capacity(kept);
@@ -278,7 +276,7 @@ impl Terrain {
             }
             let mut at = [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32];
             let (mut points, mut heights) = (Vec::new(), Vec::new());
-            if (count - 1).saturating_mul(6) > r.0.len() {
+            if !r.ahead((count - 1).saturating_mul(6))? {
                 return Err(CUT_SHORT.into());
             }
             for i in 0..count {
@@ -494,7 +492,7 @@ impl Terrain {
             if full.is_none_or(|chunk| chunk.step != 1) {
                 return Err(format!("a lake in chunk {c}"));
             }
-            let (low, high) = (r.take(side)?, r.take(side)?);
+            let (low, high) = r.take(2 * side)?.split_at(side);
             let levels = (low.iter().zip(high))
                 .map(|(&l, &h)| u16::from_le_bytes([l, h]))
                 .collect();
@@ -640,6 +638,8 @@ impl Terrain {
                     .collect();
             }
         }
+        // (What follows is never read, but a file damaged there is damaged.)
+        r.finish()?;
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
             cells_x,
@@ -918,7 +918,7 @@ pub fn fingerprint(file: &[u8]) -> u64 {
 /// (see `tools/bake`): low bytes, then high bytes.
 fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
     let count = side * side;
-    let (low, high) = (r.take(count)?, r.take(count)?);
+    let (low, high) = r.take(2 * count)?.split_at(count);
     let mut cm = vec![0u16; count];
     for j in 0..side {
         for i in 0..side {
@@ -938,18 +938,96 @@ fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
     Ok(cm)
 }
 
-/// Little-endian reader over the baked file; reading past its end is an error (a file
-/// cut short or not a map), never a panic: a map may come from a server.
-struct Bytes<'a>(&'a [u8]);
+/// Little-endian reader over the baked file as it inflates: only what's read next is held
+/// inflated, a piece of `INFLATE_PIECE` at a time (the whole file inflated would be the
+/// parse's biggest part). Reading past its end is an error (a file cut short or not a
+/// map), never a panic: a map may come from a server.
+struct Bytes<'a> {
+    /// What's still to inflate.
+    input: &'a [u8],
+    state: Box<miniz_oxide::inflate::stream::InflateState>,
+    /// Inflated, read up to `at`.
+    held: Vec<u8>,
+    at: usize,
+    /// How many bytes were inflated, and whether the file's end was.
+    inflated: usize,
+    end: bool,
+}
 
 /// Why a file that inflated isn't a whole map.
 const CUT_SHORT: &str = "the file ends too soon";
+/// Why a file doesn't inflate.
+const CORRUPT: &str = "the file is corrupt";
+/// How much `Bytes` inflates at a time (bytes).
+const INFLATE_PIECE: usize = 1 << 18;
 
 impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let (head, rest) = self.0.split_at_checked(n).ok_or(CUT_SHORT)?;
-        self.0 = rest;
-        Ok(head)
+    fn new(file: &'a [u8]) -> Self {
+        Self {
+            input: file,
+            state: miniz_oxide::inflate::stream::InflateState::new_boxed(
+                miniz_oxide::DataFormat::Zlib,
+            ),
+            held: Vec::new(),
+            at: 0,
+            inflated: 0,
+            end: false,
+        }
+    }
+
+    /// Whether `n` more bytes follow (inflating as far as that, so a damaged count can't
+    /// ask for more than there is); an error if the file doesn't inflate or inflates to
+    /// more than `MOST_INFLATED`.
+    fn ahead(&mut self, n: usize) -> Result<bool, String> {
+        use miniz_oxide::{MZFlush, MZStatus, inflate::stream::inflate};
+        if self.held.len() - self.at >= n {
+            return Ok(true);
+        }
+        if n > MOST_INFLATED {
+            return Ok(false);
+        }
+        self.held.drain(..self.at);
+        self.at = 0;
+        while self.held.len() < n && !self.end {
+            let old = self.held.len();
+            self.held.resize(old + (n - old).max(INFLATE_PIECE), 0);
+            let result = inflate(
+                &mut self.state,
+                self.input,
+                &mut self.held[old..],
+                MZFlush::None,
+            );
+            self.input = &self.input[result.bytes_consumed..];
+            self.held.truncate(old + result.bytes_written);
+            self.inflated += result.bytes_written;
+            match result.status {
+                Ok(MZStatus::StreamEnd) => self.end = true,
+                Ok(_) if result.bytes_written > 0 || result.bytes_consumed > 0 => {}
+                _ => return Err(CORRUPT.into()),
+            }
+            if self.inflated > MOST_INFLATED {
+                return Err(CORRUPT.into());
+            }
+        }
+        Ok(self.held.len() >= n)
+    }
+
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        if !self.ahead(n)? {
+            return Err(CUT_SHORT.into());
+        }
+        self.at += n;
+        Ok(&self.held[self.at - n..self.at])
+    }
+
+    /// Inflates the rest, to the file's end and its checksum: a file damaged past what
+    /// was read is still an error.
+    fn finish(&mut self) -> Result<(), String> {
+        while !self.end {
+            self.at = self.held.len();
+            self.ahead(INFLATE_PIECE)?;
+        }
+        Ok(())
     }
 
     fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
@@ -986,7 +1064,7 @@ impl<'a> Bytes<'a> {
     /// rest of the file holds (so a damaged count can't ask for more than there is).
     fn count(&mut self, least: usize) -> Result<usize, String> {
         let count = self.u32()? as usize;
-        if count.saturating_mul(least) > self.0.len() {
+        if !self.ahead(count.saturating_mul(least))? {
             return Err(CUT_SHORT.into());
         }
         Ok(count)
@@ -1488,9 +1566,7 @@ mod tests {
     #[test]
     fn every_vertex_reads_the_height_of_a_list_of_them_all() {
         let terrain = Terrain::baked();
-        let inflated =
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(BAKED, MOST_INFLATED).unwrap();
-        let mut r = Bytes(&inflated);
+        let mut r = Bytes::new(BAKED);
         // The header (as `parse` reads it) up to the rectangle's size and its mask.
         r.take(4 + 4 + 4).unwrap();
         let n = r.u32().unwrap() as usize;

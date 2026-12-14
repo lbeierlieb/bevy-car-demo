@@ -27,8 +27,9 @@ pub const MOST_WINDOW: u32 = 16;
 /// How many bytes of maps the server sends a second, all downloads together: a download
 /// mustn't crowd out the states the players are sent.
 pub const RATE: f64 = 4.0 * 1024.0 * 1024.0;
-/// The largest map and piece a game takes (bytes).
-const MOST_SIZE: u32 = 64 << 20;
+/// The largest map and piece a game takes (bytes; Gerach's map is 45.5 MiB, room to grow
+/// while the native game takes it whole).
+const MOST_SIZE: u32 = 192 << 20;
 const MOST_PIECE: u32 = 1 << 19;
 /// How many maps are kept in the cache (the latest used).
 pub const KEPT: usize = 3;

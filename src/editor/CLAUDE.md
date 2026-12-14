@@ -353,7 +353,7 @@ in; solid trunks and hedges; the game still grows its own trees in forest and sc
 
 `src/terrain.rs` has `Terrain`, its chunks and `Layout`, the heights, what the ground is
 (`Terrain::ground`) and the constants. The rest is in `src/terrain/`: `file.rs` (reading
-the map file), `fixtures.rs` (the made-up terrains: `Terrain::flat`, `Terrain::empty`,
+the map file, inflated as it's read: never whole), `fixtures.rs` (the made-up terrains: `Terrain::flat`, `Terrain::empty`,
 the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRibbons`,
 `Strip`, the clipping), `bridges.rs`, `corners.rs`, `cut.rs`, `water.rs`, `edge.rs`,
 `grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `lots.rs`,
