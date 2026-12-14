@@ -273,7 +273,7 @@ settled with the user.
 
 ## Not done yet, limitations
 
-Optimisations the user approved, to do after streaming (phase 9 in `docs/world-detail.md`):
+Optimisations the user approved, to do now that the map streams:
 
 - The map view (M) draws every road point each frame (`src/map.rs`): simplified roads
   per zoom, clipped to the screen (the user finds the map laggy).
@@ -287,10 +287,21 @@ Optimisations the user approved, to do after streaming (phase 9 in `docs/world-d
 - Far moves aren't announced before the server makes them (a round's start, the end of
   a rescue, watching another player): a streamed game holds the car there until its
   groups come; telling the place first would let it prefetch ("The fetcher").
-- The web's streaming never ran in a browser: `fetch`, reading the layer and the
-  batches in the frame (some 170 ms each, estimated), CORS-free same-origin `/map/`
-  ("The fetcher"; the Web Worker of phase 9.3 takes the batches off the frame).
-- Local play for players (user's decision, `docs/world-detail.md` phase 9): bundles
+- The web's join never ran in a browser here (WebTransport needs a real certificate):
+  only the page starting (the game, the Worker connected) and the Worker on its own
+  (headless Chromium from nixpkgs: the layer, groups and chunks built and handed back)
+  were tried; the web's frame costs of a batch (`map_stream::STEP_BUDGET`) are estimated
+  from native (`InFrame`). Try a join on the deployed server.
+- On the web the layer's read (`Loaded::streamed`, about 0.55 s natively, 1–1.4 s in
+  wasm) holds the page up once while joining (the screen says "Loading"); the Worker
+  reads it too. Its peak (146 MiB, `find_meetings` and `join_ends` over every road
+  point; the layer could carry `meets` and `joins`) stays in both wasm heaps.
+- After a far move the web's near ring comes from the Worker a few frames later than
+  natively (asked for first; natively the frame waits for it): a hole for those frames
+  where the groups were already here ("The map's chunks" in the `visuals` skill).
+- Natively the scenery's `Parts::again` (about 10 ms) runs on the frame after each
+  batch of groups; it could go on a thread.
+- Local play for players (user's decision): bundles
   shipping the server binary, a small web server for the map's layer and groups, and a
   launcher script starting both, then the game pointed at localhost; the dev shell has
   this as `tools/dev/run-local.sh` (python's `http.server`, `CAR_SIM_JOIN`).

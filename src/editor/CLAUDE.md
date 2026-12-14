@@ -609,9 +609,9 @@ full-window map, the real country greyed round it (`overview`, an Overpass query
 
 ### Streaming the map
 
-The game is to stream the map in groups of `stream::GROUP` × `GROUP` chunks (of the
-rectangle, from its corner) instead of the whole file, in every build (see
-`docs/world-detail.md`, phase 9; user's decision). The server and the editors keep the
+The game streams the map in groups of `stream::GROUP` × `GROUP` chunks (of the
+rectangle, from its corner) instead of the whole file, in every build (user's decision;
+no persistent cache of meshes or groups, user's decision: plain HTTP caching only). The server and the editors keep the
 whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/write.rs`,
 `stream/read.rs`, `stream/overview.rs`. Streamed or not is asked of the map
 (`Terrain::is_streamed`, `overview`), never of the target.

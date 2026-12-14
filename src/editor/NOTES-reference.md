@@ -246,9 +246,15 @@ structures: the road grid's runs, heights in centimetres).
 | the whole map, `parse` and `obstacles::build` (1.77 M) | 321 MiB | 340 MiB | 3.3 s |
 
 Files: 861 groups, median 52 KB, the largest 324 KB, together 51.7 MiB (152 MiB
-inflated); the layer 7.1 MiB (14.9 MiB inflated), of it the overview 0.45 MiB (3.4 MiB
+inflated); the layer 7.2 MiB (15.3 MiB inflated), of it the overview 0.56 MiB (3.8 MiB
 inflated: the map view's image 3.2 MiB of bytes, 10 885 houses, 350 tall things, 46
-churches, 68 light heads, 916 parking spots); before the overview 6.6 MiB.
+churches, the houses' middles, the lined roads' clearances, 68 light heads, 916 parking
+spots); before the overview 6.6 MiB.
+
+The whole map file (version 46, 45.5 MiB, 148 MiB inflated) by section, inflated →
+compressed alone: chunks' heights and classes 68.4 → 17.6 MiB, tint 44.3 → 13.4, lakes
+9.7 → 0.7, roads 7.4 → 3.5, building shapes 7.8 → 2.1, fences 6.3 → 5.2, corners 1.3 →
+1.1, the rest 2.9 → 1.7; every chunk compressed alone, median 2.9 KB.
 
 Per group coming or going, with the 256 chunks round the spawn here
 (`stream_update_costs`, ignored, in `scenery.rs`; natively, the web's about twice):
@@ -277,6 +283,14 @@ took over 3 ms natively (the budget's 1 ms and the step that passes it: a group'
 obstacles are made a piece at a time, a file inflated a piece at a time; the web about
 1.5–2.5 times: 4.5–7.5 ms, an estimate).
 
+**The web's Worker** (`scenery::worker`; natively a `worker::Builder`, `worker_memory`,
+ignored, release-dev; wasm32 within a few %): the layer and its parts 57 MiB held, 153
+MiB at its peak (`from_layer`'s: the wasm heap keeps it), 0.9 s; the 25 groups within the
+load ring and their parts again 9.5 MiB more (19 at the peak), 38 ms; a village chunk's
+build 18 ms, 4.8 MB handed back. The main thread keeps no `Parts` then (some 12 MiB and
+more per group). A chunk as arrays (`a_chunk_written_as_arrays_reads_back_the_same`,
+every 40th group's chunks): 1.3 MB on average, written in 0.5 ms, read in 0.15 ms (on
+the main thread, besides copying it in from the transferred buffer).
 ## Mapping guide: the tags the bake reads
 
 `bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,
@@ -403,9 +417,8 @@ obstacles are made a piece at a time, a file inflated a piece at a time; the web
   untagged is drawn as a 2 m mesh fence; an outline that's no barrier (and not lined by
   mapped ones) gets one, open where roads and paths cross it and at a `barrier=gate`
   node on it (else at its point nearest a road for cars).
-- **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
-  doesn't read them yet but for the objects, tall things, power lines, pitches,
-  cemeteries and solar above): `bake detail` brought them into the map file (`detail::KINDS` says
+- **The world's detail** (the bake reads them for the objects, tall things, power
+  lines, pitches, cemeteries and solar above; the rest are kept, unread): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),
