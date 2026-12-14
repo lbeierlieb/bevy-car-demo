@@ -94,7 +94,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&42u32.to_le_bytes());
+        out.extend_from_slice(&43u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
@@ -140,8 +140,8 @@ impl Terrain {
         }
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things in gardens, lanterns, power
-        // lines' supports or spans, patches.
-        out.extend_from_slice(&[0; 68]);
+        // lines' supports or spans, patches, roofs with solar panels.
+        out.extend_from_slice(&[0; 72]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 

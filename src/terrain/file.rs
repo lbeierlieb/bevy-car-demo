@@ -107,8 +107,9 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        // (A map of version 40 has no power lines, one of 41 no patches.)
-        if !(40..=42).contains(&version) {
+        // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
+        // roofs with solar panels.)
+        if !(40..=43).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -422,6 +423,7 @@ impl Terrain {
                 wall_colour,
                 front,
                 core,
+                solar: 0.0,
             });
         }
         let count = r.count(1 + 4 + 4)?;
@@ -613,6 +615,9 @@ impl Terrain {
         } else {
             Vec::new()
         };
+        if version >= 43 {
+            solar_roofs(&mut r, &mut buildings)?;
+        }
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
             cells_x,
@@ -749,6 +754,19 @@ fn patches(r: &mut Bytes, layout: &Layout) -> Result<Vec<super::Patch>, String> 
         });
     }
     Ok(out)
+}
+
+/// The roofs with solar panels: per roof its building (by its place in the list) and the
+/// share of its sun side they cover (of 255).
+fn solar_roofs(r: &mut Bytes, buildings: &mut [Building]) -> Result<(), String> {
+    for _ in 0..r.count(5)? {
+        let index = r.u32()? as usize;
+        let share = r.u8()?;
+        let building = (buildings.get_mut(index))
+            .ok_or_else(|| format!("no building {index} for solar panels"))?;
+        building.solar = f32::from(share) / 255.0;
+    }
+    Ok(())
 }
 
 /// A baked file's fingerprint (FNV-1a): players on a server must all drive the same map,
@@ -967,14 +985,14 @@ mod tests {
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
     /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree,
-    /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross, a lantern
-    /// and a power line's span between two poles.
+    /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross, a lantern,
+    /// a power line's span between two poles, a pitch and solar panels on the house.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
-        // parking lots, railway lines, drives, gates, things, lanterns, power lines or
-        // patches.
-        out.truncate(out.len() - 68);
+        // parking lots, railway lines, drives, gates, things, lanterns, power lines,
+        // patches or roofs with solar panels.
+        out.truncate(out.len() - 72);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -1078,6 +1096,10 @@ mod tests {
                 -90.0, -10.0, -60.0, -10.0, -60.0, 10.0, -90.0, 10.0, -90.0, -10.0,
             ],
         );
+        // Solar panels on the house's roof, half its sun side.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(128);
         out
     }
 
@@ -1097,6 +1119,8 @@ mod tests {
         assert_eq!(terrain.land_class(35.5, 10.0), PAVED);
         assert_eq!(terrain.surface(35.5, 10.0), Surface::Asphalt);
         assert_eq!(terrain.gates, vec![Vec2::new(25.0, 18.0)]);
+        // The house's solar panels.
+        assert_eq!(terrain.buildings[0].solar, 128.0 / 255.0);
         // And the shed and the cross, as written.
         assert_eq!(terrain.things.len(), 3);
         assert_eq!(terrain.things[0].kind, format::thing::SHED);

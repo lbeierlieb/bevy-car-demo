@@ -368,6 +368,8 @@ pub struct Building {
     pub front: Option<Vec2>,
     /// In a village's old core (near its church): some there are half-timbered.
     pub core: bool,
+    /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
+    pub solar: f32,
 }
 
 /// A bush or tree the bake placed: in a front garden (`gardens.rs`) or in the open

@@ -91,6 +91,11 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   (`Shell::of`), colours tagged or from palettes, half-timbering on some houses in an
   old core (the bake's `Building::core`: near a church). Every choice is hashed from the
   OSM id (`roll`).
+- Solar panels on the roofs the map file lists (`Building::solar`): `House::solar`
+  lays a block of modules on the face `House::sun_face` picks (a long side facing true
+  south best, a skillion's slope, a mansard's upper roof), a little over it as
+  `House::roof` builds it; tilted rows on a flat roof. Both levels (the `Panels` layer);
+  a roof shape that changes (LoD2 roofs) must give `sun_face` its faces.
 - Windows: the door's place is left free on the side facing the road
   (`Building::front`); unlit glass is in the objects mesh, the share that glows at night
   in a chunk mesh of its own with the glowing material, the same on both levels.

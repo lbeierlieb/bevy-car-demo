@@ -42,6 +42,7 @@ mod rails;
 mod roads;
 mod sidewalks;
 mod smooth;
+mod solar;
 mod split;
 mod sport;
 mod survey;
@@ -1444,6 +1445,35 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         "{outlines} building outlines, {split_outlines} of them split: {} houses",
         buildings.len()
     );
+    // Solar parks and rooftop panels (`solar.rs`): the parks' ground is meadow, an
+    // untagged fence round one a mesh fence.
+    let solar = {
+        let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
+        solar::find(&osm, &frame, &outlines, &|p| chunks.has(p))
+    };
+    for (id, ring) in solar.grounds() {
+        areas.push(Area {
+            class: class::MEADOW,
+            id,
+            field: None,
+            rings: vec![ring.clone()],
+            first: false,
+            lot: false,
+        });
+    }
+    for f in &mut fence_list {
+        if solar.park_fences.binary_search(&f.way).is_ok()
+            && f.kind == fences::FenceKind::Rails
+            && f.height == fences::UNTAGGED
+        {
+            (f.kind, f.height) = (fences::FenceKind::Metal, solar::FENCE);
+        }
+    }
+    eprintln!(
+        "{} solar parks, {} roofs with panels",
+        solar.parks.len(),
+        solar.roofs.len()
+    );
     let paths: Vec<&Road> = roads.iter().filter(|r| r.path).collect();
     let path_length: f64 = (paths.iter().flat_map(|r| r.points.windows(2)))
         .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
@@ -1840,8 +1870,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         wayside.extend(sport.wayside);
         let cemeteries = cemetery::cemeteries(&osm, &frame, &mut placer);
         wayside.extend(cemeteries.wayside);
+        // The solar parks' kiosks, tables and fences.
+        let parks = solar::place(&solar, &frame, &mut placer);
+        eprintln!(
+            "{} solar parks with {} tables; tables that couldn't stand: {:?}",
+            parks.parks, parks.tables, parks.dropped
+        );
+        wayside.extend(parks.wayside);
+        generated.extend(parks.fences);
         let mut patches = sport.patches;
-        // (The open country keeps off the pitches and cemeteries.)
+        // (The open country keeps off the pitches, cemeteries and solar parks.)
         let keep_off: Vec<Vec<Point>> = (patches.iter().map(|p| p.rings[0].clone()))
             .chain(cemeteries.outlines)
             .collect();
@@ -1898,9 +1936,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             lanterns::lanterns(&map, &all, &plots.gates, &fences, &placed, &plants, &races);
         // (The lanterns and objects standing in a fence's line: a gap in it.)
         let mut standing = lanterns::poles(&lanterns);
-        standing
-            .extend((wayside.things.iter()).map(|t| (t.at, format::thing::REACH[t.kind as usize])));
+        // (Not the solar tables: they keep off their park's fence.)
+        standing.extend(
+            (wayside.things.iter())
+                .filter(|t| usize::from(t.kind) < format::thing::SOLAR)
+                .map(|t| (t.at, format::thing::REACH[t.kind as usize])),
+        );
         let generated = lanterns::cut_gaps(generated, &standing);
+        let keep_off: Vec<Vec<Point>> = (keep_off.into_iter())
+            .chain(solar.grounds().map(|(_, ring)| ring.clone()))
+            .collect();
         (
             plots,
             gardens,
@@ -2152,7 +2197,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
     for t in things
         .iter()
-        .filter(|t| t.kind as usize >= format::thing::GRAVES)
+        .filter(|t| (format::thing::GRAVES..format::thing::SOLAR).contains(&(t.kind as usize)))
     {
         refine(t.at, 4.0, STEP_DETAIL);
     }
@@ -2493,7 +2538,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // middle x, z, the way its length runs (radians from x towards z), its length and
     // width f32, a running track's inner edge (closed; its lanes on its left) point count
     // u32 and points (x, z) f32, ring count u32, then per ring (closed; filled even-odd)
-    // point count u32, points (x, z) f32.
+    // point count u32, points (x, z) f32,
+    // roof count u32, then per roof with solar panels (`solar.rs`): its building u32 (by
+    // its place among the buildings), the share of its sun side's roof they cover u8 (of
+    // 255).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2524,7 +2572,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&42u32.to_le_bytes());
+    put(&43u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2824,6 +2872,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for ring in &patch.rings {
             polyline(&mut put, ring);
         }
+    }
+    put(&(solar.roofs.len() as u32).to_le_bytes());
+    for &(building, share) in &solar.roofs {
+        put(&(building as u32).to_le_bytes());
+        put(&[(share * 255.0).round().clamp(1.0, 255.0) as u8]);
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

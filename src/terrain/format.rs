@@ -207,7 +207,17 @@ pub mod thing {
     pub const DOUBLE_GRAVE: u8 = 43;
     /// An urn grave: a small square plot.
     pub const URN_GRAVE: u8 = 44;
-    pub const KINDS: usize = 45;
+    /// The kinds from this on are the solar parks' tables (the bake's `solar.rs`,
+    /// `format::solar`): a row of panels on posts, its axis along the row, its front (the
+    /// low edge) facing south, its height the panels' high edge over the ground; variant
+    /// its module columns less one (its length, `half`). Solid as one box: the low edge
+    /// is too low to drive under.
+    pub const SOLAR: usize = 45;
+    /// A table two modules high.
+    pub const TABLE: u8 = 45;
+    /// A table three modules high.
+    pub const LARGE_TABLE: u8 = 46;
+    pub const KINDS: usize = 47;
     /// A turbine's variant counts its rotor's diameter in steps of this (m).
     pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
@@ -261,20 +271,69 @@ pub mod thing {
         [0.95, 0.45, 1.2],
         [0.95, 0.95, 1.2],
         [0.4, 0.4, 0.9],
+        [9.2, 1.63, 2.3],
+        [9.2, 2.45, 3.0],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
         0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5, 4.0, 0.6, 1.3,
-        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6,
+        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6, 9.4, 9.6,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
-        1, 1, 128, 12, 12, 4, 1, 2, 1, 1, 2, 1, 128, 128, 128,
+        1, 1, 128, 12, 12, 4, 1, 2, 1, 1, 2, 1, 128, 128, 128, 16, 16,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;
+
+    /// A thing's solid box (as `BOX`), its length by its variant where that sets it (a
+    /// solar table's columns).
+    pub fn half(kind: u8, variant: u8) -> [f64; 3] {
+        let mut b = BOX[kind as usize];
+        if usize::from(kind) >= SOLAR {
+            b[0] = (f64::from(variant) + 1.0) * super::solar::COLUMN / 2.0;
+        }
+        b
+    }
+}
+
+/// Solar parks' tables and rooftop panels: the bake's `solar.rs` lays the tables out (its
+/// `format::thing::SOLAR` kinds), the game's `things/solar.rs` draws them, and the panels
+/// on the roofs the file lists (`buildings.rs`).
+pub mod solar {
+    /// A module column's width along a table: a portrait module and its gap (m).
+    pub const COLUMN: f64 = 1.15;
+    /// The most columns a table has.
+    pub const COLUMNS: u8 = 16;
+    /// A module's height up the table (portrait) and the gap between modules (m).
+    pub const MODULE: f64 = 1.72;
+    pub const GAP: f64 = 0.02;
+    /// The panels' low edge over the ground (m).
+    pub const LOW: f64 = 0.8;
+    /// The range a park's tables' tilt is hashed in (degrees).
+    pub const TILT: (f64, f64) = (20.0, 25.0);
+
+    /// How many modules high a table of `kind` is.
+    pub fn modules(kind: u8) -> u8 {
+        if kind == super::thing::LARGE_TABLE {
+            3
+        } else {
+            2
+        }
+    }
+
+    /// The length of a table of `kind` up its slope (m).
+    pub fn slope(kind: u8) -> f64 {
+        let n = f64::from(modules(kind));
+        n * MODULE + (n - 1.0) * GAP
+    }
+
+    /// A table's tilt (radians) from its height (its high edge's over the ground).
+    pub fn tilt(kind: u8, height: f64) -> f64 {
+        ((height - LOW) / slope(kind)).clamp(0.0, 1.0).asin()
+    }
 }
 
 /// Sport pitches, running tracks and cemeteries' paths: patches of ground of their own

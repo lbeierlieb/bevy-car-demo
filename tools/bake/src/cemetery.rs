@@ -404,7 +404,7 @@ fn lay_out(id: u64, ring: &[Point], gates: &[Point], placer: &mut Placer, out: &
                     continue;
                 }
                 misses = 0;
-                let graves = |k: u8| (thing::GRAVES..thing::KINDS).contains(&usize::from(k));
+                let graves = |k: u8| (thing::GRAVES..thing::SOLAR).contains(&usize::from(k));
                 if r < EMPTY || placer.why_not_among(&grave, graves).is_some() {
                     continue;
                 }

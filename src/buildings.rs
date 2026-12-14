@@ -9,7 +9,9 @@
 //! roof's shape, the kinds' shapes: a church's tower, a barn's height) and detailed
 //! (adds window frames and sills, doors, shutters, window boxes, chimneys, dormers,
 //! half-timbering beams and gutters). The glass is the same in both (shared, so the lit
-//! windows at night don't depend on it).
+//! windows at night don't depend on it), and so are the solar panels on the roofs the map
+//! lists (`Building::solar`, `House::solar`: laid on the roof's sun side as `House::roof`
+//! builds it; rows tilted south on a flat roof).
 
 use std::f32::consts::PI;
 
@@ -205,14 +207,16 @@ pub struct Buildings {
 }
 
 /// Where a chunk's houses go: the glass (both levels; lit windows on their own), the
-/// simple houses, the detailed ones (none on the simple setting), and what casts the
-/// detailed houses' shadows (`House::caster`, if wanted).
+/// simple houses, the detailed ones (none on the simple setting), what casts the
+/// detailed houses' shadows (`House::caster`, if wanted), and the solar panels on roofs
+/// (both levels; the modules' frames go with the detailed houses).
 pub struct HouseMeshes<'a> {
     pub glass: &'a mut FlatMesh,
     pub lit: &'a mut FlatMesh,
     pub simple: &'a mut FlatMesh,
     pub detailed: Option<&'a mut FlatMesh>,
     pub caster: Option<&'a mut FlatMesh>,
+    pub panels: &'a mut FlatMesh,
 }
 
 impl Buildings {
@@ -244,6 +248,10 @@ impl Buildings {
                 if let Some(caster) = out.caster.as_deref_mut() {
                     house.shell(caster);
                     house.roof_details(caster);
+                }
+                if building.solar > 0.0 {
+                    let south = crate::things::solar::south(terrain, house.shell.footprint.center);
+                    house.solar(south, out.panels, out.detailed.as_deref_mut());
                 }
             }
         }
@@ -841,6 +849,190 @@ impl<'a> House<'a> {
         }
     }
 
+    /// The roof face the solar panels lie on, facing `south` best: a long side of a
+    /// pitched roof (a mansard's upper roof), a skillion's one slope; `None` for a flat
+    /// roof.
+    fn sun_face(&self, south: Vec2) -> Option<RoofFace> {
+        let shell = &self.shell;
+        let f = &shell.footprint;
+        let (half_l, half_w) = (f.length / 2.0, f.width / 2.0);
+        let s = if f.axis.perp().dot(south) >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let (out, eave, top, y0, rise, hip) = match shell.roof {
+            RoofShape::Flat => return None,
+            // (High along +perp: its slope faces −perp.)
+            RoofShape::Skillion => (-1.0, -half_w, half_w, 0.0, shell.roof_rise(), 0.0),
+            RoofShape::Mansard => {
+                let (inset, lower) = (half_w * 0.3, half_w * 0.3 * 2.5);
+                let w = half_w - inset;
+                (s, s * w, 0.0, lower, w * 0.35, w)
+            }
+            RoofShape::Gabled => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.0),
+            RoofShape::HalfHipped => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.4),
+            RoofShape::Hipped | RoofShape::Pyramidal => {
+                (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, half_w)
+            }
+        };
+        let half_l = match shell.roof {
+            RoofShape::Mansard => half_l - half_w * 0.3,
+            _ => half_l,
+        };
+        Some(RoofFace {
+            centre: f.center,
+            axis: f.axis,
+            across: f.axis.perp(),
+            out,
+            eave,
+            top,
+            y0: shell.top + y0,
+            rise,
+            half_l,
+            // The hips take this much of the length at the top, none at the eave (for a
+            // half-hipped roof from its knee up: approximated over the whole slope).
+            hip: hip
+                * if shell.roof == RoofShape::HalfHipped {
+                    0.4
+                } else {
+                    1.0
+                },
+        })
+    }
+
+    /// The solar panels on the roof (`Building::solar` of its face towards `south`), a
+    /// little over it: modules in a block on a pitched face, rows tilted south on a flat
+    /// roof. `detailed` takes the modules' frames.
+    fn solar(&self, south: Vec2, panels: &mut FlatMesh, detailed: Option<&mut FlatMesh>) {
+        use crate::things::solar::{CELLS, FRAME, RIM, RIMS, THICK};
+        const MODULE: Vec2 = Vec2::new(1.13, 1.72);
+        const LIFT: f32 = 0.12;
+        let share = self.building.solar;
+        let mut lines = detailed;
+        // One block of `n` × `m` modules: its corners (a, t) to (a, t) on `face`.
+        let mut block = |corners: [Vec3; 4], up: Vec3, n: usize, m: usize| {
+            let under = corners.map(|p| p - up * THICK);
+            panels.facing([corners[0], corners[1], corners[2]], CELLS, up);
+            panels.facing([corners[0], corners[2], corners[3]], CELLS, up);
+            let middle = (corners[0] + corners[2]) / 2.0 - up * THICK / 2.0;
+            for k in 0..4 {
+                let (a, b) = (k, (k + 1) % 4);
+                let q = [corners[a], corners[b], under[b], under[a]];
+                let out = (q[0] + q[1]) / 2.0 - middle;
+                panels.facing([q[0], q[1], q[2]], FRAME, out);
+                panels.facing([q[0], q[2], q[3]], FRAME, out);
+            }
+            if let Some(lines) = lines.as_deref_mut() {
+                let lift = up * 0.006;
+                let (along, upward) = (corners[1] - corners[0], corners[3] - corners[0]);
+                for k in 1..n {
+                    let c = corners[0] + along * k as f32 / n as f32 + lift;
+                    let w = along.normalize() * RIM;
+                    let q = [c - w, c + w, c + w + upward, c - w + upward];
+                    lines.facing([q[0], q[1], q[2]], RIMS, up);
+                    lines.facing([q[0], q[2], q[3]], RIMS, up);
+                }
+                for k in 1..m {
+                    let c = corners[0] + upward * k as f32 / m as f32 + lift;
+                    let w = upward.normalize() * RIM;
+                    let q = [c - w, c - w + along, c + w + along, c + w];
+                    lines.facing([q[0], q[1], q[2]], RIMS, up);
+                    lines.facing([q[0], q[2], q[3]], RIMS, up);
+                }
+            }
+        };
+        let Some(face) = self.sun_face(south) else {
+            // A flat roof: rows of landscape modules tilted south across it.
+            let f = &self.shell.footprint;
+            let tilt = 12f32.to_radians();
+            let (depth, rise) = (MODULE.x * tilt.cos(), MODULE.x * tilt.sin());
+            let pitch = depth + 2.5 * rise + 0.3;
+            let east = Vec2::new(-south.y, south.x);
+            // The roof less a margin, in (east, south) terms.
+            let corners = f.corners();
+            let span = |dir: Vec2| {
+                let d = corners.map(|c| (c - f.center).dot(dir));
+                (d.iter().copied().fold(f32::MAX, f32::min) + 0.8)
+                    ..(d.iter().copied().fold(f32::MIN, f32::max) - 0.8)
+            };
+            let (u, v) = (span(east), span(south));
+            let inside = |p: Vec2| {
+                let d = p - f.center;
+                d.dot(f.axis).abs() < f.length / 2.0 - 0.8
+                    && d.dot(f.axis.perp()).abs() < f.width / 2.0 - 0.8
+            };
+            let rows = ((v.end - v.start - depth) / pitch).floor().max(-1.0) as i32 + 1;
+            let used = (rows as f32 * share).ceil() as i32;
+            let top = self.shell.top + LIFT;
+            for r in 0..used.min(rows) {
+                // From the south edge northwards; each row's modules where both its ends
+                // lie on the roof.
+                let front = v.end - r as f32 * pitch;
+                let n = ((u.end - u.start) / MODULE.y).floor() as usize;
+                let (mut first, mut count) = (None, 0);
+                for k in 0..=n {
+                    let a = u.start + (k as f32 + 0.5) * MODULE.y;
+                    let ok = k < n
+                        && [front, front - depth].iter().all(|&w| {
+                            inside(f.center + east * (a - 0.5 * MODULE.y) + south * w)
+                                && inside(f.center + east * (a + 0.5 * MODULE.y) + south * w)
+                        });
+                    if ok {
+                        first.get_or_insert(k);
+                        count += 1;
+                    } else if let Some(k0) = first.take() {
+                        let a0 = u.start + k0 as f32 * MODULE.y;
+                        let a1 = a0 + count as f32 * MODULE.y;
+                        let p = |a: f32, w: f32, y: f32| {
+                            let q = f.center + east * a + south * w;
+                            Vec3::new(q.x, top + y, q.y)
+                        };
+                        let up = Vec3::new(south.x * rise, depth, south.y * rise).normalize();
+                        block(
+                            [
+                                p(a0, front, 0.0),
+                                p(a1, front, 0.0),
+                                p(a1, front - depth, rise),
+                                p(a0, front - depth, rise),
+                            ],
+                            up,
+                            count,
+                            1,
+                        );
+                        count = 0;
+                    }
+                }
+            }
+            return;
+        };
+        // A block on the face: from `T0` up, as many modules up as fit to `T1`, along as
+        // many as the share asks (centred).
+        const T0: f32 = 0.12;
+        const T1: f32 = 0.88;
+        let slope = Vec2::new(face.eave - face.top, face.rise).length();
+        let m = ((T1 - T0) * slope / MODULE.y).floor() as usize;
+        if m == 0 {
+            return;
+        }
+        let t1 = T0 + m as f32 * MODULE.y / slope;
+        let room = face.half_l - face.hip * t1 - 0.4;
+        let wanted = share * face.half_l / (T1 - T0);
+        let n = ((2.0 * wanted.min(room)) / MODULE.x).floor() as usize;
+        if n == 0 {
+            return;
+        }
+        let a = n as f32 * MODULE.x / 2.0;
+        let up = face.normal();
+        let corners = [
+            face.at(-a, T0) + up * LIFT,
+            face.at(a, T0) + up * LIFT,
+            face.at(a, t1) + up * LIFT,
+            face.at(-a, t1) + up * LIFT,
+        ];
+        block(corners, up, n, m);
+    }
+
     /// What the detailed level adds.
     fn details(&self, mesh: &mut FlatMesh) {
         let b = self.building;
@@ -1202,6 +1394,38 @@ fn at(p: Vec2, y: f32) -> Vec3 {
     Vec3::new(p.x, y, p.y)
 }
 
+/// A roof's plane face: across the house from `eave` (`y0`) to `top` (`rise` higher),
+/// both measured along `across` from the middle; `out` the side it faces (±`across`);
+/// `half_l` along the axis at the eave, less `hip` at the top.
+struct RoofFace {
+    centre: Vec2,
+    axis: Vec2,
+    across: Vec2,
+    out: f32,
+    eave: f32,
+    top: f32,
+    y0: f32,
+    rise: f32,
+    half_l: f32,
+    hip: f32,
+}
+
+impl RoofFace {
+    /// The point `a` along the axis, `t` of the way from the eave to the top.
+    fn at(&self, a: f32, t: f32) -> Vec3 {
+        let p =
+            self.centre + self.axis * a + self.across * (self.eave + (self.top - self.eave) * t);
+        Vec3::new(p.x, self.y0 + self.rise * t, p.y)
+    }
+
+    /// Its outward normal.
+    fn normal(&self) -> Vec3 {
+        let run = (self.top - self.eave).abs();
+        let o = self.across * self.out;
+        Vec3::new(o.x * self.rise, run, o.y * self.rise).normalize()
+    }
+}
+
 fn centroid(q: &[Vec3; 4]) -> Vec3 {
     (q[0] + q[1] + q[2] + q[3]) / 4.0
 }
@@ -1388,6 +1612,7 @@ mod tests {
             wall_colour: None,
             front: Some(Vec2::Y),
             core: true,
+            solar: 0.0,
         }
     }
 
@@ -1445,6 +1670,7 @@ mod tests {
         let build = |detailed: bool| {
             let start = std::time::Instant::now();
             let (mut glass, mut lit, mut simple, mut detail) = Default::default();
+            let mut panels = FlatMesh::default();
             for _ in 0..10 {
                 (glass, lit, simple, detail) = Default::default();
                 buildings.mesh(
@@ -1456,6 +1682,7 @@ mod tests {
                         simple: &mut simple,
                         detailed: detailed.then_some(&mut detail),
                         caster: None,
+                        panels: &mut panels,
                     },
                 );
             }
@@ -1474,6 +1701,68 @@ mod tests {
              detailed {detailed} more in {detailed_ms:.2} ms (both levels)",
             buildings.by_chunk[chunk].len()
         );
+    }
+
+    /// Solar panels on every roof shape: on the roof's sun side (south here, a pitched
+    /// roof turned either way), over the roof, within the walls; the detailed level adds
+    /// the modules' frames.
+    #[test]
+    fn solar_panels_lie_on_every_roof_shape() {
+        let terrain = Terrain::flat();
+        let shapes = [
+            RoofShape::Flat,
+            RoofShape::Gabled,
+            RoofShape::Hipped,
+            RoofShape::HalfHipped,
+            RoofShape::Mansard,
+            RoofShape::Skillion,
+            RoofShape::Pyramidal,
+        ];
+        for shape in shapes {
+            for (length, width) in [(14.0, 9.0), (9.0, 14.0)] {
+                let mut b = building(BuildingKind::House, &rect(length, width), 7);
+                (b.roof, b.solar) = (Some(shape), 0.5);
+                let house = House::of(&terrain, &b).unwrap();
+                let south = Vec2::Y;
+                let (mut panels, mut lines) = Default::default();
+                house.solar(south, &mut panels, Some(&mut lines));
+                let what = format!("{shape:?} {length}x{width}");
+                assert!(panels.triangles() >= 10, "{what}: {}", panels.triangles());
+                assert!(lines.triangles() >= 2, "{what}");
+                let f = &house.shell.footprint;
+                for p in &panels.positions {
+                    let d = Vec2::new(p[0], p[2]) - f.center;
+                    assert!(p[1] > house.shell.top, "{what}: {p:?} under the eaves");
+                    assert!(d.dot(f.axis).abs() < f.length / 2.0, "{what}: {p:?}");
+                    assert!(d.dot(f.axis.perp()).abs() < f.width / 2.0, "{what}: {p:?}");
+                }
+                // A pitched roof's panels on its southern side, facing south (a house
+                // along the meridian: on one of its sides, east or west).
+                if length < width && !matches!(shape, RoofShape::Flat | RoofShape::Skillion) {
+                    let n = Vec3::from(panels.normals[0]);
+                    assert!(n.x.abs() > 0.1 && n.z.abs() < 0.01, "{what}: {n:?}");
+                } else if !matches!(shape, RoofShape::Flat | RoofShape::Skillion) {
+                    let n = Vec3::from(panels.normals[0]);
+                    assert!(n.z > 0.1 && n.y > 0.3, "{what}: {n:?}");
+                    assert!(panels.positions.iter().all(|p| p[2] > f.center.y), "{what}");
+                }
+            }
+        }
+    }
+
+    /// Gerach's roofs with solar panels mapped on them: each draws them.
+    #[test]
+    fn gerachs_solar_roofs_have_panels() {
+        let terrain = Terrain::baked();
+        let roofs: Vec<&Building> = terrain.buildings.iter().filter(|b| b.solar > 0.0).collect();
+        assert!(roofs.len() >= 5, "{} roofs", roofs.len());
+        for b in roofs {
+            let house = House::of(&terrain, b).unwrap();
+            let south = crate::things::solar::south(&terrain, house.shell.footprint.center);
+            let mut panels = FlatMesh::default();
+            house.solar(south, &mut panels, None);
+            assert!(panels.triangles() >= 10, "{} {:?}", b.id, house.shell.roof);
+        }
     }
 
     /// The same id always looks the same; different ids differ.

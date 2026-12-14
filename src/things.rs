@@ -6,14 +6,15 @@
 //! tall things and the power's (`tall`: masts, towers, flagpoles, transformer stations,
 //! substations' yards, wind turbines; seen from afar, see its head), and power lines'
 //! supports (`power`: lattice towers, poles; their wires are `wires`'), the pitches'
-//! goals, nets, hoops and floodlights (`sport`, which paints their lines too) and the
-//! cemeteries' graves (`graves`). Simple
+//! goals, nets, hoops and floodlights (`sport`, which paints their lines too), the
+//! cemeteries' graves (`graves`) and the solar parks' tables (`solar`). Simple
 //! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
 //! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
 //! height), the same on the server and in the game, as the map is.
 
 pub mod graves;
 pub mod power;
+pub mod solar;
 pub mod sport;
 pub mod tall;
 mod wayside;
@@ -22,7 +23,7 @@ pub mod wires;
 use bevy::prelude::*;
 
 use crate::physics::collision::Upright;
-use crate::terrain::format::thing::{self, BOX};
+use crate::terrain::format::thing;
 use crate::terrain::{FlatMesh, Terrain};
 
 /// A placed thing: its kind (`format::thing`), its look (`format::thing::VARIANTS`), its
@@ -40,7 +41,7 @@ pub struct Thing {
 impl Thing {
     /// Its solid box's half length and half width, and its height.
     pub fn size(&self) -> (Vec2, f32) {
-        let [l, w, _] = BOX[self.kind as usize];
+        let [l, w, _] = thing::half(self.kind, self.variant);
         (Vec2::new(l as f32, w as f32), self.height)
     }
 
@@ -49,17 +50,38 @@ impl Thing {
     }
 }
 
-/// A thing's box for collisions: from below the ground to its top.
+/// A thing's box for collisions: from below the ground to its top (a solar table's from
+/// below its lowest corner: it's long, on sloping ground too).
 pub fn solid(terrain: &Terrain, thing: &Thing) -> Upright {
     let (half, height) = thing.size();
     let ground = terrain.sample(thing.at.x, thing.at.y).0;
+    let lowest = if solar::is_solar(thing.kind) {
+        let (a, s) = (thing.axis(), thing.axis().perp());
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .map(|(i, j)| thing.at + a * half.x * i + s * half.y * j)
+            .iter()
+            .map(|p| terrain.sample(p.x, p.y).0)
+            .fold(ground, f32::min)
+    } else {
+        ground
+    };
     Upright {
         center: thing.at,
         half,
-        bottom: ground - 0.5,
+        bottom: lowest - 0.5,
         top: ground + height,
         angle: thing.angle,
     }
+}
+
+/// Where a chunk's things go: the bulky ones, which cast shadows (`casts`), the graves
+/// (the scenery's `Small` layer: no shadows, seen from afar), the others (the `Fine`
+/// layer: drawn only near) and the solar tables' panels (the `Panels` layer).
+pub struct ThingMeshes<'a> {
+    pub casting: &'a mut FlatMesh,
+    pub low: &'a mut FlatMesh,
+    pub fine: &'a mut FlatMesh,
+    pub panels: &'a mut FlatMesh,
 }
 
 /// The things, by the chunk each one's middle is in.
@@ -76,27 +98,21 @@ impl Things {
         Self { by_chunk }
     }
 
-    /// The things of one chunk: the bulky ones, which cast shadows, into `casting`
-    /// (`casts`), the graves into `low` (the scenery's `Small` layer: no shadows, seen
-    /// from afar), the others into `small` (the `Fine` layer: drawn only near);
-    /// `detailed` as the houses (the objects' small pieces).
-    pub fn mesh(
-        &self,
-        terrain: &Terrain,
-        index: usize,
-        casting: &mut FlatMesh,
-        low: &mut FlatMesh,
-        small: &mut FlatMesh,
-        detailed: bool,
-    ) {
+    /// The things of one chunk into `out`; `detailed` as the houses (the objects' small
+    /// pieces).
+    pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut ThingMeshes, detailed: bool) {
         for &i in &self.by_chunk[index] {
             let thing = &terrain.things[i];
+            if solar::is_solar(thing.kind) {
+                solar::draw(terrain, thing, out.panels, out.fine, detailed);
+                continue;
+            }
             let mesh = if casts(thing.kind) {
-                &mut *casting
+                &mut *out.casting
             } else if graves::is_grave(thing.kind) {
-                &mut *low
+                &mut *out.low
             } else {
-                &mut *small
+                &mut *out.fine
             };
             draw(terrain, thing, i as u32, mesh, detailed);
         }
@@ -177,6 +193,12 @@ fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh, detailed:
     }
     if graves::is_grave(thing.kind) {
         graves::draw(terrain, thing, n, mesh, detailed);
+        return;
+    }
+    if solar::is_solar(thing.kind) {
+        let mut fine = FlatMesh::default();
+        solar::draw(terrain, thing, mesh, &mut fine, detailed);
+        mesh.append(fine);
         return;
     }
     let ground = terrain.sample(thing.at.x, thing.at.y).0;
@@ -648,8 +670,19 @@ mod tests {
                 }
             }
         }
-        // None overlaps another: each keeps its reach from the others'.
+        // None overlaps another: each keeps its reach from the others' (a solar table its
+        // box).
         let reach = |t: &Thing| thing::REACH[t.kind as usize] as f32;
+        let apart = |t: &Thing, u: &Thing| {
+            if solar::is_solar(t.kind) {
+                let (half, _) = t.size();
+                let d = u.at - t.at;
+                let along = Vec2::new(d.dot(t.axis()).abs(), d.dot(t.axis().perp()).abs());
+                (along - half).max(Vec2::ZERO).length() >= reach(u) - 0.01
+            } else {
+                t.at.distance(u.at) >= reach(t) + reach(u) - 0.01
+            }
+        };
         let mut near: std::collections::HashMap<(i32, i32), Vec<usize>> = Default::default();
         for (i, t) in terrain.things.iter().enumerate() {
             near.entry(cell(t.at)).or_default().push(i);
@@ -660,12 +693,15 @@ mod tests {
                 for z in c.1 - 1..=c.1 + 1 {
                     for &j in near.get(&(x, z)).into_iter().flatten() {
                         let u = &terrain.things[j];
-                        // (Graves stand in rows, side by side.)
-                        let rows = graves::is_grave(t.kind) && graves::is_grave(u.kind);
-                        assert!(
-                            i == j || rows || t.at.distance(u.at) >= reach(t) + reach(u) - 0.01,
-                            "{t:?} on {u:?}"
-                        );
+                        // (Graves stand in rows, side by side, and so do solar tables.)
+                        let rows = (graves::is_grave(t.kind) && graves::is_grave(u.kind))
+                            || (solar::is_solar(t.kind) && solar::is_solar(u.kind));
+                        let apart = if solar::is_solar(u.kind) {
+                            apart(u, t)
+                        } else {
+                            apart(t, u)
+                        };
+                        assert!(i == j || rows || apart, "{t:?} on {u:?}");
                     }
                 }
             }
@@ -691,39 +727,66 @@ mod tests {
         }
     }
 
-    /// What the things cost: triangles and build time of the densest chunk's, the average
-    /// over chunks with any, the obstacle boxes. `cargo test --profile release-dev
-    /// things_cost -- --ignored --nocapture`.
+    /// What the things cost: triangles and build time of the densest chunk's (by
+    /// things, and by solar tables' module columns), the average over chunks with any.
+    /// `cargo test --profile release-dev things_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn things_cost() {
         let terrain = Terrain::baked();
         let things = Things::new(&terrain);
-        let chunk = (0..terrain.chunk_count())
+        // A chunk's meshes' triangles (all, and the panels'), simple or detailed.
+        let build = |c: usize, detailed: bool| {
+            let (mut casting, mut low, mut fine, mut panels) = Default::default();
+            things.mesh(
+                &terrain,
+                c,
+                &mut ThingMeshes {
+                    casting: &mut casting,
+                    low: &mut low,
+                    fine: &mut fine,
+                    panels: &mut panels,
+                },
+                detailed,
+            );
+            let all = [&casting, &low, &fine, &panels].map(FlatMesh::triangles);
+            (all.iter().sum::<usize>(), panels.triangles())
+        };
+        let columns = |c: usize| -> usize {
+            (things.by_chunk[c].iter())
+                .map(|&i| &terrain.things[i])
+                .filter(|t| solar::is_solar(t.kind))
+                .map(|t| usize::from(t.variant) + 1)
+                .sum()
+        };
+        let densest = (0..terrain.chunk_count())
             .max_by_key(|&c| things.by_chunk[c].len())
             .unwrap();
-        let start = std::time::Instant::now();
-        let (mut mesh, mut low, mut small) = Default::default();
-        for _ in 0..10 {
-            (mesh, low, small) = Default::default();
-            things.mesh(&terrain, chunk, &mut mesh, &mut low, &mut small, true);
+        let sunniest = (0..terrain.chunk_count())
+            .max_by_key(|&c| columns(c))
+            .unwrap();
+        for (what, chunk) in [("densest", densest), ("most solar", sunniest)] {
+            let start = std::time::Instant::now();
+            for _ in 0..10 {
+                build(chunk, true);
+            }
+            let ms = start.elapsed().as_secs_f32() * 100.0;
+            let (detailed, panels) = build(chunk, true);
+            let (simple, _) = build(chunk, false);
+            println!(
+                "{what} chunk {chunk}: {} things ({} solar module columns), {detailed} \
+                 triangles detailed ({panels} of them panels), {simple} simple, built in \
+                 {ms:.2} ms",
+                things.by_chunk[chunk].len(),
+                columns(chunk),
+            );
         }
-        let ms = start.elapsed().as_secs_f32() * 100.0;
         let with: Vec<usize> = (0..terrain.chunk_count())
             .filter(|&c| !things.by_chunk[c].is_empty())
-            .map(|c| {
-                let mut m = FlatMesh::default();
-                let mut n = FlatMesh::default();
-                let mut o = FlatMesh::default();
-                things.mesh(&terrain, c, &mut m, &mut o, &mut n, true);
-                m.triangles() + n.triangles() + o.triangles()
-            })
+            .map(|c| build(c, true).0)
             .collect();
         println!(
-            "densest chunk {chunk}: {} things, {} triangles, built in {ms:.2} ms; {} chunks \
-             with things, {:.0} triangles on average, {} in all",
-            things.by_chunk[chunk].len(),
-            FlatMesh::triangles(&mesh) + FlatMesh::triangles(&low) + FlatMesh::triangles(&small),
+            "{} chunks with things, {:.0} triangles on average, {} in all",
             with.len(),
             with.iter().sum::<usize>() as f32 / with.len() as f32,
             with.iter().sum::<usize>()
@@ -743,7 +806,7 @@ mod tests {
                     variant,
                     at: Vec2::ZERO,
                     angle: 0.3,
-                    height: BOX[kind as usize][2] as f32,
+                    height: thing::BOX[kind as usize][2] as f32,
                 };
                 let mut counts = [0; 2];
                 for (k, detailed) in [false, true].into_iter().enumerate() {

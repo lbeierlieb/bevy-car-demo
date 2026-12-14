@@ -38,6 +38,7 @@ use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
+use crate::things::ThingMeshes;
 use crate::trees::{Forest, TreeMesh};
 
 /// On the web (chunks built in the frame), chunks are built nearest first each frame until
@@ -154,6 +155,7 @@ struct Scenery {
     paint_material: Handle<StandardMaterial>,
     object_material: Handle<StandardMaterial>,
     window_material: Handle<StandardMaterial>,
+    panel_material: Handle<StandardMaterial>,
     reflector_material: Handle<StandardMaterial>,
     /// The houses' level of detail the loaded chunks were built with.
     detail: Detail,
@@ -233,6 +235,12 @@ fn setup(
             ..default()
         }),
         window_material: window.clone(),
+        // Glass over the cells: a sheen of the sky and the sun.
+        panel_material: materials.add(StandardMaterial {
+            perceptual_roughness: 0.25,
+            reflectance: 0.6,
+            ..default()
+        }),
         reflector_material: reflector,
         detail: Detail::Detailed,
         crossfade: false,
@@ -545,6 +553,9 @@ enum Layer {
     /// things in the gardens, lantern poles): no shadows, drawn within `FINE_RANGE`.
     Fine,
     Windows,
+    /// Solar panels (solar parks' tables, on roofs): dark blue with a sheen, their own
+    /// material; they cast shadows.
+    Panels,
     SimpleHouses,
     /// They cast no shadows: `HouseCasters` does for them.
     DetailedHouses,
@@ -572,7 +583,7 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     let terrain = &parts.terrain;
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
-    let (mut paint, mut small, mut fine) = Default::default();
+    let (mut paint, mut small, mut fine, mut panels) = Default::default();
     let (mut simple, mut detailed, mut casters) = Default::default();
     // Where crops are drawn, their fields are grass but for the soil under the crops,
     // following the canopy's outline.
@@ -605,6 +616,7 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
             simple: &mut simple,
             detailed: options.detailed.then_some(&mut detailed),
             caster: options.detailed.then_some(&mut casters),
+            panels: &mut panels,
         },
     );
     drop(houses_span);
@@ -615,9 +627,12 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     parts.things.mesh(
         terrain,
         index,
-        &mut objects,
-        &mut small,
-        &mut fine,
+        &mut ThingMeshes {
+            casting: &mut objects,
+            low: &mut small,
+            fine: &mut fine,
+            panels: &mut panels,
+        },
         options.detailed,
     );
     crate::things::sport::paint(terrain, index, &mut paint);
@@ -655,6 +670,7 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
         (Layer::Objects, objects),
         (Layer::Small, small),
         (Layer::Fine, fine),
+        (Layer::Panels, panels),
         (Layer::Windows, windows),
         (Layer::SimpleHouses, simple),
         (Layer::DetailedHouses, detailed),
@@ -751,6 +767,7 @@ fn spawn_chunk(
             Layer::Windows => {
                 commands.spawn((mesh, standard(&scenery.window_material), NotShadowCaster))
             }
+            Layer::Panels => commands.spawn((mesh, standard(&scenery.panel_material))),
             Layer::SimpleHouses if detailed => commands.spawn((
                 mesh,
                 standard(&scenery.object_material),
@@ -1031,6 +1048,7 @@ mod tests {
                     let start = std::time::Instant::now();
                     let (mut objects, mut small, mut fine, mut lit, mut simple) =
                         Default::default();
+                    let mut panels = FlatMesh::default();
                     buildings.mesh(
                         terrain,
                         c,
@@ -1040,6 +1058,7 @@ mod tests {
                             simple: &mut simple,
                             detailed: None,
                             caster: None,
+                            panels: &mut panels,
                         },
                     );
                     fences.mesh(terrain, c, &mut objects, &mut small, &mut fine);
@@ -1048,6 +1067,7 @@ mod tests {
                     let ms = start.elapsed().as_secs_f32() * 1000.0;
                     (
                         objects.triangles()
+                            + panels.triangles()
                             + small.triangles()
                             + fine.triangles()
                             + simple.triangles()
@@ -1149,7 +1169,7 @@ mod tests {
                 FlatMesh::default(),
             );
             let (mut paint, mut simple, mut detailed) = Default::default();
-            let (mut small, mut fine, mut casters) = Default::default();
+            let (mut small, mut fine, mut casters, mut panels) = Default::default();
             roads.ground_mesh(&terrain, index, true, &mut ground);
             crate::crops::soil(&terrain, index, outlines, &mut ground);
             terrain.wet_ground(&mut ground);
@@ -1173,12 +1193,23 @@ mod tests {
                     simple: &mut simple,
                     detailed: Some(&mut detailed),
                     caster: Some(&mut casters),
+                    panels: &mut panels,
                 },
             );
             lap(2, &mut times);
             fences.mesh(&terrain, index, &mut objects, &mut small, &mut fine);
             lap(3, &mut times);
-            things.mesh(&terrain, index, &mut objects, &mut small, &mut fine, true);
+            things.mesh(
+                &terrain,
+                index,
+                &mut ThingMeshes {
+                    casting: &mut objects,
+                    low: &mut small,
+                    fine: &mut fine,
+                    panels: &mut panels,
+                },
+                true,
+            );
             crate::things::sport::paint(&terrain, index, &mut paint);
             lap(4, &mut times);
             lanterns.mesh(&terrain, index, &mut fine, &mut windows);
@@ -1197,8 +1228,8 @@ mod tests {
             lap(8, &mut times);
             let mut built = Vec::new();
             for mesh in [
-                ground, road, paint, objects, small, fine, windows, simple, detailed, casters,
-                posts, reflectors,
+                ground, road, paint, objects, small, fine, panels, windows, simple, detailed,
+                casters, posts, reflectors,
             ] {
                 built.push(mesh.build_around(Vec3::ZERO));
             }

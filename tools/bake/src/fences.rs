@@ -30,6 +30,9 @@ pub struct Fence {
     pub points: Vec<Point>,
 }
 
+/// An untagged `barrier=fence`'s height (m): wooden posts and rails.
+pub const UNTAGGED: f64 = 1.2;
+
 /// The kind and height of a barrier way, or `None` if it isn't one we build (retaining
 /// walls, handrails, gates mapped as ways…). `height` in metres overrides the default.
 pub fn style(tags: &Tags) -> Option<(FenceKind, f64)> {
@@ -43,7 +46,7 @@ pub fn style(tags: &Tags) -> Option<(FenceKind, f64)> {
             Some("panel" | "concrete" | "board" | "palisade" | "plastic" | "brick") => {
                 (FenceKind::Panel, 1.8)
             }
-            _ => (FenceKind::Rails, 1.2),
+            _ => (FenceKind::Rails, UNTAGGED),
         },
         "railing" => (FenceKind::Metal, 1.0),
         "wall" | "city_wall" => (FenceKind::Wall, 1.5),

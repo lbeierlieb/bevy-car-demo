@@ -127,10 +127,14 @@ pub struct Placer<'a> {
     drives: &'a [Drive],
     drive_index: DriveIndex,
     gates: &'a [Point],
+    /// The gates by cell (`BRIDGE_CELL`).
+    gate_cells: HashMap<(i64, i64), Vec<usize>>,
     races: &'a [Point],
     pub inside: &'a dyn Fn(Point) -> bool,
-    /// The bridges' segments with their half widths.
+    /// The bridges' segments with their half widths, and by the cells (`BRIDGE_CELL`)
+    /// they come within `CLEAR` of.
     bridges: Vec<(Point, Point, f64)>,
+    bridge_cells: HashMap<(i64, i64), Vec<usize>>,
     /// The objects placed so far, with their reach and kind (`u8::MAX`: room kept for
     /// something else, `reserve`), in cells.
     taken: HashMap<(i64, i64), Vec<Taken>>,
@@ -139,6 +143,34 @@ pub struct Placer<'a> {
 }
 
 const CELL: f64 = 8.0;
+/// The cells the bridges are found by (m).
+const BRIDGE_CELL: f64 = 32.0;
+
+fn bridge_cell(p: Point) -> (i64, i64) {
+    (
+        (p.0 / BRIDGE_CELL).floor() as i64,
+        (p.1 / BRIDGE_CELL).floor() as i64,
+    )
+}
+
+/// The bridges' segments by the cells their box grown by their half width and `CLEAR`
+/// touches.
+fn bridge_cells(bridges: &[(Point, Point, f64)]) -> HashMap<(i64, i64), Vec<usize>> {
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (k, &(a, b, half)) in bridges.iter().enumerate() {
+        let r = half + CLEAR + 0.1;
+        let (lo, hi) = (
+            bridge_cell((a.0.min(b.0) - r, a.1.min(b.1) - r)),
+            bridge_cell((a.0.max(b.0) + r, a.1.max(b.1) + r)),
+        );
+        for x in lo.0..=hi.0 {
+            for z in lo.1..=hi.1 {
+                cells.entry((x, z)).or_default().push(k);
+            }
+        }
+    }
+    cells
+}
 
 /// A placed object's middle, reach and kind.
 type Taken = (Point, f64, u8);
@@ -156,6 +188,15 @@ fn perp(a: Point) -> Point {
 /// The axis of a thing whose front faces `front`.
 fn axis_facing(front: Point) -> Point {
     (front.1, -front.0)
+}
+
+/// How far `q` lies from `t`'s solid box (0 inside it).
+fn box_distance(t: &Thing, q: Point) -> f64 {
+    let [l, w, _] = thing::half(t.kind, t.variant);
+    let a = (t.angle.cos(), t.angle.sin());
+    let d = (q.0 - t.at.0, q.1 - t.at.1);
+    let (u, v) = (dot(d, a).abs() - l, dot(d, perp(a)).abs() - w);
+    u.max(0.0).hypot(v.max(0.0))
 }
 
 /// The room a thing's box keeps off a road's edge.
@@ -227,8 +268,16 @@ impl<'a> Placer<'a> {
             drives,
             drive_index: DriveIndex::new(drives),
             gates,
+            gate_cells: {
+                let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+                for (k, g) in gates.iter().enumerate() {
+                    cells.entry(bridge_cell(*g)).or_default().push(k);
+                }
+                cells
+            },
             races,
             inside,
+            bridge_cells: bridge_cells(&bridges),
             bridges,
             taken: HashMap::new(),
             search: SEARCH,
@@ -244,15 +293,31 @@ impl<'a> Placer<'a> {
     /// (graves in their rows).
     pub fn why_not_among(&self, t: &Thing, beside: impl Fn(u8) -> bool) -> Option<&'static str> {
         let map = self.map;
-        if (self.races.iter()).any(|r| (r.0 - t.at.0).hypot(r.1 - t.at.1) < RACE) {
+        // A long thing (a solar table) keeps the others' room off its box, the others
+        // keep it off their middle (with their reach).
+        let long = usize::from(t.kind) >= thing::SOLAR;
+        let reach = thing::REACH[t.kind as usize];
+        let apart = |q: Point| {
+            if long {
+                box_distance(t, q)
+            } else {
+                (q.0 - t.at.0).hypot(q.1 - t.at.1)
+            }
+        };
+        if (self.races.iter()).any(|&r| apart(r) < RACE) {
             return Some("a race's grid or checkpoint");
         }
-        let reach = thing::REACH[t.kind as usize];
         let (cx, cz) = cell(t.at);
-        for x in cx - 1..=cx + 1 {
-            for z in cz - 1..=cz + 1 {
+        let cells = if long {
+            (thing::half(t.kind, t.variant)[0] / CELL).ceil() as i64 + 1
+        } else {
+            1
+        };
+        for x in cx - cells..=cx + cells {
+            for z in cz - cells..=cz + cells {
                 for &(q, r, kind) in self.taken.get(&(x, z)).into_iter().flatten() {
-                    if !beside(kind) && (q.0 - t.at.0).hypot(q.1 - t.at.1) < r + reach + APART {
+                    let room = if long { r + APART } else { r + reach + APART };
+                    if !beside(kind) && apart(q) < room {
                         return Some("another object");
                     }
                 }
@@ -274,19 +339,33 @@ impl<'a> Placer<'a> {
             if map.mapped(p, BARRIER_ROOM) {
                 return Some("a barrier");
             }
-            if self.drive_index.near(self.drives, p, CLEAR)
-                || (self.gates.iter()).any(|g| (g.0 - p.0).hypot(g.1 - p.1) < GATE_ROOM)
-            {
+            if self.drive_index.near(self.drives, p, CLEAR) || self.gate_near(p) {
                 return Some("a drive or gate");
             }
             if map.on_corner(p, CORNER_ROOM) {
                 return Some("a curbed corner");
             }
-            if (self.bridges.iter()).any(|&(a, b, half)| to_segment(p, a, b) < half + CLEAR) {
+            let near = self.bridge_cells.get(&bridge_cell(p)).into_iter().flatten();
+            if near
+                .map(|&k| self.bridges[k])
+                .any(|(a, b, half)| to_segment(p, a, b) < half + CLEAR)
+            {
                 return Some("a bridge");
             }
         }
         None
+    }
+
+    /// Whether a gate is within `GATE_ROOM` of `p`.
+    fn gate_near(&self, p: Point) -> bool {
+        let (cx, cz) = bridge_cell(p);
+        (cx - 1..=cx + 1)
+            .flat_map(|x| (cz - 1..=cz + 1).map(move |z| (x, z)))
+            .flat_map(|c| self.gate_cells.get(&c).into_iter().flatten())
+            .any(|&k| {
+                let g = self.gates[k];
+                (g.0 - p.0).hypot(g.1 - p.1) < GATE_ROOM
+            })
     }
 
     /// Keeps `t`'s room: what's placed after keeps off it.

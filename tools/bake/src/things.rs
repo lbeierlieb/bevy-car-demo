@@ -52,7 +52,7 @@ impl Thing {
 
     /// Its solid box's corners.
     pub fn corners(&self) -> Vec<Point> {
-        let [l, w, _] = thing::BOX[self.kind as usize];
+        let [l, w, _] = thing::half(self.kind, self.variant);
         let (a, s) = (self.axis(), (-self.axis().1, self.axis().0));
         [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]
             .iter()
@@ -62,7 +62,7 @@ impl Thing {
 
     /// Points over its box grown by `margin`: corners, sides' middles, its middle.
     pub fn samples(&self, margin: f64) -> Vec<Point> {
-        let [l, w, _] = thing::BOX[self.kind as usize];
+        let [l, w, _] = thing::half(self.kind, self.variant);
         let (l, w) = (l + margin, w + margin);
         let (a, s) = (self.axis(), (-self.axis().1, self.axis().0));
         let mut out = Vec::new();

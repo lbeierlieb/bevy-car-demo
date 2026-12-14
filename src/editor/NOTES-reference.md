@@ -250,9 +250,21 @@ couple of degrees, a little drift when straddling the kerb).
   `amenity=grave_yard` ways wholly on the map's chunks; a `barrier=gate` (`entrance`,
   `kissing_gate` …) node on the outline is the gate the main path starts at; a building
   inside is a chapel the graves keep off (an old tree beside it).
+- **Solar parks and rooftop panels** (`tools/bake/src/solar.rs`): `power=generator`
+  with `generator:source=solar` or `generator:method=photovoltaic`, nodes, closed ways
+  and multipolygons: in a building (or `generator:place=roof`) panels on that roof (a
+  way its share of the roof, a node a hashed share; `generator:place=ground` keeps one
+  in a building on the ground), else on the ground: a way under 7.5 m wide is a mapped
+  row of tables (map each row: the tables follow it), a wider one a block filled with
+  rows facing true south. A park is a closed `power=plant` + `plant:source=solar` way
+  (or multipolygon), or a closed `landuse` or `barrier` way the panels cover a tenth
+  of; one without panels mapped inside is filled with rows. A `barrier=fence` outline
+  untagged is drawn as a 2 m mesh fence; an outline that's no barrier (and not lined by
+  mapped ones) gets one, open where roads and paths cross it and at a `barrier=gate`
+  node on it (else at its point nearest a road for cars).
 - **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
-  doesn't read them yet but for the objects, tall things, power lines, pitches and
-  cemeteries above): `bake detail` brought them into the map file (`detail::KINDS` says
+  doesn't read them yet but for the objects, tall things, power lines, pitches,
+  cemeteries and solar above): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),

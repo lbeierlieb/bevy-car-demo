@@ -78,8 +78,16 @@ backlog).
    ground's triangles (`Terrain::drape`), `Placer::why_not_among` and `Placer::reserve`
    (objects in rows, room kept for trees), a things kind drawn into the `Small` layer
    (`Things::mesh`'s `low`).
-5. **Solar parks**: ground-mounted panel rows and their fences; rooftop panels where
-   tagged. Read: `src/buildings.rs`.
+5. **Solar parks** (done): tables in rows facing true south (mapped panel rows as
+   mapped), the parks' meadow, mesh fences and kiosks; rooftop panels where mapped (5 on
+   Gerach: its panels are mapped as rows in parks, not on roofs); see "Solar parks" in
+   `src/editor/CLAUDE.md`, the mapping guide and the `visuals` skill. **What later
+   phases reuse**: a thing's length by its variant (`format::thing::half`), long things
+   measured from their box (`Placer::why_not_among`), true south (`solar::south`), the
+   terrain file's roof list (`Building::solar`, file version 43). **For phase 7**: the
+   rooftop panels are laid on the roof `House::roof` builds (`House::sun_face`,
+   `House::solar`, beside it in `src/buildings.rs`): an LoD2 roof must give them its
+   faces.
 6. **Real trees and hedges** from the surface model (DOM20 minus DGM1, the nDSM): crowns
    (position, height, width) and hedge lines replace the generated ones of
    `tools/bake/src/country.rs` and the garden trees; the game still grows its own trees
@@ -110,11 +118,11 @@ backlog).
 In `map/gerach.osm` after phase 0 (within the import boxes, roughly the map; lines and
 their towers run on past it): 7 high-voltage lines (6 leave the map) with about 70 towers
 on the map, 35 minor lines (11 leave it) with about 280 poles, 50 substations (most of
-them small transformer stations), 9 plants, about 380 generators (nearly all rooftop
-solar); 103 wayside crosses, 29 shrines and 4 tree shrines, 49 memorials; 113 bus stop
-nodes, only 5 of them on a road (the rest stand beside it, most also tagged as
-platforms); 29 shelters; 118 hunting stands; 5 masts, 9 towers; 65 pitches and 8
-tracks with `sport`; 20 cemeteries.
+them small transformer stations), 9 plants, about 380 generators (solar panel rows
+mapped one by one in parks, only 5 on roofs); 103 wayside crosses, 29 shrines and 4 tree
+shrines, 49 memorials; 113 bus stop nodes, only 5 of them on a road (the rest stand
+beside it, most also tagged as platforms); 29 shelters; 118 hunting stands; 5 masts, 9
+towers; 65 pitches and 8 tracks with `sport`; 20 cemeteries.
 - The only wind turbine near (`generator:source=wind`, a 5.5 MW Enercon of 2025, OSM
   node 12660891537 at 50.1051, 10.8351) stands about 1.5 km north of the map's chunks,
   so it is not in the map file; three older ones nearby are disused. Phase 2 placed

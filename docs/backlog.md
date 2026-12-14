@@ -84,6 +84,11 @@ settled with the user.
   goals by its size, floodlights on 40 % of full pitches (`FLOODLIT`), artificial turf's
   grip (`Surface::Turf`); the graves' layout (`BLOCK`, `SLOT`, the shares), looks and
   colours, the cemetery's lawn colour.
+- Solar parks (`tools/bake/src/solar.rs`, `src/things/solar.rs`): the tables' looks
+  (sizes, tilt range, the panels' colour and sheen), the rows' gap (`ROW_GAP`), the
+  share of filled parks with three-module tables, mapped rows following their mapping
+  rather than true south; rooftop panels are only where mapped (5 roofs on Gerach): a
+  hashed share of south-facing roofs would be a guess, not the map (user's call).
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street
@@ -283,6 +288,10 @@ Map, water, scenery:
 - Cemeteries: one main path from the gate along an axis of the fitted rectangle (an
   odd-shaped cemetery keeps lawn where it doesn't reach); no hedges along the paths; a
   Jewish cemetery's graves look like the others (`tools/bake/src/cemetery.rs`).
+- Solar parks: tables stand at fixed heights on any slope (no terracing); no cable
+  trenches, cameras or sheep; panels on roofs lie only on a long side (a hipped roof's ends, east and west sides
+  both, aren't used); the map (M) doesn't show the tables (`src/things/solar.rs`,
+  `src/buildings.rs`).
 
 - Bus shelters mapped as buildings (`amenity=shelter` + `building`) are drawn as plain
   buildings, and some mapped bus shelters stand at railway platforms, away from a road

@@ -241,6 +241,19 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   in rows (`Placer::why_not_among`). They're drawn cheaply into the chunk's `Small` layer
   (no shadows, seen from afar); costs: `things_cost` (ignored; a cemetery's chunk is the
   densest). `gerachs_graves_stand_in_their_cemeteries_and_are_solid` checks Gerach.
+- **Solar parks** (`tools/bake/src/solar.rs`, its header has the rules; drawn by
+  `src/things/solar.rs`): tables (`thing::SOLAR` on; the length is the variant's module
+  columns, `format::thing::half`) in rows facing true south (the frame's grid north is
+  off by the UTM convergence: `solar::south`, the game's too), mapped panel rows as
+  mapped; placed with the same `Placer` after the cemeteries, measured from their box
+  (`Placer::why_not_among`'s `long`), beside each other in rows. The parks' ground is
+  meadow (a land use area over the rest), the open country keeps off them; a mesh fence
+  and a kiosk at the gate unless mapped. User's decisions: panels' tops not solid, posts
+  solid; a table's low edge is too low to drive under, so each is one solid box (from
+  below its lowest corner, `things::solid`). Gerach's panels are mapped as rows in the
+  south-west (`gerachs_solar_tables_stand_in_rows_facing_south_and_are_solid`); costs:
+  `things_cost` (ignored). **Rooftop panels** are the file's roof list (`Building::solar`,
+  version 43), laid by `buildings.rs` on the roof's sun side (`House::sun_face`).
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

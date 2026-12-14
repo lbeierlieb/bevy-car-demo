@@ -41,7 +41,7 @@ const LANTERN: [f32; 4] = [0.65, 0.10, 0.10, 1.0];
 
 /// Whether a kind is one of these.
 pub fn is_grave(kind: u8) -> bool {
-    usize::from(kind) >= thing::GRAVES
+    (thing::GRAVES..thing::SOLAR).contains(&usize::from(kind))
 }
 
 /// Draws one grave (`n` its place in the list, for its flowers' colours).

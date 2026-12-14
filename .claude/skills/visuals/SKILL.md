@@ -34,6 +34,11 @@ terrain data shared the same way. Measure a chunk's parts with the ignored
   the track, low hedges and walls) goes in `Small`, as do the cemeteries' graves
   (thousands, low: no shadows). Pitches' lines are in the chunk's paint mesh, laid on the
   ground's triangles (`Terrain::drape`).
+- **Solar panels** are the `Panels` layer, a material of their own (glossy, a sheen of
+  the sky): the solar parks' tables' slabs (`src/things/solar.rs`; their posts and the
+  modules' frames in `Fine`) and the panels on roofs (`House::solar`; their frames with
+  the detailed houses). It casts shadows (the tables' show). `things_cost` (ignored)
+  prints the chunk with the most panels.
 - **Tall things** (`src/things/tall.rs`, `TallPlugin` in `SceneryPlugin`): masts,
   towers and turbines from `FAR` up are drawn in their chunk's objects as every thing,
   and also as a far copy (their simple mesh, an entity each) from the fog's end on, so
@@ -118,7 +123,8 @@ its early and late halves (occlusion culling), the late one empty.
 - What casts: houses, trees, cars, bridges and piers, closed fences, walls and hedges
   from `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
   and the objects and tall things (`things::casts`, power lines' supports too; a
-  turbine's rotor too, not the far copies nor the wires). Nothing else: ground, roads, markings, kerbs, glass, open and low
+  turbine's rotor too, not the far copies nor the wires), solar panels (the `Panels`
+  layer). Nothing else: ground, roads, markings, kerbs, glass, open and low
   fences (rails, metal, guard rails), small garden things, lantern poles, the track,
   delineator posts, crops, water, tire marks (`NotShadowCaster`, or the chunk's `Small`
   and `Fine` layers). Something new drawn per chunk goes into `Objects` only if its
