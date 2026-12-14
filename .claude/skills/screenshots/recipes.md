@@ -518,12 +518,18 @@ with the lane snap, chase view `PLACE`:
 
 ## Open country
 
-The open country's trees and hedges (`TRAFFIC=0`, 40 frames each): fields with hedges,
-lone trees and an avenue from above `CAMAT="4250,-1250,200,60"`; from the road
-`EYE="4100,-1180,1.6,3700,-1000,1"`; a broadleaf avenue `EYE="-1750,1300,1.6,-2200,1300,1"`;
-an orchard `EYE="1830,470,12,1745,505"`; streams' banks from above
-`CAMAT="2625,-825,70,18"`, from the bank `EYE="2560,-760,2.5,2625,-850"`. From higher
-than ~100 m the fog hides most of it.
+The survey's trees, bushes and hedges (`TRAFFIC=0`, 90 frames each, 110 for `CAMAT`,
+else the "Starting" box may still cover it): a road through fields with a row of real
+trees along it from above `CAMAT="4250,-1250,200,60"`; a road with trees of every height
+and width and conifers `EYE="-1750,1300,1.6,-2200,1300,1"`; a bare stretch (no avenue
+there in reality) `EYE="4100,-1180,1.6,3700,-1000,1"`; a field hedge by the railway,
+wide, with conifers beside it, `CAMAT="3517,3247,30,25"` (the bake's log names the
+longest hedge's middle); a village street with its hedges and garden conifers
+`EYE="1953.9,769.8,1.8,1959.2,841.0,1"`; Reckendorf's front gardens
+`EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"` and its gardens' trees from above
+`EYE="-1256,-944,40,-1330,-890"`. From higher than ~100 m the fog hides most of it.
+`bake canopy` draws what the boil-down finds in a survey tile (see "The survey's trees
+and hedges" in `src/editor/NOTES-reference.md`).
 
 ## Delineator posts
 
