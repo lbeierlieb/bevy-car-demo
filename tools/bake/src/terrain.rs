@@ -79,10 +79,15 @@ impl Area {
         t * t * (3.0 - 2.0 * t)
     }
 
-    /// Applies it to a height grid: `n` vertices per row, vertex (i, j) at
-    /// `(origin.0 + i cell, origin.1 + j cell)`.
-    pub fn apply(&self, heights: &mut [f64], n: usize, origin: Point, cell: f64) {
-        let rows = heights.len() / n;
+    /// The vertices it can change (on a grid as `apply`'s, `rows` rows of them): columns
+    /// `i0..=i1` and rows `j0..=j1`, as `(i0, i1, j0, j1)`.
+    pub fn vertices(
+        &self,
+        n: usize,
+        rows: usize,
+        origin: Point,
+        cell: f64,
+    ) -> (usize, usize, usize, usize) {
         let (mut lo, mut hi) = (self.outline[0], self.outline[0]);
         for &(x, z) in &self.outline {
             lo = (lo.0.min(x), lo.1.min(z));
@@ -97,6 +102,14 @@ impl Area {
             index(lo.1, origin.1, rows).floor() as usize,
             index(hi.1, origin.1, rows).ceil() as usize,
         );
+        (i0, i1, j0, j1)
+    }
+
+    /// Applies it to a height grid: `n` vertices per row, vertex (i, j) at
+    /// `(origin.0 + i cell, origin.1 + j cell)`.
+    pub fn apply(&self, heights: &mut [f64], n: usize, origin: Point, cell: f64) {
+        let rows = heights.len() / n;
+        let (i0, i1, j0, j1) = self.vertices(n, rows, origin, cell);
         let smoothed = match self.operation {
             Operation::Smooth(radius) => {
                 Some(blur(heights, n, rows, (i0, i1, j0, j1), radius, cell))

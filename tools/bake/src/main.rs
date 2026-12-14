@@ -1911,19 +1911,29 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // So do the parking lots, levelled after them (`lots.rs`), but only inside them: a
     // road passing a lot keeps its own profile (the terrain between is fitted to both).
     let delta: Option<Vec<f32>> = (!terrain_areas.is_empty() || !lot_list.is_empty()).then(|| {
-        let before = heights.clone();
+        // The heights before of the vertices the areas can change (none beyond).
+        let mut before: HashMap<usize, f64> = HashMap::new();
+        for area in &terrain_areas {
+            let (i0, i1, j0, j1) = area.vertices(n, cells_z + 1, lo, CELL);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    before.entry(j * n + i).or_insert(heights[j * n + i]);
+                }
+            }
+        }
         for area in &terrain_areas {
             area.apply(&mut heights, n, lo, CELL);
         }
         eprintln!("{} terrain areas applied", terrain_areas.len());
-        let areas = heights.clone();
+        let mut delta = vec![0.0f32; heights.len()];
+        for (&v, &b) in &before {
+            delta[v] = (heights[v] - b) as f32;
+        }
+        drop(before);
         let inside = lots::level(&lot_list, &mut heights, &grid);
         eprintln!("{} parking lots levelled", lot_list.len());
-        let mut delta: Vec<f32> = (areas.iter().zip(&before))
-            .map(|(a, b)| (a - b) as f32)
-            .collect();
-        for v in inside {
-            delta[v] += (heights[v] - areas[v]) as f32;
+        for (v, area) in inside {
+            delta[v] += (heights[v] - area) as f32;
         }
         delta
     });
@@ -1970,6 +1980,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     roads::profiles(&mut roads, &pins, &apart, |(x, z)| {
         dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
     });
+    drop(delta);
     let corners = corners::corners(&roads, &outlines);
     eprintln!("{} curbed corners at junctions", corners.len());
     // Sidewalks and cycle tracks beside the roads tagged so, on the roads' edges as they
@@ -2674,7 +2685,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
         step
     };
-    let raw = heights.clone();
+    // Each coarse vertex the mean of the heights as they were (all found before any is
+    // written).
+    let mut coarse = Vec::new();
     for j in 0..=cells_z {
         for i in 0..=cells_x {
             let s = vertex_step(i, j);
@@ -2685,14 +2698,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     for wi in window(i, cells_x) {
                         // Only land on the map's chunks (at its edge, one-sided).
                         if chunks.vertex_on(wi, wj) {
-                            sum += raw[wj * n + wi];
+                            sum += heights[wj * n + wi];
                             count += 1.0;
                         }
                     }
                 }
-                heights[j * n + i] = sum / count;
+                coarse.push((j * n + i, sum / count));
             }
         }
+    }
+    for (v, h) in coarse {
+        heights[v] = h;
     }
     // Seams: along an edge between chunks of different steps, put the finer side's edge
     // vertices on the coarser side's straight edges, so the surface has no cracks.

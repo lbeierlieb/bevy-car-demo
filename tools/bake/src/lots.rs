@@ -101,11 +101,10 @@ impl Lot {
 
 /// Levels the terrain `heights` (one per grid vertex) under the lots (see the module's
 /// head). Each lot's surface is found from the heights as they were before any lot; where
-/// two lots' reaches meet, the one nearer (by its weight) wins. Returns the vertices inside
-/// a lot (sorted).
-pub fn level(lots: &[Lot], heights: &mut [f64], grid: &Grid) -> Vec<usize> {
+/// two lots' reaches meet, the one nearer (by its weight) wins (nothing is written until
+/// all are found). Returns the vertices inside a lot (sorted), each with its height before.
+pub fn level(lots: &[Lot], heights: &mut [f64], grid: &Grid) -> Vec<(usize, f64)> {
     let n = grid.cells_x + 1;
-    let before = heights.to_vec();
     // Per vertex reached: the weight and the surface of the lot that has it.
     let mut best: std::collections::HashMap<usize, (f64, f64)> = Default::default();
     let reach = (3.0 * SIGMA / grid.cell).ceil() as isize;
@@ -147,7 +146,7 @@ pub fn level(lots: &[Lot], heights: &mut [f64], grid: &Grid) -> Vec<usize> {
                     let u = jj as usize * n + ii as usize;
                     if inside.contains(&u) {
                         let k = kernel[(dz + reach) as usize * side + (dx + reach) as usize];
-                        sum += k * before[u];
+                        sum += k * heights[u];
                         weights += k;
                     }
                 }
@@ -163,10 +162,11 @@ pub fn level(lots: &[Lot], heights: &mut [f64], grid: &Grid) -> Vec<usize> {
             }
         }
     }
+    let inside = all_inside.into_iter().map(|v| (v, heights[v])).collect();
     for (v, (weight, surface)) in best {
-        heights[v] = before[v] * (1.0 - weight) + surface * weight;
+        heights[v] = heights[v] * (1.0 - weight) + surface * weight;
     }
-    all_inside.into_iter().collect()
+    inside
 }
 
 #[cfg(test)]
