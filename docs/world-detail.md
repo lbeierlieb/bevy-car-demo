@@ -125,9 +125,15 @@ backlog).
    RAM; only the meshes stream per chunk (`src/scenery.rs`). The 306 MB "general mesh
    slab" in the `visuals` skill's night.md is a sandbox artefact (Vulkan with WebGL 2's
    limits), not a sign the map must stream. In three steps (user's decision):
-   1. **The memory diet**: the road grid, heights at each chunk's own resolution,
-      scenery's indexes shared instead of cloned, the file read without the whole
-      inflated copy, the map image at 10 m; server and native gain too.
+   1. **The memory diet** (done): the road grid as runs, heights as the file's
+      centimetres at each chunk's own step, lakes' shore distances as bytes, the
+      terrain's lists shared by clones (`terrain::Shared`), the scenery's per-chunk
+      indexes smaller, the file inflated as it's read, the map image at 10 m; every
+      answer the same (proved on Gerach); server and native gain too. The map's data in
+      the running game about 820 → 380 MiB, the parse's peak 835 → 317 MiB; figures in
+      "The map in memory" (`src/editor/NOTES-reference.md`, `map_memory`). **For 9.2**:
+      a chunk's heights, classes and tint are already as the file has them per chunk
+      (`Heights::Packed`), the road grid is per chunk (block) already.
    2. **Streaming the raw map data on the web** in groups of 4 × 4 chunks, served by
       nginx as static files under the map's fingerprint; each group carries the margin
       of what reaches in from its neighbours (roads, shapes, fences), so meshes have no
@@ -169,19 +175,19 @@ as sections), median 2.9 KB a chunk, the largest 5.7 KB.
 **Memory after the parse** (native heap; on wasm32 within a few % of it, as nearly all
 of it is flat arrays of `f32`/`u32`/`u8`):
 
-| What | Heap |
-|---|---|
-| Chunks: heights at full detail as `f32` for every chunk (coarse ones too) | 113 MiB |
-| Chunks: classes 22, tint 44, splits 3 | 69 MiB |
-| Lakes | 26 MiB |
-| The road grid (`RoadGrid`, 25 M entries) | 192 MiB |
-| Roads 32, shapes 18, fences 10, corners 7, the rest 6 | 72 MiB |
-| **`Terrain` as parsed** | **475 MiB** (peak during the parse 835 MiB) |
-| Obstacles (`obstacles::build`, 1.77 M boxes) | 94 MiB |
-| Road network (`Network::new`) | 11 MiB |
-| Scenery's `Parts::new` (a clone of the lists, per-chunk indexes) | 192 MiB (peak +347 MiB) |
-| Map view (M) image, 3744 × 3379 RGBA (`GroundImage`) | 48 MiB |
-| **The map's data in the running game** | **about 820 MiB** |
+| What | Heap | After 9.1 |
+|---|---|---|
+| Chunks: heights at full detail as `f32` for every chunk (coarse ones too) | 113 MiB | 50 MiB |
+| Chunks: classes 22, tint 44, splits 3 | 69 MiB | 69 MiB |
+| Lakes | 26 MiB | 16 MiB |
+| The road grid (`RoadGrid`, 25 M entries) | 192 MiB | 28 MiB |
+| Roads 32, shapes 18, fences 10, corners 7, the rest 6 | 72 MiB | 73 MiB |
+| **`Terrain` as parsed** | **475 MiB** (peak during the parse 835 MiB) | **238 MiB** (peak 317) |
+| Obstacles (`obstacles::build`, 1.77 M boxes) | 94 MiB | 94 MiB (peak 124) |
+| Road network (`Network::new`) | 11 MiB | 11 MiB |
+| Scenery's `Parts::new` (a clone of the lists, per-chunk indexes) | 192 MiB (peak +347 MiB) | 25 MiB (peak +65) |
+| Map view (M) image, 3744 × 3379 RGBA (`GroundImage`) | 48 MiB | 12 MiB (1872 × 1689) |
+| **The map's data in the running game** | **about 820 MiB** | **about 380 MiB** |
 
 On the web the wasm heap never shrinks, so its peak counts: the download (45.5 MiB, kept
 until read) plus the parse's peak, or the map plus scenery's peak, about 0.9–1 GiB for
@@ -195,15 +201,17 @@ network 0.26 s (`map_file`'s `load`: 4.3 s), scenery's `Parts::new` 2.0 s, the m
 0.49 s (over frames). Natively `load` runs on a thread. On the web there are no threads:
 `load` holds the page up, and wasm is about 1.5–2.5× slower (the repo's rule of thumb,
 `src/audio/NOTES-reference.md`; no wasm runtime in the dev shell to measure), so about
-6–11 s frozen, plus 3–5 s for `Parts::new`.
+6–11 s frozen, plus 3–5 s for `Parts::new`. After 9.1: parse 1.54 s, obstacles 1.46 s,
+network 0.28 s, `Parts::new` 0.56 s, the map image 0.2 s; a chunk's build 2–3 % slower
+(`chunk_build_costs` 7.9 → 8.1 ms mean).
 
 **First join's download** (47.7 MB): pieces of 256 KiB, a window of 4–16 asked
 (`WINDOW`, `MOST_WINDOW`: up to 4 MiB in flight, enough at any usual round trip), the
 server sending at most `RATE` (4 MiB/s) for all downloads together. So 11.4 s at best,
 twice that with two players joining at once; at 25 Mbit/s 15 s, 10 Mbit/s 38 s, 5 Mbit/s
 76 s, or the server's upload if that is less. Then it's cached in IndexedDB (the last
-`KEPT`). The game takes at most 64 MiB (`MOST_SIZE` in `map_file.rs`): the file is at
-71 % of that.
+`KEPT`). The game took at most 64 MiB (`MOST_SIZE` in `map_file.rs`), the file at 71 % of
+that; 192 MiB since 9.1.
 
 **What needs the whole map on the client** (the server keeps the whole map in any
 design):
