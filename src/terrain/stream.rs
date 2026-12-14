@@ -442,6 +442,8 @@ impl Terrain {
         });
         boxes.sort_by_key(|(key, _)| *key);
         boxes.dedup_by_key(|(key, _)| *key);
-        self.obstacles = crate::obstacles::grid(boxes.into_iter().map(|(_, b)| b).collect());
+        // (The parked cars stay: `traffic::parked` takes those away whose ground left.)
+        self.obstacles = crate::obstacles::grid(boxes.into_iter().map(|(_, b)| b).collect())
+            .keeping_parked(&self.obstacles);
     }
 }

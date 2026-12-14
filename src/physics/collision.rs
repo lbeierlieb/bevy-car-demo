@@ -589,27 +589,35 @@ pub struct Obstacles {
     /// Where each cell's list starts in `items` (one more than there are cells).
     starts: crate::terrain::Shared<u32>,
     items: crate::terrain::Shared<u32>,
-    /// How many of `boxes`, the last ones, are parked cars (`traffic::parked`).
-    parked: usize,
+    /// The parked cars' boxes (`traffic::parked`) in a small grid of their own over them
+    /// (`PARKED_CELL`): changing them leaves the rest as it is. `near` gives the map's
+    /// first, then theirs, each in their order.
+    parked: Option<std::sync::Arc<Obstacles>>,
 }
+
+/// The parked cars' grid's cells (m): coarse, as they're few and far between (a cell
+/// lists more of them, but `contacts` tests each exactly).
+const PARKED_CELL: f32 = 32.0;
 
 impl Obstacles {
     /// The boxes of the parked cars among them.
     pub fn parked(&self) -> &[Upright] {
-        &self.boxes[self.boxes.len() - self.parked..]
+        self.parked.as_ref().map_or(&[], |p| &p.boxes[..])
     }
 
     /// The same obstacles with `parked` as the parked cars' boxes in place of the ones
-    /// it had.
+    /// it had (the rest shared, not built again).
     pub fn with_parked(&self, parked: Vec<Upright>) -> Self {
-        let mut boxes = self.boxes[..self.boxes.len() - self.parked].to_vec();
-        let count = parked.len();
-        boxes.extend(parked);
-        // (An empty grid made by `default` has no cell size.)
-        let cell = if self.cell > 0.0 { self.cell } else { 8.0 };
-        let mut grid = Self::new(boxes, cell);
-        grid.parked = count;
+        let mut grid = self.clone();
+        grid.parked =
+            (!parked.is_empty()).then(|| std::sync::Arc::new(Self::new(parked, PARKED_CELL)));
         grid
+    }
+
+    /// These obstacles with `other`'s parked cars (a map's obstacles made anew keep them).
+    pub fn keeping_parked(mut self, other: &Obstacles) -> Self {
+        self.parked = other.parked.clone();
+        self
     }
 
     /// The grid over `boxes`, in cells of `cell` metres.
@@ -632,7 +640,7 @@ impl Obstacles {
             rows,
             starts: Default::default(),
             items: Default::default(),
-            parked: 0,
+            parked: None,
         };
         // Count, then fill: one flat list, no list per cell.
         let mut counts = vec![0u32; columns * rows + 1];
@@ -675,8 +683,16 @@ impl Obstacles {
         }
     }
 
-    /// The obstacles in the grid cells within `reach` of `center` (xz), each once.
+    /// The obstacles in the grid cells within `reach` of `center` (xz), each once: the
+    /// map's, then the parked cars'.
     pub fn near(&self, center: Vec2, reach: f32) -> impl Iterator<Item = &Upright> {
+        let parked = self.parked.as_deref().map(|p| p.near_own(center, reach));
+        self.near_own(center, reach)
+            .chain(parked.into_iter().flatten())
+    }
+
+    /// Those in this grid's own cells (not the parked cars').
+    fn near_own(&self, center: Vec2, reach: f32) -> impl Iterator<Item = &Upright> {
         let mut seen: Vec<u32> = Vec::new();
         self.for_cells((center - reach, center + reach), |i| {
             let range = self.starts[i] as usize..self.starts[i + 1] as usize;

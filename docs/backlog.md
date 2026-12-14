@@ -275,8 +275,6 @@ settled with the user.
 
 Optimisations the user approved, to do after streaming (phase 9 in `docs/world-detail.md`):
 
-- Parked cars in a small obstacle grid of their own, so they don't rebuild the whole
-  one (`Obstacles::with_parked`); contacts in the same order as now.
 - The map view (M) draws every road point each frame (`src/map.rs`): simplified roads
   per zoom, clipped to the screen (the user finds the map laggy).
 - The bake's peak memory: the conforming of roads keeps a record per vertex of the

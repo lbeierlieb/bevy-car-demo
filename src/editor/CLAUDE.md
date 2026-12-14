@@ -645,7 +645,7 @@ rectangle, from its corner) instead of the whole file (see `docs/world-detail.md
   whole map's order (`obstacles::Key`) and put together sorted, each once
   (`gather_obstacles`): any box there is the whole map's, in its order, so contacts come
   in the same order as the server's. The layer's (parapets, piers, barricades) only on
-  chunks here. Rebuilding drops parked cars' boxes (`Obstacles::with_parked`).
+  chunks here. Rebuilding keeps the parked cars' grid (`Obstacles::keeping_parked`).
 - The tree mask (`trees::RoadMask`) can be a window of the whole lattice
   (`Forest::within`, worked out on the whole lattice's cells); a chunk's trees may stand up
   to a lattice cell past its side.

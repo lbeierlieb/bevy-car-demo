@@ -150,12 +150,13 @@ and the looks are to confirm (the backlog).
   both by the spot's hash). The server and every game (`ParkedPlugin` in `WorldPlugin`)
   work them out alike; keep the decisions to `+ - * /`, square roots and comparisons
   (a native server and a web game must agree on every spot).
-- They are static boxes at the end of `Terrain::obstacles` (`Obstacles::with_parked`,
-  `Obstacles::parked`): everything that meets the map's obstacles meets them (players'
-  cars on the server and in prediction, wrecks, AI racing lines, the rescue). `park`
-  puts them back whenever the obstacles are built anew (a map switch, a test's
-  `obstacles::build`) and changes them with the catalogue (none without one, e.g. after
-  leaving).
+- They are static boxes in `Terrain::obstacles`, in a small grid of their own
+  (`Obstacles::with_parked` makes only that, `Obstacles::parked`; `near` gives the map's
+  boxes, then theirs, so contacts come in one order): everything that meets the map's
+  obstacles meets them (players' cars on the server and in prediction, wrecks, AI racing
+  lines, the rescue). `park` puts them back whenever the obstacles are built anew (a map
+  switch, a test's `obstacles::build`) and changes them with the catalogue (none without
+  one, e.g. after leaving).
 - A spot is at a drive's end (before the garage, beside or in front of the house) or a
   little nearer the road; it keeps `ROAD_GAP` off every road, path, sidewalk and
   waterway (as the gardens' fences, for the AI drivers' lines), `LOT_GAP` off lots,

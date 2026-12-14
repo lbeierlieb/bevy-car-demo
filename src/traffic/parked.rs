@@ -669,7 +669,7 @@ mod tests {
         let solids: Vec<Upright> = cars.iter().map(|c| c.solid).collect();
         let with = terrain.obstacles.with_parked(solids.clone());
         assert_eq!(with.parked().len(), cars.len());
-        assert_eq!(with.boxes.len(), terrain.obstacles.boxes.len() + cars.len());
+        assert_eq!(with.boxes.len(), terrain.obstacles.boxes.len());
         let mut parked = again.clone();
         parked.obstacles = with;
         let bare = map_obstacles(&parked);
