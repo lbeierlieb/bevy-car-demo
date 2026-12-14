@@ -151,13 +151,43 @@ yellow; houses not masked there).
 - Some tiles' LZW chunks lack their end code (7 of Gerach's 171): `canopy::dom` reads
   those chunk by chunk, leniently.
 - Roofs aren't told from crowns reliably by smoothness alone (roof planes' residual is
-  a few centimetres, small crowns' not much more): the map's houses are masked before
-  the segmentation (so the cache is keyed by them); what's left smooth is dropped.
+  a few centimetres, small crowns' not much more): the map's houses and the survey's
+  footprints are masked before the segmentation (so the cache is keyed by them); what's
+  left smooth is dropped.
 - Gerach (one bake): 171 tiles, about 520,000 crowns on the map, about 400,000 of them
-  in forest or scrub (the game's own trees there); about 40,000 trees and 5,700 bushes
-  placed, 1,300 of the trees conifers; 11,000 hedge lines found (900 more left out as
-  rows), 2,700 placed (23 km; the old generated field hedges were 109 km). The cache is about 7 MB; boiling all
+  in forest or scrub (the game's own trees there); about 43,000 trees and 5,800 bushes
+  placed, 2,000 of the trees conifers; 11,700 hedge lines found (900 more left out as
+  rows), 3,150 placed (29 km; the old generated field hedges were 109 km). The cache is about 7 MB; boiling all
   tiles takes about a minute on 8 threads, below the bake's peak memory (about 8 GB).
+
+## The survey's buildings
+
+What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matches it
+(the rules and constants are in their headers).
+- Bavaria's tiles: `bldg:Building`s without building parts, a ground surface (a few
+  with courtyards), wall and roof surfaces as planar polygons (a few with holes), all
+  in UTM 32 and DHHN2016 heights (as the DGM1). Roofs model towers and spires; dormers
+  rarely. The ground surface lies at one height (its "HoeheGrund"), about the lowest ground
+  under the house: the game sets the ground floor at the mean ground.
+- The faces' points go round counter-clockwise seen from outside (CityGML); the bake
+  triangulates each face in its plane (ear clipping, holes bridged in); the game takes
+  the outward normal from the points (Newell), flipping a roof facing down.
+- Gerach (one bake): 56 tiles (about 460 MB of XML, boiled down in seconds on 8
+  threads; the cache about 8 MB; the bake's time and peak memory barely change), 38,900
+  survey buildings, 18,400 wholly on the map's chunks, 7,800 of them without an OSM
+  building (left out; their footprints mask the canopy). Of 10,075 OSM buildings
+  8,660 took a shape, 328 were merged into another's, 561 too thinly covered kept the
+  box; 134 shapes were dropped for roads running into them (166 have a road reaching
+  in; the conflicts file lists 372 roads in buildings, 146 without the shapes) and 969
+  for reaching past the OSM outline near a road. 7,557 shapes (9,200 parts, 91,500
+  faces) are 8 MB raw in the terrain file, 1.4 MB compressed (the file grew from 30.0
+  to 32.1 MiB).
+- The survey's ground lies within 0.34 m of the game's mean ground under a house
+  (median; 99 % within 1.9 m). The collision boxes: about 15 a part, half of them the
+  walls' (142,000; the map's obstacles grew 8 %, their build at startup from 1.1 to
+  1.5 s); a few parts need more than 64 slabs at `COVER` and get coarser ones.
+- Costs (`densest_chunk`, ignored): the densest chunk's houses build in about 0.4 ms
+  (simple) and 1.2 ms (detailed), the box houses' in 0.2 and 0.9 ms.
 
 ## Mapping guide: the tags the bake reads
 

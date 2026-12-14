@@ -4,7 +4,8 @@
 //! (`country.rs` places them).
 //!
 //! Per tile: the canopy height model (the surface over the ground, `CELL` cells, each the
-//! mean of 2 × 2 pixels), the map's houses masked (`MASK_ROOM` round them); segments
+//! mean of 2 × 2 pixels), the map's houses (and the survey's footprints the bake adds)
+//! masked (`MASK_ROOM` round them); segments
 //! grown downhill from the local maxima of the smoothed heights (a marker-controlled
 //! watershed: a top's window widens with its height, `top_window`; a segment reaches down
 //! to `FLOOR` of its top and `reach` from it). Segments mostly smooth inside (planes:

@@ -30,6 +30,7 @@ mod format;
 mod gardens;
 mod houses;
 mod lanterns;
+mod lod2;
 mod lots;
 mod motorway;
 // Shared with the game, which uses some parts the bake doesn't.
@@ -41,6 +42,7 @@ mod power;
 mod profile;
 mod rails;
 mod roads;
+mod shapes;
 mod sidewalks;
 mod smooth;
 mod solar;
@@ -1598,6 +1600,35 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // Roads off the houses, and a list of where they still run into one, as waypoints
     // for JOSM next to the map file.
     let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
+    // The survey's buildings (`lod2.rs`, boiled down once per tile and cached) give the
+    // map's buildings their real shapes (`shapes.rs`); Bavaria's only.
+    let (mut shapes, unmatched) = if matches!(region, Region::Bavaria) {
+        let survey = lod2::buildings(&lod2::tiles(&survey::reach(&chunks, &frame, 0.0)))?;
+        let pieces: Vec<(u64, &[Point])> = (buildings.iter())
+            .map(|b| (building_id(b.source), b.points.as_slice()))
+            .collect();
+        let (shapes, unmatched, counts) = shapes::shapes(
+            &survey,
+            &pieces,
+            &|e, n| (e - frame.east, frame.north - n),
+            &|p| chunks.has(p),
+            &|p| height_at(p.0, p.1),
+        );
+        eprintln!(
+            "survey buildings: {} read, {} wholly on the map, {} left out (no OSM building); of {} OSM buildings {} shaped, {} merged into another's shape, {} too thinly covered",
+            counts.survey,
+            counts.on_map,
+            counts.left_out,
+            counts.osm,
+            counts.shaped,
+            counts.merged,
+            counts.thin
+        );
+        (shapes, unmatched)
+    } else {
+        eprintln!("no 3D buildings for {region:?}: every house is its fitted box");
+        (Vec::new(), Vec::new())
+    };
     // The survey's trees, bushes and hedges (`canopy.rs`, boiled down once per tile and
     // cached; the map's houses masked), on the map's chunks, in local metres; Bavaria's
     // only.
@@ -1605,7 +1636,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let tiles: Vec<(i64, i64)> = survey::covering(1000, &survey::reach(&chunks, &frame, 0.0))
             .into_keys()
             .collect();
-        let utm: Vec<Vec<Point>> = (outlines.iter())
+        // (The survey's footprints mask too: the sheds and halls the map lacks.)
+        let footprints: Vec<&[Point]> = (shapes.iter())
+            .flat_map(|s| &s.parts)
+            .flat_map(|p| p.footprint.iter().take(1))
+            .chain(unmatched.iter())
+            .map(Vec::as_slice)
+            .collect();
+        let utm: Vec<Vec<Point>> = (outlines.iter().chain(&footprints))
             .map(|o| {
                 o.iter()
                     .map(|p| (frame.east + p.0, frame.north - p.1))
@@ -1640,7 +1678,63 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         eprintln!("no surface model for {region:?}: no trees or hedges outside the forests");
         (Vec::new(), Vec::new())
     };
-    let (mut conflicts, moved, farthest) = clearance::nudge(&mut roads, &off_ground, &outlines);
+    // Roads off the OSM outlines and the shapes' footprints alike; a shape a road still
+    // runs into is dropped (its building keeps the fitted box).
+    let shape_rings: Vec<(usize, &[Point])> = (shapes.iter().enumerate())
+        .flat_map(|(s, shape)| {
+            shape
+                .parts
+                .iter()
+                .map(move |p| (s, p.footprint[0].as_slice()))
+        })
+        .collect();
+    let clear: Vec<&[Point]> = (outlines.iter().copied())
+        .chain(shape_rings.iter().map(|r| r.1))
+        .collect();
+    let (mut conflicts, moved, farthest) = clearance::nudge(&mut roads, &off_ground, &clear);
+    // Per shape the farthest a road runs into its footprint, and into its OSM outline.
+    let mut into: std::collections::BTreeMap<usize, (f64, f64)> = Default::default();
+    let owner: HashMap<usize, usize> = (shapes.iter().enumerate())
+        .flat_map(|(s, shape)| shape.covers.iter().map(move |&b| (b, s)))
+        .collect();
+    for c in &mut conflicts {
+        if let Some(&(s, _)) =
+            (c.building.checked_sub(outlines.len())).and_then(|k| shape_rings.get(k))
+        {
+            let e = into.entry(s).or_default();
+            e.0 = e.0.max(c.overlap);
+            c.building = shapes[s].building;
+        } else if let Some(&s) = owner.get(&c.building) {
+            let e = into.entry(s).or_default();
+            e.1 = e.1.max(c.overlap);
+        }
+    }
+    let dropped_shapes: Vec<usize> = (into.iter())
+        .filter(|(_, (shape, osm))| *shape > osm + shapes::ROAD_SLACK)
+        .map(|(&s, _)| s)
+        .collect();
+    eprintln!(
+        "{} shapes with roads running into them, {} of them dropped (farther than into the OSM outline: their buildings keep the fitted box)",
+        into.values().filter(|v| v.0 > 0.0).count(),
+        dropped_shapes.len()
+    );
+    // And those reaching past their OSM outline near a road.
+    let road_lines: Vec<(&[Point], f64)> = (roads.iter())
+        .filter(|r| r.drivable() && !r.path)
+        .map(|r| (r.points.as_slice(), r.width))
+        .collect();
+    let past = shapes::past_the_outline_by_roads(&shapes, &outlines, &road_lines);
+    eprintln!(
+        "{} shapes dropped for reaching past their OSM outline near a road",
+        past.iter().filter(|s| !dropped_shapes.contains(s)).count()
+    );
+    let mut dropped_shapes = dropped_shapes;
+    dropped_shapes.extend(past);
+    dropped_shapes.sort_unstable();
+    dropped_shapes.dedup();
+    for &s in dropped_shapes.iter().rev() {
+        shapes.remove(s);
+    }
     conflicts.sort_by(|a, b| b.overlap.total_cmp(&a.overlap));
     let mut markers: Vec<Marker> = conflicts
         .iter()
@@ -2676,7 +2770,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // 255),
     // plant count u32 and per plant its crown's radius f32 (0: its kind's; the survey's
     // trees' their own), fence count u32 and per fence its thickness f32 (0: its kind's;
-    // the survey's hedges' their own).
+    // the survey's hedges' their own),
+    // shape count u32, then per building given the survey's shape (`shapes.rs`): the
+    // building whose looks it takes u32 (by its place among the buildings), count u32 and
+    // the buildings it stands for u32 each (its own pieces and those merged into it), part
+    // count u32, then per part (a survey building): ring count u32, per ring of its
+    // footprint (filled even-odd) point count u32, points (x, z) f32, the survey's ground
+    // over the reference f32 (heights are over the mean of the ground at the first ring's
+    // points), face count u32, then per face: roof u8 (0 a wall, 1 a roof), point count
+    // u32, points (x, z, height over the reference) f32, triangle count u32, triangles
+    // (three points' places) u16 each.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2707,7 +2810,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&44u32.to_le_bytes());
+    put(&45u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3021,6 +3124,53 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for fence in &fence_list {
         put(&(fence.width as f32).to_le_bytes());
     }
+    let mut shape_bytes = Vec::new();
+    let mut put_shape = |v: &[u8]| shape_bytes.extend_from_slice(v);
+    {
+        let put = &mut put_shape;
+        put(&(shapes.len() as u32).to_le_bytes());
+        for shape in &shapes {
+            put(&(shape.building as u32).to_le_bytes());
+            put(&(shape.covers.len() as u32).to_le_bytes());
+            for &b in &shape.covers {
+                put(&(b as u32).to_le_bytes());
+            }
+            put(&(shape.parts.len() as u32).to_le_bytes());
+            for part in &shape.parts {
+                put(&(part.footprint.len() as u32).to_le_bytes());
+                for ring in &part.footprint {
+                    polyline(put, ring);
+                }
+                put(&(part.ground as f32).to_le_bytes());
+                put(&(part.faces.len() as u32).to_le_bytes());
+                for face in &part.faces {
+                    put(&[u8::from(face.roof)]);
+                    put(&(face.points.len() as u32).to_le_bytes());
+                    for p in &face.points {
+                        for v in p {
+                            put(&(*v as f32).to_le_bytes());
+                        }
+                    }
+                    put(&(face.triangles.len() as u32).to_le_bytes());
+                    for t in &face.triangles {
+                        for k in t {
+                            put(&k.to_le_bytes());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    put(&shape_bytes);
+    eprintln!(
+        "{} building shapes ({} parts, {} faces): {} KiB raw",
+        shapes.len(),
+        shapes.iter().map(|s| s.parts.len()).sum::<usize>(),
+        (shapes.iter().flat_map(|s| &s.parts))
+            .map(|p| p.faces.len())
+            .sum::<usize>(),
+        shape_bytes.len() / 1024
+    );
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);
     std::fs::write(out, &bytes)?;

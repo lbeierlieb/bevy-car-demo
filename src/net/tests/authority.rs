@@ -909,12 +909,17 @@ fn a_parked_car_stops_a_car_here_and_on_the_server() {
             (car.solid, forward, start)
         })
         .filter(|(solid, forward, start)| {
-            (1..=8).all(|i| clear(*start + *forward * i as f32, 1.5))
-                && clear(*start, 3.0)
-                && (terrain.land(start.x, start.y).0
-                    - terrain.land(solid.center.x, solid.center.y).0)
-                    .abs()
+            // Clear and about level all the way (not down a garden's bank).
+            let level = |p: Vec2| {
+                (terrain.land(p.x, p.y).0 - terrain.land(solid.center.x, solid.center.y).0).abs()
                     < 0.5
+            };
+            (1..=8).all(|i| {
+                let p = *start + *forward * i as f32;
+                clear(p, 1.5) && level(p)
+            }) && clear(*start, 3.0)
+                && level(*start)
+                && level(*start - *forward * 2.5)
         })
         .min_by(|a, b| {
             let d = |p: Vec2| p.distance(Spawn::DEFAULT.at);

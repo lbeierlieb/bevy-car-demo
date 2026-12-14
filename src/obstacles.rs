@@ -22,12 +22,22 @@ impl Plugin for ObstaclesPlugin {
     }
 }
 
-/// Every house (walls up to the ridge), every tree trunk (a square as wide as it), the
+/// Every house (walls up to the ridge: its fitted box, or boxes covering the survey's
+/// footprint, `buildings::cover`), every tree trunk (a square as wide as it), the
 /// fences (in pieces), the placed things (the gardens', crosses, shrines, bus stops, hunting stands …), the street lanterns' poles, the parapets along bridges (in pieces a couple of metres long, down to the slab's
 /// bottom, so nothing slips under them) and the foot bridges' piers.
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
-    for building in &terrain.buildings {
+    for (i, building) in terrain.buildings.iter().enumerate() {
+        // A building of the survey's shape: boxes following its footprint (once, by the
+        // building whose looks it takes).
+        if let Some(s) = building.shape {
+            let shape = &terrain.shapes[s as usize];
+            if shape.building == i {
+                boxes.extend(crate::buildings::solids(terrain, shape));
+            }
+            continue;
+        }
         if let Some(shell) = Shell::of(terrain, building) {
             let f = &shell.footprint;
             boxes.push(Upright {

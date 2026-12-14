@@ -16,6 +16,8 @@ const MOST_CHUNK: usize = 256;
 const MOST_AREA: f32 = 4e8;
 const MOST_WIDTH: f32 = 1000.0;
 const OFF_MAP: f32 = 1000.0;
+/// How far a building's face reaches above or below its ground (m).
+const MOST_HEIGHT: f32 = 500.0;
 
 impl Terrain {
     /// The map the apps start with: on native, the baked file in `assets/` as it is on disk
@@ -108,8 +110,9 @@ impl Terrain {
         r.take(4)?;
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
-        // roofs with solar panels, one of 43 no crowns' and hedges' widths.)
-        if !(40..=44).contains(&version) {
+        // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
+        // buildings' shapes.)
+        if !(40..=45).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -424,6 +427,7 @@ impl Terrain {
                 front,
                 core,
                 solar: 0.0,
+                shape: None,
             });
         }
         let count = r.count(1 + 4 + 4)?;
@@ -627,6 +631,11 @@ impl Terrain {
         if version >= 44 {
             widths(&mut r, &mut plants, &mut fences)?;
         }
+        let shapes = if version >= 45 {
+            shapes(&mut r, &layout, &mut buildings)?
+        } else {
+            Vec::new()
+        };
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
             cells_x,
@@ -658,6 +667,7 @@ impl Terrain {
             zebras,
             lakes: lakes.into(),
             buildings,
+            shapes: shapes.into(),
             fences,
             obstacles: Obstacles::default(),
             fingerprint: fingerprint(file),
@@ -776,6 +786,98 @@ fn solar_roofs(r: &mut Bytes, buildings: &mut [Building]) -> Result<(), String> 
         building.solar = f32::from(share) / 255.0;
     }
     Ok(())
+}
+
+/// The buildings' shapes: per shape its building, the buildings it stands for, its parts
+/// (footprint rings, the survey's ground, faces: roof or wall, points, triangles).
+fn shapes(
+    r: &mut Bytes,
+    layout: &Layout,
+    buildings: &mut [Building],
+) -> Result<Vec<Shape>, String> {
+    let count = r.count(4 + 4 + 4)?;
+    let mut out = Vec::with_capacity(count);
+    for s in 0..count {
+        let building = r.u32()? as usize;
+        let covers = (0..r.count(4)?)
+            .map(|_| r.u32().map(|b| b as usize))
+            .collect::<Result<Vec<usize>, String>>()?;
+        if building >= buildings.len() || !covers.contains(&building) {
+            return Err(format!("a shape of building {building}"));
+        }
+        for &b in &covers {
+            let taken = buildings
+                .get_mut(b)
+                .ok_or_else(|| format!("a shape of building {b}"))?;
+            if taken.shape.is_some() {
+                return Err(format!("building {b} has two shapes"));
+            }
+            taken.shape = Some(s as u32);
+        }
+        let parts = (0..r.count(4 + 4 + 4)?)
+            .map(|_| {
+                let footprint = (0..r.count(4 + 3 * 8)?)
+                    .map(|_| {
+                        let points = r.count(8)?;
+                        if points < 3 {
+                            return Err(format!("a footprint's ring of {points} points"));
+                        }
+                        (0..points).map(|_| r.point(layout)).collect()
+                    })
+                    .collect::<Result<Vec<Vec<Vec2>>, String>>()?;
+                if footprint.is_empty() {
+                    return Err("a shape's part without a footprint".into());
+                }
+                let ground = r.f32()?;
+                let faces = (0..r.count(1 + 4 + 3 * 12 + 4 + 6)?)
+                    .map(|_| {
+                        let roof = r.u8()? != 0;
+                        let n = r.count(12)?;
+                        if !(3..=usize::from(u16::MAX)).contains(&n) {
+                            return Err(format!("a face of {n} points"));
+                        }
+                        let points = (0..n)
+                            .map(|_| {
+                                let p = r.point(layout)?;
+                                let y = r.f32()?;
+                                if y.is_nan() || y.abs() > MOST_HEIGHT {
+                                    return Err(format!("a face's point {y} m up"));
+                                }
+                                Ok(Vec3::new(p.x, y, p.y))
+                            })
+                            .collect::<Result<Vec<Vec3>, String>>()?;
+                        let triangles = (0..r.count(6)?)
+                            .map(|_| {
+                                let t = [r.u16()?, r.u16()?, r.u16()?];
+                                if t.iter().any(|&k| usize::from(k) >= n) {
+                                    return Err(format!("a triangle {t:?} of {n} points"));
+                                }
+                                Ok(t)
+                            })
+                            .collect::<Result<Vec<[u16; 3]>, String>>()?;
+                        Ok(ShapeFace {
+                            roof,
+                            points,
+                            triangles,
+                        })
+                    })
+                    .collect::<Result<Vec<ShapeFace>, String>>()?;
+                if ground.is_nan() || ground.abs() > MOST_HEIGHT {
+                    return Err(format!("a shape's ground {ground} m up"));
+                }
+                Ok(ShapePart {
+                    footprint,
+                    ground,
+                    faces,
+                })
+            })
+            .collect::<Result<Vec<ShapePart>, String>>()?;
+        if parts.is_empty() {
+            return Err("a shape without parts".into());
+        }
+        out.push(Shape { building, parts });
+    }
+    Ok(out)
 }
 
 /// Per plant its crown's radius, per fence its thickness (m, f32; 0: its kind's).
@@ -1022,8 +1124,8 @@ mod tests {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things, lanterns, power lines,
-        // patches or roofs with solar panels.
-        out.truncate(out.len() - 72);
+        // patches, roofs with solar panels, widths or shapes.
+        out.truncate(out.len() - 84);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -1131,7 +1233,67 @@ mod tests {
         u32s(&mut out, 1);
         u32s(&mut out, 0);
         out.push(128);
+        // The tree's crown and the fence's thickness.
+        u32s(&mut out, 1);
+        floats(&mut out, &[2.5]);
+        u32s(&mut out, 1);
+        floats(&mut out, &[0.0]);
+        // The house's survey shape: one part on its outline, a roof slope and a wall.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        u32s(&mut out, 1);
+        u32s(&mut out, 1);
+        u32s(&mut out, 4);
+        floats(&mut out, &[20.0, 20.0, 30.0, 20.0, 30.0, 30.0, 20.0, 30.0]);
+        floats(&mut out, &[0.5]);
+        u32s(&mut out, 2);
+        out.push(1);
+        u32s(&mut out, 4);
+        floats(
+            &mut out,
+            &[
+                20.0, 20.0, 6.0, 30.0, 20.0, 6.0, 30.0, 25.0, 9.0, 20.0, 25.0, 9.0,
+            ],
+        );
+        u32s(&mut out, 2);
+        for k in [0u16, 1, 2, 0, 2, 3] {
+            out.extend_from_slice(&k.to_le_bytes());
+        }
+        out.push(0);
+        u32s(&mut out, 3);
+        floats(
+            &mut out,
+            &[20.0, 20.0, 0.5, 30.0, 20.0, 0.5, 25.0, 20.0, 6.0],
+        );
+        u32s(&mut out, 1);
+        for k in [0u16, 1, 2] {
+            out.extend_from_slice(&k.to_le_bytes());
+        }
         out
+    }
+
+    /// A building's survey shape reads as written: the building takes it, its part's
+    /// faces and triangles.
+    #[test]
+    fn a_buildings_shape_is_read() {
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
+        let terrain = Terrain::parse(&file).unwrap();
+        assert_eq!(terrain.buildings[0].shape, Some(0));
+        let shape = &terrain.shapes[0];
+        assert_eq!((shape.building, shape.parts.len()), (0, 1));
+        let part = &shape.parts[0];
+        assert_eq!((part.ground, part.faces.len()), (0.5, 2));
+        assert!(part.faces[0].roof && !part.faces[1].roof);
+        assert_eq!(part.faces[0].points[2], Vec3::new(30.0, 9.0, 25.0));
+        assert_eq!(part.faces[0].triangles, [[0, 1, 2], [0, 2, 3]]);
+        // A file of version 44 (no shapes) still reads.
+        let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
+        old[4..8].copy_from_slice(&44u32.to_le_bytes());
+        old.truncate(old.len() - 4);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert!(old.shapes.is_empty());
     }
 
     /// A drive reads as written: paved land use on it, its own surface, its house; and the

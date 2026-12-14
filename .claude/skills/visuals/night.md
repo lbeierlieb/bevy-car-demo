@@ -86,21 +86,33 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
 
 ## Houses (`buildings.rs`)
 
-- Walls stand on each outline's fitted rectangle (`Footprint`); the kind is by the
-  `building` tag (`BuildingKind`), the roof a tagged `roof:shape` or one by rule
-  (`Shell::of`), colours tagged or from palettes, half-timbering on some houses in an
-  old core (the bake's `Building::core`: near a church). Every choice is hashed from the
-  OSM id (`roll`).
-- Solar panels on the roofs the map file lists (`Building::solar`): `House::solar`
-  lays a block of modules on the face `House::sun_face` picks (a long side facing true
-  south best, a skillion's slope, a mansard's upper roof), a little over it as
-  `House::roof` builds it; tilted rows on a flat roof. Both levels (the `Panels` layer);
-  a roof shape that changes (LoD2 roofs) must give `sun_face` its faces.
+- Most houses have the survey's real shape (`Terrain::shapes`, LoD2; drawn by
+  `src/buildings/shaped.rs`): its wall and roof faces as baked (triangulated by the
+  bake), set on the game's ground (heights over the mean ground at the footprint's first
+  ring; walls' feet lowered below the lowest ground under the footprint). The rest
+  (OSM buildings the survey lacks) stand on each outline's fitted rectangle
+  (`Footprint`) with a roof by rule. Either way the kind is by the `building` tag
+  (`BuildingKind`), colours tagged or from palettes and half-timbering on some houses
+  in an old core (`looks`; the bake's `Building::core`: near a church). Every choice is
+  hashed from the OSM id (`roll`). A shape is drawn by its own building
+  (`Shape::building`); the others it stands for draw nothing.
+- On a shape the details go on any wall's polygon (`Shaped`): windows in rows per storey
+  where they fit with `MARGIN` (a row's stretch spread evenly, so gables get theirs
+  under the roof), the door on the footed wall facing the road, beams and battens
+  clipped to the wall, gutters along the sloped faces' eaves, a chimney on the biggest
+  face; a wall's stretch against another building (terraces, a shape's parts) none.
+  No code dormers or church towers on shapes: the survey has them.
+- Solar panels on the roofs the map file lists (`Building::solar`): `House::lay_panels`
+  lays a block of modules on the face `sun_face` picks (a box house: a long side facing
+  true south best, a skillion's slope, a mansard's upper roof; a shape: its sloped face
+  facing south best, the stretch it holds from eave to ridge), a little over it; tilted
+  rows on a flat roof (a shape: its biggest flat face's rectangle). Both levels (the
+  `Panels` layer).
 - Windows: the door's place is left free on the side facing the road
   (`Building::front`); unlit glass is in the objects mesh, the share that glows at night
   in a chunk mesh of its own with the glowing material, the same on both levels.
-- Levels (`Graphics::buildings`): simple (`House::shell`) and detailed (adds
-  `House::details`). On detailed each chunk has both meshes, placed at the chunk's
+- Levels (`Graphics::buildings`): simple (`House::shell`, `Shaped::shell`) and detailed
+  (adds `House::details`, `Shaped::details`). On detailed each chunk has both meshes, placed at the chunk's
   middle with a `VisibilityRange` each (`DETAILED_RANGE`, crossfading): the range is
   measured to the entity's origin, so a mesh at the world's origin is never drawn. On
   simple the detailed ones are never built. Changing the setting rebuilds every chunk.
@@ -110,4 +122,4 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
 - Natively `WGPU_SETTINGS_PRIO=webgl2` gives WebGL 2's limits (reproduces it); keep the
   view near there, as Vulkan packs vertices into one slab that outgrows WebGL 2's buffer
   limit at far, which WebGL 2 itself doesn't do. Costs: `densest_chunk` (ignored)
-  prints them.
+  prints them (the densest chunk and the one with the most survey faces).

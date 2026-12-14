@@ -197,6 +197,9 @@ pub struct Terrain {
     /// Shared by clones (it never changes once built; a map made anew builds its own).
     road_grid: std::sync::Arc<RoadGrid>,
     pub buildings: Vec<Building>,
+    /// The buildings' real shapes from the survey (`Building::shape`; file version 45).
+    /// Shared by clones.
+    pub shapes: std::sync::Arc<Vec<Shape>>,
     /// Fences, walls, hedges and guard rails.
     pub fences: Vec<Fence>,
     /// Houses and tree trunks as boxes, for collisions (filled in at startup, see
@@ -370,6 +373,40 @@ pub struct Building {
     pub core: bool,
     /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
     pub solar: f32,
+    /// Its real shape (in `Terrain::shapes`), if the survey has one: drawn and solid as
+    /// that instead of the fitted box (by the shape's own building; the others it stands
+    /// for, pieces of the same outline or merged into it, draw nothing).
+    pub shape: Option<u32>,
+}
+
+/// A building's real shape: the survey's buildings (LoD2) matched to it (the bake's
+/// `shapes.rs`), each a part.
+#[derive(Clone, Debug)]
+pub struct Shape {
+    /// The building whose looks it takes.
+    pub building: usize,
+    pub parts: Vec<ShapePart>,
+}
+
+/// One survey building: its footprint, its faces.
+#[derive(Clone, Debug)]
+pub struct ShapePart {
+    /// The footprint's rings (filled even-odd).
+    pub footprint: Vec<Vec<Vec2>>,
+    /// The survey's ground over the reference (m): the faces' heights are over the mean of
+    /// the ground at the first ring's points (the game's ground there, wherever the bake
+    /// moved it).
+    pub ground: f32,
+    pub faces: Vec<ShapeFace>,
+}
+
+/// A planar wall or roof face: its points (x, height over the reference, z) going round
+/// counter-clockwise seen from outside, and its triangles.
+#[derive(Clone, Debug)]
+pub struct ShapeFace {
+    pub roof: bool,
+    pub points: Vec<Vec3>,
+    pub triangles: Vec<[u16; 3]>,
 }
 
 /// A bush or tree the bake placed: in a front garden (`gardens.rs`) or in the open

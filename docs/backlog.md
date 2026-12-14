@@ -56,8 +56,8 @@ settled with the user.
   map differ from the data (woods the map lacks get the survey's trees as single
   crowns, mapped forest the survey shows bare still grows the game's); low hedges
   under about 1.5 m are mostly too blurred in the DOM20 to be found; sheds and halls
-  the map lacks are only left out when their roofs are smooth (LoD2's footprints,
-  phase 7); species from the top's shape only (photo colour, phase 8); trees solid by
+  the map lacks are masked by the survey's footprints (LoD2), others only left out when
+  their roofs are smooth; species from the top's shape only (photo colour, phase 8); trees solid by
   the road's edge (`ROAD_EDGE`) wait for the user's judgement (`recipes.md`, "Open
   country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
@@ -583,8 +583,14 @@ Never measured:
   blink's start in `Motion` or a lamp state of its own, a `PROTOCOL` bump).
 - Events: heists were removed (user's decision: hard to balance once prices come, the
   police AI no real threat); they're in git history if they come back.
-- Map: houses on their true outlines instead of fitted boxes, if the bake's split boxes
-  look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
+- Buildings' real shapes (`shapes.rs`, `buildings/shaped.rs`): OSM buildings the survey
+  lacks (about 1 in 10), those whose shape a road runs into and those whose shape reaches
+  past their OSM outline near a road (another 1 in 10: the roadside was laid out by the
+  OSM outline) keep the fitted box; the
+  survey's buildings the map lacks are left out (add them to the map to get them);
+  garden things, lanterns and the open country's trees keep off the OSM outlines, not
+  the survey's walls; no clock faces or louvres on the survey's church towers; a few
+  footprints with walls at many angles get coarser collision boxes.
 - Cars: a top-class formula car with an engine family of its own, after the Skerry
   (user's decision: later; "The cars and engines", Skerry).
 - Drafting, what's left ("Slipstream"): AI drivers seeking the tow (a first try

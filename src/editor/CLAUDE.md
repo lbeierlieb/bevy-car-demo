@@ -5,7 +5,7 @@ working in `src/editor/`; keep it up to date.
 Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut
 and the ribbon clipping are built (read it before changing road geometry in the bake or
 `src/terrain/`), the land's measured creases (before tuning the diagonal rule or the
-bake's filter), what the kerb tests hold, the survey's trees and hedges (what the data
+bake's filter), what the kerb tests hold, the survey's trees, hedges and buildings (what the data
 gives, counts), the mapping guide (which OSM tags the bake reads)
 and the map editor's keys.
 
@@ -103,6 +103,31 @@ place. The cross-section is `format::motorway`, the game's `lanes::STRIP`, `FIRS
 writes what's left to `map/<name>.conflicts.gpx` (gitignored), for JOSM and the editor's
 conflict markers. Most remaining overlaps are between houses nearer than the road is
 wide (they want a `width` tag).
+
+**Buildings' real shapes** (`tools/bake/src/lod2.rs`, `tools/bake/src/shapes.rs`, their
+headers have the rules; drawn by `src/buildings/shaped.rs`; details in the reference,
+"The survey's buildings"). User's decisions: OSM is in charge of what exists and what it
+is (kind, colours, levels); the survey's LoD2 only gives the shape; an OSM building
+without one keeps the fitted box, a survey building without an OSM one is left out.
+Plots, gardens, things, lanterns and trees keep the OSM outlines.
+- **The boil-down** (`lod2.rs`): per 2 km tile once, into
+  `tools/bake/cache/lod2_<e>_<n>.bin` (kept while `VERSION` is the same). Every
+  survey footprint also masks the canopy (`canopy.rs`: the sheds and halls the map lacks).
+- **Matching** (`shapes.rs`) by footprint overlap, whole OSM outlines (all their split
+  pieces); several survey buildings make one shape of several parts; an OSM building
+  covered by another's shape is merged into it (draws nothing, no collision of its own).
+- Roads are cleared off the shapes' footprints too (`clearance.rs` gets both); a shape a
+  road still runs into farther than into its OSM outline (`ROAD_SLACK`) is dropped,
+  listed in the conflicts file; so is one reaching past its OSM outline near a road
+  (`PAST_OSM`, `NEAR_ROAD`: what stands by the road was laid out by the OSM outline, and
+  a house nearer trapped an AI driver).
+- In the terrain file (version 45, `Terrain::shapes`, `Building::shape`): footprints,
+  the faces triangulated, heights over the mean ground at the footprint's first ring
+  (the game adds its own ground there: houses stand where the bake moved the ground).
+- Solid: boxes inside each part's footprint, one along each wall and slabs within
+  `buildings::COVER` of them (`buildings::cover`, an L's yard stays free), in
+  `obstacles::build`.
+  `gerachs_shapes_are_solid_and_on_the_ground` checks Gerach.
 
 **Fences**: `barrier` ways, baked by `tools/bake/src/fences.rs`; the game's
 `src/fences.rs` draws them in pieces on `Terrain::sample` and puts a solid box per piece
@@ -273,7 +298,8 @@ in; solid trunks and hedges; the game still grows its own trees in forest and sc
 - **The boil-down** (`canopy.rs`): per 1 km tile once, into
   `tools/bake/cache/canopy_<e>_<n>.bin` (kept while `VERSION` and the houses on the
   tile are the same: bump `VERSION` with any rule change). Crowns (top, height, radius,
-  how pointed), hedges (line, height, width); the map's houses masked, smooth planes
+  how pointed), hedges (line, height, width); the map's houses and the survey's
+  footprints masked (`shapes.rs`), smooth planes
   (roofs the map lacks, cars, bales) and parallel rows (solar tables, poly tunnels) left
   out. `bake canopy` draws a tile's window with
   what it finds (for tuning). Only the bake reads the survey (Bavaria's; elsewhere no

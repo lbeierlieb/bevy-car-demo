@@ -19,6 +19,9 @@ use bevy::prelude::*;
 
 use crate::terrain::{Building, FlatMesh, Terrain, hash};
 
+mod shaped;
+pub use shaped::{COVER, cover, solids};
+
 const STOREY: f32 = 2.8;
 /// Footprints smaller than this (m²) get a flat roof (sheds, garages).
 const SHED_AREA: f32 = 20.0;
@@ -204,6 +207,9 @@ const BOX: [f32; 4] = [0.30, 0.18, 0.10, 1.0];
 /// The OSM buildings, indexed by the chunk their outline starts in.
 pub struct Buildings {
     by_chunk: Vec<Vec<usize>>,
+    /// The footprints near each place (a shaped house's walls against another building
+    /// get no details).
+    neighbours: shaped::Neighbours,
 }
 
 /// Where a chunk's houses go: the glass (both levels; lit windows on their own), the
@@ -225,7 +231,10 @@ impl Buildings {
         for (i, building) in terrain.buildings.iter().enumerate() {
             by_chunk[terrain.chunk_at(building.outline[0])].push(i);
         }
-        Self { by_chunk }
+        Self {
+            by_chunk,
+            neighbours: shaped::Neighbours::new(terrain),
+        }
     }
 
     /// How many houses stand in a chunk.
@@ -238,6 +247,37 @@ impl Buildings {
     pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut HouseMeshes) {
         for &i in &self.by_chunk[index] {
             let building = &terrain.buildings[i];
+            if let Some(s) = building.shape {
+                // Drawn once, by the building whose looks it takes.
+                let shape = &terrain.shapes[s as usize];
+                if shape.building != i {
+                    continue;
+                }
+                let house = shaped::Shaped::of(terrain, building, shape, &self.neighbours);
+                house.glass(out.glass, out.lit);
+                house.shell(out.simple);
+                if let Some(detailed) = out.detailed.as_deref_mut() {
+                    house.shell(detailed);
+                    house.details(detailed);
+                }
+                if let Some(caster) = out.caster.as_deref_mut() {
+                    house.shell(caster);
+                    house.roof_details(caster);
+                }
+                if building.solar > 0.0 {
+                    let south = crate::things::solar::south(terrain, house.centre());
+                    let flat = house.flat_roof();
+                    House::lay_panels(
+                        building.solar,
+                        house.sun_face(south),
+                        flat.as_ref().map(|(f, top)| (f, *top)),
+                        south,
+                        out.panels,
+                        out.detailed.as_deref_mut(),
+                    );
+                }
+                continue;
+            }
             if let Some(house) = House::of(terrain, building) {
                 house.glass(out.glass, out.lit);
                 house.shell(out.simple);
@@ -407,6 +447,34 @@ impl Shell {
     }
 }
 
+/// A building's wall and roof colours (tagged, else from palettes by its kind) and
+/// whether it is half-timbered (some houses in an old core).
+fn looks(building: &Building) -> ([f32; 4], [f32; 4], bool) {
+    let kind = building.kind;
+    let timbered = kind == BuildingKind::House && building.core && roll(building, 5) < 0.15;
+    let wall = match (building.wall_colour, kind) {
+        (Some(c), _) => c,
+        (None, BuildingKind::Barn | BuildingKind::Shed) => pick(&BOARDS, roll(building, 6)),
+        (None, BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station) => {
+            pick(&PLAIN, roll(building, 6))
+        }
+        (None, BuildingKind::TransformerTower) if roll(building, 9) < 0.6 => {
+            pick(&BRICK, roll(building, 6))
+        }
+        (None, BuildingKind::TransformerTower) => pick(&RENDER[..3], roll(building, 6)),
+        (None, BuildingKind::Church) => pick(&RENDER[..3], roll(building, 6)),
+        // A light infill between the beams.
+        (None, _) if timbered => pick(&RENDER[..3], roll(building, 6)),
+        (None, _) => pick(&RENDER, roll(building, 6)),
+    };
+    let roof = match building.roof_colour {
+        Some(c) => c,
+        None if roll(building, 7) < 0.04 => GREEN_ROOF,
+        None => pick(&TILES, roll(building, 8)),
+    };
+    (wall, roof, timbered)
+}
+
 /// Everything about one house that's drawn.
 struct House<'a> {
     building: &'a Building,
@@ -435,28 +503,7 @@ struct Window {
 impl<'a> House<'a> {
     fn of(terrain: &Terrain, building: &'a Building) -> Option<Self> {
         let shell = Shell::of(terrain, building)?;
-        let kind = shell.kind;
-        let timbered = kind == BuildingKind::House && building.core && roll(building, 5) < 0.15;
-        let wall = match (building.wall_colour, kind) {
-            (Some(c), _) => c,
-            (None, BuildingKind::Barn | BuildingKind::Shed) => pick(&BOARDS, roll(building, 6)),
-            (None, BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station) => {
-                pick(&PLAIN, roll(building, 6))
-            }
-            (None, BuildingKind::TransformerTower) if roll(building, 9) < 0.6 => {
-                pick(&BRICK, roll(building, 6))
-            }
-            (None, BuildingKind::TransformerTower) => pick(&RENDER[..3], roll(building, 6)),
-            (None, BuildingKind::Church) => pick(&RENDER[..3], roll(building, 6)),
-            // A light infill between the beams.
-            (None, _) if timbered => pick(&RENDER[..3], roll(building, 6)),
-            (None, _) => pick(&RENDER, roll(building, 6)),
-        };
-        let roof = match building.roof_colour {
-            Some(c) => c,
-            None if roll(building, 7) < 0.04 => GREEN_ROOF,
-            None => pick(&TILES, roll(building, 8)),
-        };
+        let (wall, roof, timbered) = looks(building);
         let corners = shell.footprint.corners();
         let front = building.front.map(|dir| {
             (0..4)
@@ -905,10 +952,29 @@ impl<'a> House<'a> {
     /// little over it: modules in a block on a pitched face, rows tilted south on a flat
     /// roof. `detailed` takes the modules' frames.
     fn solar(&self, south: Vec2, panels: &mut FlatMesh, detailed: Option<&mut FlatMesh>) {
+        Self::lay_panels(
+            self.building.solar,
+            self.sun_face(south),
+            Some((&self.shell.footprint, self.shell.top)),
+            south,
+            panels,
+            detailed,
+        );
+    }
+
+    /// Solar panels covering `share` of a pitched roof's `face` (from its eave up), or in
+    /// rows tilted south on a `flat` roof (its rectangle and level).
+    pub(super) fn lay_panels(
+        share: f32,
+        face: Option<RoofFace>,
+        flat: Option<(&Footprint, f32)>,
+        south: Vec2,
+        panels: &mut FlatMesh,
+        detailed: Option<&mut FlatMesh>,
+    ) {
         use crate::things::solar::{CELLS, FRAME, RIM, RIMS, THICK};
         const MODULE: Vec2 = Vec2::new(1.13, 1.72);
         const LIFT: f32 = 0.12;
-        let share = self.building.solar;
         let mut lines = detailed;
         // One block of `n` × `m` modules: its corners (a, t) to (a, t) on `face`.
         let mut block = |corners: [Vec3; 4], up: Vec3, n: usize, m: usize| {
@@ -942,9 +1008,11 @@ impl<'a> House<'a> {
                 }
             }
         };
-        let Some(face) = self.sun_face(south) else {
+        let Some(face) = face else {
             // A flat roof: rows of landscape modules tilted south across it.
-            let f = &self.shell.footprint;
+            let Some((f, roof_top)) = flat else {
+                return;
+            };
             let tilt = 12f32.to_radians();
             let (depth, rise) = (MODULE.x * tilt.cos(), MODULE.x * tilt.sin());
             let pitch = depth + 2.5 * rise + 0.3;
@@ -964,7 +1032,7 @@ impl<'a> House<'a> {
             };
             let rows = ((v.end - v.start - depth) / pitch).floor().max(-1.0) as i32 + 1;
             let used = (rows as f32 * share).ceil() as i32;
-            let top = self.shell.top + LIFT;
+            let top = roof_top + LIFT;
             for r in 0..used.min(rows) {
                 // From the south edge northwards; each row's modules where both its ends
                 // lie on the roof.
@@ -1613,6 +1681,7 @@ mod tests {
             front: Some(Vec2::Y),
             core: true,
             solar: 0.0,
+            shape: None,
         }
     }
 
@@ -1656,51 +1725,72 @@ mod tests {
         assert!((250..=900).contains(&detailed), "detailed {detailed}");
     }
 
-    /// The densest chunk of Gerach: how long its houses take to build and how many
-    /// triangles they are, simple and detailed. `cargo test --profile release-dev
+    /// The densest chunk of Gerach and the one with the most survey faces: how long their
+    /// houses take to build and how many triangles they are, simple and detailed. `cargo test --profile release-dev
     /// densest_chunk -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn densest_chunk() {
         let terrain = Terrain::baked();
         let buildings = Buildings::new(&terrain);
-        let chunk = (0..terrain.chunk_count())
+        let densest = (0..terrain.chunk_count())
             .max_by_key(|&c| buildings.by_chunk[c].len())
             .unwrap();
-        let build = |detailed: bool| {
-            let start = std::time::Instant::now();
-            let (mut glass, mut lit, mut simple, mut detail) = Default::default();
-            let mut panels = FlatMesh::default();
-            for _ in 0..10 {
-                (glass, lit, simple, detail) = Default::default();
-                buildings.mesh(
-                    &terrain,
-                    chunk,
-                    &mut HouseMeshes {
-                        glass: &mut glass,
-                        lit: &mut lit,
-                        simple: &mut simple,
-                        detailed: detailed.then_some(&mut detail),
-                        caster: None,
-                        panels: &mut panels,
-                    },
-                );
-            }
-            let ms = start.elapsed().as_secs_f32() * 100.0;
-            let windows = FlatMesh::triangles(&glass) + FlatMesh::triangles(&lit);
-            (
-                ms,
-                simple.triangles() + windows,
-                detail.triangles() + windows,
-            )
+        // The one with the most of the survey's faces (the old town's).
+        let faces = |c: usize| -> usize {
+            (buildings.by_chunk[c].iter())
+                .filter_map(|&i| {
+                    terrain.buildings[i]
+                        .shape
+                        .filter(|&s| terrain.shapes[s as usize].building == i)
+                })
+                .map(|s| {
+                    (terrain.shapes[s as usize].parts.iter())
+                        .map(|p| p.faces.len())
+                        .sum::<usize>()
+                })
+                .sum()
         };
-        let (simple_ms, simple, _) = build(false);
-        let (detailed_ms, _, detailed) = build(true);
-        println!(
-            "chunk {chunk}, {} houses: simple {simple} triangles in {simple_ms:.2} ms, \
-             detailed {detailed} more in {detailed_ms:.2} ms (both levels)",
-            buildings.by_chunk[chunk].len()
-        );
+        let busiest = (0..terrain.chunk_count())
+            .max_by_key(|&c| faces(c))
+            .unwrap();
+        for chunk in [densest, busiest] {
+            let build = |detailed: bool| {
+                let start = std::time::Instant::now();
+                let (mut glass, mut lit, mut simple, mut detail) = Default::default();
+                let mut panels = FlatMesh::default();
+                for _ in 0..10 {
+                    (glass, lit, simple, detail) = Default::default();
+                    buildings.mesh(
+                        &terrain,
+                        chunk,
+                        &mut HouseMeshes {
+                            glass: &mut glass,
+                            lit: &mut lit,
+                            simple: &mut simple,
+                            detailed: detailed.then_some(&mut detail),
+                            caster: None,
+                            panels: &mut panels,
+                        },
+                    );
+                }
+                let ms = start.elapsed().as_secs_f32() * 100.0;
+                let windows = FlatMesh::triangles(&glass) + FlatMesh::triangles(&lit);
+                (
+                    ms,
+                    simple.triangles() + windows,
+                    detail.triangles() + windows,
+                )
+            };
+            let (simple_ms, simple, _) = build(false);
+            let (detailed_ms, _, detailed) = build(true);
+            println!(
+                "chunk {chunk}, {} houses ({} survey faces): simple {simple} triangles in \
+             {simple_ms:.2} ms, detailed {detailed} more in {detailed_ms:.2} ms (both levels)",
+                buildings.by_chunk[chunk].len(),
+                faces(chunk)
+            );
+        }
     }
 
     /// Solar panels on every roof shape: on the roof's sun side (south here, a pitched
@@ -1750,19 +1840,85 @@ mod tests {
         }
     }
 
-    /// Gerach's roofs with solar panels mapped on them: each draws them.
+    /// A chunk's houses on both levels: (glass, lit, simple, detailed, panels).
+    fn chunk_meshes(
+        terrain: &Terrain,
+        buildings: &Buildings,
+        chunk: usize,
+    ) -> (FlatMesh, FlatMesh, FlatMesh, FlatMesh, FlatMesh) {
+        let (mut glass, mut lit, mut simple, mut detail, mut panels) = Default::default();
+        buildings.mesh(
+            terrain,
+            chunk,
+            &mut HouseMeshes {
+                glass: &mut glass,
+                lit: &mut lit,
+                simple: &mut simple,
+                detailed: Some(&mut detail),
+                caster: None,
+                panels: &mut panels,
+            },
+        );
+        (glass, lit, simple, detail, panels)
+    }
+
+    /// Gerach's roofs with solar panels mapped on them: each draws them (on the survey's
+    /// roof faces where it has its shape), over its footprint.
     #[test]
     fn gerachs_solar_roofs_have_panels() {
         let terrain = Terrain::baked();
+        let buildings = Buildings::new(&terrain);
         let roofs: Vec<&Building> = terrain.buildings.iter().filter(|b| b.solar > 0.0).collect();
         assert!(roofs.len() >= 5, "{} roofs", roofs.len());
         for b in roofs {
-            let house = House::of(&terrain, b).unwrap();
-            let south = crate::things::solar::south(&terrain, house.shell.footprint.center);
-            let mut panels = FlatMesh::default();
-            house.solar(south, &mut panels, None);
-            assert!(panels.triangles() >= 10, "{} {:?}", b.id, house.shell.roof);
+            let chunk = terrain.chunk_at(b.outline[0]);
+            let (.., panels) = chunk_meshes(&terrain, &buildings, chunk);
+            let (lo, hi) = (b.outline.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
+                (lo.min(p), hi.max(p))
+            });
+            let near = (panels.positions.iter())
+                .filter(|p| {
+                    let q = Vec2::new(p[0], p[2]);
+                    q.cmpge(lo - 3.0).all() && q.cmple(hi + 3.0).all()
+                })
+                .count();
+            assert!(near >= 30, "{} {:?}: {near}", b.id, b.shape);
         }
+    }
+
+    /// Most of Gerach's buildings have the survey's shape; a village's chunk of them has
+    /// windows, some lit at night.
+    #[test]
+    fn gerachs_houses_take_the_survey_shapes_with_lit_windows() {
+        let terrain = Terrain::baked();
+        let shaped = terrain
+            .buildings
+            .iter()
+            .filter(|b| b.shape.is_some())
+            .count();
+        let share = shaped as f32 / terrain.buildings.len() as f32;
+        println!(
+            "{shaped} of {} buildings shaped ({:.0} %), {} shapes",
+            terrain.buildings.len(),
+            share * 100.0,
+            terrain.shapes.len()
+        );
+        assert!(share > 0.75, "{share}");
+        for (s, shape) in terrain.shapes.iter().enumerate() {
+            assert_eq!(terrain.buildings[shape.building].shape, Some(s as u32));
+        }
+        let buildings = Buildings::new(&terrain);
+        let chunk = (0..terrain.chunk_count())
+            .max_by_key(|&c| buildings.by_chunk[c].len())
+            .unwrap();
+        let (glass, lit, simple, detail, _) = chunk_meshes(&terrain, &buildings, chunk);
+        let windows = (glass.triangles() + lit.triangles()) / 2;
+        println!(
+            "chunk {chunk}: {windows} windows, {} lit",
+            lit.triangles() / 2
+        );
+        assert!(lit.triangles() * 5 > windows * 2 / 2 && lit.triangles() > 50);
+        assert!(detail.triangles() > simple.triangles() * 3);
     }
 
     /// The same id always looks the same; different ids differ.

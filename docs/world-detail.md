@@ -100,11 +100,16 @@ backlog).
    also mask the sheds and halls the map lacks (now left out as planes when smooth
    enough). **For phase 8**: the photo's colour can tell conifers from broadleaves
    better than the top's shape (`country::CONIFER_DROP`) and mark dead or bare trees.
-7. **LoD2 buildings**: matched to OSM outlines by overlap, real walls and roof faces;
-   windows, half-timbering and lit windows on any wall shape; collision as several
-   boxes; unmatched houses keep the fitted box. OSM stays the authority for what exists;
-   plots, gardens and clearance keep OSM's outlines. Read: `tools/bake/src/houses.rs`,
-   `src/buildings.rs`, the `visuals` skill's night.md.
+7. **LoD2 buildings** (done): the survey's shapes matched to OSM outlines by overlap,
+   real walls and roof faces, the details on any wall's polygon, collision as boxes
+   covering the footprint; unmatched houses keep the fitted box; see "Buildings' real
+   shapes" in `src/editor/CLAUDE.md`, the reference's "The survey's buildings" and the
+   `visuals` skill's night.md ("Houses"). **What later phases reuse**: a 2 km tile's
+   boil-down (`lod2.rs`, CityGML with `quick-xml`), a footprint covered by boxes
+   (`buildings::cover`), the survey's footprints in the canopy's mask. **For phase 8**:
+   every survey footprint (matched or not) is in the bake (`shapes::shapes`' second
+   value and the shapes' parts): the photo's roofs can be masked with them, and a roof's
+   colour could come from the photo (OSM's `roof:colour` stays in charge).
 8. **Ground from aerial photos** (DOP40): field strips and crop choice from the photo,
    real tracks across fields, a subtle per-cell (2 m) tint of the class colour (user's
    decision: facts and a subtle tint, the flat-shaded style kept, no photo textures).
