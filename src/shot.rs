@@ -12,7 +12,11 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, click::<false>.before(bevy::input::InputSystems));
             app.add_systems(
                 PostUpdate,
-                map_cam.before(bevy::transform::TransformSystems::Propagate),
+                // (Before the sky's dome follows the camera, or it stays where the chase
+                // camera was and shows as a ball from outside.)
+                map_cam
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(
@@ -47,33 +51,38 @@ impl Plugin for ShotPlugin {
                 PostUpdate,
                 car_cam
                     .after(map_cam)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
             app.add_systems(
                 PostUpdate,
                 heli_cam
                     .after(car_cam)
                     .before(crate::name_tags::PlaceTags)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
             app.add_systems(
                 PostUpdate,
                 traffic_cam
                     .after(car_cam)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
             app.add_systems(
                 PostUpdate,
                 train_cam
                     .after(traffic_cam)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
             app.add_systems(
                 PostUpdate,
                 proxy_cam
                     .after(traffic_cam)
                     .before(crate::name_tags::PlaceTags)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                    .before(bevy::transform::TransformSystems::Propagate)
+                    .before(crate::sky::FollowCamera),
             );
         }
     }

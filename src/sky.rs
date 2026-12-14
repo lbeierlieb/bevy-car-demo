@@ -37,13 +37,20 @@ const CLOUD_COVER: f32 = 0.5;
 
 pub struct SkyPlugin;
 
+/// Where the dome follows the camera: anything moving the camera in `PostUpdate` goes
+/// before it (the shots' cameras).
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct FollowCamera;
+
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(HAZE))
             .add_systems(Startup, spawn)
             .add_systems(
                 PostUpdate,
-                follow_camera.before(TransformSystems::Propagate),
+                follow_camera
+                    .in_set(FollowCamera)
+                    .before(TransformSystems::Propagate),
             );
     }
 }
