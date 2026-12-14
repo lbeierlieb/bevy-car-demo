@@ -143,9 +143,13 @@ backlog).
         streamed `Terrain` (`from_layer`, `add_groups`, `evict_group`) answering on the
         chunks here as the whole map, to the bit; see "Streaming the map" in
         `src/editor/CLAUDE.md`, sizes and memory in the reference's "The map in memory".
-      - **9.2b**: the whole-map consumers moved to the layer or to per-group data.
-      - **9.2c**: the web fetcher, joins waiting for their ring, prefetch, a missing
-        chunk holding the prediction, nginx and `nix/module.nix`.
+      - **9.2b, the whole-map consumers** (done): the layer's overview (map image and
+        houses, tall things, churches, traffic lights, parking spots; supports' ground),
+        everything made of the chunks here following `Terrain::revision`, made only with
+        all it needs here (watched); parked cars in a grid of their own; see "Streaming
+        the map" in `src/editor/CLAUDE.md`, costs in the reference's "The map in memory".
+      - **9.2c**: the fetcher (every game build), joins waiting for their ring,
+        prefetch, a missing chunk holding the prediction, nginx and `nix/module.nix`.
 
       **For 9.2b / 9.2c** (what 9.2a leaves):
       - Ready: the files and their reading (never a panic), the streamed `Terrain` with
@@ -153,22 +157,33 @@ backlog).
         the server's), `resident`, `chunk_resident`, `watch_missing`, `groups_near`,
         `group_chunks`, `groups_here`, `Terrain::id`. Native and server unchanged
         (obstacles and `ground_cost`'s sum the same as before, `chunk_build_costs` 8.1 ms).
-      - 9.2b's consumers that still read the whole map (on a streamed one they see only
-        what's here, `MISSING` heights elsewhere): the map view's image (`map.rs`), the
-        barricades' drawing (`edge.rs`'s plugin samples the ground), traffic lights'
-        heads (`traffic::lights`, the network), tall things' far copies and aviation
-        lights (`things/tall.rs`' `spawn`, all at startup, hashed by index), the wires
-        (`things/wires.rs`: placed supports' ground), the railway (`rail`), the audio's
-        places (churches are buildings: per group now), lanterns (`lanterns.rs`, searched
-        whole each frame), the scenery's `Parts` (made once from the terrain: must be made
-        again, or per group, as groups come and go; its chunk meshes already match, the
-        `piers` of chunks not here are wrong but drawn only with them), the forest's
-        `RoadMask` over the whole map (`Forest::within` makes a window), the delineators,
-        parked cars (`traffic::parked`: from all drives, must agree with the server's; and
-        every `add_group`/`evict_group` makes the obstacles anew without them, so they must
-        be put back with `with_parked`), `Spawn::for_map`, anything else that loops over
-        every chunk or a whole list at startup. Anything hashed by an item's place must
-        hash by `Terrain::id` (fixed: plants' and things' looks).
+      - **For 9.2c** (what 9.2b leaves): the game is a pure client now (see the
+        decisions below), so 9.2c also removes `solo`, `net::local` and `BAKED` from the
+        game and the start menu's "Play alone", writes the fetcher, makes `shot.sh` and
+        the fake-wheel tool start a local server and a static file server before the
+        game, and adds a dev run script. What to call, in order:
+        - **Join**: on `MapIs`, fetch `folder(fingerprint)/LAYER`, then
+          `map_file::Loaded::streamed(layer)` and `switch` to it (no road network; the
+          scenery, map view, lights, tall things, wires, churches and parking spots come
+          from the layer at once). Then fetch the groups round the spawn
+          (`groups_near(spawn, ring)`, nearest first) and hand them over with
+          `terrain::stream::change_groups(world, &files, &evict)` (several at once is
+          one rebuild; it puts the parked cars back itself). Say hello again (or let
+          the car be placed) only once `terrain.settled(spawn, radius)`.
+        - **Driving**: each time the car (or camera) has moved on, `groups_near` round
+          it with a margin: fetch the missing, then one `change_groups` with what came
+          and what's beyond the eviction ring. Nothing else needs calling: the scenery,
+          barricades, markers, event objects, tufts and parked cars follow
+          `Terrain::revision`, chunks waiting for their neighbours build when those come.
+        - **The car holds** (the prediction steps it not, the server's state taken as it
+          comes) while `!settled(car, radius)`; never steps on `MISSING` ground.
+        - **Rescue, watching another player, an event's start**: the server says where
+          first; prefetch the groups round the target with `change_groups` before the
+          camera moves, the car holding until `settled` there.
+        - Costs per group: `change_groups` 40 ms natively, the scenery's parts 30 ms
+          (on the frame after: `scenery::reload`), the rest a few ms: batch the groups.
+        - Not done: the obstacles' grid still stretches between far groups (a prefetch
+          far off); `from_layer`'s 146 MiB peak.
       - 9.2c: serve `DIR/<fingerprint>/` (`stream::folder`, `LAYER`, `group_file`) from
         the server's map (`server [--map file] split DIR` at deploy); the game reads
         `MapIs`'s fingerprint, fetches the layer, then groups by distance (`groups_near`)
@@ -187,8 +202,17 @@ backlog).
 
    User's decisions: no persistent mesh cache; no cache code for the raw groups either
    (always fetched; plain HTTP cache headers from nginx are fine); the server keeps the
-   whole map and stays authoritative; the native game and the editors are unchanged
-   (the built-in or whole file).
+   whole map and stays authoritative. The game becomes a pure client in every build, the
+   dev shell's included: no in-process server (playing alone, the `solo` feature,
+   `net::local` go from the game) and no built-in map (`BAKED` compiled into no game
+   build); every game loads the world one way, the layer and groups fetched over HTTP
+   (nginx in production). Local play later comes from bundles shipping the server, a
+   small web server and a launcher script starting both and the game pointed at
+   localhost (the backlog). The tests keep their in-process server and players over the
+   loopback link (test-only); the server and the editors keep the whole map; all else in
+   the native game stays native (threads, the stock engine maps, storage). So the
+   streamed paths are chosen by whether the map is streamed (`Terrain::is_streamed`,
+   `Terrain::overview`), never by `target_arch = "wasm32"`.
 
 ## Phase 9: measurements and proposal
 

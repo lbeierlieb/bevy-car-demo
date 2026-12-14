@@ -284,6 +284,10 @@ Optimisations the user approved, to do after streaming (phase 9 in `docs/world-d
 - Other cars' states packed for the network (`CarState`): rotation in three small
   integers, wheels and engine as small integers, one time stamp per message, positions
   as they are; a `PROTOCOL` bump.
+- Local play without an in-process server (user's decision, `docs/world-detail.md`
+  phase 9): bundles shipping the server binary, a small web server for the map's
+  layer and groups, and a launcher script starting both, then the game pointed at
+  localhost.
 
 Map, water, scenery:
 
