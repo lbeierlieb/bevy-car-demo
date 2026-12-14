@@ -87,7 +87,7 @@ pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
 /// rescued (`Terrain::inside`).
 pub const EDGE_BARRICADES: f32 = 100.0;
 pub const EDGE_RESCUE: f32 = 20.0;
-/// A car is set down on the road (R, the rescue past the edge, spawns, shops' kerb spots)
+/// A car is set down on the road (R, the rescue past the edge, spawns)
 /// at least this far inside the barricades (m), never on the stub beyond them.
 pub const SET_DOWN_IN: f32 = 10.0;
 /// Maximum spacing of road ribbon vertices, along and across the road.

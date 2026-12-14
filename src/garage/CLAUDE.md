@@ -22,7 +22,15 @@ its own (`gas.rs`, `alignment.rs`, `paint.rs`, `garage/`, `dyno/`).
   (`gerach_sells_every_category_whole` checks, and says how categories are told apart).
 - New parts and cars are free (catalogue prices are 0); where money moves is in "Owning
   cars and parts" ("Money").
-- A shop's marker is on the kerb by its building (`shops::kerb`); the floating names are
+- **A shop's marker is exactly where the list puts it** (user's decision: no snapping, no
+  road search anywhere): its `kind x z heading name` line gives the marker's middle and
+  the way a car on it faces (compass degrees, as the gizmos (1) show them: the user
+  places a shop by driving there and copying them), sent as is in `ToClient::Shops`. The
+  server uses the point for everything (ghosts, `Server::markers`, spawns kept clear, a
+  rescue to a gas station or workshop, the garage park's spot, `Shop::yaw`); the game
+  sets the marker down there (`shops::place`; a marker whose ground isn't here yet is set
+  down again once it is, `shops::Missed`). `every_shop_is_by_a_road` checks the repo's
+  markers stand on a paved road, facing along it. The floating names are
   `shops::float_label` (the events' too). They sit above the road ahead, not across
   it (user's wish).
 

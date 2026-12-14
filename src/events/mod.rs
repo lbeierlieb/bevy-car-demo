@@ -89,6 +89,8 @@ pub struct Listed {
     pub look: Look,
     pub name: String,
     pub at: Vec2,
+    /// The way a car on the marker faces (compass degrees).
+    pub heading: f32,
 }
 
 fields!(Look {
@@ -96,7 +98,12 @@ fields!(Look {
     color,
     prompt
 });
-fields!(Listed { look, name, at });
+fields!(Listed {
+    look,
+    name,
+    at,
+    heading
+});
 
 /// An event where the client put it.
 pub struct Placed {
@@ -240,19 +247,19 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .starts_with("line 1: not a kind")
         );
-        assert!(parse("race 1 2 Track").is_err(), "no route");
-        assert!(parse("hunt 1 2 Hunt\nroute loop Round\ngrid 0 0 0\n1 2\n3 4").is_err());
+        assert!(parse("race 1 2 0 Track").is_err(), "no route");
+        assert!(parse("hunt 1 2 0 Hunt\nroute loop Round\ngrid 0 0 0\n1 2\n3 4").is_err());
         assert!(
-            parse("race 1 2 Track\nroute loop Round\ngrid 0 0 0\n1 2").is_err(),
+            parse("race 1 2 0 Track\nroute loop Round\ngrid 0 0 0\n1 2").is_err(),
             "one checkpoint"
         );
         assert!(
-            parse("race 1 2 Track\nroute loop Round\n1 2\n3 4").is_err(),
+            parse("race 1 2 0 Track\nroute loop Round\n1 2\n3 4").is_err(),
             "no grid"
         );
-        assert!(parse("race 1 2 Track\nroute loop Round\ngrid 0 0\n1 2\n3 4").is_err());
+        assert!(parse("race 1 2 0 Track\nroute loop Round\ngrid 0 0\n1 2\n3 4").is_err());
         let race = parse(
-            "race 1 2 Track\nroute loop Round the block\ngrid 9 9 400\ngrid 1.5 1 90\n1 2\n3 4 \
+            "race 1 2 0 Track\nroute loop Round the block\ngrid 9 9 400\ngrid 1.5 1 90\n1 2\n3 4 \
              # here\n5 6\nroute sprint Up\ngrid 7 7 0\n7 8\n9 10",
         )
         .unwrap()
@@ -273,7 +280,17 @@ pub(crate) mod tests {
         assert_eq!(round.grid[0].at, Vec2::new(1.5, 1.0));
         assert_eq!(round.grid[1].heading, 40.0);
         assert!(parse("hunt 1 Hunt").is_err());
-        assert!(parse("hunt 1 2 Hunt\nescape 30 40").is_err());
+        assert_eq!(
+            parse("hunt 1 2 0 Hunt\n\n# no heading:\nhunt 1 2 Hunt").unwrap_err(),
+            "line 4: needs the heading (compass degrees) after x and z: hunt 1 2 Hunt"
+        );
+        assert_eq!(
+            parse("hunt 1 2 -90 Hunt\n").unwrap()[0].marker(),
+            (Vec2::new(1.0, 2.0), crate::shops::yaw_of(270.0))
+        );
+        assert_eq!(parse("hunt 1 2 -90 Big Hunt").unwrap()[0].heading, 270.0);
+        assert_eq!(parse("hunt 1 2 -90 Big Hunt").unwrap()[0].name, "Big Hunt");
+        assert!(parse("hunt 1 2 0 Hunt\nescape 30 40").is_err());
         assert!(parse("hunt 1 2").is_err());
         // What the race editor writes reads back, with no race above it.
         let text = round.text();
@@ -289,7 +306,7 @@ pub(crate) mod tests {
 
     /// A loop through Baunach, its grid before the first checkpoint: three spots one
     /// behind the other on the road (pole first).
-    pub(crate) const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  grid 224.9 2557.5 111\n  grid 217.5 2554.4 114\n  254 2566\n  \
+    pub(crate) const RING: &str = "race -62 2280 0 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  grid 224.9 2557.5 111\n  grid 217.5 2554.4 114\n  254 2566\n  \
                         518 2830\n  380 2970\n  150 3140\n  -100 3108\n  -250 2962\n  -100 2716\n";
 
     #[test]
@@ -342,14 +359,16 @@ pub(crate) mod tests {
             );
         }
         // A checkpoint off the roads, or one the route turns back at, is refused.
-        let mut far = parse("race 0 0 R\nroute sprint S\ngrid 0 0 0\n254 2566\n800 2480").unwrap();
+        let mut far =
+            parse("race 0 0 0 R\nroute sprint S\ngrid 0 0 0\n254 2566\n800 2480").unwrap();
         assert!(
             resolve(&mut far, &terrain)
                 .unwrap_err()
                 .contains("from the nearest road")
         );
         let mut back =
-            parse("race 0 0 R\nroute sprint S\ngrid 0 0 0\n254 2566\n518 2830\n254 2566").unwrap();
+            parse("race 0 0 0 R\nroute sprint S\ngrid 0 0 0\n254 2566\n518 2830\n254 2566")
+                .unwrap();
         assert!(
             resolve(&mut back, &terrain)
                 .unwrap_err()

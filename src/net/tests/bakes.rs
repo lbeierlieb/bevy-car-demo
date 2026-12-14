@@ -10,6 +10,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
         kind: crate::shops::ShopKind::Engine,
         name: "Engines".to_string(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: vec!["pistons.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -337,6 +338,7 @@ fn a_dyno_run_is_the_servers() {
         kind,
         name: format!("{kind:?}"),
         at,
+        heading: 0.0,
         sells: vec!["ecu.*".into()],
     });
     let with = server.world_mut().remove_resource::<Server>().unwrap();

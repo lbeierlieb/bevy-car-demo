@@ -9,9 +9,10 @@ Reference in `src/events/NOTES-reference.md`: the ignored long test runs, the AI
 
 Like shops, places on the map that the server lists (`server --events FILE`,
 `services.car-sim.events`; the repo's list `assets/events.cfg`, whose header gives the
-format). Unlike a shop's, an event's marker is exactly at its point, not moved to a road
-(user's decision: the hunt is in the middle of a parking lot; the server checks "near the
-marker" against the point too).
+format: `kind x z heading name`). As a shop's, an event's marker is exactly at its point,
+facing its heading (compass degrees, as the gizmos show them), nothing moves it (user's
+decision: the hunt is in the middle of a parking lot; the server checks "near the marker"
+against the point too; `Event::marker`).
 
 - **Parallel worlds**: each round runs in a world of its own (`traffic::Realm` component,
   none = `Realm::NORMAL`, on peers and traffic cars). Its players see no cars, traffic or
@@ -40,7 +41,7 @@ and the server's parts are `cfg(any(test, server))`, see "Apps" in the root note
 anything per game there). `a_made_up_game_shows_as_its_view_says` proves it with a view no game
 builds. Shops aren't done this way yet (user's decision).
 
-- On the wire: `ToClient::Events` (`Listed`: look, name, point per event),
+- On the wire: `ToClient::Events` (`Listed`: look, name, point and heading per event),
   `ToClient::EventView(Option<View>)` (whole on each change, kept in `Connection::view`;
   none once out), `Busy` (who's in which event), `Joined` with `ai` for AI players
   (`Connection::bots`), `Heli`. Back: `ToServer::EnterEvent(index)`, `LeaveEvent`,
@@ -92,7 +93,8 @@ builds. Shops aren't done this way yet (user's decision).
   `seq` is acked). Row ids: a player's row is `player_row`, an AI driver's from `AI_ROWS`.
 - One lobby per event; a round that's over merges into the waiting one. The server puts
   cars by the marker by slot (`marker_spot`: `net::spots::car_spots`, in the lanes or
-  on a parking lot, whichever nearer, clear of the markers), holds them, and sends a
+  on a parking lot, whichever nearer, clear of the markers; with no spot, on the marker
+  facing its heading), holds them, and sends a
   lent car and our own back as `YourCar`.
 - Builders' tests read the bar with `HudLine::text_at`.
 

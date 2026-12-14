@@ -1225,7 +1225,7 @@ pub(crate) mod tests {
 
     /// The repo's strip (as in `assets/events.cfg`: the road north out of Baunach).
     pub(crate) const LISTED: &str =
-        "drag -222.8 2086.7 Drag Strip Baunach\n  strip -229.5 2062.5 350\n";
+        "drag -222.8 2086.7 0 Drag Strip Baunach\n  strip -229.5 2062.5 350\n";
 
     /// It, found on the map (once for all the tests).
     pub(crate) fn strip() -> Strip {

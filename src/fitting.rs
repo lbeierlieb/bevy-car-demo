@@ -1469,6 +1469,7 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
         kind: ShopKind::Car,
         name: "Workshop".into(),
         at: Default::default(),
+        heading: 0.0,
         sells: vec!["*".into()],
     };
     let new = |id: &str| Supply::Part {
@@ -1545,6 +1546,7 @@ pub fn with_part(catalogue: &Shared, trim: &str, kind: Kind, id: &str) -> CarSpe
         kind: ShopKind::Car,
         name: "Workshop".into(),
         at: Default::default(),
+        heading: 0.0,
         sells: vec!["*".into()],
     };
     let def = crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no part {id}"));
@@ -1579,6 +1581,7 @@ pub fn mid_engined(catalogue: &Shared, trim: &str) -> CarSpec {
         kind: ShopKind::Car,
         name: "Workshop".into(),
         at: Default::default(),
+        heading: 0.0,
         sells: vec![id.clone()],
     };
     let slots = &before.car.def(catalogue).slots;
@@ -1615,6 +1618,7 @@ mod tests {
             kind,
             name: "Shop".into(),
             at: Default::default(),
+            heading: 0.0,
             sells: sells.iter().map(|s| s.to_string()).collect(),
         }
     }

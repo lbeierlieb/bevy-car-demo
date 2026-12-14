@@ -5,8 +5,8 @@
 //! the map, e.g. `assets/shops.cfg`; none without one) when a player joins (a local
 //! server, `tools/dev/run-local.sh`, has the repo's list).
 //!
-//! Each has a glowing marker on the road in front of it, at the edge on its side, and its
-//! name floats above it when near.
+//! Each has a glowing marker exactly where the server's list puts it (on the road in front
+//! of it), and its name floats above it when near.
 
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
@@ -182,8 +182,12 @@ impl ShopKind {
 pub struct Shop {
     pub kind: ShopKind,
     pub name: String,
-    /// The building (map x and z); the marker goes on the road next to it.
+    /// Its marker's middle (map x and z), exactly as the list has it.
     pub at: Vec2,
+    /// The way a car stopped on the marker faces (compass degrees, 0 north, 90 east, as
+    /// the gizmos show it): a car put there (out of the garage park, a rescue to it) faces
+    /// so.
+    pub heading: f32,
     /// What it sells (its assortment): ids of the catalogue's part definitions and
     /// assemblies (a showroom's: trims), each exact or, ending in `*`, every id starting
     /// with what's before it.
@@ -191,6 +195,11 @@ pub struct Shop {
 }
 
 impl Shop {
+    /// The yaw of a car stopped on its marker facing its `heading`.
+    pub fn yaw(&self) -> f32 {
+        yaw_of(self.heading)
+    }
+
     /// Whether it sells what has the id `id`.
     pub fn sells(&self, id: &str) -> bool {
         self.sells
@@ -202,8 +211,20 @@ impl Shop {
     }
 }
 
-/// Reads a list of shops: one per line, its kind, x, z and name, with `#` comments and
-/// blank lines skipped. Lines starting with `sells` list what the shop above sells (ids,
+/// The yaw of a car facing `heading` (compass degrees, 0 north, 90 east).
+pub fn yaw_of(heading: f32) -> f32 {
+    -heading.to_radians()
+}
+
+/// Reads a word that is a marker's heading (compass degrees), none if it isn't a number.
+pub fn heading_word(word: Option<&str>) -> Option<f32> {
+    (word?.parse::<f32>().ok())
+        .filter(|h| h.is_finite())
+        .map(|h| h.rem_euclid(360.0))
+}
+
+/// Reads a list of shops: one per line, its kind, its marker's x and z and heading, and
+/// its name, with `#` comments and blank lines skipped. Lines starting with `sells` list what the shop above sells (ids,
 /// see `Shop::sells`).
 pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
     let mut shops = Vec::new();
@@ -235,14 +256,17 @@ pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
                 .ok_or_else(|| wrong("needs x and z (m) after the kind"))
         };
         let at = Vec2::new(number()?, number()?);
+        let heading = heading_word(words.next())
+            .ok_or_else(|| wrong("needs the heading (compass degrees) after x and z"))?;
         let name = words.collect::<Vec<_>>().join(" ");
         if name.is_empty() {
-            return Err(wrong("needs a name after x and z"));
+            return Err(wrong("needs a name after the heading"));
         }
         shops.push(Shop {
             kind,
             name,
             at,
+            heading,
             sells: Vec::new(),
         });
     }
@@ -256,6 +280,7 @@ fields!(Shop {
     kind,
     name,
     at,
+    heading,
     sells
 });
 listed!(ShopKind, ShopKind::ALL);
@@ -263,11 +288,8 @@ listed!(ShopKind, ShopKind::ALL);
 /// A shop where the client put it.
 pub struct Placed {
     pub shop: Shop,
-    /// The marker's middle (map x and z): on the nearest paved road, at the edge on the
-    /// building's side.
+    /// The marker's middle (map x and z): the shop's `at`.
     pub marker: Vec2,
-    /// Along the road there (yaw), the way a car leaving it is put down.
-    pub yaw: f32,
 }
 
 /// The shops on the map: the server's, once joined.
@@ -633,23 +655,11 @@ pub fn set(car: &mut Car, setup: CarSetup, connection: &mut Connection) {
     connection.set(works);
 }
 
-/// Where a car stops for the building at `p`: on the nearest paved road, at the edge on the
-/// building's side; and the yaw along the road there.
-pub fn kerb(terrain: &Terrain, p: Vec2) -> (Vec2, f32) {
-    let Some((point, along, width)) = terrain.paved_road_near(p) else {
-        return (p, 0.0);
-    };
-    let side = (p - point).normalize_or_zero();
-    let at = point + side * (width / 2.0 - 1.5).max(0.0);
-    (at, (-along.x).atan2(-along.y))
-}
-
-/// Puts the server's shops on the map (and the map, M) when they come, and takes them off
-/// when we leave. A marker set down where its ground wasn't here (a streamed map's) is
-/// set down again once the ground under it is (`Terrain::resident`, looked at when
-/// groups came or went: `Terrain::revision`); only it: its place on the road doesn't
-/// depend on the chunks here (the layer's roads), and putting every shop again on every
-/// batch of groups took the frame some 400 ms.
+/// Puts the server's shops on the map (and the map, M) when they come, exactly where the
+/// server says, and takes them off when we leave. A marker set down where its ground
+/// wasn't here (a streamed map's) is set down again once the ground under it is
+/// (`Terrain::resident`, looked at when groups came or went: `Terrain::revision`); only
+/// it: putting every shop again on every batch of groups took the frame some 400 ms.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place(
     mut commands: Commands,
@@ -687,7 +697,7 @@ pub(crate) fn place(
     missed.clear(terrain.revision());
     shops.list = (wanted.iter().enumerate())
         .map(|(i, shop)| {
-            let (marker, yaw) = kerb(&terrain, shop.at);
+            let marker = shop.at;
             let entity = missed.spawn(
                 &mut commands,
                 &terrain,
@@ -699,7 +709,6 @@ pub(crate) fn place(
             Placed {
                 shop: shop.clone(),
                 marker,
-                yaw,
             }
         })
         .collect();
@@ -917,23 +926,42 @@ mod tests {
     #[test]
     fn a_wrong_line_says_where() {
         assert_eq!(
-            parse("gas 1 2 Pumps\n# a comment\n\nbakery 3 4 Bread").unwrap_err(),
+            parse("gas 1 2 90 Pumps\n# a comment\n\nbakery 3 4 0 Bread").unwrap_err(),
             "line 4: not a kind of shop (showroom, car, tuning, tire, alignment, paint, gas, \
-             dyno, garage, engine, chassis, used, usedcars, market): bakery 3 4 Bread"
+             dyno, garage, engine, chassis, used, usedcars, market): bakery 3 4 0 Bread"
         );
+        assert_eq!(
+            parse("gas 1 2 90 Pumps\n\ngas 1 2 Pumps").unwrap_err(),
+            "line 3: needs the heading (compass degrees) after x and z: gas 1 2 Pumps"
+        );
+        assert_eq!(
+            parse("gas 1 x 90 Pumps").unwrap_err(),
+            "line 1: needs x and z (m) after the kind: gas 1 x 90 Pumps"
+        );
+        assert_eq!(
+            parse("# Pumps\ngas 1 2 90").unwrap_err(),
+            "line 2: needs a name after the heading: gas 1 2 90"
+        );
+        assert!(parse("gas 1 2 inf Pumps").is_err());
         assert!(parse("gas 1 Pumps").is_err());
         assert!(parse("gas 1 2").is_err());
-        let shops = parse("dyno -2601.5 -3784  Rollenprüfstand  Süd # under the shop").unwrap();
+        let shops =
+            parse("dyno -2601.5 -3784 -20.5  Rollenprüfstand  Süd # under the shop").unwrap();
         assert_eq!(
             shops,
             [Shop {
                 kind: ShopKind::Dyno,
                 name: "Rollenprüfstand Süd".into(),
                 at: Vec2::new(-2601.5, -3784.0),
+                heading: 339.5,
                 sells: Vec::new(),
             }]
         );
-        let shops = parse("tire 1 2 Rubber\n  sells rim.* tire.street\nsells tire.race").unwrap();
+        // The heading is the gizmos': 90 is east (+x), a yaw turning the car's forward
+        // (-z) to +x.
+        let east = Quat::from_rotation_y(yaw_of(90.0)) * Vec3::NEG_Z;
+        assert!(east.abs_diff_eq(Vec3::X, 1e-6), "{east}");
+        let shops = parse("tire 1 2 0 Rubber\n  sells rim.* tire.street\nsells tire.race").unwrap();
         assert!(shops[0].sells("rim.steel") && shops[0].sells("tire.race"));
         assert!(!shops[0].sells("tire.sport"));
         assert!(parse("sells rim.*").is_err());
@@ -979,17 +1007,34 @@ mod tests {
         }
     }
 
+    /// Every marker of the repo's list is on a paved road for cars, inside the edge's
+    /// barricades, and its heading runs along the road (either way).
     #[test]
     fn every_shop_is_by_a_road() {
         let terrain = Terrain::baked();
         let mut markers: Vec<(Vec2, String)> = Vec::new();
         for shop in parse(LIST).unwrap() {
-            let (marker, _) = kerb(&terrain, shop.at);
+            let marker = shop.at;
+            let (on, along, width) = terrain.paved_road_near(marker).unwrap();
             assert!(
-                marker.distance(shop.at) < 60.0,
-                "{} is {:.0} m from a paved road",
+                marker.distance(on) < width / 2.0,
+                "{} is {:.1} m from a paved road's middle",
                 shop.name,
-                marker.distance(shop.at)
+                marker.distance(on)
+            );
+            assert!(
+                terrain.set_down_inside(marker),
+                "{} is past the barricades",
+                shop.name
+            );
+            let facing = Vec2::new(
+                shop.heading.to_radians().sin(),
+                -shop.heading.to_radians().cos(),
+            );
+            assert!(
+                facing.dot(along).abs() > 0.9,
+                "{} faces across its road",
+                shop.name
             );
             // Never on another's marker.
             for (other, name) in &markers {

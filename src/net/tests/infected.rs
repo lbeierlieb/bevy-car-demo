@@ -7,7 +7,7 @@ use crate::events::view::Rgba;
 /// own (the test's flat map has no roads to find them on).
 fn infected_events() -> Vec<crate::events::Event> {
     let mut events = crate::events::parse(
-        "infected 0 0 Tag\n  area -100 -100\n  area 100 -100\n  area 100 100\n  area -100 100",
+        "infected 0 0 0 Tag\n  area -100 -100\n  area 100 -100\n  area 100 100\n  area -100 100",
     )
     .unwrap();
     let area = events[0].area.as_mut().unwrap();

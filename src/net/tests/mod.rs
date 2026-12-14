@@ -499,6 +499,7 @@ fn with_shop(server: &mut App, kind: crate::shops::ShopKind) {
         kind,
         name: "Shop".to_string(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: Vec::new(),
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();

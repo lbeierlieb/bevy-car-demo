@@ -11,7 +11,7 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
     use crate::events::round::{Action, Game, Outcome, Phase};
     use crate::events::view::Act;
     let listener = LoopbackListener::default();
-    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let events = crate::events::parse("hunt 0 0 0 Hunt").unwrap();
     let mut server = server(&listener);
     (server.world_mut().resource_mut::<Server>()).set_events(events);
     let mut anna = player(&listener, "Anna", 0.0);
@@ -136,7 +136,7 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
 
 /// A server with a car hunt at the origin.
 fn hunt_server(listener: &LoopbackListener) -> App {
-    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let events = crate::events::parse("hunt 0 0 0 Hunt").unwrap();
     let mut server = server(listener);
     (server.world_mut().resource_mut::<Server>()).set_events(events);
     server
@@ -153,7 +153,7 @@ fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
 fn hunter_of(app: &mut App) {
     use crate::car::Held;
     use crate::events::{Events, Placed, lobby::LobbyPlugin};
-    let event = crate::events::parse("hunt 0 0 Hunt").unwrap().remove(0);
+    let event = crate::events::parse("hunt 0 0 0 Hunt").unwrap().remove(0);
     app.add_plugins(LobbyPlugin)
         .init_resource::<Held>()
         .insert_resource(choosing())
@@ -360,7 +360,7 @@ fn a_lobby_sends_its_view_once_and_none_after_leaving() {
     use crate::events::round::Action;
     use crate::events::rounds::Rounds;
     let listener = LoopbackListener::default();
-    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let events = crate::events::parse("hunt 0 0 0 Hunt").unwrap();
     let mut server = server(&listener);
     (server.world_mut().resource_mut::<Server>()).set_events(events);
     let mut anna = player(&listener, "Anna", 0.0);

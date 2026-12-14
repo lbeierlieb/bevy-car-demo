@@ -18,7 +18,7 @@
 //!
 //! The server alone puts the car anywhere: it starts every car built (on joining, from a
 //! shop's work, out of the garage) where the game's rules say (`anchor`: the spot by the
-//! spawn, where the car it replaces was, a garage's kerb), at rest and in the condition it's
+//! spawn, where the car it replaces was, a garage park's marker), at rest and in the condition it's
 //! to be in, and moves it where they say (`put`: to an event's spots, onto the grid, back
 //! after a round); it fills it up at a gas station when the player asks (`fill`). Each time
 //! it tells the player's game, which takes the state up whatever it had

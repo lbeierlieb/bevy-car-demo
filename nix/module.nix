@@ -221,9 +221,9 @@ in
       default = null;
       example = lib.literalExpression ''"''${car-sim}/assets/shops.cfg"'';
       description = ''
-        A file saying where the shops on the map are (lines of kind, x, z and name, as in
-        the repo's assets/shops.cfg; their markers go on the nearest paved road). Null:
-        no shops.
+        A file saying where the shops on the map are (lines of kind, the marker's x, z
+        and heading, and name, as in the repo's assets/shops.cfg; the markers are exactly
+        there). Null: no shops.
       '';
     };
 
@@ -232,7 +232,8 @@ in
       default = null;
       example = lib.literalExpression ''"''${car-sim}/assets/events.cfg"'';
       description = ''
-        A file saying where the events on the map are (lines of kind, x, z and name, as in
+        A file saying where the events on the map are (lines of kind, the marker's x, z
+        and heading, and name, as in
         the repo's assets/events.cfg: a car hunt, races with their routes under them, a
         drag strip with its start line; their markers go exactly there). Null: no events. The server checks the races' routes
         against the map when it starts, and won't start if one is wrong.

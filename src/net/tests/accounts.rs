@@ -84,12 +84,14 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
             kind: ShopKind::Garage,
             name: "Garages".into(),
             at: Vec2::ZERO,
+            heading: 0.0,
             sells: Vec::new(),
         },
         Shop {
             kind: ShopKind::Car,
             name: "Parts".into(),
             at: Vec2::new(0.0, 500.0),
+            heading: 0.0,
             sells: Vec::new(),
         },
     ];
@@ -236,6 +238,7 @@ fn a_used_parts_shop_sells_and_buys_parts() {
         kind: ShopKind::Used,
         name: "Altteile".into(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: vec!["tire.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -309,6 +312,7 @@ fn a_used_car_dealer_sells_worn_cars() {
         kind: ShopKind::UsedCars,
         name: "Gebrauchte".into(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: vec!["vireo.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -397,6 +401,7 @@ fn players_trade_at_the_marketplace() {
         kind: ShopKind::Market,
         name: "Markt".into(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: Vec::new(),
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -555,6 +560,7 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
         kind: crate::shops::ShopKind::Garage,
         name: "Garages".to_string(),
         at: Vec2::new(225.0, 60.0),
+        heading: 0.0,
         sells: Vec::new(),
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -617,9 +623,8 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
         log_in(&mut server, &mut ben),
         Status::Joined { .. }
     ));
-    let terrain = server.world().resource::<Terrain>().clone();
     let home = (server.world().resource::<Server>())
-        .garage_near(&terrain, Vec2::ZERO)
+        .garage_near(Vec2::ZERO)
         .expect("a garage park");
     {
         let mut peer = peer_mut(&mut server, "Ben");

@@ -390,6 +390,10 @@ server's map").
     every shop's and event's marker (`MARKER_CLEAR`, `Server::marker_points`). An event
     puts its players back by its marker the same way (`events::marker_spot`). R stays
     road-only (see "Beginner help").
+  - The shops' and events' lists (`--shops`, `--events`) give each marker's point and
+    heading exactly (user's decision: nothing snaps them to a road, on either side); the
+    server reads them at startup and refuses a malformed line, a missing heading
+    included, naming its line. `ToClient::Shops` and `ToClient::Events` carry both.
   - Name tags (`--name-tags`; no client toggle, user's decision): `name_tags.rs`.
     Systems that move the camera after `Update` go before `name_tags::PlaceTags`.
   - Chat (`--chat`) is `chat.rs`; ping is QUIC's round-trip time (`Link::rtt`,

@@ -193,7 +193,7 @@ pub mod shown {
             /// part over with a hunter's row; a setting changed is the settings with it.
             #[test]
             fn the_hunted_sets_the_hunt() {
-                let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+                let events = crate::events::parse("hunt 0 0 0 Hunt").unwrap();
                 let catalogue = crate::catalogue::builtin();
                 let names = HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())]);
                 let mut round = Round {
@@ -581,7 +581,7 @@ mod bar_tests {
     /// the hunted too slow.
     #[test]
     fn the_bar_says_who_hunts_whom() {
-        let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+        let events = crate::events::parse("hunt 0 0 0 Hunt").unwrap();
         let catalogue = crate::catalogue::builtin();
         let names = HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())]);
         let mut round = Round {

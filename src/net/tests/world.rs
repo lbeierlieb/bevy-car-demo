@@ -96,12 +96,14 @@ fn a_server_without_name_tags_shows_no_names() {
     );
 }
 
+/// The players are told every marker's place and heading as the lists have them, and the
+/// server's markers (where it makes cars ghosts, keeps spawns clear) are those places.
 #[test]
 fn a_joining_player_is_told_the_shops_and_events() {
     let listener = LoopbackListener::default();
     let spawn = Spawn::parse("100 -200 90").unwrap();
-    let shops = crate::shops::parse("gas 10 20 Pumps\ndyno -5 7 Rollers").unwrap();
-    let events = crate::events::parse("hunt 30 40 Hunt").unwrap();
+    let shops = crate::shops::parse("gas 10.5 20 123.4 Pumps\ndyno -5 7 -10 Rollers").unwrap();
+    let events = crate::events::parse("hunt 30 40.2 271.5 Hunt").unwrap();
     let mut server = app();
     server.add_plugins(ServerPlugin).insert_resource(
         Server::new(listener.clone())
@@ -114,6 +116,23 @@ fn a_joining_player_is_told_the_shops_and_events() {
     assert_eq!(connection(&anna).shops, shops);
     let listed: Vec<_> = events.iter().map(crate::events::Event::listed).collect();
     assert_eq!(connection(&anna).events, listed);
+    let told = connection(&anna);
+    let headings: Vec<f32> = (told.shops.iter().map(|s| s.heading))
+        .chain(told.events.iter().map(|e| e.heading))
+        .collect();
+    assert_eq!(headings, [123.4, 350.0, 271.5]);
+    let places: Vec<Vec2> = (told.shops.iter().map(|s| s.at))
+        .chain(told.events.iter().map(|e| e.at))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            Vec2::new(10.5, 20.0),
+            Vec2::new(-5.0, 7.0),
+            Vec2::new(30.0, 40.2)
+        ]
+    );
+    assert_eq!(server.world().resource::<Server>().marker_points(), places);
 }
 
 #[test]

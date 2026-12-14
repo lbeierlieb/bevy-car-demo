@@ -27,6 +27,7 @@ fn race_event() -> crate::events::Event {
         look: crate::events::EventKind::Race.look(),
         name: "Races".into(),
         at: Vec2::ZERO,
+        heading: 0.0,
         routes: vec![Route {
             name: "Square".into(),
             looped: true,
@@ -295,7 +296,7 @@ fn race_settings(app: &App) -> crate::events::race::Settings {
 /// gone.
 /// The start of the Wasserhäusle Hillclimb (`events::LIST`, its first seven
 /// checkpoints) as a sprint with three grid spots: a race's run needs no longer route.
-const CLIMB: &str = "race -62 2280 Races\nroute sprint Short climb\n  \
+const CLIMB: &str = "race -62 2280 0 Races\nroute sprint Short climb\n  \
     grid -2476.7 -2406.7 89\n  grid -2482.6 -2409.6 86\n  grid -2487.9 -2405.8 80\n  \
     -2465.9 -2414.3\n  -2469.2 -2501.4\n  -2516.5 -2572.0\n  -2578.9 -2523.4\n  \
     -2653.4 -2500.0\n  -2760.2 -2493.1\n  -2843.8 -2520.4\n";

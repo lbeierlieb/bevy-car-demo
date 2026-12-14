@@ -341,6 +341,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         kind,
         name: "Shop".into(),
         at: Default::default(),
+        heading: 0.0,
         sells: vec!["*".into()],
     };
     let new = |id: &str| Supply::Part {

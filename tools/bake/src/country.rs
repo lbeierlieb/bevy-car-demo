@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn race_points_are_read() {
         let points = race_points(
-            "race -73 2290 Races\nroute loop A\n  grid 1.5 2 90\n  3 4\n# 5 6\n  strip 7 8 350\n",
+            "race -73 2290 0 Races\nroute loop A\n  grid 1.5 2 90\n  3 4\n# 5 6\n  strip 7 8 350\n",
         );
         assert_eq!(points, vec![(1.5, 2.0), (3.0, 4.0), (7.0, 8.0)]);
     }

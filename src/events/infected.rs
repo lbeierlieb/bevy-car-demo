@@ -946,7 +946,7 @@ mod tests {
 
     fn events() -> Vec<crate::events::Event> {
         crate::events::parse(
-            "infected 0 0 Tag\n  area -100 -100\n  area 100 -100\n  area 100 100\n  area -100 100",
+            "infected 0 0 0 Tag\n  area -100 -100\n  area 100 -100\n  area 100 100\n  area -100 100",
         )
         .unwrap()
     }

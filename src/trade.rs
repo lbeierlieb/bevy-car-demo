@@ -770,6 +770,7 @@ mod tests {
             kind: crate::shops::ShopKind::Used,
             name: "Teile".into(),
             at: Default::default(),
+            heading: 0.0,
             sells: vec!["*".into()],
         };
         let wares = used_parts(&catalogue, &shop, seed("Teile", 3), 100);
@@ -887,6 +888,7 @@ mod tests {
             kind: crate::shops::ShopKind::UsedCars,
             name: "Wagen".into(),
             at: Default::default(),
+            heading: 0.0,
             sells: vec!["vireo.*".into()],
         };
         let cars = used_cars(&catalogue, &shop, 7, 0);

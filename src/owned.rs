@@ -294,6 +294,7 @@ mod tests {
             kind,
             name: name.into(),
             at: bevy::math::Vec2::ZERO,
+            heading: 0.0,
             sells: Vec::new(),
         };
         let shops = [shop(ShopKind::Gas, "Pumpe"), shop(ShopKind::Tire, "Reifen")];

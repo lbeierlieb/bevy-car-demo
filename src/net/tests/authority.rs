@@ -323,6 +323,7 @@ fn ben_drives_into_anna(at_shop: bool) -> (f32, f32, f32) {
             kind: crate::shops::ShopKind::Gas,
             name: "Pump".to_string(),
             at: Vec2::ZERO,
+            heading: 0.0,
             sells: Vec::new(),
         };
         let with = server.world_mut().remove_resource::<Server>().unwrap();

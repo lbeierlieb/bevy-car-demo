@@ -449,7 +449,7 @@ in `terrain.rs`.
 - **The rescue line** (`EDGE_RESCUE`, `Terrain::inside`): the server rescues a car whose
   middle is past it as if R were pressed (`Shadow::step`). Not on a map without roads
   (`Terrain::empty`, `Terrain::flat`: nowhere to take it).
-- Cars are set down on the road (R, spawns, shops' kerb spots) only `SET_DOWN_IN` inside
+- Cars are set down on the road (R, spawns) only `SET_DOWN_IN` inside
   the barricades (`Terrain::set_down_inside`), never on the stubs beyond.
 - Shops and events' places must be inside the barricades (`every_shop_is_by_a_road`).
 
@@ -605,7 +605,7 @@ full-window map, the real country greyed round it (`overview`, an Overpass query
   which is the game's `grid::distance_out`. On the baked chunks the marks must be the
   game's `edge_barricades` exactly (`gerachs_chunks_have_the_games_barricades`).
 - **Held chunks** (`protect`; Gerach only, as other maps' lists aren't in the repo):
-  every chunk within `KEEP_IN` of a shop or its kerb spot, an event's marker, a race's
+  every chunk within `KEEP_IN` of a shop's or an event's marker, a race's
   grid spots, checkpoints and route, a drag strip, the spawn point and the join spots
   along its road. Taking one away is refused, saying what holds it
   (`placed_things_hold_their_chunks`).

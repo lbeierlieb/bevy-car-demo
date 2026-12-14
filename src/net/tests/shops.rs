@@ -93,6 +93,7 @@ fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
         kind,
         name: name.into(),
         at,
+        heading: 0.0,
         sells: vec!["clutch.*".into(), "engine.k20".into()],
     };
     let shops = vec![

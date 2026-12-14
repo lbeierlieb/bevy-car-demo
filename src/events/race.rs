@@ -2109,6 +2109,7 @@ mod shown_tests {
             look: EventKind::Race.look(),
             name: "Square".into(),
             at: Vec2::ZERO,
+            heading: 0.0,
             routes: vec![tests::square()],
             start: None,
             strip: None,

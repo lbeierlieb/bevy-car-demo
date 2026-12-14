@@ -85,8 +85,10 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
 
 ## Shops and events
 
-Shops need `PLACE` at the building's point, with a frame (`PLACE="-2603,-1736,150"`;
-without one the shot panics); the car lands on the marker. Stopped on a marker it's
+Shops need `PLACE` by the shop, with a frame (`PLACE="-2603,-1736,150"`; without one
+the shot panics); the car lands in the lane nearest that point, on the marker (the
+points below are by the buildings; the markers' own are in `assets/shops.cfg`, and
+`PLACE_EXACT=1` with one and its heading puts the car exactly there). Stopped on a marker it's
 offered the shop ("Press Enter to go into …"); `Enter@190` goes straight into the shop's
 scene (onto the lift, up to the pump…; the dealers: their window), and `Escape` there
 leaves to the prompt. Points: gas `-2603,-1736`, car dealer `-1476,-1213`, alignment

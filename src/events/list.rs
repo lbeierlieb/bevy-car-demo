@@ -78,9 +78,12 @@ pub struct Event {
     pub kind: EventKind,
     pub look: Look,
     pub name: String,
-    /// Where its marker is (map x and z), exactly (unlike a shop's, it isn't moved to a
-    /// road: a parking lot is a good place for one).
+    /// Where its marker is (map x and z), exactly as the list has it (a parking lot is a
+    /// good place for one).
     pub at: Vec2,
+    /// The way a car on the marker faces (compass degrees, as the gizmos show it): where
+    /// no spot is found by the marker, a player's car is put on it so.
+    pub heading: f32,
     /// A race's routes (none for other kinds).
     pub routes: Vec<race::Route>,
     /// A drag strip's start line as listed (its middle, map x and z, and the compass
@@ -99,11 +102,18 @@ impl Event {
             look: self.look.clone(),
             name: self.name.clone(),
             at: self.at,
+            heading: self.heading,
         }
+    }
+
+    /// Its marker's middle and the yaw of a car on it facing its `heading`.
+    pub fn marker(&self) -> (Vec2, f32) {
+        (self.at, crate::shops::yaw_of(self.heading))
     }
 }
 
-/// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
+/// Reads a list of events: one per line, its kind, its marker's x, z and heading (compass
+/// degrees), and its name, with `#` comments and
 /// blank lines skipped. Under a race come its routes (as the race editor writes them):
 /// `route loop|sprint name`, then its grid spots, `grid x z heading` a line (compass
 /// degrees), and its checkpoints, `x z` a line. Under a drag strip its `strip`, under
@@ -224,6 +234,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     look: EventKind::Race.look(),
                     name: String::new(),
                     at: Vec2::ZERO,
+                    heading: 0.0,
                     routes: Vec::new(),
                     start: None,
                     strip: None,
@@ -264,15 +275,18 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                 .ok_or_else(|| wrong("needs x and z (m) after the kind"))
         };
         let at = Vec2::new(number()?, number()?);
+        let heading = crate::shops::heading_word(words.next())
+            .ok_or_else(|| wrong("needs the heading (compass degrees) after x and z"))?;
         let name = words.collect::<Vec<_>>().join(" ");
         if name.is_empty() {
-            return Err(wrong("needs a name after x and z"));
+            return Err(wrong("needs a name after the heading"));
         }
         events.push(Event {
             kind,
             look: kind.look(),
             name,
             at,
+            heading,
             routes: Vec::new(),
             start: None,
             strip: None,
@@ -378,26 +392,28 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
 const SPOT_RANGE: f32 = 300.0;
 const SPOTS: usize = 32;
 
-/// Where the car of the player in `slot` waits by an event's marker at `at`: a spot nearby
-/// in a lane or on a parking lot, clear of the `markers` (`net::spots::car_spots`; by the
-/// nearest road without the road network).
+/// Where the car of the player in `slot` waits by an event's `marker` (its middle and
+/// yaw, `Event::marker`): a spot nearby in a lane or on a parking lot, clear of the
+/// `markers` (`net::spots::car_spots`; on the marker itself, as it faces, without the
+/// road network or a spot).
 pub fn marker_spot(
     terrain: &Terrain,
     network: Option<&Network>,
-    at: Vec2,
+    marker: (Vec2, f32),
     markers: &[Vec2],
     slot: usize,
 ) -> (Vec2, f32) {
-    let (marker, yaw) = crate::shops::kerb(terrain, at);
+    let at = marker.0;
     let spots = network
         .map(|network| {
             crate::net::spots::car_spots(terrain, network, at, SPOT_RANGE, SPOTS, markers)
         })
         .unwrap_or_default();
-    (spots.get(slot % spots.len().max(1)).copied()).unwrap_or((marker, yaw))
+    (spots.get(slot % spots.len().max(1)).copied()).unwrap_or(marker)
 }
 
-/// Where `player`'s car goes when `round` starts at an event's marker at `at`: by the
+/// Where `player`'s car goes when `round` starts at an event's `marker` (its middle and
+/// yaw, `Event::marker`): by the
 /// marker in a hunt and in Infected (there on the marker's parking lot, or inside its
 /// `area`), on the grid in a race
 /// (`course`).
@@ -406,13 +422,14 @@ pub fn start_spot(
     (course, area): (Option<&race::Course>, Option<&infected::Area>),
     terrain: &Terrain,
     network: Option<&Network>,
-    at: Vec2,
+    marker: (Vec2, f32),
     player: crate::net::protocol::PlayerId,
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
+    let at = marker.0;
     match round.game {
         // (In the round's own world: no markers there.)
-        round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, &[], slot)),
+        round::Game::Hunt(_) => Some(marker_spot(terrain, network, marker, &[], slot)),
         round::Game::Infected(_) => {
             let area = area?;
             // On the marker's parking lot; on none, the lanes round it.

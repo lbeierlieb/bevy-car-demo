@@ -22,6 +22,7 @@ fn the_server_records_a_log_of_a_programmable_ecu() {
         kind: crate::shops::ShopKind::Car,
         name: "Workshop".to_string(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: vec!["ecu.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -82,6 +83,7 @@ fn with_ecu_shop(server: &mut App) {
         kind: crate::shops::ShopKind::Car,
         name: "Workshop".to_string(),
         at: Vec2::ZERO,
+        heading: 0.0,
         sells: vec!["ecu.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();

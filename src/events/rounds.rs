@@ -1264,7 +1264,7 @@ pub fn run_rounds(
         // again), back by the marker when it's over for them (by the marker of the lobby
         // they're in, else of the round they were in).
         let network = network.as_deref();
-        let at = |event: u16| events.get(usize::from(event)).map(|event| event.at);
+        let at = |event: u16| events.get(usize::from(event)).map(Event::marker);
         let running = running.and_then(|live| match live.round.phase {
             Phase::Running { start, .. } => Some((live, start)),
             Phase::Lobby { .. } => None,
@@ -1337,7 +1337,7 @@ pub fn run_rounds(
                         (live.round.event, live.round.slot(peer.id))
                     });
                     if let Some(at) = at(event) {
-                        let markers = server.marker_points(&terrain);
+                        let markers = server.marker_points();
                         let (at, yaw) = marker_spot(&terrain, network, at, &markers, slot);
                         let spot = Spot {
                             at,

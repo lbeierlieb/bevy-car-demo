@@ -727,12 +727,14 @@ fn samples() -> Vec<Sample> {
                 kind: ShopKind::Gas,
                 name: "Tankstelle".into(),
                 at: Vec2::new(10.0, 20.0),
+                heading: 90.0,
                 sells: Vec::new(),
             },
             Shop {
                 kind: ShopKind::Market,
                 name: "Markt".into(),
                 at: Vec2::new(-10.0, 5.5),
+                heading: 271.5,
                 sells: vec!["*".into(), "exhaust.*".into()],
             },
         ]),
@@ -744,11 +746,13 @@ fn samples() -> Vec<Sample> {
                 look: EventKind::Race.look(),
                 name: "Ring".into(),
                 at: Vec2::new(1.0, 2.0),
+                heading: 180.0,
             },
             Listed {
                 look: EventKind::Drag.look(),
                 name: "Strip".into(),
                 at: Vec2::new(3.0, 4.0),
+                heading: 12.5,
             },
         ]),
     );

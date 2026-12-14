@@ -328,19 +328,15 @@ impl Server {
 
     /// Every shop's and event's marker, and the shop's place in the list if it's a
     /// shop's (where `haunt` makes a car stopped on one a ghost).
-    pub fn markers(&self, terrain: &Terrain) -> Vec<Marker> {
-        let shops = (self.shops.iter().enumerate())
-            .map(|(i, shop)| (crate::shops::kerb(terrain, shop.at).0, Some(i)));
+    pub fn markers(&self) -> Vec<Marker> {
+        let shops = (self.shops.iter().enumerate()).map(|(i, shop)| (shop.at, Some(i)));
         let events = self.events.iter().map(|event| (event.at, None));
         shops.chain(events).collect()
     }
 
     /// Where the markers are (`markers`), to put cars clear of them.
-    pub fn marker_points(&self, terrain: &Terrain) -> Vec<Vec2> {
-        self.markers(terrain)
-            .into_iter()
-            .map(|(at, _)| at)
-            .collect()
+    pub fn marker_points(&self) -> Vec<Vec2> {
+        self.markers().into_iter().map(|(at, _)| at).collect()
     }
 
     /// How many times the events were put on the map anew (`set_events`).
@@ -350,12 +346,11 @@ impl Server {
 
     /// The garage park nearest `p` (map x, z): its place in the shops and its marker's
     /// spot.
-    pub(crate) fn garage_near(&self, terrain: &Terrain, p: Vec2) -> Option<(u16, Vec2, f32)> {
+    pub(crate) fn garage_near(&self, p: Vec2) -> Option<(u16, Vec2, f32)> {
         let (i, shop) = (self.shops.iter().enumerate())
             .filter(|(_, shop)| shop.kind == ShopKind::Garage)
             .min_by(|(_, a), (_, b)| a.at.distance(p).total_cmp(&b.at.distance(p)))?;
-        let (at, yaw) = crate::shops::kerb(terrain, shop.at);
-        Some((i as u16, at, yaw))
+        Some((i as u16, shop.at, shop.yaw()))
     }
 
     pub fn with_name_tags(self, name_tags: bool) -> Self {
@@ -1007,8 +1002,7 @@ fn receive(
                     let to = server.shops.get(usize::from(to));
                     let to = to.filter(|shop| matches!(shop.kind, ShopKind::Gas | ShopKind::Car));
                     if let Some(shop) = to {
-                        let (at, yaw) = crate::shops::kerb(&terrain, shop.at);
-                        peer.shadow.special_rescue(&terrain, at, yaw);
+                        peer.shadow.special_rescue(&terrain, shop.at, shop.yaw());
                     }
                 }
                 ToServer::Here => {}
@@ -1211,7 +1205,7 @@ fn admit(
     let id = peer.id;
     // Their car starts by the spawn (on a spot of its own in a lane or on a parking lot,
     // where there are roads).
-    let markers = server.marker_points(terrain);
+    let markers = server.marker_points();
     let spot = network.and_then(|network| join_spot(terrain, network, &server.spawn, &markers, id));
     let (at, yaw) = spot.unwrap_or((server.spawn.at, 0.0));
     let spot = Spot {
@@ -1246,7 +1240,7 @@ fn admit(
     // garage park's hall without one. A new player (nothing at all) gets the start car.
     let owns_cars = !peer.owned.cars.is_empty();
     let home = (saved.is_none() && owns_cars)
-        .then(|| server.garage_near(terrain, server.spawn.at))
+        .then(|| server.garage_near(server.spawn.at))
         .flatten();
     if home.is_none() {
         let spec = match saved {
@@ -1437,13 +1431,13 @@ pub const MARKER_LEAVE: f32 = 9.0;
 /// through ghosts (they're no `Visitor`).
 fn haunt(
     mut commands: Commands,
-    (server, rounds, terrain): (Res<Server>, Res<Rounds>, Res<Terrain>),
+    (server, rounds): (Res<Server>, Res<Rounds>),
     mut markers: Local<Option<Vec<Marker>>>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
     // Each marker, and whether it's a gas station's.
-    let markers = markers.get_or_insert_with(|| server.markers(&terrain));
+    let markers = markers.get_or_insert_with(|| server.markers());
     let in_lobby: HashSet<PlayerId> = (rounds.iter())
         .filter(|round| !round.running())
         .flat_map(|round| round.players.iter().copied())

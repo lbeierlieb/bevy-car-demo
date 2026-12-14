@@ -1,4 +1,4 @@
-//! Chunks that can't be taken away: those holding something placed (a shop or its spot,
+//! Chunks that can't be taken away: those holding something placed (a shop's marker,
 //! an event's marker, a race's grid, checkpoints and the road between them, a drag
 //! strip, the spawn point and the join spots around it), and those within the edge's
 //! barricades and `SET_DOWN_IN` of it, so it stays inside them.
@@ -84,9 +84,7 @@ pub fn places(terrain: &Terrain, shops: &str, events_list: &str, spawn: &Spawn) 
     match crate::shops::parse(shops) {
         Ok(shops) => {
             for shop in shops {
-                let (spot, _) = crate::shops::kerb(terrain, shop.at);
                 place(format!("the shop {}", shop.name), vec![shop.at], KEEP_IN);
-                place(format!("the spot of {}", shop.name), vec![spot], KEEP_IN);
             }
         }
         Err(e) => warn!("Chunks: the shops' list: {e}"),
@@ -159,11 +157,11 @@ mod tests {
         let protected = Protected::new(&grid, &places);
         let at = |x: f32, z: f32| grid.chunk_at(Vec2::new(x, z));
         assert_eq!(
-            protected.why(at(-2603.0, -1736.0)),
+            protected.why(at(-2591.6, -1749.6)),
             Some("the shop Tankstelle Gerach")
         );
         // Within `KEEP_IN` of it, still held; farther, not.
-        assert!(protected.why(at(-2603.0 + 100.0, -1736.0)).is_some());
+        assert!(protected.why(at(-2591.6 + 100.0, -1749.6)).is_some());
         assert!(protected.why(at(-87.0, 2286.0)).is_some(), "the car hunt");
         // A checkpoint of the hillclimb, and its route between checkpoints.
         assert!(protected.why(at(-2941.2, -2718.0)).is_some());

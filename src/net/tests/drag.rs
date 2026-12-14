@@ -12,6 +12,7 @@ fn drag_event() -> crate::events::Event {
         look: crate::events::EventKind::Drag.look(),
         name: "Strip".into(),
         at: Vec2::ZERO,
+        heading: 0.0,
         routes: Vec::new(),
         start: Some((start, 0.0)),
         strip: Some(Strip {

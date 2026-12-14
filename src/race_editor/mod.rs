@@ -230,16 +230,20 @@ impl Draft {
     }
 
     /// What Export writes: a comment, a race line to uncomment for a new event (its marker
-    /// at pole), and the route.
+    /// at pole, facing as pole does), and the route.
     pub fn text(&self) -> String {
         let route = self.route();
-        let pole = route.grid.first().map_or(Vec2::ZERO, |spot| spot.at);
+        let (pole, heading) = route
+            .grid
+            .first()
+            .map_or((Vec2::ZERO, 0.0), |s| (s.at, s.heading));
         format!(
             "# Made with the race editor (cargo run --bin races). Paste it under a race in the\n\
              # events file; for a new event, uncomment the race line too (its marker at pole).\n\
-             # race  {:.0}  {:.0}  {}\n{}",
+             # race  {:.0}  {:.0}  {:.0}  {}\n{}",
             pole.x,
             pole.y,
+            heading,
             route.name,
             route.text()
         )
@@ -347,7 +351,11 @@ mod tests {
             open: vec![Vec2::new(300.0, 150.0)],
         };
         let text = draft.text();
-        assert!(text.contains("# race  -8  2  Round the block"), "{text}");
+        let pole = format!(
+            "# race  -8  2  {:.0}  Round the block",
+            draft.route().grid[0].heading
+        );
+        assert!(text.contains(&pole), "{text}");
         let path = std::env::temp_dir().join(format!("race-editor-{}.cfg", std::process::id()));
         std::fs::write(&path, &text).unwrap();
         let mut back = Draft::default();
@@ -368,7 +376,7 @@ mod tests {
         assert_eq!(back.plan.grid[0].at, Vec2::new(-8.2, 1.5));
         assert_eq!(back.plan.grid[1].at, Vec2::new(-20.0, 0.0));
         // The events list takes it under a race.
-        let list = format!("race 0 0 Races\n{text}");
+        let list = format!("race 0 0 0 Races\n{text}");
         assert_eq!(crate::events::parse(&list).unwrap()[0].routes.len(), 1);
     }
 }
