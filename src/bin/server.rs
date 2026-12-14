@@ -340,6 +340,10 @@ impl Options {
             car_sim::events::resolve(&mut options.events, &terrain)
                 .map_err(|e| format!("--events: {e}"))?;
         }
+        // The server never draws: the ground's tint goes (after the races are resolved on
+        // the map; `split` reads the map on its own, tint and all).
+        let mut terrain = terrain;
+        terrain.drop_tint();
         options.terrain = Some(terrain);
         if options.cert.is_some() != options.key.is_some() {
             return Err("--cert and --key go together".into());

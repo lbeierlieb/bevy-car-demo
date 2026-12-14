@@ -278,7 +278,6 @@ Optimisations the user approved, to do now that the map streams:
 - The bake's peak memory: the conforming of roads keeps a record per vertex of the
   whole rectangle (`tools/bake/src/roads.rs`), the heights grid is cloned, the lakes'
   arrays cover the whole grid; the output must stay byte for byte the same.
-- The dedicated server holds the chunks' tint, which only drawing uses: drop it there.
 - Other cars' states packed for the network (`CarState`): rotation in three small
   integers, wheels and engine as small integers, one time stamp per message, positions
   as they are; a `PROTOCOL` bump.

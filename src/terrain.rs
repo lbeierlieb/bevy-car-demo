@@ -760,13 +760,21 @@ impl Terrain {
         std::sync::Arc::make_mut(&mut self.chunks)
     }
 
+    /// Drops the aerial photo's tint (`Chunk::tint`), which only drawing the ground uses
+    /// (`Chunk::cell_color`): the dedicated server's, which never draws, once the map is
+    /// loaded. The fingerprint stays the file's; a map without its tint must never be
+    /// split or written (the games draw the tint from the split files).
+    pub fn drop_tint(&mut self) {
+        for chunk in self.chunks_mut() {
+            std::sync::Arc::make_mut(chunk).tint = Vec::new();
+        }
+    }
+
     /// The map without the aerial photo's tint (the classes' own colours, for tests that
     /// tell what's drawn by its colour).
     #[cfg(test)]
     pub fn untinted(mut self) -> Self {
-        for chunk in self.chunks_mut() {
-            std::sync::Arc::make_mut(chunk).tint.clear();
-        }
+        self.drop_tint();
         self
     }
 

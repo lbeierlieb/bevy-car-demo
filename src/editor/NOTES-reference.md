@@ -229,6 +229,10 @@ that keeps every answer keeps the sum.
 | of it: the terrain's clone 0.2, `RoadRibbons` 3, `Fences` 1, `Forest` 11, `Buildings` 4, `Markings` 2, the rest 4 | | | |
 | The map view's image (1872 × 1689) | 12 MiB | 12 MiB | 0.20 s |
 | **The map's data in the running game** | **380 MiB** | | |
+| The dedicated server's `Terrain::drop_tint` (it never draws) | −44 MiB | | |
+
+The dedicated server on Gerach, no traffic, once listening: 394 MB resident (432 MB
+with the tint).
 
 Building a chunk (`chunk_build_costs`, the 36 chunks' mean): about 8.1 ms, of it the
 ground 4.25 ms; before the memory diet 7.9 and 4.1 (the lookups through the smaller

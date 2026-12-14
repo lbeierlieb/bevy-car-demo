@@ -162,6 +162,9 @@ fn map_memory() {
     terrain.obstacles = obstacles;
     total += crate::scenery::parts_memory(&terrain);
     total += crate::map::image_memory(&terrain);
+    // The dedicated server drops the tint once the map is loaded.
+    let ((), took) = measure(|| terrain.drop_tint());
+    line("the server's Terrain::drop_tint", &took);
     println!(
         "{:<40} {:>8.1} MiB",
         "the map's data in the running game",
