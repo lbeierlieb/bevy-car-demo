@@ -27,7 +27,10 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (start_online, say, topple, drain, pop, look, logs),
             );
-            app.add_systems(PreUpdate, (preset, buildings_detail, water_detail).chain());
+            app.add_systems(
+                PreUpdate,
+                (preset, buildings_detail, water_detail, settings).chain(),
+            );
             app.add_systems(Last, (frame_times, census));
             app.add_systems(PreUpdate, rejoin);
             app.add_systems(PreStartup, turbine)
@@ -1516,6 +1519,25 @@ fn buildings_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
     };
     if graphics.buildings != wanted {
         graphics.buildings = wanted;
+    }
+}
+
+/// GRAPHICS="post off@100;post on@140": sets those graphics settings (lines of
+/// `graphics.cfg`, `,` apart for several at once) at those frames, as the menu would.
+fn settings(mut frame: Local<u32>, graphics: Option<ResMut<crate::graphics::Graphics>>) {
+    *frame += 1;
+    let (Ok(spec), Some(mut graphics)) = (std::env::var("GRAPHICS"), graphics) else {
+        return;
+    };
+    for one in spec.split(';') {
+        let (lines, at) = one.rsplit_once('@').expect("GRAPHICS: settings@frame");
+        if at.parse::<u32>().expect("GRAPHICS: a frame") == *frame {
+            let wanted = graphics.with(&lines.replace(',', "\n"));
+            warn!("GRAPHICS {lines} at frame {}", *frame);
+            if *graphics != wanted {
+                *graphics = wanted;
+            }
+        }
     }
 }
 

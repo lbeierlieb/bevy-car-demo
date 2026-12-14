@@ -568,6 +568,12 @@ impl Graphics {
         graphics
     }
 
+    /// These settings with the lines of a settings file over them (`key value`, as
+    /// `graphics.cfg`; what isn't known is skipped).
+    pub fn with(&self, lines: &str) -> Self {
+        Self::parse(&format!("{}{lines}", self.text()))
+    }
+
     fn text(&self) -> String {
         let shadows = match self.shadows {
             Shadows::Off => "off",

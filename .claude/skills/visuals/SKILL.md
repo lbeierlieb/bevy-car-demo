@@ -207,6 +207,11 @@ post-processing off too (user's decision): `Look::ungraded`.
   dithered, put back by `grade::apply`), and the time of day only in the lights, the sky
   and the lamps (`Look::ungraded`: the look's against the day's, times the grade's tint,
   so the day's lights are the plain ones).
+- Turning it off takes `Grade` off the camera, and so off the render world's view, but
+  not what the render world put there itself (`GradePipelineId`, the uniform's index):
+  a render pass must ask for the camera's component (`graded`'s `With<Grade>`), or it
+  runs on with a pipeline for the HDR picture that is gone, which wgpu refuses (a
+  rendering error: the game quits). Any new pass on the view does the same.
 - The bloom's finest level is about a quarter of the 3D view's height (`bloom_mip`), not
   bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
   barely softer. Much below a quarter its first pass skips texels and small lights

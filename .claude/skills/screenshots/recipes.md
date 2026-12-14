@@ -216,6 +216,20 @@ or `detailed` (the graphics setting, saved: pass it each time).
   python3.withPackages (p: [p.pillow])'`): crowns' and shadows' edges change, trunk feet
   don't. WebGL 2: the same with `WGPU_SETTINGS_PRIO=webgl2` and `view near`.
 
+## Graphics settings
+
+Every setting off and on again while the game draws: a rendering error quits the game
+("Quitting on a … rendering error", see "Graphics settings" in the `visuals` skill), so
+a toggle that can't be drawn shows in the log and the shot is never saved. With a fresh
+config dir (the High preset), `PARKED=1 STEP=0.05`, 480 frames, `GRAPHICS` 8 frames apart
+from 100: `post off`, `post on` (twice), `shadows off|low|medium|high`, `antialiasing
+off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
+`buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
+off|canopy|tufts`, `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
+`motion_blur low|off`, `antialiasing msaa`, `day_night off|on`, `time night|server`,
+`fps on|off`, `vsync off|on`, `frame_cap 30|off`, `day_length 4|24`. Lavapipe is Vulkan:
+WebGL 2's limits aren't tried.
+
 ## Motion blur
 
 A config dir whose `graphics.cfg` says `motion_blur low` (or `high`, `off` to compare),

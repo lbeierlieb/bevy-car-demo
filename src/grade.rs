@@ -206,9 +206,14 @@ fn prepare_pipelines(
 
 /// Tonemaps and grades the picture in one pass (in place of bevy's tonemapping, which the
 /// camera's `Tonemapping::None` turns off).
-#[allow(clippy::too_many_arguments)]
+///
+/// Only on a view that has the grade now: taking `Grade` off the camera (post-processing
+/// off) takes it off the render world's view, but not the `GradePipelineId` and the
+/// uniform's index put there, and the pipeline is for the HDR picture that is gone then
+/// (wgpu refuses the pass, and a rendering error quits the game).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn graded(
-    view: ViewQuery<(&ViewTarget, &GradePipelineId, &DynamicUniformIndex<Grade>)>,
+    view: ViewQuery<(&ViewTarget, &GradePipelineId, &DynamicUniformIndex<Grade>), With<Grade>>,
     pipeline: Res<GradePipeline>,
     cache: Res<PipelineCache>,
     uniforms: Res<ComponentUniforms<Grade>>,

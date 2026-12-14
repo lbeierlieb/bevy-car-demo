@@ -142,6 +142,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   `FRAMETIMES=from` logs the frames' average and longest real time from that frame to the
   shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
   `visuals` skill).
+- `GRAPHICS="post off@100;post on@108"` sets graphics settings at those frames, as the
+  menu would (lines of `graphics.cfg`, `,` apart for several at once; a warning line
+  "GRAPHICS …" each). Recipe: "Graphics settings" in `recipes.md`.
 - `LEAVE="leave,join[;leave,join…]"` leaves the server at the first frame (as the central
   menu's Quit) and joins the server (`JOIN`) again at the second; `CENSUS="frame[;frame…]"` logs the
   entities by kind at those frames (warning lines "CENSUS frame count kind"): diff two
