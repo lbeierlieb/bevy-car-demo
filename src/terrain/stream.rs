@@ -781,7 +781,12 @@ pub fn change_groups(
 /// The same with the world's map already changed (`terrain`, a clone of it with groups
 /// changed elsewhere, e.g. on a thread: `net::map_stream`), put in its place.
 pub fn put_changed(world: &mut bevy::prelude::World, terrain: Terrain) -> Result<(), String> {
-    world.insert_resource(terrain);
+    let old = std::mem::replace(&mut *world.resource_mut::<Terrain>(), terrain);
+    {
+        let _span = crate::profile_span!("map: the old map dropped");
+        drop(old);
+    }
+    let _span = crate::profile_span!("map: parked cars put back");
     groups_changed(world)
 }
 

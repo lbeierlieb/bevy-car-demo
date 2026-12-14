@@ -230,6 +230,15 @@ off|canopy|tufts`, `motion_blur high`, `post off`, `antialiasing fxaa`, `post on
 `fps on|off`, `vsync off|on`, `frame_cap 30|off`, `day_length 4|24`. Lavapipe is Vulkan:
 WebGL 2's limits aren't tried.
 
+## Measuring a drive
+
+Baunach towards Breitengüßbach in the normal world, profiled (see "Profiling (Tracy)" in
+the root note): `FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50
+DRIVE="20,150;645,2572;2600,4360"`, 2100 frames (some 3.6 km; half an hour on lavapipe
+with the High preset). The shot's server is built with `profile` too and takes Tracy's
+port first: the game listens on the next (`ss -ltnp`, then `tracy-capture -p port -f`).
+The motorway: `DRIVE="30,150;2359,4398;5482,678"` (the sprint "Autobahn Kurz").
+
 ## Motion blur
 
 A config dir whose `graphics.cfg` says `motion_blur low` (or `high`, `off` to compare),

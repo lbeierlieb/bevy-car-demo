@@ -18,13 +18,15 @@ MESA=$(pkg mesa)
 XVFB=$(pkg xvfb-run)
 export CARGO_TARGET_DIR="$REPO/target/sandbox"
 BIN="${BIN:-car-sim}"
+# FEATURES="shot,profile": build with those (a Tracy client, see "Profiling (Tracy)").
+FEATURES="${FEATURES:-shot}"
 OWN_SERVER=
 if [ "$BIN" = car-sim ] && [ -z "${JOIN:-}" ] && [ -z "${MENU:-}" ]; then
     OWN_SERVER=1
 fi
 BINS=(--bin "$BIN")
 [ -n "$OWN_SERVER" ] && BINS+=(--bin server)
-if ! built=$(cargo build --profile release-dev --features shot "${BINS[@]}" 2>&1); then
+if ! built=$(cargo build --profile release-dev --features "$FEATURES" "${BINS[@]}" 2>&1); then
     grep -vE "^\s+(Compiling|Building)" <<<"$built" | tail -40
     exit 1
 fi
@@ -46,7 +48,7 @@ if [ -n "$OWN_SERVER" ]; then
 fi
 export VK_ICD_FILENAMES=$(ls $MESA/share/vulkan/icd.d/lvp_icd*.json | head -1)
 XDG_DATA_HOME="$DATA" SHOT="$1" FRAMES="${2:-120}" KEYS="$3" \
-    $XVFB/bin/xvfb-run -a -s "-screen 0 1280x720x24" cargo run --features shot --bin "$BIN" -- $ARGS 2>&1 |
+    $XVFB/bin/xvfb-run -a -s "-screen 0 1280x720x24" cargo run --features "$FEATURES" --bin "$BIN" -- $ARGS 2>&1 |
     grep -vE "^\s*$" | grep -iE "error|panic|warn|^WHEEL" | grep -v "Git tree"
 if [ -n "$OWN_SERVER" ]; then
     grep -iE "error|panic" "$LOCAL_LOGS/server.log" | sed 's/^/server: /'

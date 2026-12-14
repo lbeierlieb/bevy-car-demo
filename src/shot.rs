@@ -31,7 +31,9 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (preset, buildings_detail, water_detail, settings).chain(),
             );
-            app.add_systems(Last, (frame_times, census));
+            app.add_systems(Last, (frame_times, census, slow_frames));
+            app.add_systems(First, frame_start);
+            app.add_systems(PreUpdate, drive.after(place_car));
             app.add_systems(PreUpdate, rejoin);
             app.add_systems(PreStartup, turbine)
                 .add_systems(Startup, lookouts);
@@ -391,6 +393,10 @@ fn lookouts(mut commands: Commands) {
         at.extend([Vec2::new(v[0], v[1]), Vec2::new(v[3], v[4])]);
     }
     for v in numbers("CAMAT") {
+        at.push(Vec2::new(v[0], v[1]));
+    }
+    // DRIVE's first point, until the car is there (`drive`).
+    if let Some(v) = numbers("DRIVE").get(1) {
         at.push(Vec2::new(v[0], v[1]));
     }
     if let Some(row) = lineup_row() {
@@ -1188,6 +1194,153 @@ fn place_car(
         }
     }
     tell_server(&car, connection);
+}
+
+/// DRIVE="speed,from;x,z;x,z…": from that frame on, the driven car goes along the roads
+/// through those map points (the shortest way, as a race's route) at that speed (m/s),
+/// in the right-hand half of the road: put there afresh every `DRIVE_EVERY` frames (as
+/// `PLACE` with a speed), coasting between. It waits wherever the map round the next
+/// spot isn't here yet (the car would wait too). For measuring a drive (with `STEP`,
+/// `SLOWFRAMES`, a trace).
+#[allow(clippy::type_complexity)]
+fn drive(
+    terrain: Res<crate::terrain::Terrain>,
+    time: Res<Time>,
+    mut cars: Query<&mut crate::car::Car>,
+    (mut frame, mut route, mut along): (Local<u32>, Local<Option<Vec<(Vec2, f32)>>>, Local<f32>),
+    connection: Option<ResMut<crate::net::Connection>>,
+    lookouts: Option<ResMut<crate::net::map_stream::Lookouts>>,
+) {
+    const DRIVE_EVERY: u32 = 10;
+    *frame += 1;
+    let Ok(spec) = std::env::var("DRIVE") else {
+        return;
+    };
+    let mut parts = spec.split(';');
+    let head: Vec<f32> = (parts.next().unwrap().split(','))
+        .map(|s| s.trim().parse().unwrap())
+        .collect();
+    let (speed, from) = (head[0], head[1] as u32);
+    if *frame < from || terrain.roads.is_empty() {
+        return;
+    }
+    let line = route.get_or_insert_with(|| {
+        let via: Vec<Vec2> = parts
+            .map(|p| {
+                let (x, z) = p.split_once(',').unwrap();
+                Vec2::new(x.trim().parse().unwrap(), z.trim().parse().unwrap())
+            })
+            // Each on the nearest road for cars.
+            .map(|p: Vec2| {
+                (terrain.roads.iter())
+                    .filter(|road| road.for_cars())
+                    .flat_map(|road| road.points.iter().copied())
+                    .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+                    .unwrap_or(p)
+            })
+            .collect();
+        let found = crate::events::routes::Roads::new(&terrain)
+            .route(&via, false, &[])
+            .unwrap_or_else(|why| panic!("DRIVE: no route through {via:?}: {why}"));
+        let mut length = 0.0;
+        let mut line = vec![(found.line[0], 0.0)];
+        for pair in found.line.windows(2) {
+            length += pair[0].distance(pair[1]);
+            line.push((pair[1], length));
+        }
+        let widths = found.widths;
+        let shifted = (0..line.len())
+            .map(|i| {
+                let (a, b) = (
+                    line[i.saturating_sub(1)].0,
+                    line[(i + 1).min(line.len() - 1)].0,
+                );
+                let ahead = (b - a).normalize_or_zero();
+                let right = Vec2::new(-ahead.y, ahead.x);
+                (line[i].0 + right * widths[i] / 4.0, line[i].1)
+            })
+            .collect::<Vec<_>>();
+        warn!("DRIVE: {length:.0} m from frame {}", *frame);
+        shifted
+    });
+    let Some(&(_, total)) = line.last() else {
+        return;
+    };
+    if *along >= total {
+        return;
+    }
+    let at = |s: f32| {
+        let i = line
+            .partition_point(|&(_, d)| d <= s)
+            .clamp(1, line.len() - 1);
+        let ((a, da), (b, db)) = (line[i - 1], line[i]);
+        (
+            a.lerp(b, ((s - da) / (db - da).max(1e-3)).clamp(0.0, 1.0)),
+            b - a,
+        )
+    };
+    let (p, ahead) = at(*along);
+    if !terrain.settled(p, crate::net::map_stream::HOLD) {
+        return;
+    }
+    let first = *along == 0.0;
+    *along += speed * time.delta_secs();
+    if *along >= total {
+        warn!("DRIVE: done at frame {}", *frame);
+    }
+    if !first && (*frame - from) % DRIVE_EVERY != 0 {
+        return;
+    }
+    let Ok(mut car) = cars.single_mut() else {
+        return;
+    };
+    // The first point no longer a lookout (`lookouts`): the map comes round the car now.
+    if first && let Some(mut lookouts) = lookouts {
+        let start: Vec<f32> = (spec.split(';').nth(1).unwrap().split(','))
+            .map(|s| s.trim().parse().unwrap())
+            .collect();
+        lookouts.0.retain(|at| *at != Vec2::new(start[0], start[1]));
+    }
+    car.place(&terrain, p, (-ahead.x).atan2(-ahead.y));
+    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+    car.parking_brake = false;
+    let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
+    for corner in &mut car.corners {
+        corner.omega = speed / radii[usize::from(!corner.front)];
+    }
+    tell_server(&car, connection);
+}
+
+/// When the frame's main schedule began (`SLOWFRAMES`).
+#[derive(Resource)]
+struct FrameStart(std::time::Instant);
+
+fn frame_start(mut commands: Commands) {
+    commands.insert_resource(FrameStart(std::time::Instant::now()));
+}
+
+/// SLOWFRAMES="ms": logs every frame whose main schedule (`First` to `Last`, the CPU's
+/// work outside rendering) took longer than that ("SLOW frame …"), and at the shot's
+/// frame the longest.
+fn slow_frames(start: Option<Res<FrameStart>>, mut frame: Local<u32>, mut most: Local<(f32, u32)>) {
+    *frame += 1;
+    let (Ok(limit), Some(start)) = (std::env::var("SLOWFRAMES"), start) else {
+        return;
+    };
+    let ms = start.0.elapsed().as_secs_f32() * 1000.0;
+    if ms > most.0 {
+        *most = (ms, *frame);
+    }
+    if ms > limit.parse::<f32>().unwrap() {
+        warn!("SLOW frame {}: {ms:.0} ms", *frame);
+    }
+    let at: u32 = std::env::var("FRAMES").map_or(120, |f| f.parse().unwrap());
+    if *frame == at {
+        warn!(
+            "SLOWFRAMES: the longest {:.0} ms at frame {}",
+            most.0, most.1
+        );
+    }
 }
 
 /// PARKED=1: the driven car stands on the spawn point in the middle of the road (its

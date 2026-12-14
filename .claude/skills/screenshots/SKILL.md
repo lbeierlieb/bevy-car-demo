@@ -142,6 +142,12 @@ the strip; recipes in `recipes.md`, "Drag races").
   `FRAMETIMES=from` logs the frames' average and longest real time from that frame to the
   shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
   `visuals` skill).
+- `DRIVE="speed,from;x,z;x,z…"` drives the car from that frame along the roads through
+  those points (each put on the nearest road for cars; the shortest way, as a race's
+  route) at that speed (m/s), in the right-hand half: put there every 10 frames, coasting
+  between, waiting where the map isn't here yet. `SLOWFRAMES=ms` logs every frame whose
+  main schedule (the CPU's work outside rendering) took longer ("SLOW frame …") and the
+  longest at the shot's frame. Recipe: "Measuring a drive" in `recipes.md`.
 - `GRAPHICS="post off@100;post on@108"` sets graphics settings at those frames, as the
   menu would (lines of `graphics.cfg`, `,` apart for several at once; a warning line
   "GRAPHICS …" each). Recipe: "Graphics settings" in `recipes.md`.

@@ -214,10 +214,11 @@ nothing, so add them freely in heavy code.
   profile), and `nix run .#tracy` beside it, Connect (localhost), drive where it
   stutters, stop, then File, Save trace (a `.tracy` file to send). Headless:
   `tracy-capture -o out.tracy -s 20` while the game runs.
-- In the sandbox: build `car-sim` with `--features shot,profile` and run it as
-  `tools/dev/shot.sh` does (Xvfb, lavapipe) with `tracy-capture` beside it;
+- In the sandbox: `FEATURES=shot,profile bash tools/dev/shot.sh …` with `tracy-capture`
+  beside it (the recipe "Measuring a drive" in the `screenshots` skill);
   `tracy-csvexport -s $'\t'` gives each zone's count, mean and longest (`-e` self
-  times). Lavapipe's frames take hundreds of ms, so only the CPU spans mean anything.
+  times, `-u` every one with its time, to line them up with long frames). Lavapipe's
+  frames take hundreds of ms, so only the CPU spans mean anything.
 - Never ship `profile`: it costs a little every frame and streams to whoever connects
   on Tracy's port.
 
