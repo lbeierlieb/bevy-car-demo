@@ -411,6 +411,23 @@ BUILDINGS=detailed`; `EYE`'s seventh value aims up at them:
   `gerachs_graves_stand_in_their_cemeteries_and_are_solid` list them with
   `--nocapture`; the things as in "Objects by the way" (kinds from `format::thing::SPORT`).
 
+## Solar parks
+
+150 frames, `TRAFFIC=0 BUILDINGS=detailed` (`simple`: the tables' slabs on end posts).
+The tables face south: look from the south (a larger z) to see the panels, from the
+north their backs.
+- Mapped rows from the track south of a park in the south-west:
+  `EYE="-5462,-7921,1.7,-5435,-7952"`.
+- The town's park behind its generated fence and kiosk, from the road:
+  `EYE="450,2060,1.7,520,2020"`.
+- The south-west's parks from 30 m up, a filled block's rows stepping along its slanted
+  edge: `EYE="-5250,-7640,30,-5350,-7950"`.
+- Rooftop panels (a pitched roof's south side, rows on a flat roof) over a village:
+  `EYE="2835,-300,14,2840,-365,0,4"`; the other mapped roofs are at
+  `2907,-183` and `3151,4458`.
+- More: list the things of kinds from `format::thing::SOLAR` on as in "Objects by the
+  way"; the roofs are the buildings with `solar` over 0.
+
 ## Plots, borders and drives
 
 The plots (see "Plots" in `src/editor/CLAUDE.md`), `TRAFFIC=0 BUILDINGS=detailed`, 150
