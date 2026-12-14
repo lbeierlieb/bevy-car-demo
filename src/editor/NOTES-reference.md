@@ -223,12 +223,12 @@ that keeps every answer keeps the sum.
 | Inflating the file (the whole copy) | 182 MiB | 182 MiB | 0.42 s |
 | `Terrain::parse` | 231 MiB | 483 MiB | 1.7 s |
 | of it: heights 50, classes 22, tint 44, splits 3; lakes 10; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
-| `obstacles::build` | 94 MiB | 190 MiB | 1.51 s |
+| `obstacles::build` | 94 MiB | 124 MiB | 1.46 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
 | The scenery's `Parts::new` | 25 MiB | 65 MiB | 0.56 s |
 | of it: the terrain's clone 0.2, `RoadRibbons` 3, `Fences` 1, `Forest` 11, `Buildings` 4, `Markings` 2, the rest 4 | | | |
-| The map view's image (3744 × 3379) | 48 MiB | 48 MiB | 0.67 s |
-| **The map's data in the running game** | **410 MiB** | | |
+| The map view's image (1872 × 1689) | 12 MiB | 12 MiB | 0.20 s |
+| **The map's data in the running game** | **373 MiB** | | |
 
 ## Mapping guide: the tags the bake reads
 

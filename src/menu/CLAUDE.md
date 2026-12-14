@@ -64,6 +64,9 @@ car's ECU.
   window.
 - The map (M) moves with the arrow keys: `map::take_arrows` takes them before
   `read_wheel`, so they don't steer while it's open.
+- The map's ground is an image of the land use colours at 10 m a pixel (`map::PIXEL`;
+  roads, water and houses are drawn over it as lines): Gerach's within WebGL 2's 2048
+  texture, 12 MiB. At 5 m it was 48 MiB and past 2048 wide, barely sharper zoomed in.
 
 ### The kit (`kit.rs`)
 

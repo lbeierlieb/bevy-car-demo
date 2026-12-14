@@ -20,9 +20,9 @@ use crate::input::WheelInput;
 use crate::menu::nav::{Device, MenuInput};
 use crate::terrain::{self, RoadKind, Terrain};
 
-/// Metres per pixel of the ground image: 1920 pixels across this map, within the 2048
-/// that every GPU (and WebGL2) supports as a texture size.
-const PIXEL: f32 = 5.0;
+/// Metres per pixel of the ground image: Gerach's is 1872 × 1689, within the 2048 that
+/// every GPU (and WebGL2) supports as a texture size, and 12 MiB.
+const PIXEL: f32 = 10.0;
 /// Houses are drawn when zoomed in to fewer metres per screen point than this.
 const HOUSES_BELOW: f32 = 3.0;
 /// Closest zoom (metres per screen point).
