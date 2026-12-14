@@ -18,8 +18,22 @@ In files of their own beside this one, read the one a task needs:
 
 Natively a chunk's meshes are built on bevy's async compute threads (`build_chunk`) and
 only spawned on the main thread (`spawn_chunk`, one finished chunk a frame unless the view
-is filling after a far move); on the web they're built in the frame within a budget. A
-build reads only `Parts` (a clone of the map without its obstacles, and the things by
+is filling after a far move). On the web the page's Worker builds them
+(`scenery::worker`, user's decision): the same wasm module started again in a Web Worker
+(`web/index.html` compiles it once and hands it to `web/worker.js`; the game finds the
+Worker as `carSimWorker`, `worker::web::connect`), with a map of its own drawn from only
+(`Terrain::drawn_only`: no obstacles) and its own `Parts`, told the layer and every batch
+of groups as the main thread puts them in place (`net::map_stream`, `ToWorker`). The main
+thread asks for a chunk (`ToWorker::Build`, with the camera's place and the graphics
+options; `REMOTE_IN_FLIGHT` at a time) and spawns what comes back exactly as a chunk built
+here (one buffer, transferred: `scenery/arrays.rs`, which round-trips every mesh to the
+bit; read within `TAKE_IN_BUDGET` a frame); it keeps no `Parts` then. A graphics change or
+a map switch drops what was asked (`ToWorker::Clear`, a new generation) and builds anew.
+The fetching stays on the main thread. Without a Worker the web builds them in the frame
+within a budget. Natively the tests stand a `worker::Builder` in for it (`InPlace`:
+`a_streamed_maps_chunks_from_the_worker_are_the_whole_maps`). Something new the Worker
+must know goes into its messages; never let a build depend on what only the main thread
+has. A build reads only `Parts` (a clone of the map without its obstacles, and the things by
 chunk): something new drawn per chunk goes into `Parts` and `build_chunk`, never reads a
 resource or the world, and must be `Send + Sync`. The clone is cheap because
 everything in the terrain is shared by clones (`Arc`s, `terrain::Shared` for its lists, the

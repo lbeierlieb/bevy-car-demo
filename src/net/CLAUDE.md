@@ -316,7 +316,7 @@ server's map").
   for "Join server", the web's "Join", `CAR_SIM_JOIN` and the shots), so the server says
   which; only the tests' players say the whole map they're on (`Connection::new`,
   `login`, test-only; a streamed one never counts).
-  - The game fetches the layer (`URL/<fingerprint>/layer.bin`), switches to it
+  - The game fetches the layer (`URL/<fingerprint>-<version>/layer.bin`), switches to it
     (`map_file::switch`, no road network), says hello again, then streams the groups (see
     "The fetcher" below). A path (`/map`) is on the joined server's host over HTTPS
     natively, the page's origin on the web (`map_stream::origin`, `resolve`); the local
@@ -345,7 +345,11 @@ server's map").
   natively, for tests: `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`
   prints the longest frame's, `Stats::stepped`), one batch at a time, then put in place
   the frame after (`stream::put_changed`, which puts the parked cars back): at once
-  while our car waits for it, else at most every `BATCH_EVERY`. A file that doesn't come
+  while our car waits for it, else at most every `BATCH_EVERY`. Where a Worker builds the
+  chunk meshes (the web, `scenery::worker::Builders`), the layer and each batch put in
+  place go to it too, the batch with the map's revision it made (`ToWorker::Layer`,
+  `ToWorker::Groups`): the fetching stays here, as where the map is wanted is the main
+  thread's to know. A file that doesn't come
   or read is logged and asked for again after a growing wait (`backoff`); a damaged group
   in a batch is found by handing the batch's groups over one by one; the layer is given
   up after `LAYER_TRIES` (the join ends saying so). Nothing panics.

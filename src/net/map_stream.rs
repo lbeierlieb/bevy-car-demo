@@ -1,7 +1,7 @@
 //! Streaming the server's map over HTTP (see "Streaming the map" in
 //! `src/editor/CLAUDE.md` and "The server's map" in the net notes): a server with a map
 //! URL (`--map-url`) says it in `ToClient::MapIs`; the game fetches the layer
-//! (`URL/<fingerprint>/layer.bin`: `stream::folder`, `stream::LAYER`), switches to it
+//! (`URL/<fingerprint>-<version>/layer.bin`: `stream::folder`, `stream::LAYER`), switches to it
 //! (`map_file::Loaded::streamed`, `map_file::switch`) and says hello again, then fetches
 //! the groups round where it's wanted (`stream::group_file`), nearest first, a few at a
 //! time (`IN_FLIGHT`), and hands what came to the map in batches
@@ -35,6 +35,7 @@ use super::map_file::{Loaded, Progress, Task};
 use super::predict::Prediction;
 use super::protocol::{PROTOCOL, ToServer};
 use crate::car::Car;
+use crate::scenery::worker::ToWorker;
 use crate::terrain::{Terrain, stream};
 
 /// The load ring (m round the focus, as `Terrain::groups_near`: a square): the view's
@@ -375,10 +376,11 @@ enum Stage {
         tries: u32,
         retry: f64,
     },
-    /// Reading it (natively on a thread).
+    /// Reading it (natively on a thread); its bytes kept for the Worker (`Builders`).
     Reading {
         task: Task<Result<Loaded, String>>,
         tries: u32,
+        layer: Option<Arc<Vec<u8>>>,
     },
     /// On it: the groups come and go.
     Groups,
@@ -511,6 +513,9 @@ impl Stream {
                     self.stats.bytes += bytes.len();
                     let print = self.fingerprint;
                     let tries = *tries;
+                    let bytes = Arc::new(bytes);
+                    let layer = (world.contains_resource::<crate::scenery::worker::Builders>())
+                        .then(|| bytes.clone());
                     let task = Task::spawn(move || {
                         let start = Instant::now();
                         let loaded = Loaded::streamed(&bytes)?;
@@ -524,17 +529,21 @@ impl Stream {
                         );
                         Ok(loaded)
                     });
-                    self.stage = Stage::Reading { task, tries };
+                    self.stage = Stage::Reading { task, tries, layer };
                 }
                 Some(Ok(Err(why)) | Err(why)) => {
                     self.stats.failures += 1;
                     self.stage = failed(why, *tries + 1);
                 }
             },
-            Stage::Reading { task, tries } => match task.poll() {
+            Stage::Reading { task, tries, layer } => match task.poll() {
                 None => {}
                 Some(Ok(Ok(loaded))) => {
                     super::map_file::switch(world, loaded);
+                    if let Some(layer) = layer.take() {
+                        let layer = Arc::try_unwrap(layer).unwrap_or_else(|l| (*l).clone());
+                        crate::scenery::worker::tell(world, &ToWorker::Layer(layer));
+                    }
                     self.stats.handed = self.stats.bytes;
                     self.stage = Stage::Groups;
                     let mut connection = world.resource_mut::<Connection>();
@@ -740,6 +749,18 @@ impl Stream {
                 let start = Instant::now();
                 if let Err(why) = stream::put_changed(world, changed) {
                     warn!("The map's parked cars: {why}");
+                }
+                // The Worker's map the same (it builds the chunk meshes).
+                if world.contains_resource::<crate::scenery::worker::Builders>() {
+                    let revision = world.resource::<Terrain>().revision();
+                    let files = batch.iter().map(|(_, bytes, _)| bytes.clone()).collect();
+                    let evict = evict.clone();
+                    let message = ToWorker::Groups {
+                        revision,
+                        files,
+                        evict,
+                    };
+                    crate::scenery::worker::tell(world, &message);
                 }
                 let hitch = start.elapsed().as_secs_f32();
                 let stats = &mut self.stats;

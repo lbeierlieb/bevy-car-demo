@@ -12,6 +12,11 @@ use bevy::prelude::*;
 use car_sim::*;
 
 fn main() {
+    // The web's Worker runs the same module, but no game (`scenery::worker`).
+    #[cfg(target_arch = "wasm32")]
+    if scenery::worker::web::in_worker() {
+        return;
+    }
     let mut app = App::new();
     app.add_plugins(default_plugins("Car Sim"))
         .add_plugins(CorePlugin);
@@ -50,4 +55,19 @@ fn main() {
         paint::PaintPlugin,
     ))
     .run();
+}
+
+/// The web's Worker: a message from the page (`scenery::worker::web::message`).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn worker_message(message: &[u8]) {
+    scenery::worker::web::message(message);
+}
+
+/// The web's Worker: its next piece of work, and whether there's more
+/// (`scenery::worker::web::work`).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn worker_work() -> bool {
+    scenery::worker::web::work()
 }

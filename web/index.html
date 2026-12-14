@@ -43,7 +43,21 @@
     const canvas = document.getElementById('bevy');
     canvas.focus();
     canvas.addEventListener('click', () => canvas.focus());
-    init()
+    // The module compiled once, for the game and for the Worker that builds the map's
+    // chunk meshes (`worker.js`; the game finds it as `carSimWorker`, and builds them
+    // itself without it).
+    const wasm = './car-sim_bg.wasm';
+    const module = await WebAssembly.compileStreaming(fetch(wasm))
+      .catch(async () => WebAssembly.compile(await (await fetch(wasm)).arrayBuffer()));
+    try {
+      const worker = new Worker('./worker.js', { type: 'module' });
+      worker.onerror = (e) => console.error('The Worker:', e.message);
+      worker.postMessage({ module });
+      globalThis.carSimWorker = worker;
+    } catch (e) {
+      console.warn('No Worker: the chunks are built on the main thread', e);
+    }
+    init({ module_or_path: module })
       .catch((e) => {
         // winit uses an exception to hand control to the browser event loop.
         if (!String(e).includes('Using exceptions for control flow')) throw e;
