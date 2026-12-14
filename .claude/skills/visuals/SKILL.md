@@ -58,6 +58,22 @@ terrain data shared the same way. Measure a chunk's parts with the ignored
   pixels. Blended (no depth, no prepass), lit, fogged, no shadows, no lights at night.
   The vertex normal carries the wire's direction, the first UV the side and radius.
 
+## The ground's colours and tint (`src/terrain/mesh.rs`)
+
+The ground is flat-shaded, vertex-coloured triangles (`FlatMesh`), each coloured by its
+cell's land use class (`ground_color`: a colour per class, a small grey jitter per cell,
+steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunks' too).
+- **The tint** (user's decision: facts and a subtle tint, no photo textures): each cell
+  drawn as its own class is tinted by the aerial photo (`mesh::tinted`): brighter or
+  darker by a share of the photo's difference from its class's mean (`TINT_LIGHT`, at
+  most `MOST_LIGHT` stops), and shifted between red and green only (`TINT_GREEN`, at most
+  `MOST_GREEN`), so no stray hues and the classes keep their colours. Not where a crop's
+  field is drawn as grass, nor the map (M). The bake writes it (see "Fields" in
+  `src/editor/CLAUDE.md`). Tuned by shots at noon and dusk (recipes: "Ground from the
+  photo" in the `screenshots` skill's `recipes.md`): stronger looked like a photo's grain
+  on the stubble.
+- `CAR_SIM_TINT=off` draws the ground without it (natively; read once), to compare.
+
 ## Graphics settings (`src/graphics.rs`)
 
 `GraphicsPlugin` is in `CorePlugin`; the editors don't have it and draw at the nicest

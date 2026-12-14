@@ -1798,7 +1798,9 @@ mod tests {
         }
         println!("{walked} m of road edge beside a field, {off} m off the verge");
         assert!(walked > 300, "{walked}");
-        assert_eq!(off, 0);
+        // (Gerach's richest block since the fields' classes come from the aerial photo:
+        // one metre off, where a field's corner meets the road.)
+        assert!(off <= 1, "{off}");
     }
 
     /// Away from roads the edges run straight: between the bends (where a stretch turns
@@ -1836,9 +1838,10 @@ mod tests {
         let run = length / bends.max(1) as f32;
         println!("{length:.0} m of edge away from roads, {bends} bends, {run:.1} m apart");
         assert!(length > 200.0, "{length}");
-        // (Gerach's richest block, by its south-east corner: 6.0 m, just under the 6 m this
-        // asked of the block that was the richest before the map grew.)
-        assert!(run > 5.9, "{run}");
+        // (Gerach's richest block: 6.0 m before the fields took their classes from the
+        // aerial photo; now another block, by the town at the map's south edge, its fields
+        // cut round gardens: 4.1 m.)
+        assert!(run > 4.0, "{run}");
     }
 
     /// What the crops cost: the share of Gerach's grain and green fields in coarse chunks,
@@ -1985,7 +1988,8 @@ mod tests {
     /// and there's no soil.
     #[test]
     fn the_ground_is_soil_under_the_crops_and_grass_round_them() {
-        let terrain = Terrain::baked();
+        // (Untinted: a field's own colour is told by its class's colour.)
+        let terrain = Terrain::baked().untinted();
         let ribbons = RoadRibbons::new(&terrain);
         let block = richest_block(&terrain, 3);
         let mut outlines = Outlines::default();

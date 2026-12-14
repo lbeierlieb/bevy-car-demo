@@ -275,6 +275,11 @@ settled with the user.
 
 Map, water, scenery:
 
+- Ground from the aerial photo ("Fields"): unmapped land the photo shows as fields stays
+  grass (only meadows looking ploughed are marked in the conflicts file); tracks across
+  fields aren't a class (only the tint shows them); the crops' canopy isn't tinted
+  (one colour per crop); conifers vs broadleaves and dead trees from the photo's crown
+  colour (`country::CONIFER_DROP`) not tried; roofs' colours from the photo not tried.
 - The only working wind turbine (OSM node 12660891537) stands about 1.5 km north of
   Gerach's chunks: none on the map until chunks are added there; a substation's yard
   (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks

@@ -110,16 +110,21 @@ backlog).
    every survey footprint (matched or not) is in the bake (`shapes::shapes`' second
    value and the shapes' parts): the photo's roofs can be masked with them, and a roof's
    colour could come from the photo (OSM's `roof:colour` stays in charge).
-8. **Ground from aerial photos** (DOP40): field strips and crop choice from the photo,
-   real tracks across fields, a subtle per-cell (2 m) tint of the class colour (user's
-   decision: facts and a subtle tint, the flat-shaded style kept, no photo textures).
-   Read: "Fields", the `visuals` skill's crops.md, `src/terrain/mesh.rs`.
+8. **Ground from aerial photos** (done): the DOP40 boiled down per tile (`photo.rs`),
+   farmland polygons split into the photo's strips, each its field class from its
+   colour (`strips.rs`), a subtle per-cell tint of the class colour (`ground.rs`, file
+   version 46, `mesh::tinted`; `CAR_SIM_TINT=off` to compare); tracks across fields left
+   to the tint, meadows that look ploughed marked in the conflicts file; see "Fields" in
+   `src/editor/CLAUDE.md`, the reference's "The aerial photo" and the `visuals` skill
+   ("The ground's colours and tint"). **For phase 9**: the tint is two bytes per cell of
+   every chunk (`Chunk::tint`), per chunk like the classes.
 9. **Map data streaming on the web** (queued last, the user's request). Today the web
    game has no map built in: it downloads the whole terrain file from the server over
    the game connection in pieces (`ToServer::MapPiece`, `src/net/map_file.rs`), caches
    it and parses it whole into RAM; only the meshes stream per chunk
-   (`src/scenery.rs`). After phase 8 the file is much bigger. First measure (the file's
-   size, the wasm heap after the parse, the first join's download time); then, if worth
+   (`src/scenery.rs`). After phase 8 the file is 45.5 MiB compressed (148 MiB
+   inflated; 32.1 MiB before phase 8, the tint 44 MiB raw of it). First measure (the
+   wasm heap after the parse, the first join's download time); then, if worth
    it, serve the map per chunk over HTTP (e.g. the server's nginx), cache it in the
    browser's persistent storage, keep only chunks near the player in memory, with a
    small whole-map layer for what needs all of it (the map (M), rescue, the edges). The

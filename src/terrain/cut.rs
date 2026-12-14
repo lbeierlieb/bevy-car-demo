@@ -23,7 +23,7 @@ use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
 
-use super::{FlatMesh, Lot, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles, land_color};
+use super::{FlatMesh, Lot, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles};
 
 /// Points this close to a road's outline are on it (m).
 const ON_OUTLINE: f64 = 1e-4;
@@ -300,12 +300,7 @@ impl RoadRibbons {
         let corner = |jx: usize, jz: usize| (ix0 + jx * s, iz0 + jz * s);
         let color = |c: usize, tri: [Vec3; 3], up: f32| {
             let (ix, iz) = corner(c % m, c / m);
-            land_color(
-                chunk.classes[c],
-                terrain.bank_up(tri, up),
-                ix * 31 + iz * 17,
-                crops,
-            )
+            chunk.cell_color(c, terrain.bank_up(tri, up), ix * 31 + iz * 17, crops)
         };
         let touched: Vec<bool> = cover.outline_cells.iter().map(|o| !o.is_empty()).collect();
 

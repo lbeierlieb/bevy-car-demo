@@ -111,8 +111,8 @@ impl Terrain {
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
-        // buildings' shapes.)
-        if !(40..=45).contains(&version) {
+        // buildings' shapes, one of 45 no ground tint.)
+        if !(40..=46).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -199,6 +199,7 @@ impl Terrain {
                 classes,
                 heights,
                 splits: Vec::new(),
+                tint: Vec::new(),
             });
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
@@ -636,6 +637,16 @@ impl Terrain {
         } else {
             Vec::new()
         };
+        if version >= 46 {
+            for chunk in &mut chunks {
+                let m = chunk_cells / chunk.step;
+                let bytes = r.take(2 * m * m)?;
+                let (light, green) = bytes.split_at(m * m);
+                chunk.tint = (light.iter().zip(green))
+                    .map(|(&l, &g)| [l as i8, g as i8])
+                    .collect();
+            }
+        }
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
             cells_x,
@@ -1124,8 +1135,8 @@ mod tests {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things, lanterns, power lines,
-        // patches, roofs with solar panels, widths or shapes.
-        out.truncate(out.len() - 84);
+        // patches, roofs with solar panels, widths, shapes or tint.
+        out.truncate(out.len() - 84 - 8);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -1271,6 +1282,10 @@ mod tests {
         for k in [0u16, 1, 2] {
             out.extend_from_slice(&k.to_le_bytes());
         }
+        // The tint, a cell per chunk: brightness, then greenness.
+        for [l, g] in [[-3i8, 5], [127, -128], [0, 0], [1, -1]] {
+            out.extend_from_slice(&[l as u8, g as u8]);
+        }
         out
     }
 
@@ -1288,12 +1303,27 @@ mod tests {
         assert!(part.faces[0].roof && !part.faces[1].roof);
         assert_eq!(part.faces[0].points[2], Vec3::new(30.0, 9.0, 25.0));
         assert_eq!(part.faces[0].triangles, [[0, 1, 2], [0, 2, 3]]);
-        // A file of version 44 (no shapes) still reads.
+        // A file of version 44 (no shapes, no tint) still reads.
         let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         old[4..8].copy_from_slice(&44u32.to_le_bytes());
-        old.truncate(old.len() - 4);
+        old.truncate(old.len() - 4 - 8);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
         assert!(old.shapes.is_empty());
+    }
+
+    /// The ground's tint reads as written, a brightness and a greenness per cell at the
+    /// chunk's resolution, and a file of version 45 (none) still reads without.
+    #[test]
+    fn the_grounds_tint_is_read() {
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
+        let terrain = Terrain::parse(&file).unwrap();
+        let tints: Vec<_> = (0..4).map(|c| terrain.chunk(c).tint.clone()).collect();
+        assert_eq!(tints, [[[-3, 5]], [[127, -128]], [[0, 0]], [[1, -1]]]);
+        let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
+        old[4..8].copy_from_slice(&45u32.to_le_bytes());
+        old.truncate(old.len() - 8);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert!((0..4).all(|c| old.chunk(c).tint.is_empty()));
     }
 
     /// A drive reads as written: paved land use on it, its own surface, its house; and the

@@ -1031,10 +1031,11 @@ mod tests {
         }
     }
 
-    /// Places in Gerach (x, z): deep in a forest, in fields, on a meadow, and the spawn
-    /// in a village (two churches 200 and 330 m away).
+    /// Places in Gerach (x, z): deep in a forest, in fields (with crops in some, as the
+    /// aerial photo has them), on a meadow, and the spawn in a village (two churches 200
+    /// and 330 m away).
     const IN_THE_FOREST: Vec2 = Vec2::new(3750.0, -3774.0);
-    const IN_THE_FIELDS: Vec2 = Vec2::new(3750.0, -2574.0);
+    const IN_THE_FIELDS: Vec2 = Vec2::new(3750.0, -2474.0);
     const ON_A_MEADOW: Vec2 = Vec2::new(3450.0, 1026.0);
     const IN_A_VILLAGE: Vec2 = Vec2::new(-2984.5, -2007.2);
     const BY_THE_MOTORWAY: Vec2 = Vec2::new(2796.9, 3727.0);

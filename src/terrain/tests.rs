@@ -657,3 +657,49 @@ fn no_bridge_ends_at_a_junction() {
     }
     assert!(found.is_empty(), "bridges end at junctions: {found:?}");
 }
+
+/// The aerial photo's field classes and tint on Gerach: every chunk has a tint of its
+/// size, all four field classes are there and each drives as `Surface::Field` (the
+/// classes are only seen), and most field cells are tinted.
+#[test]
+fn gerachs_fields_follow_the_photo_and_drive_as_fields() {
+    use format::class::{FARMLAND, GREEN_CROP};
+    let terrain = Terrain::baked();
+    let (mut found, mut cells, mut tinted) = ([None; 4], 0, 0);
+    for index in (0..terrain.chunk_count()).filter(|&i| terrain.has_chunk(i)) {
+        let chunk = terrain.chunk(index);
+        let m = terrain.chunk_cells / chunk.step;
+        assert_eq!(chunk.tint.len(), m * m);
+        let (x0, z0) = terrain.chunk_corner(chunk);
+        for (c, &class) in chunk.classes.iter().enumerate() {
+            if !(FARMLAND..=GREEN_CROP).contains(&class) {
+                continue;
+            }
+            cells += 1;
+            tinted += usize::from(chunk.tint[c] != [0, 0]);
+            let middle = |g: usize, o: usize| (o + g * chunk.step) as f32 + chunk.step as f32 / 2.0;
+            let p =
+                terrain.layout.lo + Vec2::new(middle(c % m, x0), middle(c / m, z0)) * terrain.cell;
+            let slot = &mut found[usize::from(class - FARMLAND)];
+            if slot.is_none()
+                && terrain.road_grid.near(p).is_empty()
+                && terrain.land_class(p.x, p.y) == class
+            {
+                *slot = Some(p);
+            }
+        }
+    }
+    for (k, p) in found.iter().enumerate() {
+        let p = p.unwrap_or_else(|| panic!("no field of class {}", k + 2));
+        assert_eq!(
+            terrain.surface(p.x, p.y),
+            Surface::Field,
+            "class {} at {p}",
+            k + 2
+        );
+    }
+    assert!(
+        tinted * 10 > cells * 8,
+        "{tinted} of {cells} field cells tinted"
+    );
+}

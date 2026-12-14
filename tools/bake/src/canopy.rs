@@ -971,7 +971,7 @@ pub fn picture(tile: &str, x0: usize, y0: usize, size: usize, out: &str) -> Resu
 }
 
 /// Writes an RGB picture as a PNG.
-fn png(path: &str, width: usize, height: usize, rgb: &[u8]) -> Result<(), Error> {
+pub fn png(path: &str, width: usize, height: usize, rgb: &[u8]) -> Result<(), Error> {
     let mut raw = Vec::with_capacity((width * 3 + 1) * height);
     for row in rgb.chunks(width * 3) {
         raw.push(0);

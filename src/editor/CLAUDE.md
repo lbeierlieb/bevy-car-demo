@@ -5,7 +5,7 @@ working in `src/editor/`; keep it up to date.
 Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut
 and the ribbon clipping are built (read it before changing road geometry in the bake or
 `src/terrain/`), the land's measured creases (before tuning the diagonal rule or the
-bake's filter), what the kerb tests hold, the survey's trees, hedges and buildings (what the data
+bake's filter), what the kerb tests hold, the survey's trees, hedges and buildings and the aerial photo (what the data
 gives, counts), the mapping guide (which OSM tags the bake reads)
 and the map editor's keys.
 
@@ -52,13 +52,39 @@ OSM's tags are right, keep the rules); sidewalks' slabs grip as cobbles, cycle t
 asphalt; else by land use. `Terrain::flat` is paved, so driving tests that would leave a
 road use it (`flat_road` has one road).
 
-**Fields**: the bake gives farmland polygons the four field classes
-(`format::class::FARMLAND` to `GREEN_CROP`): in turn over the areas of the map file's
-first import (`Area::first`), by a hash of the id for areas imported later, so an import
-never recolours the fields already there. The game draws a crop canopy over two of them
-(`crops.rs`; see "Crops" in the `visuals` skill). A change to the classes or the
-rasterising changes what grows where; it is only seen: every field drives as
-`Surface::Field`.
+**Fields** (user's decision: facts from the aerial photo and a subtle tint, the flat
+style kept, no photo textures): the four field classes (`format::class::FARMLAND` to
+`GREEN_CROP`: ripe grain, stubble, ploughed, green crop) come from the survey's aerial
+photo (DOP40), Bavaria's only; the game draws a crop canopy over two of them (`crops.rs`;
+see "Crops" in the `visuals` skill). A change to the classes or the rasterising changes
+what grows where; it is only seen: every field drives as `Surface::Field`
+(`gerachs_fields_follow_the_photo_and_drive_as_fields`).
+- **The boil-down** (`tools/bake/src/photo.rs`): per 1 km tile once, into
+  `tools/bake/cache/photo_<e>_<n>.bin` (kept while `VERSION` is the same): per 2 m cell
+  the mean colour without shadow-dark pixels, how many were dark, the roughness. `bake
+  photo <e>_<n> <out.png>` draws a tile's.
+- **On the grid** (`tools/bake/src/ground.rs`, its header has the rules): the cells
+  under houses (OSM's and the survey's footprints), crowns, hedges and roads masked, and
+  shaded cells near something tall or the forest; masked cells filled from neighbours of
+  the same kind of land. `BAKE_FIELDS=<out.png>,<x>,<z>,<cells>` (map metres) makes the
+  bake draw the photo as it has it beside the classes, for tuning.
+- **Strips** (`tools/bake/src/strips.rs`, its header has the rules): each farmland
+  polygon is split by the photo's colours into strips (Felzenszwalb, small and thin
+  pieces merged, borders straightened; a crooked border joins its pieces) and each strip
+  gets the class nearest its colour (`strips::class_of`, tuned on Gerach's high-summer
+  photo, most fields harvested). Deterministic. A polygon without the photo (outside
+  Bavaria) keeps the old rule: in turn over the areas of the map file's first import
+  (`Area::first`), by a hash of the id for later ones.
+- OSM stays in charge of what's a field and what's a meadow (it decides the surface): a
+  meadow the photo shows as ploughed soil stays a meadow and is marked "ploughed meadow"
+  in `map/<name>.conflicts.gpx` for the map's editing. Unmapped land the photo shows as
+  fields stays grass. Tracks across fields aren't made a class (in the photo they're a
+  cell or two wide, noisy at 2 m): the tint shows them faintly.
+- **The tint**: per cell (at the chunk's resolution; a coarse cell the mean of its block's
+  cells of its class) its photo's brightness and greenness over its class's mean over
+  the map (3 × 3 cells averaged), two bytes (`format::tint`, file version 46); none for
+  forest, water and what's paved. The game draws a small share of it over the class's
+  colour (`mesh::tinted`; see "The ground's tint" in the `visuals` skill).
 
 **Parking lots** (`tools/bake/src/lots.rs`, its header has the rules; game:
 `src/terrain/lots.rs`): for drifting and meeting (user's decision): smooth areas, no bay

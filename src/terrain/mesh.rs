@@ -92,13 +92,59 @@ impl Terrain {
                 let (c, d) = (self.vertex(ix, iz + s), self.vertex(ix + s, iz + s));
                 for tri in cell_triangles([a, b, c, d], self.splits_bc(ix, iz)) {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
-                    let class = chunk.classes[jz * m + jx];
                     let up = self.bank_up(tri, normal.y);
-                    mesh.triangle(tri, land_color(class, up, ix * 31 + iz * 17, crops));
+                    let color = chunk.cell_color(jz * m + jx, up, ix * 31 + iz * 17, crops);
+                    mesh.triangle(tri, color);
                 }
             }
         }
     }
+}
+
+impl Chunk {
+    /// The ground's colour of its cell `c` (at its resolution) as drawn in 3D: its class's
+    /// (`land_color`), tinted by the aerial photo (`tinted`) where it's drawn as its class.
+    pub(super) fn cell_color(&self, c: usize, up: f32, variation: usize, crops: bool) -> [f32; 4] {
+        let class = self.classes[c];
+        let color = land_color(class, up, variation, crops);
+        match self.tint.get(c) {
+            Some(&tint) if tint_shown() && land_color_class(class, crops) == class => {
+                tinted(color, tint)
+            }
+            _ => color,
+        }
+    }
+}
+
+/// Whether the ground shows the aerial photo's tint: unless `CAR_SIM_TINT=off` (to compare,
+/// natively).
+pub fn tint_shown() -> bool {
+    static SHOWN: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| !std::env::var("CAR_SIM_TINT").is_ok_and(|v| v == "off"));
+    *SHOWN
+}
+
+/// How much of the photo's difference from its class's mean the ground shows: of its
+/// brightness (in stops) and of its greenness; and the most either changes it (stops, and
+/// greenness: (g − r) / (r + g + b)). Small, so the classes' colours and the flat style
+/// stay (user's decision: facts and a subtle tint).
+const TINT_LIGHT: f32 = 0.35;
+const TINT_GREEN: f32 = 0.5;
+const MOST_LIGHT: f32 = 0.3;
+const MOST_GREEN: f32 = 0.05;
+
+/// A class's colour tinted by the photo (`format::tint`): brighter or darker, and shifted
+/// between red and green keeping the sum (no other hue, so no stray colours).
+pub(super) fn tinted(color: [f32; 4], [light, green]: [i8; 2]) -> [f32; 4] {
+    let stops = (f32::from(light) / super::format::tint::LIGHT as f32 * TINT_LIGHT)
+        .clamp(-MOST_LIGHT, MOST_LIGHT);
+    let c = Vec3::from_slice(&color[..3]) * stops.exp2();
+    let shift = (f32::from(green) / super::format::tint::GREEN as f32 * TINT_GREEN)
+        .clamp(-MOST_GREEN, MOST_GREEN);
+    // (g − r) / sum grows by `shift` when g gains and r loses half of it times the sum.
+    let half = shift * (c.x + c.y + c.z) / 2.0;
+    let c = (c + Vec3::new(-half, half, 0.0)).clamp(Vec3::ZERO, Vec3::ONE);
+    [c.x, c.y, c.z, color[3]]
 }
 
 /// What the ground of a land use class (`format::class`) is.
@@ -150,8 +196,13 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
 /// drawn over it, `water`), and where `crops` are drawn their fields are too (the soil
 /// under them out to their foot is `crops::soil`'s, which follows their outline).
 pub(super) fn land_color(class: u8, up: f32, variation: usize, crops: bool) -> [f32; 4] {
+    ground_color(land_color_class(class, crops), up, variation)
+}
+
+/// The class whose colour a cell of `class` is drawn in (`land_color`).
+fn land_color_class(class: u8, crops: bool) -> u8 {
     let grass = class == WATER || (crops && crate::crops::crop_of(class).is_some());
-    ground_color(if grass { 0 } else { class }, up, variation)
+    if grass { 0 } else { class }
 }
 
 /// Integer hash to [0, 1).
@@ -161,4 +212,32 @@ pub fn hash(n: u32) -> f32 {
     h = h.wrapping_mul(0x85eb_ca6b);
     h ^= h >> 13;
     (h & 0x00ff_ffff) as f32 / 16_777_216.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No tint keeps the class's colour; the strongest brighten, darken and shift it
+    /// only so far, between red and green, never out of range.
+    #[test]
+    fn the_tint_is_subtle_and_bounded() {
+        let color = ground_color(STUBBLE, 1.0, 0);
+        assert_eq!(tinted(color, [0, 0]), color);
+        let sum = |c: [f32; 4]| c[0] + c[1] + c[2];
+        let greenness = |c: [f32; 4]| (c[1] - c[0]) / sum(c);
+        for light in [-128i8, -40, 0, 40, 127] {
+            for green in [-128i8, -10, 0, 10, 127] {
+                let t = tinted(color, [light, green]);
+                assert!(t.iter().all(|v| (0.0..=1.0).contains(v)), "{t:?}");
+                assert!((t[2] / color[2]).log2().abs() <= MOST_LIGHT + 1e-5);
+                let shift = greenness(t) - greenness(color);
+                assert!(shift.abs() <= MOST_GREEN + 1e-5, "{shift}");
+                assert_eq!(shift > 1e-6, green > 0, "{light} {green}");
+            }
+        }
+        // Brighter in the photo is brighter, a little.
+        assert!(sum(tinted(color, [16, 0])) > sum(color));
+        assert!(sum(tinted(color, [16, 0])) < 1.3 * sum(color));
+    }
 }

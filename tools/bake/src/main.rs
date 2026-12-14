@@ -28,6 +28,7 @@ mod fences;
 #[path = "../../../src/terrain/format.rs"]
 mod format;
 mod gardens;
+mod ground;
 mod houses;
 mod lanterns;
 mod lod2;
@@ -37,6 +38,7 @@ mod motorway;
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
 mod osm;
+mod photo;
 mod plots;
 mod power;
 mod profile;
@@ -48,6 +50,7 @@ mod smooth;
 mod solar;
 mod split;
 mod sport;
+mod strips;
 mod survey;
 mod tall;
 mod terrain;
@@ -914,6 +917,7 @@ const USAGE: &str = "usage:
   bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
+  bake photo <east_km>_<north_km> <out.png>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
@@ -939,6 +943,7 @@ fn main() -> Result<(), Error> {
                 chunks.has(frame.to_local(lat, lon))
             })
         }
+        [command, tile, out] if command == "photo" => photo::picture(tile, out),
         [command, tile, x, y, size, dir] if command == "canopy" => {
             canopy::picture(tile, x.parse()?, y.parse()?, size.parse()?, dir)
         }
@@ -1511,9 +1516,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut beneath = classes.clone();
     let mut lot_cells = vec![false; classes.len()];
     let mut in_turn = 0;
+    // Per farmland and meadow area, the cells it took (the photo splits the fields into
+    // strips below, and tells meadows that look ploughed).
+    let mut field_cells: Vec<(usize, Vec<u32>)> = Vec::new();
     let later = areas.iter().filter(|a| !a.first).count();
     eprintln!("{later} land use areas from later imports (field colours by id)");
-    for area in &areas {
+    for (a, area) in areas.iter().enumerate() {
         // Alternate field colours so neighbouring fields read as a patchwork: in turn for
         // the areas of the first import, by id for the rest (`Area::first`).
         let turn = if area.first {
@@ -1541,6 +1549,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             index_x(x0)..index_x(x1).min(cells_x),
         );
         let mut crossings = vec![Vec::new(); rows.len()];
+        let mut took = Vec::new();
         for ring in &area.rings {
             for (i, &(xa, za)) in ring.iter().enumerate() {
                 let (xb, zb) = ring[(i + 1) % ring.len()];
@@ -1566,15 +1575,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 }
                 let k = gz * cells_x + gx;
                 if (xs.len() - passed) % 2 == 1 {
+                    let mut taken = false;
                     if class::priority(class) > class::priority(classes[k]) {
                         classes[k] = class;
                         lot_cells[k] = area.lot;
+                        taken = true;
                     }
                     if !area.lot && class::priority(class) > class::priority(beneath[k]) {
                         beneath[k] = class;
+                        taken = true;
+                    }
+                    if taken && matches!(area.class, class::FARMLAND | class::MEADOW) {
+                        took.push(k as u32);
                     }
                 }
             }
+        }
+        if !took.is_empty() {
+            field_cells.push((a, took));
         }
     }
 
@@ -1678,6 +1696,98 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         eprintln!("no surface model for {region:?}: no trees or hedges outside the forests");
         (Vec::new(), Vec::new())
     };
+    // The aerial photo (`photo.rs`, boiled down once per tile and cached) on the grid,
+    // what stands up and its shadows masked (`ground.rs`); Bavaria's only. It splits the
+    // farmland into the strips it shows and gives each its field class from its colour
+    // (`strips.rs`), and tints the ground (written below).
+    let mut ploughed_meadows = Vec::new();
+    let ground = if matches!(region, Region::Bavaria) {
+        let started = std::time::Instant::now();
+        let mut ground =
+            ground::Ground::read((frame.east, frame.north), lo, (cells_x, cells_z), &|c| {
+                chunks.on_index(c)
+            })?;
+        let tall = ground::Tall {
+            outlines: (outlines.iter().copied())
+                .chain(
+                    (shapes.iter().flat_map(|s| &s.parts))
+                        .flat_map(|p| p.footprint.iter().take(1))
+                        .chain(unmatched.iter())
+                        .map(Vec::as_slice),
+                )
+                .collect(),
+            discs: (crowns.iter())
+                .map(|c| (c.at, f64::from(c.radius)))
+                .collect(),
+            hedges: (hedges.iter())
+                .map(|h| (h.points.as_slice(), f64::from(h.width) / 2.0))
+                .collect(),
+            roads: (roads.iter())
+                .map(|r| (r.points.as_slice(), r.width / 2.0))
+                .collect(),
+        };
+        let masked = ground.mask(&tall, &|k| classes[k]);
+        let left = ground.fill(&|k| class::priority(classes[k]));
+        // Each farmland polygon split into its strips, each strip its class.
+        let field = |c: u8| (class::FARMLAND..class::MEADOW).contains(&c);
+        let (mut split, mut strips, mut unseen, mut farmland) = (0, 0, 0, 0);
+        for (a, took) in &field_cells {
+            if areas[*a].class == class::MEADOW {
+                // A meadow the photo shows as ploughed soil stays a meadow (OSM is in
+                // charge of what drives as what), but is marked for the map's editing.
+                let cells: Vec<usize> = (took.iter())
+                    .map(|&k| k as usize)
+                    .filter(|&k| classes[k] == class::MEADOW)
+                    .collect();
+                if let Some((middle, colour)) = ground.mean(&cells, ground::LOOKS_PLOUGHED) {
+                    ploughed_meadows.push((middle, areas[*a].id, colour));
+                }
+                continue;
+            }
+            farmland += 1;
+            let cells: Vec<usize> = (took.iter())
+                .map(|&k| k as usize)
+                .filter(|&k| field(classes[k]) || (lot_cells[k] && field(beneath[k])))
+                .collect();
+            let Some((by_photo, count)) = ground.strips(&cells) else {
+                unseen += 1;
+                continue;
+            };
+            split += usize::from(count > 1);
+            strips += count;
+            for (&k, &c) in cells.iter().zip(&by_photo) {
+                if field(classes[k]) {
+                    classes[k] = c;
+                }
+                if field(beneath[k]) {
+                    beneath[k] = c;
+                }
+            }
+        }
+        let mut per_class = [0usize; 4];
+        for &c in classes.iter().filter(|&&c| field(c)) {
+            per_class[usize::from(c - class::FARMLAND)] += 1;
+        }
+        eprintln!(
+            "photo: {masked} cells masked, {left} left without; {} farmland polygons, {split} split into strips, {strips} strips, {unseen} without the photo; cells ripe grain {}, stubble {}, ploughed {}, green crop {} ({:.1} s)",
+            farmland,
+            per_class[0],
+            per_class[1],
+            per_class[2],
+            per_class[3],
+            started.elapsed().as_secs_f64()
+        );
+        if let Ok(spec) = std::env::var("BAKE_FIELDS") {
+            for spec in spec.split(';') {
+                ground::picture(&ground, &classes, spec)?;
+            }
+        }
+        Some(ground)
+    } else {
+        eprintln!("no aerial photo for {region:?}: fields by their polygons, no tint");
+        None
+    };
+    drop(field_cells);
     // Roads off the OSM outlines and the shapes' footprints alike; a shape a road still
     // runs into is dropped (its building keeps the fitted box).
     let shape_rings: Vec<(usize, &[Point])> = (shapes.iter().enumerate())
@@ -1740,6 +1850,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .iter()
         .map(|c| Marker::road_in_building(c, &roads, &road_ways, &buildings))
         .collect();
+    for &(at, id, [r, g, b]) in &ploughed_meadows {
+        markers.push(Marker {
+            at,
+            name: "ploughed meadow".into(),
+            desc: format!(
+                "meadow (area {id}) looks ploughed in the aerial photo (mean colour {r:.0}, {g:.0}, {b:.0}): farmland?"
+            ),
+        });
+    }
     // Narrow roads widen where they run on into wider ones.
     roads::taper(&mut roads);
     let tapered = roads
@@ -2779,7 +2898,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // over the reference f32 (heights are over the mean of the ground at the first ring's
     // points), face count u32, then per face: roof u8 (0 a wall, 1 a roof), point count
     // u32, points (x, z, height over the reference) f32, triangle count u32, triangles
-    // (three points' places) u16 each.
+    // (three points' places) u16 each,
+    // then per chunk on the map (row-major, rows along z) its ground's tint (`ground.rs`)
+    // at its step: (chunk cells / step)² brightness i8 (sixteenths of a stop over its
+    // class's mean in the aerial photo), then as many greenness i8 (128ths over its
+    // class's mean); a coarse cell's the mean of its block's cells of its class; 0 where
+    // the photo has nothing or the class isn't tinted.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2810,7 +2934,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&45u32.to_le_bytes());
+    put(&46u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3162,6 +3286,54 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
     put(&shape_bytes);
+    // The ground's tint, of the classes as the file has them (under a lot the class
+    // beneath it).
+    let written = |k: usize| if lot_cells[k] { beneath[k] } else { classes[k] };
+    let references = ground.as_ref().map(|g| g.references(&written));
+    let tint_at = |k: usize, class: u8| -> Option<[i8; 2]> {
+        ground
+            .as_ref()?
+            .tint(k, class, &written, references.as_ref()?)
+    };
+    let mut tint_bytes = Vec::new();
+    for cz in 0..chunks_z {
+        for cx in 0..chunks_x {
+            if !chunks.on_index(cz * chunks_x + cx) {
+                continue;
+            }
+            let s = steps[cz * chunks_x + cx];
+            let m = CHUNK_CELLS / s;
+            let (i0, j0) = (cx * CHUNK_CELLS, cz * CHUNK_CELLS);
+            let mut tints = Vec::with_capacity(m * m);
+            for j in 0..m {
+                for i in 0..m {
+                    let class = written((j0 + j * s + s / 2) * cells_x + i0 + i * s + s / 2);
+                    let (mut sum, mut count) = ([0i32; 2], 0);
+                    for v in j0 + j * s..j0 + (j + 1) * s {
+                        for u in i0 + i * s..i0 + (i + 1) * s {
+                            let k = v * cells_x + u;
+                            if written(k) != class {
+                                continue;
+                            }
+                            if let Some(t) = tint_at(k, class) {
+                                sum = [sum[0] + i32::from(t[0]), sum[1] + i32::from(t[1])];
+                                count += 1;
+                            }
+                        }
+                    }
+                    tints.push(if count > 0 {
+                        sum.map(|v| (v as f64 / f64::from(count)).round() as i8)
+                    } else {
+                        [0, 0]
+                    });
+                }
+            }
+            tint_bytes.extend(tints.iter().map(|t| t[0] as u8));
+            tint_bytes.extend(tints.iter().map(|t| t[1] as u8));
+        }
+    }
+    put(&tint_bytes);
+    eprintln!("the ground's tint: {} KiB raw", tint_bytes.len() / 1024);
     eprintln!(
         "{} building shapes ({} parts, {} faces): {} KiB raw",
         shapes.len(),

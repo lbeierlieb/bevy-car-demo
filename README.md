@@ -77,6 +77,7 @@ cd tools/bake && cargo build --release
 ./target/release/bake tiles <lat> <lon> <map.chunks>
 ./target/release/bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
 ./target/release/bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
+./target/release/bake photo <east_km>_<north_km> <out.png>
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
@@ -87,7 +88,7 @@ tracks on the map's chunks (the line a train runs on). `detail` adds the smaller
 OpenStreetMap has (power lines, wayside crosses, bus stops …) to chunks imported before
 `import` fetched them. `tiles` and `fetch` list and download the Bavarian survey's
 tiles the bake reads; `canopy` draws what the bake finds of trees and hedges in a
-survey tile. Gerach is baked with `../../map/gerach.osm 50.0118569
+survey tile, `photo` what it takes of a tile's aerial photo. Gerach is baked with `../../map/gerach.osm 50.0118569
 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
 same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
 have a lidar source.

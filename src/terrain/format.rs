@@ -26,6 +26,15 @@ pub mod class {
     pub const CEMETERY: u8 = 13;
 }
 
+/// The ground's tint from the aerial photo (the bake's `ground.rs` writes it, the game's
+/// `mesh::tinted` draws it): per cell, its brightness over its class's mean in the photo
+/// in `LIGHT`ths of a stop, and its greenness ((g − r) / (r + g + b), linear) over its
+/// class's mean in `GREEN`ths.
+pub mod tint {
+    pub const LIGHT: f64 = 16.0;
+    pub const GREEN: f64 = 128.0;
+}
+
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the
 /// game lays its lanes out by it (`lanes.rs`).
 pub mod motorway {

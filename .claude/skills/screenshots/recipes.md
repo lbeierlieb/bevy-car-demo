@@ -547,6 +547,17 @@ longest hedge's middle); a village street with its hedges and garden conifers
 `bake canopy` draws what the boil-down finds in a survey tile (see "The survey's trees
 and hedges" in `src/editor/NOTES-reference.md`).
 
+## Ground from the photo
+
+The fields' classes and the ground's tint from the aerial photo (see "Fields" in
+`src/editor/CLAUDE.md`), `TRAFFIC=0`, 120 frames (fewer leave the "Starting" box), each
+also with `CAR_SIM_TINT=off` to compare; before and after a bake change: the old asset
+as in "Houses". Farmland from above `EYE="1560,-1100,70,1660,-1000"`; a split polygon's
+strips from higher `EYE="3850,-1550,90,4100,-1300"`; a road through fields at eye height
+`EYE="4100,-1180,1.6,3700,-1000,1"` (dusk: a config dir with `time dusk` and `post on`);
+gardens at a village's edge `EYE="-1150,-1060,40,-1260,-950"`. The bake draws the photo
+beside the classes for any window (`BAKE_FIELDS`, "Fields").
+
 ## Delineator posts
 
 A primary road south of a crossroads (`TRAFFIC=0`, posts every 50 m both sides): one

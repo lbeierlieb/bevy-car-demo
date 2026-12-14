@@ -55,7 +55,7 @@ pub use water::{Water, WaterMesh};
 
 use bridges::bridge_segment;
 use format::class::{MEADOW, PAVED};
-use mesh::{STEEP, land_color, land_surface};
+use mesh::{STEEP, land_surface};
 use ribbons::{RoadGrid, bounds, smoothstep};
 use road::{find_meetings, join_ends, outranks};
 
@@ -226,6 +226,10 @@ struct Chunk {
     /// than a–d (`split_bc`; empty for coarse chunks: always a–d). Every user of the
     /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
     splits: Vec<u64>,
+    /// Per cell at its resolution (as `classes`), the aerial photo's tint over its class's
+    /// colour: brightness and greenness (`format::tint`; empty for a map without, or
+    /// older than version 46).
+    tint: Vec<[i8; 2]>,
 }
 
 impl Chunk {
@@ -487,6 +491,16 @@ impl Terrain {
     /// The chunks to change (copied first if a clone shares them).
     fn chunks_mut(&mut self) -> &mut Vec<Chunk> {
         std::sync::Arc::make_mut(&mut self.chunks)
+    }
+
+    /// The map without the aerial photo's tint (the classes' own colours, for tests that
+    /// tell what's drawn by its colour).
+    #[cfg(test)]
+    pub fn untinted(mut self) -> Self {
+        for chunk in self.chunks_mut() {
+            chunk.tint.clear();
+        }
+        self
     }
 
     /// Whether chunk `index` (of the rectangle, `chunk_count`) is on the map. Chunks that

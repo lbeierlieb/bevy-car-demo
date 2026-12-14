@@ -160,6 +160,26 @@ yellow; houses not masked there).
   rows), 3,150 placed (29 km; the old generated field hedges were 109 km). The cache is about 7 MB; boiling all
   tiles takes about a minute on 8 threads, below the bake's peak memory (about 8 GB).
 
+## The aerial photo
+
+How `tools/bake/src/photo.rs`, `ground.rs` and `strips.rs` read the DOP40 and what they
+find on Gerach (the rules and constants are in their headers; see "Fields").
+- The DOP40 tiles are 2500² pixels of 8-bit RGB, LZW in 256² tiles; some tiles' chunks
+  lack their LZW end code (as the DOM20's): read chunk by chunk, leniently. Gerach's
+  photo is of high summer: most fields harvested (pale stubble), the standing grain a
+  deeper yellow, beet, maize and grass green, a few dark brown ploughed.
+- Shadow-dark pixels (`photo::DARK`) are mostly the forest's and the trees' and houses'
+  shadows; a shaded cell away from anything tall (dark soil) keeps its colour.
+- Gerach (one bake): 163 tiles, boiled down in seconds on 8 threads (cache 127 MB);
+  12.7 million of 28.4 million cells masked (most of them forest and its shadows), all
+  but 64,000 filled; 2,484 farmland polygons, 445 of them with no cells left (other land
+  uses over them), 53 split into strips, 2,098 strips; cells ripe grain 0.89 million,
+  stubble 4.17 million, ploughed 0.49 million, green crop 2.54 million (before, about a
+  quarter each); 2 meadows marked as looking ploughed. The tint is 45 MB raw; the file
+  grew from 32.1 to 45.5 MiB (the bake's time 2:08 to 2:16, its peak memory 7.4 to
+  7.7 GB). A chunk's ground builds about 2 % slower with the tint (`chunk_build_costs`:
+  4.2 ms mean, 10.0 ms longest; 4.1 and 9.5 with `CAR_SIM_TINT=off`).
+
 ## The survey's buildings
 
 What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matches it

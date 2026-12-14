@@ -27,6 +27,7 @@ impl Terrain {
                     classes: vec![PAVED],
                     heights: vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)],
                     splits: Vec::new(),
+                    tint: Vec::new(),
                 })
                 .collect::<Vec<_>>()
                 .into(),
@@ -95,7 +96,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&45u32.to_le_bytes());
+        out.extend_from_slice(&46u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
@@ -142,8 +143,9 @@ impl Terrain {
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things in gardens, lanterns, power
         // lines' supports or spans, patches, roofs with solar panels, plants' and fences'
-        // widths, buildings' shapes.
+        // widths, buildings' shapes; no tint (a brightness and a greenness per chunk).
         out.extend_from_slice(&[0; 84]);
+        out.extend_from_slice(&[0; 8]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
