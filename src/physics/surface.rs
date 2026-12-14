@@ -16,10 +16,12 @@ pub enum Surface {
     Field,
     Forest,
     Water,
+    /// A pitch's artificial turf: a little worse than grass, but firm.
+    Turf,
 }
 
 impl Surface {
-    pub const ALL: [Surface; 8] = [
+    pub const ALL: [Surface; 9] = [
         Surface::Asphalt,
         Surface::Cobbles,
         Surface::Gravel,
@@ -28,6 +30,7 @@ impl Surface {
         Surface::Field,
         Surface::Forest,
         Surface::Water,
+        Surface::Turf,
     ];
 
     /// Share of the tire's grip on dry asphalt.
@@ -41,6 +44,7 @@ impl Surface {
             Surface::Field => 0.45,
             Surface::Forest => 0.5,
             Surface::Water => 0.5,
+            Surface::Turf => 0.4,
         }
     }
 
@@ -55,6 +59,7 @@ impl Surface {
             Surface::Field => 10.0,
             Surface::Forest => 6.0,
             Surface::Water => 3.0,
+            Surface::Turf => 3.0,
         }
     }
 
@@ -68,6 +73,7 @@ impl Surface {
             Surface::Field => "field",
             Surface::Forest => "forest",
             Surface::Water => "water",
+            Surface::Turf => "artificial turf",
         }
     }
 }

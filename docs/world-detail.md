@@ -69,9 +69,15 @@ backlog).
    near too (`FarCopy::near`, for what stands off the map), a list of its own in the
    terrain file beside the things (`Terrain::power`, file version 41; the game still
    reads 40).
-4. **Sport pitches and cemeteries**: pitch markings, goals, tennis nets, running tracks;
-   cemeteries as a land use class, graves in hashed rows, hedges, cypresses. Read:
-   `src/terrain/mesh.rs` (the classes' colours), `land_class` in `tools/bake/src/main.rs`.
+4. **Sport pitches and cemeteries** (done): pitches' ground, lines, goals, nets, hoops
+   and floodlight masts, running tracks' lanes; cemeteries as a land use class, gravel
+   paths, graves in hashed rows, thuja columns and old trees; see "Sport pitches" and
+   "Cemeteries" in `src/editor/CLAUDE.md` and the mapping guide. **What later phases
+   reuse**: patches of ground of their own (`Terrain::patches`, file version 42: cut
+   into the terrain like parking lots, a surface each, `format::pitch`), paint on the
+   ground's triangles (`Terrain::drape`), `Placer::why_not_among` and `Placer::reserve`
+   (objects in rows, room kept for trees), a things kind drawn into the `Small` layer
+   (`Things::mesh`'s `low`).
 5. **Solar parks**: ground-mounted panel rows and their fences; rooftop panels where
    tagged. Read: `src/buildings.rs`.
 6. **Real trees and hedges** from the surface model (DOM20 minus DGM1, the nDSM): crowns

@@ -107,8 +107,8 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        // (A map of version 40 has no power lines.)
-        if !(40..=41).contains(&version) {
+        // (A map of version 40 has no power lines, one of 41 no patches.)
+        if !(40..=42).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -608,6 +608,12 @@ impl Terrain {
         } else {
             Default::default()
         };
+        let patches = if version >= 42 {
+            patches(&mut r, &layout)?
+        } else {
+            Vec::new()
+        };
+        let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -625,6 +631,8 @@ impl Terrain {
             lots,
             drive_grid,
             drives,
+            patches,
+            patch_grid,
             gates,
             things,
             lanterns,
@@ -692,6 +700,55 @@ fn power_lines(r: &mut Bytes, layout: &Layout) -> Result<crate::things::power::L
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(Lines { supports, spans })
+}
+
+/// The patches (sport pitches, running tracks, cemeteries' paths): what for, the
+/// surface, a running track's lanes; the fitted rectangle's middle, angle, length and
+/// width; a running track's line; the outline's rings.
+fn patches(r: &mut Bytes, layout: &Layout) -> Result<Vec<super::Patch>, String> {
+    use format::pitch::{sport, surface};
+    let count = r.count(3 + 6 * 4 + 4 + 4 + 4 + 4 * 8)?;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (what, ground, lanes) = (r.u8()?, r.u8()?, r.u8()?);
+        if what >= sport::COUNT || ground >= surface::COUNT || lanes > 12 {
+            return Err(format!("no patch is of sport {what} on surface {ground}"));
+        }
+        let centre = r.point(layout)?;
+        let (angle, length, width) = (r.f32()?, r.f32()?, r.f32()?);
+        if angle.abs() > 100.0
+            || !(0.0..=2000.0).contains(&length)
+            || !(0.0..=2000.0).contains(&width)
+        {
+            return Err(format!("a patch {length} by {width} m, turned {angle}"));
+        }
+        let line = (0..r.count(8)?)
+            .map(|_| r.point(layout))
+            .collect::<Result<Vec<Vec2>, String>>()?;
+        let rings = (0..r.count(4 + 4 * 8)?)
+            .map(|_| {
+                let points = r.count(8)?;
+                if points < 4 {
+                    return Err(format!("a patch's ring of {points} points"));
+                }
+                (0..points).map(|_| r.point(layout)).collect()
+            })
+            .collect::<Result<Vec<Vec<Vec2>>, String>>()?;
+        if rings.is_empty() {
+            return Err("a patch without an outline".into());
+        }
+        out.push(super::Patch {
+            sport: what,
+            surface: ground,
+            centre,
+            angle,
+            half: Vec2::new(length, width) / 2.0,
+            line,
+            lanes,
+            area: Lot::new(RoadKind::Asphalt, rings),
+        });
+    }
+    Ok(out)
 }
 
 /// A baked file's fingerprint (FNV-1a): players on a server must all drive the same map,
@@ -915,8 +972,9 @@ mod tests {
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
-        // parking lots, railway lines, drives, gates, things, lanterns or power lines.
-        out.truncate(out.len() - 64);
+        // parking lots, railway lines, drives, gates, things, lanterns, power lines or
+        // patches.
+        out.truncate(out.len() - 68);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -985,12 +1043,14 @@ mod tests {
         floats(&mut out, &[35.0, 4.0, 35.0, 15.0, 2.8]);
         u32s(&mut out, 1);
         floats(&mut out, &[25.0, 18.0]);
-        // A shed behind the house, a wayside cross by the road.
-        u32s(&mut out, 2);
+        // A shed behind the house, a wayside cross by the road, a goal on the pitch.
+        u32s(&mut out, 3);
         out.extend_from_slice(&[format::thing::SHED, 0]);
         floats(&mut out, &[25.0, 36.0, 0.0, 2.3]);
         out.extend_from_slice(&[format::thing::CROSS, 1]);
         floats(&mut out, &[6.0, -30.0, 1.0, 3.2]);
+        out.extend_from_slice(&[format::thing::SMALL_GOAL, 1]);
+        floats(&mut out, &[-90.0, 0.0, 1.5, 2.0]);
         // A lantern beside the road.
         u32s(&mut out, 1);
         floats(&mut out, &[6.0, 30.0, std::f32::consts::PI]);
@@ -1005,6 +1065,19 @@ mod tests {
         u32s(&mut out, 0);
         u32s(&mut out, 1);
         out.extend_from_slice(&[3, 0]);
+        // A small soccer pitch of artificial turf beside the road, 30 by 20 m.
+        u32s(&mut out, 1);
+        out.extend_from_slice(&[format::pitch::sport::SOCCER, 1, 0]);
+        floats(&mut out, &[-75.0, 0.0, 0.0, 30.0, 20.0]);
+        u32s(&mut out, 0);
+        u32s(&mut out, 1);
+        u32s(&mut out, 5);
+        floats(
+            &mut out,
+            &[
+                -90.0, -10.0, -60.0, -10.0, -60.0, 10.0, -90.0, 10.0, -90.0, -10.0,
+            ],
+        );
         out
     }
 
@@ -1025,7 +1098,7 @@ mod tests {
         assert_eq!(terrain.surface(35.5, 10.0), Surface::Asphalt);
         assert_eq!(terrain.gates, vec![Vec2::new(25.0, 18.0)]);
         // And the shed and the cross, as written.
-        assert_eq!(terrain.things.len(), 2);
+        assert_eq!(terrain.things.len(), 3);
         assert_eq!(terrain.things[0].kind, format::thing::SHED);
         assert_eq!(
             terrain.things[1],
@@ -1070,6 +1143,27 @@ mod tests {
             (line.length(), line.stops.as_slice()),
             (200.0, &[150.0][..])
         );
+    }
+
+    /// A pitch reads as written: its own surface (artificial turf), the file's class beside
+    /// it, its lines painted.
+    #[test]
+    fn a_pitch_is_ground_of_its_surface() {
+        use crate::physics::surface::Surface;
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
+        let terrain = Terrain::parse(&file).unwrap();
+        assert_eq!(terrain.patches.len(), 1);
+        let pitch = terrain
+            .patch_at(Vec2::new(-80.0, 5.0))
+            .expect("on the pitch");
+        assert_eq!(pitch.half, Vec2::new(15.0, 10.0));
+        assert_eq!(terrain.surface(-80.0, 5.0), Surface::Turf);
+        assert_eq!(terrain.surface(-95.0, 5.0), Surface::Asphalt);
+        assert_eq!(terrain.land_class(-80.0, 5.0), PAVED);
+        let index = terrain.chunk_at(pitch.centre);
+        let mut paint = FlatMesh::default();
+        crate::things::sport::paint(&terrain, index, &mut paint);
+        assert!(paint.triangles() > 100, "{} triangles", paint.triangles());
     }
 
     /// Reads a map's content as the game reads a server's: the file, the houses and trees
@@ -1141,6 +1235,7 @@ mod tests {
             "no road is of kind 128",
             "no thing is of kind 128",
             "no thing of kind 13 looks like 128",
+            "no patch is of sport 128 on surface 1",
         ] {
             assert!(errors.contains(why), "{errors:?}");
         }

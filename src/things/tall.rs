@@ -90,7 +90,7 @@ const PANELS: [[f32; 4]; 3] = [
 
 /// Whether a kind is one of these.
 pub fn is_tall(kind: u8) -> bool {
-    usize::from(kind) >= thing::TALL
+    (thing::TALL..thing::SPORT).contains(&usize::from(kind))
 }
 
 /// Whether a thing is seen from afar (its far copy).

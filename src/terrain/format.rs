@@ -21,6 +21,9 @@ pub mod class {
     /// A front garden's lawn, and a farm's gravel yard (the bake's `gardens.rs`).
     pub const LAWN: u8 = 11;
     pub const YARD: u8 = 12;
+    /// A cemetery (`landuse=cemetery`, `amenity=grave_yard`): kept lawn between the graves
+    /// (the bake's `cemetery.rs`).
+    pub const CEMETERY: u8 = 13;
 }
 
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the
@@ -174,7 +177,37 @@ pub mod thing {
     /// variant `head + 2 × end`; at an angle the legs spread along its axis (across the
     /// line), at an end along the line.
     pub const POLE_FRAME: u8 = 35;
-    pub const KINDS: usize = 36;
+    /// The kinds from this on are the pitches' (the bake's `sport.rs`, `format::pitch`).
+    pub const SPORT: usize = 36;
+    /// A full size soccer goal (7.32 × 2.44 m), its axis along its goal line, its front
+    /// (the axis's perpendicular to the left) towards the pitch; the box reaches back over
+    /// its net.
+    pub const GOAL: u8 = 36;
+    /// A small soccer goal: variants 0 a youth goal (5 × 2 m), 1 a mini goal (3 × 2 m).
+    pub const SMALL_GOAL: u8 = 37;
+    /// A tennis net with its posts, across the court (along its axis).
+    pub const TENNIS_NET: u8 = 38;
+    /// A basketball hoop: its pole behind the baseline, the board and ring over the court
+    /// (its front).
+    pub const HOOP: u8 = 39;
+    /// A volleyball net with its posts: variants 0 indoor height on grass or a hard court,
+    /// 1 a beach volleyball net.
+    pub const VOLLEY_NET: u8 = 40;
+    /// A floodlight mast beside a pitch, its lamps facing the pitch (its front).
+    pub const FLOODLIGHT: u8 = 41;
+    /// The kinds from this on are the cemeteries' graves (the bake's `cemetery.rs`): their
+    /// axis along the grave, the headstone at its end against the axis (−l), the height
+    /// the headstone's. Variants by bits: 0–1 the bed (0 planted, 1 gravel, 2 ivy, 3 a
+    /// slab over it), 2–3 the headstone (0 upright, 1 rounded, 2 a cross, 3 wide and low),
+    /// 4–5 its stone (0 grey granite, 1 black, 2 sandstone, 3 red granite), 6 a grave
+    /// lantern.
+    pub const GRAVES: usize = 42;
+    pub const GRAVE: u8 = 42;
+    /// A double grave, as wide as long.
+    pub const DOUBLE_GRAVE: u8 = 43;
+    /// An urn grave: a small square plot.
+    pub const URN_GRAVE: u8 = 44;
+    pub const KINDS: usize = 45;
     /// A turbine's variant counts its rotor's diameter in steps of this (m).
     pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
@@ -219,19 +252,163 @@ pub mod thing {
         [2.8, 2.8, 32.0],
         [0.2, 0.2, 10.0],
         [0.9, 0.9, 10.0],
+        [3.75, 1.0, 2.5],
+        [2.6, 0.8, 2.1],
+        [6.45, 0.08, 1.07],
+        [0.9, 0.9, 3.95],
+        [5.6, 0.08, 2.43],
+        [0.3, 0.3, 22.0],
+        [0.95, 0.45, 1.2],
+        [0.95, 0.95, 1.2],
+        [0.4, 0.4, 0.9],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
         0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5, 4.0, 0.6, 1.3,
+        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
-        1, 1, 128, 12, 12, 4,
+        1, 1, 128, 12, 12, 4, 1, 2, 1, 1, 2, 1, 128, 128, 128,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;
+}
+
+/// Sport pitches, running tracks and cemeteries' paths: patches of ground of their own
+/// (the terrain file's patches, the bake's `sport.rs` and `cemetery.rs`; the game cuts
+/// their ground into the terrain's triangles and paints their markings). What a patch is
+/// for and its surface as the file numbers them, and the pitches' layouts by their fitted
+/// rectangle (the bake places the goals, nets and hoops by them, the game paints the lines
+/// by them, so the two agree). Lengths in m, along the rectangle's long axis and across.
+pub mod pitch {
+    /// What a patch is for.
+    pub mod sport {
+        /// Just its ground (an unknown sport, athletics' run-ups, skate parks …).
+        pub const NONE: u8 = 0;
+        pub const SOCCER: u8 = 1;
+        pub const TENNIS: u8 = 2;
+        pub const BASKETBALL: u8 = 3;
+        pub const VOLLEYBALL: u8 = 4;
+        pub const BEACH_VOLLEYBALL: u8 = 5;
+        /// Several sports (`multi`, a list): a few lines.
+        pub const MULTI: u8 = 6;
+        /// A running track: lanes along its line.
+        pub const TRACK: u8 = 7;
+        /// A cemetery's gravel path.
+        pub const PATH: u8 = 8;
+        pub const COUNT: u8 = 9;
+    }
+
+    /// What a patch's ground is.
+    pub mod surface {
+        pub const GRASS: u8 = 0;
+        pub const ARTIFICIAL_TURF: u8 = 1;
+        /// A tennis court's red clay, a cinder pitch ("Hartplatz").
+        pub const CLAY: u8 = 2;
+        pub const TARTAN: u8 = 3;
+        pub const ASPHALT: u8 = 4;
+        pub const SAND: u8 = 5;
+        pub const DIRT: u8 = 6;
+        pub const GRAVEL: u8 = 7;
+        pub const PAVING: u8 = 8;
+        pub const COUNT: u8 = 9;
+    }
+
+    /// A running track's lane (m).
+    pub const LANE: f64 = 1.22;
+
+    /// A soccer pitch's field in its rectangle (half its length and width): its lines'
+    /// size, how its markings are scaled from FIFA's (1 on a full pitch) and its goals'
+    /// kind and look (`thing::GOAL`, or `SMALL_GOAL` and its variant).
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Soccer {
+        pub length: f64,
+        pub width: f64,
+        pub scale: f64,
+        pub goal: (u8, u8),
+    }
+
+    /// A soccer field in a rectangle of `half` (half its length and width): a margin
+    /// round the lines, no longer and wider than FIFA's largest; a full pitch's markings
+    /// from 90 × 45 m, smaller ones scaled down with youth goals, a small pitch (under
+    /// 40 m) a five-a-side's with mini goals.
+    pub fn soccer(half: (f64, f64)) -> Soccer {
+        let margin = |side: f64| (side * 0.03).clamp(0.5, 3.0);
+        let length = (2.0 * half.0 - 2.0 * margin(2.0 * half.0)).clamp(10.0, 120.0);
+        let width = (2.0 * half.1 - 2.0 * margin(2.0 * half.1)).clamp(6.0, 90.0);
+        let full = length >= 90.0 && width >= 45.0;
+        let scale = if full {
+            1.0
+        } else {
+            (length / 105.0).min(width / 68.0).clamp(0.2, 1.0)
+        };
+        let goal = if full {
+            (super::thing::GOAL, 0)
+        } else if length >= 40.0 {
+            (super::thing::SMALL_GOAL, 0)
+        } else {
+            (super::thing::SMALL_GOAL, 1)
+        };
+        Soccer {
+            length,
+            width,
+            scale,
+            goal,
+        }
+    }
+
+    /// A tennis court's length and doubles width (m), and the room round it in a club's
+    /// row of courts (behind each baseline, beside each sideline).
+    pub const COURT: (f64, f64) = (23.77, 10.97);
+    pub const COURT_ROOM: (f64, f64) = (6.0, 3.5);
+
+    /// The tennis courts in a rectangle of `half`: how much they're scaled down (1 where a
+    /// court fits) and their middles (along, across); side by side across the rectangle
+    /// where it's about wide enough for several, also end to end along it.
+    pub fn tennis(half: (f64, f64)) -> (f64, Vec<(f64, f64)>) {
+        let (l, w) = (2.0 * half.0, 2.0 * half.1);
+        let cell = (COURT.0 + 2.0 * COURT_ROOM.0, COURT.1 + 2.0 * COURT_ROOM.1);
+        let along = ((l / cell.0).round() as usize).clamp(1, 4);
+        let across = ((w / cell.1).round() as usize).clamp(1, 8);
+        let scale = ((l - 2.0) / COURT.0)
+            .min((w - 1.0) / COURT.1)
+            .clamp(0.3, 1.0);
+        let mut out = Vec::new();
+        for i in 0..along {
+            for j in 0..across {
+                let a = (i as f64 + 0.5 - along as f64 / 2.0) * l / along as f64;
+                let b = (j as f64 + 0.5 - across as f64 / 2.0) * w / across as f64;
+                out.push((a, b));
+            }
+        }
+        (scale, out)
+    }
+
+    /// A court of `size` (length, width) in a rectangle of `half`, scaled down to fit with
+    /// a margin of `margin` round it: its length and width.
+    pub fn court(half: (f64, f64), size: (f64, f64), margin: f64) -> (f64, f64) {
+        let scale = ((2.0 * half.0 - 2.0 * margin) / size.0)
+            .min((2.0 * half.1 - 2.0 * margin) / size.1)
+            .clamp(0.3, 1.0);
+        (size.0 * scale, size.1 * scale)
+    }
+
+    /// A basketball court (FIBA), a volleyball court and a beach volleyball court.
+    pub const BASKETBALL: (f64, f64) = (28.0, 15.0);
+    pub const VOLLEYBALL: (f64, f64) = (18.0, 9.0);
+    pub const BEACH: (f64, f64) = (16.0, 8.0);
+    /// A basketball hoop's thing's middle in from its baseline (m): its pole stands as far
+    /// behind the baseline, its board 1.2 m in, its ring's middle 1.575 m in.
+    pub const HOOP_IN: f64 = 0.4;
+    /// A goal's thing's middle behind its goal line (m), a full goal's and a small one's:
+    /// its posts stand on the line, its net reaches back as far again.
+    pub const GOAL_BACK: f64 = 0.9;
+    pub const SMALL_GOAL_BACK: f64 = 0.7;
+    /// A volleyball net's posts stand this far outside the sidelines (m).
+    pub const NET_POST: f64 = 1.0;
 }
 
 /// Power lines' wires (the bake's `power.rs` chooses the supports' heights so the wires

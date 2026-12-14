@@ -612,9 +612,15 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
     parts
         .fences
         .mesh(terrain, index, &mut objects, &mut small, &mut fine);
-    parts
-        .things
-        .mesh(terrain, index, &mut objects, &mut fine, options.detailed);
+    parts.things.mesh(
+        terrain,
+        index,
+        &mut objects,
+        &mut small,
+        &mut fine,
+        options.detailed,
+    );
+    crate::things::sport::paint(terrain, index, &mut paint);
     parts.lanterns.mesh(terrain, index, &mut fine, &mut windows);
     parts.track.mesh(index, &mut small);
     drop(objects_span);
@@ -1172,7 +1178,8 @@ mod tests {
             lap(2, &mut times);
             fences.mesh(&terrain, index, &mut objects, &mut small, &mut fine);
             lap(3, &mut times);
-            things.mesh(&terrain, index, &mut objects, &mut fine, true);
+            things.mesh(&terrain, index, &mut objects, &mut small, &mut fine, true);
+            crate::things::sport::paint(&terrain, index, &mut paint);
             lap(4, &mut times);
             lanterns.mesh(&terrain, index, &mut fine, &mut windows);
             lap(5, &mut times);

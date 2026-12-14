@@ -15,6 +15,7 @@
 //! `tools/bake/cache`; delete it to fetch fresh data. The map frame is aligned with the
 //! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
+mod cemetery;
 mod chunks;
 mod clearance;
 mod corners;
@@ -42,6 +43,7 @@ mod roads;
 mod sidewalks;
 mod smooth;
 mod split;
+mod sport;
 mod survey;
 mod tall;
 mod terrain;
@@ -117,12 +119,15 @@ fn land_class(tags: &Tags) -> Option<u8> {
     if tags.contains_key("highway") && tag("area") == Some("yes") {
         return Some(class::PAVED);
     }
+    if tag("landuse") == Some("cemetery") || tag("amenity") == Some("grave_yard") {
+        return Some(class::CEMETERY);
+    }
     Some(match (tag("landuse"), tag("natural"), tag("leisure")) {
         (Some("forest"), _, _) | (_, Some("wood"), _) => class::FOREST,
         (Some("basin" | "reservoir"), _, _) | (_, Some("water"), _) => class::WATER,
         (_, Some("scrub" | "heath"), _) => class::SCRUB,
         // Orchards are meadows under their fruit trees (`country.rs`).
-        (Some("meadow" | "grass" | "cemetery" | "village_green" | "orchard"), _, _)
+        (Some("meadow" | "grass" | "village_green" | "orchard"), _, _)
         | (_, Some("grassland"), _)
         | (_, _, Some("pitch" | "park" | "garden" | "playground")) => class::MEADOW,
         (Some("farmland" | "vineyard"), _, _) => class::FARMLAND,
@@ -1775,7 +1780,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
         .unwrap_or_default();
-    let (plots, mut gardens, generated, things, lanterns, wayside, mut power_lines) = {
+    let (
+        plots,
+        mut gardens,
+        generated,
+        things,
+        lanterns,
+        wayside,
+        mut power_lines,
+        patches,
+        keep_off,
+    ) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1820,12 +1835,55 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let hi = (lo.0 + cells_x as f64 * CELL, lo.1 + cells_z as f64 * CELL);
         let (power_lines, supports) = power::power(&osm, &frame, &mut placer, (lo, hi));
         wayside.extend(supports);
-        gardens.plants.retain(|p| {
-            (wayside.things.iter()).all(|t| {
+        // The sport pitches' things and ground, the cemeteries' graves, paths and trees.
+        let sport = sport::sport(&osm, &frame, &mut placer);
+        wayside.extend(sport.wayside);
+        let cemeteries = cemetery::cemeteries(&osm, &frame, &mut placer);
+        wayside.extend(cemeteries.wayside);
+        let mut patches = sport.patches;
+        // (The open country keeps off the pitches and cemeteries.)
+        let keep_off: Vec<Vec<Point>> = (patches.iter().map(|p| p.rings[0].clone()))
+            .chain(cemeteries.outlines)
+            .collect();
+        patches.extend(cemeteries.paths);
+        {
+            // (The gardens' plants near an object go: looked up by cell.)
+            let mut near: HashMap<(i64, i64), Vec<(Point, f64)>> = HashMap::new();
+            for t in &wayside.things {
                 let room = format::thing::REACH[t.kind as usize] + 1.0;
-                (p.at.0 - t.at.0).hypot(p.at.1 - t.at.1) >= room
-            })
-        });
+                let cell = (
+                    (t.at.0 / 16.0).floor() as i64,
+                    (t.at.1 / 16.0).floor() as i64,
+                );
+                near.entry(cell).or_default().push((t.at, room));
+            }
+            gardens.plants.retain(|p| {
+                let (cx, cz) = (
+                    (p.at.0 / 16.0).floor() as i64,
+                    (p.at.1 / 16.0).floor() as i64,
+                );
+                (cx - 1..=cx + 1).all(|x| {
+                    (cz - 1..=cz + 1).all(|z| {
+                        (near.get(&(x, z)).into_iter().flatten())
+                            .all(|&(q, room)| (p.at.0 - q.0).hypot(p.at.1 - q.1) >= room)
+                    })
+                })
+            });
+        }
+        eprintln!(
+            "{} cemeteries: {} trees, {} paths",
+            keep_off.len()
+                - patches
+                    .iter()
+                    .filter(|p| p.sport != format::pitch::sport::PATH)
+                    .count(),
+            cemeteries.plants.len(),
+            patches
+                .iter()
+                .filter(|p| p.sport == format::pitch::sport::PATH)
+                .count()
+        );
+        gardens.plants.extend(cemeteries.plants);
         // The things in the gardens, among every fence there now is.
         let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
         let things = things::things(&map, &plots, &fences, &gardens.plants, &wayside.things);
@@ -1851,6 +1909,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             lanterns,
             wayside,
             power_lines,
+            patches,
+            keep_off,
         )
     };
     for (what, [mapped, kept, moved, dropped]) in &wayside.counts {
@@ -1873,6 +1933,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             d.why
         ),
     }));
+    let mut by_sport = [0usize; format::pitch::sport::COUNT as usize];
+    for p in &patches {
+        by_sport[p.sport as usize] += 1;
+    }
+    eprintln!(
+        "{} patches by sport (`format::pitch::sport`): {by_sport:?}",
+        patches.len()
+    );
     let lanterns: Vec<lanterns::Lantern> =
         lanterns.into_iter().filter(|l| chunks.has(l.at)).collect();
     eprintln!("{} street lanterns", lanterns.len());
@@ -2077,6 +2145,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             STEP_DETAIL,
         );
     }
+    // Pitches, tracks, cemeteries' paths and graves (their lines and graves lie on the
+    // ground's triangles).
+    for point in patches.iter().flat_map(|p| p.rings.iter().flatten()) {
+        refine(*point, 10.0, STEP_DETAIL);
+    }
+    for t in things
+        .iter()
+        .filter(|t| t.kind as usize >= format::thing::GRAVES)
+    {
+        refine(t.at, 4.0, STEP_DETAIL);
+    }
     // Lakes and waterways' beds (the game draws a lake's surface per cell).
     for (v, level) in lakes.levels.iter().enumerate() {
         if !level.is_nan() {
@@ -2123,6 +2202,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 .filter(|l| !l.wall)
                 .map(lanterns::Lantern::corners),
         )
+        .chain(keep_off.iter().cloned())
         .collect();
     let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
     let country = country::plant(&country::Land {
@@ -2330,8 +2410,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (chunk cells / step + 1)² vertex heights u16 in centimetres above the lowest point
     // (row-major, each as the wrapping difference from left + above - above-left, or the
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
-    // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard;
-    // under a parking lot the class beneath it),
+    // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard,
+    // 13 a cemetery; under a parking lot the class beneath it),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
     // 4 dirt, 5 slabs, 6 red asphalt, 7 a railway's track bed), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
@@ -2376,9 +2456,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // corner count u32, then per corner (the inside of a turn between two roads leaving a
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
     // points (x, z, height above the lowest point) f32,
-    // plant count u32, then per plant (front gardens', the open country's): kind u8 (0 a
+    // plant count u32, then per plant (front gardens', the open country's, cemeteries'):
+    // kind u8 (0 a
     // bush, 1 a garden's small tree, 2 a broadleaf, 3 a fruit tree, 4 a bank's alder or
-    // willow), x, z, height f32,
+    // willow, 5 a cemetery's thuja column), x, z, height f32,
     // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
     // detail, on the map): its index u32 (in the rectangle, row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
@@ -2405,7 +2486,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // chunk; 0: beyond the map's chunks, only drawn), x, z, its ground's height (above the
     // lowest point), the way its axis runs (radians from x towards z) and its height f32,
     // span count u32, then per span its supports' places in that list u32 each, its
-    // conductor count u8 and high voltage u8 (0 or 1: earth wires over it too).
+    // conductor count u8 and high voltage u8 (0 or 1: earth wires over it too),
+    // patch count u32, then per patch (`sport.rs`' pitches and tracks, `cemetery.rs`'
+    // paths): what for u8 (`format::pitch::sport`), its surface u8
+    // (`format::pitch::surface`), a running track's lanes u8, its fitted rectangle's
+    // middle x, z, the way its length runs (radians from x towards z), its length and
+    // width f32, a running track's inner edge (closed; its lanes on its left) point count
+    // u32 and points (x, z) f32, ring count u32, then per ring (closed; filled even-odd)
+    // point count u32, points (x, z) f32.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2436,7 +2524,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&41u32.to_le_bytes());
+    put(&42u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2718,6 +2806,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&(s.a as u32).to_le_bytes());
         put(&(s.b as u32).to_le_bytes());
         put(&[s.wires, s.hv as u8]);
+    }
+    put(&(patches.len() as u32).to_le_bytes());
+    for patch in &patches {
+        put(&[patch.sport, patch.surface, patch.lanes]);
+        for v in [
+            patch.centre.0,
+            patch.centre.1,
+            patch.angle,
+            patch.length,
+            patch.width,
+        ] {
+            put(&(v as f32).to_le_bytes());
+        }
+        polyline(&mut put, &patch.line);
+        put(&(patch.rings.len() as u32).to_le_bytes());
+        for ring in &patch.rings {
+            polyline(&mut put, ring);
+        }
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

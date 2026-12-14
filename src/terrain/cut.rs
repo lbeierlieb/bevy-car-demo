@@ -55,6 +55,8 @@ enum Part {
     /// A drive or path, by its place in `Terrain::drives`: its paving, and its kerb.
     Drive(usize),
     DriveEdge(usize),
+    /// A patch (a pitch, a track, a cemetery's path), by its place in `Terrain::patches`.
+    Patch(usize),
 }
 
 /// What of the roads lies on a chunk: the triangles they cover it with (in the xz plane)
@@ -228,7 +230,10 @@ impl Cover {
         let mut best: [Option<f64>; 2] = [None, None];
         for &k in &self.outline_cells[self.cell_of(p)] {
             let ([a, b], part) = self.outlines[k as usize];
-            if matches!(part, Part::Lot(_) | Part::Drive(_) | Part::DriveEdge(_)) {
+            if matches!(
+                part,
+                Part::Lot(_) | Part::Drive(_) | Part::DriveEdge(_) | Part::Patch(_)
+            ) {
                 continue;
             }
             let (a2, d) = (a.xz(), b.xz() - a.xz());
@@ -335,6 +340,7 @@ impl RoadRibbons {
                     Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                     Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                     Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
+                    Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),
                     _ => color(c, tri, normal.y),
                 };
                 mesh.triangle(tri, color);
@@ -432,6 +438,7 @@ impl RoadRibbons {
                 Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                 Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                 Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
+                Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),
                 _ => color(c, tri, normal.y.abs()),
             };
             mesh.triangle(tri, color);
@@ -536,7 +543,9 @@ impl RoadRibbons {
                 .chain(std::iter::once((outer, &drive.area)))
         });
         let lots = (terrain.lots_in_chunk(index)).map(|k| (Part::Lot(k), &terrain.lots[k]));
-        for (part, lot) in drives.chain(lots) {
+        let patches =
+            (terrain.patches_in_chunk(index)).map(|k| (Part::Patch(k), &terrain.patches[k].area));
+        for (part, lot) in drives.chain(lots).chain(patches) {
             let under = |p: Vec2| terrain.under_road(p, 0.05);
             for w in lot.rings.iter().flat_map(|r| r.windows(2)) {
                 if under(w[0]) && under(w[1]) && under((w[0] + w[1]) / 2.0) {

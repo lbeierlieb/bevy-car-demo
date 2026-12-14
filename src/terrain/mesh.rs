@@ -130,10 +130,11 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
         SCRUB => Vec3::new(0.32, 0.44, 0.24),
         FOREST => Vec3::new(0.17, 0.32, 0.15),
         WATER => Vec3::new(0.22, 0.42, 0.58),
-        PAVED => Vec3::new(0.30, 0.30, 0.32), // paved area
-        LAWN => Vec3::new(0.30, 0.56, 0.22),  // a front garden's lawn
-        YARD => Vec3::new(0.55, 0.50, 0.42),  // a farm's gravel yard
-        _ => Vec3::new(0.34, 0.53, 0.27),     // unmapped: grass
+        PAVED => Vec3::new(0.30, 0.30, 0.32),    // paved area
+        LAWN => Vec3::new(0.30, 0.56, 0.22),     // a front garden's lawn
+        YARD => Vec3::new(0.55, 0.50, 0.42),     // a farm's gravel yard
+        CEMETERY => Vec3::new(0.37, 0.50, 0.29), // kept lawn between graves
+        _ => Vec3::new(0.34, 0.53, 0.27),        // unmapped: grass
     };
     let natural = !matches!(class, FOREST..=PAVED | YARD);
     let base = if natural && up < STEEP {

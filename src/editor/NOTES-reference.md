@@ -238,8 +238,21 @@ couple of degrees, a little drift when straddling the kerb).
   `line_attachment=anchor`, `height`; a pole without `material` or `design` is as most of
   its line's. `power=portal` a gantry; `power=terminal` and untagged nodes of a line are
   supports as its others. A pole transformer isn't drawn (the map tags none).
+- **Sport pitches** (`tools/bake/src/sport.rs`): closed `leisure=pitch` ways wholly on
+  the map's chunks; `sport` (`soccer`, `tennis`, `basketball`, `volleyball`,
+  `beachvolleyball`; `multi` or a list of several: a few lines; others just the ground),
+  `surface` (`grass`, `artificial_turf`, `clay` (a tennis court's `sand` too), `tartan`,
+  `asphalt`/`paved`, `sand`, `dirt`, `paving_stones`, `fine_gravel`/`hartplatz` a cinder
+  pitch; untagged by its sport). `leisure=track`: a closed way round a field is a running
+  track's inner edge (`lanes`, else 4, or 6 for 380 m and more), else its ground. Map the
+  pitch's outline as the field with its margin: the lines are fitted to its rectangle.
+- **Cemeteries** (`tools/bake/src/cemetery.rs`): closed `landuse=cemetery` or
+  `amenity=grave_yard` ways wholly on the map's chunks; a `barrier=gate` (`entrance`,
+  `kissing_gate` …) node on the outline is the gate the main path starts at; a building
+  inside is a chapel the graves keep off (an old tree beside it).
 - **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
-  doesn't read them yet but for the objects, tall things and power lines above): `bake detail` brought them into the map file (`detail::KINDS` says
+  doesn't read them yet but for the objects, tall things, power lines, pitches and
+  cemeteries above): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),

@@ -704,7 +704,7 @@ pub fn plots(map: &Map) -> Plots {
             let land = (map.land)(p);
             if matches!(
                 land,
-                class::FARMLAND..=class::FOREST | class::WATER | class::PAVED
+                class::FARMLAND..=class::FOREST | class::WATER | class::PAVED | class::CEMETERY
             ) {
                 return Some((Edge::Field, 0.3, false));
             }

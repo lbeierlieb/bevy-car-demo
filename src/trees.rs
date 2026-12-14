@@ -74,6 +74,8 @@ pub enum Kind {
     Fruit,
     /// A slim broadleaf for stream banks (8 m at size 1).
     Bank,
+    /// A cemetery's narrow conifer column, a thuja or cypress (8 m at size 1).
+    Column,
 }
 
 impl Kind {
@@ -87,6 +89,7 @@ impl Kind {
             Self::Broadleaf => (0.2, 0.3),
             Self::Fruit => (0.11, 0.45),
             Self::Bank => (0.22, 0.35),
+            Self::Column => (0.08, 0.5),
         }
     }
 
@@ -98,6 +101,7 @@ impl Kind {
             Self::Broadleaf => 10.0,
             Self::Fruit => 5.0,
             Self::Bank => 8.0,
+            Self::Column => 8.0,
         }
     }
 
@@ -108,6 +112,7 @@ impl Kind {
             PlantKind::GardenTree | PlantKind::Broadleaf => Self::Broadleaf,
             PlantKind::Fruit => Self::Fruit,
             PlantKind::Bank => Self::Bank,
+            PlantKind::Column => Self::Column,
         };
         (kind, kind.top())
     }
@@ -133,6 +138,7 @@ impl Tree {
             Kind::Broadleaf => Some((0.3 * self.size, 10.0 * self.size)),
             Kind::Fruit => Some((0.18 * self.size, 5.0 * self.size)),
             Kind::Bank => Some((0.2 * self.size, 8.0 * self.size)),
+            Kind::Column => Some((0.15 * self.size, 8.0 * self.size)),
         }
     }
 }
@@ -264,6 +270,19 @@ impl Forest {
                         1.9 * size,
                         8.0 * size,
                         BANK[pick],
+                        turn,
+                    );
+                }
+                Kind::Column => {
+                    // A thuja or cypress: a slim dark column from near the ground.
+                    trunk(mesh, ground, 0.8 * size, 0.15 * size, turn);
+                    round_crown(
+                        mesh,
+                        ground,
+                        0.3 * size,
+                        0.75 * size,
+                        8.0 * size,
+                        NEEDLES[pick],
                         turn,
                     );
                 }
@@ -650,7 +669,7 @@ mod tests {
             Kind::Bush => 2 * SIDES,
             Kind::Spruce => 6 + SIDES,
             Kind::Broadleaf => 6 + 2 * SIDES,
-            Kind::Fruit | Kind::Bank => 6 + 4 * SIDES,
+            Kind::Fruit | Kind::Bank | Kind::Column => 6 + 4 * SIDES,
         };
         let (mut trees, mut kinds) = (0, std::collections::BTreeMap::new());
         for index in 0..terrain.chunk_count() {
@@ -691,6 +710,7 @@ mod tests {
             Kind::Broadleaf,
             Kind::Fruit,
             Kind::Bank,
+            Kind::Column,
         ]
         .map(|k| k.sway().0 * 1.3 * 1.1)
         .into_iter()

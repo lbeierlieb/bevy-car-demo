@@ -113,7 +113,12 @@ fn with_posts(road: &Road) -> bool {
 fn built_up(terrain: &Terrain, p: Vec2) -> bool {
     matches!(
         terrain.land_class(p.x, p.y),
-        class::RESIDENTIAL | class::PAVED | class::LAWN | class::YARD | class::WATER
+        class::RESIDENTIAL
+            | class::PAVED
+            | class::LAWN
+            | class::YARD
+            | class::WATER
+            | class::CEMETERY
     )
 }
 

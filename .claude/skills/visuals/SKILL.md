@@ -31,7 +31,9 @@ terrain data shared the same way. Measure a chunk's parts with the ignored
   fences, the small things in the gardens, lantern poles) is the `Fine` layer, drawn
   only within `FINE_RANGE`: in a village it was a third of a chunk's triangles.
   Something new and that thin goes there; what's seen from afar as a line (guard rails,
-  the track, low hedges and walls) goes in `Small`.
+  the track, low hedges and walls) goes in `Small`, as do the cemeteries' graves
+  (thousands, low: no shadows). Pitches' lines are in the chunk's paint mesh, laid on the
+  ground's triangles (`Terrain::drape`).
 - **Tall things** (`src/things/tall.rs`, `TallPlugin` in `SceneryPlugin`): masts,
   towers and turbines from `FAR` up are drawn in their chunk's objects as every thing,
   and also as a far copy (their simple mesh, an entity each) from the fog's end on, so

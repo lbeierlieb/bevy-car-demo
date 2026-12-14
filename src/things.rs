@@ -5,12 +5,16 @@
 //! the country (`wayside`: crosses, shrines, memorials, bus stops, hunting stands); and the
 //! tall things and the power's (`tall`: masts, towers, flagpoles, transformer stations,
 //! substations' yards, wind turbines; seen from afar, see its head), and power lines'
-//! supports (`power`: lattice towers, poles; their wires are `wires`'). Simple
+//! supports (`power`: lattice towers, poles; their wires are `wires`'), the pitches'
+//! goals, nets, hoops and floodlights (`sport`, which paints their lines too) and the
+//! cemeteries' graves (`graves`). Simple
 //! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
 //! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
 //! height), the same on the server and in the game, as the map is.
 
+pub mod graves;
 pub mod power;
+pub mod sport;
 pub mod tall;
 mod wayside;
 pub mod wires;
@@ -73,13 +77,15 @@ impl Things {
     }
 
     /// The things of one chunk: the bulky ones, which cast shadows, into `casting`
-    /// (`casts`), the others into `small` (the scenery's `Fine` layer: drawn only near);
+    /// (`casts`), the graves into `low` (the scenery's `Small` layer: no shadows, seen
+    /// from afar), the others into `small` (the `Fine` layer: drawn only near);
     /// `detailed` as the houses (the objects' small pieces).
     pub fn mesh(
         &self,
         terrain: &Terrain,
         index: usize,
         casting: &mut FlatMesh,
+        low: &mut FlatMesh,
         small: &mut FlatMesh,
         detailed: bool,
     ) {
@@ -87,6 +93,8 @@ impl Things {
             let thing = &terrain.things[i];
             let mesh = if casts(thing.kind) {
                 &mut *casting
+            } else if graves::is_grave(thing.kind) {
+                &mut *low
             } else {
                 &mut *small
             };
@@ -98,7 +106,8 @@ impl Things {
 /// Whether a kind casts a shadow: the bulky ones (sheds, trampolines, bushes, hay bales,
 /// trailers, manure heaps) and the objects seen from afar (crosses, shrines, chapels,
 /// memorials, bus shelters, hunting stands) and the tall things and the power's (`tall`:
-/// masts, towers, transformer stations, turbines …). The rest (patio sets, swings, beds, washing
+/// masts, towers, transformer stations, turbines …), the pitches' goals, hoops and
+/// floodlights. The rest (patio sets, swings, beds, washing
 /// lines, firewood, bins, letterboxes, bus stops' signs and benches) are too small or
 /// open for their shadow to show and stay out of the shadow pass (and are drawn only
 /// near).
@@ -118,6 +127,10 @@ pub fn casts(kind: u8) -> bool {
             | thing::WAR_MEMORIAL
             | thing::BUS_SHELTER
             | thing::HUNTING_STAND
+            | thing::GOAL
+            | thing::SMALL_GOAL
+            | thing::HOOP
+            | thing::FLOODLIGHT
     ) || tall::is_tall(kind)
 }
 
@@ -156,6 +169,14 @@ fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh, detailed:
     }
     if tall::is_tall(thing.kind) {
         tall::draw(terrain, thing, mesh, detailed);
+        return;
+    }
+    if sport::is_sport(thing.kind) {
+        sport::draw(terrain, thing, mesh, detailed);
+        return;
+    }
+    if graves::is_grave(thing.kind) {
+        graves::draw(terrain, thing, n, mesh, detailed);
         return;
     }
     let ground = terrain.sample(thing.at.x, thing.at.y).0;
@@ -639,8 +660,10 @@ mod tests {
                 for z in c.1 - 1..=c.1 + 1 {
                     for &j in near.get(&(x, z)).into_iter().flatten() {
                         let u = &terrain.things[j];
+                        // (Graves stand in rows, side by side.)
+                        let rows = graves::is_grave(t.kind) && graves::is_grave(u.kind);
                         assert!(
-                            i == j || t.at.distance(u.at) >= reach(t) + reach(u) - 0.01,
+                            i == j || rows || t.at.distance(u.at) >= reach(t) + reach(u) - 0.01,
                             "{t:?} on {u:?}"
                         );
                     }
@@ -680,10 +703,10 @@ mod tests {
             .max_by_key(|&c| things.by_chunk[c].len())
             .unwrap();
         let start = std::time::Instant::now();
-        let (mut mesh, mut small) = Default::default();
+        let (mut mesh, mut low, mut small) = Default::default();
         for _ in 0..10 {
-            (mesh, small) = Default::default();
-            things.mesh(&terrain, chunk, &mut mesh, &mut small, true);
+            (mesh, low, small) = Default::default();
+            things.mesh(&terrain, chunk, &mut mesh, &mut low, &mut small, true);
         }
         let ms = start.elapsed().as_secs_f32() * 100.0;
         let with: Vec<usize> = (0..terrain.chunk_count())
@@ -691,15 +714,16 @@ mod tests {
             .map(|c| {
                 let mut m = FlatMesh::default();
                 let mut n = FlatMesh::default();
-                things.mesh(&terrain, c, &mut m, &mut n, true);
-                m.triangles() + n.triangles()
+                let mut o = FlatMesh::default();
+                things.mesh(&terrain, c, &mut m, &mut o, &mut n, true);
+                m.triangles() + n.triangles() + o.triangles()
             })
             .collect();
         println!(
             "densest chunk {chunk}: {} things, {} triangles, built in {ms:.2} ms; {} chunks \
              with things, {:.0} triangles on average, {} in all",
             things.by_chunk[chunk].len(),
-            FlatMesh::triangles(&mesh) + FlatMesh::triangles(&small),
+            FlatMesh::triangles(&mesh) + FlatMesh::triangles(&low) + FlatMesh::triangles(&small),
             with.len(),
             with.iter().sum::<usize>() as f32 / with.len() as f32,
             with.iter().sum::<usize>()

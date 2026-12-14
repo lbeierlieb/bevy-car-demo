@@ -42,6 +42,8 @@ pub enum PlantKind {
     Fruit = 3,
     /// A slim tree on a stream's bank.
     Bank = 4,
+    /// A cemetery's thuja or cypress column.
+    Column = 5,
 }
 
 /// What a house is for the gardens.

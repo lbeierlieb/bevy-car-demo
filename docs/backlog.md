@@ -79,6 +79,11 @@ settled with the user.
   looks; untagged towers' designs (by `cables`) and heights, poles' heights hashed; the
   poles the bake adds in minor lines' spans over `LONGEST_MINOR` (the map misses them);
   supports raised for the clearance (some towers by up to about 19 m).
+- Pitches and cemeteries (`tools/bake/src/sport.rs`, `cemetery.rs`, `src/things/sport.rs`,
+  `graves.rs`): untagged surfaces by sport, the soccer field's margin and youth and mini
+  goals by its size, floodlights on 40 % of full pitches (`FLOODLIT`), artificial turf's
+  grip (`Surface::Turf`); the graves' layout (`BLOCK`, `SLOT`, the shares), looks and
+  colours, the cemetery's lawn colour.
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street
@@ -271,6 +276,13 @@ Map, water, scenery:
   few poles (OSM maps no low-voltage lines) (`tools/bake/src/power.rs`).
 - Tall things and their aviation lights aren't drawn beyond the sky dome (900 m): a
   turbine's lights would be seen for kilometres at night (`src/things/tall.rs`).
+- Pitches: floodlights aren't lit at night; no ball-stop nets behind goals unless mapped
+  as barriers; no mowing stripes; pitches and cemeteries mapped as multipolygons aren't
+  read (Gerach has none); the map (M) shows neither their ground nor graves
+  (`tools/bake/src/sport.rs`, `src/things/sport.rs`).
+- Cemeteries: one main path from the gate along an axis of the fitted rectangle (an
+  odd-shaped cemetery keeps lawn where it doesn't reach); no hedges along the paths; a
+  Jewish cemetery's graves look like the others (`tools/bake/src/cemetery.rs`).
 
 - Bus shelters mapped as buildings (`amenity=shelter` + `building`) are drawn as plain
   buildings, and some mapped bus shelters stand at railway platforms, away from a road

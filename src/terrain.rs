@@ -27,6 +27,7 @@ pub mod lots;
 #[cfg(test)]
 mod mask_tests;
 mod mesh;
+pub mod patches;
 mod rails;
 mod ribbons;
 mod road;
@@ -41,6 +42,7 @@ pub use drives::{Drive, DriveKind};
 pub use file::fingerprint;
 pub use lots::Lot;
 pub use mesh::{FlatMesh, ground_color, hash};
+pub use patches::Patch;
 pub use rails::{LevelCrossing, RailLine};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
@@ -165,6 +167,10 @@ pub struct Terrain {
     /// chunk.
     pub drives: Vec<Drive>,
     drive_grid: lots::LotGrid,
+    /// The sport pitches, running tracks and cemeteries' paths (`patches.rs`), and which
+    /// reach into each chunk.
+    pub patches: Vec<Patch>,
+    patch_grid: lots::LotGrid,
     /// The gates in the front fences (before the doors).
     pub gates: Vec<Vec2>,
     /// The things in the gardens (`crate::things`).
@@ -387,6 +393,8 @@ pub enum PlantKind {
     Fruit = 3,
     /// A slim tree on a stream's bank (alder, willow).
     Bank = 4,
+    /// A narrow column of a conifer (a cemetery's thuja or cypress).
+    Column = 5,
 }
 
 impl PlantKind {
@@ -397,6 +405,7 @@ impl PlantKind {
             Self::Broadleaf,
             Self::Fruit,
             Self::Bank,
+            Self::Column,
         ]
         .get(usize::from(byte))
         .copied()
@@ -1014,6 +1023,8 @@ impl Terrain {
                 lot.kind.surface()
             } else if let Some(drive) = self.drive_at(p) {
                 drive.kind.surface()
+            } else if let Some(patch) = self.patch_at(p) {
+                patch.drives_as()
             } else {
                 land_surface(self.cell_class(x, z))
             };

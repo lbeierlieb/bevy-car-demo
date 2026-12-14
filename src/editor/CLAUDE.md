@@ -217,6 +217,30 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   checks Gerach (counts, the supports, every wire's clearance, circuits keeping their
   side); the game's forest keeps a corridor clear under every span; costs:
   `power_cost` (ignored).
+- **Sport pitches** (`tools/bake/src/sport.rs`, its header has the rules; the game's
+  `src/terrain/patches.rs`, `src/things/sport.rs`): each `leisure=pitch` and running
+  track is a patch of ground of its own in the terrain file (`Terrain::patches`, file
+  version 42: what for, surface, the fitted rectangle, a track's inner edge and lanes,
+  the outline), cut into the terrain's triangles in its surface's colour like a parking
+  lot and driving as it (`Patch::drives_as`: grass, `Surface::Turf` a little worse, clay
+  as gravel, sand as dirt, tartan paved); its land use stays the cell's. Its lines are
+  paint (the chunk's paint mesh, `Terrain::drape` lays them on the ground's triangles),
+  its goals, nets, hoops and floodlight masts things of the one list (`thing::SPORT` on),
+  solid by their box. Where the lines and the things go is `format::pitch` (`soccer`,
+  `tennis`, `court`), shared, so the bake and the game agree. The open country keeps off
+  pitches. User's decisions: goals and nets solid, lines paint only.
+  `gerachs_pitches_are_painted_furnished_and_drivable` checks Gerach.
+- **Cemeteries** (`tools/bake/src/cemetery.rs`, its header has the rules; drawn by
+  `src/things/graves.rs`): a land use class of their own (`class::CEMETERY`, over any
+  other); a main gravel path from the gate and side paths across it (patches too), graves
+  in rows two back to back between them (things `thing::GRAVES` on: single, double, urn;
+  their looks hashed from the cemetery's id), thuja columns by the main path
+  (`PlantKind::Column`) and an old broadleaf or two. User's decisions: graves solid (a
+  cemetery is closed to cars in effect), no people. Graves keep off the outline (its
+  wall), buildings (chapels), paths and roads and the trees; among each other they stand
+  in rows (`Placer::why_not_among`). They're drawn cheaply into the chunk's `Small` layer
+  (no shadows, seen from afar); costs: `things_cost` (ignored; a cemetery's chunk is the
+  densest). `gerachs_graves_stand_in_their_cemeteries_and_are_solid` checks Gerach.
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,

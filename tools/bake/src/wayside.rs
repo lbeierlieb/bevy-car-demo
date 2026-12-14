@@ -131,13 +131,17 @@ pub struct Placer<'a> {
     pub inside: &'a dyn Fn(Point) -> bool,
     /// The bridges' segments with their half widths.
     bridges: Vec<(Point, Point, f64)>,
-    /// The objects placed so far, with their reach, in cells.
-    taken: HashMap<(i64, i64), Vec<(Point, f64)>>,
+    /// The objects placed so far, with their reach and kind (`u8::MAX`: room kept for
+    /// something else, `reserve`), in cells.
+    taken: HashMap<(i64, i64), Vec<Taken>>,
     /// How far from its node an object in the open may move (m; `SEARCH` unless set).
     pub search: f64,
 }
 
 const CELL: f64 = 8.0;
+
+/// A placed object's middle, reach and kind.
+type Taken = (Point, f64, u8);
 
 fn cell(p: Point) -> (i64, i64) {
     ((p.0 / CELL).floor() as i64, (p.1 / CELL).floor() as i64)
@@ -168,7 +172,7 @@ fn road_room(road: &Road) -> f64 {
 /// The nearest point of a road within `NEAR` of `p` (its edge's distance, the road, the
 /// point on its centreline and its direction there), roads for cars before paths (but
 /// rails and sidewalks).
-fn road_by(roads: &[Road], p: Point) -> Option<(f64, usize, Point, Point)> {
+pub fn road_by(roads: &[Road], p: Point) -> Option<(f64, usize, Point, Point)> {
     let mut best: [Option<(f64, usize, Point, Point)>; 2] = [None, None];
     for (r, road) in roads.iter().enumerate() {
         if road.kind == RoadKind::Water
@@ -233,6 +237,12 @@ impl<'a> Placer<'a> {
 
     /// Why `t` can't stand where it is, if it can't.
     pub fn why_not(&self, t: &Thing) -> Option<&'static str> {
+        self.why_not_among(t, |_| false)
+    }
+
+    /// The same, but objects of the kinds `beside` says may stand as near as they like
+    /// (graves in their rows).
+    pub fn why_not_among(&self, t: &Thing, beside: impl Fn(u8) -> bool) -> Option<&'static str> {
         let map = self.map;
         if (self.races.iter()).any(|r| (r.0 - t.at.0).hypot(r.1 - t.at.1) < RACE) {
             return Some("a race's grid or checkpoint");
@@ -241,8 +251,8 @@ impl<'a> Placer<'a> {
         let (cx, cz) = cell(t.at);
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
-                for &(q, r) in self.taken.get(&(x, z)).into_iter().flatten() {
-                    if (q.0 - t.at.0).hypot(q.1 - t.at.1) < r + reach + APART {
+                for &(q, r, kind) in self.taken.get(&(x, z)).into_iter().flatten() {
+                    if !beside(kind) && (q.0 - t.at.0).hypot(q.1 - t.at.1) < r + reach + APART {
                         return Some("another object");
                     }
                 }
@@ -279,11 +289,21 @@ impl<'a> Placer<'a> {
         None
     }
 
-    fn take(&mut self, t: &Thing) {
+    /// Keeps `t`'s room: what's placed after keeps off it.
+    pub fn take(&mut self, t: &Thing) {
+        self.taken.entry(cell(t.at)).or_default().push((
+            t.at,
+            thing::REACH[t.kind as usize],
+            t.kind,
+        ));
+    }
+
+    /// Keeps room of `reach` round `at` for something not in the things list (a tree).
+    pub fn reserve(&mut self, at: Point, reach: f64) {
         self.taken
-            .entry(cell(t.at))
+            .entry(cell(at))
             .or_default()
-            .push((t.at, thing::REACH[t.kind as usize]));
+            .push((at, reach, u8::MAX));
     }
 
     /// The things of `pieces` round `at` with `axis`.

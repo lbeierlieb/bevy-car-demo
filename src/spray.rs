@@ -282,6 +282,8 @@ fn rates(surface: Surface, speed: f32, sliding: f32) -> [f32; 2] {
         Surface::Dirt => [10.0 * roll + 18.0 * slide, 14.0 * roll + 60.0 * slide],
         Surface::Field | Surface::Forest => [3.0 * roll + 6.0 * slide, 22.0 * roll + 80.0 * slide],
         Surface::Grass => [1.0 * roll + 3.0 * slide, 14.0 * roll + 50.0 * slide],
+        // (Rubber crumbs from the turf.)
+        Surface::Turf => [0.5 * roll + 1.5 * slide, 6.0 * roll + 30.0 * slide],
         Surface::Water => [12.0 * roll + 10.0 * slide, 60.0 * roll + 40.0 * slide],
     }
 }
@@ -340,6 +342,7 @@ fn particle(
                 }
                 Surface::Water => (rgb(200, 215, 225, 0.5), 0.035, 1.0),
                 Surface::Forest => (rgb(80, 62, 42, 1.0), 0.045, 1.5),
+                Surface::Turf => (rgb(30, 32, 30, 1.0), 0.02, 1.2),
                 _ => (rgb(110, 85, 58, 1.0), 0.045, 1.5),
             };
             // Off the tread behind the wheel, up and back: with the slip, and more the
