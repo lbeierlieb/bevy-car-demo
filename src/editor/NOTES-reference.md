@@ -234,6 +234,22 @@ Building a chunk (`chunk_build_costs`, the 36 chunks' mean): about 8.1 ms, of it
 ground 4.25 ms; before the memory diet 7.9 and 4.1 (the lookups through the smaller
 structures: the road grid's runs, heights in centimetres).
 
+**Streamed** (`stream_sizes`, ignored, release-dev; see "Streaming the map" in the notes):
+
+| What | Held | Peak | Time |
+|---|---|---|---|
+| `Terrain::split` (all the files, compressed) | 90 MiB | 110 MiB | 11.5 s |
+| `Terrain::from_layer`, no group here | 41.5 MiB | 146 MiB | 0.61 s |
+| the layer and the 16 groups round the spawn (256 chunks), with obstacles (55 k) | 59.5 MiB | 146 MiB | 0.80 s |
+| `add_group` one more (far off: the obstacles' grid stretches to it) | 10.7 MiB | 24 MiB | 0.04 s |
+| `evict_group` | −10.7 MiB | | 0.02 s |
+| the whole map, `parse` and `obstacles::build` (1.77 M) | 321 MiB | 340 MiB | 3.3 s |
+
+Files: 861 groups, median 52 KB, the largest 324 KB, together 51.7 MiB (152 MiB
+inflated); the layer 6.6 MiB (11.5 MiB inflated). The layer's peak is `find_meetings` and
+`join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
+6.5.
+
 ## Mapping guide: the tags the bake reads
 
 `bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,

@@ -14,8 +14,8 @@ pub struct Corner {
     pub points: Vec<Vec3>,
     /// How many pieces each spoke is divided into, and per spoke the heights at its
     /// division points, from the first point out (empty: the fan's flat triangles).
-    divisions: usize,
-    spokes: Vec<Vec<f32>>,
+    pub(super) divisions: usize,
+    pub(super) spokes: Vec<Vec<f32>>,
 }
 
 impl Corner {

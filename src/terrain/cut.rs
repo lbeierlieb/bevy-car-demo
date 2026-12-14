@@ -252,7 +252,7 @@ impl RoadRibbons {
     /// The ground of one chunk, flat-shaded, with the roads on the ground cut out (with
     /// `crops` drawn, their fields as grass: `land_color`).
     pub fn ground_mesh(&self, terrain: &Terrain, index: usize, crops: bool, mesh: &mut FlatMesh) {
-        if !terrain.has_chunk(index) {
+        if !terrain.chunk_resident(index) {
             return;
         }
         let cover = self.cover(terrain, index);
@@ -290,7 +290,9 @@ impl RoadRibbons {
         cover: &Cover,
         mesh: &mut FlatMesh,
     ) {
-        let chunk = terrain.chunk(index);
+        let Some(chunk) = terrain.chunk(index) else {
+            return;
+        };
         let (s, m) = (chunk.step, cover.m);
         let per_side = terrain.chunks_x();
         let (ix0, iz0) = (
@@ -442,10 +444,10 @@ impl RoadRibbons {
 
     /// The roads on the ground and the corners over a chunk, as drawn.
     fn cover(&self, terrain: &Terrain, index: usize) -> Cover {
-        let chunk = terrain.chunk(index);
+        let step = terrain.chunk_step(index);
         let (lo, hi) = terrain.chunk_bounds(index);
-        let m = terrain.chunk_cells / chunk.step;
-        let mut cover = Cover::new(lo.as_dvec2(), (terrain.cell * chunk.step as f32) as f64, m);
+        let m = terrain.chunk_cells / step;
+        let mut cover = Cover::new(lo.as_dvec2(), (terrain.cell * step as f32) as f64, m);
         let per_side = terrain.chunks_x();
         let rows = terrain.chunk_count() / per_side;
         let (cx, cz) = (index % per_side, index / per_side);

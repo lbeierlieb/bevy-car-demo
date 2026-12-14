@@ -137,7 +137,49 @@ backlog).
    2. **Streaming the raw map data on the web** in groups of 4 × 4 chunks, served by
       nginx as static files under the map's fingerprint; each group carries the margin
       of what reaches in from its neighbours (roads, shapes, fences), so meshes have no
-      seams and collisions match the server's; a small whole-map layer beside them.
+      seams and collisions match the server's; a small whole-map layer beside them. In
+      three steps:
+      - **9.2a, the data side** (done): `Terrain::split` (the server's `split DIR`), a
+        streamed `Terrain` (`from_layer`, `add_groups`, `evict_group`) answering on the
+        chunks here as the whole map, to the bit; see "Streaming the map" in
+        `src/editor/CLAUDE.md`, sizes and memory in the reference's "The map in memory".
+      - **9.2b**: the whole-map consumers moved to the layer or to per-group data.
+      - **9.2c**: the web fetcher, joins waiting for their ring, prefetch, a missing
+        chunk holding the prediction, nginx and `nix/module.nix`.
+
+      **For 9.2b / 9.2c** (what 9.2a leaves):
+      - Ready: the files and their reading (never a panic), the streamed `Terrain` with
+        its road grid and obstacles per group, `Terrain::settled` (where a car steps as
+        the server's), `resident`, `chunk_resident`, `watch_missing`, `groups_near`,
+        `group_chunks`, `groups_here`, `Terrain::id`. Native and server unchanged
+        (obstacles and `ground_cost`'s sum the same as before, `chunk_build_costs` 8.1 ms).
+      - 9.2b's consumers that still read the whole map (on a streamed one they see only
+        what's here, `MISSING` heights elsewhere): the map view's image (`map.rs`), the
+        barricades' drawing (`edge.rs`'s plugin samples the ground), traffic lights'
+        heads (`traffic::lights`, the network), tall things' far copies and aviation
+        lights (`things/tall.rs`' `spawn`, all at startup, hashed by index), the wires
+        (`things/wires.rs`: placed supports' ground), the railway (`rail`), the audio's
+        places (churches are buildings: per group now), lanterns (`lanterns.rs`, searched
+        whole each frame), the scenery's `Parts` (made once from the terrain: must be made
+        again, or per group, as groups come and go; its chunk meshes already match, the
+        `piers` of chunks not here are wrong but drawn only with them), the forest's
+        `RoadMask` over the whole map (`Forest::within` makes a window), the delineators,
+        parked cars (`traffic::parked`: from all drives, must agree with the server's; and
+        every `add_group`/`evict_group` makes the obstacles anew without them, so they must
+        be put back with `with_parked`), `Spawn::for_map`, anything else that loops over
+        every chunk or a whole list at startup. Anything hashed by an item's place must
+        hash by `Terrain::id` (fixed: plants' and things' looks).
+      - 9.2c: serve `DIR/<fingerprint>/` (`stream::folder`, `LAYER`, `group_file`) from
+        the server's map (`server [--map file] split DIR` at deploy); the game reads
+        `MapIs`'s fingerprint, fetches the layer, then groups by distance (`groups_near`)
+        with `add_groups` (several at once is one rebuild); a car steps only where
+        `settled(p, radius)` (else the prediction holds). Costs natively: `from_layer`
+        0.6 s with a 146 MiB peak (`find_meetings`/`join_ends` over every road point: the
+        layer could carry `meets` and `joins` instead), `add_group` 40 ms (wasm about
+        twice: a frame's hitch; the obstacles' and road grid's rebuild is over every group
+        here), so batch them and evict beyond the ring. The obstacles' grid is uniform
+        over the boxes' extent: groups far apart (a prefetch at a far rescue) stretch it
+        (10 MiB for one far group); a sparse grid would fix that if it matters.
    3. **A Web Worker** (the same wasm file, a second entry point, the compiled module
       passed to it) fetches the groups and builds the chunk meshes, handing them to the
       main thread as transferable buffers; the main thread only reads physics data near

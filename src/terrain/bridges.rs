@@ -72,27 +72,35 @@ impl Terrain {
     /// `PIER_SPAN`, evenly spaced, each moved along the bridge (by up to a third of a span)
     /// to keep `PIER_CLEAR` off what's under it.
     pub fn piers(&self) -> Vec<Pier> {
-        let mut piers = Vec::new();
-        let bridges = self
-            .roads
-            .iter()
-            .filter(|r| r.bridge && r.path && r.kind != RoadKind::Water);
-        for road in bridges {
+        (self.pier_places())
+            .filter_map(|(r, k)| self.pier(r, k))
+            .collect()
+    }
+
+    /// Where piers may stand, in order: (foot bridge, which of its inner span ends).
+    pub(crate) fn pier_places(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let bridges = (self.roads.iter().enumerate())
+            .filter(|(_, r)| r.bridge && r.path && r.kind != RoadKind::Water);
+        bridges.flat_map(|(r, road)| {
             let total = road.along[road.along.len() - 1];
             let spans = (total / PIER_SPAN).ceil() as usize;
-            let room = total / spans as f32 / 3.0;
-            for k in 1..spans {
-                let want = total * k as f32 / spans as f32;
-                let offsets = (0..=(room / 0.5) as usize)
-                    .flat_map(|j| [j as f32 * 0.5, -(j as f32) * 0.5])
-                    .skip(1);
-                let pier = std::iter::once(0.0)
-                    .chain(offsets)
-                    .find_map(|s| self.pier_at(road, want + s));
-                piers.extend(pier);
-            }
-        }
-        piers
+            (1..spans).map(move |k| (r, k))
+        })
+    }
+
+    /// The pier at place (`r`, `k`) of `pier_places`, if there's room for it.
+    pub(crate) fn pier(&self, r: usize, k: usize) -> Option<Pier> {
+        let road = &self.roads[r];
+        let total = road.along[road.along.len() - 1];
+        let spans = (total / PIER_SPAN).ceil() as usize;
+        let room = total / spans as f32 / 3.0;
+        let want = total * k as f32 / spans as f32;
+        let offsets = (0..=(room / 0.5) as usize)
+            .flat_map(|j| [j as f32 * 0.5, -(j as f32) * 0.5])
+            .skip(1);
+        std::iter::once(0.0)
+            .chain(offsets)
+            .find_map(|s| self.pier_at(road, want + s))
     }
 
     /// A pier `s` metres along `road`, if there's room for it below.

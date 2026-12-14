@@ -29,7 +29,10 @@ impl Terrain {
         if sides.is_empty() {
             return;
         }
-        let s = self.chunk(index).step;
+        if !self.chunk_resident(index) {
+            return;
+        }
+        let s = self.chunk_step(index);
         let bottom = self.edge_low() - SKIRT_BELOW;
         for (points, out) in sides {
             let points: Vec<_> = points.into_iter().step_by(s).collect();
@@ -80,8 +83,11 @@ impl Terrain {
         .collect()
     }
 
-    /// The lowest ground on the map's outline (m).
-    fn edge_low(&self) -> f32 {
+    /// The lowest ground on the map's outline (m; a streamed map's as the whole map's).
+    pub(super) fn edge_low(&self) -> f32 {
+        if let Some(stream) = &self.stream {
+            return stream.edge_low();
+        }
         (0..self.chunk_count())
             .filter(|&i| self.layout.edge[i] == super::NEAR_EDGE)
             .flat_map(|i| self.outer_sides(i))

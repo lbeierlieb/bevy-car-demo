@@ -28,80 +28,208 @@ impl Plugin for ObstaclesPlugin {
 /// bottom, so nothing slips under them) and the foot bridges' piers.
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
-    for (i, building) in terrain.buildings.iter().enumerate() {
+    each(terrain, &Which::All, &mut |_, b| boxes.push(b));
+    Obstacles::new(boxes, CELL)
+}
+
+/// The grid of a streamed map's obstacles from its boxes with their keys (sorted and
+/// without repeats: the whole map's boxes in `build`'s order, those here).
+pub(crate) fn grid(boxes: Vec<Upright>) -> Obstacles {
+    Obstacles::new(boxes, CELL)
+}
+
+/// A box's place in `build`'s order: what made it (houses, trees, parapets, piers, fences,
+/// lanterns, things, barricades), which of those on the whole map (a chunk for trees),
+/// which of its boxes.
+pub(crate) type Key = (u8, u32, u32);
+
+/// Which of the map's obstacles `each` makes: all (a whole map), or for a streamed map
+/// those of what a group brought (by their places in the terrain's lists, and its
+/// chunks' trees), or those of the whole-map layer (parapets, piers, barricades).
+pub(crate) enum Which<'a> {
+    All,
+    Group {
+        buildings: &'a [usize],
+        fences: &'a [usize],
+        lanterns: &'a [usize],
+        things: &'a [usize],
+        chunks: &'a [usize],
+    },
+    Layer,
+}
+
+/// The obstacles `which` says, each with its key, into `out`. On a streamed map one
+/// whose making needed ground that isn't here is left out (made again once that's here,
+/// `stream`), so every box made is the whole map's. Returns whether none was left out.
+pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Upright)) -> bool {
+    use crate::terrain::List;
+    let streamed = terrain.is_streamed();
+    // Makes one thing's boxes; on a streamed map only if no ground it needed is missing.
+    // (Its boxes are numbered on from the key's third part.)
+    let mut made = Vec::new();
+    let mut complete = true;
+    let mut item = |key: Key, make: &mut dyn FnMut(&mut Vec<Upright>)| {
+        made.clear();
+        if streamed {
+            let ((), missed) = crate::terrain::watch_missing(|| make(&mut made));
+            if missed {
+                complete = false;
+                return;
+            }
+        } else {
+            make(&mut made);
+        }
+        for (k, b) in made.drain(..).enumerate() {
+            out((key.0, key.1, key.2 + k as u32), b);
+        }
+    };
+    let all = |n: usize| (0..n).collect::<Vec<usize>>();
+    let (buildings, fences, lanterns, things, chunks, layer) = match which {
+        Which::All => (
+            all(terrain.buildings.len()),
+            all(terrain.fences.len()),
+            all(terrain.lanterns.len()),
+            all(terrain.things.len()),
+            (0..terrain.chunk_count()).collect(),
+            true,
+        ),
+        Which::Group {
+            buildings,
+            fences,
+            lanterns,
+            things,
+            chunks,
+        } => (
+            buildings.to_vec(),
+            fences.to_vec(),
+            lanterns.to_vec(),
+            things.to_vec(),
+            chunks.to_vec(),
+            false,
+        ),
+        Which::Layer => Default::default(),
+    };
+    let layer = layer || matches!(which, Which::Layer);
+    for i in buildings {
+        let building = &terrain.buildings[i];
+        let key = (0, terrain.id(List::Buildings, i) as u32, 0);
         // A building of the survey's shape: boxes following its footprint (once, by the
         // building whose looks it takes).
         if let Some(s) = building.shape {
             let shape = &terrain.shapes[s as usize];
             if shape.building == i {
-                boxes.extend(crate::buildings::solids(terrain, shape));
+                item(key, &mut |made| {
+                    made.extend(crate::buildings::solids(terrain, shape));
+                });
             }
             continue;
         }
-        if let Some(shell) = Shell::of(terrain, building) {
-            let f = &shell.footprint;
-            boxes.push(Upright {
-                center: f.center,
-                half: Vec2::new(f.length, f.width) / 2.0,
-                bottom: shell.bottom,
-                top: shell.top + shell.roof_rise(),
-                angle: f.axis.to_angle(),
+        item(key, &mut |made| {
+            if let Some(shell) = Shell::of(terrain, building) {
+                let f = &shell.footprint;
+                made.push(Upright {
+                    center: f.center,
+                    half: Vec2::new(f.length, f.width) / 2.0,
+                    bottom: shell.bottom,
+                    top: shell.top + shell.roof_rise(),
+                    angle: f.axis.to_angle(),
+                });
+            }
+        });
+    }
+    if !chunks.is_empty() {
+        let forest = if streamed {
+            let (lo, hi) = (chunks.iter())
+                .map(|&c| terrain.chunk_bounds(c))
+                .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), (a, b)| {
+                    (lo.min(a), hi.max(b))
+                });
+            Forest::within(terrain, lo, hi)
+        } else {
+            Forest::new(terrain)
+        };
+        for chunk in chunks {
+            item((1, chunk as u32, 0), &mut |made| {
+                for tree in forest.trees(terrain, chunk) {
+                    if let Some((radius, height)) = tree.trunk() {
+                        made.push(Upright {
+                            center: tree.ground.xz(),
+                            half: Vec2::splat(radius),
+                            bottom: tree.ground.y - 0.5,
+                            top: tree.ground.y + height,
+                            angle: 0.0,
+                        });
+                    }
+                }
             });
         }
     }
-    let forest = Forest::new(terrain);
-    for chunk in 0..terrain.chunk_count() {
-        for tree in forest.trees(terrain, chunk) {
-            if let Some((radius, height)) = tree.trunk() {
-                boxes.push(Upright {
-                    center: tree.ground.xz(),
-                    half: Vec2::splat(radius),
-                    bottom: tree.ground.y - 0.5,
-                    top: tree.ground.y + height,
-                    angle: 0.0,
-                });
+    if layer {
+        for (r, road) in terrain.roads.iter().enumerate() {
+            if !road.bridge || road.kind == RoadKind::Water {
+                continue;
             }
+            item((2, r as u32, 0), &mut |made| {
+                let edge = |i: usize| road.heights[i] - road.crown * road.width / 2.0;
+                let n = road.points.len();
+                for i in (0..n - 1).step_by(2) {
+                    let j = (i + 2).min(n - 1);
+                    let (a, b) = (road.points[i], road.points[j]);
+                    let axis = (b - a).normalize_or_zero();
+                    let (low, high) = (edge(i).min(edge(j)), edge(i).max(edge(j)));
+                    for out in [axis.perp(), -axis.perp()] {
+                        made.push(Upright {
+                            center: (a + b) / 2.0 + out * (road.width + PARAPET_WIDTH) / 2.0,
+                            half: Vec2::new(a.distance(b) / 2.0, PARAPET_WIDTH / 2.0),
+                            bottom: low - DECK_DEPTH,
+                            top: high + PARAPET_HEIGHT,
+                            angle: axis.to_angle(),
+                        });
+                    }
+                }
+            });
+        }
+        let places: Vec<(usize, usize)> = terrain.pier_places().collect();
+        for (k, (r, at)) in places.into_iter().enumerate() {
+            item((3, k as u32, 0), &mut |made| {
+                made.extend(terrain.pier(r, at).map(|pier| pier.solid()));
+            });
         }
     }
-    for road in terrain
-        .roads
-        .iter()
-        .filter(|r| r.bridge && r.kind != RoadKind::Water)
-    {
-        let edge = |i: usize| road.heights[i] - road.crown * road.width / 2.0;
-        let n = road.points.len();
-        for i in (0..n - 1).step_by(2) {
-            let j = (i + 2).min(n - 1);
-            let (a, b) = (road.points[i], road.points[j]);
-            let axis = (b - a).normalize_or_zero();
-            let (low, high) = (edge(i).min(edge(j)), edge(i).max(edge(j)));
-            for out in [axis.perp(), -axis.perp()] {
-                boxes.push(Upright {
-                    center: (a + b) / 2.0 + out * (road.width + PARAPET_WIDTH) / 2.0,
-                    half: Vec2::new(a.distance(b) / 2.0, PARAPET_WIDTH / 2.0),
-                    bottom: low - DECK_DEPTH,
-                    top: high + PARAPET_HEIGHT,
-                    angle: axis.to_angle(),
-                });
-            }
-        }
-    }
-    boxes.extend(terrain.piers().iter().map(|pier| pier.solid()));
-    for (i, fence) in terrain.fences.iter().enumerate() {
-        for piece in fences::pieces(fence, i) {
-            boxes.push(fences::solid(terrain, fence, &piece));
+    for i in fences {
+        let fence = &terrain.fences[i];
+        let id = terrain.id(List::Fences, i) as u32;
+        for (k, piece) in fences::pieces(fence, i).iter().enumerate() {
+            // (A fence's pieces each on their own: a long one's reach far.)
+            item((4, id, k as u32), &mut |made| {
+                made.push(fences::solid(terrain, fence, piece));
+            });
         }
     }
     // The street lanterns' poles.
-    boxes.extend(
-        (terrain.lanterns.iter().filter(|l| !l.wall))
-            .map(|lantern| crate::lanterns::solid(terrain, lantern)),
-    );
+    for i in lanterns {
+        let lantern = &terrain.lanterns[i];
+        if !lantern.wall {
+            item((5, terrain.id(List::Lanterns, i) as u32, 0), &mut |made| {
+                made.push(crate::lanterns::solid(terrain, lantern));
+            });
+        }
+    }
     // The placed things.
-    boxes.extend((terrain.things.iter()).map(|thing| crate::things::solid(terrain, thing)));
+    for i in things {
+        item((6, terrain.id(List::Things, i) as u32, 0), &mut |made| {
+            made.push(crate::things::solid(terrain, &terrain.things[i]));
+        });
+    }
     // The barricades closing the roads near the map's edge, solid for every car.
-    boxes.extend((terrain.edge_barricades().iter()).map(|barricade| barricade.solid(terrain)));
-    Obstacles::new(boxes, CELL)
+    if layer {
+        for (k, barricade) in terrain.edge_barricades().iter().enumerate() {
+            item((7, k as u32, 0), &mut |made| {
+                made.push(barricade.solid(terrain))
+            });
+        }
+    }
+    complete
 }
 
 #[cfg(test)]

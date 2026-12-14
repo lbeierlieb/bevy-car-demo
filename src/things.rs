@@ -114,7 +114,8 @@ impl Things {
             } else {
                 &mut *out.fine
             };
-            draw(terrain, thing, i as u32, mesh, detailed);
+            let id = terrain.id(crate::terrain::List::Things, i);
+            draw(terrain, thing, id as u32, mesh, detailed);
         }
     }
 }

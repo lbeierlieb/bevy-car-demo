@@ -56,6 +56,7 @@ impl Terrain {
             fences: Default::default(),
             obstacles: Obstacles::default(),
             fingerprint: 0,
+            stream: None,
         }
     }
 

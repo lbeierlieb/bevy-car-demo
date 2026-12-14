@@ -871,6 +871,50 @@ fn spawn_chunk(
 mod tests {
     use super::*;
 
+    /// A chunk built from a streamed map (its group and those round it here: see
+    /// `terrain::stream`) is the one built from the whole map, mesh for mesh, to the bit:
+    /// all the chunks of every 40th group of Gerach (some 350 chunks of every kind:
+    /// villages, forest, fields, the motorway, the map's edge).
+    #[test]
+    fn a_streamed_chunk_is_built_as_from_the_whole_map() {
+        use crate::terrain::stream::tests::{gerach, streamed};
+        let (whole, _) = gerach();
+        let whole_parts = Parts::new(whole);
+        let options = Options {
+            detailed: true,
+            crops: true,
+        };
+        let same = |a: &Built, b: &Built, index: usize| {
+            assert_eq!(
+                a.origin.to_array().map(f32::to_bits),
+                b.origin.to_array().map(f32::to_bits)
+            );
+            assert_eq!(a.meshes.len(), b.meshes.len(), "chunk {index}'s meshes");
+            for ((la, ma), (lb, mb)) in a.meshes.iter().zip(&b.meshes) {
+                assert_eq!(la, lb, "chunk {index}");
+                let attributes = |m: &Mesh| {
+                    (m.attributes())
+                        .map(|(id, values)| (id.id, values.get_bytes().to_vec()))
+                        .collect::<Vec<_>>()
+                };
+                assert!(attributes(ma) == attributes(mb), "chunk {index}'s {la:?}");
+                assert_eq!(ma.indices(), mb.indices(), "chunk {index}'s {la:?}");
+            }
+        };
+        let mut checked = 0;
+        for g in whole.groups().into_iter().step_by(40) {
+            let part = streamed(|h| h.x.abs_diff(g.x) <= 1 && h.y.abs_diff(g.y) <= 1);
+            let parts = Parts::new(&part);
+            for index in whole.group_chunks(g) {
+                let a = build_chunk(&whole_parts, index, options, Default::default());
+                let b = build_chunk(&parts, index, options, Default::default());
+                same(&a, &b, index);
+                checked += 1;
+            }
+        }
+        assert!(checked > 300, "{checked} chunks");
+    }
+
     #[test]
     fn houses_switch_in_the_middle_of_the_range_without_a_crossfade() {
         let (near, far) = house_ranges(false);

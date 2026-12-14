@@ -662,7 +662,7 @@ fn gerachs_fields_follow_the_photo_and_drive_as_fields() {
     let terrain = Terrain::baked();
     let (mut found, mut cells, mut tinted) = ([None; 4], 0, 0);
     for index in (0..terrain.chunk_count()).filter(|&i| terrain.has_chunk(i)) {
-        let chunk = terrain.chunk(index);
+        let chunk = terrain.chunk(index).unwrap();
         let m = terrain.chunk_cells / chunk.step;
         assert_eq!(chunk.tint.len(), m * m);
         let (x0, z0) = terrain.chunk_corner(chunk);

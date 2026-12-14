@@ -74,11 +74,10 @@ impl Terrain {
     /// own vertices, coloured by land use and slope (with `crops` drawn, their fields as
     /// grass: `land_color`). None for a chunk that's out.
     pub fn ground_mesh(&self, index: usize, crops: bool, mesh: &mut FlatMesh) {
-        if !self.has_chunk(index) {
+        let Some(chunk) = self.chunk_here(index) else {
             return;
-        }
+        };
         let per_side = self.chunks_x();
-        let chunk = self.chunk(index);
         let s = chunk.step;
         let m = self.chunk_cells / s;
         let (cx, cz) = (index % per_side, index / per_side);

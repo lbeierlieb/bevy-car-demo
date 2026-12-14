@@ -1,6 +1,7 @@
 //! The dedicated server (native only): the world without anything to see or hear, run
 //! headless, which players join over WebTransport (see "Multiplayer" in the notes). Its
-//! options are in `USAGE`, which a wrong one prints.
+//! options are in `USAGE`, which a wrong one prints. `split DIR` writes its map split for
+//! the web game's streaming (`terrain::stream`) into `DIR` and exits.
 //!
 //! `--map-players` says who a player sees of the others on their map: nobody (`self`),
 //! the ones within `--map-near` metres (`near`, the default) or everyone (`all`).
@@ -48,7 +49,8 @@ const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key
     [--day-minutes 120] [--day-start 9:00]\n       \
     [--map map.terrain] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off]\n       \
-    server --database URL user add|password|remove NAME | user list";
+    server --database URL user add|password|remove NAME | user list\n       \
+    server [--map map.terrain] split DIR";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -59,6 +61,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(at) = args.iter().position(|arg| arg == "user") {
         std::process::exit(users(&args[..at], &args[at + 1..]));
+    }
+    if let Some(at) = args.iter().position(|arg| arg == "split") {
+        std::process::exit(split(&args[..at], &args[at + 1..]));
     }
     let options = match Options::parse(args.into_iter()) {
         Ok(options) => options,
@@ -318,6 +323,59 @@ impl Options {
             return Err("--telegram-token-file and --telegram-chat-file go together".into());
         }
         Ok(options)
+    }
+}
+
+/// `split DIR`: writes the map (`--map` in `before`, else the built-in one) split for
+/// streaming into `DIR/<fingerprint>/` (`terrain::stream`: the layer and a file per group
+/// of chunks, for a web server to serve). The process's exit code.
+#[cfg(not(target_arch = "wasm32"))]
+fn split(before: &[String], after: &[String]) -> i32 {
+    let mut map = None;
+    let mut args = before.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--map" => map = args.next().cloned(),
+            other => {
+                eprintln!("split: unknown option {other}");
+                return 2;
+            }
+        }
+    }
+    let [dir] = after else {
+        eprintln!("split: into which folder? (split DIR)");
+        return 2;
+    };
+    let file = match &map {
+        Some(path) => match std::fs::read(path) {
+            Ok(file) => file,
+            Err(e) => {
+                eprintln!("--map: {path}: {e}");
+                return 1;
+            }
+        },
+        None => car_sim::terrain::Terrain::built_in(),
+    };
+    let written = car_sim::terrain::Terrain::parse(&file)
+        .and_then(|terrain| terrain.split())
+        .and_then(|split| {
+            split
+                .write(std::path::Path::new(dir))
+                .map_err(|e| format!("{dir}: {e}"))
+                .map(|folder| (folder, split.groups.len()))
+        });
+    match written {
+        Ok((folder, groups)) => {
+            println!(
+                "Wrote the layer and {groups} groups into {}",
+                folder.display()
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("split: {e}");
+            1
+        }
     }
 }
 

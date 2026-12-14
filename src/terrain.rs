@@ -34,6 +34,7 @@ mod rails;
 mod ribbons;
 mod road;
 mod spots;
+pub mod stream;
 #[cfg(test)]
 mod tests;
 pub mod water;
@@ -53,6 +54,7 @@ pub use road::{
     Signals, Zebra, turn,
 };
 pub use spots::Spawn;
+pub use stream::List;
 pub use water::{Water, WaterMesh};
 
 use bridges::bridge_segment;
@@ -212,6 +214,38 @@ pub struct Terrain {
     /// A hash of the baked file it was read from (0 for the test grounds): players on a
     /// server must all drive the same map.
     pub fingerprint: u64,
+    /// For a map streamed in groups of chunks (`stream`): which are here and what each
+    /// brought. `None` for a whole map (every chunk here).
+    stream: Option<std::sync::Arc<stream::Streamed>>,
+}
+
+/// The height a query answers on a chunk of the map that isn't here (a streamed map's,
+/// `stream`): far below any ground, so nothing rests on it. Ask `Terrain::resident` (or
+/// watch with `watch_missing`) before trusting an answer near the resident chunks' edge.
+pub const MISSING: f32 = -1.0e4;
+
+thread_local! {
+    /// Whether a query on this thread touched a chunk that isn't here (`watch_missing`).
+    static MISSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Notes that a query needed a chunk that isn't here.
+#[cold]
+fn note_missing() {
+    MISSED.with(|m| m.set(true));
+}
+
+/// Runs `f` (terrain queries on this thread) and says whether any of them needed a chunk
+/// of the map that isn't here (a streamed map's, `stream`): then what it found may differ
+/// from the whole map's. Never on a whole map.
+pub fn watch_missing<R>(f: impl FnOnce() -> R) -> (R, bool) {
+    let before = MISSED.with(|m| m.replace(false));
+    let value = f();
+    let missed = MISSED.with(|m| m.replace(before));
+    if missed {
+        note_missing();
+    }
+    (value, missed)
 }
 
 /// A list shared by clones (a clone copies a pointer), read as a `Vec`; changing it
@@ -465,6 +499,9 @@ fn rim_vertex(k: usize, n: usize) -> (usize, usize) {
         (n, k - 2 * row - (n - 1) + 1)
     }
 }
+
+/// A chunk's place in `Layout::table` when it isn't here (a streamed map's).
+const HERE_NOT: u32 = u32::MAX;
 
 /// A chunk in `Layout::edge`: off the map.
 const OUT: u8 = 0;
@@ -765,9 +802,37 @@ impl Terrain {
         self.layout.chunks_z
     }
 
-    /// Chunk `index`'s, or for a chunk that's out the nearest one's on the map.
-    fn chunk(&self, index: usize) -> &Chunk {
-        &self.chunks[self.layout.table[index] as usize]
+    /// Chunk `index`'s, or for a chunk that's out the nearest one's on the map; `None` if
+    /// that isn't here (a streamed map's).
+    #[inline]
+    fn chunk(&self, index: usize) -> Option<&Chunk> {
+        match self.layout.table[index] {
+            HERE_NOT => None,
+            slot => Some(&self.chunks[slot as usize]),
+        }
+    }
+
+    /// Chunk `index`'s own, if it's on the map and here.
+    #[inline]
+    fn chunk_here(&self, index: usize) -> Option<&Chunk> {
+        if self.layout.has_index(index) {
+            self.chunk(index)
+        } else {
+            None
+        }
+    }
+
+    /// Whether chunk `index` (of the rectangle) is on the map and here: always on a whole
+    /// map, on a streamed one only while its group is (`stream`).
+    pub fn chunk_resident(&self, index: usize) -> bool {
+        self.chunk_here(index).is_some()
+    }
+
+    /// Whether the ground at (x, z) is here: the chunk it's drawn from (past the map's
+    /// edge the nearest on it) is. Always on a whole map.
+    pub fn resident(&self, x: f32, z: f32) -> bool {
+        let index = self.chunk_at(Vec2::new(x, z));
+        self.layout.table[index] != HERE_NOT
     }
 
     /// A chunk's corner in full-detail cells of the rectangle.
@@ -784,18 +849,29 @@ impl Terrain {
     fn covered(&self, ix: usize, iz: usize) -> Option<f32> {
         let (n, w) = (self.chunk_cells, self.chunks_x());
         let (cx, cz) = ((ix / n).min(w - 1), (iz / n).min(self.chunks_z() - 1));
+        // (A chunk on the map that isn't here is passed over: one beside it has the same
+        // height on the side they share. If none here has it, it's `MISSING`.)
+        let missing = std::cell::Cell::new(false);
         let at = |cx: usize, cz: usize| {
             let i = cz * w + cx;
-            self.layout.has_index(i).then(|| {
-                let chunk = &self.chunks[self.layout.table[i] as usize];
-                chunk.height(ix - cx * n, iz - cz * n, n)
-            })
+            if !self.layout.has_index(i) {
+                return None;
+            }
+            let chunk = self.chunk(i);
+            missing.set(missing.get() || chunk.is_none());
+            chunk.map(|chunk| chunk.height(ix - cx * n, iz - cz * n, n))
         };
         let (left, below) = (ix == cx * n && cx > 0, iz == cz * n && cz > 0);
         at(cx, cz)
             .or_else(|| left.then(|| at(cx - 1, cz)).flatten())
             .or_else(|| below.then(|| at(cx, cz - 1)).flatten())
             .or_else(|| (left && below).then(|| at(cx - 1, cz - 1)).flatten())
+            .or_else(|| {
+                missing.get().then(|| {
+                    note_missing();
+                    MISSING
+                })
+            })
     }
 
     /// The rectangle's full-detail vertex (`ix`, `iz`); one no chunk on the map has is
@@ -804,7 +880,10 @@ impl Terrain {
         let height = self.covered(ix, iz).unwrap_or_else(|| {
             let (n, w) = (self.chunk_cells, self.chunks_x());
             let index = (iz / n).min(self.chunks_z() - 1) * w + (ix / n).min(w - 1);
-            let chunk = self.chunk(index);
+            let Some(chunk) = self.chunk(index) else {
+                note_missing();
+                return MISSING;
+            };
             let (x0, z0) = self.chunk_corner(chunk);
             let (lx, lz) = (ix.clamp(x0, x0 + n) - x0, iz.clamp(z0, z0 + n) - z0);
             chunk.height(lx, lz, n)
@@ -819,8 +898,9 @@ impl Terrain {
     /// The chunk the ground at (x, z) is drawn from, and (x, z) in full-detail cells of
     /// the rectangle, clamped to it: past the map's edge (outside the rectangle, in a
     /// chunk that's out) the nearest chunk on the map, (x, z) clamped to its last cell, so
-    /// the ground there is the edge triangles' planes.
-    fn locate(&self, x: f32, z: f32) -> (&Chunk, f32, f32) {
+    /// the ground there is the edge triangles' planes. `None` if that chunk isn't here.
+    #[inline]
+    fn locate(&self, x: f32, z: f32) -> Option<(&Chunk, f32, f32)> {
         let lo = self.layout.lo;
         // (`max` first: NaN, from a car that blew up, reads as the rectangle's corner.)
         let gx = ((x - lo.x) / self.cell)
@@ -831,18 +911,22 @@ impl Terrain {
             .min(self.cells_z as f32 - 1e-3);
         let n = self.chunk_cells;
         let index = gz as usize / n * self.chunks_x() + gx as usize / n;
-        let chunk = self.chunk(index);
+        let Some(chunk) = self.chunk(index) else {
+            note_missing();
+            return None;
+        };
         if chunk.index == index {
-            return (chunk, gx, gz);
+            return Some((chunk, gx, gz));
         }
         let (x0, z0) = self.chunk_corner(chunk);
         let (x0, z0, end) = (x0 as f32, z0 as f32, n as f32 - 1e-3);
-        (chunk, gx.clamp(x0, x0 + end), gz.clamp(z0, z0 + end))
+        Some((chunk, gx.clamp(x0, x0 + end), gz.clamp(z0, z0 + end)))
     }
 
-    /// The triangle of the rendered mesh that contains (x, z), wound counter-clockwise from above.
-    fn triangle(&self, x: f32, z: f32) -> [Vec3; 3] {
-        let (chunk, gx, gz) = self.locate(x, z);
+    /// The triangle of the rendered mesh that contains (x, z), wound counter-clockwise from
+    /// above; `None` where the chunk isn't here.
+    fn triangle(&self, x: f32, z: f32) -> Option<[Vec3; 3]> {
+        let (chunk, gx, gz) = self.locate(x, z)?;
         let (ix, iz) = (gx as usize, gz as usize);
         let (n, lo) = (self.chunk_cells, self.layout.lo);
         let (x0, z0) = self.chunk_corner(chunk);
@@ -858,11 +942,11 @@ impl Terrain {
         let bc = chunk.splits_bc(ix - x0, iz - z0, n);
         let [first, second] = cell_triangles([a, b, c, d], bc);
         let (u, v) = (gx.fract(), gz.fract());
-        if (bc && u + v < 1.0) || (!bc && u > v) {
+        Some(if (bc && u + v < 1.0) || (!bc && u > v) {
             first
         } else {
             second
-        }
+        })
     }
 
     /// Whether full-detail cell (`ix`, `iz`) of the rectangle is split along its b–c
@@ -876,7 +960,16 @@ impl Terrain {
             return false;
         }
         let index = cz * self.chunks_x() + cx;
-        self.has_chunk(index) && self.chunk(index).splits_bc(ix - cx * n, iz - cz * n, n)
+        if !self.has_chunk(index) {
+            return false;
+        }
+        match self.chunk(index) {
+            Some(chunk) => chunk.splits_bc(ix - cx * n, iz - cz * n, n),
+            None => {
+                note_missing();
+                false
+            }
+        }
     }
 
     /// Makes every vertex on a side two chunks on the map share have one height in both:
@@ -976,8 +1069,11 @@ impl Terrain {
     }
 
     /// The terrain's height and upward normal at (x, z), without the roads on it.
+    /// `MISSING` where the chunk isn't here.
     pub fn land(&self, x: f32, z: f32) -> (f32, Vec3) {
-        let [a, b, c] = self.triangle(x, z);
+        let Some([a, b, c]) = self.triangle(x, z) else {
+            return (MISSING, Vec3::Y);
+        };
         let normal = (b - a).cross(c - a).normalize();
         // Plane through `a`: normal · (p - a) = 0, solved for y.
         let y = a.y - (normal.x * (x - a.x) + normal.z * (z - a.z)) / normal.y;
@@ -997,7 +1093,10 @@ impl Terrain {
     /// The class of the cell (x, z) is in, as the file has it (under a parking lot what's
     /// beneath it).
     fn cell_class(&self, x: f32, z: f32) -> u8 {
-        let (chunk, gx, gz) = self.locate(x, z);
+        // (Where the chunk isn't here, meadow: nothing grows or is drawn on it.)
+        let Some((chunk, gx, gz)) = self.locate(x, z) else {
+            return MEADOW;
+        };
         let (x0, z0) = self.chunk_corner(chunk);
         let m = self.chunk_cells / chunk.step;
         let local = |g: f32, o: usize| (g as usize - o) / chunk.step;
@@ -1018,13 +1117,18 @@ impl Terrain {
     /// full-detail cells along each side (1 is full detail; for a chunk that's out, the
     /// nearest one's on the map).
     pub fn chunk_step(&self, index: usize) -> usize {
-        self.chunk(index).step
+        match self.chunk(index) {
+            Some(chunk) => chunk.step,
+            None => self.stream.as_ref().map_or(1, |s| s.step(index)),
+        }
     }
 
     /// The land's height at (x, z) as its chunk's ground mesh draws it (at the chunk's
     /// resolution, `ground_mesh`), without the roads on it.
     pub fn drawn_land(&self, x: f32, z: f32) -> f32 {
-        let (chunk, gx, gz) = self.locate(x, z);
+        let Some((chunk, gx, gz)) = self.locate(x, z) else {
+            return MISSING;
+        };
         let s = chunk.step;
         let n = self.chunk_cells;
         let (x0, z0) = self.chunk_corner(chunk);

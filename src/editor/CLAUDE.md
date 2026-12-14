@@ -359,7 +359,8 @@ the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRi
 `grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `lots.rs`,
 `drives.rs`, `spots.rs`
 (`Spawn` and where to put a car), `format.rs` (shared with the bake, see "Map
-editing"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
+editing"), `stream.rs` and `stream/` (the map split for streaming, see "Streaming the
+map"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
 allocator and the ignored `map_memory`, what the map and what's built from it take in
 memory and time, and `ground_cost`; re-run it after changing any of them and update the reference's "The map in
 memory").
@@ -605,3 +606,46 @@ full-window map, the real country greyed round it (`overview`, an Overpass query
   (`placed_things_hold_their_chunks`).
 - Warnings: parts under 3 chunks wide (`Chunks::narrow`: the barricades from both sides
   meet, none inside) and islands (`Chunks::islands`).
+
+### Streaming the map
+
+The web game is to stream the map in groups of `stream::GROUP` × `GROUP` chunks (of the
+rectangle, from its corner) instead of the whole file (see `docs/world-detail.md`, phase
+9). The server, the native game and the editors keep the whole map. Code:
+`src/terrain/stream.rs` (its header has the rules), `stream/write.rs`, `stream/read.rs`.
+- **Split** (`Terrain::split`, from the parsed whole map, so it never disagrees with the
+  file; `server [--map file] split DIR` writes `DIR/<fingerprint in hex>/`, `stream::folder`):
+  the layer (`stream::LAYER`: the rectangle, the chunks' steps, roads with their features,
+  junction lines and zebras, corners as settled, lots, rails, power lines, patches, the
+  lowest ground on the outline, how far things reach) and a file per group
+  (`stream::group_file`: its chunks as the whole map holds them after the parse, the sides
+  already shared and the splits found, their lakes; the roads and corners reaching into
+  their blocks of the road grid; every house, shape, fence, plant, thing, lantern, drive
+  and gate reaching within `stream::MARGIN` of its chunks, each with its place in the whole
+  map's list, and what they refer to). All zlib; reading either never panics
+  (`damaged_layer_and_group_files_are_errors`).
+- **A streamed `Terrain`**: `Terrain::from_layer`, then `add_groups` / `add_group` and
+  `evict_group`. Its lists hold the groups' things once each, in the whole map's order,
+  cross references (`Building::shape`, `Shape::building`, `Drive::house`) as places in
+  them. **Anything hashed by an item's place hashes by `Terrain::id`** (the whole map's
+  place; a plant's looks, a thing's), or a streamed chunk looks different.
+- **On the chunks here every answer is the whole map's, to the bit**: the ground,
+  surfaces, roads, the road grid, water, obstacles, the chunk's meshes
+  (`every_chunk_of_gerach_answers_as_on_the_whole_map`,
+  `a_streamed_chunk_is_built_as_from_the_whole_map`). `Terrain::settled` says where a car
+  steps as the server's (every group within the radius and the things' reach here).
+- **A query on a chunk that isn't here** answers `terrain::MISSING` heights (far below,
+  never a panic) and notes it: `terrain::watch_missing` runs queries and says whether
+  any needed a missing chunk; `Terrain::resident`, `chunk_resident` ask directly. A
+  missing block of the road grid has no roads (and notes it). Chunk accessors return
+  `Option` (`Terrain::chunk`); mesh builders build nothing for a chunk not here.
+- **Obstacles** are made per group as it comes (`obstacles::each` with `Which::Group`),
+  each thing only if all ground it stands on is here (else left out, the group marked
+  partial and made again when a group beside it comes), keyed by their place in the
+  whole map's order (`obstacles::Key`) and put together sorted, each once
+  (`gather_obstacles`): any box there is the whole map's, in its order, so contacts come
+  in the same order as the server's. The layer's (parapets, piers, barricades) only on
+  chunks here. Rebuilding drops parked cars' boxes (`Obstacles::with_parked`).
+- The tree mask (`trees::RoadMask`) can be a window of the whole lattice
+  (`Forest::within`, worked out on the whole lattice's cells); a chunk's trees may stand up
+  to a lattice cell past its side.

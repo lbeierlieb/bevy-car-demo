@@ -21,7 +21,8 @@ pub(super) struct RoadGrid {
     cells_x: usize,
     cells_z: usize,
     per_block: usize,
-    /// Blocks (chunks) along x, and per block its place among those kept (`u32::MAX`: none).
+    /// Blocks (chunks) along x, and per block its place among those kept (`u32::MAX`: none,
+    /// `BLOCK_NOT_HERE`: on the map but not here, a streamed map's).
     blocks_x: usize,
     blocks: Vec<u32>,
     /// Where each kept cell's runs start in `runs` (block by block, one more than there
@@ -47,15 +48,36 @@ enum Starts {
     Cells(Vec<u32>),
 }
 
+/// A block's place in `RoadGrid::blocks` when its chunk is on the map but not here.
+const BLOCK_NOT_HERE: u32 = u32::MAX - 1;
+
 impl RoadGrid {
     pub(super) fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
+        Self::of(roads, None, corners, None, layout, |_| true)
+    }
+
+    /// The grid over the chunks on the map `here` says are here (the others are
+    /// `BLOCK_NOT_HERE`), from the roads and corners `road_ids` and `corner_ids` name
+    /// (ascending; all if `None`): every one reaching into those blocks must be among
+    /// them. A block's cells then hold what the whole map's grid holds there, in the same
+    /// order.
+    pub(super) fn of(
+        roads: &[Road],
+        road_ids: Option<&[u32]>,
+        corners: &[Corner],
+        corner_ids: Option<&[u32]>,
+        layout: &Layout,
+        here: impl Fn(usize) -> bool,
+    ) -> Self {
         let per_block = ((layout.side / ROAD_CELL).floor() as usize).max(1);
         let cell = layout.side / per_block as f32;
         let mut kept = 0;
-        let blocks = (layout.edge.iter())
-            .map(|&e| {
+        let blocks = (layout.edge.iter().enumerate())
+            .map(|(i, &e)| {
                 if e == OUT {
                     u32::MAX
+                } else if !here(i) {
+                    BLOCK_NOT_HERE
                 } else {
                     kept += 1;
                     kept - 1
@@ -79,7 +101,18 @@ impl RoadGrid {
             let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
             [x0, z0, x1, z1].map(|c| c as u32)
         };
-        for (r, road) in roads.iter().enumerate() {
+        let all_roads: Vec<u32>;
+        let road_ids = match road_ids {
+            Some(ids) => ids,
+            None => {
+                all_roads = (0..roads.len() as u32).collect();
+                &all_roads
+            }
+        };
+        for (r, road) in road_ids
+            .iter()
+            .filter_map(|&r| Some((r, roads.get(r as usize)?)))
+        {
             for (i, pair) in road.points.windows(2).enumerate() {
                 // A waterway as far as its bed reaches (`Terrain::water`) and its banks
                 // (`Terrain::bank_up`).
@@ -90,17 +123,28 @@ impl RoadGrid {
                     Vec2::splat(road.widest() / 2.0 + JOIN_REACH)
                 };
                 let (lo, hi) = (pair[0].min(pair[1]) - reach, pair[0].max(pair[1]) + reach);
-                entries.push(((r as u32, i as u32), cells(&grid, lo, hi)));
+                entries.push(((r, i as u32), cells(&grid, lo, hi)));
             }
         }
-        for (c, corner) in corners.iter().enumerate() {
+        let all_corners: Vec<u32>;
+        let corner_ids = match corner_ids {
+            Some(ids) => ids,
+            None => {
+                all_corners = (0..corners.len() as u32).collect();
+                &all_corners
+            }
+        };
+        for (c, corner) in corner_ids
+            .iter()
+            .filter_map(|&c| Some((c, corners.get(c as usize)?)))
+        {
             let (lo, hi) = corner
                 .points
                 .iter()
                 .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
                     (lo.min(p.xz()), hi.max(p.xz()))
                 });
-            entries.push((((roads.len() + c) as u32, 0), cells(&grid, lo, hi)));
+            entries.push(((roads.len() as u32 + c, 0), cells(&grid, lo, hi)));
         }
         // The entries reaching into each kept block (in order), then block by block each
         // cell's runs: no list per cell of the whole map at once.
@@ -127,7 +171,7 @@ impl RoadGrid {
         let mut block_starts = Vec::with_capacity(kept as usize + 1);
         starts.push(0u32);
         for (block, &s) in grid.blocks.iter().enumerate() {
-            if s == u32::MAX {
+            if s >= BLOCK_NOT_HERE {
                 continue;
             }
             let (bx, bz) = (block % blocks_x * b, block / blocks_x * b);
@@ -186,7 +230,7 @@ impl RoadGrid {
         for bz in z0..=z1 {
             for bx in x0..=x1 {
                 let slot = self.blocks[bz * self.blocks_x + bx];
-                if slot != u32::MAX {
+                if slot < BLOCK_NOT_HERE {
                     each(slot as usize);
                 }
             }
@@ -214,7 +258,31 @@ impl RoadGrid {
     fn place(&self, cx: usize, cz: usize) -> Option<(usize, usize)> {
         let b = self.per_block;
         let slot = self.blocks[cz / b * self.blocks_x + cx / b];
-        (slot != u32::MAX).then(|| (slot as usize, cz % b * b + cx % b))
+        if slot < BLOCK_NOT_HERE {
+            Some((slot as usize, cz % b * b + cx % b))
+        } else {
+            if slot == BLOCK_NOT_HERE {
+                note_missing();
+            }
+            None
+        }
+    }
+
+    /// The roads and corners (as numbered here: corners after the roads) whose entries
+    /// reach into chunk `index`'s block, ascending.
+    pub(super) fn in_block(&self, index: usize) -> Vec<u32> {
+        let b = self.per_block;
+        let slot = self.blocks[index];
+        if slot >= BLOCK_NOT_HERE {
+            return Vec::new();
+        }
+        let mut out: Vec<u32> = (0..b * b)
+            .flat_map(|local| &self.runs[self.range((slot as usize, local))])
+            .map(|run| run.road)
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.

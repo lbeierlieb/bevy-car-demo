@@ -11,13 +11,13 @@ use super::*;
 /// chunk (48), the area of its chunks (m²; Gerach 1.14 × 10⁸),
 /// a road's width or taper (m), how far off the map anything lies (m).
 const MOST_INFLATED: usize = 1 << 30;
-const MOST_CELLS: usize = 1 << 26;
-const MOST_CHUNK: usize = 256;
-const MOST_AREA: f32 = 4e8;
+pub(super) const MOST_CELLS: usize = 1 << 26;
+pub(super) const MOST_CHUNK: usize = 256;
+pub(super) const MOST_AREA: f32 = 4e8;
 const MOST_WIDTH: f32 = 1000.0;
 const OFF_MAP: f32 = 1000.0;
 /// How far a building's face reaches above or below its ground (m).
-const MOST_HEIGHT: f32 = 500.0;
+pub(super) const MOST_HEIGHT: f32 = 500.0;
 
 impl Terrain {
     /// The map the apps start with: on native, the baked file in `assets/` as it is on disk
@@ -198,187 +198,10 @@ impl Terrain {
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
         let first = IVec2::new(first[0] as i32, first[1] as i32);
-        // A width (m) or a taper's length, within reason.
-        let width = |r: &mut Bytes| -> Result<f32, String> {
-            let width = r.f32()?;
-            if (0.0..=MOST_WIDTH).contains(&width) {
-                Ok(width)
-            } else {
-                Err(format!("a road {width} m wide"))
-            }
-        };
+        let (roads, junction_lines, signals, zebras) = road_section(&mut r, &layout)?;
         let kind = |byte: u8, kind: Option<RoadKind>| {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
-        // A road: kind, flags (a bridge, a path), class, lanes, oneway, cycle lanes,
-        // width, crown, roughness, its ends, lanes each way, the roads its ends run on into, then its
-        // points (at least two; each step 6 bytes).
-        let count = r.count(6 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
-        let mut roads: Vec<Road> = Vec::with_capacity(count);
-        for _ in 0..count {
-            let byte = r.u8()?;
-            let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
-            let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
-            let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
-            let (shoulder, in_shoulder) = (flags & 16 != 0, flags & 32 != 0);
-            let (roundabout, aisle) = (flags & 64 != 0, flags & 128 != 0);
-            let byte = r.u8()?;
-            let class =
-                RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
-            let lanes = r.u8()?;
-            let oneway = match r.u8()? {
-                0 => 0,
-                1 => 1,
-                2 => -1,
-                byte => return Err(format!("a road one way by {byte}")),
-            };
-            let byte = r.u8()?;
-            let cycle = [byte & 3, byte >> 2 & 3].map(CycleLane::from_bits);
-            let [Some(left), Some(right)] = cycle else {
-                return Err(format!("cycle lanes {byte}"));
-            };
-            let cycle = [left, right];
-            let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
-            let ends = [
-                (width(&mut r)?, width(&mut r)?),
-                (width(&mut r)?, width(&mut r)?),
-            ];
-            // Per lane: turns, change.
-            let mut ways = [Lanes::default(); 2];
-            for way in &mut ways {
-                way.count = r.u8()?;
-                if usize::from(way.count) > MOST_LANES {
-                    return Err(format!("a road of {} lanes one way", way.count));
-                }
-                for lane in &mut way.lanes[..usize::from(way.count)] {
-                    let (turns, byte) = (r.u8()?, r.u8()?);
-                    let change = LaneChange::from_byte(byte)
-                        .ok_or_else(|| format!("no lane change is {byte}"))?;
-                    lane.turns = turns & turn::ALL;
-                    lane.change = change;
-                }
-            }
-            let [forward, backward] = ways;
-            let mut runs_into = [None; 2];
-            for into in &mut runs_into {
-                let (road, end) = (r.u32()?, r.u8()?);
-                if road != u32::MAX {
-                    if road as usize >= count || end > 1 {
-                        return Err(format!("a road running into road {road}'s end {end}"));
-                    }
-                    *into = Some((road as usize, usize::from(end)));
-                }
-            }
-            // Centimetres along, millimetres up: the first point, then steps.
-            let count = r.u32()? as usize;
-            if count < 2 {
-                return Err(format!("a road of {count} points"));
-            }
-            let mut at = [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32];
-            let (mut points, mut heights) = (Vec::new(), Vec::new());
-            if !r.ahead((count - 1).saturating_mul(6))? {
-                return Err(CUT_SHORT.into());
-            }
-            for i in 0..count {
-                if i > 0 {
-                    for v in &mut at {
-                        *v = v.wrapping_add(i32::from(r.u16()? as i16));
-                    }
-                }
-                points.push(on_map(
-                    Vec2::new(at[0] as f32, at[1] as f32) / 100.0,
-                    &layout,
-                )?);
-                heights.push(at[2] as f32 / 1000.0);
-            }
-            let mut along = vec![0.0];
-            for pair in points.windows(2) {
-                along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
-            }
-            // The same bumps whatever else changes in the map.
-            let start = (points[0] * 100.0).as_ivec2();
-            let seed = (start.x as u32).wrapping_mul(73_856_093)
-                ^ (start.y as u32).wrapping_mul(19_349_663);
-            roads.push(Road {
-                kind,
-                class,
-                lanes,
-                oneway,
-                width: width_here,
-                bridge,
-                path,
-                raised,
-                kerbed,
-                shoulder,
-                in_shoulder,
-                roundabout,
-                aisle,
-                cycle,
-                ends,
-                forward,
-                backward,
-                runs_into,
-                joins: [None; 2],
-                meets: Vec::new(),
-                crown,
-                points,
-                heights,
-                along,
-                roughness,
-                waves: Waves::new(roughness, seed),
-                features: Vec::new(),
-            });
-        }
-        join_ends(&mut roads);
-        find_meetings(&mut roads);
-        for _ in 0..r.count(4 + 1 + 4 * 4)? {
-            let road = r.u32()? as usize;
-            let byte = r.u8()?;
-            let kind = Feature::kind_from_byte(byte)
-                .ok_or_else(|| format!("no road feature is of kind {byte}"))?;
-            let (along, right, size, height) = (r.f32()?, r.f32()?, r.f32()?, r.f32()?);
-            let road = (roads.get_mut(road)).ok_or_else(|| format!("no road {road}"))?;
-            road.features.push(Feature {
-                kind,
-                along,
-                right,
-                size,
-                height,
-            });
-        }
-        // A stop or give-way line or traffic signals: road, kind, along.
-        let count = r.count(4 + 1 + 4)?;
-        let (mut junction_lines, mut signals) = (Vec::with_capacity(count), Vec::new());
-        for _ in 0..count {
-            let road = r.u32()? as usize;
-            let kind = r.u8()?;
-            let along = r.f32()?;
-            let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
-            if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
-                return Err(format!("a junction line {along} m along road {road}"));
-            }
-            match kind {
-                0 | 1 => junction_lines.push(JunctionLine {
-                    road,
-                    along,
-                    stop: kind == 1,
-                }),
-                2 => signals.push(Signals { road, along }),
-                _ => return Err(format!("a junction line of kind {kind}")),
-            }
-        }
-        // A zebra crossing: road, along.
-        let count = r.count(4 + 4)?;
-        let mut zebras = Vec::with_capacity(count);
-        for _ in 0..count {
-            let road = r.u32()? as usize;
-            let along = r.f32()?;
-            let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
-            if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
-                return Err(format!("a zebra {along} m along road {road}"));
-            }
-            zebras.push(Zebra { road, along });
-        }
         // A building: levels, its outline (at least three points), flat, id, kind, roof,
         // two colours, front, core.
         let count = r.count(4 + 4 + 3 * 8 + 1 + 8 + 1 + 1 + 2 * 4 + 2 * 4 + 1)?;
@@ -502,51 +325,9 @@ impl Terrain {
             let shore = r.take(side)?.to_vec();
             lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));
         }
-        // A parking lot: its kind, its rings (each closed, so at least four points).
-        let count = r.count(1 + 4 + 4 + 4 * 8)?;
-        let mut lots = Vec::with_capacity(count);
-        for _ in 0..count {
-            let byte = r.u8()?;
-            let kind = kind(byte, RoadKind::from_byte(byte))?;
-            let rings = (0..r.count(4 + 4 * 8)?)
-                .map(|_| {
-                    let points = r.count(8)?;
-                    if points < 4 {
-                        return Err(format!("a parking lot's ring of {points} points"));
-                    }
-                    (0..points).map(|_| r.point(&layout)).collect()
-                })
-                .collect::<Result<Vec<Vec<Vec2>>, String>>()?;
-            if rings.is_empty() {
-                return Err("a parking lot without an outline".into());
-            }
-            lots.push(Lot::new(kind, rings));
-        }
+        let lots = lots(&mut r, &layout)?;
         let lot_grid = lots::LotGrid::new(&lots, &layout);
-        // A railway line: its points (x, z, height), then its stops' distances along.
-        let count = r.count(4 + 2 * 12 + 4)?;
-        let mut rail_lines = Vec::with_capacity(count);
-        for _ in 0..count {
-            let points = r.count(12)?;
-            if points < 2 {
-                return Err(format!("a railway line of {points} points"));
-            }
-            let (mut at, mut heights) = (Vec::with_capacity(points), Vec::with_capacity(points));
-            for _ in 0..points {
-                at.push(r.point(&layout)?);
-                heights.push(r.f32()?);
-            }
-            let stops = (0..r.count(4)?)
-                .map(|_| r.f32())
-                .collect::<Result<Vec<f32>, String>>()?;
-            let line = RailLine::new(at, heights, stops);
-            let length = line.length();
-            let in_order = line.stops.windows(2).all(|w| w[0] <= w[1]);
-            if !in_order || line.stops.iter().any(|s| !(0.0..=length + 1.0).contains(s)) {
-                return Err(format!("a railway line's stops at {:?}", line.stops));
-            }
-            rail_lines.push(line);
-        }
+        let rail_lines = rail_lines(&mut r, &layout)?;
         // A drive or a path to a door: its kind, its house, its mouth and end, its width.
         let count = r.count(1 + 4 + 5 * 4)?;
         let mut drives = Vec::with_capacity(count);
@@ -678,6 +459,7 @@ impl Terrain {
             fences: fences.into(),
             obstacles: Obstacles::default(),
             fingerprint: fingerprint(file),
+            stream: None,
         };
         terrain.share_edges();
         terrain.find_splits();
@@ -686,9 +468,256 @@ impl Terrain {
     }
 }
 
+/// The roads (a road: kind, flags (a bridge, a path …), class, lanes, oneway, cycle lanes,
+/// width, crown, roughness, its ends, lanes each way, the roads its ends run on into,
+/// then its points), their features, the junction lines (and signals) and the zebras.
+#[allow(clippy::type_complexity)]
+pub(super) fn road_section(
+    r: &mut Bytes,
+    layout: &Layout,
+) -> Result<(Vec<Road>, Vec<JunctionLine>, Vec<Signals>, Vec<Zebra>), String> {
+    // A width (m) or a taper's length, within reason.
+    let width = |r: &mut Bytes| -> Result<f32, String> {
+        let width = r.f32()?;
+        if (0.0..=MOST_WIDTH).contains(&width) {
+            Ok(width)
+        } else {
+            Err(format!("a road {width} m wide"))
+        }
+    };
+    let kind =
+        |byte: u8, kind: Option<RoadKind>| kind.ok_or_else(|| format!("no road is of kind {byte}"));
+    // A road: kind, flags (a bridge, a path), class, lanes, oneway, cycle lanes,
+    // width, crown, roughness, its ends, lanes each way, the roads its ends run on into, then its
+    // points (at least two; each step 6 bytes).
+    let count = r.count(6 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
+    let mut roads: Vec<Road> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let byte = r.u8()?;
+        let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
+        let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
+        let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
+        let (shoulder, in_shoulder) = (flags & 16 != 0, flags & 32 != 0);
+        let (roundabout, aisle) = (flags & 64 != 0, flags & 128 != 0);
+        let byte = r.u8()?;
+        let class =
+            RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
+        let lanes = r.u8()?;
+        let oneway = match r.u8()? {
+            0 => 0,
+            1 => 1,
+            2 => -1,
+            byte => return Err(format!("a road one way by {byte}")),
+        };
+        let byte = r.u8()?;
+        let cycle = [byte & 3, byte >> 2 & 3].map(CycleLane::from_bits);
+        let [Some(left), Some(right)] = cycle else {
+            return Err(format!("cycle lanes {byte}"));
+        };
+        let cycle = [left, right];
+        let (width_here, crown, roughness) = (width(r)?, r.f32()?, r.f32()?);
+        let ends = [(width(r)?, width(r)?), (width(r)?, width(r)?)];
+        // Per lane: turns, change.
+        let mut ways = [Lanes::default(); 2];
+        for way in &mut ways {
+            way.count = r.u8()?;
+            if usize::from(way.count) > MOST_LANES {
+                return Err(format!("a road of {} lanes one way", way.count));
+            }
+            for lane in &mut way.lanes[..usize::from(way.count)] {
+                let (turns, byte) = (r.u8()?, r.u8()?);
+                let change = LaneChange::from_byte(byte)
+                    .ok_or_else(|| format!("no lane change is {byte}"))?;
+                lane.turns = turns & turn::ALL;
+                lane.change = change;
+            }
+        }
+        let [forward, backward] = ways;
+        let mut runs_into = [None; 2];
+        for into in &mut runs_into {
+            let (road, end) = (r.u32()?, r.u8()?);
+            if road != u32::MAX {
+                if road as usize >= count || end > 1 {
+                    return Err(format!("a road running into road {road}'s end {end}"));
+                }
+                *into = Some((road as usize, usize::from(end)));
+            }
+        }
+        // Centimetres along, millimetres up: the first point, then steps.
+        let count = r.u32()? as usize;
+        if count < 2 {
+            return Err(format!("a road of {count} points"));
+        }
+        let mut at = [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32];
+        let (mut points, mut heights) = (Vec::new(), Vec::new());
+        if !r.ahead((count - 1).saturating_mul(6))? {
+            return Err(CUT_SHORT.into());
+        }
+        for i in 0..count {
+            if i > 0 {
+                for v in &mut at {
+                    *v = v.wrapping_add(i32::from(r.u16()? as i16));
+                }
+            }
+            points.push(on_map(
+                Vec2::new(at[0] as f32, at[1] as f32) / 100.0,
+                layout,
+            )?);
+            heights.push(at[2] as f32 / 1000.0);
+        }
+        let mut along = vec![0.0];
+        for pair in points.windows(2) {
+            along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
+        }
+        // The same bumps whatever else changes in the map.
+        let start = (points[0] * 100.0).as_ivec2();
+        let seed =
+            (start.x as u32).wrapping_mul(73_856_093) ^ (start.y as u32).wrapping_mul(19_349_663);
+        roads.push(Road {
+            kind,
+            class,
+            lanes,
+            oneway,
+            width: width_here,
+            bridge,
+            path,
+            raised,
+            kerbed,
+            shoulder,
+            in_shoulder,
+            roundabout,
+            aisle,
+            cycle,
+            ends,
+            forward,
+            backward,
+            runs_into,
+            joins: [None; 2],
+            meets: Vec::new(),
+            crown,
+            points,
+            heights,
+            along,
+            roughness,
+            waves: Waves::new(roughness, seed),
+            features: Vec::new(),
+        });
+    }
+    join_ends(&mut roads);
+    find_meetings(&mut roads);
+    for _ in 0..r.count(4 + 1 + 4 * 4)? {
+        let road = r.u32()? as usize;
+        let byte = r.u8()?;
+        let kind = Feature::kind_from_byte(byte)
+            .ok_or_else(|| format!("no road feature is of kind {byte}"))?;
+        let (along, right, size, height) = (r.f32()?, r.f32()?, r.f32()?, r.f32()?);
+        let road = (roads.get_mut(road)).ok_or_else(|| format!("no road {road}"))?;
+        road.features.push(Feature {
+            kind,
+            along,
+            right,
+            size,
+            height,
+        });
+    }
+    // A stop or give-way line or traffic signals: road, kind, along.
+    let count = r.count(4 + 1 + 4)?;
+    let (mut junction_lines, mut signals) = (Vec::with_capacity(count), Vec::new());
+    for _ in 0..count {
+        let road = r.u32()? as usize;
+        let kind = r.u8()?;
+        let along = r.f32()?;
+        let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
+        if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
+            return Err(format!("a junction line {along} m along road {road}"));
+        }
+        match kind {
+            0 | 1 => junction_lines.push(JunctionLine {
+                road,
+                along,
+                stop: kind == 1,
+            }),
+            2 => signals.push(Signals { road, along }),
+            _ => return Err(format!("a junction line of kind {kind}")),
+        }
+    }
+    // A zebra crossing: road, along.
+    let count = r.count(4 + 4)?;
+    let mut zebras = Vec::with_capacity(count);
+    for _ in 0..count {
+        let road = r.u32()? as usize;
+        let along = r.f32()?;
+        let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
+        if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
+            return Err(format!("a zebra {along} m along road {road}"));
+        }
+        zebras.push(Zebra { road, along });
+    }
+    Ok((roads, junction_lines, signals, zebras))
+}
+
+/// The parking lots: per lot its kind and its rings (each closed, so at least four points).
+pub(super) fn lots(r: &mut Bytes, layout: &Layout) -> Result<Vec<Lot>, String> {
+    let kind =
+        |byte: u8, kind: Option<RoadKind>| kind.ok_or_else(|| format!("no road is of kind {byte}"));
+    // A parking lot: its kind, its rings (each closed, so at least four points).
+    let count = r.count(1 + 4 + 4 + 4 * 8)?;
+    let mut lots = Vec::with_capacity(count);
+    for _ in 0..count {
+        let byte = r.u8()?;
+        let kind = kind(byte, RoadKind::from_byte(byte))?;
+        let rings = (0..r.count(4 + 4 * 8)?)
+            .map(|_| {
+                let points = r.count(8)?;
+                if points < 4 {
+                    return Err(format!("a parking lot's ring of {points} points"));
+                }
+                (0..points).map(|_| r.point(layout)).collect()
+            })
+            .collect::<Result<Vec<Vec<Vec2>>, String>>()?;
+        if rings.is_empty() {
+            return Err("a parking lot without an outline".into());
+        }
+        lots.push(Lot::new(kind, rings));
+    }
+    Ok(lots)
+}
+
+/// The railway lines: per line its points (x, z, height), then its stops' distances along.
+pub(super) fn rail_lines(r: &mut Bytes, layout: &Layout) -> Result<Vec<RailLine>, String> {
+    // A railway line: its points (x, z, height), then its stops' distances along.
+    let count = r.count(4 + 2 * 12 + 4)?;
+    let mut rail_lines = Vec::with_capacity(count);
+    for _ in 0..count {
+        let points = r.count(12)?;
+        if points < 2 {
+            return Err(format!("a railway line of {points} points"));
+        }
+        let (mut at, mut heights) = (Vec::with_capacity(points), Vec::with_capacity(points));
+        for _ in 0..points {
+            at.push(r.point(layout)?);
+            heights.push(r.f32()?);
+        }
+        let stops = (0..r.count(4)?)
+            .map(|_| r.f32())
+            .collect::<Result<Vec<f32>, String>>()?;
+        let line = RailLine::new(at, heights, stops);
+        let length = line.length();
+        let in_order = line.stops.windows(2).all(|w| w[0] <= w[1]);
+        if !in_order || line.stops.iter().any(|s| !(0.0..=length + 1.0).contains(s)) {
+            return Err(format!("a railway line's stops at {:?}", line.stops));
+        }
+        rail_lines.push(line);
+    }
+    Ok(rail_lines)
+}
+
 /// The power lines: a support is its kind and look, whether it's on the map, where, its
 /// ground, which way, how tall; a span its two supports, conductors and voltage.
-fn power_lines(r: &mut Bytes, layout: &Layout) -> Result<crate::things::power::Lines, String> {
+pub(super) fn power_lines(
+    r: &mut Bytes,
+    layout: &Layout,
+) -> Result<crate::things::power::Lines, String> {
     use crate::things::power::{Lines, Span, Support};
     let supports = (0..r.count(3 + 5 * 4)?)
         .map(|_| {
@@ -736,7 +765,7 @@ fn power_lines(r: &mut Bytes, layout: &Layout) -> Result<crate::things::power::L
 /// The patches (sport pitches, running tracks, cemeteries' paths): what for, the
 /// surface, a running track's lanes; the fitted rectangle's middle, angle, length and
 /// width; a running track's line; the outline's rings.
-fn patches(r: &mut Bytes, layout: &Layout) -> Result<Vec<super::Patch>, String> {
+pub(super) fn patches(r: &mut Bytes, layout: &Layout) -> Result<Vec<super::Patch>, String> {
     use format::pitch::{sport, surface};
     let count = r.count(3 + 6 * 4 + 4 + 4 + 4 + 4 * 8)?;
     let mut out = Vec::with_capacity(count);
@@ -919,7 +948,7 @@ pub fn fingerprint(file: &[u8]) -> u64 {
 
 /// A chunk's `side`² heights (cm), stored as predicted from their neighbours before them
 /// (see `tools/bake`): low bytes, then high bytes.
-fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
+pub(super) fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
     let count = side * side;
     let (low, high) = r.take(2 * count)?.split_at(count);
     let mut cm = vec![0u16; count];
@@ -945,9 +974,11 @@ fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<u16>, String> {
 /// inflated, a piece of `INFLATE_PIECE` at a time (the whole file inflated would be the
 /// parse's biggest part). Reading past its end is an error (a file cut short or not a
 /// map), never a panic: a map may come from a server.
-struct Bytes<'a> {
+pub(super) struct Bytes<'a> {
     /// What's still to inflate.
     input: &'a [u8],
+    /// The most it may inflate to (bytes).
+    most: usize,
     state: Box<miniz_oxide::inflate::stream::InflateState>,
     /// Inflated, read up to `at`.
     held: Vec<u8>,
@@ -958,16 +989,22 @@ struct Bytes<'a> {
 }
 
 /// Why a file that inflated isn't a whole map.
-const CUT_SHORT: &str = "the file ends too soon";
+pub(super) const CUT_SHORT: &str = "the file ends too soon";
 /// Why a file doesn't inflate.
 const CORRUPT: &str = "the file is corrupt";
 /// How much `Bytes` inflates at a time (bytes).
 const INFLATE_PIECE: usize = 1 << 18;
 
 impl<'a> Bytes<'a> {
-    fn new(file: &'a [u8]) -> Self {
+    pub(super) fn new(file: &'a [u8]) -> Self {
+        Self::at_most(file, MOST_INFLATED)
+    }
+
+    /// A reader of a file that may inflate to at most `most` bytes.
+    pub(super) fn at_most(file: &'a [u8], most: usize) -> Self {
         Self {
             input: file,
+            most,
             state: miniz_oxide::inflate::stream::InflateState::new_boxed(
                 miniz_oxide::DataFormat::Zlib,
             ),
@@ -981,12 +1018,12 @@ impl<'a> Bytes<'a> {
     /// Whether `n` more bytes follow (inflating as far as that, so a damaged count can't
     /// ask for more than there is); an error if the file doesn't inflate or inflates to
     /// more than `MOST_INFLATED`.
-    fn ahead(&mut self, n: usize) -> Result<bool, String> {
+    pub(super) fn ahead(&mut self, n: usize) -> Result<bool, String> {
         use miniz_oxide::{MZFlush, MZStatus, inflate::stream::inflate};
         if self.held.len() - self.at >= n {
             return Ok(true);
         }
-        if n > MOST_INFLATED {
+        if n > self.most {
             return Ok(false);
         }
         self.held.drain(..self.at);
@@ -1008,14 +1045,14 @@ impl<'a> Bytes<'a> {
                 Ok(_) if result.bytes_written > 0 || result.bytes_consumed > 0 => {}
                 _ => return Err(CORRUPT.into()),
             }
-            if self.inflated > MOST_INFLATED {
+            if self.inflated > self.most {
                 return Err(CORRUPT.into());
             }
         }
         Ok(self.held.len() >= n)
     }
 
-    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+    pub(super) fn take(&mut self, n: usize) -> Result<&[u8], String> {
         if !self.ahead(n)? {
             return Err(CUT_SHORT.into());
         }
@@ -1025,7 +1062,7 @@ impl<'a> Bytes<'a> {
 
     /// Inflates the rest, to the file's end and its checksum: a file damaged past what
     /// was read is still an error.
-    fn finish(&mut self) -> Result<(), String> {
+    pub(super) fn finish(&mut self) -> Result<(), String> {
         while !self.end {
             self.at = self.held.len();
             self.ahead(INFLATE_PIECE)?;
@@ -1033,24 +1070,24 @@ impl<'a> Bytes<'a> {
         Ok(())
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+    pub(super) fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
         Ok(self.take(N)?.try_into().expect("N bytes"))
     }
 
-    fn u8(&mut self) -> Result<u8, String> {
+    pub(super) fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])
     }
 
-    fn u16(&mut self) -> Result<u16, String> {
+    pub(super) fn u16(&mut self) -> Result<u16, String> {
         self.array().map(u16::from_le_bytes)
     }
 
-    fn u32(&mut self) -> Result<u32, String> {
+    pub(super) fn u32(&mut self) -> Result<u32, String> {
         self.array().map(u32::from_le_bytes)
     }
 
     /// A float, which must be a number.
-    fn f32(&mut self) -> Result<f32, String> {
+    pub(super) fn f32(&mut self) -> Result<f32, String> {
         let value = self.array().map(f32::from_le_bytes)?;
         if value.is_finite() {
             Ok(value)
@@ -1059,13 +1096,13 @@ impl<'a> Bytes<'a> {
         }
     }
 
-    fn f64(&mut self) -> Result<f64, String> {
+    pub(super) fn f64(&mut self) -> Result<f64, String> {
         self.array().map(f64::from_le_bytes)
     }
 
     /// How many of something follow, each at least `least` bytes long: no more than the
     /// rest of the file holds (so a damaged count can't ask for more than there is).
-    fn count(&mut self, least: usize) -> Result<usize, String> {
+    pub(super) fn count(&mut self, least: usize) -> Result<usize, String> {
         let count = self.u32()? as usize;
         if !self.ahead(count.saturating_mul(least))? {
             return Err(CUT_SHORT.into());
@@ -1074,13 +1111,13 @@ impl<'a> Bytes<'a> {
     }
 
     /// A point in the plane, which must lie on the map's rectangle or near it.
-    fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
+    pub(super) fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
         on_map(Vec2::new(self.f32()?, self.f32()?), layout)
     }
 }
 
 /// `p`, if it lies on the map's rectangle or near it.
-fn on_map(p: Vec2, layout: &Layout) -> Result<Vec2, String> {
+pub(super) fn on_map(p: Vec2, layout: &Layout) -> Result<Vec2, String> {
     let near = |p: Vec2| p.cmpge(layout.lo - OFF_MAP).all() && p.cmple(layout.hi() + OFF_MAP).all();
     if near(p) {
         Ok(p)
@@ -1090,7 +1127,7 @@ fn on_map(p: Vec2, layout: &Layout) -> Result<Vec2, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -1205,7 +1242,7 @@ mod tests {
     /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree,
     /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross, a lantern,
     /// a power line's span between two poles, a pitch and solar panels on the house.
-    fn tiny_map_with_everything() -> Vec<u8> {
+    pub(in crate::terrain) fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things, lanterns, power lines,
@@ -1391,13 +1428,15 @@ mod tests {
     fn the_grounds_tint_is_read() {
         let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
         let terrain = Terrain::parse(&file).unwrap();
-        let tints: Vec<_> = (0..4).map(|c| terrain.chunk(c).tint.clone()).collect();
+        let tints: Vec<_> = (0..4)
+            .map(|c| terrain.chunk(c).unwrap().tint.clone())
+            .collect();
         assert_eq!(tints, [[[-3, 5]], [[127, -128]], [[0, 0]], [[1, -1]]]);
         let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         old[4..8].copy_from_slice(&45u32.to_le_bytes());
         old.truncate(old.len() - 8);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert!((0..4).all(|c| old.chunk(c).tint.is_empty()));
+        assert!((0..4).all(|c| old.chunk(c).unwrap().tint.is_empty()));
     }
 
     /// A drive reads as written: paved land use on it, its own surface, its house; and the

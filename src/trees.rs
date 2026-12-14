@@ -171,6 +171,13 @@ pub struct Forest {
 
 impl Forest {
     pub fn new(terrain: &Terrain) -> Self {
+        let (lo, hi) = terrain.bounds();
+        Self::within(terrain, lo, hi)
+    }
+
+    /// The trees of the chunks between `lo` and `hi` only (a streamed map's group: the
+    /// obstacles of its trees), each where the whole map's `new` has it.
+    pub fn within(terrain: &Terrain, lo: Vec2, hi: Vec2) -> Self {
         let mut plants = vec![Vec::new(); terrain.chunk_count()];
         for (k, plant) in terrain.plants.iter().enumerate() {
             let chunk = terrain.chunk_at(plant.at);
@@ -178,8 +185,9 @@ impl Forest {
                 plants[chunk].push(k);
             }
         }
+        // (A tree of a chunk may stand up to a lattice cell past its side.)
         Self {
-            mask: RoadMask::new(terrain),
+            mask: RoadMask::new(terrain, lo - SPACING, hi + SPACING),
             plants,
         }
     }
@@ -190,7 +198,7 @@ impl Forest {
         let gardens = self.plants[index].iter().map(|&k| {
             let plant = &terrain.plants[k];
             let p = plant.at;
-            let seed = k as u32 ^ 0x9e37;
+            let seed = terrain.id(crate::terrain::List::Plants, k) as u32 ^ 0x9e37;
             let (kind, height) = Kind::of_plant(plant.kind);
             let size = plant.size / height;
             // (A pentagon as big as the crown's disc reaches out 1.15 times its radius.)
@@ -373,37 +381,57 @@ impl TreeMesh {
     }
 }
 
-/// Cells within `CLEARANCE` of a road or stream, a power line's corridor, a placed thing.
+/// Cells within `CLEARANCE` of a road or stream, a power line's corridor, a placed thing:
+/// of a lattice over the map's rectangle, those of a window of it (all of them for the
+/// whole map).
 struct RoadMask {
     lo: Vec2,
+    /// The whole lattice's cells along x and z, the window's first and how many.
+    whole: UVec2,
+    first: UVec2,
     size: UVec2,
-    /// A bit per cell, row-major in z: no tree there.
+    /// A bit per cell of the window, row-major in z: no tree there.
     bits: Vec<u64>,
 }
 
 impl RoadMask {
-    fn new(terrain: &Terrain) -> Self {
+    /// The mask's window over the cells between `from` and `to` (and one more round).
+    fn new(terrain: &Terrain, from: Vec2, to: Vec2) -> Self {
         let (lo, hi) = terrain.bounds();
-        let size = ((hi - lo) / MASK_CELL).ceil().as_uvec2();
+        let whole = ((hi - lo) / MASK_CELL).ceil().as_uvec2();
         let mut mask = Self {
             lo,
-            size,
-            bits: vec![0; (size.x * size.y).div_ceil(64) as usize],
+            whole,
+            first: UVec2::ZERO,
+            size: whole,
+            bits: Vec::new(),
         };
+        let (a, b) = (mask.cell(from), mask.cell(to));
+        mask.first = a.saturating_sub(UVec2::ONE);
+        mask.size = (b + UVec2::ONE).min(whole - 1) - mask.first + UVec2::ONE;
+        mask.bits = vec![0; (mask.size.x * mask.size.y).div_ceil(64) as usize];
+        // Cells of the window between whole-lattice cells `a` and `b`, with their middles
+        // (always worked out on the whole lattice, so a window's are the whole mask's).
+        let (first, last) = (mask.first, mask.first + mask.size - UVec2::ONE);
+        let window = move |a: UVec2, b: UVec2| {
+            let (a, b) = (a.max(first), b.min(last));
+            (a.y..=b.y).flat_map(move |z| (a.x..=b.x).map(move |x| UVec2::new(x, z)))
+        };
+        let middle = |c: UVec2| (c.as_vec2() + 0.5) * MASK_CELL + lo;
+        let (size, first) = (mask.size, mask.first);
+        let index = move |c: UVec2| ((c.y - first.y) * size.x + c.x - first.x) as usize;
         for road in &terrain.roads {
             let reach = road.widest() / 2.0 + CLEARANCE;
             for pair in road.points.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
-                for z in lo.y..=hi.y {
-                    for x in lo.x..=hi.x {
-                        let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
-                        let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6))
-                            .clamp(0.0, 1.0);
-                        // Cell centre test, widened by half a cell diagonal.
-                        if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
-                            mask.block((z * size.x + x) as usize);
-                        }
+                for c in window(lo, hi) {
+                    let p = middle(c);
+                    let t =
+                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    // Cell centre test, widened by half a cell diagonal.
+                    if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
+                        mask.block(index(c));
                     }
                 }
             }
@@ -417,14 +445,11 @@ impl RoadMask {
             );
             let reach = if span.hv { CORRIDOR_HV } else { CORRIDOR_MINOR };
             let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
-            for z in lo.y..=hi.y {
-                for x in lo.x..=hi.x {
-                    let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
-                    let t =
-                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                    if p.distance(a + (b - a) * t) < reach {
-                        mask.block((z * size.x + x) as usize);
-                    }
+            for c in window(lo, hi) {
+                let p = middle(c);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                if p.distance(a + (b - a) * t) < reach {
+                    mask.block(index(c));
                 }
             }
         }
@@ -432,31 +457,34 @@ impl RoadMask {
         for t in &terrain.things {
             let reach = crate::terrain::format::thing::REACH[t.kind as usize] as f32 + 1.0;
             let (lo, hi) = (mask.cell(t.at - reach), mask.cell(t.at + reach));
-            for z in lo.y..=hi.y {
-                for x in lo.x..=hi.x {
-                    let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
-                    if p.distance(t.at) < reach + MASK_CELL * 0.71 {
-                        mask.block((z * size.x + x) as usize);
-                    }
+            for c in window(lo, hi) {
+                if middle(c).distance(t.at) < reach + MASK_CELL * 0.71 {
+                    mask.block(index(c));
                 }
             }
         }
         mask
     }
 
+    /// The whole lattice's cell `p` is in (clamped to it).
     fn cell(&self, p: Vec2) -> UVec2 {
         ((p - self.lo) / MASK_CELL)
             .max(Vec2::ZERO)
             .as_uvec2()
-            .min(self.size - 1)
+            .min(self.whole - 1)
     }
 
     fn block(&mut self, k: usize) {
         self.bits[k / 64] |= 1 << (k % 64);
     }
 
+    /// Whether `p`'s cell is blocked (outside the window: not).
     fn blocked(&self, p: Vec2) -> bool {
         let c = self.cell(p);
+        if c.cmplt(self.first).any() || c.cmpge(self.first + self.size).any() {
+            return false;
+        }
+        let c = c - self.first;
         let k = (c.y * self.size.x + c.x) as usize;
         self.bits[k / 64] >> (k % 64) & 1 != 0
     }
