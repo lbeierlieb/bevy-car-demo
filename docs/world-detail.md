@@ -129,7 +129,142 @@ backlog).
    browser's persistent storage, keep only chunks near the player in memory, with a
    small whole-map layer for what needs all of it (the map (M), rescue, the edges). The
    306 MB "general mesh slab" in the `visuals` skill's night.md is a sandbox artefact
-   (Vulkan with WebGL 2's limits), not a sign the map must stream.
+   (Vulkan with WebGL 2's limits), not a sign the map must stream. **Measured** (see
+   "Phase 9: measurements and proposal"); the user decides between streaming and the
+   cheaper route there.
+
+## Phase 9: measurements and proposal
+
+Measured natively (release-dev, temporary ignored tests with a counting allocator, not
+kept) on the file of version 46. The browser couldn't be run here: wasm figures are
+estimates from these.
+
+**The file** (45.5 MiB compressed, 148 MiB inflated). By section, inflated → compressed
+alone (zlib 8, as the bake):
+
+| Section | Inflated | Compressed |
+|---|---|---|
+| Chunks (heights, classes; 12 334 of 48 × 48 cells of 2 m, 2 410 coarse) | 68.4 MiB | 17.6 MiB |
+| Tint | 44.3 MiB | 13.4 MiB |
+| Lakes | 9.7 MiB | 0.7 MiB |
+| Roads (8 250) | 7.4 MiB | 3.5 MiB |
+| Building shapes (7 557) | 7.8 MiB | 2.1 MiB |
+| Fences (30 678) | 6.3 MiB | 5.2 MiB |
+| Corners | 1.3 MiB | 1.1 MiB |
+| Buildings, plants, things, drives, rails, widths, the rest | 2.9 MiB | 1.7 MiB |
+
+Every chunk compressed alone (heights, classes, tint): 31.6 MiB together (1.7 % more than
+as sections), median 2.9 KB a chunk, the largest 5.7 KB.
+
+**Memory after the parse** (native heap; on wasm32 within a few % of it, as nearly all
+of it is flat arrays of `f32`/`u32`/`u8`):
+
+| What | Heap |
+|---|---|
+| Chunks: heights at full detail as `f32` for every chunk (coarse ones too) | 113 MiB |
+| Chunks: classes 22, tint 44, splits 3 | 69 MiB |
+| Lakes | 26 MiB |
+| The road grid (`RoadGrid`, 25 M entries) | 192 MiB |
+| Roads 32, shapes 18, fences 10, corners 7, the rest 6 | 72 MiB |
+| **`Terrain` as parsed** | **475 MiB** (peak during the parse 835 MiB) |
+| Obstacles (`obstacles::build`, 1.77 M boxes) | 94 MiB |
+| Road network (`Network::new`) | 11 MiB |
+| Scenery's `Parts::new` (a clone of the lists, per-chunk indexes) | 192 MiB (peak +347 MiB) |
+| Map view (M) image, 3744 × 3379 RGBA (`GroundImage`) | 48 MiB |
+| **The map's data in the running game** | **about 820 MiB** |
+
+On the web the wasm heap never shrinks, so its peak counts: the download (45.5 MiB, kept
+until read) plus the parse's peak, or the map plus scenery's peak, about 0.9–1 GiB for
+the map before Bevy, meshes and the allocator's slack: a tab of roughly 1.3–1.6 GiB
+(estimate). wasm32 caps the heap at 4 GiB (desktop Chrome and Firefox allow that);
+mobile browsers kill tabs far earlier (iOS Safari around 1–1.5 GB, Android Chrome
+1–2 GB, by device), so the web game is fine on desktops and at risk on phones.
+
+**Startup** (native, one thread): parse 2.55 s (inflating 0.38 s of it), obstacles 1.47 s,
+network 0.26 s (`map_file`'s `load`: 4.3 s), scenery's `Parts::new` 2.0 s, the map image
+0.49 s (over frames). Natively `load` runs on a thread. On the web there are no threads:
+`load` holds the page up, and wasm is about 1.5–2.5× slower (the repo's rule of thumb,
+`src/audio/NOTES-reference.md`; no wasm runtime in the dev shell to measure), so about
+6–11 s frozen, plus 3–5 s for `Parts::new`.
+
+**First join's download** (47.7 MB): pieces of 256 KiB, a window of 4–16 asked
+(`WINDOW`, `MOST_WINDOW`: up to 4 MiB in flight, enough at any usual round trip), the
+server sending at most `RATE` (4 MiB/s) for all downloads together. So 11.4 s at best,
+twice that with two players joining at once; at 25 Mbit/s 15 s, 10 Mbit/s 38 s, 5 Mbit/s
+76 s, or the server's upload if that is less. Then it's cached in IndexedDB (the last
+`KEPT`). The game takes at most 64 MiB (`MOST_SIZE` in `map_file.rs`): the file is at
+71 % of that.
+
+**What needs the whole map on the client** (the server keeps the whole map in any
+design):
+- Whole: the road grid, obstacles (with the edge barricades and the parked cars,
+  `traffic::parked`, which must agree with the server's), the road network (only for
+  drawing traffic lights), every traffic light's head, the edge barricades' drawing,
+  tall things and their far copies, power wires, the railway's timetables, scenery's
+  `Parts::new` indexes, the map view (every pixel and road), the audio's places (churches,
+  busy roads), the lantern list (searched whole each frame).
+- Points anywhere: the shops' and events' markers, a running round's gates and lines,
+  remote cars' ground (within `net::NEAR` of the car, or of a watched player), trains,
+  the idle camera at the spawn.
+- Near only: physics and the prediction's replay of our car, chunk meshes (to the view
+  distance's reach, 400–660 m; `NEAR_RING` at once), crops' tufts, spray, wading, tire
+  marks, ambience sampling, the shop we're at. Traffic isn't simulated on the client.
+- Playing alone runs the server in the game: natively only, so the whole map anyway.
+
+### Proposal: stream per chunk (for the user to decide)
+
+- **Layout** (file version 47): the bake writes, besides the one file (native, server),
+  per-chunk records: heights, classes, tint, its lake, and the area things whose anchor
+  is in it (buildings with shapes, fences cut at chunk sides, plants, things, drives,
+  lanterns). Either a file per chunk group (e.g. 4 × 4 chunks, ~60 KB, 770 files) or one
+  file with an index for HTTP range requests; groups of files are simpler to cache and
+  serve (no range handling in the Cache API).
+- **Whole-map layer**: header, layout, roads, corners, junction lines, rails, power,
+  patches, churches and busy roads for the audio, a small map image (the land colours at
+  10 m as PNG): about 5–7 MiB compressed.
+- **Serving**: nginx static under a folder named by the map's fingerprint (immutable,
+  `Cache-Control` a year), made by the deploy from the server's map (`nix/module.nix`'s
+  `map`, else the package's Gerach); the server's `MapIs` already says which.
+- **Browser cache**: the Cache API (or IndexedDB) by fingerprint and group; a map not
+  used goes whole; within a map, least recently used groups go past a budget (e.g.
+  200 MB; `navigator.storage.persist()` asked).
+- **In memory**: groups within the view's reach plus a margin (about 800 m: ~220 chunks,
+  ~15 MiB with their indexes instead of ~800), evicted beyond 1 km; obstacles and the
+  road grid built per group as it comes.
+- **Faster than chunks come**: a join waits for the ring around the spawn (~0.8 MB);
+  rescue, watching, an event's start prefetch around the target before the camera moves
+  (the server says where first); the ring's margin covers 70 m/s for several seconds. A
+  chunk still missing under our car: the prediction holds (the server's state is taken
+  as it comes), never a fall through the ground.
+- **Native**: unchanged (every group resident from the built-in file).
+- **Steps** (agent hours): bake's layout and per-group records 5; `Terrain` with
+  resident groups (every query, `share_edges`, `find_splits`, the road grid and
+  obstacles per group, parked cars) 10–14; the whole-map consumers above moved to the
+  layer or per group (map view, barricades, lights, tall things, wires, railway, audio,
+  lanterns, scenery's indexes) 10–14; the fetcher (HTTP, cache, priority by distance,
+  prefetch, join waits) 6; nginx and the module 2; tests (streamed equals whole for
+  physics and obstacles, damaged records) 5. About **40–45 h**.
+- **Risks**: physics or obstacles differing at a group's edge from the server's (the
+  prediction snaps); every `Terrain` user assuming all of it; parked cars' agreement;
+  many seams to test; on the web a group's build still costs frame time.
+
+### Cheaper alternative
+
+1. **The file over HTTP** (3–4 h): nginx serves the map file by fingerprint with
+   long-lived caching; the web game fetches it with progress (falls back to
+   `MapPiece`), caches it in the Cache API. Link speed instead of `RATE` shared by
+   all, nothing taken from the game connection. Raise `MOST_SIZE`.
+2. **A memory diet** (8–12 h, each a step of its own, server and native gain too):
+   the road grid (192 MiB: fewer, wider entries or per-chunk segment lists), heights of
+   coarse chunks at their own step and as `u16` centimetres (113 → ~45 MiB, same on
+   server and game), `Parts::new` sharing the lists rather than cloning them, inflating
+   and parsing without the whole inflated buffer (the peak), the map image at 10 m
+   (48 → 12 MiB). Together about halving the map's memory and its peak (~0.5 GiB).
+
+**Recommendation**: the alternative now. Once cached, the download happens once per map
+version, and desktop browsers hold the map; the diet also helps the server and native
+game. Streaming only if phones are a target (then the diet is still its first step,
+since streaming's per-group structures are the same ones made smaller).
 
 ## What's in the data
 
