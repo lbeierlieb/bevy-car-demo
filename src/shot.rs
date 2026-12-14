@@ -30,7 +30,8 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, (preset, buildings_detail, water_detail).chain());
             app.add_systems(Last, (frame_times, census));
             app.add_systems(PreUpdate, rejoin);
-            app.add_systems(PreStartup, turbine);
+            app.add_systems(PreStartup, turbine)
+                .add_systems(Startup, lookouts);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             app.add_systems(
                 Update,
@@ -306,14 +307,14 @@ fn logs(
 
 /// The controls screen is closed unless INTRO=1, the start menu unless MENU=1;
 /// JOIN="address" joins that server as NAME (or "Shot", with PASSWORD if it's an
-/// account) at once, else the shot plays alone (on the game's own server, which gives
-/// the car).
+/// account) at once, as the start menu's "Join server" does: the server gives the car,
+/// and its map streams from its map URL. `shot.sh` starts a server of its own and sets
+/// `JOIN` to it unless given one.
 fn start_online(
     mut commands: Commands,
     mut done: Local<bool>,
     menu: Option<ResMut<crate::online::Menu>>,
     intro: Option<ResMut<crate::help::Intro>>,
-    terrain: Res<crate::terrain::Terrain>,
 ) {
     let Some(mut menu) = menu else {
         return;
@@ -328,50 +329,72 @@ fn start_online(
     }
     if std::env::var("MENU").is_err() {
         menu.open = false;
-    }
-    if let Ok(address) = std::env::var("JOIN") {
-        let name = std::env::var("NAME").unwrap_or_else(|_| "Shot".into());
-        let link = crate::net::connect(&address);
-        let password = std::env::var("PASSWORD").unwrap_or_default();
-        let connection = crate::net::Connection::login(link, &name, &password, &terrain);
-        commands.insert_resource(connection);
-        menu.open = false;
-    } else if std::env::var("MENU").is_err() {
-        // TRAFFIC="cars": that many cars of traffic (none with PARKED or LINEUP, unless
-        // given).
-        let usual = match std::env::var("PARKED").or(std::env::var("LINEUP")) {
-            Ok(_) => 0,
-            Err(_) => crate::net::local::TRAFFIC,
-        };
-        let traffic = std::env::var("TRAFFIC").map_or(usual, |n| n.parse().unwrap());
-        crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
+        join(&mut commands);
     }
 }
 
+/// Joins the server `JOIN` names (see `start_online`).
+fn join(commands: &mut Commands) {
+    let Ok(address) = std::env::var("JOIN") else {
+        warn!("Shot: no JOIN, so no server (shot.sh starts one)");
+        return;
+    };
+    let name = std::env::var("NAME").unwrap_or_else(|_| "Shot".into());
+    let link = crate::net::connect(&address);
+    let password = std::env::var("PASSWORD").unwrap_or_default();
+    let connection = crate::net::Connection::join(link, &name, &password, &address);
+    commands.insert_resource(connection);
+}
+
 /// LEAVE="leave,join[;leave,join…]": leaves the server at the first frame (as the central
-/// menu's Quit does) and plays alone again at the second (`TRAFFIC` as at the start).
+/// menu's Quit does) and joins it (`JOIN`) again at the second.
 fn rejoin(
     mut commands: Commands,
     mut frame: Local<u32>,
     menu: Option<ResMut<crate::online::Menu>>,
-    terrain: Res<crate::terrain::Terrain>,
 ) {
     let (Ok(spec), Some(mut menu)) = (std::env::var("LEAVE"), menu) else {
         return;
     };
     *frame += 1;
     for pair in spec.split(';') {
-        let (leave, join) = pair.split_once(',').expect("LEAVE: leave,join");
+        let (leave, join_at) = pair.split_once(',').expect("LEAVE: leave,join");
         if *frame == leave.parse::<u32>().unwrap() {
             info!("Shot: leaving at frame {}", *frame);
             crate::net::client::leave(&mut commands);
         }
-        if *frame == join.parse::<u32>().unwrap() {
-            let traffic =
-                std::env::var("TRAFFIC").map_or(crate::net::local::TRAFFIC, |n| n.parse().unwrap());
-            crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
+        if *frame == join_at.parse::<u32>().unwrap() {
+            menu.open = false;
+            join(&mut commands);
         }
     }
+}
+
+/// The places a shot looks at or puts the car (`PLACE`, `EYE`, `CAMAT`, `LINEUP`'s row):
+/// the map streams round them too (`map_stream::Lookouts`), not only round the car.
+fn lookouts(mut commands: Commands) {
+    let numbers = |var: &str| -> Vec<Vec<f32>> {
+        std::env::var(var).map_or(Vec::new(), |spec| {
+            (spec.split(';'))
+                .map(|one| one.split(',').map(|s| s.trim().parse().unwrap()).collect())
+                .collect()
+        })
+    };
+    let mut at: Vec<Vec2> = Vec::new();
+    for v in numbers("PLACE") {
+        at.push(Vec2::new(v[0], v[1]));
+    }
+    for v in numbers("EYE") {
+        at.extend([Vec2::new(v[0], v[1]), Vec2::new(v[3], v[4])]);
+    }
+    for v in numbers("CAMAT") {
+        at.push(Vec2::new(v[0], v[1]));
+    }
+    if let Some(row) = lineup_row() {
+        at.push(row.0 + row.1 * row.2 / 2.0);
+        commands.insert_resource(row);
+    }
+    commands.insert_resource(crate::net::map_stream::Lookouts(at));
 }
 
 /// CENSUS="frame[;frame…]": logs how many entities of each kind there are at those
@@ -563,25 +586,19 @@ fn pick_car(
 #[derive(Component)]
 struct LinedUp;
 
-/// LINEUP="first,count": `count` stock cars of the server's catalogue (each chassis with
-/// each factory engine) from the `first`, parked one behind the other (6 m apart) on the
-/// flattest straight of paved road in open land there is, so they can be looked at from the
-/// side. They're only drawn (`Looks`, as a showroom's cars), dressed as `dress_up` says;
-/// the driven car stays where the server put it, and `CARCAM` looks at the row.
-fn line_up(
-    mut commands: Commands,
-    terrain: Res<crate::terrain::Terrain>,
-    catalogue: Option<Res<crate::catalogue::Current>>,
-    mut done: Local<bool>,
-) {
+/// Where `line_up` parks its row: the first car's end, along the road, the row's
+/// length (m).
+#[derive(Resource, Clone, Copy)]
+struct LineupRow(Vec2, Vec2, f32);
+
+/// LINEUP's row: the flattest straight of paved road in open land there is, looked for on
+/// the whole map (the file in the repo: the game's own is streamed, and only near here).
+fn lineup_row() -> Option<LineupRow> {
     use crate::terrain::format::class::{FOREST, WATER};
-    let (Ok(spec), Some(catalogue)) = (std::env::var("LINEUP"), catalogue) else {
-        return;
-    };
-    if std::mem::replace(&mut *done, true) {
-        return;
-    }
+    let spec = std::env::var("LINEUP").ok()?;
     let v: Vec<usize> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let file = crate::terrain::Terrain::file().expect("LINEUP: the map's file in the repo");
+    let terrain = crate::terrain::Terrain::read(&file).expect("LINEUP: the map");
     let length = 6.0 * v[1] as f32 + 6.0;
     let height = |p: Vec2| terrain.sample(p.x, p.y).0;
     let mut best = (f32::MAX, Vec2::ZERO, Vec2::X);
@@ -638,6 +655,32 @@ fn line_up(
         "LINEUP: no open straight for {} cars",
         v[1]
     );
+    Some(LineupRow(start, along, length))
+}
+
+/// LINEUP="first,count": `count` stock cars of the server's catalogue (each chassis with
+/// each factory engine) from the `first`, parked one behind the other (6 m apart) on the
+/// flattest straight of paved road in open land there is (`lineup_row`), so they can be
+/// looked at from the side, once the map there is here. They're only drawn (`Looks`, as a
+/// showroom's cars), dressed as `dress_up` says; the driven car stays where the server put
+/// it, and `CARCAM` looks at the row.
+fn line_up(
+    mut commands: Commands,
+    terrain: Res<crate::terrain::Terrain>,
+    catalogue: Option<Res<crate::catalogue::Current>>,
+    row: Option<Res<LineupRow>>,
+    mut done: Local<bool>,
+) {
+    let (Ok(spec), Some(catalogue), Some(row)) = (std::env::var("LINEUP"), catalogue, row) else {
+        return;
+    };
+    let LineupRow(start, along, length) = *row;
+    if *done || !terrain.settled(start + along * length / 2.0, length) {
+        return;
+    }
+    *done = true;
+    let v: Vec<usize> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let height = |p: Vec2| terrain.sample(p.x, p.y).0;
     // The catalogue's trims, each chassis with each of its factory engines.
     let stock: Vec<(usize, usize)> = (catalogue.chassis.iter().enumerate())
         .flat_map(|(c, chassis)| (0..chassis.engines.len()).map(move |o| (c, o)))
@@ -1096,24 +1139,32 @@ fn train_cam(
 fn place_car(
     terrain: Res<crate::terrain::Terrain>,
     mut cars: Query<&mut crate::car::Car>,
-    mut frame: Local<u32>,
+    (mut frame, mut done): (Local<u32>, Local<usize>),
     connection: Option<ResMut<crate::net::Connection>>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("PLACE") else {
         return;
     };
-    let now = spec.split(';').find_map(|one| {
+    // The next one due, once the car is there and the map round the place is here (from
+    // its frame on: it waits for them, the frames counting on).
+    let Some(v) = spec.split(';').nth(*done).map(|one| {
         let v: Vec<f32> = one.split(',').map(|s| s.trim().parse().unwrap()).collect();
-        (*frame == v[2] as u32).then_some(v)
-    });
-    let Some(v) = now else {
-        return;
-    };
-    let Ok(mut car) = cars.single_mut() else {
+        v
+    }) else {
         return;
     };
     let target = Vec2::new(v[0], v[1]);
+    if *frame < v[2] as u32 || !terrain.settled(target, crate::net::map_stream::HOLD) {
+        return;
+    }
+    let Ok(mut car) = cars.single_mut() else {
+        return;
+    };
+    if *frame > v[2] as u32 {
+        warn!("Shot: PLACE {target} at frame {} (for {})", *frame, v[2]);
+    }
+    *done += 1;
     let heading = (car.body.rotation * Vec3::NEG_Z).xz();
     if std::env::var("PLACE_EXACT").is_ok() {
         let yaw = (v.get(3).map(|d| d.to_radians()))

@@ -10,7 +10,8 @@
 //! and asked for again later (`backoff`); nothing here panics.
 //!
 //! **Where** (`focus`): the car we watch (`Following`), else our car, else where the
-//! server's latest state of it is (before it's placed: the join). **The rings**
+//! server's latest state of it is (before it's placed: the join); also round the
+//! `Lookouts` (the screenshots'). **The rings**
 //! (`Rings`): groups within `LOAD` of it are fetched, those beyond `EVICT` go. **Waiting**:
 //! our car isn't placed (`client::take_your_car`) and the prediction holds it
 //! (`predict::reconcile`) while the map within `HOLD` of it isn't `Terrain::settled`; the
@@ -108,6 +109,12 @@ where
         Task::done(self(path))
     }
 }
+
+/// Other places the map is wanted round besides the focus (the screenshots' cameras and
+/// places): the groups within the load ring of each are fetched after the focus's, and
+/// kept as the focus's are.
+#[derive(Resource, Clone, Default, Debug)]
+pub struct Lookouts(pub Vec<Vec2>);
 
 /// The source of the map's files in place of HTTP from the server's URL (tests).
 #[derive(Resource, Clone)]
@@ -540,12 +547,31 @@ impl Stream {
         };
         let mut wanted = terrain.groups_near(focus, rings.load);
         wanted.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
+        // Then round the lookouts, each nearest first.
+        let lookouts = (world.get_resource::<Lookouts>()).map_or(Vec::new(), |l| l.0.clone());
+        let terrain = world.resource::<Terrain>();
+        for &at in &lookouts {
+            let mut near = terrain.groups_near(at, rings.load);
+            let from = |g: UVec2| {
+                let (lo, hi) = terrain.group_bounds(g);
+                at.clamp(lo, hi).distance(at)
+            };
+            near.sort_by(|a, b| from(*a).total_cmp(&from(*b)));
+            for g in near {
+                if !wanted.contains(&g) {
+                    wanted.push(g);
+                }
+            }
+        }
         let needed = terrain.groups_to_settle(focus, rings.hold);
         let here = needed.iter().filter(|&&g| terrain.group_here(g)).count() as u32;
         let waiting = car.is_none() || holding;
         self.waiting = waiting.then_some((here, needed.len() as u32));
         // Late ones no longer wanted go (they'd only be evicted again).
-        let keep = terrain.groups_near(focus, rings.evict);
+        let mut keep = terrain.groups_near(focus, rings.evict);
+        for &at in &lookouts {
+            keep.extend(terrain.groups_near(at, rings.evict));
+        }
         self.came.retain(|(g, ..)| keep.contains(g));
         // Asked for: the nearest not here, nor coming, nor waiting to be asked again.
         let missing: Vec<UVec2> = (wanted.iter().copied())

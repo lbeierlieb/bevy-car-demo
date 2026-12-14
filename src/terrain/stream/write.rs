@@ -16,16 +16,36 @@ pub struct Split {
 
 impl Split {
     /// Writes the files into `dir`'s folder of the map (`folder`): the layer and a file per
-    /// group. Returns that folder.
+    /// group, whole or not at all (written beside it, then renamed; a folder there before
+    /// is replaced). Returns that folder.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn write(&self, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
         let out = dir.join(folder(self.fingerprint));
-        std::fs::create_dir_all(&out)?;
-        std::fs::write(out.join(LAYER), &self.layer)?;
+        let part = dir.join(format!("{}.part", folder(self.fingerprint)));
+        let _ = std::fs::remove_dir_all(&part);
+        std::fs::create_dir_all(&part)?;
+        std::fs::write(part.join(LAYER), &self.layer)?;
         for (g, file) in &self.groups {
-            std::fs::write(out.join(group_file(*g)), file)?;
+            std::fs::write(part.join(group_file(*g)), file)?;
         }
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::rename(&part, &out)?;
         Ok(out)
+    }
+
+    /// Whether `dir` has the map with `fingerprint` split already, in this layout's
+    /// version (its folder's layer says so): `write` would write the same again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn written(dir: &std::path::Path, fingerprint: u64) -> bool {
+        let layer = dir.join(folder(fingerprint)).join(LAYER);
+        let head = |file: &[u8]| -> Result<bool, String> {
+            let mut r = crate::terrain::file::Bytes::at_most(file, 64);
+            Ok(r.ahead(16)?
+                && r.take(4)? == LAYER_MAGIC
+                && r.u32()? == VERSION
+                && u64::from_le_bytes(r.array()?) == fingerprint)
+        };
+        std::fs::read(layer).is_ok_and(|file| head(&file).unwrap_or(false))
     }
 }
 

@@ -37,6 +37,9 @@
 //! input). `--database-file` reads the URL from a file (a secret, when it has a password).
 //! Several servers may share a PostgreSQL or MySQL database: a player plays on one
 //! at a time. Without a database everyone plays by the name they give, and nothing's kept.
+//! `--alone` is local play (`tools/dev/run-local.sh`, the screenshots): one player at most,
+//! who is the SQLite file's default user whatever name they give, their cars kept there
+//! (the file made if it isn't there).
 //!
 //! Without a certificate it makes a throwaway one: only the native game joins that, with
 //! `CAR_SIM_INSECURE=1` (for development).
@@ -53,7 +56,7 @@ const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
     [--day-minutes 120] [--day-start 9:00]\n       \
     [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
-    [--database URL | --database-file file] [--guests on|off]\n       \
+    [--database URL | --database-file file] [--guests on|off] [--alone alone.db]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
     server [--map map.terrain] split DIR";
 
@@ -92,15 +95,25 @@ fn main() {
         },
         _ => None,
     };
-    let accounts = match &options.database {
-        Some(url) => match net::accounts::Accounts::open(url, options.guests) {
+    let accounts = match (&options.database, &options.alone) {
+        (_, Some(file)) => match (file.parent().map_or(Ok(()), std::fs::create_dir_all))
+            .map_err(|e| e.to_string())
+            .and_then(|()| net::accounts::Accounts::alone(&format!("sqlite://{}", file.display())))
+        {
+            Ok(accounts) => Some(accounts),
+            Err(e) => {
+                eprintln!("--alone: {e}");
+                std::process::exit(1);
+            }
+        },
+        (Some(url), None) => match net::accounts::Accounts::open(url, options.guests) {
             Ok(accounts) => Some(accounts),
             Err(e) => {
                 eprintln!("--database: {e}");
                 std::process::exit(1);
             }
         },
-        None => None,
+        (None, None) => None,
     };
     let listener = match QuicListener::bind(options.port, certificate) {
         Ok(listener) => listener,
@@ -171,6 +184,8 @@ struct Options {
     telegram_chat_file: Option<std::path::PathBuf>,
     database: Option<String>,
     guests: bool,
+    /// One player, kept in this SQLite file whatever name they give (`--alone`).
+    alone: Option<std::path::PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -197,6 +212,7 @@ impl Options {
             telegram_chat_file: None,
             database: None,
             guests: false,
+            alone: None,
         };
         fn number<T: std::str::FromStr>(arg: &str, value: Option<String>) -> Result<T, String> {
             let value = value.ok_or(format!("{arg} needs a value"))?;
@@ -252,6 +268,9 @@ impl Options {
                 }
                 "--database" => {
                     options.database = Some(args.next().ok_or("--database needs a URL")?)
+                }
+                "--alone" => {
+                    options.alone = Some(args.next().ok_or("--alone needs a file")?.into())
                 }
                 "--database-file" => {
                     let file = args.next().ok_or("--database-file needs a file")?;
@@ -331,6 +350,13 @@ impl Options {
         if options.cert.is_some() != options.key.is_some() {
             return Err("--cert and --key go together".into());
         }
+        if options.alone.is_some() {
+            if options.database.is_some() {
+                return Err("--alone and --database don't go together".into());
+            }
+            // One player: the file's default user.
+            options.max_players = 1;
+        }
         if options.guests && options.database.is_none() {
             return Err("--guests goes with --database (without one, everyone's a guest)".into());
         }
@@ -343,7 +369,8 @@ impl Options {
 
 /// `split DIR`: writes the map (`--map` in `before`, else the built-in one) split for
 /// streaming into `DIR/<fingerprint>/` (`terrain::stream`: the layer and a file per group
-/// of chunks, for a web server to serve). The process's exit code.
+/// of chunks, for a web server to serve), unless it's there already (`Split::written`).
+/// The process's exit code.
 #[cfg(not(target_arch = "wasm32"))]
 fn split(before: &[String], after: &[String]) -> i32 {
     let mut map = None;
@@ -371,12 +398,21 @@ fn split(before: &[String], after: &[String]) -> i32 {
         },
         None => car_sim::terrain::Terrain::built_in(),
     };
+    let print = car_sim::terrain::fingerprint(&file);
+    let dir = std::path::Path::new(dir);
+    if car_sim::terrain::stream::Split::written(dir, print) {
+        println!(
+            "{} has this map split already",
+            dir.join(car_sim::terrain::stream::folder(print)).display()
+        );
+        return 0;
+    }
     let written = car_sim::terrain::Terrain::parse(&file)
         .and_then(|terrain| terrain.split())
         .and_then(|split| {
             split
-                .write(std::path::Path::new(dir))
-                .map_err(|e| format!("{dir}: {e}"))
+                .write(dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))
                 .map(|folder| (folder, split.groups.len()))
         });
     match written {

@@ -40,12 +40,34 @@ impl Plugin for OnlinePlugin {
                 password: String::new(),
             })
             .add_systems(Update, show_on_map)
+            .add_systems(PostStartup, join_at_start)
             .add_systems(EguiPrimaryContextPass, menu)
             .add_systems(
                 net::client::Leave,
                 back_to_start.in_set(net::client::Leaving::Reset),
             );
     }
+}
+
+/// `CAR_SIM_JOIN=address` (natively): joins that server at once, by the name last given
+/// (or "Driver"), as "Join server" does, without the start menu (`tools/dev/run-local.sh`:
+/// a server of one's own).
+fn join_at_start(mut commands: Commands, mut menu: ResMut<Menu>) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let Some(address) = std::env::var("CAR_SIM_JOIN")
+        .ok()
+        .filter(|a| !a.trim().is_empty())
+    else {
+        return;
+    };
+    let name = menu.settings.name.trim();
+    let name = if name.is_empty() { "Driver" } else { name };
+    let link = net::connect(&address);
+    commands.insert_resource(Connection::join(link, name, "", &address));
+    menu.open = false;
+    menu.alone = false;
 }
 
 /// Off the server: the start menu, as at the start.
