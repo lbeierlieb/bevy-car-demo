@@ -41,6 +41,9 @@ cargo run --bin server -- --cert fullchain.pem --key key.pem \
 server --database cars.db user add NAME    # make an account
 ```
 
+Players fetch the server's map over HTTP: `server split DIR` writes its files, which
+any static web server serves as they are, and `--map-url` says where.
+
 Run it with a wrong option to see all of them. Without a certificate, the server makes
 a throwaway one that only the native game accepts (`CAR_SIM_INSECURE=1 cargo run`).
 Browsers need a real certificate. The game and the server must be the same version.

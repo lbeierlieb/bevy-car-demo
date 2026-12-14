@@ -22,6 +22,9 @@
 #
 # The server takes up a renewed certificate by itself (it looks for changed files every
 # minute), so renewals don't drop anyone.
+#
+# With the web version, nginx also serves the map's split files (`server split`, made from
+# `map` at build time) under https://<domain>/map/, where the games fetch them (`mapUrl`).
 self:
 {
   config,
@@ -65,6 +68,13 @@ let
       ''
   );
   hasDatabase = cfg.database != null || cfg.databaseFile != null;
+  # The map's files for streaming: the server's map split (`server [--map …] split`), in a
+  # folder named by its fingerprint.
+  mapFiles = pkgs.runCommand "car-sim-map-files" { } ''
+    ${lib.getExe cfg.package} ${
+      lib.optionalString (cfg.map != null) "--map ${lib.escapeShellArg "${cfg.map}"}"
+    } split $out
+  '';
 in
 {
   options.services.car-sim = {
@@ -174,9 +184,34 @@ in
       example = lib.literalExpression ''"''${car-sim}/assets/gerach.terrain"'';
       description = ''
         The baked map the server runs (e.g. a re-baked assets/gerach.terrain). Null: the
-        built-in map, Gerach. The shops, events and spawn are points on this map; players on
-        another map (the web version always, the native game unless it's Gerach) download
-        it from the server when joining and cache it.
+        built-in map, Gerach. The shops, events and spawn are points on this map; the games
+        fetch it from {option}`services.car-sim.mapUrl` (made of it at build time:
+        {option}`services.car-sim.mapFiles`), or without one get it from the server.
+      '';
+    };
+
+    mapUrl = mkOption {
+      type = types.nullOr types.str;
+      default = if cfg.web.enable then "/map" else null;
+      defaultText = lib.literalExpression ''if web.enable then "/map" else null'';
+      example = "https://cdn.example.org/car-sim-map";
+      description = ''
+        Where the games fetch the map's split files from over HTTP (the server's
+        `--map-url`): a path on this domain (the web version's nginx serves
+        {option}`services.car-sim.mapFiles` under `/map/`), or a whole URL serving that
+        folder elsewhere. Null: players on another map get the whole file over the
+        game's connection instead.
+      '';
+    };
+
+    mapFiles = mkOption {
+      type = types.package;
+      default = mapFiles;
+      defaultText = lib.literalExpression "server split of `map` (or the built-in map), at build time";
+      description = ''
+        The map's split files (`server split DIR`'s folder: `<fingerprint>/layer.bin` and a
+        file per group of chunks), served under `/map/` with the web version. Their names
+        are the map's fingerprint, so they're cached for good (`immutable`).
       '';
     };
 
@@ -389,6 +424,10 @@ in
               "--map"
               "${cfg.map}"
             ]
+            ++ lib.optionals (cfg.mapUrl != null) [
+              "--map-url"
+              cfg.mapUrl
+            ]
             ++ lib.optionals (cfg.shops != null) [
               "--shops"
               "${cfg.shops}"
@@ -484,6 +523,15 @@ in
           root = cfg.web.package;
           locations."= /car-sim-windows.zip" = mkIf (cfg.web.windows != null) {
             alias = "${cfg.web.windows}/car-sim-windows.zip";
+          };
+          # The map's files, named by its fingerprint: never changed, cached for good. Any
+          # origin may fetch them (the native game needs no CORS, a page elsewhere does).
+          locations."/map/" = {
+            alias = "${cfg.mapFiles}/";
+            extraConfig = ''
+              add_header Cache-Control "public, max-age=31536000, immutable";
+              add_header Access-Control-Allow-Origin "*";
+            '';
           };
         };
       };

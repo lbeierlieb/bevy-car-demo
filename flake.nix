@@ -346,6 +346,8 @@
                 # Whether the Windows zip is offered (its path would build it).
                 windowsZip =
                   (config.services.nginx.virtualHosts."cars.example.org".locations or { }) ? "= /car-sim-windows.zip";
+                # Whether the map's split files are served (their path would build them).
+                mapFiles = (config.services.nginx.virtualHosts."cars.example.org".locations or { }) ? "/map/";
               };
             in
             pkgs.writeText "nixos-module.json" (
