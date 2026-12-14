@@ -118,20 +118,29 @@ backlog).
    `src/editor/CLAUDE.md`, the reference's "The aerial photo" and the `visuals` skill
    ("The ground's colours and tint"). **For phase 9**: the tint is two bytes per cell of
    every chunk (`Chunk::tint`), per chunk like the classes.
-9. **Map data streaming on the web** (queued last, the user's request). Today the web
-   game has no map built in: it downloads the whole terrain file from the server over
-   the game connection in pieces (`ToServer::MapPiece`, `src/net/map_file.rs`), caches
-   it and parses it whole into RAM; only the meshes stream per chunk
-   (`src/scenery.rs`). After phase 8 the file is 45.5 MiB compressed (148 MiB
-   inflated; 32.1 MiB before phase 8, the tint 44 MiB raw of it). First measure (the
-   wasm heap after the parse, the first join's download time); then, if worth
-   it, serve the map per chunk over HTTP (e.g. the server's nginx), cache it in the
-   browser's persistent storage, keep only chunks near the player in memory, with a
-   small whole-map layer for what needs all of it (the map (M), rescue, the edges). The
-   306 MB "general mesh slab" in the `visuals` skill's night.md is a sandbox artefact
-   (Vulkan with WebGL 2's limits), not a sign the map must stream. **Measured** (see
-   "Phase 9: measurements and proposal"); the user decides between streaming and the
-   cheaper route there.
+9. **Map data streaming on the web** (the user's request; measured in "Phase 9:
+   measurements and proposal"). Today the web game has no map built in: it downloads
+   the whole terrain file from the server over the game connection in pieces
+   (`ToServer::MapPiece`, `src/net/map_file.rs`), caches it and parses it whole into
+   RAM; only the meshes stream per chunk (`src/scenery.rs`). The 306 MB "general mesh
+   slab" in the `visuals` skill's night.md is a sandbox artefact (Vulkan with WebGL 2's
+   limits), not a sign the map must stream. In three steps (user's decision):
+   1. **The memory diet**: the road grid, heights at each chunk's own resolution,
+      scenery's indexes shared instead of cloned, the file read without the whole
+      inflated copy, the map image at 10 m; server and native gain too.
+   2. **Streaming the raw map data on the web** in groups of 4 × 4 chunks, served by
+      nginx as static files under the map's fingerprint; each group carries the margin
+      of what reaches in from its neighbours (roads, shapes, fences), so meshes have no
+      seams and collisions match the server's; a small whole-map layer beside them.
+   3. **A Web Worker** (the same wasm file, a second entry point, the compiled module
+      passed to it) fetches the groups and builds the chunk meshes, handing them to the
+      main thread as transferable buffers; the main thread only reads physics data near
+      the car, wraps the arrays as Bevy meshes and uploads them.
+
+   User's decisions: no persistent mesh cache; no cache code for the raw groups either
+   (always fetched; plain HTTP cache headers from nginx are fine); the server keeps the
+   whole map and stays authoritative; the native game and the editors are unchanged
+   (the built-in or whole file).
 
 ## Phase 9: measurements and proposal
 
@@ -211,7 +220,10 @@ design):
   marks, ambience sampling, the shop we're at. Traffic isn't simulated on the client.
 - Playing alone runs the server in the game: natively only, so the whole map anyway.
 
-### Proposal: stream per chunk (for the user to decide)
+### The first sketch of streaming
+
+The user chose streaming (steps 9.2 and 9.3 above, whose decisions overrule this
+sketch: no browser cache code, a Web Worker builds the meshes).
 
 - **Layout** (file version 47): the bake writes, besides the one file (native, server),
   per-chunk records: heights, classes, tint, its lake, and the area things whose anchor
@@ -225,9 +237,6 @@ design):
 - **Serving**: nginx static under a folder named by the map's fingerprint (immutable,
   `Cache-Control` a year), made by the deploy from the server's map (`nix/module.nix`'s
   `map`, else the package's Gerach); the server's `MapIs` already says which.
-- **Browser cache**: the Cache API (or IndexedDB) by fingerprint and group; a map not
-  used goes whole; within a map, least recently used groups go past a budget (e.g.
-  200 MB; `navigator.storage.persist()` asked).
 - **In memory**: groups within the view's reach plus a margin (about 800 m: ~220 chunks,
   ~15 MiB with their indexes instead of ~800), evicted beyond 1 km; obstacles and the
   road grid built per group as it comes.
@@ -247,24 +256,6 @@ design):
 - **Risks**: physics or obstacles differing at a group's edge from the server's (the
   prediction snaps); every `Terrain` user assuming all of it; parked cars' agreement;
   many seams to test; on the web a group's build still costs frame time.
-
-### Cheaper alternative
-
-1. **The file over HTTP** (3–4 h): nginx serves the map file by fingerprint with
-   long-lived caching; the web game fetches it with progress (falls back to
-   `MapPiece`), caches it in the Cache API. Link speed instead of `RATE` shared by
-   all, nothing taken from the game connection. Raise `MOST_SIZE`.
-2. **A memory diet** (8–12 h, each a step of its own, server and native gain too):
-   the road grid (192 MiB: fewer, wider entries or per-chunk segment lists), heights of
-   coarse chunks at their own step and as `u16` centimetres (113 → ~45 MiB, same on
-   server and game), `Parts::new` sharing the lists rather than cloning them, inflating
-   and parsing without the whole inflated buffer (the peak), the map image at 10 m
-   (48 → 12 MiB). Together about halving the map's memory and its peak (~0.5 GiB).
-
-**Recommendation**: the alternative now. Once cached, the download happens once per map
-version, and desktop browsers hold the map; the diet also helps the server and native
-game. Streaming only if phones are a target (then the diet is still its first step,
-since streaming's per-group structures are the same ones made smaller).
 
 ## What's in the data
 
