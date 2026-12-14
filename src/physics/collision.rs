@@ -580,14 +580,15 @@ impl Upright {
 /// reaching into it.
 #[derive(Clone, Default)]
 pub struct Obstacles {
-    pub boxes: Vec<Upright>,
+    /// Shared by clones (as the terrain's lists are), so a terrain's clone is cheap.
+    pub boxes: crate::terrain::Shared<Upright>,
     origin: Vec2,
     cell: f32,
     columns: usize,
     rows: usize,
     /// Where each cell's list starts in `items` (one more than there are cells).
-    starts: Vec<u32>,
-    items: Vec<u32>,
+    starts: crate::terrain::Shared<u32>,
+    items: crate::terrain::Shared<u32>,
     /// How many of `boxes`, the last ones, are parked cars (`traffic::parked`).
     parked: usize,
 }
@@ -624,13 +625,13 @@ impl Obstacles {
         let columns = ((hi.x - lo.x) / cell).floor() as usize + 1;
         let rows = ((hi.y - lo.y) / cell).floor() as usize + 1;
         let mut grid = Self {
-            boxes,
+            boxes: boxes.into(),
             origin: lo,
             cell,
             columns,
             rows,
-            starts: Vec::new(),
-            items: Vec::new(),
+            starts: Default::default(),
+            items: Default::default(),
             parked: 0,
         };
         // Count, then fill: one flat list, no list per cell.
@@ -650,8 +651,8 @@ impl Obstacles {
                 next[i] += 1;
             });
         }
-        grid.items = items;
-        grid.starts = counts;
+        grid.items = items.into();
+        grid.starts = counts.into();
         grid
     }
 

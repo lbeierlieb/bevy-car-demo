@@ -21,9 +21,9 @@ only spawned on the main thread (`spawn_chunk`, one finished chunk a frame unles
 is filling after a far move); on the web they're built in the frame within a budget. A
 build reads only `Parts` (a clone of the map without its obstacles, and the things by
 chunk): something new drawn per chunk goes into `Parts` and `build_chunk`, never reads a
-resource or the world, and must be `Send + Sync`. The clone is cheap because the
-terrain's chunks, lakes and road grid are shared by clones (`Arc`); keep any new big
-terrain data shared the same way. Measure a chunk's parts with the ignored
+resource or the world, and must be `Send + Sync`. The clone is cheap because
+everything in the terrain is shared by clones (`Arc`s, `terrain::Shared` for its lists, the
+obstacles' too); keep any new big terrain data shared the same way. Measure a chunk's parts with the ignored
 `chunk_build_costs`, its triangles by layer with `chunk_triangles`.
 
 - A chunk's meshes are one per layer (`scenery::Layer`: what it is, whether it casts

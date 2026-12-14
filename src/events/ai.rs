@@ -3630,8 +3630,13 @@ mod tests {
     fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
         use crate::physics::collision::Obstacles;
         let mut among = terrain.clone();
-        let mut boxes = terrain.obstacles.boxes.clone();
-        boxes.extend(crate::events::race::barrier_obstacles(&course.barriers, terrain).boxes);
+        let mut boxes = terrain.obstacles.boxes.to_vec();
+        boxes.extend(
+            crate::events::race::barrier_obstacles(&course.barriers, terrain)
+                .boxes
+                .iter()
+                .cloned(),
+        );
         among.obstacles = Obstacles::new(boxes, 8.0);
         among
     }

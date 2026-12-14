@@ -136,6 +136,8 @@ pub struct Ground {
     pub surface: Surface,
 }
 
+/// The map. Its lists are shared by its clones (`Shared` and `Arc`s): a clone is cheap (the
+/// tests clone Gerach a lot, the scenery's builds hold one).
 #[derive(Resource, Clone)]
 pub struct Terrain {
     /// Grid cells of the rectangle round the map's chunks along x and z; each cell is two
@@ -159,57 +161,130 @@ pub struct Terrain {
     /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
     /// with (`None` for the test grounds).
     pub frame: Option<crate::osm::Frame>,
-    pub roads: Vec<Road>,
+    pub roads: Shared<Road>,
     /// The insides of turns between roads leaving a junction, curbed.
-    pub corners: Vec<Corner>,
+    pub corners: Shared<Corner>,
     /// The parking lots (`lots.rs`), and which reach into each chunk.
-    pub lots: Vec<Lot>,
+    pub lots: Shared<Lot>,
     lot_grid: lots::LotGrid,
     /// The driveways and the paths to the doors (`drives.rs`), and which reach into each
     /// chunk.
-    pub drives: Vec<Drive>,
+    pub drives: Shared<Drive>,
     drive_grid: lots::LotGrid,
     /// The sport pitches, running tracks and cemeteries' paths (`patches.rs`), and which
     /// reach into each chunk.
-    pub patches: Vec<Patch>,
+    pub patches: Shared<Patch>,
     patch_grid: lots::LotGrid,
     /// The gates in the front fences (before the doors).
-    pub gates: Vec<Vec2>,
+    pub gates: Shared<Vec2>,
     /// The things in the gardens (`crate::things`).
-    pub things: Vec<crate::things::Thing>,
+    pub things: Shared<crate::things::Thing>,
     /// The street lanterns along the village roads (`crate::lanterns`).
-    pub lanterns: Vec<crate::lanterns::Lantern>,
+    pub lanterns: Shared<crate::lanterns::Lantern>,
     /// The power lines' supports and spans (`crate::things::power`; the supports on the
     /// map are in `things` too).
     pub power: std::sync::Arc<crate::things::power::Lines>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
-    pub rail_lines: Vec<RailLine>,
+    pub rail_lines: Shared<RailLine>,
     /// The bushes and small trees of the front gardens.
-    pub plants: Vec<Plant>,
+    pub plants: Shared<Plant>,
     /// Stop and give-way lines across the roads.
-    pub junction_lines: Vec<JunctionLine>,
+    pub junction_lines: Shared<JunctionLine>,
     /// Traffic signals on the roads.
-    pub signals: Vec<Signals>,
+    pub signals: Shared<Signals>,
     /// The zebra crossings (painted only: traffic doesn't stop for them).
-    pub zebras: Vec<Zebra>,
+    pub zebras: Shared<Zebra>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
     /// Shared by clones as `chunks` are.
     lakes: std::sync::Arc<Vec<Option<Box<water::LakeChunk>>>>,
     /// The road segments and corners near each cell, for `surface`.
     /// Shared by clones (it never changes once built; a map made anew builds its own).
     road_grid: std::sync::Arc<RoadGrid>,
-    pub buildings: Vec<Building>,
+    pub buildings: Shared<Building>,
     /// The buildings' real shapes from the survey (`Building::shape`; file version 45).
     /// Shared by clones.
     pub shapes: std::sync::Arc<Vec<Shape>>,
     /// Fences, walls, hedges and guard rails.
-    pub fences: Vec<Fence>,
+    pub fences: Shared<Fence>,
     /// Houses and tree trunks as boxes, for collisions (filled in at startup, see
     /// `obstacles.rs`; empty in tests unless built).
     pub obstacles: Obstacles,
     /// A hash of the baked file it was read from (0 for the test grounds): players on a
     /// server must all drive the same map.
     pub fingerprint: u64,
+}
+
+/// A list shared by clones (a clone copies a pointer), read as a `Vec`; changing it
+/// (`DerefMut`) copies it first if a clone shares it, so clones never see each other's
+/// changes.
+pub struct Shared<T>(std::sync::Arc<Vec<T>>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Default for Shared<T> {
+    fn default() -> Self {
+        Self(Default::default())
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Vec<T> {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Shared<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<T: PartialEq> PartialEq<Vec<T>> for Shared<T> {
+    fn eq(&self, other: &Vec<T>) -> bool {
+        *self.0 == *other
+    }
+}
+
+impl<T> From<Vec<T>> for Shared<T> {
+    fn from(list: Vec<T>) -> Self {
+        Self(list.into())
+    }
+}
+
+impl<T> FromIterator<T> for Shared<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
+        Self(std::sync::Arc::new(items.into_iter().collect()))
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Shared<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut Shared<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        std::sync::Arc::make_mut(&mut self.0).iter_mut()
+    }
 }
 
 #[derive(Clone)]

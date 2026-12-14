@@ -408,9 +408,11 @@ only the chunks on it.
   triangles' planes (`locate`).
 - Lakes keep their levels and shore distances as the file has them (`LakeChunk::level`,
   `LakeChunk::shore` read them).
-- The chunks, the lakes and the road grid are shared by a terrain's clones (`Arc`s: the
-  tests clone Gerach a lot, the scenery's builds hold one); `chunks_mut` copies the
-  chunks for a clone that changes them.
+- Everything big in `Terrain` is shared by its clones (`Arc`s; its lists and the
+  obstacles' are `terrain::Shared`, read as a `Vec`, copied when changed through a clone
+  that shares them): the tests clone Gerach a lot, the scenery's builds hold one, so a
+  new list goes in as `Shared` too. `chunks_mut` copies the chunks for a clone that
+  changes them.
 - **The bake** (`tools/bake/src/chunks.rs`) bakes exactly the listed chunks (without a
   list, a rectangle round the centre). It needs lidar tiles for the ring of chunks
   round them too (a missing one fails the bake, naming the chunk).
