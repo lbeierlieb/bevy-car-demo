@@ -352,6 +352,22 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
+## Houses
+
+The survey's shapes (see "Houses" in the `visuals` skill's night.md), `TRAFFIC=0`, 150
+frames, `BUILDINGS=detailed` (or `simple`); before and after a change to the houses:
+the old asset gives the box houses with the same binary (the native game reads
+`assets/gerach.terrain` at startup: copy the old file in, shoot, copy back).
+- Reckendorf's old core (half-timbered houses, the church's real tower) from above:
+  `EYE="-1225,-985,45,-1285,-925"`; along its street `EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"`,
+  close to a gable `EYE="-1262,-934,1.8,-1290,-926"`.
+- An L-shaped farmhouse and its yard from above: `EYE="2545,-4020,30,2572,-4050"`.
+- Lit windows at night: a night config dir (see "Lamps"), `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
+- Rooftop panels on a survey roof: as in "Solar parks".
+- The onion-dome village's street: `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
+- More: find shapes by kind or footprint in `Terrain::shapes` (`Shape::building`,
+  `ShapePart::footprint`) in a test.
+
 ## Objects by the way
 
 90 frames, `BUILDINGS=detailed` (the small pieces; `simple` for the shapes):
