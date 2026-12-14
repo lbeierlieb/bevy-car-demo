@@ -279,7 +279,7 @@ pub struct Shops {
 }
 
 /// A glowing disc on the road and a beam above it.
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Marker;
 
 pub struct ShopsPlugin;
@@ -645,10 +645,13 @@ pub fn kerb(terrain: &Terrain, p: Vec2) -> (Vec2, f32) {
 }
 
 /// Puts the server's shops on the map (and the map, M) when they come, and takes them off
-/// when we leave; again when groups came or went (`Terrain::revision`) after one was
-/// placed where its ground or road wasn't here (a streamed map's).
+/// when we leave. A marker set down where its ground wasn't here (a streamed map's) is
+/// set down again once the ground under it is (`Terrain::resident`, looked at when
+/// groups came or went: `Terrain::revision`); only it: its place on the road doesn't
+/// depend on the chunks here (the layer's roads), and putting every shop again on every
+/// batch of groups took the frame some 400 ms.
 #[allow(clippy::too_many_arguments)]
-fn place(
+pub(crate) fn place(
     mut commands: Commands,
     connection: Option<Res<Connection>>,
     (mut shops, mut at): (ResMut<Shops>, ResMut<AtShop>),
@@ -656,7 +659,7 @@ fn place(
     terrain: Res<Terrain>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
-    mut missed: Local<Option<u64>>,
+    mut missed: Local<Missed>,
 ) {
     // None in an event's round under way: it's in a world of its own.
     let wanted: &[Shop] = match connection.as_deref() {
@@ -668,33 +671,30 @@ fn place(
         shops.money = money;
     }
     let current = shops.list.iter().map(|placed| &placed.shop);
-    let again = missed.is_some_and(|revision| revision != terrain.revision());
     let changed = !current.eq(wanted.iter());
-    if !changed && !again {
+    if !changed {
+        let list = &shops.list;
+        let assets = (&mut *meshes, &mut *materials);
+        missed.again::<Marker>(&mut commands, &terrain, assets, |i| {
+            (list[i].marker, list[i].shop.kind.color())
+        });
         return;
     }
-    if changed {
-        *at = AtShop::default();
-    }
+    *at = AtShop::default();
     for marker in &markers {
         commands.entity(marker).despawn();
     }
-    let mut any_missed = false;
-    shops.list = (wanted.iter())
-        .map(|shop| {
-            let ((marker, yaw, entity), missed) = crate::terrain::watch_missing(|| {
-                let (marker, yaw) = kerb(&terrain, shop.at);
-                let entity = spawn_marker(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    &terrain,
-                    marker,
-                    shop.kind.color(),
-                );
-                (marker, yaw, entity)
-            });
-            any_missed |= missed;
+    missed.clear(terrain.revision());
+    shops.list = (wanted.iter().enumerate())
+        .map(|(i, shop)| {
+            let (marker, yaw) = kerb(&terrain, shop.at);
+            let entity = missed.spawn(
+                &mut commands,
+                &terrain,
+                (&mut meshes, &mut materials),
+                i,
+                (marker, shop.kind.color()),
+            );
             commands.entity(entity).insert(Marker);
             Placed {
                 shop: shop.clone(),
@@ -703,7 +703,6 @@ fn place(
             }
         })
         .collect();
-    *missed = any_missed.then(|| terrain.revision());
     // On the map: each shop in its kind's colour, and a legend of the kinds there are; the
     // names only zoomed in, or they'd crowd the whole map.
     let shop_marks = (shops.list.iter())
@@ -724,6 +723,68 @@ fn place(
 }
 
 /// A marker of `color` on the ground at `at` (also the events').
+/// The markers set down where their ground wasn't here (a streamed map's), by their
+/// place in the list, and the map's revision they were last tried at: each set down again
+/// once the ground under it is (shops' and events' alike).
+#[derive(Default)]
+pub struct Missed {
+    markers: Vec<(usize, Entity)>,
+    tried_at: u64,
+}
+
+impl Missed {
+    /// Forgets them (all markers about to be set down anew), at the map's `revision`.
+    pub fn clear(&mut self, revision: u64) {
+        self.markers.clear();
+        self.tried_at = revision;
+    }
+
+    /// Spawns list entry `i`'s marker at `at` in `color` (`spawn_marker`), noting it if its
+    /// ground wasn't here.
+    pub fn spawn(
+        &mut self,
+        commands: &mut Commands,
+        terrain: &Terrain,
+        (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+        i: usize,
+        (at, color): (Vec2, [u8; 3]),
+    ) -> Entity {
+        let (entity, missed) = crate::terrain::watch_missing(|| {
+            spawn_marker(commands, meshes, materials, terrain, at, color)
+        });
+        if missed {
+            self.markers.push((i, entity));
+        }
+        entity
+    }
+
+    /// When groups came or went since they were last tried: the markers whose ground is
+    /// here now despawned and spawned again where they were (`entry` gives entry `i`'s
+    /// point and colour), with `Marker` (`T`) on them; those still missing kept.
+    pub fn again<T: Component + Default>(
+        &mut self,
+        commands: &mut Commands,
+        terrain: &Terrain,
+        (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+        entry: impl Fn(usize) -> (Vec2, [u8; 3]),
+    ) {
+        if self.markers.is_empty() || self.tried_at == terrain.revision() {
+            return;
+        }
+        self.tried_at = terrain.revision();
+        for (i, entity) in std::mem::take(&mut self.markers) {
+            let (at, color) = entry(i);
+            if !terrain.resident(at.x, at.y) {
+                self.markers.push((i, entity));
+                continue;
+            }
+            commands.entity(entity).try_despawn();
+            let entity = self.spawn(commands, terrain, (meshes, materials), i, (at, color));
+            commands.entity(entity).insert(T::default());
+        }
+    }
+}
+
 pub fn spawn_marker(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,

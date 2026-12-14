@@ -309,25 +309,30 @@ impl Terrain {
         self.closest_where(p, keep, |point| self.set_down_inside(point))
     }
 
+    /// The first of the nearest points `inside` on the roads kept (in the roads' order).
+    /// `inside` is asked only of a point nearer than the best so far (it can be dear: the
+    /// edge barricades' line, `within`): the same answer as asking every point, the map's
+    /// tens of thousands of segments in a few ms less each.
     fn closest_where(
         &self,
         p: Vec2,
         keep: impl Fn(&Road) -> bool,
         inside: impl Fn(Vec2) -> bool,
     ) -> Option<(&Road, usize, Vec2)> {
-        self.roads
-            .iter()
-            .filter(|r| keep(r))
-            .flat_map(|r| {
-                r.points.windows(2).enumerate().map(move |(i, pair)| {
-                    let (a, b) = (pair[0], pair[1]);
-                    let t =
-                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                    (r, i, a.lerp(b, t))
-                })
-            })
-            .filter(|(_, _, point)| inside(*point))
-            .min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p)))
+        let mut best: Option<(&Road, usize, Vec2, f32)> = None;
+        for r in self.roads.iter().filter(|r| keep(r)) {
+            for (i, pair) in r.points.windows(2).enumerate() {
+                let (a, b) = (pair[0], pair[1]);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let point = a.lerp(b, t);
+                let distance = point.distance(p);
+                let nearer = best.is_none_or(|(.., most)| distance.total_cmp(&most).is_lt());
+                if nearer && inside(point) {
+                    best = Some((r, i, point, distance));
+                }
+            }
+        }
+        best.map(|(r, i, point, _)| (r, i, point))
     }
 }
 
@@ -367,6 +372,47 @@ fn walk_along(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `closest_where` asks `inside` only of points nearer than the best so far: the same
+    /// road, segment and point as filtering every point and taking the first nearest, all
+    /// over Gerach (in and beyond its edge) and for the paved roads alone.
+    #[test]
+    fn the_closest_road_point_is_as_by_every_point() {
+        let terrain = Terrain::baked();
+        let every = |p: Vec2, keep: &dyn Fn(&Road) -> bool| {
+            (terrain.roads.iter().enumerate())
+                .filter(|(_, r)| keep(r))
+                .flat_map(|(k, r)| {
+                    r.points.windows(2).enumerate().map(move |(i, pair)| {
+                        let (a, b) = (pair[0], pair[1]);
+                        let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6))
+                            .clamp(0.0, 1.0);
+                        (k, i, a.lerp(b, t))
+                    })
+                })
+                .filter(|(_, _, point)| terrain.set_down_inside(*point))
+                .min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p)))
+        };
+        let index = |road: &Road| (terrain.roads.iter()).position(|r| std::ptr::eq(r, road));
+        let (lo, hi) = terrain.bounds();
+        let mut tried = 0;
+        for i in 0..=12 {
+            for j in 0..=12 {
+                let p = lo + (hi - lo) * Vec2::new(i as f32, j as f32) / 12.0;
+                let p = p + (p - (lo + hi) / 2.0) * 0.05;
+                for keep in [
+                    &(|r: &Road| r.for_cars()) as &dyn Fn(&Road) -> bool,
+                    &|r: &Road| r.for_cars() && r.kind.paved(),
+                ] {
+                    let fast = (terrain.closest_set_down(p, keep))
+                        .map(|(road, i, point)| (index(road).unwrap(), i, point));
+                    assert_eq!(fast, every(p, keep), "at {p}");
+                    tried += 1;
+                }
+            }
+        }
+        assert_eq!(tried, 2 * 13 * 13);
+    }
 
     #[test]
     fn spawns_are_read_from_text() {

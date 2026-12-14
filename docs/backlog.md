@@ -291,7 +291,7 @@ decided with the user):
 - After a far move the web's near ring comes from the Worker a few frames later than
   natively (asked for first; natively the frame waits for it): a hole for those frames
   where the groups were already here ("The map's chunks" in the `visuals` skill).
-- Natively the scenery's `Parts::again` (about 10 ms) runs on the frame after each
+- Natively the scenery's `Parts::again` (10–25 ms in a trace) runs on the frame after each
   batch of groups; it could go on a thread.
 - Local play for players (user's decision): bundles
   shipping the server binary, a small web server for the map's layer and groups, and a

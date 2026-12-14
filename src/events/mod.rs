@@ -54,7 +54,7 @@ use crate::camera::ChaseCamera;
 use crate::map::{MapLegend, MapMark, MapMarks};
 use crate::net::wire::fields;
 use crate::net::{Connection, Status};
-use crate::shops::{float_label, spawn_marker};
+use crate::shops::float_label;
 use crate::terrain::Terrain;
 
 /// The repo's list (`assets/events.cfg`), for tests: the server has none of its own.
@@ -112,7 +112,7 @@ pub struct Events {
 }
 
 /// An event's marker.
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Marker;
 
 pub struct EventsPlugin;
@@ -128,10 +128,10 @@ impl Plugin for EventsPlugin {
 }
 
 /// Puts the server's events on the map (and the map, M) when they come, and takes them off
-/// when we leave; again when groups came or went (`Terrain::revision`) after one was set
-/// down where its ground wasn't here (a streamed map's).
+/// when we leave; a marker set down where its ground wasn't here (a streamed map's) is set
+/// down again once it is (`shops::Missed`), only it.
 #[allow(clippy::too_many_arguments)]
-fn place(
+pub(crate) fn place(
     mut commands: Commands,
     connection: Option<Res<Connection>>,
     mut events: ResMut<Events>,
@@ -139,7 +139,7 @@ fn place(
     terrain: Res<Terrain>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
-    mut missed: Local<Option<u64>>,
+    mut missed: Local<crate::shops::Missed>,
 ) {
     // None in a round under way: it's in a world of its own.
     let wanted: &[Listed] = match connection.as_deref() {
@@ -147,28 +147,28 @@ fn place(
         _ => &[],
     };
     let current = events.list.iter().map(|placed| &placed.event);
-    let again = missed.is_some_and(|revision| revision != terrain.revision());
-    if current.eq(wanted.iter()) && !again {
+    if current.eq(wanted.iter()) {
+        let list = &events.list;
+        let assets = (&mut *meshes, &mut *materials);
+        missed.again::<Marker>(&mut commands, &terrain, assets, |i| {
+            (list[i].marker, list[i].event.look.rgb())
+        });
         return;
     }
-    let mut any_missed = false;
     for marker in &markers {
         commands.entity(marker).despawn();
     }
-    events.list = (wanted.iter())
-        .map(|event| {
+    missed.clear(terrain.revision());
+    events.list = (wanted.iter().enumerate())
+        .map(|(i, event)| {
             let marker = event.at;
-            let (entity, missed) = crate::terrain::watch_missing(|| {
-                spawn_marker(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    &terrain,
-                    marker,
-                    event.look.rgb(),
-                )
-            });
-            any_missed |= missed;
+            let entity = missed.spawn(
+                &mut commands,
+                &terrain,
+                (&mut meshes, &mut materials),
+                i,
+                (marker, event.look.rgb()),
+            );
             commands.entity(entity).insert(Marker);
             Placed {
                 event: event.clone(),
@@ -176,7 +176,6 @@ fn place(
             }
         })
         .collect();
-    *missed = any_missed.then(|| terrain.revision());
     let event_marks = (events.list.iter())
         .map(|placed| MapMark {
             at: placed.marker,

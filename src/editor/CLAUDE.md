@@ -694,9 +694,15 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
   Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
   `Parts` made again (sharing the road-only parts), its chunks of groups gone despawned;
-  the edge barricades drawn again (those whose ground is here); the parked cars; markers
-  and event objects set down where ground was missing set down again; the lanterns' lights
-  keep their lantern by `Terrain::id` (`place_of` back).
+  the edge barricades drawn again (those whose ground is here); the parked cars; the
+  shops' and events' markers set down where their ground was missing set down again once
+  the ground under them is here (`shops::Missed`: only those), event objects likewise; the
+  lanterns' lights keep their lantern by `Terrain::id` (`place_of` back).
+- **A revision's work is the frame's** (natively and on the web): what follows it must
+  cost about what came, never the whole map or every item again. Putting every shop
+  again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
+  about once a second while driving (`a_streamed_drive_through_baunach_has_no_long_frames`,
+  ignored, prints the longest frame along that drive, native and in the frame).
 - **Made only with all it needs here**: what's made of ground is made watched
   (`watch_missing`) and kept only if nothing it needed was missing, else made again when
   the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a

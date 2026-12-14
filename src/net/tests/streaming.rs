@@ -596,3 +596,139 @@ fn a_player_fetches_the_map_over_http() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Baunach's middle and Breitengüßbach's (map x, z), each put on the nearest road for cars.
+fn baunach_to_breitengussbach(terrain: &Terrain) -> Vec<Vec2> {
+    let snap = |p: Vec2| {
+        (terrain.roads.iter())
+            .filter(|road| road.for_cars())
+            .flat_map(|road| road.points.iter().copied())
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap()
+    };
+    let via = [
+        snap(Vec2::new(645.0, 2572.0)),
+        snap(Vec2::new(2600.0, 4360.0)),
+    ];
+    let line = (crate::events::routes::Roads::new(terrain).route(&via, false, &[]))
+        .unwrap()
+        .line;
+    // A point a metre or so, for the test's driver.
+    let mut path = vec![line[0]];
+    for pair in line.windows(2) {
+        let steps = (pair[0].distance(pair[1]).ceil() as usize).max(1);
+        path.extend((1..=steps).map(|k| pair[0].lerp(pair[1], k as f32 / steps as f32)));
+    }
+    path
+}
+
+/// The user's stutter: driving streamed from Baunach towards Breitengüßbach with the
+/// repo's shops and events on the map, the game's frames as groups come and go (the map's
+/// rings as the game's). Each batch of groups put in place is a new `Terrain::revision`;
+/// what follows it (here the shops' and events' markers, `shops::place`, `events::place`,
+/// with the client's own) ran on that frame. Prints the longest frame of the streamed
+/// player and the longest that put a batch in place, the groups going into the map on a
+/// thread (native) and a few steps a frame (as on the web, `InFrame`); none may be long
+/// (every batch put every shop again: some 400 ms). Timing: ignored, run on its own.
+#[test]
+#[ignore]
+fn a_streamed_drive_through_baunach_has_no_long_frames() {
+    drive_through_baunach(false);
+    drive_through_baunach(true);
+}
+
+fn drive_through_baunach(in_frame: bool) {
+    let (gerach, split) = crate::terrain::stream::tests::gerach();
+    let path = baunach_to_breitengussbach(gerach);
+    let start = (path[30], yaw(path[30], path[40]));
+    let listener = LoopbackListener::default();
+    let mut server = streaming_server(&listener, gerach.clone(), start.0);
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(
+        with.with_shops(crate::shops::parse(crate::shops::LIST).unwrap())
+            .with_events(crate::events::parse(crate::events::LIST).unwrap()),
+    );
+    let mut ben = streamed_player(&listener, "Ben", memory(files_of(split)), start);
+    ben.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<crate::map::MapMarks>()
+        .init_resource::<crate::map::MapLegend>()
+        .init_resource::<crate::shops::Shops>()
+        .init_resource::<crate::shops::AtShop>()
+        .init_resource::<crate::events::Events>()
+        .add_systems(Update, (crate::shops::place, crate::events::place));
+    if in_frame {
+        ben.insert_resource(crate::net::map_stream::InFrame);
+    }
+    let mut all = [&mut server, &mut ben];
+    let waited = std::time::Instant::now();
+    while our_car(all[1]).is_none() || connection(all[1]).your_car.is_some() {
+        run(&mut all, 1);
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(waited.elapsed().as_secs() < 60, "Ben's car wasn't placed");
+    }
+    run(&mut all, 30);
+    let shops = all[1].world().resource::<crate::shops::Shops>().list.len();
+    assert!(shops > 10, "the shops weren't put on the map: {shops}");
+    // Put on the path every few frames at the speed, coasting between (as the shots'
+    // `DRIVE`): a test's driver doesn't keep to the town's streets.
+    const SPEED: f32 = 20.0;
+    let mut along = 30.0;
+    let (mut longest, mut longest_batch) = ((0.0f32, 0), (0.0f32, 0));
+    let (mut frame, mut batches) = (0, 0);
+    while (along as usize) < path.len() - 20 {
+        if frame % 10 == 0 {
+            let i = along as usize;
+            let (p, yaw) = (path[i], yaw(path[i], path[i + 10]));
+            teleport(all[1], move |car| {
+                car.place(gerach, p, yaw);
+                car.body.velocity = car.body.rotation * Vec3::NEG_Z * SPEED;
+                car.parking_brake = false;
+                let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
+                for corner in &mut car.corners {
+                    corner.omega = SPEED / radii[usize::from(!corner.front)];
+                }
+            });
+        }
+        // (Waiting where the map isn't here yet, as a car would.)
+        if !holding(all[1]) {
+            along += SPEED * FRAME as f32;
+        }
+        hand_over(&mut all);
+        all[0].update();
+        let revision = all[1].world().resource::<Terrain>().revision();
+        let took = std::time::Instant::now();
+        all[1].update();
+        let took = took.elapsed().as_secs_f32() * 1000.0;
+        see_rounds(&mut all);
+        frame += 1;
+        if took > longest.0 {
+            longest = (took, frame);
+        }
+        if all[1].world().resource::<Terrain>().revision() != revision {
+            batches += 1;
+            if took > longest_batch.0 {
+                longest_batch = (took, frame);
+            }
+        }
+        assert!(frame < 20_000, "Ben didn't get there");
+    }
+    println!(
+        "Baunach to Breitengüßbach{}: {frame} frames, {batches} batches put in place; the \
+         longest frame {:.1} ms (frame {}), the longest with a batch {:.1} ms (frame {}); \
+         streaming {:?}",
+        if in_frame { " (in the frame)" } else { "" },
+        longest.0,
+        longest.1,
+        longest_batch.0,
+        longest_batch.1,
+        stats(all[1])
+    );
+    assert!(batches > 3, "few groups came: {batches}");
+    assert!(
+        longest.0 < 50.0,
+        "frame {} took {:.0} ms",
+        longest.1,
+        longest.0
+    );
+}
