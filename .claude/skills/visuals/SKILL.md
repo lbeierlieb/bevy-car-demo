@@ -41,6 +41,15 @@ terrain data shared the same way. Measure a chunk's parts with the ignored
   pop. Turbines' rotors are entities of their own (turning, opaque near, fading far).
   On Gerach a handful, a few thousand triangles: frame times in a shot were the same
   with and without them (`CAR_SIM_NO_FAR` leaves them out, for comparing).
+  A power line's support beyond the map's chunks (`Terrain::power`, not a thing) is a
+  far copy seen near too (`FarCopy::near`: opaque within the fog, fading beyond).
+- **Power lines' wires** (`src/things/wires.rs`, `WiresPlugin` in `SceneryPlugin`): not
+  per chunk but the map's spans in tiles (`TILE`), a mesh each, always drawn (beyond
+  the fog's end they are its colour). Each wire is a ribbon along its centre line that
+  `shaders/wire.wesl` turns to the eye and widens to `MIN_PIXELS`, its alpha the real
+  width's share (vertex colour's alpha): far wires fade instead of flickering between
+  pixels. Blended (no depth, no prepass), lit, fogged, no shadows, no lights at night.
+  The vertex normal carries the wire's direction, the first UV the side and radius.
 
 ## Graphics settings (`src/graphics.rs`)
 
@@ -106,8 +115,8 @@ its early and late halves (occlusion culling), the late one empty.
   costs about the casters' triangles near the camera times the cascades.
 - What casts: houses, trees, cars, bridges and piers, closed fences, walls and hedges
   from `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
-  and the objects and tall things (`things::casts`; a turbine's rotor too, not the far
-  copies). Nothing else: ground, roads, markings, kerbs, glass, open and low
+  and the objects and tall things (`things::casts`, power lines' supports too; a
+  turbine's rotor too, not the far copies nor the wires). Nothing else: ground, roads, markings, kerbs, glass, open and low
   fences (rails, metal, guard rails), small garden things, lantern poles, the track,
   delineator posts, crops, water, tire marks (`NotShadowCaster`, or the chunk's `Small`
   and `Fine` layers). Something new drawn per chunk goes into `Objects` only if its

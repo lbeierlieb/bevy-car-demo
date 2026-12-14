@@ -115,6 +115,9 @@ pub enum Facing {
     Front(Point),
     /// Towards the most open land round it (a hunting stand at a wood's edge).
     Open,
+    /// The way its front faces (unit) wherever it stands, by a road too (a power line's
+    /// support, turned to its line).
+    Fixed(Point),
 }
 
 /// Places objects among what's on the map, keeping each clear of the rest and of the
@@ -130,6 +133,8 @@ pub struct Placer<'a> {
     bridges: Vec<(Point, Point, f64)>,
     /// The objects placed so far, with their reach, in cells.
     taken: HashMap<(i64, i64), Vec<(Point, f64)>>,
+    /// How far from its node an object in the open may move (m; `SEARCH` unless set).
+    pub search: f64,
 }
 
 const CELL: f64 = 8.0;
@@ -222,6 +227,7 @@ impl<'a> Placer<'a> {
             inside,
             bridges,
             taken: HashMap::new(),
+            search: SEARCH,
         }
     }
 
@@ -322,6 +328,7 @@ impl<'a> Placer<'a> {
         };
         let front = match (by, facing) {
             (_, Facing::Open) => self.open_way(at),
+            (_, Facing::Fixed(f)) => f,
             (Some((_, _, q, _)), _) if (q.0 - at.0).hypot(q.1 - at.1) > 0.3 => {
                 let d = (q.0 - at.0).hypot(q.1 - at.1);
                 ((q.0 - at.0) / d, (q.1 - at.1) / d)
@@ -352,7 +359,7 @@ impl<'a> Placer<'a> {
                 None => perp(dir),
             };
             let axis = match facing {
-                Facing::Open => axis,
+                Facing::Open | Facing::Fixed(_) => axis,
                 Facing::Front(_) => axis_facing((-n.0, -n.1)),
             };
             // The road's half width, and how far the place must be off the centre line
@@ -375,7 +382,7 @@ impl<'a> Placer<'a> {
         } else {
             // Round its node in the open.
             let mut r = 0.5;
-            while r <= SEARCH {
+            while r <= self.search {
                 for k in 0..16 {
                     let a = k as f64 * std::f64::consts::TAU / 16.0;
                     tries.push((r, add(at, (r * a.cos(), r * a.sin())), axis));

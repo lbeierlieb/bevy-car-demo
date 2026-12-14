@@ -171,6 +171,9 @@ pub struct Terrain {
     pub things: Vec<crate::things::Thing>,
     /// The street lanterns along the village roads (`crate::lanterns`).
     pub lanterns: Vec<crate::lanterns::Lantern>,
+    /// The power lines' supports and spans (`crate::things::power`; the supports on the
+    /// map are in `things` too).
+    pub power: std::sync::Arc<crate::things::power::Lines>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
     pub rail_lines: Vec<RailLine>,
     /// The bushes and small trees of the front gardens.

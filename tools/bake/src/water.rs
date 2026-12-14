@@ -98,7 +98,7 @@ impl Grid {
     /// A value per vertex at a point, linearly between the cell's corners (on triangles
     /// split along the cell's diagonal from its low corner; the game splits full-detail
     /// cells by their heights, `split_bc`, but nothing here needs to match it exactly).
-    fn at(&self, values: &[f64], (x, z): Point) -> f64 {
+    pub fn at(&self, values: &[f64], (x, z): Point) -> f64 {
         let fx = ((x - self.lo.0) / self.cell).clamp(0.0, self.cells_x as f64 - 1e-9);
         let fz = ((z - self.lo.1) / self.cell).clamp(0.0, self.cells_z as f64 - 1e-9);
         let (i, j) = (fx as usize, fz as usize);

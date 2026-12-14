@@ -160,7 +160,21 @@ pub mod thing {
     /// A wind turbine, its height the hub's; its variant is its rotor's diameter in
     /// units of `ROTOR_STEP` (m).
     pub const TURBINE: u8 = 32;
-    pub const KINDS: usize = 33;
+    /// A power line's steel lattice tower (the power's, `power`): variant `design + 3 ×
+    /// anchor + 6 × extra high voltage`, the designs 0 Donau (two crossarms), 1 one-level,
+    /// 2 barrel (three crossarms); an anchor tower holds its wires in strain (angles,
+    /// ends). Its axis runs along its crossarms, across the line.
+    pub const PYLON: u8 = 33;
+    /// A single pole of a minor power line: variant `material + 3 × head + 6 × strong`,
+    /// material 0 wood, 1 concrete, 2 steel; head 0 a crossarm, 1 a triangle (one wire on
+    /// the top); a strong one (an angle or an end) holds its wires in strain. Axis as
+    /// `PYLON`'s.
+    pub const POLE: u8 = 34;
+    /// A wooden A-frame pole (two poles leaning together) at a minor line's angle or end:
+    /// variant `head + 2 × end`; at an angle the legs spread along its axis (across the
+    /// line), at an end along the line.
+    pub const POLE_FRAME: u8 = 35;
+    pub const KINDS: usize = 36;
     /// A turbine's variant counts its rotor's diameter in steps of this (m).
     pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
@@ -202,17 +216,183 @@ pub mod thing {
         [2.2, 1.6, 4.0],
         [5.0, 0.5, 10.0],
         [3.2, 3.2, 140.0],
+        [2.8, 2.8, 32.0],
+        [0.2, 0.2, 10.0],
+        [0.9, 0.9, 10.0],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
-        0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5,
+        0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5, 4.0, 0.6, 1.3,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
-        1, 1, 128,
+        1, 1, 128, 12, 12, 4,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;
+}
+
+/// Power lines' wires (the bake's `power.rs` chooses the supports' heights so the wires
+/// keep their clearance, the game hangs them): where a support holds its wires, and how
+/// much a span sags.
+pub mod power {
+    use super::thing;
+
+    /// A suspension insulator string's length (m), 110 kV's and extra high voltage's.
+    pub const INSULATOR: f64 = 1.6;
+    pub const INSULATOR_EHV: f64 = 3.8;
+    /// The catenary's parameter (m, the wire's tension over its weight per metre): a
+    /// span of length `l` sags `l² / 8c` in its middle. High voltage, minor lines, and
+    /// the earth wire (strung tighter).
+    pub const CATENARY_HV: f64 = 1800.0;
+    pub const CATENARY_MINOR: f64 = 1200.0;
+    pub const CATENARY_EARTH: f64 = 2200.0;
+
+    /// How far a span of `length` (m) sags in its middle below the line between its ends.
+    pub fn sag(length: f64, catenary: f64) -> f64 {
+        length * length / (8.0 * catenary)
+    }
+
+    /// Where a support of `kind`, `variant` and `height` holds its conductors: per side
+    /// (the first along its axis, the second against it) in the order they are taken, and
+    /// in the middle (on a pole's top), each across (m along its axis) and up (above the
+    /// ground; the wire's end). Its earth wires' points last.
+    pub struct Head {
+        pub sides: [Vec<(f64, f64)>; 2],
+        pub middle: Vec<(f64, f64)>,
+        pub earth: Vec<(f64, f64)>,
+    }
+
+    impl Head {
+        /// The lowest conductor's point above the ground (m).
+        pub fn lowest(&self) -> f64 {
+            self.all().map(|p| p.1).fold(f64::INFINITY, f64::min)
+        }
+
+        /// Every conductor's point there is.
+        pub fn all(&self) -> impl Iterator<Item = &(f64, f64)> {
+            self.sides.iter().flatten().chain(&self.middle)
+        }
+
+        /// The points `n` conductors take (as many as there are, at most): an even count
+        /// half on each side; an odd one the middle first, then one side if it holds the
+        /// rest (a circuit on one side of a tower), else both sides in turn.
+        pub fn conductors(&self, n: usize) -> Vec<(f64, f64)> {
+            let [a, b] = &self.sides;
+            if n.is_multiple_of(2) {
+                let half = n / 2;
+                return a
+                    .iter()
+                    .take(half)
+                    .chain(b.iter().take(half))
+                    .copied()
+                    .collect();
+            }
+            let mut out: Vec<(f64, f64)> = self.middle.iter().take(n).copied().collect();
+            let rest = n - out.len();
+            if a.len() >= rest {
+                out.extend(a.iter().take(rest));
+            } else {
+                let turns = (0..a.len().max(b.len())).flat_map(|i| [a.get(i), b.get(i)]);
+                out.extend(turns.flatten().take(rest));
+            }
+            out
+        }
+    }
+
+    /// A tower's crossarms: (height above the ground, half its reach) per arm, low to
+    /// high, and whether its wires hang below it (suspension) or at its level (anchor).
+    pub fn arms(variant: u8, height: f64) -> Vec<(f64, f64)> {
+        let s = if variant >= 6 { 1.6 } else { 1.0 };
+        let h = height;
+        match variant % 3 {
+            0 => vec![(h * 0.70, 7.0 * s), (h * 0.84, 4.8 * s)],
+            1 => vec![(h * 0.82, 9.8 * s)],
+            _ => vec![
+                (h * 0.64, 4.2 * s),
+                (h * 0.77, 5.4 * s),
+                (h * 0.90, 4.2 * s),
+            ],
+        }
+    }
+
+    /// How far below its arm a tower's wire is held (m).
+    pub fn drop(variant: u8) -> f64 {
+        let anchor = (variant / 3) % 2 == 1;
+        match (anchor, variant >= 6) {
+            (true, _) => 0.4,
+            (false, false) => INSULATOR,
+            (false, true) => INSULATOR_EHV,
+        }
+    }
+
+    /// A pole's crossarm: its height (m) below the top, by its head.
+    pub fn pole_arm(head: u8) -> f64 {
+        if head == 1 { 0.6 } else { 0.3 }
+    }
+
+    /// A pole's wires' points (pin or strain insulators on its crossarm, a triangle's top
+    /// one on a pin on the top).
+    fn pole_head(head: u8, height: f64) -> Head {
+        let pin = height - pole_arm(head) + 0.25;
+        if head == 1 {
+            Head {
+                sides: [vec![(1.0, pin)], vec![(-1.0, pin)]],
+                middle: vec![(0.0, height + 0.35)],
+                earth: Vec::new(),
+            }
+        } else {
+            Head {
+                sides: [vec![(1.0, pin)], vec![(-1.0, pin), (-0.35, pin)]],
+                middle: Vec::new(),
+                earth: Vec::new(),
+            }
+        }
+    }
+
+    /// Where a support holds its wires (`None`: not a support).
+    pub fn head(kind: u8, variant: u8, height: f64) -> Option<Head> {
+        match kind {
+            thing::PYLON => {
+                let arms = arms(variant, height);
+                let d = drop(variant);
+                let s = if variant >= 6 { 1.6 } else { 1.0 };
+                let side = |sign: f64| -> Vec<(f64, f64)> {
+                    let at = |(y, r): (f64, f64), k: f64| (sign * r * k, y - d);
+                    match variant % 3 {
+                        // The lower arm's inner and outer, then the upper's.
+                        0 => vec![at(arms[0], 0.5), at(arms[0], 0.95), at(arms[1], 0.9)],
+                        1 => vec![at(arms[0], 0.33), at(arms[0], 0.63), at(arms[0], 0.95)],
+                        _ => vec![at(arms[0], 0.9), at(arms[1], 0.9), at(arms[2], 0.9)],
+                    }
+                };
+                let earth = match variant % 3 {
+                    1 => vec![(4.6 * s, height), (-4.6 * s, height)],
+                    _ => vec![(0.0, height)],
+                };
+                Some(Head {
+                    sides: [side(1.0), side(-1.0)],
+                    middle: Vec::new(),
+                    earth,
+                })
+            }
+            thing::POLE => Some(pole_head((variant / 3) % 2, height)),
+            thing::POLE_FRAME => Some(pole_head(variant % 2, height)),
+            // A line's portal at a substation: its three insulators hanging from the beam.
+            thing::GANTRY => {
+                let leg = thing::BOX[thing::GANTRY as usize][0] - 0.4;
+                Some(Head {
+                    sides: [
+                        vec![(leg * 0.6, height - 2.7)],
+                        vec![(-leg * 0.6, height - 2.7)],
+                    ],
+                    middle: vec![(0.0, height - 2.7)],
+                    earth: Vec::new(),
+                })
+            }
+            _ => None,
+        }
+    }
 }

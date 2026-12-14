@@ -4,13 +4,16 @@
 //! farms hay bales, trailers and manure heaps; and the objects from OSM by the way and in
 //! the country (`wayside`: crosses, shrines, memorials, bus stops, hunting stands); and the
 //! tall things and the power's (`tall`: masts, towers, flagpoles, transformer stations,
-//! substations' yards, wind turbines; seen from afar, see its head). Simple
+//! substations' yards, wind turbines; seen from afar, see its head), and power lines'
+//! supports (`power`: lattice towers, poles; their wires are `wires`'). Simple
 //! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
 //! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
 //! height), the same on the server and in the game, as the map is.
 
+pub mod power;
 pub mod tall;
 mod wayside;
+pub mod wires;
 
 use bevy::prelude::*;
 

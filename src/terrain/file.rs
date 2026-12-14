@@ -107,7 +107,8 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 40 {
+        // (A map of version 40 has no power lines.)
+        if !(40..=41).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -602,6 +603,11 @@ impl Terrain {
                 Ok(crate::lanterns::Lantern { at, angle, wall })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let power = if version >= 41 {
+            power_lines(&mut r, &layout)?
+        } else {
+            Default::default()
+        };
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -622,6 +628,7 @@ impl Terrain {
             gates,
             things,
             lanterns,
+            power: power.into(),
             rail_lines,
             plants,
             junction_lines,
@@ -638,6 +645,53 @@ impl Terrain {
         terrain.settle_corners();
         Ok(terrain)
     }
+}
+
+/// The power lines: a support is its kind and look, whether it's on the map, where, its
+/// ground, which way, how tall; a span its two supports, conductors and voltage.
+fn power_lines(r: &mut Bytes, layout: &Layout) -> Result<crate::things::power::Lines, String> {
+    use crate::things::power::{Lines, Span, Support};
+    let supports = (0..r.count(3 + 5 * 4)?)
+        .map(|_| {
+            let (kind, variant, placed) = (r.u8()?, r.u8()?, r.u8()? != 0);
+            let at = r.point(layout)?;
+            let (ground, angle, height) = (r.f32()?, r.f32()?, r.f32()?);
+            if format::power::head(kind, variant, f64::from(height)).is_none()
+                || variant >= format::thing::VARIANTS[usize::from(kind)]
+            {
+                return Err(format!("no support is of kind {kind} ({variant})"));
+            }
+            if !(ground.abs() < 1e4 && angle.abs() <= 100.0)
+                || !(height > 0.0 && height <= format::thing::TALLEST as f32)
+            {
+                return Err(format!(
+                    "a support {height} m tall at {ground} m, turned {angle}"
+                ));
+            }
+            Ok(Support {
+                thing: crate::things::Thing {
+                    kind,
+                    variant,
+                    at,
+                    angle,
+                    height,
+                },
+                ground,
+                placed,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let spans = (0..r.count(4 + 4 + 2)?)
+        .map(|_| {
+            let (a, b) = (r.u32()? as usize, r.u32()? as usize);
+            let (wires, hv) = (r.u8()?, r.u8()? != 0);
+            if a == b || a >= supports.len() || b >= supports.len() || wires > 12 {
+                return Err(format!("a span from support {a} to {b} of {wires} wires"));
+            }
+            Ok(Span { a, b, wires, hv })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Lines { supports, spans })
 }
 
 /// A baked file's fingerprint (FNV-1a): players on a server must all drive the same map,
@@ -856,12 +910,13 @@ mod tests {
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
     /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree,
-    /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross and a lantern.
+    /// a parking lot, a railway line, a drive, a gate, a shed, a wayside cross, a lantern
+    /// and a power line's span between two poles.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
-        // parking lots, railway lines, drives or gates.
-        out.truncate(out.len() - 56);
+        // parking lots, railway lines, drives, gates, things, lanterns or power lines.
+        out.truncate(out.len() - 64);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -940,6 +995,16 @@ mod tests {
         u32s(&mut out, 1);
         floats(&mut out, &[6.0, 30.0, std::f32::consts::PI]);
         out.push(0);
+        // Two poles across the road, the second beyond the map, and the span between.
+        u32s(&mut out, 2);
+        out.extend_from_slice(&[format::thing::POLE, 1, 1]);
+        floats(&mut out, &[-20.0, 60.0, 0.0, 0.0, 11.0]);
+        out.extend_from_slice(&[format::thing::POLE, 1, 0]);
+        floats(&mut out, &[150.0, 60.0, 1.5, 0.0, 11.0]);
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        u32s(&mut out, 1);
+        out.extend_from_slice(&[3, 0]);
         out
     }
 
@@ -974,6 +1039,14 @@ mod tests {
         );
         // And the lantern.
         assert_eq!(terrain.lanterns.len(), 1);
+        let power = &terrain.power;
+        assert_eq!((power.supports.len(), power.spans.len()), (2, 1));
+        assert!(power.supports[0].placed && !power.supports[1].placed);
+        assert_eq!(power.supports[1].ground, 1.5);
+        assert_eq!(
+            crate::things::wires::wires(&terrain, &power.spans[0]).len(),
+            3
+        );
     }
 
     /// A parking lot reads as written: paved land use inside it, its own surface on the

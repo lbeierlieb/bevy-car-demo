@@ -1,7 +1,8 @@
 //! Low-poly trees scattered over the forest areas (and bushes over scrub), and the plants
 //! the bake placed (`Terrain::plants`: front gardens, the open country's avenues, banks,
 //! orchards and field trees); trunks are obstacles (see `obstacles.rs`), bushes aren't.
-//! Positions come from a jittered grid, kept clear of roads, streams and the placed things (`Terrain::things`). Trees are meshed
+//! Positions come from a jittered grid, kept clear of roads, streams, the placed things
+//! (`Terrain::things`) and a corridor under the power lines (`CORRIDOR_HV`). Trees are meshed
 //! per terrain chunk, so a whole forest costs a few draw calls: a mesh of their own
 //! (`TreeMesh`), whose vertices say how they sway in the wind (`wind::SwayMaterial`).
 
@@ -19,6 +20,10 @@ use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 const SPACING: f32 = 7.0;
 /// Space kept free beside road edges (m).
 const CLEARANCE: f32 = 1.5;
+/// Half the corridor cleared through the woods under a power line (m): high voltage,
+/// minor lines.
+const CORRIDOR_HV: f32 = 15.0;
+const CORRIDOR_MINOR: f32 = 4.0;
 /// Raster resolution of the road mask (m).
 const MASK_CELL: f32 = 2.0;
 /// Lattice points per row in a tree candidate's seed (`lattice_seed`): Gerach's rectangle's
@@ -360,7 +365,7 @@ impl TreeMesh {
     }
 }
 
-/// Cells within `CLEARANCE` of a road or stream.
+/// Cells within `CLEARANCE` of a road or stream, a power line's corridor, a placed thing.
 struct RoadMask {
     lo: Vec2,
     size: UVec2,
@@ -390,6 +395,26 @@ impl RoadMask {
                         if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
                             mask.blocked[(z * size.x + x) as usize] = true;
                         }
+                    }
+                }
+            }
+        }
+        // The power lines' corridors, cleared through the woods.
+        for span in &terrain.power.spans {
+            let lines = &terrain.power;
+            let (a, b) = (
+                lines.supports[span.a].thing.at,
+                lines.supports[span.b].thing.at,
+            );
+            let reach = if span.hv { CORRIDOR_HV } else { CORRIDOR_MINOR };
+            let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
+            for z in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
+                    let t =
+                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    if p.distance(a + (b - a) * t) < reach {
+                        mask.blocked[(z * size.x + x) as usize] = true;
                     }
                 }
             }

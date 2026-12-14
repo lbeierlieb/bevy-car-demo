@@ -228,8 +228,18 @@ couple of degrees, a little drift when straddling the kerb).
   `building=transformer_tower` is drawn as the power's (`houses::kind`).
   `generator:source=wind` (with `power=generator`): `height:hub`, `rotor:diameter` (m;
   else `height` less the rotor's radius, or hashed).
+- **Power lines** (`tools/bake/src/power.rs`): `power=line` (lattice towers) and
+  `power=minor_line` (poles), not `location=underground` nor `line=busbar|bay`;
+  `power=cable` is underground (nothing drawn). Lines: `cables` (summed over `;`;
+  untagged 6 high voltage, 3 minor), `voltage` (the highest; 220 kV and more wider
+  towers). Towers (`power=tower`): `design` (`donau`, `two-level`; `one-level`;
+  `barrel`, `three-level`), `line_attachment=anchor`, `height` (m). Poles
+  (`power=pole`): `material` (`concrete`, `steel`/`metal`, else wood), `design=triangle`,
+  `line_attachment=anchor`, `height`; a pole without `material` or `design` is as most of
+  its line's. `power=portal` a gantry; `power=terminal` and untagged nodes of a line are
+  supports as its others. A pole transformer isn't drawn (the map tags none).
 - **The world's detail** (kept for `docs/world-detail.md`'s later phases; the bake
-  doesn't read them yet but for the objects and tall things above): `bake detail` brought them into the map file (`detail::KINDS` says
+  doesn't read them yet but for the objects, tall things and power lines above): `bake detail` brought them into the map file (`detail::KINDS` says
   which elements; `import` fetches them for new areas too). Power: `power`
   (`line`, `minor_line`, `cable`, `tower`, `pole`, `portal`, `substation`,
   `transformer`, `generator`, `plant`), towers' `structure` (lattice, tubular),

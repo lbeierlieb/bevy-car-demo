@@ -552,6 +552,7 @@ fn draw_in(f: &Frame, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
             }
         }
         thing::TURBINE => turbine(f, t, mesh, detailed),
+        _ if super::power::is_power(t.kind) => super::power::draw(f, t, mesh, detailed),
         _ => {}
     }
     // The aviation lights' housings (the lamps that light are `TallPlugin`'s).
@@ -980,11 +981,13 @@ impl Plugin for TallPlugin {
     }
 }
 
-/// A far copy of a thing (`at` its base).
+/// A far copy of a thing (`at` its base); `near`: also seen near (a power line's
+/// support beyond the map's chunks, which no chunk draws).
 #[derive(Component)]
 struct FarCopy {
     at: Vec3,
     material: Handle<StandardMaterial>,
+    near: bool,
 }
 
 /// A turbine's rotor: its hub's middle, the way its front faces (radians about +y from
@@ -1037,6 +1040,7 @@ fn spawn(
                 FarCopy {
                     at: f.base,
                     material: material.clone(),
+                    near: false,
                 },
                 Mesh3d(meshes.add(mesh.build_around(f.base))),
                 MeshMaterial3d(material),
@@ -1080,6 +1084,28 @@ fn spawn(
                 [0.6, 0.05, 0.03, 1.0],
             );
         }
+    }
+    // Power lines' supports beyond the map's chunks: seen near too, not solid.
+    for s in terrain.power.supports.iter().filter(|s| !s.placed) {
+        let f = super::power::frame(&terrain, s);
+        let mut mesh = FlatMesh::default();
+        draw_in(&f, &s.thing, &mut mesh, false);
+        let material = materials.add(StandardMaterial {
+            perceptual_roughness: 0.85,
+            ..default()
+        });
+        commands.spawn((
+            TallEntity,
+            FarCopy {
+                at: f.base,
+                material: material.clone(),
+                near: true,
+            },
+            Mesh3d(meshes.add(mesh.build_around(f.base))),
+            MeshMaterial3d(material),
+            Transform::from_translation(f.base),
+            NotShadowCaster,
+        ));
     }
     if !lamps.is_empty() {
         let material = materials.add(StandardMaterial {
@@ -1125,7 +1151,7 @@ fn fade_at(distance: f32, fog_end: f32) -> f32 {
 fn fade(
     camera: Query<&GlobalTransform, With<Camera3d>>,
     graphics: Option<Res<Graphics>>,
-    mut copies: Query<(&FarCopy, &mut VisibilityRange)>,
+    mut copies: Query<(&FarCopy, Option<&mut VisibilityRange>)>,
     rotors: Query<&Rotor>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -1133,12 +1159,18 @@ fn fade(
         return;
     };
     let end = graphics.map_or(ViewDistance::Far, |g| g.view).fog().1;
-    for (copy, mut range) in &mut copies {
-        if range.start_margin.start != end {
+    for (copy, range) in &mut copies {
+        let d = copy.at.distance(eye);
+        if copy.near {
+            set_alpha(&mut materials, &copy.material, fade_at(d, end), d < end);
+            continue;
+        }
+        if let Some(mut range) = range
+            && range.start_margin.start != end
+        {
             *range = VisibilityRange::abrupt(end, f32::MAX);
         }
-        let alpha = fade_at(copy.at.distance(eye), end);
-        set_alpha(&mut materials, &copy.material, alpha, false);
+        set_alpha(&mut materials, &copy.material, fade_at(d, end), false);
     }
     for rotor in &rotors {
         let d = rotor.hub.distance(eye);

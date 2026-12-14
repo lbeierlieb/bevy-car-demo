@@ -35,6 +35,7 @@ mod motorway;
 #[path = "../../../src/osm.rs"]
 mod osm;
 mod plots;
+mod power;
 mod profile;
 mod rails;
 mod roads;
@@ -1774,7 +1775,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
         .unwrap_or_default();
-    let (plots, mut gardens, generated, things, lanterns, wayside) = {
+    let (plots, mut gardens, generated, things, lanterns, wayside, mut power_lines) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
@@ -1815,6 +1816,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let tall = tall::tall(&osm, &frame, &mut placer);
         wayside.extend(tall.placed);
         generated.extend(tall.fences);
+        // The power lines' supports, turned to their lines.
+        let hi = (lo.0 + cells_x as f64 * CELL, lo.1 + cells_z as f64 * CELL);
+        let (power_lines, supports) = power::power(&osm, &frame, &mut placer, (lo, hi));
+        wayside.extend(supports);
         gardens.plants.retain(|p| {
             (wayside.things.iter()).all(|t| {
                 let room = format::thing::REACH[t.kind as usize] + 1.0;
@@ -1838,7 +1843,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         standing
             .extend((wayside.things.iter()).map(|t| (t.at, format::thing::REACH[t.kind as usize])));
         let generated = lanterns::cut_gaps(generated, &standing);
-        (plots, gardens, generated, things, lanterns, wayside)
+        (
+            plots,
+            gardens,
+            generated,
+            things,
+            lanterns,
+            wayside,
+            power_lines,
+        )
     };
     for (what, [mapped, kept, moved, dropped]) in &wayside.counts {
         eprintln!(
@@ -1877,7 +1890,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .extend(things.plants.into_iter().filter(|p| chunks.has(p.at)));
     // The gardens' things first (their places in the list hash their colours), then the
     // objects.
-    let things: Vec<things::Thing> = (things.things.iter())
+    let mut things: Vec<things::Thing> = (things.things.iter())
         .filter(|t| chunks.has(t.at))
         .chain(&wayside.things)
         .copied()
@@ -2167,7 +2180,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             ),
         }
     }));
-    write_markers(&report, &markers, &frame)?;
 
     // Vertices of coarse chunks average the terrain around them (instead of point-sampling
     // it). A vertex shared by several chunks uses the coarsest of their steps.
@@ -2244,6 +2256,66 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
         }
     }
+
+    // The power lines' supports' ground, and their heights for the wires' clearance (over
+    // the ground as written).
+    let settle_grid = water::Grid {
+        cells_x,
+        cells_z,
+        cell: CELL,
+        lo,
+    };
+    let on_map = |p: Point| chunks.has(p).then(|| settle_grid.at(&heights, p));
+    let lidar = |p: Point| Some(height_at(p.0, p.1)).filter(|h| h.is_finite());
+    let short = power::settle(&mut power_lines, &on_map, &lidar);
+    let raised: std::collections::BTreeMap<(u8, u64, u64), f64> = (power_lines.supports.iter())
+        .filter(|s| s.placed)
+        .map(|s| ((s.kind, s.at.0.to_bits(), s.at.1.to_bits()), s.height))
+        .collect();
+    for t in things.iter_mut() {
+        if let Some(&h) = raised.get(&(t.kind, t.at.0.to_bits(), t.at.1.to_bits())) {
+            t.height = h;
+        }
+    }
+    let hv = power_lines.spans.iter().filter(|s| s.hv).count();
+    eprintln!(
+        "power lines: {} supports ({} beyond the map's chunks, {} raised for the clearance, by up to {:.1} m), {} spans ({hv} high voltage), {} short of the clearance{}",
+        power_lines.supports.len(),
+        power_lines.supports.iter().filter(|s| !s.placed).count(),
+        power_lines
+            .supports
+            .iter()
+            .filter(|s| s.height > s.hashed + 0.01)
+            .count(),
+        power_lines
+            .supports
+            .iter()
+            .map(|s| s.height - s.hashed)
+            .fold(0.0, f64::max),
+        power_lines.spans.len(),
+        short.len(),
+        short
+            .iter()
+            .map(|(m, i)| {
+                let s = &power_lines.spans[*i];
+                let (a, b) = (&power_lines.supports[s.a], &power_lines.supports[s.b]);
+                format!(" (nodes {} to {}: {m:.1} m)", a.id, b.id)
+            })
+            .collect::<String>()
+    );
+    for (m, i) in &short {
+        let s = &power_lines.spans[*i];
+        let (a, b) = (&power_lines.supports[s.a], &power_lines.supports[s.b]);
+        markers.push(Marker {
+            at: ((a.at.0 + b.at.0) / 2.0, (a.at.1 + b.at.1) / 2.0),
+            name: "wires low".into(),
+            desc: format!(
+                "power line from node {} to {}: {m:.1} m short of the clearance",
+                a.id, b.id
+            ),
+        });
+    }
+    write_markers(&report, &markers, &frame)?;
 
     // Write (all little-endian, and the whole file compressed with zlib): b"CSTR", version
     // u32, cell size f32, chunk cells u32, the lowest point's height above sea level f32
@@ -2327,7 +2399,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // length runs (radians from x towards z) and its height (m) f32,
     // lantern count u32, then per street lantern (`lanterns.rs`): its pole's (or its
     // bracket's on a wall) x, z and the way its arm reaches over the road f32 (radians from
-    // x towards z), on a house's wall u8 (0 or 1).
+    // x towards z), on a house's wall u8 (0 or 1),
+    // power line support count u32, then per support (`power.rs`): kind u8 and variant u8
+    // (`format::thing`), placed u8 (1: also in the things list, solid and drawn with its
+    // chunk; 0: beyond the map's chunks, only drawn), x, z, its ground's height (above the
+    // lowest point), the way its axis runs (radians from x towards z) and its height f32,
+    // span count u32, then per span its supports' places in that list u32 each, its
+    // conductor count u8 and high voltage u8 (0 or 1: earth wires over it too).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2358,7 +2436,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&40u32.to_le_bytes());
+    put(&41u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2627,6 +2705,19 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             put(&(v as f32).to_le_bytes());
         }
         put(&[lantern.wall as u8]);
+    }
+    put(&(power_lines.supports.len() as u32).to_le_bytes());
+    for s in &power_lines.supports {
+        put(&[s.kind, s.variant, s.placed as u8]);
+        for v in [s.at.0, s.at.1, s.ground - base, s.angle, s.height] {
+            put(&(v as f32).to_le_bytes());
+        }
+    }
+    put(&(power_lines.spans.len() as u32).to_le_bytes());
+    for s in &power_lines.spans {
+        put(&(s.a as u32).to_le_bytes());
+        put(&(s.b as u32).to_le_bytes());
+        put(&[s.wires, s.hv as u8]);
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

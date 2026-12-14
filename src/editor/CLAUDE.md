@@ -200,6 +200,23 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   north of its chunks: none is placed (the shots' `TURBINE` puts one in the game's map);
   Gerach has no substation yard on its chunks either (`tall_things_are_placed_from_the_map`
   checks one). `gerachs_tall_things_stand_clear` checks Gerach.
+- **Power lines** (`tools/bake/src/power.rs`, its header has the rules; the game's
+  `src/things/power.rs` draws the supports, `src/things/wires.rs` the wires): towers
+  and poles are things of the same list (`PYLON`, `POLE`, `POLE_FRAME`), placed with the
+  same `Placer` after the tall things, turned across their line (`Facing::Fixed`); the
+  spans are a list of their own in the terrain file (`Terrain::power`: every support
+  again, with its ground, and per span its two supports, conductors and voltage).
+  User's decisions: supports solid, wires not. Where a support holds its wires is
+  `format::power::head`, shared: the bake raises supports (by up to `RAISE_MOST`) till
+  every span's lowest wire keeps `AIM_HV` or `AIM_MINOR` over the ground as written,
+  the game hangs the wires by it. A minor line's span over `LONGEST_MINOR` gets the
+  poles the map misses. Lines run on past the map's edge: supports beyond the chunks
+  aren't things (nothing solid off the map) but are kept in `Terrain::power` while the
+  one before lies within `BEYOND` of the map, drawn as far copies seen near too, so a
+  line runs on into the fog. `gerachs_lines_stand_clear_and_their_wires_high_enough`
+  checks Gerach (counts, the supports, every wire's clearance, circuits keeping their
+  side); the game's forest keeps a corridor clear under every span; costs:
+  `power_cost` (ignored).
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,
