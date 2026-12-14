@@ -61,14 +61,14 @@ const FINE: usize = 2;
 pub use format::water::bed_f32::{depth, reach};
 
 /// A chunk's lake: per vertex (the chunk's full-detail grid, row-major) the level (NaN:
-/// none) and how far it is from the shore (m), kept as the file has them (`level`,
-/// `shore`). The vertices around a lake's cells (its ring) have its level too: its bed
+/// none; read for every vertex of a lake's chunk's ground, so as `f32`) and how far it is
+/// from the shore (m; as the file has it). The vertices around a lake's cells (its ring) have its level too: its bed
 /// follows the lake's mapped outline, which may lie beyond its cells (see the bake's
 /// `water.rs`).
 #[derive(Clone)]
 pub struct LakeChunk {
-    /// Centimetres above the map's base (`u16::MAX`: none).
-    pub(super) levels: Vec<u16>,
+    /// Metres above the map's base (NaN: none).
+    pub(super) levels: Vec<f32>,
     /// Half metres.
     pub(super) shore: Vec<u8>,
 }
@@ -76,10 +76,7 @@ pub struct LakeChunk {
 impl LakeChunk {
     /// Vertex `v`'s level (m; NaN: none).
     pub fn level(&self, v: usize) -> f32 {
-        match self.levels[v] {
-            u16::MAX => f32::NAN,
-            cm => f32::from(cm) / 100.0,
-        }
+        self.levels[v]
     }
 
     /// How far vertex `v` is from the shore (m).

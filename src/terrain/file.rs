@@ -494,7 +494,10 @@ impl Terrain {
             }
             let (low, high) = r.take(2 * side)?.split_at(side);
             let levels = (low.iter().zip(high))
-                .map(|(&l, &h)| u16::from_le_bytes([l, h]))
+                .map(|(&l, &h)| match u16::from_le_bytes([l, h]) {
+                    u16::MAX => f32::NAN,
+                    cm => metres(cm),
+                })
                 .collect();
             let shore = r.take(side)?.to_vec();
             lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));

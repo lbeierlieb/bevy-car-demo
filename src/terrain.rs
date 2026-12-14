@@ -417,13 +417,22 @@ impl Heights {
 /// sides' own heights).
 #[inline]
 fn packed(cm: &[u16], lx: usize, lz: usize, n: usize, step: usize) -> f32 {
-    let height = |cm: u16| f32::from(cm) / 100.0;
+    let height = metres;
     if step == 1 {
         height(cm[lz * (n + 1) + lx])
     } else {
         let m = n / step;
         on_coarse_grid(|i, j| height(cm[j * (m + 1) + i]), m, step, lx, lz)
     }
+}
+
+/// Centimetres in metres, exactly as `f32::from(cm) / 100.0` (the file's heights as they
+/// were always read), but without a division: through `f64`, whose product is near
+/// enough that rounding it to `f32` never lands otherwise (`metres_are_exact` tries every
+/// value).
+#[inline]
+pub(super) fn metres(cm: u16) -> f32 {
+    (f64::from(cm) * 0.01) as f32
 }
 
 /// A side's vertex (`lx`, `lz`)'s place in `Heights::Packed`'s `rim` (`4n` of them: the

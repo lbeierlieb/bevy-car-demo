@@ -39,7 +39,8 @@ struct Run {
 }
 
 /// Where each kept cell's runs start: per block where its cells' start (`u32`) and per
-/// cell an offset from there (`u16`), unless a block has more runs than that reaches.
+/// cell an offset from there (`u16`, and one more per block: where its last cell's end),
+/// unless a block has more runs than that reaches.
 #[derive(Clone)]
 enum Starts {
     Blocks { blocks: Vec<u32>, cells: Vec<u16> },
@@ -162,8 +163,11 @@ impl RoadGrid {
             starts[(k + 1) * cells_per_block] - starts[k * cells_per_block] <= u32::from(u16::MAX)
         });
         grid.starts = if short {
-            let cells = (0..kept as usize * cells_per_block)
-                .map(|c| (starts[c] - block_starts[c / cells_per_block]) as u16)
+            let cells = (0..kept as usize * (cells_per_block + 1))
+                .map(|c| {
+                    let (k, local) = (c / (cells_per_block + 1), c % (cells_per_block + 1));
+                    (starts[k * cells_per_block + local] - block_starts[k]) as u16
+                })
                 .collect();
             Starts::Blocks {
                 blocks: block_starts,
@@ -189,31 +193,35 @@ impl RoadGrid {
         }
     }
 
-    /// Where kept cell `k`'s runs start and end in `runs`.
-    fn range(&self, k: usize) -> std::ops::Range<usize> {
+    /// Where the runs of cell `local` of kept block `slot` start and end in `runs`.
+    #[inline]
+    fn range(&self, (slot, local): (usize, usize)) -> std::ops::Range<usize> {
+        let per = self.per_block * self.per_block;
         match &self.starts {
-            Starts::Cells(starts) => starts[k] as usize..starts[k + 1] as usize,
+            Starts::Cells(starts) => {
+                let k = slot * per + local;
+                starts[k] as usize..starts[k + 1] as usize
+            }
             Starts::Blocks { blocks, cells } => {
-                let per = self.per_block * self.per_block;
-                let (block, base) = (k / per, blocks[k / per] as usize);
-                let start = base + usize::from(cells[k]);
-                let end = if (k + 1).is_multiple_of(per) {
-                    blocks
-                        .get(block + 1)
-                        .map_or(self.runs.len(), |&s| s as usize)
-                } else {
-                    base + usize::from(cells[k + 1])
-                };
-                start..end
+                let (base, k) = (blocks[slot] as usize, slot * (per + 1) + local);
+                base + usize::from(cells[k])..base + usize::from(cells[k + 1])
             }
         }
     }
 
-    /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.
-    fn kept(&self, cx: usize, cz: usize) -> Option<usize> {
+    /// Cell (`cx`, `cz`)'s kept block and its place in it, if its chunk is on the map.
+    #[inline]
+    fn place(&self, cx: usize, cz: usize) -> Option<(usize, usize)> {
         let b = self.per_block;
         let slot = self.blocks[cz / b * self.blocks_x + cx / b];
-        (slot != u32::MAX).then(|| (slot as usize * b + cz % b) * b + cx % b)
+        (slot != u32::MAX).then(|| (slot as usize, cz % b * b + cx % b))
+    }
+
+    /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.
+    #[cfg(test)]
+    fn kept(&self, cx: usize, cz: usize) -> Option<usize> {
+        let b = self.per_block;
+        self.place(cx, cz).map(|(slot, local)| slot * b * b + local)
     }
 
     pub(super) fn cell(&self, p: Vec2) -> (usize, usize) {
@@ -226,8 +234,8 @@ impl RoadGrid {
 
     /// The entries of cell (`cx`, `cz`).
     pub(super) fn at(&self, cx: usize, cz: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let runs = match self.kept(cx, cz) {
-            Some(k) => &self.runs[self.range(k)],
+        let runs = match self.place(cx, cz) {
+            Some(place) => &self.runs[self.range(place)],
             None => &[],
         };
         (runs.iter()).flat_map(|run| (run.first..run.first + run.count).map(|i| (run.road, i)))

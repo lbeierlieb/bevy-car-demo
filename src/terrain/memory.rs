@@ -112,7 +112,7 @@ fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
         (
             "lakes",
             lakes
-                .map(|l| l.levels.capacity() * 2 + l.shore.capacity() + 48)
+                .map(|l| l.levels.capacity() * 4 + l.shore.capacity() + 48)
                 .sum::<usize>()
                 + size(&terrain.lakes[..]),
         ),

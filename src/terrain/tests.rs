@@ -698,3 +698,15 @@ fn gerachs_fields_follow_the_photo_and_drive_as_fields() {
         "{tinted} of {cells} field cells tinted"
     );
 }
+
+/// `metres` is the division it stands for, for every centimetre value.
+#[test]
+fn metres_are_exact() {
+    for cm in 0..=u16::MAX {
+        assert_eq!(
+            metres(cm).to_bits(),
+            (f32::from(cm) / 100.0).to_bits(),
+            "{cm}"
+        );
+    }
+}

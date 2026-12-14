@@ -221,14 +221,18 @@ that keeps every answer keeps the sum.
 | What | Held | Peak | Time |
 |---|---|---|---|
 | The file inflated whole (`parse` never holds it so) | 182 MiB | 182 MiB | 0.41 s |
-| `Terrain::parse` (inflating as it reads) | 231 MiB | 311 MiB | 1.53 s |
-| of it: heights 50, classes 22, tint 44, splits 3; lakes 10; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
+| `Terrain::parse` (inflating as it reads) | 238 MiB | 317 MiB | 1.54 s |
+| of it: heights 50, classes 22, tint 44, splits 3; lakes 16; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
 | `obstacles::build` | 94 MiB | 124 MiB | 1.46 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
 | The scenery's `Parts::new` | 25 MiB | 65 MiB | 0.56 s |
 | of it: the terrain's clone 0.2, `RoadRibbons` 3, `Fences` 1, `Forest` 11, `Buildings` 4, `Markings` 2, the rest 4 | | | |
 | The map view's image (1872 × 1689) | 12 MiB | 12 MiB | 0.20 s |
-| **The map's data in the running game** | **373 MiB** | | |
+| **The map's data in the running game** | **380 MiB** | | |
+
+Building a chunk (`chunk_build_costs`, the 36 chunks' mean): about 8.1 ms, of it the
+ground 4.25 ms; before the memory diet 7.9 and 4.1 (the lookups through the smaller
+structures: the road grid's runs, heights in centimetres).
 
 ## Mapping guide: the tags the bake reads
 
