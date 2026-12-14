@@ -164,20 +164,39 @@ const STEEL: [f32; 4] = [0.72, 0.74, 0.76, 1.0];
 const STONE: [f32; 4] = [0.66, 0.63, 0.57, 1.0];
 const LEAVES: [f32; 4] = [0.22, 0.36, 0.17, 1.0];
 
-/// The fences, in pieces by the chunk each piece's middle is in.
+/// The fences by the chunks their pieces' middles are in (a chunk's pieces are cut again
+/// when it's built: cheap, and far smaller than keeping them).
 pub struct Fences {
-    by_chunk: Vec<Vec<Piece>>,
+    by_chunk: Vec<Vec<u32>>,
 }
 
 impl Fences {
     pub fn new(terrain: &Terrain) -> Self {
-        let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
+        let mut by_chunk: Vec<Vec<u32>> = vec![Vec::new(); terrain.chunk_count()];
         for (i, fence) in terrain.fences.iter().enumerate() {
             for piece in pieces(fence, i) {
-                by_chunk[terrain.chunk_at((piece.a + piece.b) / 2.0)].push(piece);
+                let fences = &mut by_chunk[terrain.chunk_at((piece.a + piece.b) / 2.0)];
+                if fences.last() != Some(&(i as u32)) {
+                    fences.push(i as u32);
+                }
             }
         }
+        for fences in &mut by_chunk {
+            fences.shrink_to_fit();
+        }
         Self { by_chunk }
+    }
+
+    /// The pieces of chunk `index`, fence by fence.
+    fn pieces<'a>(
+        &'a self,
+        terrain: &'a Terrain,
+        index: usize,
+    ) -> impl Iterator<Item = Piece> + 'a {
+        (self.by_chunk[index].iter()).flat_map(move |&i| {
+            (pieces(&terrain.fences[i as usize], i as usize).into_iter())
+                .filter(move |piece| terrain.chunk_at((piece.a + piece.b) / 2.0) == index)
+        })
     }
 
     /// The fence pieces of one chunk: those that cast shadows into `casting`
@@ -193,7 +212,7 @@ impl Fences {
     ) {
         // (A piece mostly starts where the one before ended: its ground found once.)
         let mut last: Option<(Vec2, f32)> = None;
-        for piece in &self.by_chunk[index] {
+        for piece in self.pieces(terrain, index) {
             let fence = &terrain.fences[piece.fence];
             let ya = match last {
                 Some((p, y)) if p == piece.a => y,

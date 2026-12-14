@@ -225,10 +225,10 @@ that keeps every answer keeps the sum.
 | of it: heights 50, classes 22, tint 44, splits 3; lakes 10; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
 | `obstacles::build` | 94 MiB | 190 MiB | 1.51 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
-| The scenery's `Parts::new` | 149 MiB | 304 MiB | 2.04 s |
-| of it: the terrain's clone 0.2, `RoadRibbons` 28, `Fences` 34, `Forest` 77, the rest 11 | | | |
+| The scenery's `Parts::new` | 25 MiB | 65 MiB | 0.56 s |
+| of it: the terrain's clone 0.2, `RoadRibbons` 3, `Fences` 1, `Forest` 11, `Buildings` 4, `Markings` 2, the rest 4 | | | |
 | The map view's image (3744 × 3379) | 48 MiB | 48 MiB | 0.67 s |
-| **The map's data in the running game** | **534 MiB** | | |
+| **The map's data in the running game** | **410 MiB** | | |
 
 ## Mapping guide: the tags the bake reads
 

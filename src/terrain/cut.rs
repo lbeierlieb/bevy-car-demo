@@ -454,7 +454,7 @@ impl RoadRibbons {
         });
         let overlaps = |a: Vec2, b: Vec2| a.x <= hi.x && a.y <= hi.y && b.x >= lo.x && b.y >= lo.y;
         for c in near {
-            for &(r, i) in &self.by_chunk[c] {
+            for (r, i) in self.segments(c) {
                 let road = &terrain.roads[r];
                 if road.bridge || road.kind == RoadKind::Water {
                     continue;

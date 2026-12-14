@@ -35,6 +35,8 @@ const OFFSET: f32 = 0.55;
 const JUNCTION_GAP: f32 = 20.0;
 /// No post this near a guard rail of the map (m).
 const GUARD_RAIL_REACH: f32 = 4.0;
+/// The guard rails are looked up in cells this big (m).
+const RAIL_CELL: f32 = 32.0;
 /// Posts and reflectors are drawn this near the chunk's middle (m).
 pub const RANGE: f32 = 320.0;
 
@@ -125,24 +127,54 @@ fn built_up(terrain: &Terrain, p: Vec2) -> bool {
 /// Every post on the map, road by road.
 pub fn posts(terrain: &Terrain) -> Vec<Post> {
     let key = |p: Vec2| (p * 100.0).round().as_ivec2();
-    // Every road's points (not waterways'): where two share one, they meet.
-    let mut at: std::collections::HashMap<IVec2, Vec<(usize, usize)>> = Default::default();
+    // Every road's points (not waterways'): where two share one, they meet. One list
+    // sorted by place (in the roads' order where they share one).
+    let mut at: Vec<([i32; 2], u32, u32)> = Vec::new();
     for (r, road) in terrain.roads.iter().enumerate() {
         if road.kind == RoadKind::Water {
             continue;
         }
         for (i, &p) in road.points.iter().enumerate() {
-            at.entry(key(p)).or_default().push((r, i));
+            at.push((key(p).to_array(), r as u32, i as u32));
         }
     }
+    at.sort_by_key(|&(k, _, _)| k);
+    let sharing = |p: Vec2| {
+        let k = key(p).to_array();
+        let (from, to) = (
+            at.partition_point(|&(o, _, _)| o < k),
+            at.partition_point(|&(o, _, _)| o <= k),
+        );
+        at[from..to]
+            .iter()
+            .map(|&(_, r, i)| (r as usize, i as usize))
+    };
     let guard_rails: Vec<(Vec2, Vec2)> = terrain
         .fences
         .iter()
         .filter(|f| f.kind == FenceKind::GuardRail)
         .flat_map(|f| f.points.windows(2).map(|w| (w[0], w[1])))
         .collect();
+    // By the cells of `RAIL_CELL` their reach touches.
+    let cell = |p: Vec2| (p / RAIL_CELL).floor().as_ivec2().to_array();
+    let mut rails_at: Vec<([i32; 2], u32)> = Vec::new();
+    for (k, &(a, b)) in guard_rails.iter().enumerate() {
+        let ([x0, z0], [x1, z1]) = (
+            cell(a.min(b) - GUARD_RAIL_REACH),
+            cell(a.max(b) + GUARD_RAIL_REACH),
+        );
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                rails_at.push(([x, z], k as u32));
+            }
+        }
+    }
+    rails_at.sort_unstable();
     let near_guard_rail = |p: Vec2| {
-        guard_rails.iter().any(|&(a, b)| {
+        let c = cell(p);
+        let from = rails_at.partition_point(|&(o, _)| o < c);
+        let here = rails_at[from..].iter().take_while(|&&(o, _)| o == c);
+        here.map(|&(_, k)| guard_rails[k as usize]).any(|(a, b)| {
             let ab = b - a;
             let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
             a.lerp(b, t).distance(p) < GUARD_RAIL_REACH
@@ -158,11 +190,8 @@ pub fn posts(terrain: &Terrain) -> Vec<Post> {
         // How far along each junction on it is.
         let junctions: Vec<f32> = (0..n)
             .filter(|&i| {
-                let others: Vec<(usize, usize)> = at[&key(road.points[i])]
-                    .iter()
-                    .copied()
-                    .filter(|&(o, _)| o != r)
-                    .collect();
+                let others: Vec<(usize, usize)> =
+                    sharing(road.points[i]).filter(|&(o, _)| o != r).collect();
                 let end = |o: usize, j: usize| j == 0 || j + 1 == terrain.roads[o].points.len();
                 // Running on into the next piece of the same road isn't a junction.
                 let runs_on = (i == 0 || i + 1 == n)

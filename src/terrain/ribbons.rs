@@ -261,8 +261,9 @@ impl RoadGrid {
 /// Ribbons along the roads, set on the ground as the physics sees it and meshed per chunk,
 /// and the bridges' structure under and beside their decks.
 pub struct RoadRibbons {
-    /// Per chunk, the (road, point) pairs whose quads start there.
-    pub(super) by_chunk: Vec<Vec<(usize, usize)>>,
+    /// Per chunk, the (road, point) pairs whose quads start there, as runs of one road's
+    /// points after another (road, first, count; see `segments`).
+    by_chunk: Vec<Vec<[u32; 3]>>,
     /// Per chunk, the corners whose first point is in it.
     pub(super) corners: Vec<Vec<usize>>,
     /// Per chunk, the foot bridges' piers standing in it.
@@ -271,11 +272,21 @@ pub struct RoadRibbons {
 
 impl RoadRibbons {
     pub fn new(terrain: &Terrain) -> Self {
-        let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
+        let mut by_chunk: Vec<Vec<[u32; 3]>> = vec![Vec::new(); terrain.chunk_count()];
         for (r, road) in terrain.roads.iter().enumerate() {
             for (i, p) in road.points[..road.points.len() - 1].iter().enumerate() {
-                by_chunk[terrain.chunk_at(*p)].push((r, i));
+                let (r, i) = (r as u32, i as u32);
+                let runs = &mut by_chunk[terrain.chunk_at(*p)];
+                match runs.last_mut() {
+                    Some([road, first, count]) if *road == r && *first + *count == i => {
+                        *count += 1;
+                    }
+                    _ => runs.push([r, i, 1]),
+                }
             }
+        }
+        for runs in &mut by_chunk {
+            runs.shrink_to_fit();
         }
         let mut corners = vec![Vec::new(); terrain.chunk_count()];
         for (c, corner) in terrain.corners.iter().enumerate() {
@@ -290,6 +301,14 @@ impl RoadRibbons {
             corners,
             piers,
         }
+    }
+
+    /// The (road, point) pairs whose quads start in chunk `index`, road by road, point by
+    /// point.
+    pub(super) fn segments(&self, index: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        (self.by_chunk[index].iter()).flat_map(|&[road, first, count]| {
+            (first..first + count).map(move |i| (road as usize, i as usize))
+        })
     }
 
     /// The ribbon quads starting in one chunk, into `mesh`, and the bridges' slabs,
@@ -331,7 +350,7 @@ impl RoadRibbons {
         mut kerbs: Option<&mut FlatMesh>,
         mut paint: Option<(&crate::markings::Markings, &mut FlatMesh)>,
     ) {
-        for &(r, i) in &self.by_chunk[index] {
+        for (r, i) in self.segments(index) {
             // Waterways are the water's surface (`Terrain::water_mesh`).
             if terrain.roads[r].kind == RoadKind::Water {
                 continue;

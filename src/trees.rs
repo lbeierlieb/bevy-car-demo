@@ -377,7 +377,8 @@ impl TreeMesh {
 struct RoadMask {
     lo: Vec2,
     size: UVec2,
-    blocked: Vec<bool>,
+    /// A bit per cell, row-major in z: no tree there.
+    bits: Vec<u64>,
 }
 
 impl RoadMask {
@@ -387,7 +388,7 @@ impl RoadMask {
         let mut mask = Self {
             lo,
             size,
-            blocked: vec![false; (size.x * size.y) as usize],
+            bits: vec![0; (size.x * size.y).div_ceil(64) as usize],
         };
         for road in &terrain.roads {
             let reach = road.widest() / 2.0 + CLEARANCE;
@@ -401,7 +402,7 @@ impl RoadMask {
                             .clamp(0.0, 1.0);
                         // Cell centre test, widened by half a cell diagonal.
                         if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
-                            mask.blocked[(z * size.x + x) as usize] = true;
+                            mask.block((z * size.x + x) as usize);
                         }
                     }
                 }
@@ -422,7 +423,7 @@ impl RoadMask {
                     let t =
                         ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
                     if p.distance(a + (b - a) * t) < reach {
-                        mask.blocked[(z * size.x + x) as usize] = true;
+                        mask.block((z * size.x + x) as usize);
                     }
                 }
             }
@@ -435,7 +436,7 @@ impl RoadMask {
                 for x in lo.x..=hi.x {
                     let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
                     if p.distance(t.at) < reach + MASK_CELL * 0.71 {
-                        mask.blocked[(z * size.x + x) as usize] = true;
+                        mask.block((z * size.x + x) as usize);
                     }
                 }
             }
@@ -450,9 +451,14 @@ impl RoadMask {
             .min(self.size - 1)
     }
 
+    fn block(&mut self, k: usize) {
+        self.bits[k / 64] |= 1 << (k % 64);
+    }
+
     fn blocked(&self, p: Vec2) -> bool {
         let c = self.cell(p);
-        self.blocked[(c.y * self.size.x + c.x) as usize]
+        let k = (c.y * self.size.x + c.x) as usize;
+        self.bits[k / 64] >> (k % 64) & 1 != 0
     }
 }
 
