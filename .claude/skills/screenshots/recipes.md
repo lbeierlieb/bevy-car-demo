@@ -397,6 +397,20 @@ BUILDINGS=detailed`; `EYE`'s seventh value aims up at them:
 - More: list `terrain.power.supports` (kind, variant, placed, place, angle, height) in a
   throwaway ignored test.
 
+## Pitches and cemeteries
+
+120 frames, `TRAFFIC=0 BUILDINGS=detailed`:
+- Reckendorf's soccer pitch, a goal from the penalty area:
+  `EYE="-1600,-900,1.8,-1609,-878.7"`; along the pitch from behind the other goal,
+  `EYE="-1620,-870,4,-1620.7,-926.7"`.
+- A clay tennis court from behind its baseline: `EYE="-1663,-838,3,-1667.5,-859.2"`.
+- A running track round a soccer pitch: `EYE="3200,-77,8,3150,-111"`.
+- Reckendorf's cemetery among its graves and paths: `EYE="-1410,-1045,2.5,-1440,-1060"`;
+  over its wall from the road: `EYE="-1460,-1020,1.7,-1430,-1055,1"`.
+- More: `gerachs_pitches_are_painted_furnished_and_drivable` and
+  `gerachs_graves_stand_in_their_cemeteries_and_are_solid` list them with
+  `--nocapture`; the things as in "Objects by the way" (kinds from `format::thing::SPORT`).
+
 ## Plots, borders and drives
 
 The plots (see "Plots" in `src/editor/CLAUDE.md`), `TRAFFIC=0 BUILDINGS=detailed`, 150
