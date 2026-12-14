@@ -48,6 +48,7 @@ mod shapes;
 mod sidewalks;
 mod smooth;
 mod solar;
+mod sparse;
 mod split;
 mod sport;
 mod strips;

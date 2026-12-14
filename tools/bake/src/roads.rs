@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::Point;
 use crate::corners::Corner;
 use crate::profile::{self, Problem};
+use crate::sparse::Sparse;
 
 /// Spacing of the smoothed centreline (m).
 pub const STEP: f64 = 1.0;
@@ -1064,7 +1065,8 @@ impl Grid {
 /// nearest road or corner.
 pub fn conform(roads: &[Road], corners: &[Corner], heights: &mut [f64], grid: &Grid) {
     let n = grid.cells_x + 1;
-    let mut near = vec![Near::default(); heights.len()];
+    // Only near the roads and corners (most of the rectangle is beyond their reach).
+    let mut near = Sparse::new(n, grid.cells_z + 1, Near::default());
     for road in roads.iter().filter(|r| r.drivable() && !r.bridge) {
         for (i, pair) in road.points.windows(2).enumerate() {
             let ((x0, z0), (x1, z1)) = (pair[0], pair[1]);
@@ -1081,19 +1083,20 @@ pub fn conform(roads: &[Road], corners: &[Corner], heights: &mut [f64], grid: &G
                     let edge = off - half;
                     let centre = road.heights[i] * (1.0 - t) + road.heights[i + 1] * t;
                     let surface = centre - road.crown() * off.min(half);
-                    near[iz * n + ix].add(edge, surface);
+                    near.slot(ix, iz).add(edge, surface);
                 }
             }
         }
     }
     for corner in corners {
         for (i, edge, surface) in corner.near_vertices(grid, SHOULDER + EMBANKMENT_REACH) {
-            near[i].add(edge, surface);
+            near.slot(i % n, i / n).add(edge, surface);
         }
     }
-    for (h, near) in heights.iter_mut().zip(&near) {
+    near.each_held(|ix, iz, near| {
+        let h = &mut heights[iz * n + ix];
         if near.edge.is_infinite() {
-            continue;
+            return;
         }
         if near.edge < 0.0 {
             *h = near.under - SINK * (-near.edge).min(1.0);
@@ -1103,7 +1106,7 @@ pub fn conform(roads: &[Road], corners: &[Corner], heights: &mut [f64], grid: &G
             let run = near.edge - SHOULDER;
             *h = near.surface + (*h - near.surface).clamp(-run * EMBANKMENT, run * EMBANKMENT);
         }
-    }
+    });
 }
 
 /// What a grid vertex has seen of the roads and corners near it (see `conform`).
