@@ -418,6 +418,11 @@ only the chunks on it.
 - **The bake** (`tools/bake/src/chunks.rs`) bakes exactly the listed chunks (without a
   list, a rectangle round the centre). It needs lidar tiles for the ring of chunks
   round them too (a missing one fails the bake, naming the chunk).
+- **The bake's memory**: its grids cover the whole rectangle round the map's chunks, most
+  of it off the map. A grid per vertex that holds something only near roads, water or
+  the like is a `Sparse` (`tools/bake/src/sparse.rs`: tiles allocated on first write),
+  and the heights are never cloned whole (keep what a step changes, or find all new
+  values before writing any). Its peak is in "Sandbox workflow" (`CLAUDE.md`).
 - Tests on maps of any shape: `Terrain::masked` (a map with chunks taken away, in
   memory) and `terrain::mask_tests`.
 

@@ -275,9 +275,6 @@ settled with the user.
 
 Optimisations the user approved, to do now that the map streams:
 
-- The bake's peak memory: the conforming of roads keeps a record per vertex of the
-  whole rectangle (`tools/bake/src/roads.rs`), the heights grid is cloned, the lakes'
-  arrays cover the whole grid; the output must stay byte for byte the same.
 - Far moves aren't announced before the server makes them (a round's start, the end of
   a rescue, watching another player): a streamed game holds the car there until its
   groups come; telling the place first would let it prefetch ("The fetcher").
