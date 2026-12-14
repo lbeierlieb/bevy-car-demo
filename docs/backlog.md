@@ -273,7 +273,8 @@ settled with the user.
 
 ## Not done yet, limitations
 
-Optimisations the user approved, to do now that the map streams:
+Streaming, networking and tools (limitations left after the map streams; not yet
+decided with the user):
 
 - Far moves aren't announced before the server makes them (a round's start, the end of
   a rescue, watching another player): a streamed game holds the car there until its
