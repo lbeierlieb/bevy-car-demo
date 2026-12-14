@@ -2,7 +2,8 @@
 
 Reference for the notes in `src/editor/CLAUDE.md`. Read "Roads" before changing road
 geometry in the bake (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game
-(`src/terrain/`); "The land" before tuning the diagonal rule or the bake's filter; the
+(`src/terrain/`); "The land" before tuning the diagonal rule or the bake's filter; what the
+map takes in memory ("The map in memory"), the
 mapping guide (which OSM tags the bake reads and what each does) and the map editor's
 keys when the user asks how to map something or which key does what.
 
@@ -208,6 +209,24 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
   1.5 s); a few parts need more than 64 slabs at `COVER` and get coarser ones.
 - Costs (`densest_chunk`, ignored): the densest chunk's houses build in about 0.4 ms
   (simple) and 1.2 ms (detailed), the box houses' in 0.2 and 0.9 ms.
+
+## The map in memory
+
+What Gerach's map takes natively (the ignored `map_memory`, release-dev; wasm32 within
+a few % of it, nearly all of it flat arrays): held after each step, the step's peak over
+where it began, its time on one thread.
+
+| What | Held | Peak | Time |
+|---|---|---|---|
+| Inflating the file (the whole copy) | 182 MiB | 182 MiB | 0.42 s |
+| `Terrain::parse` | 475 MiB | 835 MiB | 2.56 s |
+| of it: heights 113, classes 22, tint 44, splits 3; lakes 26; the road grid 192; roads, buildings and the rest 73 | | | |
+| `obstacles::build` | 94 MiB | 190 MiB | 1.51 s |
+| `Network::new` | 11 MiB | 34 MiB | 0.27 s |
+| The scenery's `Parts::new` | 192 MiB | 347 MiB | 2.07 s |
+| of it: the terrain's clone 42, `RoadRibbons` 28, `Fences` 34, `Forest` 77, the rest 11 | | | |
+| The map view's image (3744 × 3379) | 48 MiB | 48 MiB | 0.67 s |
+| **The map's data in the running game** | **820 MiB** | | |
 
 ## Mapping guide: the tags the bake reads
 

@@ -288,6 +288,22 @@ impl GroundImage {
     }
 }
 
+/// Measures building the map view's ground image (tests' `map_memory`); the bytes it
+/// holds.
+#[cfg(test)]
+pub(crate) fn image_memory(terrain: &Terrain) -> isize {
+    let (image, took) = crate::terrain::memory::measure(|| {
+        let mut image = GroundImage::new(terrain);
+        image.advance(terrain, Duration::MAX);
+        image
+    });
+    crate::terrain::memory::line(
+        &format!("map view image {} × {}", image.size[0], image.size[1]),
+        &took,
+    );
+    took.held
+}
+
 /// What the map draws, prepared once.
 struct Layers {
     ground: egui::TextureHandle,

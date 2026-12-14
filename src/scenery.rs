@@ -146,6 +146,38 @@ impl Parts {
     }
 }
 
+/// Measures what `Parts::new` holds and its peak, and each of its parts alone (tests'
+/// `map_memory`); the bytes it holds.
+#[cfg(test)]
+pub(crate) fn parts_memory(terrain: &Terrain) -> isize {
+    use crate::terrain::memory::{line, measure};
+    let (parts, took) = measure(|| Parts::new(terrain));
+    line("scenery's Parts::new", &took);
+    drop(parts);
+    macro_rules! part {
+        ($name:literal, $make:expr) => {
+            let (part, took) = measure(|| $make);
+            line(concat!("  ", $name), &took);
+            drop(part);
+        };
+    }
+    part!("the terrain's clone", {
+        let mut clone = terrain.clone();
+        clone.obstacles = Default::default();
+        clone
+    });
+    part!("RoadRibbons", RoadRibbons::new(terrain));
+    part!("Markings", Markings::new(terrain));
+    part!("Buildings", Buildings::new(terrain));
+    part!("Fences", Fences::new(terrain));
+    part!("Things", crate::things::Things::new(terrain));
+    part!("Lanterns", crate::lanterns::Lanterns::new(terrain));
+    part!("Track", crate::rail::track::Track::new(terrain));
+    part!("Forest", Forest::new(terrain));
+    part!("Delineators", Delineators::new(terrain));
+    took.held
+}
+
 #[derive(Resource)]
 struct Scenery {
     parts: Arc<Parts>,

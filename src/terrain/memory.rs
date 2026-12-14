@@ -1,0 +1,169 @@
+//! What the map takes in memory, measured (tests only): a counting allocator over the
+//! system's (counting only while a measurement runs, so other tests pay one load per
+//! allocation), and the ignored `map_memory`, which prints what reading Gerach's file and
+//! what's built from it hold and their peaks, and how long each takes. Run it alone:
+//! `cargo test --profile release-dev map_memory -- --ignored --nocapture`.
+
+use std::alloc::{GlobalAlloc, Layout as Alloc, System};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+
+use super::*;
+
+struct Counting;
+
+static ON: AtomicBool = AtomicBool::new(false);
+static NOW: AtomicIsize = AtomicIsize::new(0);
+static PEAK: AtomicIsize = AtomicIsize::new(0);
+
+fn count(change: isize) {
+    if ON.load(Relaxed) {
+        let now = NOW.fetch_add(change, Relaxed) + change;
+        PEAK.fetch_max(now, Relaxed);
+    }
+}
+
+// SAFETY: every call goes on to the system's allocator unchanged.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Alloc) -> *mut u8 {
+        let p = unsafe { System.alloc(layout) };
+        if !p.is_null() {
+            count(layout.size() as isize);
+        }
+        p
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Alloc) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(layout) };
+        if !p.is_null() {
+            count(layout.size() as isize);
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Alloc) {
+        unsafe { System.dealloc(p, layout) };
+        count(-(layout.size() as isize));
+    }
+
+    unsafe fn realloc(&self, p: *mut u8, layout: Alloc, size: usize) -> *mut u8 {
+        let q = unsafe { System.realloc(p, layout, size) };
+        if !q.is_null() {
+            count(size as isize - layout.size() as isize);
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+/// What a measured call took: the heap it left held, its peak over where it began
+/// (bytes) and its time (s).
+pub(crate) struct Took {
+    pub held: isize,
+    pub peak: isize,
+    pub seconds: f64,
+}
+
+/// Runs `f`, counting what it allocates (only one measurement at a time; other threads'
+/// allocations meanwhile count too).
+pub(crate) fn measure<T>(f: impl FnOnce() -> T) -> (T, Took) {
+    NOW.store(0, Relaxed);
+    PEAK.store(0, Relaxed);
+    ON.store(true, Relaxed);
+    let start = std::time::Instant::now();
+    let value = f();
+    let seconds = start.elapsed().as_secs_f64();
+    ON.store(false, Relaxed);
+    let took = Took {
+        held: NOW.load(Relaxed),
+        peak: PEAK.load(Relaxed),
+        seconds,
+    };
+    (value, took)
+}
+
+pub(crate) fn mib(bytes: isize) -> f64 {
+    bytes as f64 / (1 << 20) as f64
+}
+
+/// One line of the table: what, its heap held and peak (MiB), its time.
+pub(crate) fn line(what: &str, took: &Took) {
+    println!(
+        "{what:<40} {:>8.1} MiB held {:>8.1} MiB peak {:>7.2} s",
+        mib(took.held),
+        mib(took.peak),
+        took.seconds
+    );
+}
+
+/// The heap a terrain's parts hold (bytes, by their capacities).
+fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
+    use std::mem::size_of_val as size;
+    let chunks = &terrain.chunks;
+    let sum = |f: &dyn Fn(&Chunk) -> usize| chunks.iter().map(f).sum::<usize>();
+    let lakes = terrain.lakes.iter().flatten();
+    vec![
+        ("chunks: heights", sum(&|c| c.heights.capacity() * 4)),
+        ("chunks: classes", sum(&|c| c.classes.capacity())),
+        ("chunks: tint", sum(&|c| c.tint.capacity() * 2)),
+        ("chunks: splits", sum(&|c| c.splits.capacity() * 8)),
+        ("chunks: the list", chunks.capacity() * size_of::<Chunk>()),
+        (
+            "lakes",
+            lakes
+                .map(|l| (l.levels.capacity() + l.shore.capacity()) * 4 + 48)
+                .sum::<usize>()
+                + size(&terrain.lakes[..]),
+        ),
+        ("road grid", {
+            let g = &terrain.road_grid;
+            g.blocks.capacity() * 4 + g.starts.capacity() * 4 + g.entries.capacity() * 8
+        }),
+    ]
+}
+
+/// Prints what Gerach's map takes in memory: reading the file (held, the peak, by part),
+/// then what the game builds from it (obstacles, the road network, the scenery's parts,
+/// the map view's image).
+#[test]
+#[ignore]
+fn map_memory() {
+    let (inflated, took) = measure(|| {
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(BAKED, usize::MAX).unwrap()
+    });
+    line("inflating (the whole copy)", &took);
+    drop(inflated);
+    let (terrain, took) = measure(|| Terrain::parse(BAKED).unwrap());
+    line("Terrain::parse", &took);
+    let mut rest = took.held;
+    for (what, bytes) in parts(&terrain) {
+        println!("  {what:<38} {:>8.1} MiB", mib(bytes as isize));
+        rest -= bytes as isize;
+    }
+    println!(
+        "  {:<38} {:>8.1} MiB",
+        "the rest (roads, buildings …)",
+        mib(rest)
+    );
+    let mut total = took.held;
+    let (grid, took) = measure(|| RoadGrid::new(&terrain.roads, &terrain.corners, &terrain.layout));
+    line("  the road grid alone", &took);
+    drop(grid);
+    let (obstacles, took) = measure(|| crate::obstacles::build(&terrain));
+    line("obstacles::build", &took);
+    total += took.held;
+    let (network, took) = measure(|| crate::traffic::network::Network::new(&terrain));
+    line("Network::new", &took);
+    total += took.held;
+    drop(network);
+    let mut terrain = terrain;
+    terrain.obstacles = obstacles;
+    total += crate::scenery::parts_memory(&terrain);
+    total += crate::map::image_memory(&terrain);
+    println!(
+        "{:<40} {:>8.1} MiB",
+        "the map's data in the running game",
+        mib(total)
+    );
+}

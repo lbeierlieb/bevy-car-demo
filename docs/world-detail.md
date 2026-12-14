@@ -144,8 +144,9 @@ backlog).
 
 ## Phase 9: measurements and proposal
 
-Measured natively (release-dev, temporary ignored tests with a counting allocator, not
-kept) on the file of version 46. The browser couldn't be run here: wasm figures are
+Measured natively (release-dev, ignored tests with a counting allocator; now kept as
+`map_memory`, its latest figures in "The map in memory" in
+`src/editor/NOTES-reference.md`) on the file of version 46. The browser couldn't be run here: wasm figures are
 estimates from these.
 
 **The file** (45.5 MiB compressed, 148 MiB inflated). By section, inflated → compressed

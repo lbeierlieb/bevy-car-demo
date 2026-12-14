@@ -26,6 +26,8 @@ pub mod grid;
 pub mod lots;
 #[cfg(test)]
 mod mask_tests;
+#[cfg(test)]
+pub(crate) mod memory;
 mod mesh;
 pub mod patches;
 mod rails;
