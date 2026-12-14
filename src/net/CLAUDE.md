@@ -312,6 +312,9 @@ server its page came from.
   (`ToServer::MapPiece`), saying `Here` meanwhile so it isn't timed out. Then `switch`
   puts the world on it and the game says hello again.
   - Anything new built once from `Terrain` on the client must be rebuilt in `switch`.
+  - A streamed map (`map_file::Loaded::streamed`, from its layer) is switched to the same
+    way, without a road network; what's made of the chunks here follows
+    `Terrain::revision` (see "Streaming the map" in `src/editor/CLAUDE.md`).
   - The server queues only so many asked pieces per player (`Peer::map_asked`, twice
     `MOST_WINDOW`) and drops the rest, and the game would then wait for good: keep that
     cap and `MOST_WINDOW` in step.

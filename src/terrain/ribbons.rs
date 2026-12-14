@@ -344,6 +344,9 @@ pub struct RoadRibbons {
     pub(super) corners: Vec<Vec<usize>>,
     /// Per chunk, the foot bridges' piers standing in it.
     piers: Vec<Vec<Pier>>,
+    /// The chunks whose piers aren't known (a streamed map's: a pier's place needed ground
+    /// that isn't here), each once.
+    unsure: Vec<usize>,
 }
 
 impl RoadRibbons {
@@ -368,15 +371,38 @@ impl RoadRibbons {
         for (c, corner) in terrain.corners.iter().enumerate() {
             corners[terrain.chunk_at(corner.points[0].xz())].push(c);
         }
+        // (As `Terrain::piers`, each watched: one found with ground missing may be
+        // elsewhere, anywhere along its bridge.)
         let mut piers = vec![Vec::new(); terrain.chunk_count()];
-        for pier in terrain.piers() {
-            piers[terrain.chunk_at(pier.center)].push(pier);
+        let mut unsure = Vec::new();
+        for (r, k) in terrain.pier_places() {
+            let (pier, missed) = watch_missing(|| terrain.pier(r, k));
+            if missed {
+                let road = &terrain.roads[r];
+                for pair in road.points.windows(2) {
+                    let steps = (pair[0].distance(pair[1]) / 4.0).ceil().max(1.0) as usize;
+                    for s in 0..=steps {
+                        unsure
+                            .push(terrain.chunk_at(pair[0].lerp(pair[1], s as f32 / steps as f32)));
+                    }
+                }
+            } else if let Some(pier) = pier {
+                piers[terrain.chunk_at(pier.center)].push(pier);
+            }
         }
+        unsure.sort_unstable();
+        unsure.dedup();
         Self {
             by_chunk,
             corners,
             piers,
+            unsure,
         }
+    }
+
+    /// The chunks whose piers aren't known (a streamed map's, where ground is missing).
+    pub fn unsure(&self) -> &[usize] {
+        &self.unsure
     }
 
     /// The (road, point) pairs whose quads start in chunk `index`, road by road, point by

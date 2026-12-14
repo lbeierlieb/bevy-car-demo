@@ -137,7 +137,9 @@ sound around the camera. Client only, nothing sent.
   ones, `rail::show::Shown`) is the hum's road where it's louder (`TRAIN`, by its speed):
   its only sound (no horn).
 - `Places` (buildings, churches, points along busy roads) is rebuilt when `Terrain`
-  changes (a server's map).
+  changes (a server's map, a streamed map's groups). On a streamed map the houses are
+  those here (enough for `VILLAGE`), the churches the layer's, all of them
+  (`ambience::churches`: the bells carry farther than the groups here).
 - Crops rustle (`CROP_RUSTLE`, `crops::crop_of`) whatever the "Crops" graphics setting.
 - The wind's gust is the game's `wind::Wind` (the one the trees sway in), sent as a cue.
   Without it (offline renders, tests: the cue is NaN) the synth walks a gust of its own.

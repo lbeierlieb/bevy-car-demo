@@ -43,8 +43,10 @@ file needs of them is `pub(super)`.
 ### Rules for all of it
 
 - **The network is a pure function of the map** (`Network`, with its junctions and
-  lights): the game builds the same one to draw the traffic lights, and nothing about
-  it is sent.
+  lights): a game on a whole map builds the same one to draw the traffic lights, and
+  nothing about it is sent. A streamed map (the client's, see "Streaming the map" in
+  `src/editor/CLAUDE.md`) has no network: its layer carries the lights to draw
+  (`lights::Signalling`, worked out by `Terrain::split`).
 - A driver's random rolls that aren't its way through the map (`blind`, honking) are
   **hashes, never numbers taken from its `Rng`**: the `Rng` picks its ways, and tests
   rely on the ways seeded drivers take.
@@ -163,6 +165,11 @@ and the looks are to confirm (the backlog).
   clear of houses, fences, trunks and bushes, nearly level, well inside the barricades:
   drives too short, too steep or by a road have no car. Events' places, shops' markers, spawns and the rescue are all on roads, so
   they keep clear too.
+- On a streamed map the spots are its layer's (`Overview::spots`, the whole map's) and
+  the cars stand only where all their ground is here (each placement watched,
+  `terrain::watch_missing`), made again with `Terrain::revision`; groups coming and
+  going keep the parked cars' grid, and `terrain::stream::change_groups` runs `park` at
+  once (`a_streamed_map_parks_the_whole_maps_cars_where_their_ground_is_here`).
 - The game draws those within `SHOW` of the camera (`ShowParkedPlugin`) with a `Parked`
   marker: never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
   `dark_head`, `dark_tail`).
@@ -270,8 +277,9 @@ reasonable behaviour; German lights, the numbers first guesses.
 - Signals no junction uses (`lights::used`) stay green and get a pole each legal way, so
   a signal a junction missed shows as extra poles beside its lights. A crossing's
   signals for people on foot are such: there are no people (user's decision).
-- Drawn by the game's `LightsPlugin` (`lights::heads`; lamps as in "Lamps and night
-  lights" in the `visuals` skill), not on the map (M).
+- Drawn by the game's `LightsPlugin` from a `lights::Signalling` (the heads, `heads`,
+  and the signalled junctions' cycles; of the `Network`, or a streamed map's layer;
+  lamps as in "Lamps and night lights" in the `visuals` skill), not on the map (M).
 
 ### Overtaking, indicators, honking
 

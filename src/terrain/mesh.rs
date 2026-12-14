@@ -159,7 +159,7 @@ pub(super) fn land_surface(class: u8) -> Surface {
 }
 
 /// Natural ground facing up less than this (its normal's y) is bare earth.
-pub(super) const STEEP: f32 = 0.85;
+pub(crate) const STEEP: f32 = 0.85;
 
 /// Ground colour for a land use class (`format::class`), with steep natural slopes
 /// showing bare earth.

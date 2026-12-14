@@ -13,7 +13,7 @@ use bevy::prelude::*;
 
 use crate::grade::Darkness;
 use crate::physics::collision::Upright;
-use crate::terrain::{FlatMesh, Terrain};
+use crate::terrain::{FlatMesh, List, Terrain};
 use crate::things::{beam, cuboid, ring};
 
 /// A street lantern: its pole's foot and the way its arm reaches (radians from +x
@@ -173,7 +173,8 @@ impl Plugin for LanternLightsPlugin {
     }
 }
 
-/// One of the pool's lights, and the lantern it's over.
+/// One of the pool's lights, and the lantern it's over (by its place in the whole map's
+/// list, `Terrain::id`: a streamed map's list changes as groups come and go).
 #[derive(Component)]
 pub struct StreetLight(Option<usize>);
 
@@ -226,7 +227,10 @@ fn light_nearest(
             return;
         }
     };
-    let lit = nearest(&terrain.lanterns, eye.xz(), ahead);
+    let id = |i: usize| terrain.id(List::Lanterns, i);
+    let lit: Vec<(usize, f32)> = (nearest(&terrain.lanterns, eye.xz(), ahead).into_iter())
+        .map(|(i, fade)| (id(i), fade))
+        .collect();
     let wanted: Vec<usize> = lit.iter().map(|&(i, _)| i).collect();
     // Lights keep their lanterns while wanted; the others take the lanterns left.
     let mut free: Vec<usize> = (wanted.iter())
@@ -244,7 +248,14 @@ fn light_nearest(
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let lantern = &terrain.lanterns[i];
+        let Some(lantern) = terrain
+            .place_of(List::Lanterns, i)
+            .map(|k| &terrain.lanterns[k])
+        else {
+            light.0 = None;
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
         let fade = lit.iter().find(|l| l.0 == i).map_or(0.0, |l| l.1);
         spot.intensity = LIGHT * dark * fade;
         *transform = Transform::from_translation(lantern.head(&terrain))

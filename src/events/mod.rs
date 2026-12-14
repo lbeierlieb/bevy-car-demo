@@ -128,7 +128,9 @@ impl Plugin for EventsPlugin {
 }
 
 /// Puts the server's events on the map (and the map, M) when they come, and takes them off
-/// when we leave.
+/// when we leave; again when groups came or went (`Terrain::revision`) after one was set
+/// down where its ground wasn't here (a streamed map's).
+#[allow(clippy::too_many_arguments)]
 fn place(
     mut commands: Commands,
     connection: Option<Res<Connection>>,
@@ -137,6 +139,7 @@ fn place(
     terrain: Res<Terrain>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
+    mut missed: Local<Option<u64>>,
 ) {
     // None in a round under way: it's in a world of its own.
     let wanted: &[Listed] = match connection.as_deref() {
@@ -144,23 +147,28 @@ fn place(
         _ => &[],
     };
     let current = events.list.iter().map(|placed| &placed.event);
-    if current.eq(wanted.iter()) {
+    let again = missed.is_some_and(|revision| revision != terrain.revision());
+    if current.eq(wanted.iter()) && !again {
         return;
     }
+    let mut any_missed = false;
     for marker in &markers {
         commands.entity(marker).despawn();
     }
     events.list = (wanted.iter())
         .map(|event| {
             let marker = event.at;
-            let entity = spawn_marker(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &terrain,
-                marker,
-                event.look.rgb(),
-            );
+            let (entity, missed) = crate::terrain::watch_missing(|| {
+                spawn_marker(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &terrain,
+                    marker,
+                    event.look.rgb(),
+                )
+            });
+            any_missed |= missed;
             commands.entity(entity).insert(Marker);
             Placed {
                 event: event.clone(),
@@ -168,6 +176,7 @@ fn place(
             }
         })
         .collect();
+    *missed = any_missed.then(|| terrain.revision());
     let event_marks = (events.list.iter())
         .map(|placed| MapMark {
             at: placed.marker,

@@ -10,7 +10,10 @@
 //! that reaches within `MARGIN` of its chunks or whose making needs ground there (houses,
 //! shapes, fences, plants, things, lanterns, drives, gates), each with its place in the
 //! whole map's list. The roads, corners (settled), lots, patches, rails and power lines are
-//! the layer's, for the whole map. The road grid and the obstacles are built from what's
+//! the layer's, for the whole map, and so is what the game needs of the whole map beyond
+//! the chunks here (`Overview`). Groups coming and going count up `Terrain::revision`,
+//! which what's made of the chunks here follows; the game changes them with
+//! `change_groups`. The road grid and the obstacles are built from what's
 //! here: a block of the grid as the whole map's; an obstacle only where all the ground it
 //! stands on is here, then exactly the whole map's, in the whole map's order (`Key`).
 //! A query that needs a chunk that isn't here says so: `MISSING` heights, and
@@ -23,11 +26,13 @@ use super::*;
 use crate::obstacles::Key;
 use crate::physics::collision::Upright;
 
+mod overview;
 mod read;
 #[cfg(test)]
 pub(crate) mod tests;
 mod write;
 
+pub use overview::Overview;
 pub use write::Split;
 
 /// A group is this many chunks a side (of the rectangle round the map, from its corner).
@@ -87,6 +92,10 @@ pub(super) struct Streamed {
     /// Per list, each item's place in the whole map's (as the terrain's lists hold them:
     /// the groups' together, ascending).
     ids: [Vec<u32>; LISTS],
+    /// What the game needs of the whole map beyond the chunks here (the layer's).
+    overview: Arc<Overview>,
+    /// How often groups came or went (`Terrain::revision`).
+    revision: u64,
 }
 
 /// What a group brought.
@@ -141,9 +150,31 @@ impl Terrain {
         }
     }
 
+    /// The place among the terrain's `list` of the item at place `id` in the whole map's
+    /// (`id`'s inverse), if it's here.
+    pub fn place_of(&self, list: List, id: usize) -> Option<usize> {
+        match &self.stream {
+            None => Some(id),
+            Some(stream) => stream.ids[list as usize].binary_search(&(id as u32)).ok(),
+        }
+    }
+
     /// Whether this is a streamed map (`stream`): only some of its chunks may be here.
     pub fn is_streamed(&self) -> bool {
         self.stream.is_some()
+    }
+
+    /// A streamed map's whole-map facts for the game (its layer's: `Overview`); `None` on
+    /// a whole map, whose consumers work them out from it.
+    pub fn overview(&self) -> Option<&Overview> {
+        self.stream.as_ref().map(|s| &*s.overview)
+    }
+
+    /// How often groups came or went on a streamed map (0 on a whole map, which never
+    /// changes so): what's made of the chunks here is made again when it changes
+    /// (`scenery`'s parts, the parked cars, markers set down where a chunk was missing).
+    pub fn revision(&self) -> u64 {
+        self.stream.as_ref().map_or(0, |s| s.revision)
     }
 
     /// The groups along x and z (over the rectangle round the map).
@@ -240,6 +271,18 @@ impl Terrain {
     /// Adds several groups' files at once (as `add_group`, putting things together once):
     /// all of them, or none if one is damaged.
     pub fn add_groups(&mut self, files: &[&[u8]]) -> Result<Vec<UVec2>, String> {
+        self.change_groups(files, &[])
+    }
+
+    /// Takes the groups `evict` away and adds the groups' files `files`, putting things
+    /// together once (as `evict_group` and `add_groups`): all of it, or nothing if a file
+    /// is damaged. Returns which groups came. (The game calls `stream::change_groups`,
+    /// which puts the parked cars back too.)
+    pub fn change_groups(
+        &mut self,
+        files: &[&[u8]],
+        evict: &[UVec2],
+    ) -> Result<Vec<UVec2>, String> {
         let Some(stream) = &self.stream else {
             return Err("not a streamed map".into());
         };
@@ -249,6 +292,17 @@ impl Terrain {
             .collect::<Result<Vec<_>, String>>()?;
         let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
         let indices: Vec<u32> = read.iter().map(|(index, _)| *index).collect();
+        let gone: Vec<u32> = (evict.iter())
+            .map(|g| g.y * gx + g.x)
+            .filter(|i| stream.groups.contains_key(i) && !indices.contains(i))
+            .collect();
+        if indices.is_empty() && gone.is_empty() {
+            return Ok(Vec::new());
+        }
+        stream.revision += 1;
+        for i in &gone {
+            stream.groups.remove(i);
+        }
         for (index, group) in read {
             stream.groups.insert(index, Arc::new(group));
         }
@@ -288,16 +342,7 @@ impl Terrain {
 
     /// Takes group `g` away from a streamed map (nothing if it isn't here).
     pub fn evict_group(&mut self, g: UVec2) {
-        let Some(stream) = self.stream.as_mut() else {
-            return;
-        };
-        let index = g.y * stream.groups_x as u32 + g.x;
-        if !stream.groups.contains_key(&index) {
-            return;
-        }
-        Arc::make_mut(stream).groups.remove(&index);
-        self.gather();
-        self.gather_obstacles();
+        let _ = self.change_groups(&[], &[g]);
     }
 
     /// Puts what the groups here brought together into the terrain: the chunks and lakes,
@@ -446,4 +491,22 @@ impl Terrain {
         self.obstacles = crate::obstacles::grid(boxes.into_iter().map(|(_, b)| b).collect())
             .keeping_parked(&self.obstacles);
     }
+}
+
+/// Changes the world's streamed map's groups (`Terrain::change_groups`: `evict` away, the
+/// files `add` in) and puts the parked cars back on it at once (`traffic::parked::park`:
+/// those whose ground came, none whose ground went), so no frame sees the map without
+/// them: what the game calls as groups come and go. Everything else made of the chunks
+/// here follows `Terrain::revision` on its own. Returns which groups came.
+pub fn change_groups(
+    world: &mut bevy::prelude::World,
+    add: &[&[u8]],
+    evict: &[UVec2],
+) -> Result<Vec<UVec2>, String> {
+    use bevy::ecs::system::RunSystemOnce;
+    let came = (world.resource_mut::<Terrain>()).change_groups(add, evict)?;
+    if world.contains_resource::<crate::traffic::parked::ParkedCars>() {
+        (world.run_system_once(crate::traffic::parked::park)).map_err(|e| e.to_string())?;
+    }
+    Ok(came)
 }

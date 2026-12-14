@@ -32,7 +32,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 1;
+pub(super) const VERSION: u32 = 2;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -280,7 +280,7 @@ impl Terrain {
     /// The layer's content after its head: the map's frame and rectangle, which chunks
     /// are on it and their steps, the lowest ground on its outline, `reach`, how many of
     /// each list it has, then its roads (with their features, junction lines and zebras),
-    /// corners (settled), lots, railway lines, power lines and patches.
+    /// corners (settled), lots, railway lines, power lines, patches and the overview.
     fn write_layer(&self, out: &mut Out, reach: f32) -> Result<(), String> {
         out.f32(self.cell);
         out.len(self.chunk_cells);
@@ -366,7 +366,9 @@ impl Terrain {
             out.u8(s.thing.variant);
             out.u8(u8::from(s.placed));
             out.point(s.thing.at);
-            out.f32(s.ground);
+            // (A placed one's the map's ground under it: a streamed map's wires are drawn
+            // from the layer, `power::ground`.)
+            out.f32(crate::things::power::ground(self, s));
             out.f32(s.thing.angle);
             out.f32(s.thing.height);
         }
@@ -389,6 +391,7 @@ impl Terrain {
             out.points(&p.line);
             out.rings(&p.area.rings);
         }
+        Overview::of(self).write(out, crate::map::image_size(self));
         Ok(())
     }
 

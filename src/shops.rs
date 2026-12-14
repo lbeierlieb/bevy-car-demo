@@ -645,7 +645,9 @@ pub fn kerb(terrain: &Terrain, p: Vec2) -> (Vec2, f32) {
 }
 
 /// Puts the server's shops on the map (and the map, M) when they come, and takes them off
-/// when we leave.
+/// when we leave; again when groups came or went (`Terrain::revision`) after one was
+/// placed where its ground or road wasn't here (a streamed map's).
+#[allow(clippy::too_many_arguments)]
 fn place(
     mut commands: Commands,
     connection: Option<Res<Connection>>,
@@ -654,6 +656,7 @@ fn place(
     terrain: Res<Terrain>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
+    mut missed: Local<Option<u64>>,
 ) {
     // None in an event's round under way: it's in a world of its own.
     let wanted: &[Shop] = match connection.as_deref() {
@@ -665,24 +668,33 @@ fn place(
         shops.money = money;
     }
     let current = shops.list.iter().map(|placed| &placed.shop);
-    if current.eq(wanted.iter()) {
+    let again = missed.is_some_and(|revision| revision != terrain.revision());
+    let changed = !current.eq(wanted.iter());
+    if !changed && !again {
         return;
     }
-    *at = AtShop::default();
+    if changed {
+        *at = AtShop::default();
+    }
     for marker in &markers {
         commands.entity(marker).despawn();
     }
+    let mut any_missed = false;
     shops.list = (wanted.iter())
         .map(|shop| {
-            let (marker, yaw) = kerb(&terrain, shop.at);
-            let entity = spawn_marker(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &terrain,
-                marker,
-                shop.kind.color(),
-            );
+            let ((marker, yaw, entity), missed) = crate::terrain::watch_missing(|| {
+                let (marker, yaw) = kerb(&terrain, shop.at);
+                let entity = spawn_marker(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    &terrain,
+                    marker,
+                    shop.kind.color(),
+                );
+                (marker, yaw, entity)
+            });
+            any_missed |= missed;
             commands.entity(entity).insert(Marker);
             Placed {
                 shop: shop.clone(),
@@ -691,6 +703,7 @@ fn place(
             }
         })
         .collect();
+    *missed = any_missed.then(|| terrain.revision());
     // On the map: each shop in its kind's colour, and a legend of the kinds there are; the
     // names only zoomed in, or they'd crowd the whole map.
     let shop_marks = (shops.list.iter())

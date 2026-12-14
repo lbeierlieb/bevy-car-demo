@@ -39,11 +39,14 @@ struct Piece {
 /// The track's pieces by the chunk each piece's middle is in.
 pub struct Track {
     by_chunk: Vec<Vec<Piece>>,
+    /// The chunks with a piece whose ground isn't here (a streamed map's), each once.
+    unsure: Vec<usize>,
 }
 
 impl Track {
     pub fn new(terrain: &Terrain) -> Self {
         let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
+        let mut unsure = Vec::new();
         for road in terrain.roads.iter().filter(|r| r.rail()) {
             let total = road.along[road.along.len() - 1];
             let count = (total / PIECE).ceil().max(1.0) as usize;
@@ -58,19 +61,32 @@ impl Track {
                 let ground = terrain.ground(p.x, p.y, h + 0.5).height;
                 (p.extend(ground).xzy(), terrain.on_road_for_cars(p))
             };
-            let mut last = point(0.0);
+            let watched = |s: f32| crate::terrain::watch_missing(|| point(s));
+            let mut last = watched(0.0);
             for k in 1..=count {
-                let next = point(total * k as f32 / count as f32);
-                let middle = (last.0 + next.0) / 2.0;
-                by_chunk[terrain.chunk_at(middle.xz())].push(Piece {
-                    a: last.0,
-                    b: next.0,
-                    flush: [last.1, next.1],
+                let next = watched(total * k as f32 / count as f32);
+                let middle = (last.0.0 + next.0.0) / 2.0;
+                let chunk = terrain.chunk_at(middle.xz());
+                if last.1 || next.1 {
+                    unsure.push(chunk);
+                }
+                let (last_, next_) = (last.0, next.0);
+                by_chunk[chunk].push(Piece {
+                    a: last_.0,
+                    b: next_.0,
+                    flush: [last_.1, next_.1],
                 });
                 last = next;
             }
         }
-        Self { by_chunk }
+        unsure.sort_unstable();
+        unsure.dedup();
+        Self { by_chunk, unsure }
+    }
+
+    /// The chunks whose track isn't known (a streamed map's, where ground is missing).
+    pub fn unsure(&self) -> &[usize] {
+        &self.unsure
     }
 
     /// The track of one chunk.

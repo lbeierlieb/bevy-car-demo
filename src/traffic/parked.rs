@@ -7,6 +7,11 @@
 //! the camera (`ShowParkedPlugin`): a factory car in a factory paint, engine off, lamps
 //! dark.
 //!
+//! On a streamed map (the web game's, `terrain::stream`) the spots are its layer's (the
+//! whole map's, worked out by `Terrain::split` as here), and the cars stand only where
+//! their ground is here, made again whenever groups come or go (`Terrain::revision`):
+//! each as on the whole map, so as the server's.
+//!
 //! Each spot is decided by `+ - * /`, square roots and comparisons only, so a native
 //! server and a web game place the same cars (the obstacles it checks against carry
 //! angles, a rounding's difference that matters only to a spot exactly at a margin).
@@ -82,8 +87,10 @@ pub struct ParkedCar {
 /// the terrain's obstacles by `park`.
 #[derive(Resource, Default)]
 pub struct ParkedCars {
-    /// The map's fingerprint the spots are of, and the catalogue's the cars are of.
+    /// The map's fingerprint the spots are of, its revision and the catalogue's the cars
+    /// are of.
     map: Option<u64>,
+    revision: u64,
     catalogue: Option<u64>,
     spots: Arc<Vec<Spot>>,
     pub cars: Vec<ParkedCar>,
@@ -99,8 +106,9 @@ impl Plugin for ParkedPlugin {
     }
 }
 
-/// Works the spots out when the map is new, the cars when the catalogue is, and puts
-/// their boxes into the obstacles wherever they aren't (built anew from the map).
+/// Works the spots out when the map is new, the cars when the catalogue is or (a streamed
+/// map) groups came or went, and puts their boxes into the obstacles wherever they aren't
+/// (built anew from the map).
 pub fn park(
     mut terrain: ResMut<Terrain>,
     catalogue: Option<Res<Current>>,
@@ -112,8 +120,9 @@ pub fn park(
         parked.spots = spots_of(&terrain);
         parked.map = Some(terrain.fingerprint);
     }
-    if new_map || parked.catalogue != fingerprint {
+    if new_map || parked.catalogue != fingerprint || parked.revision != terrain.revision() {
         parked.catalogue = fingerprint;
+        parked.revision = terrain.revision();
         parked.cars = match &catalogue {
             Some(catalogue) => cars(&terrain, &parked.spots, catalogue),
             None => Vec::new(),
@@ -127,8 +136,11 @@ pub fn park(
 }
 
 /// The spots on `terrain` (worked out once per map in a process: the game playing alone
-/// and its own server share them).
+/// and its own server share them; a streamed map's are its layer's).
 fn spots_of(terrain: &Terrain) -> Arc<Vec<Spot>> {
+    if let Some(overview) = terrain.overview() {
+        return Arc::new(overview.spots.clone());
+    }
     static KNOWN: Mutex<Option<(u64, Arc<Vec<Spot>>)>> = Mutex::new(None);
     // (Made-up terrains, the tests', have no fingerprint: always worked out.)
     let known = terrain.fingerprint != 0;
@@ -387,7 +399,8 @@ impl Grid {
 }
 
 /// The cars at `spots` from `catalogue`: a chassis that fits the slot by how often it's
-/// in traffic, in a factory paint, both by the spot's hash; set on the ground.
+/// in traffic, in a factory paint, both by the spot's hash; set on the ground. On a
+/// streamed map only those whose ground is here (each as on the whole map).
 pub fn cars(terrain: &Terrain, spots: &[Spot], catalogue: &Shared) -> Vec<ParkedCar> {
     // The chassis that fit, with their boxes, and how often each comes.
     let hulls: Vec<_> = (0..catalogue.chassis.len())
@@ -408,9 +421,12 @@ pub fn cars(terrain: &Terrain, spots: &[Spot], catalogue: &Shared) -> Vec<Parked
     if hulls.is_empty() || paints.is_empty() {
         return Vec::new();
     }
+    let streamed = terrain.is_streamed();
     spots
         .iter()
-        .map(|spot| {
+        // (Only those near the chunks here are tried.)
+        .filter(|spot| !streamed || terrain.resident(spot.at.x, spot.at.y))
+        .filter_map(|spot| {
             let roll = share(mix(spot.hash ^ 1)) * total;
             let mut sum = 0.0;
             let &(chassis, _) = (hulls.iter())
@@ -420,7 +436,9 @@ pub fn cars(terrain: &Terrain, spots: &[Spot], catalogue: &Shared) -> Vec<Parked
                 })
                 .unwrap_or(hulls.last().unwrap());
             let paint = paints[(mix(spot.hash ^ 2) % paints.len() as u64) as usize];
-            place(terrain, catalogue, spot, chassis, paint)
+            let (car, missed) =
+                crate::terrain::watch_missing(|| place(terrain, catalogue, spot, chassis, paint));
+            (!missed).then_some(car)
         })
         .collect()
 }
@@ -655,6 +673,62 @@ mod tests {
         println!("{parked} cars parked at {houses} houses round Gerach's middle");
         assert!(parked >= 10, "{parked} parked");
         assert!(parked * 3 < houses, "{parked} parked at {houses} houses");
+    }
+
+    /// A streamed map (the web game's) parks the cars the whole map has, where their
+    /// ground is here, each the same to the bit: its spots are the layer's, a car stands
+    /// only where all its ground is here, and the cars stay in the obstacles as groups
+    /// come and go.
+    #[test]
+    fn a_streamed_map_parks_the_whole_maps_cars_where_their_ground_is_here() {
+        use crate::terrain::stream::tests::{gerach as split_gerach, streamed};
+        let (whole, spots, cars) = gerach();
+        let bits = |c: &ParkedCar| {
+            let s = c.solid;
+            [
+                s.center.x, s.center.y, s.half.x, s.half.y, s.bottom, s.top, s.angle,
+            ]
+            .map(f32::to_bits)
+        };
+        let all: std::collections::HashSet<_> = cars.iter().map(bits).collect();
+        // The group with the most cars, and those round it.
+        let g = (whole.groups().into_iter())
+            .max_by_key(|&g| {
+                let chunks = whole.group_chunks(g);
+                (cars.iter())
+                    .filter(|c| chunks.contains(&whole.chunk_at(c.position.xz())))
+                    .count()
+            })
+            .unwrap();
+        let mut part = streamed(|h| h.x.abs_diff(g.x) <= 1 && h.y.abs_diff(g.y) <= 1);
+        assert_eq!(part.overview().unwrap().spots, spots);
+        let here = super::cars(&part, &spots, &crate::catalogue::builtin());
+        assert!(
+            here.iter().all(|c| all.contains(&bits(c))),
+            "a car not the whole map's"
+        );
+        let inner = whole.group_chunks(g);
+        let theirs = (cars.iter())
+            .filter(|c| inner.contains(&whole.chunk_at(c.position.xz())))
+            .count();
+        let mine: std::collections::HashSet<_> = here.iter().map(bits).collect();
+        for car in cars
+            .iter()
+            .filter(|c| inner.contains(&whole.chunk_at(c.position.xz())))
+        {
+            assert!(mine.contains(&bits(car)), "{:?} isn't parked", car.position);
+        }
+        println!("{} cars here, {theirs} in the middle group", here.len());
+        assert!(theirs > 5);
+        // Kept through groups coming and going.
+        part.obstacles = part
+            .obstacles
+            .with_parked(here.iter().map(|c| c.solid).collect());
+        let (_, split) = split_gerach();
+        let other = (split.groups.iter()).find(|(h, _)| !part.groups_here().contains(h));
+        part.change_groups(&[other.unwrap().1.as_slice()], &[g])
+            .unwrap();
+        assert_eq!(part.obstacles.parked().len(), here.len());
     }
 
     /// The server and the game find the same cars: the map read anew (as a server's map

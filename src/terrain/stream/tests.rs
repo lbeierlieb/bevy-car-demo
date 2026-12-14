@@ -210,6 +210,52 @@ fn every_chunk_of_gerach_answers_as_on_the_whole_map() {
     assert_eq!(checked, on_map);
 }
 
+/// The layer carries what the game needs of the whole map beyond the chunks here, as the
+/// whole map has it (`Overview`): with no group here, the map view's image and houses,
+/// the tall things, the churches, the traffic lights and the parking spots are the whole
+/// map's, and so are the power lines' wires, to the bit.
+#[test]
+fn the_layer_carries_what_the_game_needs_of_the_whole_map() {
+    let (whole, split) = gerach();
+    let part = Terrain::from_layer(&split.layer).unwrap();
+    let overview = part.overview().unwrap();
+    let of_whole = Overview::of(whole);
+    assert!(overview.image == of_whole.image, "the map view's image");
+    assert_eq!(overview.image, crate::map::image_bytes(whole));
+    assert_eq!(crate::map::houses(&part), crate::map::houses(whole));
+    assert_eq!(
+        crate::things::tall::list(&part),
+        crate::things::tall::list(whole)
+    );
+    assert_eq!(
+        crate::audio::ambience::churches(&part),
+        crate::audio::ambience::churches(whole)
+    );
+    assert_eq!(overview.signals, of_whole.signals);
+    assert_eq!(overview.spots, of_whole.spots);
+    for span in whole.power.spans.iter() {
+        let bits = |t: &Terrain| {
+            (crate::things::wires::wires(t, span).iter())
+                .map(|w| [w.a.to_array(), w.b.to_array()].map(|p| p.map(f32::to_bits)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&part), bits(whole), "{span:?}'s wires");
+    }
+    let o = &of_whole;
+    println!(
+        "{} houses, {} tall things, {} churches, {} light heads ({} signalled junctions), {} \
+         parking spots",
+        o.houses.len(),
+        o.tall.len(),
+        o.churches.len(),
+        o.signals.heads.len(),
+        o.signals.lights.len(),
+        o.spots.len()
+    );
+    assert!(o.tall.len() > 10 && o.churches.len() > 3 && o.spots.len() > 100);
+    assert!(o.signals.heads.iter().any(|h| h.of.is_some()));
+}
+
 /// A map's split is its own: the split of a streamed map is refused, and a group of
 /// another map isn't taken.
 #[test]
@@ -330,6 +376,15 @@ fn stream_sizes() {
         "inflated: the layer {:.2} MiB, the groups {:.2} MiB",
         mib(inflated(&split.layer) as isize),
         mib(split.groups.iter().map(|(_, f)| inflated(f)).sum::<usize>() as isize)
+    );
+    let mut out = write::Out::default();
+    let mut on = whole.clone();
+    on.obstacles = crate::obstacles::build(&on);
+    Overview::of(&on).write(&mut out, crate::map::image_size(&on));
+    println!(
+        "  of the layer the overview: {:.2} MiB inflated, {:.2} MiB compressed alone",
+        mib(out.0.len() as isize),
+        mib(miniz_oxide::deflate::compress_to_vec_zlib(&out.0, 8).len() as isize)
     );
     // The groups round the default spawn: at least 220 chunks (the view's reach and a
     // margin, "The first sketch of streaming" in `docs/world-detail.md`).

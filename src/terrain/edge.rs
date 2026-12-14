@@ -135,7 +135,8 @@ impl Terrain {
 }
 
 /// Draws the edge barricades (the driving apps and the editors), anew whenever
-/// the map changes.
+/// the map changes (a streamed map's whenever groups come or go: those whose ground is
+/// here).
 pub struct EdgePlugin;
 
 impl Plugin for EdgePlugin {
@@ -144,10 +145,10 @@ impl Plugin for EdgePlugin {
     }
 }
 
-/// The barricades drawn, and the map (its fingerprint) they're of.
+/// The barricades drawn, and the map (its fingerprint and revision) they're of.
 #[derive(Default)]
 struct Drawn {
-    map: Option<u64>,
+    map: Option<(u64, u64)>,
     entities: Vec<Entity>,
     parts: Option<BarrierParts>,
 }
@@ -160,16 +161,25 @@ fn draw_barricades(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut drawn: Local<Drawn>,
 ) {
-    if drawn.map == Some(terrain.fingerprint) {
+    let map = (terrain.fingerprint, terrain.revision());
+    if drawn.map == Some(map) {
         return;
     }
-    drawn.map = Some(terrain.fingerprint);
+    drawn.map = Some(map);
     for entity in drawn.entities.drain(..) {
         commands.entity(entity).despawn();
     }
     let parts = (drawn.parts).get_or_insert_with(|| BarrierParts::new(&mut images, &mut materials));
     let entities = (terrain.edge_barricades().iter())
-        .map(|barricade| spawn_barrier(&mut commands, &mut meshes, &terrain, parts, barricade))
+        .filter_map(|barricade| {
+            let (entity, missed) = super::watch_missing(|| {
+                spawn_barrier(&mut commands, &mut meshes, &terrain, parts, barricade)
+            });
+            if missed {
+                commands.entity(entity).despawn();
+            }
+            (!missed).then_some(entity)
+        })
         .collect();
     drawn.entities = entities;
 }

@@ -22,7 +22,7 @@ use crate::terrain::{self, RoadKind, Terrain};
 
 /// Metres per pixel of the ground image: Gerach's is 1872 × 1689, within the 2048 that
 /// every GPU (and WebGL2) supports as a texture size, and 12 MiB.
-const PIXEL: f32 = 10.0;
+pub const PIXEL: f32 = 10.0;
 /// Houses are drawn when zoomed in to fewer metres per screen point than this.
 const HOUSES_BELOW: f32 = 3.0;
 /// Closest zoom (metres per screen point).
@@ -251,34 +251,31 @@ struct GroundImage {
 
 impl GroundImage {
     fn new(terrain: &Terrain) -> Self {
-        let (lo, hi) = terrain.bounds();
-        let size = (hi - lo) / PIXEL;
-        let size = [size.x as usize, size.y as usize];
+        let size = image_size(terrain);
         Self {
             size,
             pixels: Vec::with_capacity(size[0] * size[1]),
         }
     }
 
-    /// Builds rows for up to `budget`; whether the image is complete.
+    /// Builds rows for up to `budget`; whether the image is complete. A streamed map's
+    /// pixels are its layer's (`image_bytes` of the whole map).
     fn advance(&mut self, terrain: &Terrain, budget: Duration) -> bool {
         let start = Instant::now();
         let [w, h] = self.size;
+        let layer = terrain
+            .overview()
+            .map(|o| &o.image)
+            .filter(|bytes| bytes.len() == w * h);
         while self.pixels.len() < w * h {
             let py = self.pixels.len() / w;
             for px in 0..w {
-                let p = (Vec2::new(px as f32, py as f32) + 0.5) * PIXEL + terrain.bounds().0;
-                // Chunks that aren't on the map stay blank.
-                if !terrain.has(p.x, p.y) {
-                    self.pixels.push(Color32::TRANSPARENT);
-                    continue;
-                }
-                // The bare terrain's slope: the roads are drawn over it anyway, and their
-                // lookup made this three times slower.
-                let up = terrain.land(p.x, p.y).1.y;
-                let class = terrain.land_class(p.x, p.y);
-                let color = terrain::ground_color(class, up, py * w + px);
-                self.pixels.push(color32(color));
+                let k = py * w + px;
+                let byte = match layer {
+                    Some(bytes) => bytes[k],
+                    None => image_byte(terrain, px, py),
+                };
+                self.pixels.push(pixel_color(byte, k));
             }
             if start.elapsed() >= budget {
                 break;
@@ -286,6 +283,66 @@ impl GroundImage {
         }
         self.pixels.len() == w * h
     }
+}
+
+/// The ground image's size (pixels).
+pub(crate) fn image_size(terrain: &Terrain) -> [usize; 2] {
+    let (lo, hi) = terrain.bounds();
+    let size = (hi - lo) / PIXEL;
+    [size.x as usize, size.y as usize]
+}
+
+/// What the ground image shows at pixel (`px`, `py`), as a byte (`pixel_color` makes its
+/// colour): 0 off the map (blank), else its land class and one more, with the top bit set
+/// where the ground is steep (`terrain::ground_color` tells only that of the slope).
+pub(crate) fn image_byte(terrain: &Terrain, px: usize, py: usize) -> u8 {
+    let p = (Vec2::new(px as f32, py as f32) + 0.5) * PIXEL + terrain.bounds().0;
+    // Chunks that aren't on the map stay blank.
+    if !terrain.has(p.x, p.y) {
+        return 0;
+    }
+    // The bare terrain's slope: the roads are drawn over it anyway, and their lookup made
+    // this three times slower.
+    let up = terrain.land(p.x, p.y).1.y;
+    // (Classes past 126 are all drawn as unmapped.)
+    let class = terrain.land_class(p.x, p.y).min(126);
+    let steep = up < terrain::STEEP;
+    (class + 1) | u8::from(steep) << 7
+}
+
+/// The whole ground image's bytes (`image_byte`, row by row: a streamed map's layer).
+pub(crate) fn image_bytes(terrain: &Terrain) -> Vec<u8> {
+    let [w, h] = image_size(terrain);
+    (0..h)
+        .flat_map(|py| (0..w).map(move |px| image_byte(terrain, px, py)))
+        .collect()
+}
+
+/// The colour of a pixel of the ground image (`k`: its place, row by row) shown as `byte`.
+fn pixel_color(byte: u8, k: usize) -> Color32 {
+    if byte == 0 {
+        return Color32::TRANSPARENT;
+    }
+    let up = if byte & 0x80 != 0 { 0.0 } else { 1.0 };
+    color32(terrain::ground_color(
+        (byte & 0x7f).saturating_sub(1),
+        up,
+        k,
+    ))
+}
+
+/// The houses the map draws zoomed in: each one's fitted box's corners (a streamed map's
+/// are its layer's, the whole map's).
+pub(crate) fn houses(terrain: &Terrain) -> Vec<[Vec2; 4]> {
+    if let Some(overview) = terrain.overview() {
+        return overview.houses.clone();
+    }
+    terrain
+        .buildings
+        .iter()
+        .filter_map(|building| Footprint::fit(&building.outline))
+        .map(|footprint| footprint.corners())
+        .collect()
 }
 
 /// Measures building the map view's ground image (tests' `map_memory`); the bytes it
@@ -338,12 +395,7 @@ impl Layers {
                 (lo - road.width, hi + road.width)
             })
             .collect();
-        let houses = terrain
-            .buildings
-            .iter()
-            .filter_map(|building| Footprint::fit(&building.outline))
-            .map(|footprint| footprint.corners())
-            .collect();
+        let houses = houses(terrain);
         Self {
             ground,
             road_bounds,
@@ -689,4 +741,31 @@ pub(crate) fn label(painter: &egui::Painter, at: Pos2, anchor: Align2, text: &st
 fn color32(linear: [f32; 4]) -> Color32 {
     let [r, g, b, _] = Srgba::from(LinearRgba::from_f32_array(linear)).to_u8_array();
     Color32::from_rgb(r, g, b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pixel's colour from its byte (as a streamed map's layer carries it) is the one
+    /// worked out from the ground there: all over Gerach, every 7th pixel.
+    #[test]
+    fn the_ground_images_bytes_give_its_colours() {
+        let terrain = Terrain::baked();
+        let [w, h] = image_size(&terrain);
+        let mut checked = 0;
+        for k in (0..w * h).step_by(7) {
+            let (px, py) = (k % w, k / w);
+            let p = (Vec2::new(px as f32, py as f32) + 0.5) * PIXEL + terrain.bounds().0;
+            let direct = if terrain.has(p.x, p.y) {
+                let up = terrain.land(p.x, p.y).1.y;
+                color32(terrain::ground_color(terrain.land_class(p.x, p.y), up, k))
+            } else {
+                Color32::TRANSPARENT
+            };
+            assert_eq!(pixel_color(image_byte(&terrain, px, py), k), direct);
+            checked += 1;
+        }
+        assert!(checked > 100_000);
+    }
 }

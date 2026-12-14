@@ -20,7 +20,8 @@ use crate::terrain::format::{power, thing};
 
 /// A support of a line: its thing (on the map, the same as in `Terrain::things`), the
 /// ground under it (m, as the map's heights: used beyond the map's chunks, where there is
-/// none) and whether it's on the map (solid, drawn with its chunk).
+/// none, and on a streamed map for every one) and whether it's on the map (solid, drawn
+/// with its chunk).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Support {
     pub thing: Thing,
@@ -50,9 +51,10 @@ pub fn is_power(kind: u8) -> bool {
     matches!(kind, thing::PYLON | thing::POLE | thing::POLE_FRAME)
 }
 
-/// The ground under a support: the map's where it's on it.
+/// The ground under a support: the map's where it's on it (on a streamed map the
+/// layer's, the whole map's ground there: the wires are drawn anywhere).
 pub fn ground(terrain: &Terrain, s: &Support) -> f32 {
-    if s.placed {
+    if s.placed && !terrain.is_streamed() {
         terrain.sample(s.thing.at.x, s.thing.at.y).0
     } else {
         s.ground

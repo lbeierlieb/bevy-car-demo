@@ -312,10 +312,26 @@ pub(super) fn come_home(
     }
 }
 
-/// The server's map, read, with what's built from it once.
+/// The server's map, read, with what's built from it once (a streamed map's has no road
+/// network: the traffic lights are its layer's, `traffic::lights::Signalling`).
 pub struct Loaded {
     terrain: Terrain,
-    network: Network,
+    network: Option<Network>,
+}
+
+impl Loaded {
+    /// A streamed map from its layer's file (`Terrain::from_layer`), no group here yet:
+    /// what the web game switches to (`switch`) before its groups come
+    /// (`terrain::stream::change_groups`).
+    #[allow(dead_code)]
+    pub(crate) fn streamed(layer: &[u8]) -> Result<Self, String> {
+        let terrain = Terrain::from_layer(layer)
+            .map_err(|e| format!("The server's map couldn't be read: {e}"))?;
+        Ok(Self {
+            terrain,
+            network: None,
+        })
+    }
 }
 
 /// Reads a map file and builds what's built from it once: the houses and trees to hit
@@ -335,7 +351,10 @@ fn load(bytes: &[u8]) -> Result<Loaded, String> {
         built - parsed,
         total - built
     );
-    Ok(Loaded { terrain, network })
+    Ok(Loaded {
+        terrain,
+        network: Some(network),
+    })
 }
 
 /// Puts the world on a map read while joining (before there's a car): the map and its
@@ -346,7 +365,12 @@ fn switch(world: &mut World, loaded: Loaded) {
     info!("On the server's map {:016x} now", terrain.fingerprint);
     world.insert_resource(Spawn::for_map(&terrain));
     world.insert_resource(terrain);
-    world.insert_resource(network);
+    match network {
+        Some(network) => world.insert_resource(network),
+        None => {
+            world.remove_resource::<Network>();
+        }
+    }
     if world.contains_resource::<Messages<crate::scenery::Reload>>() {
         world.write_message(crate::scenery::Reload);
     }

@@ -71,15 +71,28 @@ pub struct Post {
 /// The posts of the map, by the chunk each stands in.
 pub struct Delineators {
     by_chunk: Vec<Vec<Post>>,
+    /// The chunks whose posts aren't known (`posts_watched`).
+    unsure: Vec<usize>,
 }
 
 impl Delineators {
     pub fn new(terrain: &Terrain) -> Self {
+        Self::with(terrain, &junctions(terrain))
+    }
+
+    /// As `new`, with the roads' `junctions` worked out already.
+    pub fn with(terrain: &Terrain, junctions: &Junctions) -> Self {
         let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
-        for post in posts(terrain) {
+        let (posts, unsure) = posts_watched(terrain, junctions);
+        for post in posts {
             by_chunk[terrain.chunk_at(post.at)].push(post);
         }
-        Self { by_chunk }
+        Self { by_chunk, unsure }
+    }
+
+    /// The chunks whose posts aren't known (a streamed map's, where ground is missing).
+    pub fn unsure(&self) -> &[usize] {
+        &self.unsure
     }
 
     /// How many posts there are.
@@ -126,6 +139,23 @@ fn built_up(terrain: &Terrain, p: Vec2) -> bool {
 
 /// Every post on the map, road by road.
 pub fn posts(terrain: &Terrain) -> Vec<Post> {
+    posts_watched(terrain, &junctions(terrain)).0
+}
+
+/// Per road with posts, how far along each junction on it is (of the roads alone: a
+/// streamed map's scenery keeps it while groups come and go).
+pub struct Junctions(Vec<Vec<f32>>);
+
+impl std::ops::Index<usize> for Junctions {
+    type Output = Vec<f32>;
+
+    fn index(&self, r: usize) -> &Vec<f32> {
+        &self.0[r]
+    }
+}
+
+/// The junctions on the roads with posts.
+pub fn junctions(terrain: &Terrain) -> Junctions {
     let key = |p: Vec2| (p * 100.0).round().as_ivec2();
     // Every road's points (not waterways'): where two share one, they meet. One list
     // sorted by place (in the roads' order where they share one).
@@ -149,6 +179,34 @@ pub fn posts(terrain: &Terrain) -> Vec<Post> {
             .iter()
             .map(|&(_, r, i)| (r as usize, i as usize))
     };
+    let junctions = (terrain.roads.iter().enumerate())
+        .map(|(r, road)| {
+            if !with_posts(road) || road.points.len() < 2 {
+                return Vec::new();
+            }
+            let n = road.points.len();
+            (0..n)
+                .filter(|&i| {
+                    let others: Vec<(usize, usize)> =
+                        sharing(road.points[i]).filter(|&(o, _)| o != r).collect();
+                    let end = |o: usize, j: usize| j == 0 || j + 1 == terrain.roads[o].points.len();
+                    // Running on into the next piece of the same road isn't a junction.
+                    let runs_on = (i == 0 || i + 1 == n)
+                        && others.len() == 1
+                        && end(others[0].0, others[0].1)
+                        && with_posts(&terrain.roads[others[0].0]);
+                    !others.is_empty() && !runs_on
+                })
+                .map(|i| road.along[i])
+                .collect()
+        })
+        .collect();
+    Junctions(junctions)
+}
+
+/// Every post on the map, and the chunks where one's place needed ground that isn't here
+/// (a streamed map's: those posts are unknown), each once.
+fn posts_watched(terrain: &Terrain, junctions: &Junctions) -> (Vec<Post>, Vec<usize>) {
     let guard_rails: Vec<(Vec2, Vec2)> = terrain
         .fences
         .iter()
@@ -181,27 +239,13 @@ pub fn posts(terrain: &Terrain) -> Vec<Post> {
         })
     };
 
-    let mut out = Vec::new();
+    let (mut out, mut unsure) = (Vec::new(), Vec::new());
     for (r, road) in terrain.roads.iter().enumerate() {
         if !with_posts(road) || road.points.len() < 2 {
             continue;
         }
         let n = road.points.len();
-        // How far along each junction on it is.
-        let junctions: Vec<f32> = (0..n)
-            .filter(|&i| {
-                let others: Vec<(usize, usize)> =
-                    sharing(road.points[i]).filter(|&(o, _)| o != r).collect();
-                let end = |o: usize, j: usize| j == 0 || j + 1 == terrain.roads[o].points.len();
-                // Running on into the next piece of the same road isn't a junction.
-                let runs_on = (i == 0 || i + 1 == n)
-                    && others.len() == 1
-                    && end(others[0].0, others[0].1)
-                    && with_posts(&terrain.roads[others[0].0]);
-                !others.is_empty() && !runs_on
-            })
-            .map(|i| road.along[i])
-            .collect();
+        let junctions = &junctions[r];
         let total = road.along[n - 1];
         let stretches = (total / SPACING).floor();
         if stretches < 1.0 {
@@ -227,35 +271,49 @@ pub fn posts(terrain: &Terrain) -> Vec<Post> {
             }
             let middle = point_at(road, s);
             let along = (point_at(road, s + 0.5) - point_at(road, s - 0.5)).normalize_or(Vec2::X);
-            if built_up(terrain, middle) {
-                continue;
-            }
             let rightward = Vec2::new(-along.y, along.x);
-            for &right in sides {
-                let side = if right { 1.0 } else { -1.0 };
-                let p = middle + rightward * side * (road.width_at(s) / 2.0 + OFFSET);
-                // Only its own road this near, here and a little either way.
-                let clear = [p, p + along * 2.0, p - along * 2.0]
-                    .iter()
-                    .all(|&q| terrain.road_clearance(q, 2.0) > OFFSET - 0.15);
-                if !clear
-                    || !terrain.has(p.x, p.y)
-                    || terrain.edge_distance(p) < 1.0
-                    || built_up(terrain, p)
-                    || near_guard_rail(p)
-                {
-                    continue;
+            let places: Vec<(bool, Vec2)> = (sides.iter())
+                .map(|&right| {
+                    let side = if right { 1.0 } else { -1.0 };
+                    (
+                        right,
+                        middle + rightward * side * (road.width_at(s) / 2.0 + OFFSET),
+                    )
+                })
+                .collect();
+            let (found, missed) = crate::terrain::watch_missing(|| {
+                if built_up(terrain, middle) {
+                    return Vec::new();
                 }
-                out.push(Post {
-                    at: p,
-                    along,
-                    right,
-                    faces,
-                });
+                (places.iter())
+                    .filter(|&&(_, p)| {
+                        // Only its own road this near, here and a little either way.
+                        let clear = [p, p + along * 2.0, p - along * 2.0]
+                            .iter()
+                            .all(|&q| terrain.road_clearance(q, 2.0) > OFFSET - 0.15);
+                        clear
+                            && terrain.has(p.x, p.y)
+                            && terrain.edge_distance(p) >= 1.0
+                            && !built_up(terrain, p)
+                            && !near_guard_rail(p)
+                    })
+                    .map(|&(right, p)| Post {
+                        at: p,
+                        along,
+                        right,
+                        faces,
+                    })
+                    .collect()
+            });
+            if missed {
+                unsure.extend(places.iter().map(|&(_, p)| terrain.chunk_at(p)));
             }
+            out.extend(found);
         }
     }
-    out
+    unsure.sort_unstable();
+    unsure.dedup();
+    (out, unsure)
 }
 
 /// The point `along` metres along a road's centreline.

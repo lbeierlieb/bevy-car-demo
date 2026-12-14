@@ -238,15 +238,25 @@ structures: the road grid's runs, heights in centimetres).
 
 | What | Held | Peak | Time |
 |---|---|---|---|
-| `Terrain::split` (all the files, compressed) | 90 MiB | 110 MiB | 11.5 s |
-| `Terrain::from_layer`, no group here | 41.5 MiB | 146 MiB | 0.61 s |
-| the layer and the 16 groups round the spawn (256 chunks), with obstacles (55 k) | 59.5 MiB | 146 MiB | 0.80 s |
+| `Terrain::split` (all the files, compressed; the overview's road network and parking spots too) | 86 MiB | 137 MiB | 13.4 s |
+| `Terrain::from_layer`, no group here | 45 MiB | 146 MiB | 0.54 s |
+| the layer and the 16 groups round the spawn (256 chunks), with obstacles (55 k) | 63 MiB | 146 MiB | 0.71 s |
 | `add_group` one more (far off: the obstacles' grid stretches to it) | 10.7 MiB | 24 MiB | 0.04 s |
 | `evict_group` | −10.7 MiB | | 0.02 s |
 | the whole map, `parse` and `obstacles::build` (1.77 M) | 321 MiB | 340 MiB | 3.3 s |
 
 Files: 861 groups, median 52 KB, the largest 324 KB, together 51.7 MiB (152 MiB
-inflated); the layer 6.6 MiB (11.5 MiB inflated). The layer's peak is `find_meetings` and
+inflated); the layer 7.1 MiB (14.9 MiB inflated), of it the overview 0.45 MiB (3.4 MiB
+inflated: the map view's image 3.2 MiB of bytes, 10 885 houses, 350 tall things, 46
+churches, 68 light heads, 916 parking spots); before the overview 6.6 MiB.
+
+Per group coming or going, with the 256 chunks round the spawn here
+(`stream_update_costs`, ignored, in `scenery.rs`; natively, the web's about twice):
+`add_group` 40 ms; the scenery's `Parts::again` 30 ms (the road ribbons' index and the
+forest's mask window 10 ms each, the rest a few ms; the markings and the posts'
+junctions kept); the parked cars, their grid, the edge barricades and the railway a few
+ms together. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
+markings over every road, once per map). The layer's peak is `find_meetings` and
 `join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
 6.5.
 

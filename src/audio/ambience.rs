@@ -216,7 +216,8 @@ impl Around {
     }
 }
 
-/// What the map holds that the ambience listens for, gathered once per map.
+/// What the map holds that the ambience listens for, gathered anew whenever the map
+/// changes (a streamed map's houses are those here, near enough for `VILLAGE`).
 #[derive(Resource, Default)]
 struct Places {
     /// Every building's middle, and every church's.
@@ -236,12 +237,7 @@ impl Places {
                 .iter()
                 .map(|b| middle(&b.outline))
                 .collect(),
-            churches: terrain
-                .buildings
-                .iter()
-                .filter(|b| b.kind == crate::buildings::BuildingKind::Church)
-                .map(|b| middle(&b.outline))
-                .collect(),
+            churches: churches(terrain),
             busy: terrain
                 .roads
                 .iter()
@@ -264,6 +260,18 @@ impl Places {
                 .collect(),
         }
     }
+}
+
+/// Every church's middle on the map (a streamed map's too: its layer's, as the bells are
+/// heard farther than its chunks here reach).
+pub(crate) fn churches(terrain: &Terrain) -> Vec<Vec2> {
+    if let Some(overview) = terrain.overview() {
+        return overview.churches.clone();
+    }
+    (terrain.buildings.iter())
+        .filter(|b| b.kind == crate::buildings::BuildingKind::Church)
+        .map(|b| b.outline.iter().copied().sum::<Vec2>() / b.outline.len().max(1) as f32)
+        .collect()
 }
 
 /// What's around `at` on the map.

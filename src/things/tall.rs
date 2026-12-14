@@ -103,9 +103,38 @@ fn rotor_radius(t: &Thing) -> f32 {
     f32::from(t.variant) * thing::ROTOR_STEP as f32 / 2.0
 }
 
+/// A tall thing as its far copy, rotor and lights need it anywhere on the map (a streamed
+/// map's layer carries all of them, `Overview::tall`): its place in the map's things
+/// (`Terrain::id`), what it is, and the ground at its middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tall {
+    pub id: u32,
+    pub thing: Thing,
+    pub ground: f32,
+}
+
+/// The map's tall things, all of them (a streamed map's too: its layer's).
+pub fn list(terrain: &Terrain) -> Vec<Tall> {
+    if let Some(overview) = terrain.overview() {
+        return overview.tall.clone();
+    }
+    (terrain.things.iter().enumerate())
+        .filter(|(_, t)| is_tall(t.kind))
+        .map(|(i, t)| Tall {
+            id: terrain.id(crate::terrain::List::Things, i) as u32,
+            thing: *t,
+            ground: terrain.sample(t.at.x, t.at.y).0,
+        })
+        .collect()
+}
+
 /// The thing's frame on the ground at its middle.
 fn frame_of(terrain: &Terrain, t: &Thing) -> Frame {
-    let ground = terrain.sample(t.at.x, t.at.y).0;
+    frame_on(t, terrain.sample(t.at.x, t.at.y).0)
+}
+
+/// The thing's frame on `ground` at its middle.
+fn frame_on(t: &Thing, ground: f32) -> Frame {
     let axis = Vec2::from_angle(t.angle);
     Frame {
         base: Vec3::new(t.at.x, ground, t.at.y),
@@ -152,7 +181,11 @@ fn lights_of(t: &Thing) -> Vec<Vec3> {
 
 /// The aviation lights of a thing, in the world.
 pub fn lights(terrain: &Terrain, t: &Thing) -> Vec<Vec3> {
-    let f = frame_of(terrain, t);
+    lights_on(&frame_of(terrain, t), t)
+}
+
+/// Its aviation lights in frame `f`.
+fn lights_on(f: &Frame, t: &Thing) -> Vec<Vec3> {
     lights_of(t)
         .into_iter()
         .map(|p| f.at(p.x, p.y, p.z))
@@ -1022,11 +1055,9 @@ fn spawn(
 ) {
     let mut lamps = FlatMesh::default();
     let far = far_copies();
-    for (i, t) in terrain.things.iter().enumerate() {
-        if !is_tall(t.kind) {
-            continue;
-        }
-        let f = frame_of(&terrain, t);
+    for tall in list(&terrain) {
+        let (t, i) = (&tall.thing, tall.id);
+        let f = frame_on(t, tall.ground);
         if far && seen_far(t) {
             let mut mesh = FlatMesh::default();
             draw_in(&f, t, &mut mesh, false);
@@ -1057,7 +1088,7 @@ fn spawn(
                 perceptual_roughness: 0.85,
                 ..default()
             });
-            let r = hash(i as u32 ^ 0x5eed);
+            let r = hash(i ^ 0x5eed);
             let mesh = rotor_mesh(radius, t.height + radius >= ES_HEIGHT);
             commands.spawn((
                 TallEntity,
@@ -1073,7 +1104,7 @@ fn spawn(
                 Transform::from_translation(hub),
             ));
         }
-        for p in lights(&terrain, t) {
+        for p in lights_on(&f, t) {
             super::cuboid(
                 &mut lamps,
                 p - Vec3::Y * LAMP,

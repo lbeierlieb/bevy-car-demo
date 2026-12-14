@@ -67,6 +67,10 @@ car's ECU.
 - The map's ground is an image of the land use colours at 10 m a pixel (`map::PIXEL`;
   roads, water and houses are drawn over it as lines): Gerach's within WebGL 2's 2048
   texture, 12 MiB. At 5 m it was 48 MiB and past 2048 wide, barely sharper zoomed in.
+- Each pixel is a byte first (`map::image_byte`: its land class, whether steep; 0 off
+  the map), coloured by `pixel_color`: a streamed map's layer carries the whole map's
+  bytes (`Overview::image`), and its houses (`map::houses`), so the map shows all of
+  it whatever chunks are here.
 
 ### The kit (`kit.rs`)
 

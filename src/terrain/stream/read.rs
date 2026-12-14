@@ -20,7 +20,7 @@ const MOST_DIVISIONS: usize = 16;
 impl Terrain {
     /// A streamed map from its layer's file (`Terrain::split`'s) with no group here yet
     /// (`add_group`): its roads, corners, lots, rails, power lines and patches, the
-    /// layout; every chunk missing.
+    /// layout, the overview; every chunk missing.
     pub fn from_layer(file: &[u8]) -> Result<Self, String> {
         let mut r = Bytes::at_most(file, MOST_LAYER);
         if !r.ahead(16)? || r.take(4)? != LAYER_MAGIC {
@@ -134,6 +134,7 @@ impl Terrain {
         let rail_lines = rail_lines(&mut r, &layout)?;
         let power = power_lines(&mut r, &layout)?;
         let patches = patches(&mut r, &layout)?;
+        let overview = Overview::read(&mut r, &layout, totals[List::Things as usize])?;
         r.finish()?;
         let lot_grid = lots::LotGrid::new(&lots, &layout);
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
@@ -148,6 +149,8 @@ impl Terrain {
             totals,
             groups: BTreeMap::new(),
             ids: Default::default(),
+            overview: Arc::new(overview),
+            revision: 0,
         };
         let mut layout = layout;
         layout.table = vec![HERE_NOT; count];

@@ -609,15 +609,17 @@ full-window map, the real country greyed round it (`overview`, an Overpass query
 
 ### Streaming the map
 
-The web game is to stream the map in groups of `stream::GROUP` × `GROUP` chunks (of the
-rectangle, from its corner) instead of the whole file (see `docs/world-detail.md`, phase
-9). The server, the native game and the editors keep the whole map. Code:
-`src/terrain/stream.rs` (its header has the rules), `stream/write.rs`, `stream/read.rs`.
+The game is to stream the map in groups of `stream::GROUP` × `GROUP` chunks (of the
+rectangle, from its corner) instead of the whole file, in every build (see
+`docs/world-detail.md`, phase 9; user's decision). The server and the editors keep the
+whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/write.rs`,
+`stream/read.rs`, `stream/overview.rs`. Streamed or not is asked of the map
+(`Terrain::is_streamed`, `overview`), never of the target.
 - **Split** (`Terrain::split`, from the parsed whole map, so it never disagrees with the
   file; `server [--map file] split DIR` writes `DIR/<fingerprint in hex>/`, `stream::folder`):
   the layer (`stream::LAYER`: the rectangle, the chunks' steps, roads with their features,
   junction lines and zebras, corners as settled, lots, rails, power lines, patches, the
-  lowest ground on the outline, how far things reach) and a file per group
+  lowest ground on the outline, how far things reach, the overview) and a file per group
   (`stream::group_file`: its chunks as the whole map holds them after the parse, the sides
   already shared and the splits found, their lakes; the roads and corners reaching into
   their blocks of the road grid; every house, shape, fence, plant, thing, lantern, drive
@@ -647,5 +649,34 @@ rectangle, from its corner) instead of the whole file (see `docs/world-detail.md
   in the same order as the server's. The layer's (parapets, piers, barricades) only on
   chunks here. Rebuilding keeps the parked cars' grid (`Obstacles::keeping_parked`).
 - The tree mask (`trees::RoadMask`) can be a window of the whole lattice
-  (`Forest::within`, worked out on the whole lattice's cells); a chunk's trees may stand up
-  to a lattice cell past its side.
+  (`Forest::within`, worked out on the whole lattice's cells; a streamed map's
+  `Forest::new` is the window round the chunks here); a chunk's trees may stand up to a
+  lattice cell past its side.
+- **The overview** (`stream::Overview`, in the layer, worked out from the whole map by
+  the consumers' own functions, so a streamed map's are the whole map's: the map view's
+  image bytes and houses, the tall things with their ground, the churches, the traffic
+  lights' heads and cycles, the parking spots; the power supports' ground goes into the
+  layer's lines). A consumer that needs the whole map asks `Terrain::overview` and, on a
+  whole map, works it out itself (`map::houses`, `things::tall::list`,
+  `audio::ambience::churches`, `lights::Signalling`, `traffic::parked`'s `spots_of`)
+  (`the_layer_carries_what_the_game_needs_of_the_whole_map`). Something new of that
+  kind goes there (and `stream::write::VERSION` up).
+- **Groups coming and going**: the game calls `stream::change_groups` (the world's
+  terrain's `Terrain::change_groups`, evicting and adding at once, then the parked cars
+  put back by `traffic::parked::park`). Everything else made of the chunks here follows
+  `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
+  `Parts` made again (sharing the road-only parts), its chunks of groups gone despawned;
+  the edge barricades drawn again (those whose ground is here); the parked cars; markers
+  and event objects set down where ground was missing set down again; the lanterns' lights
+  keep their lantern by `Terrain::id` (`place_of` back).
+- **Made only with all it needs here**: what's made of ground is made watched
+  (`watch_missing`) and kept only if nothing it needed was missing, else made again when
+  the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a
+  chunk round, so with only its own group here a group's middle chunks build), the
+  piers', track's and delineator posts' places (`Parts::ready`: their chunks are
+  unsure), the parked cars, the barricades, markers, event objects, crops' tuft tiles
+  (`a_streamed_chunk_is_built_only_with_all_it_needs_here`,
+  `a_streamed_maps_chunks_come_and_go_with_its_groups`). Anything new drawn of the map
+  from the ground follows the same rule.
+- Not on the client: the railway's level crossings (traffic's, the server's; the trains
+  run on the layer's lines) and the road network.

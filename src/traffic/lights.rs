@@ -65,7 +65,7 @@ impl Light {
 }
 
 /// A signalled junction's lights.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lights {
     /// Each leg in's phase (by `Junction::entrances`).
     pub phase: Vec<usize>,
@@ -231,7 +231,7 @@ pub fn used(network: &Network, terrain: &Terrain) -> Vec<bool> {
 
 /// Where a light's head stands: its pole's foot, the way it faces (towards the drivers it's
 /// for, unit, xz), and whose light it shows (a junction and its leg in; none: always green).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Head {
     pub at: Vec3,
     pub facing: Vec2,
@@ -308,6 +308,46 @@ pub fn heads(network: &Network, terrain: &Terrain) -> Vec<Head> {
     heads
 }
 
+/// The traffic lights to draw (`LightsPlugin`): every head, and the signalled junctions'
+/// cycles in the network's order (a head's `of` is a place among them and its leg in).
+/// Of the road network on a whole map; a streamed map's layer carries them (its
+/// `Overview::signals`, the whole map's), so the web game needs no road network.
+#[derive(Resource, Clone, Default, Debug, PartialEq)]
+pub struct Signalling {
+    pub heads: Vec<Head>,
+    pub lights: Vec<Lights>,
+}
+
+impl Signalling {
+    pub fn of(network: &Network, terrain: &Terrain) -> Self {
+        let mut place = vec![u32::MAX; network.junctions.list.len()];
+        let mut lights = Vec::new();
+        for (j, junction) in network.junctions.list.iter().enumerate() {
+            if let Some(l) = &junction.lights {
+                place[j] = lights.len() as u32;
+                lights.push(l.clone());
+            }
+        }
+        let heads = (heads(network, terrain).into_iter())
+            .map(|head| Head {
+                of: head.of.map(|(j, k)| (place[j as usize], k)),
+                ..head
+            })
+            .collect();
+        Self { heads, lights }
+    }
+
+    /// What leg in `k` of cycle `j` shows at `time` (none: always green).
+    fn shows(&self, of: Option<(u32, usize)>, time: f64) -> Light {
+        of.and_then(|(j, k)| {
+            (self.lights.get(j as usize))
+                .filter(|l| k < l.phase.len())
+                .map(|l| l.light(k, time))
+        })
+        .unwrap_or(Light::Green)
+    }
+}
+
 /// A light's pole stands this far beyond the road's edge (m), its head's middle this high
 /// (m), the head's size (wide, tall, deep, m), its lamps' radius and spacing (m).
 const POLE_OFF: f32 = 0.6;
@@ -342,7 +382,7 @@ impl Plugin for LightsPlugin {
     }
 }
 
-/// A light's head, showing junction `of`'s leg in's light (none: always green).
+/// A light's head, showing cycle `of`'s leg in's light (`Signalling`; none: always green).
 #[derive(Component)]
 struct SignalHead {
     of: Option<(u32, usize)>,
@@ -362,7 +402,8 @@ struct LampMaterials {
     darkness: Option<f32>,
 }
 
-/// The heads, drawn anew for each road network (the server's map can come later).
+/// The heads, drawn anew for each road network (the server's map can come later), or a
+/// streamed map's (its layer's, once per map).
 fn draw(
     mut commands: Commands,
     network: Option<Res<Network>>,
@@ -370,10 +411,14 @@ fn draw(
     old: Query<Entity, With<SignalHead>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut streamed: Local<Option<u64>>,
 ) {
-    let Some(network) = network.filter(|n| n.is_changed()) else {
-        return;
+    let signalling = match (terrain.overview(), network) {
+        (Some(overview), _) if *streamed != Some(terrain.fingerprint) => overview.signals.clone(),
+        (None, Some(network)) if network.is_changed() => Signalling::of(&network, &terrain),
+        _ => return,
     };
+    *streamed = terrain.is_streamed().then_some(terrain.fingerprint);
     for entity in &old {
         commands.entity(entity).despawn();
     }
@@ -406,7 +451,7 @@ fn draw(
     let pole = meshes.add(Cylinder::new(0.06, HEAD_HEIGHT + HEAD.y / 2.0));
     let housing = meshes.add(Cuboid::new(HEAD.x, HEAD.y, HEAD.z));
     let lamp = meshes.add(Cylinder::new(LAMP, 0.04));
-    for head in heads(&network, &terrain) {
+    for head in &signalling.heads {
         let turn = Quat::from_rotation_y(head.facing.x.atan2(head.facing.y));
         commands
             .spawn((
@@ -445,13 +490,14 @@ fn draw(
             });
     }
     commands.insert_resource(lamp_materials);
+    commands.insert_resource(signalling);
 }
 
 /// Lights each head's lamps as its light shows now (by the server's clock), and the lit
 /// lamps' glow by how dark it is.
 #[allow(clippy::type_complexity)]
 fn light(
-    network: Option<Res<Network>>,
+    signalling: Option<Res<Signalling>>,
     (time, connection): (Res<Time<Real>>, Option<Res<crate::net::Connection>>),
     darkness: Option<Res<crate::grade::Darkness>>,
     lamp_materials: Option<ResMut<LampMaterials>>,
@@ -459,7 +505,7 @@ fn light(
     mut heads: Query<(&mut SignalHead, &Children)>,
     mut lamps: Query<(&SignalLamp, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    let (Some(network), Some(mut lamp_materials)) = (network, lamp_materials) else {
+    let (Some(signalling), Some(mut lamp_materials)) = (signalling, lamp_materials) else {
         return;
     };
     let dark = darkness.map_or(0.0, |d| d.0);
@@ -479,13 +525,7 @@ fn light(
         .and_then(|c| crate::events::objects::clock_now(c, crate::events::view::Clock::Server, now))
         .unwrap_or(now);
     for (mut head, children) in &mut heads {
-        let shown = match head.of {
-            Some((j, k)) => (network.junctions.list.get(j as usize))
-                .and_then(|j| j.lights.as_ref())
-                .filter(|l| k < l.phase.len())
-                .map_or(Light::Green, |l| l.light(k, clock)),
-            None => Light::Green,
-        };
+        let shown = signalling.shows(head.of, clock);
         if head.shown == Some(shown) {
             continue;
         }

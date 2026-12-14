@@ -47,7 +47,7 @@ use crate::physics::drivetrain::{Drivetrain, EngineSetup, firing_load};
 use crate::physics::engine::families::{Layout, relative_size};
 use crate::physics::engine::hardware::EngineHardware;
 
-mod ambience;
+pub(crate) mod ambience;
 pub mod effects;
 mod flats;
 mod heli;

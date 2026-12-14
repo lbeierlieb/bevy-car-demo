@@ -170,8 +170,22 @@ pub struct Forest {
 }
 
 impl Forest {
+    /// The whole map's trees; a streamed map's of the chunks here (the mask's window round
+    /// them: each tree where the whole map's `new` has it).
     pub fn new(terrain: &Terrain) -> Self {
-        let (lo, hi) = terrain.bounds();
+        let (mut lo, mut hi) = terrain.bounds();
+        if terrain.is_streamed() {
+            (lo, hi) = (0..terrain.chunk_count())
+                .filter(|&i| terrain.chunk_resident(i))
+                .map(|i| terrain.chunk_bounds(i))
+                .fold((Vec2::MAX, Vec2::MIN), |(a, b), (l, h)| {
+                    (a.min(l), b.max(h))
+                });
+            if lo.x > hi.x {
+                let (l, _) = terrain.bounds();
+                (lo, hi) = (l, l);
+            }
+        }
         Self::within(terrain, lo, hi)
     }
 

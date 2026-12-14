@@ -99,7 +99,8 @@ const FINE_RANGE: f32 = 250.0;
 pub const SHADOW_LAYER: usize = 1;
 
 /// Sent after the `Terrain` resource was replaced (the map editor's re-bake): every chunk
-/// is built again from the new map.
+/// is built again from the new map. (A streamed map's groups coming and going need none:
+/// `Terrain::revision`, see `reload`.)
 #[derive(Message)]
 pub struct Reload;
 
@@ -113,11 +114,12 @@ pub struct ReflectorGlow(pub Handle<StandardMaterial>);
 
 /// What chunks are built from: the map (a clone, without its obstacles, which a build
 /// doesn't need and which change with the parked cars) and its things by chunk. Shared
-/// with the builds running; made anew on `Reload`.
+/// with the builds running; made anew on `Reload` and (a streamed map) whenever groups
+/// come or go, sharing what's made of the layer's roads alone.
 struct Parts {
     terrain: Terrain,
     roads: RoadRibbons,
-    markings: Markings,
+    markings: Arc<Markings>,
     buildings: Buildings,
     fences: Fences,
     things: crate::things::Things,
@@ -125,24 +127,59 @@ struct Parts {
     track: crate::rail::track::Track,
     forest: Forest,
     delineators: Delineators,
+    junctions: Arc<crate::delineators::Junctions>,
+    /// Per chunk, whether something it's built with isn't known yet (a streamed map's: its
+    /// piers', track's or posts' places needed ground that isn't here); empty: none.
+    unsure: Vec<bool>,
 }
 
 impl Parts {
     fn new(terrain: &Terrain) -> Self {
+        Self::again(None, terrain)
+    }
+
+    /// The parts of `terrain`, taking what's made of the roads alone (the markings, the
+    /// junctions the posts keep off) from `old` if it's of the same map.
+    fn again(old: Option<&Parts>, terrain: &Terrain) -> Self {
         let mut clone = terrain.clone();
         clone.obstacles = Default::default();
-        Self {
+        let old = old.filter(|o| o.terrain.fingerprint == terrain.fingerprint);
+        let markings = old.map_or_else(|| Arc::new(Markings::new(terrain)), |o| o.markings.clone());
+        let junctions = old.map_or_else(
+            || Arc::new(crate::delineators::junctions(terrain)),
+            |o| o.junctions.clone(),
+        );
+        let mut parts = Self {
             roads: RoadRibbons::new(terrain),
-            markings: Markings::new(terrain),
+            markings,
             buildings: Buildings::new(terrain),
             fences: Fences::new(terrain),
             things: crate::things::Things::new(terrain),
             lanterns: crate::lanterns::Lanterns::new(terrain),
             track: crate::rail::track::Track::new(terrain),
             forest: Forest::new(terrain),
-            delineators: Delineators::new(terrain),
+            delineators: Delineators::with(terrain, &junctions),
+            junctions,
             terrain: clone,
+            unsure: Vec::new(),
+        };
+        let unsure: Vec<usize> = (parts.roads.unsure().iter())
+            .chain(parts.track.unsure())
+            .chain(parts.delineators.unsure())
+            .copied()
+            .collect();
+        for index in unsure {
+            if parts.unsure.is_empty() {
+                parts.unsure = vec![false; terrain.chunk_count()];
+            }
+            parts.unsure[index] = true;
         }
+        parts
+    }
+
+    /// Whether chunk `index` can be built: it's here and all it's built with is known.
+    fn ready(&self, index: usize) -> bool {
+        self.terrain.chunk_resident(index) && !self.unsure.get(index).copied().unwrap_or(false)
     }
 }
 
@@ -206,6 +243,9 @@ struct Scenery {
     /// While the view fills after a far move (a hole in `NEAR_RING`), until nothing
     /// within the load distance is missing.
     fill: Option<Fill>,
+    /// The chunks whose build needed a chunk that isn't here (a streamed map's), tried
+    /// again when groups come or go.
+    waiting: std::collections::HashSet<usize>,
 }
 
 impl Scenery {
@@ -216,6 +256,7 @@ impl Scenery {
         }
         self.building.clear();
         self.outlines.clear();
+        self.waiting.clear();
     }
 }
 
@@ -281,6 +322,7 @@ fn setup(
         loaded: vec![None; terrain.chunk_count()],
         building: HashMap::default(),
         fill: None,
+        waiting: Default::default(),
     });
 }
 
@@ -326,12 +368,36 @@ fn reload(
     terrain: Res<Terrain>,
     mut scenery: ResMut<Scenery>,
 ) {
-    if reloads.read().count() == 0 {
+    if reloads.read().count() > 0 {
+        scenery.clear(&mut commands);
+        scenery.parts = Arc::new(Parts::new(&terrain));
+        scenery.loaded = vec![None; terrain.chunk_count()];
         return;
     }
-    scenery.clear(&mut commands);
-    scenery.parts = Arc::new(Parts::new(&terrain));
-    scenery.loaded = vec![None; terrain.chunk_count()];
+    let had = &scenery.parts.terrain;
+    if had.fingerprint != terrain.fingerprint || had.revision() == terrain.revision() {
+        return;
+    }
+    // A streamed map's groups came or went: the parts again, the chunks gone taken away
+    // (and their builds), those waiting tried again. The chunks built stay: each is as
+    // the whole map's.
+    let _span = crate::profile_span!("scenery's parts again");
+    let scenery = &mut *scenery;
+    scenery.parts = Arc::new(Parts::again(Some(&scenery.parts), &terrain));
+    for (index, loaded) in scenery.loaded.iter_mut().enumerate() {
+        if loaded.is_some() && !terrain.chunk_resident(index) {
+            for entity in loaded.take().unwrap() {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+    scenery
+        .building
+        .retain(|&index, _| terrain.chunk_resident(index));
+    scenery
+        .outlines
+        .retain(|index| terrain.chunk_resident(index));
+    scenery.waiting.clear();
 }
 
 /// A chunk being built: natively a task on bevy's async compute threads; on the web (no
@@ -445,9 +511,12 @@ fn stream(
         eye.clamp(lo, hi).distance(eye) < NEAR_RING
     };
     // The near ring's first, then nearest first; chunks that aren't on the map have
-    // nothing.
+    // nothing (nor, on a streamed map, those not here or waiting for others).
+    let ready = |waiting: &std::collections::HashSet<usize>, index: usize| {
+        terrain.has_chunk(index) && parts.ready(index) && !waiting.contains(&index)
+    };
     let mut wanted: Vec<(usize, bool, f32)> = (0..scenery.loaded.len())
-        .filter(|&index| scenery.loaded[index].is_none() && terrain.has_chunk(index))
+        .filter(|&index| scenery.loaded[index].is_none() && ready(&scenery.waiting, index))
         .map(|index| (index, near(index), distance(index)))
         .filter(|&(_, _, d)| d < load)
         .collect();
@@ -473,6 +542,11 @@ fn stream(
     let mut spawned = 0;
     let mut land = |scenery: &mut Scenery, index: usize| {
         let mut built = finish(scenery.building.remove(&index).unwrap());
+        if built.missed {
+            // Built with a chunk that isn't here: again once groups came.
+            scenery.waiting.insert(index);
+            return;
+        }
         let _span = crate::profile_span!("chunk spawned");
         scenery.outlines.merge(std::mem::take(&mut built.outlines));
         let entities = spawn_chunk(&mut commands, scenery, &mut meshes, &materials, built);
@@ -536,7 +610,9 @@ fn stream(
         fill.chunks += spawned;
         fill.worst = fill.worst.max(start_time.elapsed().as_secs_f32());
         let missing = (0..scenery.loaded.len()).any(|index| {
-            scenery.loaded[index].is_none() && terrain.has_chunk(index) && distance(index) < load
+            scenery.loaded[index].is_none()
+                && ready(&scenery.waiting, index)
+                && distance(index) < load
         });
         if !missing {
             info!(
@@ -607,10 +683,21 @@ struct Built {
     meshes: Vec<(Layer, Mesh)>,
     /// The crops' outlines it looked into (those it was given and those it made).
     outlines: Outlines,
+    /// Whether it needed a chunk that isn't here (a streamed map's): then it may differ
+    /// from the whole map's, and isn't spawned.
+    missed: bool,
 }
 
-/// Builds chunk `index`'s meshes (on any thread).
-fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outlines) -> Built {
+/// Builds chunk `index`'s meshes (on any thread), watching for chunks that aren't here.
+fn build_chunk(parts: &Parts, index: usize, options: Options, outlines: Outlines) -> Built {
+    let (mut built, missed) =
+        crate::terrain::watch_missing(|| build_meshes(parts, index, options, outlines));
+    built.missed = missed;
+    built
+}
+
+/// Builds chunk `index`'s meshes.
+fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Outlines) -> Built {
     let _span = crate::profile_span!("chunk", index);
     let terrain = &parts.terrain;
     let ground_span = crate::profile_span!("chunk ground");
@@ -742,6 +829,7 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, mut outlines: Outl
         origin,
         meshes,
         outlines,
+        missed: false,
     }
 }
 
@@ -884,23 +972,6 @@ mod tests {
             detailed: true,
             crops: true,
         };
-        let same = |a: &Built, b: &Built, index: usize| {
-            assert_eq!(
-                a.origin.to_array().map(f32::to_bits),
-                b.origin.to_array().map(f32::to_bits)
-            );
-            assert_eq!(a.meshes.len(), b.meshes.len(), "chunk {index}'s meshes");
-            for ((la, ma), (lb, mb)) in a.meshes.iter().zip(&b.meshes) {
-                assert_eq!(la, lb, "chunk {index}");
-                let attributes = |m: &Mesh| {
-                    (m.attributes())
-                        .map(|(id, values)| (id.id, values.get_bytes().to_vec()))
-                        .collect::<Vec<_>>()
-                };
-                assert!(attributes(ma) == attributes(mb), "chunk {index}'s {la:?}");
-                assert_eq!(ma.indices(), mb.indices(), "chunk {index}'s {la:?}");
-            }
-        };
         let mut checked = 0;
         for g in whole.groups().into_iter().step_by(40) {
             let part = streamed(|h| h.x.abs_diff(g.x) <= 1 && h.y.abs_diff(g.y) <= 1);
@@ -913,6 +984,218 @@ mod tests {
             }
         }
         assert!(checked > 300, "{checked} chunks");
+    }
+
+    /// Whether two builds of chunk `index` are the same, mesh for mesh, to the bit.
+    fn same(a: &Built, b: &Built, index: usize) {
+        assert_eq!(
+            a.origin.to_array().map(f32::to_bits),
+            b.origin.to_array().map(f32::to_bits)
+        );
+        assert_eq!(a.meshes.len(), b.meshes.len(), "chunk {index}'s meshes");
+        for ((la, ma), (lb, mb)) in a.meshes.iter().zip(&b.meshes) {
+            assert_eq!(la, lb, "chunk {index}");
+            let attributes = |m: &Mesh| {
+                (m.attributes())
+                    .map(|(id, values)| (id.id, values.get_bytes().to_vec()))
+                    .collect::<Vec<_>>()
+            };
+            assert!(attributes(ma) == attributes(mb), "chunk {index}'s {la:?}");
+            assert_eq!(ma.indices(), mb.indices(), "chunk {index}'s {la:?}");
+        }
+    }
+
+    /// With only its own group here (none round it), a chunk is built only if all it's
+    /// built with is here: one the scenery takes (`Parts::ready`, and its build not
+    /// `missed`) is the whole map's to the bit; the others (all but a group's middle
+    /// chunks: a build looks a chunk round) wait for the groups round them, and with
+    /// those here every one is taken.
+    #[test]
+    fn a_streamed_chunk_is_built_only_with_all_it_needs_here() {
+        use crate::terrain::stream::tests::{gerach, streamed};
+        let (whole, _) = gerach();
+        let whole_parts = Parts::new(whole);
+        let options = Options {
+            detailed: true,
+            crops: true,
+        };
+        let (mut built, mut unsure, mut missed) = (0, 0, 0);
+        for g in whole.groups().into_iter().step_by(50) {
+            let part = streamed(|h| h == g);
+            let parts = Parts::new(&part);
+            let round = streamed(|h| h.x.abs_diff(g.x) <= 1 && h.y.abs_diff(g.y) <= 1);
+            let round = Parts::new(&round);
+            for index in whole.group_chunks(g) {
+                assert!(round.ready(index), "chunk {index} with the groups round it");
+                let c = build_chunk(&round, index, options, Default::default());
+                assert!(!c.missed, "chunk {index} with the groups round it");
+                if !parts.ready(index) {
+                    unsure += 1;
+                    continue;
+                }
+                let b = build_chunk(&parts, index, options, Default::default());
+                if b.missed {
+                    missed += 1;
+                    continue;
+                }
+                let a = build_chunk(&whole_parts, index, options, Default::default());
+                assert!(!a.missed);
+                same(&a, &b, index);
+                built += 1;
+            }
+        }
+        println!("{built} chunks built, {missed} needed others, {unsure} unsure");
+        assert!(built > 0 && missed > 100, "{built} built, {missed} missed");
+    }
+
+    /// A streamed map's chunks come with their groups and go with them: groups round the
+    /// camera added (`stream::change_groups`) fill the view but for the chunks at the
+    /// ring's edge that need groups beyond it (waiting); evicted, their chunks go; back,
+    /// they come again, those waiting too once the groups round them are here.
+    #[test]
+    fn a_streamed_maps_chunks_come_and_go_with_its_groups() {
+        use crate::terrain::stream::{change_groups, tests::gerach};
+        let (whole, split) = gerach();
+        let files: std::collections::HashMap<UVec2, &[u8]> = (split.groups.iter())
+            .map(|(g, f)| (*g, f.as_slice()))
+            .collect();
+        let (mut app, camera) = streaming_on(Terrain::from_layer(&split.layer).unwrap());
+        let eye = Vec2::new(11000.0, -8900.0);
+        *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+            GlobalTransform::from_translation(Vec3::new(eye.x, 0.0, eye.y));
+        let (load, _) = ViewDistance::Far.reach();
+        // Sets the groups here to those within `radius` of the camera.
+        let ring = |app: &mut App, radius: f32| {
+            let want = whole.groups_near(eye, radius);
+            let here = app.world().resource::<Terrain>().groups_here();
+            let add: Vec<&[u8]> = (want.iter())
+                .filter(|g| !here.contains(g))
+                .map(|g| files[g])
+                .collect();
+            let evict: Vec<UVec2> = here.into_iter().filter(|g| !want.contains(g)).collect();
+            change_groups(app.world_mut(), &add, &evict).unwrap();
+        };
+        // Runs until no build is left, then what's loaded: every loaded chunk here.
+        let settle = |app: &mut App| {
+            let start = std::time::Instant::now();
+            loop {
+                app.update();
+                let scenery = app.world().resource::<Scenery>();
+                if scenery.building.is_empty() && scenery.fill.is_none() {
+                    break;
+                }
+                assert!(start.elapsed().as_secs() < 60, "the view never filled");
+            }
+            let scenery = app.world().resource::<Scenery>();
+            let terrain = app.world().resource::<Terrain>();
+            let loaded: Vec<usize> = (0..scenery.loaded.len())
+                .filter(|&i| scenery.loaded[i].is_some())
+                .collect();
+            assert!(loaded.iter().all(|&i| terrain.chunk_resident(i)));
+            loaded
+        };
+        let distance = |index: usize| {
+            let (lo, hi) = whole.chunk_bounds(index);
+            ((lo + hi) / 2.0).distance(eye)
+        };
+        ring(&mut app, load + 300.0);
+        let all = settle(&mut app);
+        // Every chunk within the view well inside the ring is built.
+        let inner: Vec<usize> = (0..whole.chunk_count())
+            .filter(|&i| whole.has_chunk(i) && distance(i) < load)
+            .collect();
+        assert!(
+            inner.iter().all(|i| all.contains(i)),
+            "a chunk in view missing"
+        );
+        // A smaller ring: the chunks beyond go, those near stay.
+        ring(&mut app, 150.0);
+        let near = settle(&mut app);
+        assert!(near.len() < all.len() && near.iter().all(|i| all.contains(i)));
+        let terrain = app.world().resource::<Terrain>();
+        assert!((0..whole.chunk_count()).any(|i| terrain.chunk_resident(i) && !near.contains(&i)));
+        // Back: all of them again.
+        ring(&mut app, load + 300.0);
+        assert_eq!(settle(&mut app), all);
+        let mut meshes = app.world_mut().query_filtered::<Entity, With<Mesh3d>>();
+        let alive = meshes.iter(app.world()).count();
+        let scenery = app.world().resource::<Scenery>();
+        assert_eq!(alive, scenery.loaded.iter().flatten().flatten().count());
+    }
+
+    /// What a streamed map's groups coming and going costs the game (natively; the web's
+    /// about twice): with the groups round a spot here (about 256 chunks), one more
+    /// added, each consumer's update, and what the scenery's parts hold. Run alone:
+    /// `cargo test --profile release-dev stream_update_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn stream_update_costs() {
+        use crate::terrain::memory::{line, measure};
+        use crate::terrain::stream::tests::gerach;
+        let (whole, split) = gerach();
+        let spawn = whole.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0].0;
+        let chunks = |near: &[UVec2]| {
+            near.iter()
+                .map(|&g| whole.group_chunks(g).len())
+                .sum::<usize>()
+        };
+        let radius = (1..)
+            .map(|k| k as f32 * 25.0)
+            .find(|&r| chunks(&whole.groups_near(spawn, r)) >= 256)
+            .unwrap();
+        let near = whole.groups_near(spawn, radius);
+        let files: Vec<&[u8]> = (split.groups.iter())
+            .filter(|(g, _)| near.contains(g))
+            .map(|(_, f)| f.as_slice())
+            .collect();
+        let mut part = Terrain::from_layer(&split.layer).unwrap();
+        part.add_groups(&files).unwrap();
+        println!("{} groups, {} chunks here", near.len(), chunks(&near));
+        let (parts, took) = measure(|| Parts::new(&part));
+        line("scenery's Parts::new (streamed)", &took);
+        let one = (split.groups.iter())
+            .find(|(g, _)| {
+                !near.contains(g) && whole.groups_near(spawn, radius + 400.0).contains(g)
+            })
+            .map(|(_, f)| f.as_slice())
+            .unwrap();
+        let (_, took) = measure(|| part.add_group(one).unwrap());
+        line("per group: Terrain::add_group", &took);
+        let (_, took) = measure(|| Parts::again(Some(&parts), &part));
+        line("per group: Parts::again", &took);
+        macro_rules! part {
+            ($name:literal, $make:expr) => {
+                let (_, took) = measure(|| $make);
+                line(concat!("  ", $name), &took);
+            };
+        }
+        part!("the terrain's clone", part.clone());
+        part!("RoadRibbons", RoadRibbons::new(&part));
+        part!("Buildings", Buildings::new(&part));
+        part!("Fences", Fences::new(&part));
+        part!("Things", crate::things::Things::new(&part));
+        part!("Lanterns", crate::lanterns::Lanterns::new(&part));
+        part!("Track", crate::rail::track::Track::new(&part));
+        part!("Forest", Forest::new(&part));
+        let junctions = crate::delineators::junctions(&part);
+        part!(
+            "Delineators (the junctions kept)",
+            Delineators::with(&part, &junctions)
+        );
+        let catalogue = crate::catalogue::builtin();
+        let spots = &part.overview().unwrap().spots;
+        let (cars, took) = measure(|| crate::traffic::parked::cars(&part, spots, &catalogue));
+        line(
+            &format!("per group: the parked cars ({} here)", cars.len()),
+            &took,
+        );
+        let solids: Vec<_> = cars.iter().map(|c| c.solid).collect();
+        let (_, took) = measure(|| part.obstacles.with_parked(solids));
+        line("per group: their grid", &took);
+        let (_, took) = measure(|| part.edge_barricades());
+        line("per group: the edge barricades", &took);
+        let (_, took) = measure(|| crate::rail::Railway::new(&part));
+        line("per group: the railway", &took);
     }
 
     #[test]
@@ -942,12 +1225,17 @@ mod tests {
     /// An app streaming Gerach's chunks round its camera (returned), which starts off the
     /// map (the map's setup).
     fn streaming() -> (App, Entity) {
+        streaming_on(Terrain::baked())
+    }
+
+    /// An app streaming `terrain`'s chunks round its camera (as `streaming`).
+    fn streaming_on(terrain: Terrain) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .add_message::<Reload>()
-            .insert_resource(Terrain::baked())
+            .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))
             .insert_resource(crate::wind::TreeMaterial(Handle::default()))
             .insert_resource(crate::crops::CropMaterialHandle(Handle::default()))

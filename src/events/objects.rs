@@ -47,6 +47,10 @@ struct Shown {
     /// Each one's entity (and a lamp tree's lamps'), by id.
     entities: HashMap<u16, (Entity, Vec<Entity>)>,
     parts: Option<Parts>,
+    /// Those made where ground wasn't here (a streamed map's), made again when groups
+    /// came or went since (`Terrain::revision`, the one they were made at).
+    missed: Vec<u16>,
+    missed_at: u64,
 }
 
 /// What things are made of, made once and kept.
@@ -154,7 +158,7 @@ fn wanted(connection: Option<&Connection>) -> &[Object] {
 
 /// Shows the view's objects: new ones spawned, gone ones despawned, changed ones
 /// changed (a gate's banner, a tree's lamps) or made anew; all of them anew on another
-/// map.
+/// map, and those made where ground wasn't here once groups came or went.
 #[allow(clippy::too_many_arguments)]
 fn objects(
     mut commands: Commands,
@@ -169,15 +173,24 @@ fn objects(
     mut lits: Query<&mut Lit>,
 ) {
     let wanted = wanted(connection.as_deref());
-    if shown.fingerprint == terrain.fingerprint && shown.shown == wanted {
+    let again = !shown.missed.is_empty() && shown.missed_at != terrain.revision();
+    if shown.fingerprint == terrain.fingerprint && shown.shown == wanted && !again {
         return;
     }
     let shown = &mut *shown;
+    if again {
+        for id in std::mem::take(&mut shown.missed) {
+            if let Some((entity, _)) = shown.entities.remove(&id) {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
     if shown.fingerprint != terrain.fingerprint {
         for (_, (entity, _)) in shown.entities.drain() {
             commands.entity(entity).despawn();
         }
         shown.shown.clear();
+        shown.missed.clear();
         shown.fingerprint = terrain.fingerprint;
     }
     let parts =
@@ -243,14 +256,20 @@ fn objects(
                 }
             }
         }
-        let made = spawn(
-            &mut commands,
-            &mut meshes,
-            &mut materials,
-            &terrain,
-            parts,
-            &object.kind,
-        );
+        let (made, missed) = crate::terrain::watch_missing(|| {
+            spawn(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                &terrain,
+                parts,
+                &object.kind,
+            )
+        });
+        if missed {
+            shown.missed.push(object.id);
+            shown.missed_at = terrain.revision();
+        }
         entities.insert(object.id, made);
     }
     for (_, (entity, _)) in shown.entities.drain() {

@@ -1361,6 +1361,10 @@ impl Outlines {
 struct TuftTiles {
     tiles: HashMap<IVec2, Option<Entity>>,
     outlines: Outlines,
+    /// Tiles that needed a chunk that isn't here (a streamed map's), tried again when
+    /// groups came or went (the `Terrain::revision` they were tried at).
+    waiting: std::collections::HashSet<IVec2>,
+    waiting_at: u64,
 }
 
 /// The lower corner of tile `tile` (on the cells' grid, from the chunk grid's origin).
@@ -1398,6 +1402,10 @@ fn stream_tufts(
         let lo = tile_corner(&terrain, tile);
         eye.clamp(lo, lo + TILE).distance(eye)
     };
+    if tiles.waiting_at != terrain.revision() {
+        tiles.waiting.clear();
+        tiles.waiting_at = terrain.revision();
+    }
     tiles.tiles.retain(|&tile, entity| {
         let keep = from_eye(tile) < TUFT_FADE.1 + TILE;
         if !keep && let Some(entity) = entity {
@@ -1413,7 +1421,7 @@ fn stream_tufts(
     let reach = (TUFT_FADE.1 / TILE).ceil() as i32 + 1;
     let mut wanted: Vec<(IVec2, f32)> = (-reach..=reach)
         .flat_map(|b| (-reach..=reach).map(move |a| at + IVec2::new(a, b)))
-        .filter(|tile| !tiles.tiles.contains_key(tile))
+        .filter(|tile| !tiles.tiles.contains_key(tile) && !tiles.waiting.contains(tile))
         .map(|tile| (tile, from_eye(tile)))
         .filter(|&(_, d)| d < TUFT_FADE.1)
         .collect();
@@ -1421,12 +1429,20 @@ fn stream_tufts(
     let start = Instant::now();
     for (tile, _) in wanted {
         let mut mesh = CropMesh::default();
-        tufts(
-            &terrain,
-            tile_corner(&terrain, tile),
-            &mut tiles.outlines,
-            &mut mesh,
-        );
+        let ((), missed) = crate::terrain::watch_missing(|| {
+            tufts(
+                &terrain,
+                tile_corner(&terrain, tile),
+                &mut tiles.outlines,
+                &mut mesh,
+            )
+        });
+        if missed {
+            // (Its outlines may be wrong too.)
+            tiles.outlines.clear();
+            tiles.waiting.insert(tile);
+            continue;
+        }
         let entity = (!mesh.is_empty()).then(|| {
             commands
                 .spawn((

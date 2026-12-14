@@ -54,7 +54,9 @@ level crossings without barriers, the rails flush with the road.
 - **Traffic waits** at closed level crossings: see "Level crossings" in
   `src/traffic/CLAUDE.md`.
 - `Terrain::level_crossings`: where roads for cars on the ground cross a line within
-  a metre and a half of its height (bridges over it and under it aren't).
+  a metre and a half of its height (bridges over it and under it aren't). Only traffic
+  (the server's) uses them: a streamed map's `Railway` has those of the road grid here,
+  its trains run on the layer's lines anywhere.
 - Tests: `a_car_driven_into_the_train_stops_at_it` (standing, passing, up to 60 m/s:
   never through it), `a_car_driven_into_the_train_stops_here_and_on_the_server` (no
   correction), `rails_lie_along_the_line_to_ebern`, `the_train_runs_there_and_back_by_the_clock`,

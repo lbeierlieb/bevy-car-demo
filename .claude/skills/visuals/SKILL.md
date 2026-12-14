@@ -49,13 +49,17 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
   On Gerach a handful, a few thousand triangles: frame times in a shot were the same
   with and without them (`CAR_SIM_NO_FAR` leaves them out, for comparing).
   A power line's support beyond the map's chunks (`Terrain::power`, not a thing) is a
-  far copy seen near too (`FarCopy::near`: opaque within the fog, fading beyond).
+  far copy seen near too (`FarCopy::near`: opaque within the fog, fading beyond). The
+  copies, rotors and lights are made from `tall::list` (every tall thing with its place
+  in the map's things and its ground): a streamed map's layer carries it, so they're
+  all there whatever chunks are.
 - **Power lines' wires** (`src/things/wires.rs`, `WiresPlugin` in `SceneryPlugin`): not
   per chunk but the map's spans in tiles (`TILE`), a mesh each, always drawn (beyond
   the fog's end they are its colour). Each wire is a ribbon along its centre line that
   `shaders/wire.wesl` turns to the eye and widens to `MIN_PIXELS`, its alpha the real
   width's share (vertex colour's alpha): far wires fade instead of flickering between
   pixels. Blended (no depth, no prepass), lit, fogged, no shadows, no lights at night.
+  On a streamed map every support's ground is the layer's (`power::ground`).
   The vertex normal carries the wire's direction, the first UV the side and radius.
 
 ## The ground's colours and tint (`src/terrain/mesh.rs`)

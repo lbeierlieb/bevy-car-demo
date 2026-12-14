@@ -59,7 +59,8 @@ pub use water::{Water, WaterMesh};
 
 use bridges::bridge_segment;
 use format::class::{MEADOW, PAVED};
-use mesh::{STEEP, land_surface};
+pub(crate) use mesh::STEEP;
+use mesh::land_surface;
 use ribbons::{RoadGrid, bounds, smoothstep};
 use road::{find_meetings, join_ends, outranks};
 
