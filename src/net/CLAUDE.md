@@ -83,7 +83,7 @@ parameters, purchases).
   bake, at most `trials::MOST_RUNNING` at a time over all players. The maps go into
   `BakedMaps` for everyone. A wish isn't dropped when the player leaves the dyno. The
   game keeps the answer in `Connection::baked_for` and caches it.
-- The web and the packaged game run no server: `server`, `shadow`, `spots`, `stash`,
+- The game runs no server (in no build): `server`, `shadow`, `spots`, `stash`,
   `trading`, `trials`, `logging`, `server_app`/`run_server`, `db` and the events' games
   are built only with the `server` feature, natively (and in tests): `cfg(any(test,
   server))` (see "Apps" in the root note).
@@ -196,22 +196,21 @@ parameters, purchases).
 
 ## Multiplayer
 
-A multiplayer game. Native offers "Join server" and, built with `solo` (the dev shell's
-build, not the Nix game or Windows packages: they only join servers), "Play alone" (a
-start menu); the web only asks for the name (and an account's password) and joins the
-server its page came from. Joining a server streams its map when it has a map URL (see
-"The server's map").
+A multiplayer game, and the game only ever joins servers (user's decision: a pure client
+in every build, the dev shell's too; no server, no map of its own). Native offers "Join
+server" (a start menu); the web only asks for the name (and an account's password) and
+joins the server its page came from. Joining streams the server's map (see "The
+server's map").
 
-- **Alone is joining a server of the game's own** (user's decision: one way to play;
-  only with the `solo` feature, user's decision: the packages leave it out to build
-  quicker):
-  `net::local::start` runs `net::server_app` on a thread, joined over `Loopback`, with
-  the repo's shops and events, one player, chat off, and an SQLite file under
-  `storage::data_dir()`. Dropping the `LocalLink` stops it, saving the player's car,
-  without waiting for that: the next game's own server waits for the ones stopped before
-  to end before it opens the file, and the game's `main` waits for them after its run
-  (`local::wait_for_saves`, capped). It plays on the built-in whole map (no streaming).
-  `online::Menu::alone` says the server is the game's own.
+- **Local play is a server on this machine** (user's decision; bundles shipping the
+  server, a small web server and a launcher are in the backlog): `tools/dev/run-local.sh`
+  (see "Sandbox workflow" in the root note) and the screenshots start one with
+  `tools/dev/local-server.sh` (the map split once per fingerprint into
+  `target/local-map`, python's `http.server` over it, the server with `--map-url
+  http://127.0.0.1:<port>/map` and `--alone`: one player, kept as the SQLite file's
+  default user). `CAR_SIM_JOIN=host:port` makes the game join at once (`online.rs`);
+  the throwaway certificate needs `CAR_SIM_INSECURE=1`. The scripts stop both by PID,
+  after letting the server save a player who just left.
 - **Leaving** (user's decision: the central menu's Quit goes back to the start menu with
   the server selection, natively and on the web; natively the start menu's "Quit game"
   closes the game). Every way off a server is `client::leave`, which runs the
@@ -295,7 +294,7 @@ server its page came from. Joining a server streams its map when it has a map UR
   - Closing waits for the send stream to be acknowledged (`FINISH_TIMEOUT`), so a
     refusal arrives.
 - **Updates**: the server checks only `PROTOCOL` (bump it as the root note says) and
-  sends its map. What drives a car (physics, engine, tires, aids) needs client and server
+  says where its map is. What drives a car (physics, engine, tires, aids) needs client and server
   updated together; catalogue changes only the server (it sends its catalogue); UI-only
   changes only the client. A browser left on an old page is refused with "Press
   Ctrl+F5…" (the server knows a browser by the `Origin` header). **`ToServer::Hello`'s
@@ -307,49 +306,39 @@ server its page came from. Joining a server streams its map when it has a map UR
   Samples made of the game's data (the catalogue, a factory car) are re-recorded when
   that data changes. A new message or variant gets a sample there.
 - **The server's map** (`map_file.rs`, `map_stream.rs`). User's decisions: the server
-  keeps the whole map and stays authoritative; the game becomes a pure client streaming
-  it over HTTP in every build (see "Streaming the map" in `src/editor/CLAUDE.md`); for
-  now playing alone (`solo`, `shot.sh`) stays on the built-in whole map. A hello on
-  another map is answered with `ToClient::MapIs` (its fingerprint, its file's size and
-  pieces if the server has `with_map_file`, the URL of its split files if it has
-  `with_map_url`; with neither, refused). Joining a server ("Join server", the web's
-  "Join": `Connection::join`) always says hello on no map (0), so the server says which;
-  alone and the tests (`Connection::new`, `login`) say the map they're on (a streamed one
-  never counts).
-  - **With a URL** (`--map-url`): the game fetches the layer
-    (`URL/<fingerprint>/layer.bin`), switches to it, says hello again, then streams the
-    groups (see "The fetcher" below). A path (`/map`) is on the joined server's host
-    over HTTPS natively, the page's origin on the web (`map_stream::origin`, `resolve`).
-    The server never serves files itself (user's decision: local play later comes with a
-    small web server).
-  - **Without one** (until 9.2c-2 removes it): the game finds the map built in or cached
-    (or is on it already, whole: hello again at once), or downloads it in pieces
-    (`ToServer::MapPiece`), saying `Here` meanwhile so it isn't timed out. Then `switch`
-    puts the world on it and the game says hello again.
-  - Anything new built once from `Terrain` on the client must be rebuilt in `switch`.
-  - A streamed map (`map_file::Loaded::streamed`, from its layer) is switched to the same
-    way, without a road network; what's made of the chunks here follows
-    `Terrain::revision` (see "Streaming the map" in `src/editor/CLAUDE.md`). Off the
-    server, the native game goes back to the built-in whole map (`go_home`, also from a
-    streamed Gerach).
-  - The server queues only so many asked pieces per player (`Peer::map_asked`, twice
-    `MOST_WINDOW`) and drops the rest, and the game would then wait for good: keep that
-    cap and `MOST_WINDOW` in step.
-  - `Terrain::parse` never panics, whatever the file (a server may send anything, and on
-    the web a panic kills the page): counts are checked against the bytes left, kinds and
-    indices looked up, floats finite, sizes within the `MOST_*` bounds. Anything new read
-    from the file needs the same checks (fuzzed by `a_damaged_map_file_is_an_error`).
-  - A map that can't be read ends the join, and its cached copy is deleted
-    (`map_file::forget`). Tests put their own cache folder in (`MapSources`).
+  keeps the whole map and stays authoritative; the game streams it over HTTP in every
+  build (see "Streaming the map" in `src/editor/CLAUDE.md`) and starts on
+  `Terrain::empty` (`TerrainPlugin`; the server and the editors put theirs in first). The
+  server never serves files itself (a web server does: nginx deployed, python's locally).
+  A hello on another map is answered with `ToClient::MapIs` (its fingerprint and the URL
+  of its split files, `with_map_url`); a server without a URL refuses it
+  (`server::NO_MAP_URL`). The game always says hello on no map (0: `Connection::join`,
+  for "Join server", the web's "Join", `CAR_SIM_JOIN` and the shots), so the server says
+  which; only the tests' players say the whole map they're on (`Connection::new`,
+  `login`, test-only; a streamed one never counts).
+  - The game fetches the layer (`URL/<fingerprint>/layer.bin`), switches to it
+    (`map_file::switch`, no road network), says hello again, then streams the groups (see
+    "The fetcher" below). A path (`/map`) is on the joined server's host over HTTPS
+    natively, the page's origin on the web (`map_stream::origin`, `resolve`); the local
+    servers give an absolute `http://` URL.
+  - Anything new built once from `Terrain` on the client must be rebuilt in `switch`;
+    what's made of the chunks here follows `Terrain::revision` (see "Streaming the map").
+    Off the server the map stays as it was until the next join switches.
+  - `Terrain::parse` never panics, whatever the file (a damaged map must be an error):
+    counts are checked against the bytes left, kinds and indices looked up, floats
+    finite, sizes within the `MOST_*` bounds. Anything new read from the file needs the
+    same checks (fuzzed by `a_damaged_map_file_is_an_error`); the layer and groups the
+    same (their reading's header in `terrain/stream/read.rs`).
   - Other maps live outside the repo (user's decision): tests stay on Gerach
-    (`Terrain::baked`) or the flat test ground; the map-sending tests use
-    `Terrain::tiny_file`.
+    (`Terrain::baked`, built into the tests only) or the flat test ground and tiny maps
+    (`Terrain::tiny_file`).
 - **The fetcher** (`map_stream.rs`, one module for the web and native; its header has
   the rules): a `Source` gets a file under the map's URL (natively `ureq` on a thread per
   file, on the web the browser's `fetch`, in tests a closure put in as `MapFiles`; the
   rest is the same everywhere, so the native tests cover the web's logic). Groups within
   `Rings::load` of the focus (the watched car, else ours, else where the server's latest
-  state has ours: `Prediction::told_at`) are asked for nearest first, `IN_FLIGHT` at a
+  state has ours: `Prediction::told_at`) are asked for nearest first, then those round
+  the `Lookouts` (the shots' places and cameras; kept from eviction too), `IN_FLIGHT` at a
   time; those beyond `Rings::evict` go. What came goes into a clone of the map, natively
   on a thread (`Terrain::change_groups`; on the web in the frame), one batch at a time,
   then put in place (`stream::put_changed`, which puts the parked cars back): at once
@@ -399,8 +388,8 @@ server its page came from. Joining a server streams its map when it has a map UR
     sky's "Server time" follows it (see the `visuals` skill); the church bells don't (the
     wall clock's, see "Ambience"). A `Reading` carries the server's time it was read at, so the game
     also has the clock on the server's timeline (`Connection::server_clock`), for the
-    trains (see "Railway" in `src/rail/CLAUDE.md`). The game's own server runs the
-    defaults.
+    trains (see "Railway" in `src/rail/CLAUDE.md`). A local server runs the defaults
+    unless given `--day-start` (`run-local.sh` passes its options on).
 - Timing logs: the server warns when it didn't keep up (a slow frame, steps lost); the game logs how far new
   states of near cars landed from their prediction and how many of the server's states
   of our car it corrected.

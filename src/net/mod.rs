@@ -12,8 +12,6 @@ pub mod daytime;
 pub mod follow;
 pub mod following;
 pub mod link;
-#[cfg(solo)]
-pub mod local;
 #[cfg(any(test, server))]
 pub mod logging;
 pub mod map_file;
@@ -104,7 +102,7 @@ pub fn server_app(
     if log {
         app.add_plugins(bevy::log::LogPlugin::default());
     }
-    // The map goes in first, so `TerrainPlugin` doesn't load the built-in one.
+    // The map goes in first, so `TerrainPlugin` doesn't put in an empty one.
     app.insert_resource(terrain)
         .add_plugins((
             crate::WorldPlugin,

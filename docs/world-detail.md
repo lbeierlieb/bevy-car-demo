@@ -119,10 +119,10 @@ backlog).
    ("The ground's colours and tint"). **For phase 9**: the tint is two bytes per cell of
    every chunk (`Chunk::tint`), per chunk like the classes.
 9. **Map data streaming on the web** (the user's request; measured in "Phase 9:
-   measurements and proposal"). Today the web game has no map built in: it downloads
-   the whole terrain file from the server over the game connection in pieces
-   (`ToServer::MapPiece`, `src/net/map_file.rs`), caches it and parses it whole into
-   RAM; only the meshes stream per chunk (`src/scenery.rs`). The 306 MB "general mesh
+   measurements and proposal"). Before it, the web game downloaded the whole terrain
+   file from the server over the game connection in pieces, cached it and parsed it
+   whole into RAM; only the meshes streamed per chunk (`src/scenery.rs`). Now every
+   game streams the map's layer and groups over HTTP (9.2). The 306 MB "general mesh
    slab" in the `visuals` skill's night.md is a sandbox artefact (Vulkan with WebGL 2's
    limits), not a sign the map must stream. In three steps (user's decision):
    1. **The memory diet** (done): the road grid as runs, heights as the file's
@@ -156,26 +156,27 @@ backlog).
         and nginx serves it under `/map/`; see "The server's map" and "The fetcher" in
         `src/net/CLAUDE.md`, deployment in its reference, costs in the editor
         reference's "The map in memory".
-      - **9.2c-2**, what 9.2c-1 leaves (it kept the old paths so screenshots work):
-        - Remove `solo`, `net::local`, `BAKED` (and `Terrain::built_in`'s fallback in
-          the game), the start menu's "Play alone", `ToServer::MapPiece` /
-          `ToClient::MapPiece` and `MapIs`' size and piece, `map_file`'s `Fetch`, the
-          map cache (native folder and IndexedDB), `MapSources`, `go_home` /
-          `come_home`, `server::send_map` and `Server::with_map_file`; the game then
-          starts on `Terrain::empty` natively too, and a server without `--map-url`
-          refuses a hello on another map with a clear "this server has no map URL"
-          (the decision taken here: the server never serves files itself). Bump
-          `PROTOCOL`.
-        - `shot.sh` (and `src/shot.rs`' `JOIN`, which still uses `Connection::login` on
-          the whole map) and the fake-wheel tool: start a local `server` (with
-          `CAR_SIM_TRUST_PLACEMENTS=1`, the repo's shops and events, `--map-url
-          http://127.0.0.1:<port>/map`), a static file server over a `server split`
-          folder (e.g. `python3 -m http.server` in the dev shell), then the game joined
-          to it; what played alone (`TRAFFIC`, `PARKED`, `LINEUP`, the census) through
-          the local server's options.
-        - A dev run script doing the same for `cargo run`.
-        - The tests keep their loopback server; the whole-map test players
-          (`Connection::new`) stay as they are.
+      - **9.2c-2, the game a pure client** (done): no `solo`, no `net::local`, no map
+        built into any app but the tests (`Terrain::baked`; the server and editors read
+        `assets/gerach.terrain`, `Terrain::load`), no map pieces over the game
+        connection nor map cache; the game starts on `Terrain::empty` and a server
+        without `--map-url` refuses it (`NO_MAP_URL`; `PROTOCOL` 218). Screenshots, the
+        fake wheel and local play (`tools/dev/run-local.sh`) run a server of their own
+        with a file server over its split map (`tools/dev/local-server.sh`, `--alone`);
+        the shots stream round their places and cameras too (`map_stream::Lookouts`).
+        See "Multiplayer" and "The server's map" in `src/net/CLAUDE.md`.
+
+      **For 9.3** (what 9.2 leaves ready): one way onto the map in every build, through
+      `net::map_stream` (a `Source` per file, natively `ureq` on a thread, on the web
+      `fetch`; the batches go into a clone of the map with `Terrain::change_groups`,
+      natively on a thread, on the web in the frame: the hitch the Worker takes away),
+      then `stream::put_changed` on the main thread, the scenery following
+      `Terrain::revision` and building chunk meshes per chunk on the main thread
+      (`scenery.rs`). The Worker would take `Source::get` and the batch (fetch, read,
+      `change_groups`) and the chunk meshes' arrays; the main thread keeps
+      `put_changed` and wrapping the arrays as meshes. Nothing else in the game reads
+      a whole map any more; native and web share the code, so the native tests
+      (`net/tests/streaming.rs`) and the shots cover the logic.
 
       **For 9.2b / 9.2c** (what 9.2a leaves):
       - Ready: the files and their reading (never a panic), the streamed `Terrain` with
@@ -319,8 +320,7 @@ design):
 - Near only: physics and the prediction's replay of our car, chunk meshes (to the view
   distance's reach, 400–660 m; `NEAR_RING` at once), crops' tufts, spray, wading, tire
   marks, ambience sampling, the shop we're at. Traffic isn't simulated on the client.
-- Playing alone runs the server in the game: natively only (with `solo`), so the whole
-  map anyway.
+- (Playing alone ran the server in the game; it's gone: every game streams, 9.2c-2.)
 
 ### The first sketch of streaming
 

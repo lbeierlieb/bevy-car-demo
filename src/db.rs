@@ -1,7 +1,7 @@
 //! The server's database (native only: the web game never has one): accounts, the instance
 //! lock and what players own (their car, garage, loose parts, money, tunes, ECU logs, the
-//! marketplace's offers). SQLite (a file: playing alone, or a
-//! server by default), MySQL/MariaDB or PostgreSQL, by the URL's scheme, through sqlx's
+//! marketplace's offers). SQLite (a file: a local server's,
+//! `--alone`, or a server by default), MySQL/MariaDB or PostgreSQL, by the URL's scheme, through sqlx's
 //! `Any` driver; each has its own schema and steps from it (`MIGRATIONS`), run on opening.
 //!
 //! A server talks to it through `Database`: a thread of its own runs the queries one after
@@ -37,7 +37,8 @@ use sqlx::{AssertSqlSafe, Row};
 /// An account's number in the database.
 pub type AccountId = i64;
 
-/// The account playing alone uses (made when first needed, without a password).
+/// The account a local server's one player uses (`--alone`; made when first needed,
+/// without a password).
 pub const DEFAULT_USER: &str = "default";
 
 /// The longest name (characters).
@@ -89,7 +90,8 @@ pub enum Admission {
     /// Accounts by their password, and (if allowed) guests: a name that isn't an account's,
     /// without a password.
     Accounts { guests: bool },
-    /// Playing alone: whoever comes is the default user (`DEFAULT_USER`).
+    /// A local server's one player (`--alone`): whoever comes is the default user
+    /// (`DEFAULT_USER`).
     Alone,
 }
 
@@ -433,8 +435,8 @@ impl Store {
     }
 
     /// Lets someone in as `name` with `password` (empty: none), as `admission` allows,
-    /// taking their account's lock for `instance` (by force playing alone: nobody else
-    /// plays on that database).
+    /// taking their account's lock for `instance` (by force for a local server's one player:
+    /// nobody else plays on that database).
     pub async fn login(
         &self,
         name: &str,

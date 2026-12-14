@@ -976,11 +976,14 @@ fn wheel_log(
     mut last: Local<f32>,
 ) {
     let t = time.elapsed_secs();
+    // (No car while joining.)
+    let Ok(car) = cars.single() else {
+        return;
+    };
     if t - *last < 0.5 {
         return;
     }
     *last = t;
-    let car = cars.single().unwrap();
     eprintln!(
         "WHEEL t {t:6.1} steer {:?} thr {:?} clutch {:?} shifter {:?} | gear {} rpm {:5.0} running {} speed {:5.2} | torque {:7.1} ffb {:.3} {:?}",
         wheel.steer,
@@ -1028,7 +1031,7 @@ fn proxy_cam(
 }
 
 /// TRAFFICCAM="back,height[,nth]": follow the nth (default 0) nearest traffic car (sent by
-/// the server: playing alone is on the game's own) to the
+/// the server) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
 /// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit),
 /// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards), with

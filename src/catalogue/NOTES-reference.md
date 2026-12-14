@@ -84,10 +84,10 @@ terminal, else a line of stdin). NixOS (`nix/module.nix`): `database` (SQLite un
 ## Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
 - **The instance lock** (table `active`): taken if it's ours, missing, or older than
-  `STALE`, or by force playing alone; refreshed every `REFRESH`; deleted on leaving.
+  `STALE`, or by force for a local server's one player (`--alone`); refreshed every `REFRESH`; deleted on leaving.
 - **What is saved when**: `Shadow::kept` (the own car while one is lent) every
-  `SAVE_EVERY`, when the player leaves, and by `Server::save_everyone` when the game's
-  own server stops. The car driven is saved alone unless `Owned::revision` moved; then
+  `SAVE_EVERY` and when the player leaves (a server stopped saves nothing more: a local
+  server's scripts wait for the player to have left first, `local-server.sh`). The car driven is saved alone unless `Owned::revision` moved; then
   everything goes in one transaction (`save_belongings`).
 - On `admit`, the saved car and its `Condition` are given to the server's car when it
   starts; an unreadable one gives the start car and is logged.

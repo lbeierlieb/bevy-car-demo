@@ -184,9 +184,9 @@ in
       example = lib.literalExpression ''"''${car-sim}/assets/gerach.terrain"'';
       description = ''
         The baked map the server runs (e.g. a re-baked assets/gerach.terrain). Null: the
-        built-in map, Gerach. The shops, events and spawn are points on this map; the games
+        package's map, Gerach. The shops, events and spawn are points on this map; the games
         fetch it from {option}`services.car-sim.mapUrl` (made of it at build time:
-        {option}`services.car-sim.mapFiles`), or without one get it from the server.
+        {option}`services.car-sim.mapFiles`); without one they can't join.
       '';
     };
 
@@ -207,7 +207,7 @@ in
     mapFiles = mkOption {
       type = types.package;
       default = mapFiles;
-      defaultText = lib.literalExpression "server split of `map` (or the built-in map), at build time";
+      defaultText = lib.literalExpression "server split of `map` (or the package's Gerach), at build time";
       description = ''
         The map's split files (`server split DIR`'s folder: `<fingerprint>/layer.bin` and a
         file per group of chunks), served under `/map/` with the web version. Their names

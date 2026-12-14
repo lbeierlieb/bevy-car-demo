@@ -30,7 +30,6 @@ mod leaving;
 mod links;
 mod logs;
 #[cfg(not(target_arch = "wasm32"))]
-mod map_download;
 mod players;
 mod race;
 mod shops;
@@ -483,22 +482,6 @@ fn fit_ecu(server: &mut App, player: &mut App, id: &str) {
         }]);
     run(&mut [server, player], 20);
     assert_eq!(car(player).setup.engine.parts.ecu_def().id, id);
-}
-
-/// A server on the tiny map `file` (`Terrain::tiny_file`), sending it in pieces of
-/// `piece` bytes.
-fn map_server(listener: &LoopbackListener, file: Vec<u8>, piece: u32) -> App {
-    let mut app = app_on(Terrain::parse(&file).unwrap());
-    let mut server = Server::new(listener.clone())
-        .with_spawn(Spawn {
-            at: Vec2::ZERO,
-            heading: None,
-        })
-        .with_map_file(file)
-        .with_map_piece(piece);
-    server.trust_placements = true;
-    app.add_plugins(ServerPlugin).insert_resource(server);
-    app
 }
 
 /// The AI drivers on the server: their players' numbers.

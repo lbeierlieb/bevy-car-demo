@@ -117,8 +117,8 @@ mod native {
             })
         }
 
-        /// Playing alone, in the database at `url`: whoever comes is the default user, and
-        /// plays by the name they give.
+        /// One player (a local server's, `--alone`), in the database at `url`: whoever
+        /// comes is the default user, and plays by the name they give.
         pub fn alone(url: &str) -> Result<Self, String> {
             Ok(Self {
                 db: Database::open(url, "alone".into())?,

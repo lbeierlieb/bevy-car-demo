@@ -1,6 +1,6 @@
 //! The sandbox: driving, the shops (new parts and cars cost nothing; a wallet for the
-//! dealers and the marketplace) and the developer tools; alone or on a
-//! server.
+//! dealers and the marketplace) and the developer tools, on a server (the game has no
+//! server or map of its own: see "Apps" in the notes).
 
 // No console window on Windows (release builds: the log goes nowhere there).
 #![cfg_attr(
@@ -21,11 +21,11 @@ fn main() {
     app.add_plugins((
         // The controls at the start (H), and hints when the car won't go.
         help::HelpPlugin,
-        // The start menu (after the controls): play alone or join a server.
+        // The start menu (after the controls): join a server.
         online::OnlinePlugin,
         // Esc, Start or the wheel's menu button: everything else.
         menu::central::CentralMenuPlugin,
-        // The shops the server puts on the map (alone, the game's own), and at each the trunk and
+        // The shops the server puts on the map, and at each the trunk and
         // the parts kept there (the garage's at the garage park).
         shops::ShopsPlugin,
         trunk::TrunkPlugin,
@@ -50,7 +50,4 @@ fn main() {
         paint::PaintPlugin,
     ))
     .run();
-    // Playing alone, the game's own server saves the player's car as it stops.
-    #[cfg(solo)]
-    net::local::wait_for_saves();
 }

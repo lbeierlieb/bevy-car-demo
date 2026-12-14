@@ -1,4 +1,4 @@
-//! Makes the cfgs `server`, `solo` and `editors`: the features of those names, natively
+//! Makes the cfgs `server` and `editors`: the features of those names, natively
 //! only (the web has none of them, whatever the features say). And puts the icon
 //! (`assets/icon/car-sim.ico`, see `src/icon.rs`) into the Windows executable, with
 //! mingw's `windres` (the Nix package's cross toolchain has it); no icon for any other
@@ -13,11 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-env-changed=WINDRES");
     let native = env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
-    for (cfg, feature) in [
-        ("server", "SERVER"),
-        ("solo", "SOLO"),
-        ("editors", "EDITORS"),
-    ] {
+    for (cfg, feature) in [("server", "SERVER"), ("editors", "EDITORS")] {
         println!("cargo::rustc-check-cfg=cfg({cfg})");
         if native && env::var_os(format!("CARGO_FEATURE_{feature}")).is_some() {
             println!("cargo::rustc-cfg={cfg}");

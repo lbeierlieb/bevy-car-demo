@@ -560,7 +560,6 @@ fn samples() -> Vec<Sample> {
         up(&format!("Trade.{name}"), ToServer::Trade(trade));
     }
     up("Here", ToServer::Here);
-    up("MapPiece", ToServer::MapPiece { index: 65_537 });
     up(
         "Tune.Save",
         ToServer::Tune(TuneAct::Save(Tune {
@@ -652,16 +651,7 @@ fn samples() -> Vec<Sample> {
         "MapIs",
         ToClient::MapIs {
             fingerprint: 0xdead_beef_0bad_f00d,
-            size: 12_345_678,
-            piece: 65_536,
             url: "/map".into(),
-        },
-    );
-    down(
-        "MapPiece",
-        ToClient::MapPiece {
-            index: 7,
-            bytes: Blob(vec![0, 1, 2, 3, 255]),
         },
     );
     down(

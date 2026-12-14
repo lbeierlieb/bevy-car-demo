@@ -7,8 +7,8 @@ Upper Franconia around Gerach (Bavaria).
   corner, tires that grip, heat up and wear, engines from a cycle simulation with an ECU
   you can tune, and drivetrains made of parts that slip, wear and break.
 - **Multiplayer**: a server simulates every car from its players' inputs; your game
-  predicts your own car. In a development build, playing alone is a server of the game's
-  own. There's traffic, chat, and accounts that keep your cars.
+  predicts your own car, streaming the server's map as it drives. There's traffic, chat,
+  and accounts that keep your cars.
 - **Shops** on the map to buy, sell, build and tune cars. A car is a tree of parts, and
   what's fitted decides how it drives.
 - **Events** on the map, against other players and AI drivers.
@@ -19,7 +19,8 @@ Upper Franconia around Gerach (Bavaria).
 
 ```sh
 nix develop                        # toolchain and native libraries
-cargo run                          # the game (optimised build with fast rebuilds)
+bash tools/dev/run-local.sh        # the game on a server of your own on this machine
+cargo run                          # the game alone (optimised, fast rebuilds): joins servers
 cargo run --bin editor             # the map editor
 cargo run --bin races              # the race editor: a race's grid and checkpoints
 cargo test --profile release-dev   # the tests (they need the optimisation)

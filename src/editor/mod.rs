@@ -46,7 +46,7 @@ pub struct MapFiles {
 }
 
 impl MapFiles {
-    /// Gerach, the built-in map.
+    /// Gerach, the repo's map.
     pub fn gerach() -> Self {
         Self::named("gerach")
     }
@@ -90,11 +90,11 @@ impl MapFiles {
     }
 
     /// Reads the baked map, and puts it, the files and where the camera starts into the
-    /// app (before the editor's plugins). Gerach is read as the driving apps read it (the
-    /// file in `assets/`, else the built-in copy).
+    /// app (before the editor's plugins). Gerach is read as the server reads it (the file
+    /// in `assets/`, from the working directory or the source tree).
     pub fn load_into(self, app: &mut App) -> Result<(), String> {
         let terrain = if self == Self::gerach() {
-            Terrain::load()
+            Terrain::load()?
         } else {
             Terrain::read(&self.terrain)?
         };

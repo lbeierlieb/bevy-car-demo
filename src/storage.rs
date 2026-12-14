@@ -20,19 +20,16 @@ pub enum Kind {
     Config,
     /// What can be worked out again: engine maps (`~/.cache`).
     Cache,
-    /// Playing alone's database (`~/.local/share`).
-    Data,
 }
 
 /// The game's folder of a kind: `car-sim` under the XDG directory (or its default under
-/// `HOME`); on Windows under `%APPDATA%` (config and data) or `%LOCALAPPDATA%` (cache).
+/// `HOME`); on Windows under `%APPDATA%` (config) or `%LOCALAPPDATA%` (cache).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn game_dir(kind: Kind) -> Option<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
     let (variable, fallback) = match kind {
         Kind::Config => ("XDG_CONFIG_HOME", ".config"),
         Kind::Cache => ("XDG_CACHE_HOME", ".cache"),
-        Kind::Data => ("XDG_DATA_HOME", ".local/share"),
     };
     let xdg = || {
         std::env::var_os(variable)
@@ -42,20 +39,13 @@ pub fn game_dir(kind: Kind) -> Option<std::path::PathBuf> {
     let base = if cfg!(windows) {
         let windows = match kind {
             Kind::Cache => "LOCALAPPDATA",
-            Kind::Config | Kind::Data => "APPDATA",
+            Kind::Config => "APPDATA",
         };
         std::env::var_os(windows).map(PathBuf::from).or_else(xdg)
     } else {
         xdg()
     }?;
     Some(base.join("car-sim"))
-}
-
-/// The folder for the game's data (`~/.local/share/car-sim`, or under `XDG_DATA_HOME`):
-/// playing alone's database.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn data_dir() -> Option<std::path::PathBuf> {
-    game_dir(Kind::Data)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

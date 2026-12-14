@@ -150,8 +150,8 @@ impl Terrain {
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
-    /// What the web build shows until the server's map is loaded: `flat` under grass, no
-    /// roads, no fingerprint (a server's is never 0, so it always sends its map).
+    /// What the game starts on until it's on the server's map: `flat` under grass, no
+    /// roads, no fingerprint (a server's is never 0, so it always says which it has).
     pub fn empty() -> Self {
         let mut terrain = Self::flat();
         for chunk in terrain.chunks_mut() {

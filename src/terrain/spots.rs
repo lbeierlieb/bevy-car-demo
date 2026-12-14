@@ -6,8 +6,8 @@
 use super::*;
 
 /// Where the cars start: they're placed on the nearest paved road, facing along it in the
-/// direction closest to the heading. Not part of the map: the server says where (alone,
-/// it's the default, in Gerach).
+/// direction closest to the heading. Not part of the map: the server says where (by
+/// default in Gerach).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Spawn {
     /// Map point (x east, z south, m).
@@ -23,7 +23,7 @@ impl Spawn {
         heading: Some(180.0),
     };
 
-    /// Where to start on a map when nobody says: on the built-in map (Gerach), `DEFAULT`;
+    /// Where to start on a map when nobody says: on Gerach (the repo's map), `DEFAULT`;
     /// on any other, the paved road nearest its centre.
     pub fn for_map(terrain: &Terrain) -> Spawn {
         match terrain.frame {

@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 217;
+pub const PROTOCOL: u32 = 218;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -139,8 +139,6 @@ pub enum ToServer {
     Trade(Trade),
     /// Still here: sent every second.
     Here,
-    /// Piece `index` of the server's map file (after `MapIs`, before being let in).
-    MapPiece { index: u32 },
     /// A tune of ours saved or deleted (answered with `Tunes`).
     Tune(crate::tunes::TuneAct),
     /// A new tune on our car's programmable ECU from the laptop in it, the car driving on
@@ -179,21 +177,12 @@ pub enum ToClient {
     },
     Refused(String),
     /// The server's map, as the answer to a hello on another: its fingerprint (the baked
-    /// file's hash, `terrain::fingerprint`), its size in bytes, and the size of the pieces
-    /// it's sent in (`ToServer::MapPiece`; the last one shorter; 0 and 0 for a server
-    /// that doesn't send it), and where its split files are fetched from over HTTP (the
-    /// server's `--map-url`: absolute, or a path on the server's host; empty: nowhere, the
-    /// file comes in pieces). See `net::map_stream`.
+    /// file's hash, `terrain::fingerprint`) and where its split files are fetched from over
+    /// HTTP (the server's `--map-url`: absolute, or a path on the server's host). See
+    /// `net::map_stream`.
     MapIs {
         fingerprint: u64,
-        size: u32,
-        piece: u32,
         url: String,
-    },
-    /// Piece `index` of the server's map file.
-    MapPiece {
-        index: u32,
-        bytes: Blob,
     },
     /// A player there, or come (an AI player, `ai`: a race's AI driver or a drag race's
     /// opponent, while it's racing; not one to list with the players).
@@ -470,7 +459,6 @@ tagged!(ToServer {
     15 => Here,
     16 => Tune(act),
     17 => Model { fingerprint },
-    18 => MapPiece { index },
     19 => Log(ask),
     20 => BakeFor { parts },
     22 => Dyno(ask),
@@ -510,8 +498,7 @@ tagged!(ToClient {
     26 => Carless { garage, said },
     28 => Tunes(tunes),
     29 => Model { fingerprint, text },
-    30 => MapIs { fingerprint, size, piece, url },
-    31 => MapPiece { index, bytes },
+    30 => MapIs { fingerprint, url },
     32 => Logging(status),
     33 => LogPiece { id, index, size, bytes },
     34 => BakedFor { fingerprint, text, why },

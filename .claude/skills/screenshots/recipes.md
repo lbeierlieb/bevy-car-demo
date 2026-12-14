@@ -1,7 +1,7 @@
 # Screenshot recipes
 
 Per-scene recipes for `tools/dev/shot.sh` (mechanics in `SKILL.md`). Frame numbers are
-at lavapipe's pace; the game's own server runs on real time, so anything it does
+at lavapipe's pace; the shot's server runs on real time, so anything it does
 (rescues, races) needs frames counted from when it starts.
 
 ## Cars
@@ -141,11 +141,11 @@ first slot of its kind (an ECU, injectors, a knock sensor; the car `PLACE`d at a
 selling them: the tuning shop `-1950,-3160`); `LOGS="start@F;up@F;stop@F;save=note@F;
 view=N@F;view=dyno-N@F;dyno@F;dynostop@F;delete=N@F;spark=D@F"` (N counts the saved logs
 from the newest; `view=99` the list; `spark=12` advances the dyno copy's spark maps 12°).
-Keep one `DATA` folder: the car with its parts and the logs stay in `alone.db` from shot
-to shot.
+Keep one `DATA` folder: the car with its parts and the logs stay in `alone.db` there
+(the shot's server's `--alone`) from shot to shot.
 
 - A programmable ECU: `PLACE="-1950,-3160,150" ECU="ecu.programmable-4@175"`.
-- Driving: **no `STEP`** (the game's own server runs on real time; with `STEP` the game's
+- Driving: **no `STEP`** (the server runs on real time; with `STEP` the game's
   inputs come too slowly, the server drives its car on guesses and the log is nonsense):
   `LOGS="start@158;up@166;up@174;up@186;up@204;stop@330;save=…@335"`, 480 frames, keys
   `we`.
@@ -269,10 +269,10 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
 
 ## Rescue helicopter
 
-The rescue runs on the game's own server in real time (not `STEP`), so tap R and shoot
+The rescue runs on the shot's server in real time (not `STEP`), so tap R and shoot
 soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash tools/dev/shot.sh out.png 44` (the
 server has the car from frame ~30 to ~54). `TOPPLE="side,frame"` (car onto its roof off
-the road) is sent as a `Put`, which the game's own server takes in shots.
+the road) is sent as a `Put`, which the shot's server takes.
 
 ## Races
 
@@ -356,8 +356,8 @@ or `simple`:
 
 The survey's shapes (see "Houses" in the `visuals` skill's night.md), `TRAFFIC=0`, 150
 frames, `BUILDINGS=detailed` (or `simple`); before and after a change to the houses:
-the old asset gives the box houses with the same binary (the native game reads
-`assets/gerach.terrain` at startup: copy the old file in, shoot, copy back).
+the old asset gives the box houses with the same binary (the shot's server reads
+`assets/gerach.terrain` at its start, the game streams it: copy the old file in, shoot, copy back).
 - Reckendorf's old core (half-timbered houses, the church's real tower) from above:
   `EYE="-1225,-985,45,-1285,-925"`; along its street `EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"`,
   close to a gable `EYE="-1262,-934,1.8,-1290,-926"`.
@@ -485,7 +485,7 @@ CAMAT="-1535,-2385,70,75"`. Cars in the frame are luck.
 On the motorway with traffic, the nearest lorry from behind on its left:
 `XDG_CACHE_HOME=<fresh> TRAFFIC=60 STEP=0.05 PLACE="4695.18,1486.42,20" LORRY=1
 TRAFFICCAM="16,4,0,-9"`, 300 frames (`LORRY=1` keeps `TRAFFICCAM` to lorries; a fresh
-cache, so the model comes from the game's own server).
+cache, so the model comes from the shot's server).
 
 Tractors: `TRACTORS=1` makes every car that may be a tractor on a country road one and
 starts a field tractor round the player at once (out of sight, 260–550 m off);
@@ -576,13 +576,12 @@ drop the `,1` and give a point on the carriageway.)
 
 ## Another map in the game
 
-Other maps live outside the repo (user's decision). The game plays the file at
-`assets/gerach.terrain`: copy the other map's baked file over it, shoot, then `git
-checkout assets/gerach.terrain`. Higher than ~100 m the haze hides most of a map. Or a
-server on it: `target/sandbox/release-dev/server --map <file>.terrain`, then a shot with
-`CAR_SIM_INSECURE=1 JOIN=127.0.0.1 NAME=Anna` (and `XDG_CACHE_HOME=<scratch>/cache`: it
-downloads the map, ~3–8 s under lavapipe, then joins; frame 6 shows the progress bar; a
-later shot with the same cache folder loads it from there).
+Other maps live outside the repo (user's decision). The shot's server plays the file at
+`assets/gerach.terrain`: copy the other map's baked file over it, shoot (the first shot
+splits it, and the split of Gerach goes: it's made again after), then `git checkout
+assets/gerach.terrain`. Higher than ~100 m the haze hides most of a map. Or a server on
+it: `bash tools/dev/local-server.sh --map <file>.terrain` in the background, then a shot
+with its `JOIN` and `CAR_SIM_INSECURE=1` (see "Two players" in `SKILL.md`).
 
 ## Editors
 

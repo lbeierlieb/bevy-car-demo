@@ -30,8 +30,7 @@
 //! in the right lane; tractors (`tractor.rs`) are rare on country roads and slow, and
 //! now and then one works a field (`fields.rs`); neither is a catalogue car, so others
 //! see them as a `Rig`.
-//! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
-//! `net::local`); a player gets its cars like any other car the server sends.
+//! `TrafficPlugin` is the simulation, which only a server has; a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 

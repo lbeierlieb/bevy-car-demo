@@ -145,7 +145,7 @@ sound around the camera. Client only, nothing sent.
   Without it (offline renders, tests: the cue is NaN) the synth walks a gust of its own.
 - **Bells ring by the local wall clock** (user's decision; `bells::local_time`, UTC if
   there's none), not the server's game clock (a day of that in two hours rang them every
-  minute or so, at times that matched nothing, and playing alone always began on the nine
+  minute or so, at times that matched nothing, and a fresh server always began on the nine
   o'clock peal), whatever the sky shows. The nearest church within `RANGE`, quarters and
   hours by `peal`, silent at night (by that clock). `due` hands out the strikes between
   two times on a clock running at a rate, none if time went back or jumped; a peal keeps

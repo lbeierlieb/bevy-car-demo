@@ -1,8 +1,8 @@
 //! Events on the map: places to drive to for a game with other players (a car hunt,
 //! Infected, races and time trials, drag races) or alone (races and drag races against AI drivers). Like
 //! the shops, the server says where they are (its own list, `--events`, e.g.
-//! `assets/events.cfg`; none without one) when a player joins; the game's own server
-//! (playing alone) has the repo's list. Each has a marker like a shop's, its name
+//! `assets/events.cfg`; none without one) when a player joins (a local server,
+//! `tools/dev/run-local.sh`, has the repo's list). Each has a marker like a shop's, its name
 //! floating above it.
 //!
 //! The game knows no kinds of events: it shows the markers as the server lists them
@@ -105,7 +105,7 @@ pub struct Placed {
     pub marker: Vec2,
 }
 
-/// The events on the map: the server's, once joined (alone, the game's own server's).
+/// The events on the map: the server's, once joined.
 #[derive(Resource, Default)]
 pub struct Events {
     pub list: Vec<Placed>,

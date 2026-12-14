@@ -50,13 +50,13 @@ The game is about tuning every aspect of a car.
 - **Money**: a wallet per account. Catalogue prices are all 0 € for now, so money is
   spent only at the dealers and the marketplace, and earned by selling there. Special
   parts are to come only from multiplayer events.
-- **Persistence**: SQLite playing alone, MySQL for a single server, PostgreSQL for
+- **Persistence**: SQLite for a local server (`--alone`), MySQL for a single server, PostgreSQL for
   several instances sharing it (a player active on one at a time: a lock row). With
   several instances everything persisted is shared, marketplace included: instances
   only spread the physics.
 - **Accounts**: username and password, made by the server's admin (who also resets
   passwords); the username is the name in the game; a server option allows guests (kept
-  for the session); playing alone uses a default user.
+  for the session); a local server's one player (`--alone`) is a default user.
 - **Garage park**: one shared place on the map, everyone their own garage there;
   storage only, limits high enough never to be hit. Switching cars only there.
 - **Trunks**: a grid per car, parts placed **by the game** (no placing by hand, no
@@ -195,7 +195,8 @@ Read the reference's "The body in pieces" before changing either file.
   required slot saved empty stays empty. A stock diverter valve in a car with no turbo
   becomes "None" (`drop_idle_charge_parts`).
 - Server: an account plays once per server, a name once (case-insensitive).
-- Playing alone: `Accounts::alone`, SQLite `alone.db` in `storage::data_dir()`.
+- A local server's one player: `--alone FILE` (`Accounts::alone`, an SQLite file;
+  `tools/dev/run-local.sh` keeps it in `~/.local/share/car-sim/alone.db`).
 - Read the reference's "Accounts and saving" before changing the lock or what is saved
   when.
 

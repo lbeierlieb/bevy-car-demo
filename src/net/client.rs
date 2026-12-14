@@ -139,7 +139,6 @@ impl Plugin for ClientPlugin {
             Update,
             (
                 receive,
-                super::map_file::fetch_map,
                 super::map_stream::stream_map,
                 take_your_car,
                 take_retune,
@@ -213,23 +212,20 @@ impl Plugin for ClientPlugin {
                 )
                     .in_set(Leaving::Reset),
             );
-        #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Leave, super::map_file::go_home.in_set(Leaving::Reset))
-            .add_systems(Update, super::map_file::come_home);
     }
 }
 
-/// Leaving the server: the central menu's Quit, "Join a server" playing alone, giving up
-/// joining. Everything of the session goes in one go, at the start of the frame after
+/// Leaving the server: the central menu's Quit, giving up joining. Everything of the session goes in one go, at the start of the frame after
 /// `leave` asked for it (`run_leave`, in `First`): no command of any system is pending
 /// then, and every system after sees the world without it, so nothing touches an entity
 /// gone (see "Server authority"). The plugins add what they hold to this schedule:
 /// `Leaving::Shop` out of the shop we were at, `Leaving::Out` what needs the connection or
 /// our car to go (the shops' scenes left),
-/// `Leaving::Gone` the connection (the game's own server stops with it) and the cars
-/// (`drop_session`), `Leaving::Reset` the resources put back as before the first join
-/// (`reset`), natively the built-in map back (`map_file::Homecoming`). What isn't reset is what the start had too or what systems clear without
-/// a connection (the shops' and events' markers, the event view's things, name tags).
+/// `Leaving::Gone` the connection and the cars (`drop_session`), `Leaving::Reset` the
+/// resources put back as before the first join (`reset`). What isn't reset is what the
+/// start had too or what systems clear without a connection (the shops' and events'
+/// markers, the event view's things, name tags); the map stays the server's until the
+/// next join switches to that server's.
 #[derive(bevy::ecs::schedule::ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Leave;
 
@@ -257,8 +253,8 @@ fn run_leave(world: &mut World) {
     }
 }
 
-/// Off the server: the connection closed (dropped, the game's own server stops, after
-/// saving), our car and the cars it sent gone, its catalogue forgotten.
+/// Off the server: the connection closed (dropped),
+/// our car and the cars it sent gone, its catalogue forgotten.
 fn drop_session(world: &mut World) {
     if let Some(mut connection) = world.remove_resource::<Connection>() {
         connection.close();
@@ -533,10 +529,6 @@ pub struct Connection {
     /// The account's password, until we're let in (to say hello again once we have the
     /// server's map).
     pub(super) password: String,
-    /// Getting the server's map (we're on another), while joining; and how many bytes of
-    /// it came from the server.
-    pub(super) fetch: Option<super::map_file::Fetch>,
-    pub(super) map_downloaded: usize,
     /// The server's map coming over HTTP (`map_stream`), from `MapIs` with a URL on, and
     /// what a path the server gives for it is on (`map_stream::origin`; none: tests).
     pub(super) stream: Option<super::map_stream::Stream>,
@@ -657,15 +649,17 @@ impl Connection {
         self.say(&ToServer::Dyno(crate::dyno::rollers::DynoAsk::Run { hold }));
     }
 
-    /// Joins a server over `link` as `name` (a guest, or playing alone), playing on
-    /// `terrain`'s map.
+    /// Joins a server over `link` as `name` (a guest), playing on `terrain`'s map (the
+    /// tests' players, on the server's whole map).
+    #[cfg(test)]
     pub fn new(link: impl Link, name: &str, terrain: &Terrain) -> Self {
         Self::login(link, name, "", terrain)
     }
 
     /// Joins a server over `link` as `name` with `password` (an account's; empty: a guest),
     /// playing on `terrain`'s map (a streamed one is never taken for the server's: its
-    /// groups were another session's).
+    /// groups were another session's). The tests' players; the game always `join`s.
+    #[cfg(test)]
     pub fn login(link: impl Link, name: &str, password: &str, terrain: &Terrain) -> Self {
         let map = if terrain.is_streamed() {
             0
@@ -742,8 +736,6 @@ impl Connection {
             early: VecDeque::new(),
             report: Report::default(),
             password: password.to_string(),
-            fetch: None,
-            map_downloaded: 0,
             stream: None,
             origin,
         };
@@ -763,21 +755,12 @@ impl Connection {
 
     /// How far getting the server's map is, while joining on another.
     pub fn map_progress(&self) -> Option<super::map_file::Progress> {
-        match (&self.fetch, &self.stream) {
-            (Some(fetch), _) => Some(fetch.progress()),
-            (None, Some(stream)) => stream.progress(),
-            (None, None) => None,
-        }
+        self.stream.as_ref().and_then(|stream| stream.progress())
     }
 
     /// What streaming the server's map cost so far, on a streamed map.
     pub fn stream_stats(&self) -> Option<super::map_stream::Stats> {
         self.stream.as_ref().map(|stream| stream.stats)
-    }
-
-    /// How many bytes of the server's map came from it (none if we had it).
-    pub fn map_downloaded(&self) -> usize {
-        self.map_downloaded
     }
 
     /// A new tune for our car's ECU from the laptop in it (`ToServer::LaptopTune`): the
@@ -898,11 +881,6 @@ impl Connection {
     /// Leaves the server.
     pub fn close(&mut self) {
         self.link.close();
-    }
-
-    /// The round trip to the server, as far as it's known.
-    pub(super) fn rtt(&self) -> Option<std::time::Duration> {
-        self.link.rtt()
     }
 }
 
@@ -1088,23 +1066,10 @@ fn receive(
             ToClient::Refused(why) => {
                 warn!("The server refused: {why}");
                 connection.status = Status::Refused(why);
-                connection.fetch = None;
                 connection.stream = None;
             }
-            ToClient::MapIs {
-                fingerprint,
-                size,
-                piece,
-                url,
-            } => {
-                if url.is_empty() {
-                    super::map_file::told(connection, fingerprint, size, piece);
-                } else {
-                    super::map_stream::told(connection, fingerprint, &url);
-                }
-            }
-            ToClient::MapPiece { index, bytes } => {
-                super::map_file::piece(connection, index, bytes.0);
+            ToClient::MapIs { fingerprint, url } => {
+                super::map_stream::told(connection, fingerprint, &url);
             }
             ToClient::Joined {
                 id,
@@ -1614,8 +1579,7 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>) {
     // Still here (the inputs say so too, unless we have no car). Also while getting the
     // server's map: reading it can take longer than the server waits for a silent player.
     let joined = matches!(connection.status, Status::Joined { .. });
-    let fetching = connection.fetch.is_some()
-        || (connection.stream.as_ref()).is_some_and(super::map_stream::Stream::joining);
+    let fetching = (connection.stream.as_ref()).is_some_and(super::map_stream::Stream::joining);
     if (joined || fetching) && now - connection.sent >= 1.0 {
         connection.sent = now;
         connection.say(&ToServer::Here);

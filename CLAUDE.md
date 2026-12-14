@@ -127,12 +127,15 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   obstacles, simulation, traffic: all the server has too), scenery, input, driving,
   visuals, camera, HUD, map, sound, egui), help, the car the server gives (its
   catalogue's start), gizmos, telemetry, the central menu (Esc), shops, events, watching
-  another player (`watching::WatchingPlugin`). Playing alone is joining a server of the
-  game's own (see "Multiplayer"), only in a build with `solo`.
+  another player (`watching::WatchingPlugin`). A pure client in every build (user's
+  decision): no server and no map of its own; it starts on `Terrain::empty` and streams
+  the server's map over HTTP (see "The server's map" in `src/net/CLAUDE.md`). Local play
+  is a server on this machine (`tools/dev/run-local.sh`, see "Sandbox workflow").
 - the **server** (`src/bin/server.rs`, native only, `server` feature, no window):
   `net::server_app` (`WorldPlugin`, traffic, `net::ServerPlugin`: players, accounts, the
-  catalogue, shops and events), also what a game playing alone runs on a thread of its
-  own.
+  catalogue, shops and events). It and the editors read the whole map
+  (`Terrain::load`: `assets/gerach.terrain` from the working directory or the source
+  tree, or `--map`); only the tests have Gerach built in (`Terrain::baked`).
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
   native only (`editors` feature), have no `CorePlugin` (no cars):
   `editor::EditorPlugin` and `race_editor::RaceEditorPlugin` both stand on
@@ -140,17 +143,17 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
 
 Cargo features (user's decision): `server`, the server's side (the server app and all
 only it runs: `net::server` and the rest, the accounts' database, the built-in
-catalogue, the events' games, the engine maps' bake); `solo`, playing alone (`net::local`,
-the start menu's "Play alone"; needs `server`); `editors`, the two editors (needs
-`server`). All are default: the dev shell, `check.sh`, the tests. The Nix game and Windows
+catalogue, the events' games, the engine maps' bake); `editors`, the two editors (needs
+`server`). Both are default (so the dev shell's game is built beside the server's side
+it doesn't use): the dev shell, `check.sh`, the tests. The Nix game and Windows
 packages are built without any (they only join servers, as the web build does), the
 server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.nix`).
 
-- `build.rs` makes the cfgs `server`, `solo` and `editors` from the features, natively
+- `build.rs` makes the cfgs `server` and `editors` from the features, natively
   only: the web has none of them whatever the features. Code only the server runs is
   `cfg(any(test, server))` (tests on the web build it too), never just
   `not(target_arch = "wasm32")`, or the packaged game builds it again. Data the game
-  ships with natively (the built-in map, the stock engine maps) stays
+  ships with natively (the stock engine maps) stays
   `not(target_arch = "wasm32")`.
 - `check.sh` lints the game as packaged (`--no-default-features --bin car-sim`); tests
   need the default features.
@@ -230,6 +233,15 @@ nothing, so add them freely in heavy code.
   --profile release-dev <name>'`. All tests are in the library (the apps have
   `test = false`). `cargo run` in the dev shell is a wrapper for that profile; build it,
   not `dev`, before screenshots.
+- **Playing locally** (also for the user): `bash tools/dev/run-local.sh [server
+  options]` builds the game and the server (release-dev), splits the map for streaming
+  once per map into `target/local-map`, starts the server (the repo's shops and events,
+  `--alone`: the cars kept in `~/.local/share/car-sim/alone.db`) and a static file
+  server for the map (`tools/dev/local-server.sh`, python's `http.server`, free ports of
+  127.0.0.1), runs the game joined to it (`CAR_SIM_JOIN`, `CAR_SIM_INSECURE=1`) and stops
+  both when the game ends. `cargo run` alone is the game without a server: its start
+  menu joins servers, nothing to drive until then. Screenshots and the fake wheel start
+  such a server the same way (the `screenshots` skill).
 - Tests share what's expensive within the one test process, behind `cfg(test)`
   (`Terrain::baked`, `store::bake_once`, the net tests' `single_threaded` apps): keep
   new fixtures that way, and split a test of several long runs into a test each. Tests

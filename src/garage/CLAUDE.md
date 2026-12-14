@@ -16,7 +16,7 @@ its own (`gas.rs`, `alignment.rs`, `paint.rs`, `garage/`, `dyno/`).
 - **The server says where the shops are**: a list of its own, separate from the map
   (`server --shops FILE`, `services.car-sim.shops`; no shops without one, user's
   decision), sent as `ToClient::Shops`. The repo's is `assets/shops.cfg` (its header
-  documents the format; the game's own server and the tests use it).
+  documents the format; local servers, `tools/dev/run-local.sh` and the screenshots', and the tests use it).
 - Every part, assembly and trim is sold new at a Gerach shop of each kind whose category
   it's in: a part added to the catalogue goes into `assets/shops.cfg` too
   (`gerach_sells_every_category_whole` checks, and says how categories are told apart).

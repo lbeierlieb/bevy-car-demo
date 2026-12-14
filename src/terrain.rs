@@ -65,12 +65,13 @@ use ribbons::{RoadGrid, bounds, smoothstep};
 use road::{find_meetings, join_ends, outranks};
 
 /// Gerach (96161, Bavaria) and the country round it: the chunks of `map/gerach.chunks`,
-/// about 114 km². Not in the web build: it gets the server's map (see `net::map_file`).
-#[cfg(any(test, not(target_arch = "wasm32")))]
-const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
-/// The same, as a path from the repo's root (the native apps read it at startup).
+/// about 114 km², as a path from the repo's root (the server and the editors read it at
+/// startup; the game has no map of its own, it streams the server's).
 pub const TERRAIN_FILE: &str = "assets/gerach.terrain";
-/// Where the built-in map is and where its data comes from (the central menu says it).
+/// The same built into the tests (`Terrain::baked`).
+#[cfg(test)]
+const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
+/// Where Gerach (the repo's map) is and where its data comes from (the central menu says it).
 pub const ABOUT_GERACH: &str = "Map: Gerach to Rattelsdorf and Baunach, Bavaria. Map data © \
      OpenStreetMap contributors (ODbL). Elevation: DGM1 © Bayerische Vermessungsverwaltung \
      (CC BY 4.0).";
@@ -78,7 +79,7 @@ pub const ABOUT_GERACH: &str = "Map: Gerach to Rattelsdorf and Baunach, Bavaria.
 /// asks to say the heights were changed.
 pub const ABOUT_SAXONY: &str = "Map: Saxony. Map data © OpenStreetMap contributors \
      (ODbL). Elevation: DGM1, Quelle: GeoSN, dl-de/by-2-0 (heights changed).";
-/// The built-in map's centre (latitude, longitude), as it was baked.
+/// Gerach's centre (latitude, longitude), as it was baked.
 pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
 /// The map's edge (see "The map's edge" in `src/editor/CLAUDE.md`): barricades close
 /// every road for cars where it crosses the line this far in from the edge (m;
@@ -123,9 +124,10 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        // An app on another map (the server's `--map`, the editors') puts it in first.
+        // The server and the editors put their map in first; the game starts on none (it
+        // streams the server's, `net::map_stream`).
         if !app.world().contains_resource::<Terrain>() {
-            app.insert_resource(Terrain::load());
+            app.insert_resource(Terrain::empty());
         }
         app.init_resource::<Spawn>();
     }

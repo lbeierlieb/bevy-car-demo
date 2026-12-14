@@ -13,14 +13,14 @@
 //! 2 % of a core). `--day-minutes` is how many real minutes a day of the game's clock
 //! takes, `--day-start` the time of day it starts at as the server starts (`h` or `h:mm`;
 //! see `net::daytime`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
-//! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
-//! copy); the shops, events and spawn are on that map, and players on another get it from
-//! the server (and cache it). `--map-url` is where the game fetches the map's split files
+//! it, Gerach: `assets/gerach.terrain` from the working directory, else in the source tree
+//! it was built from); the shops, events and spawn are on that map. `--map-url` is where
+//! the game (which has no map of its own) fetches the map's split files
 //! from over HTTP (`split DIR`'s folder served as they are, the fingerprint's folder under
 //! that URL: `URL/<fingerprint>/layer.bin`; see `net::map_stream`): absolute
 //! (`https://cdn.example.org/map`) or a path on the server's own host (`/map`: the web
-//! game's page and the native game alike fetch from `https://<that host>/map`). Without it
-//! the map goes to players in pieces over the game's connection. `--spawn` is where players
+//! game's page and the native game alike fetch from `https://<that host>/map`). Without it a
+//! game on another map (every game, joining) is refused, saying so. `--spawn` is where players
 //! start: a map point (x east, z south, m, as the gizmos (1) and the map show them), each
 //! on a spot of their own in the lanes or on a parking lot, whichever are nearest it, clear
 //! of the shops' and events' markers, facing the way their lane goes or the lot's way
@@ -138,7 +138,6 @@ fn main() {
             .with_events(options.events)
             .with_ai_cars(options.ai_cars)
             .with_clock(options.clock)
-            .with_map_file(options.map_file)
             .with_map_url(options.map_url),
         options.terrain.expect("parsed with the map"),
         options.traffic,
@@ -175,9 +174,8 @@ struct Options {
     ai_cars: usize,
     clock: car_sim::net::daytime::GameClock,
     spawn: car_sim::terrain::Spawn,
-    /// The map (always there once parsed), and its baked file (sent to players on another).
+    /// The map (always there once parsed).
     terrain: Option<car_sim::terrain::Terrain>,
-    map_file: Vec<u8>,
     /// Where the game fetches the map's split files (empty: none).
     map_url: String,
     telegram_token_file: Option<std::path::PathBuf>,
@@ -206,7 +204,6 @@ impl Options {
             clock: Default::default(),
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
-            map_file: Vec::new(),
             map_url: String::new(),
             telegram_token_file: None,
             telegram_chat_file: None,
@@ -323,14 +320,12 @@ impl Options {
             return Err(format!("--map-near: not a distance: {map_near}"));
         }
         // The map, and everything on it after it.
-        let map_file = match &map {
+        let terrain = match &map {
             Some(file) => {
-                std::fs::read(file).map_err(|e| format!("--map: {}: {e}", file.display()))?
+                car_sim::terrain::Terrain::read(file).map_err(|e| format!("--map: {e}"))?
             }
-            None => car_sim::terrain::Terrain::built_in(),
+            None => car_sim::terrain::Terrain::load()?,
         };
-        let terrain =
-            car_sim::terrain::Terrain::parse(&map_file).map_err(|e| format!("--map: {e}"))?;
         options.spawn = spawn.unwrap_or_else(|| car_sim::terrain::Spawn::for_map(&terrain));
         if let Some(file) = &shops {
             let text = std::fs::read_to_string(file)
@@ -346,7 +341,6 @@ impl Options {
                 .map_err(|e| format!("--events: {e}"))?;
         }
         options.terrain = Some(terrain);
-        options.map_file = map_file;
         if options.cert.is_some() != options.key.is_some() {
             return Err("--cert and --key go together".into());
         }
@@ -367,7 +361,7 @@ impl Options {
     }
 }
 
-/// `split DIR`: writes the map (`--map` in `before`, else the built-in one) split for
+/// `split DIR`: writes the map (`--map` in `before`, else Gerach's from the repo) split for
 /// streaming into `DIR/<fingerprint>/` (`terrain::stream`: the layer and a file per group
 /// of chunks, for a web server to serve), unless it's there already (`Split::written`).
 /// The process's exit code.
@@ -396,7 +390,17 @@ fn split(before: &[String], after: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => car_sim::terrain::Terrain::built_in(),
+        None => match car_sim::terrain::Terrain::file().map(std::fs::read) {
+            Some(Ok(file)) => file,
+            Some(Err(e)) => {
+                eprintln!("{}: {e}", car_sim::terrain::TERRAIN_FILE);
+                return 1;
+            }
+            None => {
+                eprintln!("split: which map? (--map, or run it in the repo)");
+                return 2;
+            }
+        },
     };
     let print = car_sim::terrain::fingerprint(&file);
     let dir = std::path::Path::new(dir);

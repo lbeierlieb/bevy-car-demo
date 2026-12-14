@@ -135,8 +135,8 @@ pub fn park(
     }
 }
 
-/// The spots on `terrain` (worked out once per map in a process: the game playing alone
-/// and its own server share them; a streamed map's are its layer's).
+/// The spots on `terrain` (worked out once per map in a process: the tests' players
+/// and server share them; a streamed map's are its layer's).
 fn spots_of(terrain: &Terrain) -> Arc<Vec<Spot>> {
     if let Some(overview) = terrain.overview() {
         return Arc::new(overview.spots.clone());
@@ -737,7 +737,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn parked_cars_are_the_same_on_every_side() {
         let (terrain, spots, cars) = gerach();
-        let mut again = Terrain::parse(&Terrain::built_in()).unwrap();
+        let mut again = Terrain::parse(Terrain::baked_file()).unwrap();
         again.obstacles = crate::obstacles::build(&again);
         assert_eq!(super::spots(&again, &again.obstacles), spots);
         let solids: Vec<Upright> = cars.iter().map(|c| c.solid).collect();

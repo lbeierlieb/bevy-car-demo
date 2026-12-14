@@ -1,11 +1,14 @@
 //! A connection between a player and the server, whatever carries it: a `Link` sends and
 //! receives whole messages, reliably (in order, never lost) or not (may be lost, but
 //! never late behind a lost one). The server takes new links from a `Listener`.
-//! `loopback` connects them in memory (playing alone, `local`, and tests); WebTransport
+//! `Loopback` connects them in memory (the tests); WebTransport
 //! is the one to a server elsewhere; `Nowhere` is an AI driver's.
 
+#[cfg(test)]
 use std::collections::VecDeque;
+#[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,8 +40,10 @@ pub trait Listener: Send + Sync + 'static {
 }
 
 /// Messages in flight one way, in memory.
+#[cfg(test)]
 type Queue = Arc<Mutex<VecDeque<Vec<u8>>>>;
 
+#[cfg(test)]
 /// One end of an in-memory connection.
 pub struct Loopback {
     outgoing: Queue,
@@ -47,6 +52,7 @@ pub struct Loopback {
     browser: bool,
 }
 
+#[cfg(test)]
 impl Loopback {
     /// The two ends of a new connection.
     pub fn pair() -> (Loopback, Loopback) {
@@ -69,6 +75,7 @@ impl Loopback {
     }
 }
 
+#[cfg(test)]
 impl Link for Loopback {
     fn send(&mut self, _reliable: bool, message: Vec<u8>) {
         if self.is_open() {
@@ -98,6 +105,7 @@ impl Link for Loopback {
     }
 }
 
+#[cfg(test)]
 /// Dropped, it's closed (as a real connection is): the other end sees it gone.
 impl Drop for Loopback {
     fn drop(&mut self) {
@@ -105,6 +113,7 @@ impl Drop for Loopback {
     }
 }
 
+#[cfg(test)]
 /// A server's end of in-memory connections: `connect` makes one and hands back the
 /// player's end.
 #[derive(Clone, Default)]
@@ -112,6 +121,7 @@ pub struct LoopbackListener {
     pending: Arc<Mutex<Vec<Loopback>>>,
 }
 
+#[cfg(test)]
 impl LoopbackListener {
     pub fn connect(&self) -> Loopback {
         let (player, server) = Loopback::pair();
@@ -120,7 +130,6 @@ impl LoopbackListener {
     }
 
     /// A connection the server takes for one from a web page.
-    #[cfg(test)]
     pub fn connect_from_browser(&self) -> Loopback {
         let player = self.connect();
         self.pending.lock().unwrap().last_mut().unwrap().browser = true;
@@ -128,6 +137,7 @@ impl LoopbackListener {
     }
 }
 
+#[cfg(test)]
 impl Listener for LoopbackListener {
     fn accept(&mut self) -> Option<Box<dyn Link>> {
         let link = self.pending.lock().unwrap().pop()?;

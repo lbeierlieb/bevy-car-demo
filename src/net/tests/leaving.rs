@@ -1,20 +1,12 @@
 //! Leaving the server (`client::Leave`: the central menu's Quit) and joining again,
-//! several times, on a server and playing alone: nothing of the session is left.
+//! several times: nothing of the session is left.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
 /// Asks `app` to leave (as the menu does); it does at the start of its next frame.
 fn leave(app: &mut App) {
-    // (On the flat test ground the built-in map would come back: `home_again`.)
-    if !app.world().contains_resource::<map_file::MapSources>() {
-        app.insert_resource(map_file::MapSources {
-            built_in: false,
-            cache: None,
-        });
-    }
     let mut commands = app.world_mut().commands();
     client::leave(&mut commands);
     app.world_mut().flush();
@@ -109,122 +101,4 @@ fn leaving_before_joined_leaves_nothing_behind() {
     leave(&mut anna);
     run(&mut [&mut anna], 30);
     assert_eq!(nothing_left(&mut anna), fresh);
-}
-
-/// Playing alone, leaving and playing alone again, three times: the game's own server
-/// stops each time (its thread ends, having saved the car), and the next one gives a
-/// car again. Leaving doesn't wait for the save (held off here, a slow save), and the next
-/// server waits for it before it opens the file.
-#[test]
-fn playing_alone_again_and_again() {
-    let terrain = Terrain::baked();
-    let link = local::start(0);
-    let mut hold = link.hold();
-    let mut anna = player_facing(link, "Anna", (Vec2::ZERO, 0.0), terrain.clone());
-    // The game's own server runs in real time.
-    let until = |what: &str, done: &mut dyn FnMut(&mut App) -> bool, anna: &mut App| {
-        let started = std::time::Instant::now();
-        while !done(anna) {
-            assert!(started.elapsed().as_secs() < 60, "{what}");
-            run(&mut [&mut *anna], 1);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
-    let has_car = |anna: &mut App| anna.world_mut().query::<&Car>().iter(anna.world()).count() > 0;
-    let mut left = None;
-    for round in 0..3 {
-        until(
-            &format!("round {round}: no car"),
-            &mut |a| has_car(a),
-            &mut anna,
-        );
-        assert!(joined(&anna).is_some());
-        // The one before has saved by now.
-        assert_eq!(local::running(), 1, "round {round}");
-        assert!(
-            anna.world()
-                .contains_resource::<crate::catalogue::Current>()
-        );
-        hold.store(true, Ordering::Relaxed);
-        leave(&mut anna);
-        let started = std::time::Instant::now();
-        run(&mut [&mut anna], 1);
-        // Leaving didn't wait: the server is still there, saving.
-        assert!(
-            started.elapsed().as_secs_f32() < 2.0,
-            "round {round}: leaving waited"
-        );
-        assert_eq!(local::running(), 1, "round {round}: not saving");
-        run(&mut [&mut anna], 30);
-        let kinds = nothing_left(&mut anna);
-        assert_eq!(left.get_or_insert(kinds.clone()), &kinds, "round {round}");
-        // Alone again: the new server waits for the save.
-        let link = local::start(0);
-        let waiting = link.waiting();
-        let saved = std::mem::replace(&mut hold, link.hold());
-        anna.insert_resource(Connection::new(link, "Anna", &terrain));
-        until(
-            &format!("round {round}: not waiting"),
-            &mut |_| waiting.load(Ordering::Relaxed),
-            &mut anna,
-        );
-        for _ in 0..20 {
-            run(&mut [&mut anna], 1);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(
-            waiting.load(Ordering::Relaxed),
-            "round {round}: didn't wait"
-        );
-        assert!(!has_car(&mut anna), "round {round}: a car before the save");
-        assert_eq!(local::running(), 2, "round {round}");
-        saved.store(false, Ordering::Relaxed);
-    }
-    leave(&mut anna);
-    run(&mut [&mut anna], 1);
-    let started = std::time::Instant::now();
-    while local::running() > 0 {
-        assert!(started.elapsed().as_secs() < 20, "still running");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Off a server on another map than the built-in one, the built-in map comes back (read
-/// on a thread), as the game starts; not while joining another server by then.
-#[test]
-fn home_again() {
-    let listener = LoopbackListener::default();
-    let mut server = server(&listener);
-    let mut anna = player(&listener, "Anna", 0.0);
-    run(&mut [&mut server, &mut anna], 60);
-    assert!(joined(&anna).is_some());
-    let flat = anna.world().resource::<Terrain>().fingerprint;
-    // Gone at once and joining again: the flat ground stays.
-    anna.insert_resource(map_file::MapSources::default());
-    leave(&mut anna);
-    run(&mut [&mut server, &mut anna], 1);
-    let connection = Connection::new(listener.connect(), "Anna", &Terrain::flat());
-    anna.insert_resource(connection);
-    let started = std::time::Instant::now();
-    while anna.world().contains_resource::<map_file::Homecoming>() {
-        assert!(started.elapsed().as_secs() < 60, "never read");
-        run(&mut [&mut server, &mut anna], 1);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    run(&mut [&mut server, &mut anna], 5);
-    assert_eq!(anna.world().resource::<Terrain>().fingerprint, flat);
-    assert!(joined(&anna).is_some());
-    // Left for good: Gerach.
-    leave(&mut anna);
-    let started = std::time::Instant::now();
-    while anna.world().resource::<Terrain>().fingerprint == flat {
-        assert!(
-            started.elapsed().as_secs() < 60,
-            "not back on the built-in map"
-        );
-        run(&mut [&mut anna], 1);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let built_in = crate::terrain::fingerprint(&Terrain::built_in());
-    assert_eq!(anna.world().resource::<Terrain>().fingerprint, built_in);
 }

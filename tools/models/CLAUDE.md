@@ -68,8 +68,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   (nothing turns), listed in `catalogue/models.rs`' `TRAINS`; its origin on the rails at
   its middle, its size `rail::LENGTH`, `WIDTH`, `HEIGHT` (`the_trains_model_reads_and_fits_its_box`).
 - **In the game**: the `screenshots` skill and its `recipes.md` (the cars' `CAR`,
-  `TRIM` and `CARCAM` values). Play alone with a fresh `XDG_CACHE_HOME`, so the model
-  comes from the game's own server.
+  `TRIM` and `CARCAM` values). Shoot with a fresh `XDG_CACHE_HOME`, so the model
+  comes from the shot's server.
 
 ## How a model is built
 

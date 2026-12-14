@@ -1,5 +1,5 @@
-//! The baked map file's reading: which file the apps start with (`Terrain::load`, the
-//! built-in copy), parsing it (`Terrain::parse`: a server's map may be anything, so a
+//! The baked map file's reading: the file the server and the editors start with
+//! (`Terrain::load`, the repo's), parsing it (`Terrain::parse`: a server's map may be anything, so a
 //! damaged file is an error, never a panic), the limits on what a file may hold, its
 //! fingerprint and the `Bytes` reader.
 
@@ -20,46 +20,15 @@ const OFF_MAP: f32 = 1000.0;
 pub(super) const MOST_HEIGHT: f32 = 500.0;
 
 impl Terrain {
-    /// The map the apps start with: on native, the baked file in `assets/` as it is on disk
-    /// (so a fresh bake shows up without recompiling), else the copy built into the game.
-    /// The web build has none: it starts on `empty` until the server's map is loaded.
-    pub fn load() -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = Self::file() {
-            match std::fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|b| Self::parse(&b))
-            {
-                Ok(terrain) => {
-                    info!("Map loaded from {}", path.display());
-                    return terrain;
-                }
-                Err(e) => warn!(
-                    "Couldn't load {}: {e}; using the built-in map",
-                    path.display()
-                ),
-            }
-        }
-        Self::fallback()
-    }
-
+    /// The map in the repo (`file`), as the server and the editors start on it.
     #[cfg(not(target_arch = "wasm32"))]
-    fn fallback() -> Self {
-        Self::baked()
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn fallback() -> Self {
-        Self::empty()
-    }
-
-    /// The baked file `load` reads (none on the web): what a server on the built-in map
-    /// sends, and what a game told of that map by a server loads without a download.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn built_in() -> Vec<u8> {
-        Self::file()
-            .and_then(|path| std::fs::read(path).ok())
-            .unwrap_or_else(|| BAKED.to_vec())
+    pub fn load() -> Result<Self, String> {
+        let path = Self::file().ok_or_else(|| {
+            format!("no map: {TERRAIN_FILE} isn't in the working directory or the source tree")
+        })?;
+        let terrain = Self::read(&path)?;
+        info!("Map loaded from {}", path.display());
+        Ok(terrain)
     }
 
     /// Reads a baked map file.
@@ -81,19 +50,19 @@ impl Terrain {
         .find(|path| path.is_file())
     }
 
-    /// The map built into the game.
-    #[cfg(all(not(test), not(target_arch = "wasm32")))]
-    pub fn baked() -> Self {
-        Self::parse(BAKED).expect("the built-in map is broken")
-    }
-
-    /// In the tests, read once and copied: most tests need the map, and reading it takes
-    /// over a second.
+    /// Gerach built into the tests, read once and copied: most tests need the map, and
+    /// reading it takes over a second.
     #[cfg(test)]
     pub fn baked() -> Self {
         static BAKED_MAP: std::sync::LazyLock<Terrain> =
-            std::sync::LazyLock::new(|| Terrain::parse(BAKED).expect("the built-in map is broken"));
+            std::sync::LazyLock::new(|| Terrain::parse(BAKED).expect("Gerach's map is broken"));
         BAKED_MAP.clone()
+    }
+
+    /// Gerach's file built into the tests (as a server reads it).
+    #[cfg(test)]
+    pub fn baked_file() -> &'static [u8] {
+        BAKED
     }
 
     /// Parses a baked map (format described in `tools/bake`), inflating it as it reads

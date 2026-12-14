@@ -107,10 +107,10 @@ if [ "$MODE" = full ]; then
     step "clippy (native, the library with Tracy's spans)"
     cargo clippy --lib --features profile -- -D warnings ||
         fail "clippy (--features profile)" "fix the warnings above (the fields of a profile_span!)"
-    step "clippy (native, the game as packaged: no playing alone, no server's side)"
+    step "clippy (native, the game as packaged: no server's side)"
     cargo clippy --no-default-features --bin car-sim -- -D warnings ||
         fail "clippy (--no-default-features)" "fix the warnings or errors above (code behind" \
-            "cfg(server), cfg(solo) or cfg(editors) that the game uses, or that's left unused)"
+            "cfg(server) or cfg(editors) that the game uses, or that's left unused)"
     step "Tests"
     # 8 threads: with all 16 the test binary peaks at ~11.6 GB of the VM's 15 and got
     # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.

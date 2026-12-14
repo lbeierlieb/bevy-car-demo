@@ -9,11 +9,12 @@ Recipes for particular scenes (shops, events, cars, parts, the rescue, the
 editors) are in `recipes.md` next to this file: read the section you need.
 
 The hook is `src/shot.rs`, in the apps only with the `shot` cargo feature (native only;
-`check.sh` clippies it). `tools/dev/shot.sh out.png [frames] [keys]` builds the app with
-`--features shot` (the first shot after a plain build rebuilds the crate) and renders
-headless, saving a screenshot (`BIN=editor` for the editor, `BIN=races` for the race
-editor). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use. A shot
-takes about 35 s.
+`check.sh` clippies it). `tools/dev/shot.sh out.png [frames] [keys]` builds the app (and
+the server) with `--features shot` (the first shot after a plain build rebuilds the
+crate) and renders headless, saving a screenshot (`BIN=editor` for the editor,
+`BIN=races` for the race editor). `shot.sh` fetches Mesa and Xvfb from the pinned
+nixpkgs on first use. A game shot of 150 frames takes about 2 min (some 10 s of it the
+server starting), the first after a map change a minute more (the split).
 
 **One shot at a time**, never beside `check.sh` or a test run (the memory limits are in
 the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete them after.
@@ -37,11 +38,23 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
 
 ## Where the shot plays
 
-- Shots play alone (on the game's own server, with the repo's shops and events, which
-  gives the car) unless `JOIN` or `MENU=1`. `JOIN=127.0.0.1 NAME=Anna` joins a server
-  at once (`PASSWORD` for an account). There's no shot without a server: every driven
-  car is a server's. `SAY="text@frame[;text@frame…]"` writes that in the chat then.
-- `TRAFFIC=n`: the game's own server runs that many traffic cars (default 20).
+- The game has no server or map of its own: unless `JOIN` or `MENU=1`, `shot.sh` starts
+  a server of the shot's own (`tools/dev/local-server.sh`: the map split once per map
+  into `target/local-map`, served by python's `http.server`; the server on free ports
+  with the repo's shops and events, `--map-players all --chat off`, `--alone` in the
+  shot's data folder, `CAR_SIM_TRUST_PLACEMENTS=1`) and the game joins it as "Join
+  server" does, streaming the map; both stop when the shot ends (its warnings and errors
+  are printed with `server:`). `JOIN=127.0.0.1:port NAME=Anna` joins another server at
+  once instead (`PASSWORD` for an account; with `CAR_SIM_INSECURE=1` for a throwaway
+  certificate). `SAY="text@frame[;text@frame…]"` writes that in the chat then (not on the
+  shot's own server: chat off).
+- The map streams round the car and round the shot's places and cameras (`PLACE`, `EYE`
+  and its target, `CAMAT`, `LINEUP`'s row: `map_stream::Lookouts`). Anything else far
+  from those (`TRAINCAM`'s train) may stand on ground that isn't here. `TURBINE` puts its
+  turbine into the empty map the game starts on, so it's gone once the game is on the
+  server's: it doesn't work now.
+- `TRAFFIC=n`: the shot's server runs that many traffic cars (`--traffic`; default 20).
+  `BREAKDOWNS`, `TRACTORS` reach the server (built with `shot` too) as they are.
 - `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`; `LINEUP` likewise), and the car stands
   on the spawn point in the middle of the village street, its left side sunlit (put
   there as `PLACE` does, again whenever the server gives another car: `TRIM`, `CAR`).
@@ -51,18 +64,19 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   `INTRO=1`.
 - Give a shot its own config dir (`XDG_CONFIG_HOME=<scratch>/cfg`) for fresh settings.
   Shots get a fresh `XDG_DATA_HOME` each (`DATA=dir` keeps one).
-- `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
+- `PLACE`, `FUEL` and `TOPPLE` work because the shot's server has `CAR_SIM_TRUST_PLACEMENTS=1`
   (the shot sends the changed car as `ToServer::Put`, which only such a server takes
   up). `PLACE="x,z,frame"` puts the driven car on the road nearest that map point, where
-  R would (on the motorway the hard shoulder; several `;` apart, e.g. a race's grid then its first checkpoint); joined, at frame 150
-  or later, or the join moves it (e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna
-  PLACE="-1476,-1180,150"`, 220 frames). `PLACE_EXACT=1` puts it exactly at the point
+  R would (on the motorway the hard shoulder; several `;` apart, e.g. a race's grid then
+  its first checkpoint); at frame 150 or later, or the join moves it (e.g. by a shop,
+  `PLACE="-1476,-1180,150"`, 220 frames). It waits for the car and for the map round
+  the point to be here, the frames counting on (a warning says when it came late). `PLACE_EXACT=1` puts it exactly at the point
   (events' markers); a fourth value faces it that way (degrees, 0 north, 90 west, as
   `car::heading`), a fifth sets it moving ahead at that speed (m/s, brake off), e.g.
   `PLACE="2478,2729,20,-62,11"`.
 - `STEP="seconds"`: every frame moves the game on by exactly that (e.g. `STEP=0.05`);
   without it lavapipe's few frames a second make the game run on in jumps of up to
-  0.25 s. The game's own server runs on real time either way (rescues, races).
+  0.25 s. The server runs on real time either way (rescues, races).
   Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames).
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
@@ -129,7 +143,7 @@ the strip; recipes in `recipes.md`, "Drag races").
   shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
   `visuals` skill).
 - `LEAVE="leave,join[;leave,join…]"` leaves the server at the first frame (as the central
-  menu's Quit) and plays alone again at the second; `CENSUS="frame[;frame…]"` logs the
+  menu's Quit) and joins the server (`JOIN`) again at the second; `CENSUS="frame[;frame…]"` logs the
   entities by kind at those frames (warning lines "CENSUS frame count kind"): diff two
   frames' lines to see what leaving left (see "Leaving" in `src/net/CLAUDE.md`).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
@@ -157,13 +171,17 @@ the real map and terrain files: `git checkout map assets`.
 
 ## Two players
 
-Start the server (`target/sandbox/release-dev/server`, throwaway certificate, in the
-background with `nohup`), then two shots with `CAR_SIM_INSECURE=1` and their own config
-dirs, the second started a few seconds after the first, more frames for the first (they
-take turns building). The second needs `PLACE` after it has joined, or the join puts it
-elsewhere: Anna with `PLACE="-2986,-1954,150"` and many frames, Ben with
-`PLACE="-2986,-1975,150"` sees her ahead.
+Start a server of their own in the background (it builds the server with `shot`):
+`nohup bash tools/dev/local-server.sh --traffic 0 > <scratch>/server.out 2>&1 &` (its
+PID in `$!`); its first line says `JOIN=127.0.0.1:port` once it listens (some 10 s,
+longer the first time). Then two shots with that `JOIN`, `CAR_SIM_INSECURE=1` and their
+own config dirs, the second started a few seconds after the first, more frames for the
+first (they take turns building). The second needs `PLACE` after it has joined, or the
+join puts it elsewhere: Anna with `PLACE="-2986,-1954,150"` and many frames, Ben with
+`PLACE="-2986,-1975,150"` sees her ahead, if she's been placed by Ben's shot (Anna 600
+frames, Ben 300 started 25 s later: one run of three showed her; start Ben later when she
+isn't there). `kill` the script's PID afterwards: it stops
+the server and the file server.
 
-Stopping the server and waiting for a shot: see the root note's rule on `pkill -f` and
-`pgrep -f` ("Cross-cutting rules"); `pgrep -x server`, then `kill`, and wait for the
-output file or a PID.
+Waiting for a shot or a server: see the root note's rule on `pkill -f` and `pgrep -f`
+("Cross-cutting rules"): wait for the output file or a PID.

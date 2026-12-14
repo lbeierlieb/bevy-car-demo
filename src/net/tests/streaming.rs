@@ -488,8 +488,6 @@ fn the_server_says_where_its_maps_files_are() {
         told,
         protocol::ToClient::MapIs {
             fingerprint: print,
-            size: 0,
-            piece: 0,
             url: "/map".into(),
         }
     );

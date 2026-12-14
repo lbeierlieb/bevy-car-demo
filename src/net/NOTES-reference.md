@@ -67,10 +67,10 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
   under a name: `Cache-Control: public, max-age=31536000, immutable`. A page on another
   origin needs CORS (`Access-Control-Allow-Origin`); the native game doesn't.
   - The module does it all with `web.enable`: `mapFiles` (a derivation running `server
-    split` on `map`, else the built-in map, at build time: some 52 MiB, a quarter of a
+    split` on `map`, else the package's Gerach, at build time: some 52 MiB, a quarter of a
     minute) served by nginx under `/map/` with those headers, and `mapUrl` defaulting
-    to `/map` (`--map-url`). Without `web.enable`, `mapUrl` is null and players on
-    another map get the file in pieces (until 9.2c-2).
+    to `/map` (`--map-url`). Without `web.enable`, `mapUrl` is null and the server
+    refuses every game (none has its map: "no map URL").
   - Checking a deployed server's files from outside:
     `curl -sI https://<domain>/map/<fingerprint>/layer.bin` (200, the cache header).
 - **Telegram**: `--telegram-token-file F --telegram-chat-file F` (systemd credentials

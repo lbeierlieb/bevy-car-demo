@@ -372,9 +372,6 @@ fn main(
         .connection
         .as_ref()
         .is_some_and(|c| matches!(c.status, Status::Joined { .. }));
-    // Alone is on the game's own server: no players to list, and joining a real one
-    // leaves it.
-    let alone = online.start.as_ref().is_some_and(|start| start.alone);
     if joined && let Some(connection) = &online.connection {
         kit::section(ui, "Money");
         kit::info(
@@ -383,7 +380,7 @@ fn main(
             &crate::trade::euros(connection.owned.money),
         );
     }
-    if joined && !alone {
+    if joined {
         kit::section(ui, "Online");
         let count = online
             .connection
@@ -393,17 +390,13 @@ fn main(
         if kit::submenu(ui, &label).clicked() {
             go = Some(Screen::Online);
         }
-    } else if (online.connection.is_none() || alone)
+    } else if online.connection.is_none()
         && !cfg!(target_arch = "wasm32")
         && let Some(start) = &mut online.start
     {
         kit::section(ui, "Online");
         if kit::button(ui, "Join a server").clicked() {
-            if online.connection.is_some() {
-                crate::net::client::leave(commands);
-            } else {
-                start.open = true;
-            }
+            start.open = true;
             menu.close();
         }
     }

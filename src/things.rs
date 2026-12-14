@@ -711,7 +711,7 @@ mod tests {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let solids: Vec<Upright> = terrain.things.iter().map(|t| solid(&terrain, t)).collect();
-            let again = Terrain::parse(&Terrain::built_in()).unwrap();
+            let again = Terrain::parse(Terrain::baked_file()).unwrap();
             let theirs: Vec<Upright> = again.things.iter().map(|t| solid(&again, t)).collect();
             assert_eq!(theirs.len(), solids.len());
             assert!(

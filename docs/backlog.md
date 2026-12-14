@@ -290,10 +290,16 @@ Optimisations the user approved, to do after streaming (phase 9 in `docs/world-d
 - The web's streaming never ran in a browser: `fetch`, reading the layer and the
   batches in the frame (some 170 ms each, estimated), CORS-free same-origin `/map/`
   ("The fetcher"; the Web Worker of phase 9.3 takes the batches off the frame).
-- Local play without an in-process server (user's decision, `docs/world-detail.md`
-  phase 9): bundles shipping the server binary, a small web server for the map's
-  layer and groups, and a launcher script starting both, then the game pointed at
-  localhost.
+- Local play for players (user's decision, `docs/world-detail.md` phase 9): bundles
+  shipping the server binary, a small web server for the map's layer and groups, and a
+  launcher script starting both, then the game pointed at localhost; the dev shell has
+  this as `tools/dev/run-local.sh` (python's `http.server`, `CAR_SIM_JOIN`).
+- A server stopped (SIGTERM, Ctrl+C) doesn't save its players' cars first (they're
+  saved every `SAVE_EVERY` and on leaving; the local scripts wait for the player to
+  have left).
+- Screenshots: `TURBINE` puts its turbine into the empty map the game starts on, so
+  it's gone on the server's streamed map; `TRAINCAM` may look at ground that isn't
+  streamed ("Where the shot plays" in the `screenshots` skill).
 
 Map, water, scenery:
 

@@ -2,8 +2,8 @@
 //! a tuning shop, a tire shop (all three fitting parts, see `fitting`), the alignment
 //! (`alignment`), paint (`paint`), fuel (`gas`), a dyno (`dyno`), the garage park). The
 //! server says where they are and what each sells (its own list, `--shops`, separate from
-//! the map, e.g. `assets/shops.cfg`; none without one) when a player joins; playing alone,
-//! the game's own server has the repo's list.
+//! the map, e.g. `assets/shops.cfg`; none without one) when a player joins (a local
+//! server, `tools/dev/run-local.sh`, has the repo's list).
 //!
 //! Each has a glowing marker on the road in front of it, at the edge on its side, and its
 //! name floats above it when near.
@@ -270,7 +270,7 @@ pub struct Placed {
     pub yaw: f32,
 }
 
-/// The shops on the map: the server's, once joined (alone, the game's own server's).
+/// The shops on the map: the server's, once joined.
 #[derive(Resource, Default)]
 pub struct Shops {
     pub list: Vec<Placed>,

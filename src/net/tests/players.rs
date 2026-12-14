@@ -156,6 +156,7 @@ fn the_server_decides_who_is_on_the_map() {
     assert!(far[0].forward.distance(Vec2::NEG_Y) < 0.01, "{:?}", far[0]);
 }
 
+/// By a server without a map URL: the game can't get its map.
 #[test]
 fn a_player_on_another_map_is_refused() {
     let listener = LoopbackListener::default();
@@ -168,7 +169,7 @@ fn a_player_on_another_map_is_refused() {
     run(&mut [&mut server, &mut anna], 10);
     assert_eq!(
         connection(&anna).status,
-        Status::Refused("The server has another map".into())
+        Status::Refused(server::NO_MAP_URL.into())
     );
 }
 
@@ -177,7 +178,7 @@ fn a_player_on_another_map_is_refused() {
 #[test]
 fn a_stale_web_page_is_told_to_reload() {
     let listener = LoopbackListener::default();
-    let mut server = map_server(&listener, Terrain::tiny_file(0), 100);
+    let mut server = map_server(&listener, Terrain::tiny_file(0));
     let answer = |server: &mut App, protocol: u32| {
         use link::Link;
         let mut page = listener.connect_from_browser();
@@ -223,4 +224,18 @@ fn a_new_car_comes_with_half_a_tank() {
     assert!((theirs - half).abs() < 0.05, "{theirs} L on the server");
     let ours = car(&mut anna).fuel.litres();
     assert!((ours - half).abs() < 0.05, "{ours} L here");
+}
+
+/// A server on the tiny map `file` (`Terrain::tiny_file`), its split files at `/map`.
+fn map_server(listener: &LoopbackListener, file: Vec<u8>) -> App {
+    let mut app = app_on(Terrain::parse(&file).unwrap());
+    let mut server = Server::new(listener.clone())
+        .with_spawn(Spawn {
+            at: Vec2::ZERO,
+            heading: None,
+        })
+        .with_map_url("/map");
+    server.trust_placements = true;
+    app.add_plugins(ServerPlugin).insert_resource(server);
+    app
 }

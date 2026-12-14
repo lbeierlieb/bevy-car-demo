@@ -294,8 +294,8 @@ fn stall_server(server: &mut App, players: &mut [&mut App], frames: usize) {
     server.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
 }
 
-/// The server's thread stalling (for half a second, then 1.6 s: playing alone, the
-/// user's car was pulled back 21 m after a stall) costs no step and moves no offset: the
+/// The server's thread stalling (for half a second, then 1.6 s: on the game's own
+/// server, which it once had, the user's car was pulled back 21 m after a stall) costs no step and moves no offset: the
 /// server catches up, driving every step with the input that came for it, so our car,
 /// driving at 25 m/s and steering, isn't corrected.
 #[test]

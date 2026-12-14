@@ -71,8 +71,6 @@ const CHAT_LINES: usize = 5;
 const CHAT_WINDOW: f64 = 10.0;
 /// How often the cars of players with an account are saved (s; and when they leave).
 const SAVE_EVERY: f64 = 60.0;
-/// How long a server stopping waits for the database to save everyone (s).
-const LAST_SAVE: f64 = 3.0;
 /// How often everyone's ping is sent (per second).
 const PING_RATE: f64 = 0.5;
 /// How near other players are shown on the map by default (m).
@@ -80,6 +78,10 @@ pub const MAP_NEAR: f32 = 200.0;
 /// The most AI drivers racing at once by default, in all rounds (`--ai-cars`): about half
 /// the server's thread (a car's step is ~2 % of a core at 120 steps a second).
 pub const AI_CARS: usize = 24;
+/// Why a player on another map is refused by a server without a map URL (`with_map_url`):
+/// the game has no map of its own, it streams the server's.
+pub const NO_MAP_URL: &str =
+    "The server is on another map, and this server has no map URL to fetch it from";
 /// How often the server's steps' cost is logged (s).
 const LOAD_REPORT: f64 = 10.0;
 
@@ -130,7 +132,6 @@ impl Plugin for ServerPlugin {
                     keep_time,
                     accept,
                     receive,
-                    send_map,
                     keep,
                     market,
                     super::logging::answers,
@@ -211,12 +212,8 @@ pub struct Server {
     pub trust_placements: bool,
     /// The most AI drivers racing at once, in all rounds (0: none).
     ai_cars: usize,
-    /// The map's baked file, sent to a player on another (none: such a player is
-    /// refused), and the pieces it's sent in (bytes).
-    map_file: Option<std::sync::Arc<[u8]>>,
-    map_piece: u32,
     /// Where the map's split files are fetched from over HTTP (`--map-url`; told in
-    /// `MapIs`; none: the file goes in pieces, see `net::map_stream`).
+    /// `MapIs`, see `net::map_stream`; none: a player on another map is refused).
     map_url: Option<String>,
     /// The game clock (`daytime`).
     clock: GameClock,
@@ -250,37 +247,17 @@ impl Server {
             map_sent: f64::NEG_INFINITY,
             pings_sent: f64::NEG_INFINITY,
             ai_cars: AI_CARS,
-            map_file: None,
-            map_piece: super::map_file::PIECE,
             map_url: None,
             clock: GameClock::default(),
         }
     }
 
-    /// Sends `file` (the baked file of the map the server runs, `Terrain`) to players on
-    /// another map.
-    pub fn with_map_file(self, file: Vec<u8>) -> Self {
-        Self {
-            map_file: Some(file.into()),
-            ..self
-        }
-    }
-
     /// Tells players on another map to fetch its split files (`Terrain::split`) from
-    /// `url` over HTTP (absolute, or a path on the server's host), instead of sending it.
+    /// `url` over HTTP (absolute, or a path on the server's host).
     pub fn with_map_url(self, url: impl Into<String>) -> Self {
         let url: String = url.into();
         Self {
             map_url: (!url.trim().is_empty()).then(|| url.trim().to_string()),
-            ..self
-        }
-    }
-
-    /// Sends the map in pieces of `piece` bytes (tests: tiny maps in many pieces).
-    #[cfg(test)]
-    pub fn with_map_piece(self, piece: u32) -> Self {
-        Self {
-            map_piece: piece,
             ..self
         }
     }
@@ -311,23 +288,6 @@ impl Server {
         Self {
             accounts: Some(accounts),
             ..self
-        }
-    }
-
-    /// Saves every player's car and waits (a little) until it's done: the server stops.
-    pub fn save_everyone<'a>(
-        &self,
-        peers: impl Iterator<Item = &'a mut Peer>,
-        catalogue: &Catalogue,
-    ) {
-        let Some(accounts) = &self.accounts else {
-            return;
-        };
-        for peer in peers {
-            save(peer, accounts, catalogue);
-        }
-        if !accounts.flush(std::time::Duration::from_secs_f64(LAST_SAVE)) {
-            warn!("The database didn't save every car in time");
         }
     }
 
@@ -472,9 +432,6 @@ pub struct Peer {
     /// Their car's clock down a drag strip, while they're in a drag race under way
     /// (`events::rounds` sets it, `step_shadows` steps it).
     pub timed: Option<crate::events::drag::Timed>,
-    /// The pieces of the map they asked for (on another map, before they're let in), to
-    /// be sent as `send_map` gets to them.
-    map_asked: VecDeque<u32>,
     /// When they were last told the game clock (s; `daytime::TELL_EVERY`).
     clock_told: f64,
     /// Their ECU logs: recording, and the one not saved yet.
@@ -535,7 +492,6 @@ impl Peer {
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
-            map_asked: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
             logging: Default::default(),
             trial: None,
@@ -782,7 +738,6 @@ fn accept(
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
-            map_asked: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
             logging: Default::default(),
             trial: None,
@@ -791,45 +746,6 @@ fn accept(
             bot: None,
             timed: None,
         });
-    }
-}
-
-/// Sends the pieces of the map players asked for, at most `map_file::RATE` bytes a second
-/// all together, a piece to each in turn.
-fn send_map(
-    server: Res<Server>,
-    time: Res<Time>,
-    mut peers: Query<&mut Peer>,
-    mut allowance: Local<f64>,
-) {
-    use super::map_file::RATE;
-    let Some(file) = &server.map_file else {
-        return;
-    };
-    // What's not used in a quarter of a second is lost: no bursts after a quiet while.
-    *allowance = (*allowance + RATE * time.delta_secs_f64()).min(RATE / 4.0);
-    let piece = server.map_piece as usize;
-    while *allowance > 0.0 {
-        let mut sent = false;
-        for mut peer in &mut peers {
-            if *allowance <= 0.0 {
-                break;
-            }
-            let Some(index) = peer.map_asked.pop_front() else {
-                continue;
-            };
-            let start = index as usize * piece;
-            let bytes = file[start..(start + piece).min(file.len())].to_vec();
-            *allowance -= bytes.len() as f64;
-            peer.tell(&ToClient::MapPiece {
-                index,
-                bytes: super::wire::Blob(bytes),
-            });
-            sent = true;
-        }
-        if !sent {
-            break;
-        }
     }
 }
 
@@ -931,14 +847,11 @@ fn receive(
                     // On another map: told ours, to get it and say hello again on it.
                     if protocol == PROTOCOL
                         && map != terrain.fingerprint
-                        && (server.map_file.is_some() || server.map_url.is_some())
+                        && let Some(url) = &server.map_url
                     {
-                        let size = server.map_file.as_ref().map_or(0, |file| file.len());
                         peer.tell(&ToClient::MapIs {
                             fingerprint: terrain.fingerprint,
-                            size: size as u32,
-                            piece: if size > 0 { server.map_piece } else { 0 },
-                            url: server.map_url.clone().unwrap_or_default(),
+                            url: url.clone(),
                         });
                         continue;
                     }
@@ -948,7 +861,7 @@ fn receive(
                              this game version {protocol}"
                         ))
                     } else if map != terrain.fingerprint {
-                        Some("The server has another map".to_string())
+                        Some(NO_MAP_URL.to_string())
                     } else if present >= server.max_players {
                         Some("The server is full".to_string())
                     } else {
@@ -999,20 +912,9 @@ fn receive(
                         }
                     }
                 }
-                // The map's pieces, on another map before they're let in (a few at a
-                // time: the game waits for them before asking for more).
-                ToServer::MapPiece { index } if peer.name.is_none() => {
-                    let pieces = (server.map_file.as_ref())
-                        .map_or(0, |file| (file.len() as u32).div_ceil(server.map_piece));
-                    if index < pieces
-                        && peer.map_asked.len() < 2 * super::map_file::MOST_WINDOW as usize
-                    {
-                        peer.map_asked.push_back(index);
-                    }
-                }
                 // Nothing else before they're let in.
                 _ if peer.name.is_none() => {}
-                ToServer::Hello { .. } | ToServer::MapPiece { .. } => {}
+                ToServer::Hello { .. } => {}
                 ToServer::EnterEvent(event) => {
                     actions.write(EventAction {
                         player: peer.id,

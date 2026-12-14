@@ -40,17 +40,15 @@ required-features = ["server"]
 # ours (`profile_span!`), native only (see "Profiling" in CLAUDE.md).
 # `server`: the server's side (`net::server` and the rest it runs, the accounts' database,
 # the built-in catalogue, the events' games, baking engine maps), for the `server` app.
-# `solo`: playing alone, on the game's own server on a thread (`net::local`).
 # `editors`: the map and race editors (`editor`, `race_editor`).
-# The dev shell, `check.sh` and the tests have them all (default); the Nix packages pick
-# (the game: none, the server: `server`). All three mean nothing on the web (`build.rs`
+# The dev shell, `check.sh` and the tests have them both (default); the Nix packages pick
+# (the game: none, the server: `server`). Both mean nothing on the web (`build.rs`
 # makes the cfgs of the same names that the code asks, native only).
 [features]
-default = ["solo", "editors"]
+default = ["server", "editors"]
 server = ["dep:sqlx", "dep:argon2", "dep:rpassword"]
-solo = ["server"]
 editors = ["server"]
-shot = ["solo"]
+shot = []
 profile = ["bevy/trace_tracy", "dep:tracy-client-sys"]
 
 [dependencies]

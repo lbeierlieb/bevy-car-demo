@@ -1,8 +1,8 @@
-//! Playing alone or on a server: the start menu (name, password, server address, "Play
-//! alone" (only built with `solo`), "Join server"; on the web only the name, password and
-//! "Join", for the server the page came from; the password is an account's on the server,
-//! none for a guest, and never kept; alone is joining the game's own server, `net::local`;
-//! natively "Quit game"),
+//! Playing on a server: the start menu (name, password, server address, "Join server";
+//! on the web only the name, password and "Join", for the server the page came from; the
+//! password is an account's on the server, none for a guest, and never kept; natively
+//! "Quit game"; the game has no server of its own: local play is a server on this machine,
+//! `tools/dev/run-local.sh`, joined at once with `CAR_SIM_JOIN`),
 //! what's shown while
 //! joining or when it fails (the players and leaving are in
 //! the central menu), name tags (`name_tags`), and the players the
@@ -21,7 +21,6 @@ use crate::menu::kit::{self, Panel, rank};
 use crate::name_tags::NameTagPlugin;
 use crate::net::map_file::Progress;
 use crate::net::{self, Connection, Status};
-use crate::terrain::Terrain;
 
 /// The Windows build's zip, beside the web version's page (relative to it).
 #[cfg(target_arch = "wasm32")]
@@ -35,7 +34,6 @@ impl Plugin for OnlinePlugin {
         app.add_plugins((crate::chat::ChatPlugin, NameTagPlugin))
             .insert_resource(Menu {
                 open: true,
-                alone: false,
                 settings,
                 password: String::new(),
             })
@@ -67,21 +65,17 @@ fn join_at_start(mut commands: Commands, mut menu: ResMut<Menu>) {
     let link = net::connect(&address);
     commands.insert_resource(Connection::join(link, name, "", &address));
     menu.open = false;
-    menu.alone = false;
 }
 
 /// Off the server: the start menu, as at the start.
 fn back_to_start(mut menu: ResMut<Menu>) {
     menu.open = true;
-    menu.alone = false;
 }
 
 /// The start menu.
 #[derive(Resource)]
 pub struct Menu {
     pub open: bool,
-    /// Whether the server joined is the game's own (playing alone).
-    pub alone: bool,
     settings: Settings,
     /// The account's password, for joining (never kept).
     password: String,
@@ -92,28 +86,6 @@ impl Menu {
     pub fn name(&self) -> &str {
         &self.settings.name
     }
-}
-
-/// Plays alone: starts the game's own server and joins it.
-#[cfg(solo)]
-pub fn play_alone(commands: &mut Commands, menu: &mut Menu, terrain: &Terrain) {
-    play_alone_with(commands, menu, terrain, net::local::TRAFFIC);
-}
-
-/// The same with `traffic` cars of traffic (the screenshots' `TRAFFIC`).
-#[cfg(solo)]
-pub fn play_alone_with(
-    commands: &mut Commands,
-    menu: &mut Menu,
-    terrain: &Terrain,
-    traffic: usize,
-) {
-    let name = menu.settings.name.trim();
-    // The name given without one.
-    let name = if name.is_empty() { "Driver" } else { name };
-    commands.insert_resource(Connection::new(net::local::start(traffic), name, terrain));
-    menu.open = false;
-    menu.alone = true;
 }
 
 /// The player's name and the server last joined, kept between runs
@@ -154,7 +126,6 @@ fn menu(
     mut commands: Commands,
     mut contexts: EguiContexts,
     mut menu: ResMut<Menu>,
-    terrain: Res<Terrain>,
     connection: Option<Res<Connection>>,
     intro: Option<Res<Intro>>,
     mut exit: MessageWriter<AppExit>,
@@ -179,24 +150,12 @@ fn menu(
                 }
             }
             Status::Joining => {
-                let title = if menu.alone { "Starting" } else { "Joining" };
-                panel(title).show(ctx, |ui| {
-                    let what = if menu.alone {
-                        "Starting the game …".to_string()
-                    } else {
-                        format!("Joining {} …", menu.settings.address)
-                    };
-                    kit::note(ui, &what);
-                    // On another map than the server's: getting it.
-                    let mb = |bytes: u32| f64::from(bytes) / 1e6;
+                panel("Joining").show(ctx, |ui| {
+                    kit::note(ui, &format!("Joining {} …", menu.settings.address));
+                    // Getting onto the server's map.
                     match connection.map_progress() {
                         None => {}
-                        Some(Progress::Finding) => kit::note(ui, "Looking for the server's map …"),
-                        Some(Progress::Downloading { done, size }) => kit::progress(
-                            ui,
-                            &format!("Downloading the map: {:.1} of {:.1} MB", mb(done), mb(size)),
-                            done as f32 / size as f32,
-                        ),
+                        Some(Progress::Finding) => kit::note(ui, "Fetching the server's map …"),
                         Some(Progress::Loading) => kit::note(ui, "Loading the map …"),
                         Some(Progress::Ground { here, wanted }) => ground(ui, here, wanted),
                     }
@@ -226,13 +185,11 @@ fn menu(
         // On the web, the page came from the server: always online.
         let web = cfg!(target_arch = "wasm32");
         let join = if web { "Join" } else { "Join server" };
-        // The join button first, so choose alone joins the last server.
+        // The join button first, so choose joins the last server.
         let joined = ui
             .add_enabled_ui(can_join, |ui| kit::button(ui, join))
             .inner
             .clicked();
-        // Only a game built with `solo` (never the web) plays alone.
-        let alone = cfg!(solo) && kit::button(ui, "Play alone").clicked();
         kit::section(ui, "Your name");
         kit::text_field(ui, &mut settings.name, "", 1);
         kit::section(ui, "Password");
@@ -262,14 +219,7 @@ fn menu(
             let address = &settings.address;
             commands.insert_resource(Connection::join(link, name, password, address));
             menu.open = false;
-            menu.alone = false;
         }
-        #[cfg(solo)]
-        if alone {
-            play_alone(&mut commands, menu, &terrain);
-        }
-        #[cfg(not(solo))]
-        let _ = (alone, &terrain);
     });
     Ok(())
 }

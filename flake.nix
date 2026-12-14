@@ -104,8 +104,8 @@
           # rebuild on deploys. "release" (one unit) runs a few percent faster but builds
           # much slower: switch back to it once deploys are rare (user's decision).
           packageProfile = "deploy";
-          # The packages' features: the game without playing alone (`solo`, which would
-          # build the server's side into it too), the server with its side only.
+          # The packages' features: the game without the server's side (it only joins
+          # servers), the server with its side only.
           gameFeatures = "--locked --no-default-features";
           serverFeatures = "--locked --no-default-features --features server";
           # Their dependencies, built with the same profile and features as each package,
