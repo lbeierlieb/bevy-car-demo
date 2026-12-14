@@ -60,8 +60,15 @@ backlog).
    copies (anything from `FAR` tall is seen past its chunk; phase 3's lattice towers
    are) and its one aviation lights mesh; a yard's fence is a fence the bake makes
    (`tall::Tall::fences`, into the generated fences before the gaps are cut).
-3. **Power lines**: lattice towers and wooden poles turned to the line, sagging wires,
-   insulators; lines run on past the map's edge. Read: "The map's edge".
+3. **Power lines** (done): lattice towers, poles and A-frames turned across their line,
+   insulators, sagging wires, a corridor through the woods; lines run on past the map's
+   edge (supports beyond the chunks drawn, not solid); see "Power lines" in
+   `src/editor/CLAUDE.md`, the mapping guide and the `visuals` skill (the wires).
+   **What later phases reuse**: `Facing::Fixed` (an object turned its own way by a
+   road too), `Placer::search` (how far an object moves in the open), a far copy seen
+   near too (`FarCopy::near`, for what stands off the map), a list of its own in the
+   terrain file beside the things (`Terrain::power`, file version 41; the game still
+   reads 40).
 4. **Sport pitches and cemeteries**: pitch markings, goals, tennis nets, running tracks;
    cemeteries as a land use class, graves in hashed rows, hedges, cypresses. Read:
    `src/terrain/mesh.rs` (the classes' colours), `land_class` in `tools/bake/src/main.rs`.

@@ -75,6 +75,10 @@ settled with the user.
   `man_made=tower` an observation tower, a share of village stations old towers
   (`TOWER_SHARE`); the turbine's red marks, its lights' blink (`BLINK`), its rotor's
   speed; buildings tagged `power=substation` or `transformer_tower` drawn windowless.
+- Power lines (`tools/bake/src/power.rs`, `src/things/power.rs`, `wires.rs`): their
+  looks; untagged towers' designs (by `cables`) and heights, poles' heights hashed; the
+  poles the bake adds in minor lines' spans over `LONGEST_MINOR` (the map misses them);
+  supports raised for the clearance (some towers by up to about 19 m).
 - WebGL 2's limits natively (`WGPU_SETTINGS_PRIO=webgl2`) can't be shot here: the game
   quits on a 306 MB "general mesh slab" (over WebGL 2's 256 MB buffer), the same before
   the garden things and lanterns, with `view near` and simple houses (night.md, "Street
@@ -260,6 +264,11 @@ Map, water, scenery:
   Gerach's chunks: none on the map until chunks are added there; a substation's yard
   (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks
   (`tools/bake/src/tall.rs`).
+- Power lines: a line ending at a station stops at an end pole beside it (no wires
+  into the building, `power=terminal`); pole transformers aren't drawn (the map tags
+  none); an anchor tower's wires end at its middle, not at its strain strings' ends;
+  supports beyond the lidar's reach stand on a neighbour's ground; village streets have
+  few poles (OSM maps no low-voltage lines) (`tools/bake/src/power.rs`).
 - Tall things and their aviation lights aren't drawn beyond the sky dome (900 m): a
   turbine's lights would be seen for kilometres at night (`src/things/tall.rs`).
 
