@@ -381,6 +381,22 @@ BUILDINGS=detailed`; `EYE`'s seventh value aims up at them:
 - More: list the things of kinds from `format::thing::TALL` on as in "Objects by the
   way".
 
+## Power lines
+
+150 frames, `TRAFFIC=0 BUILDINGS=detailed`; `EYE`'s seventh value aims up:
+- A 110 kV line of Donau towers across a field: `EYE="-4110,-4060,1.7,-4224.8,-3975.5,0,16"`;
+  near, `EYE="-4190,-4010,1.7,-4224.8,-3975.5,0,18"`; from 380 m, the tower a fogged
+  silhouette and the wires faint: `EYE="-3919,-4201,2,-4224.8,-3975.5,0,15"` (from 500 m
+  the fog's end hides it all, as any tall thing).
+- Wooden A-frames at a line's end by an old transformer tower in a village, the wires
+  over the street: `EYE="-4255,-7735,1.7,-4293.8,-7740.5,1,6"`.
+- A wooden A-frame at an angle: `EYE="2400,-3040,1.7,2415.3,-3062.3,0,6"`.
+- A line leaving the map: its next tower beyond the chunks (drawn, not solid) over the
+  hill: `EYE="10870,-9150,1.7,10458,-8655.4,0,20"`.
+- A line's corridor through a wood, from 35 m up a tower: `EYE="-3890,-6770,35,-4072.1,-7148.5"`.
+- More: list `terrain.power.supports` (kind, variant, placed, place, angle, height) in a
+  throwaway ignored test.
+
 ## Plots, borders and drives
 
 The plots (see "Plots" in `src/editor/CLAUDE.md`), `TRAFFIC=0 BUILDINGS=detailed`, 150
