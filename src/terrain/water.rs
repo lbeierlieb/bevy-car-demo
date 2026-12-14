@@ -61,13 +61,31 @@ const FINE: usize = 2;
 pub use format::water::bed_f32::{depth, reach};
 
 /// A chunk's lake: per vertex (the chunk's full-detail grid, row-major) the level (NaN:
-/// none) and how far it is from the shore (m). The vertices around a lake's cells (its
-/// ring) have its level too: its bed follows the lake's mapped outline, which may lie
-/// beyond its cells (see the bake's `water.rs`).
+/// none) and how far it is from the shore (m), kept as the file has them (`level`,
+/// `shore`). The vertices around a lake's cells (its ring) have its level too: its bed
+/// follows the lake's mapped outline, which may lie beyond its cells (see the bake's
+/// `water.rs`).
 #[derive(Clone)]
 pub struct LakeChunk {
-    pub levels: Vec<f32>,
-    pub shore: Vec<f32>,
+    /// Centimetres above the map's base (`u16::MAX`: none).
+    pub(super) levels: Vec<u16>,
+    /// Half metres.
+    pub(super) shore: Vec<u8>,
+}
+
+impl LakeChunk {
+    /// Vertex `v`'s level (m; NaN: none).
+    pub fn level(&self, v: usize) -> f32 {
+        match self.levels[v] {
+            u16::MAX => f32::NAN,
+            cm => f32::from(cm) / 100.0,
+        }
+    }
+
+    /// How far vertex `v` is from the shore (m).
+    pub fn shore(&self, v: usize) -> f32 {
+        f32::from(self.shore[v]) / 2.0
+    }
 }
 
 /// The water's surface somewhere.
@@ -109,7 +127,7 @@ impl Way {
 impl Terrain {
     /// A lake chunk's value per vertex at (x, z) on the cell's triangle there (as `land`
     /// splits it), from `values`; `None` off the lakes.
-    fn lake_value(&self, x: f32, z: f32, values: impl Fn(&LakeChunk) -> &[f32]) -> Option<f32> {
+    fn lake_value(&self, x: f32, z: f32, value: impl Fn(&LakeChunk, usize) -> f32) -> Option<f32> {
         let index = self.chunk_at(Vec2::new(x, z));
         let lake = self.lakes.get(index)?.as_deref()?;
         let (lo, _) = self.chunk_bounds(index);
@@ -119,7 +137,7 @@ impl Terrain {
         let (ix, iz) = (gx as usize, gz as usize);
         let (cx, cz) = (index % self.chunks_x(), index / self.chunks_x());
         let value = on_cell(
-            values(lake),
+            |v| value(lake, v),
             n + 1,
             (ix, iz),
             self.splits_bc(cx * n + ix, cz * n + iz),
@@ -133,7 +151,7 @@ impl Terrain {
         if self.land_class(x, z) != WATER {
             return None;
         }
-        self.lake_value(x, z, |lake| &lake.levels)
+        self.lake_value(x, z, LakeChunk::level)
     }
 
     /// The waterway's segment `i` of road `r`, unless it's not a waterway or lies in a
@@ -177,7 +195,7 @@ impl Terrain {
     /// waterways whose beds reach there, or a lake's around its cells (its ring) if that's
     /// higher; the mesh draws the same (`water_mesh`).
     fn water_here(&self, p: Vec2, ways: impl Iterator<Item = Way>) -> Here {
-        let lake = self.lake_value(p.x, p.y, |lake| &lake.levels);
+        let lake = self.lake_value(p.x, p.y, LakeChunk::level);
         let core = lake.is_some() && self.land_class(p.x, p.y) == WATER;
         let mut here = Here {
             level: None,
@@ -235,7 +253,7 @@ impl Terrain {
         }
         let p = (tri[0] + tri[1] + tri[2]).xz() / 3.0;
         let near = |p: Vec2| {
-            self.lake_value(p.x, p.y, |lake| &lake.levels).is_some()
+            self.lake_value(p.x, p.y, LakeChunk::level).is_some()
                 || self
                     .road_grid
                     .near(p)
@@ -305,7 +323,7 @@ impl Terrain {
                     .copied()
                     .collect();
                 let levels = lake.and_then(|lake| {
-                    let v = |di: usize, dj: usize| lake.levels[(j + dj) * (n + 1) + i + di];
+                    let v = |di: usize, dj: usize| lake.level((j + dj) * (n + 1) + i + di);
                     let levels = [v(0, 0), v(1, 0), v(0, 1), v(1, 1)];
                     levels.iter().all(|l| !l.is_nan()).then_some(levels)
                 });
@@ -363,7 +381,7 @@ impl Terrain {
         mesh: &mut WaterMesh,
     ) {
         let n = self.chunk_cells;
-        let shore = |di: usize, dj: usize| lake.shore[(j + dj) * (n + 1) + i + di];
+        let shore = |di: usize, dj: usize| lake.shore((j + dj) * (n + 1) + i + di);
         let offsets = [(0, 0), (1, 0), (0, 1), (1, 1)];
         let vertices = offsets.map(|(di, dj)| {
             let p = corner + Vec2::new(di as f32, dj as f32) * self.cell;
@@ -421,7 +439,7 @@ impl Terrain {
         };
         let shore = here
             .lake
-            .and_then(|_| self.lake_value(p.x, p.y, |lake| &lake.shore));
+            .and_then(|_| self.lake_value(p.x, p.y, LakeChunk::shore));
         let (flow, way) = match nearest {
             Some((_, way)) => {
                 // Foam where the surface falls steeply along any waterway here: on the
@@ -471,8 +489,14 @@ struct Here {
 /// A value per vertex of a grid `stride` vertices across, on the cell (`i`, `j`)'s
 /// triangle at `t` (0..1 across the cell; split along its b–c diagonal if `bc`, else a–d,
 /// as the ground's: `Terrain::splits_bc`).
-fn on_cell(values: &[f32], stride: usize, (i, j): (usize, usize), bc: bool, t: Vec2) -> f32 {
-    let v = |i: usize, j: usize| values[j * stride + i];
+fn on_cell(
+    values: impl Fn(usize) -> f32,
+    stride: usize,
+    (i, j): (usize, usize),
+    bc: bool,
+    t: Vec2,
+) -> f32 {
+    let v = |i: usize, j: usize| values(j * stride + i);
     let corners = [v(i, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1)];
     super::on_cell_triangles(corners, bc, t.x, t.y)
 }

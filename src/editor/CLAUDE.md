@@ -406,6 +406,8 @@ only the chunks on it.
   only where `share_edges` changed them) and read through `Chunk::height`, exactly as a
   list of every vertex's `f32` would read (`every_vertex_reads_the_height_of_a_list_of_them_all`). Past the edge the ground is the nearest chunk's last
   triangles' planes (`locate`).
+- Lakes keep their levels and shore distances as the file has them (`LakeChunk::level`,
+  `LakeChunk::shore` read them).
 - The chunks, the lakes and the road grid are shared by a terrain's clones (`Arc`s: the
   tests clone Gerach a lot, the scenery's builds hold one); `chunks_mut` copies the
   chunks for a clone that changes them.

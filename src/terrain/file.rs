@@ -496,12 +496,9 @@ impl Terrain {
             }
             let (low, high) = (r.take(side)?, r.take(side)?);
             let levels = (low.iter().zip(high))
-                .map(|(&l, &h)| match u16::from_le_bytes([l, h]) {
-                    u16::MAX => f32::NAN,
-                    cm => f32::from(cm) / 100.0,
-                })
+                .map(|(&l, &h)| u16::from_le_bytes([l, h]))
                 .collect();
-            let shore = r.take(side)?.iter().map(|&s| f32::from(s) / 2.0).collect();
+            let shore = r.take(side)?.to_vec();
             lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));
         }
         // A parking lot: its kind, its rings (each closed, so at least four points).
