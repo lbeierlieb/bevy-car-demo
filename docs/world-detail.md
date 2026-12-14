@@ -88,10 +88,18 @@ backlog).
    rooftop panels are laid on the roof `House::roof` builds (`House::sun_face`,
    `House::solar`, beside it in `src/buildings.rs`): an LoD2 roof must give them its
    faces.
-6. **Real trees and hedges** from the surface model (DOM20 minus DGM1, the nDSM): crowns
-   (position, height, width) and hedge lines replace the generated ones of
-   `tools/bake/src/country.rs` and the garden trees; the game still grows its own trees
-   in forests. Read: "The open country", `src/trees.rs`.
+6. **Real trees and hedges** (done): every tree, bush and hedge outside forest and
+   scrub from the surface model over the ground (DOM20 − DGM1), boiled down once per
+   tile into a cached product (`canopy.rs`), placed with the keep-outs (`country.rs`);
+   the generated rows, avenues, banks, orchards, field hedges and garden trees are gone;
+   see "The open country" in `src/editor/CLAUDE.md`. **What later phases reuse**: a
+   plant's crown radius and a fence's thickness in the terrain file (file version 44,
+   `Plant::crown`, `Fence::width`), the boil-down's per-tile cache keyed by its version
+   and the houses on the tile (`canopy::key`), a GeoTIFF's floats (`canopy::floats`).
+   **For phase 7**: the boil-down masks the map's houses only; LoD2's footprints would
+   also mask the sheds and halls the map lacks (now left out as planes when smooth
+   enough). **For phase 8**: the photo's colour can tell conifers from broadleaves
+   better than the top's shape (`country::CONIFER_DROP`) and mark dead or bare trees.
 7. **LoD2 buildings**: matched to OSM outlines by overlap, real walls and roof faces;
    windows, half-timbering and lit windows on any wall shape; collision as several
    boxes; unmatched houses keep the fitted box. OSM stays the authority for what exists;

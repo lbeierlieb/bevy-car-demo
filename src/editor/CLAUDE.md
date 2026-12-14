@@ -5,7 +5,8 @@ working in `src/editor/`; keep it up to date.
 Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut
 and the ribbon clipping are built (read it before changing road geometry in the bake or
 `src/terrain/`), the land's measured creases (before tuning the diagonal rule or the
-bake's filter), what the kerb tests hold, the mapping guide (which OSM tags the bake reads)
+bake's filter), what the kerb tests hold, the survey's trees and hedges (what the data
+gives, counts), the mapping guide (which OSM tags the bake reads)
 and the map editor's keys.
 
 ## Map editing
@@ -150,14 +151,13 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   drive there, as in reality.
 - **Things in the gardens** (`tools/bake/src/things.rs`, its header has the rules; the
   game's `src/things.rs`): 2–4 per back garden by its size (a patio with table and
-  parasol, a shed, a trampoline or swing, a raised bed, a washing line, firewood, a fruit
-  tree, bushes along the rear border), bins beside the drive and a letterbox by the gate
+  parasol, a shed, a trampoline or swing, a raised bed, a washing line, firewood,
+  bushes along the rear border), bins beside the drive and a letterbox by the gate
   in front, hay, a trailer or a manure heap on farms. All solid (user's decision): a box
   each (`format::thing::BOX`) in `obstacles::build`, so the server and every game agree
   (a pure function of the map). They keep off drives and paths (`CLEAR`: a parked car
-  and the way to it stay free), borders, houses, roads (`OFF_ROAD`), water and each
-  other (`format::thing::REACH`); the open country's trees and hedges keep off them as
-  off houses. Drawn in code into the objects mesh; costs: `things_cost` (ignored).
+  and the way to it stay free), borders, houses, roads (`OFF_ROAD`), water, the
+  survey's trees and each other (`format::thing::REACH`). Drawn in code into the objects mesh; costs: `things_cost` (ignored).
 - **Street lanterns** (`tools/bake/src/lanterns.rs`, its header has the rules; the
   game's `src/lanterns.rs`, lights in the `visuals` skill's night.md): along village
   streets (ways running on into each other are one) every 30–40 m, one side or the
@@ -257,30 +257,45 @@ corner houses a short rectangle, houses far from their road a rectangle round th
 
 **Front gardens** (`tools/bake/src/gardens.rs`, its header has the rules): the front of
 the plot: a lawn (the whole plot is lawn where it's built-up land, not over a wood,
-field or green in it), plants (`Terrain::plants`, drawn with the
-forest; a tree's trunk is an obstacle, a bush isn't) and a hedge, fence or low wall along
+field or green in it), a bush or two (`Terrain::plants`, drawn with the forest; its
+trees are the survey's) and a hedge, fence or low wall along
 the road from side to side of the plot, a gap at the drive, a gate before the door and a
 path of slabs from it to the door (a drive of its own kind); a farm gets a gravel yard
 and no fence; `garden=no` on a building stops one. A fence stands `OFF_ROAD` off a road's
 edge, not nearer: the AI drivers' lines keep that far off obstacles, and nearer fences
 took their room to pass.
 
-**The open country** (`tools/bake/src/country.rs`: one function and constant block per
-rule, the numbers are there): trees and hedges, a re-bake to tune. It runs after the
-chunks' detail is settled, as it reads land use as the game does.
-- Rules in order, each tree keeping `SPACING` from any plant before it: tree rows,
-  avenues, stream banks, orchards, field edges (hedges and lone trees), field trees.
-- Plants carry a `PlantKind` in the terrain file and are drawn by `trees::Forest` into
-  each chunk's trees mesh; every tree's trunk is an obstacle, avenues' too (user's call
-  if that is too harsh). Field hedges are ordinary map fences (`FenceKind::Hedge`):
-  solid, and in the objects mesh.
-- Keep-outs (`Country::why_not`) apply to every rule: the map's edge, water, forest and
-  scrub (the game grows its own trees there), villages, roads, paths, bridges, houses,
-  fences, junctions of roads for cars, and the grid spots, checkpoints and drag strip
-  starts of the `events.cfg` beside the output file (`race_points`). If an AI or event
-  test fails over a tree, fix the keep-outs, never the test.
-- An avenue that lost half its trees or more to keep-outs is a marker in the conflicts
-  file.
+**The open country: the survey's trees and hedges** (`tools/bake/src/canopy.rs`, then
+`tools/bake/src/country.rs`; their headers have the rules; details in the reference,
+"The survey's trees and hedges"). User's decisions: every tree, bush and hedge outside
+forest and scrub is real, from the surface model (DOM20) over the ground (DGM1), baked
+in; solid trunks and hedges; the game still grows its own trees in forest and scrub.
+- **The boil-down** (`canopy.rs`): per 1 km tile once, into
+  `tools/bake/cache/canopy_<e>_<n>.bin` (kept while `VERSION` and the houses on the
+  tile are the same: bump `VERSION` with any rule change). Crowns (top, height, radius,
+  how pointed), hedges (line, height, width); the map's houses masked, smooth planes
+  (roofs the map lacks, cars, bales) and parallel rows (solar tables, poly tunnels) left
+  out. `bake canopy` draws a tile's window with
+  what it finds (for tuning). Only the bake reads the survey (Bavaria's; elsewhere no
+  trees or hedges outside the forests).
+- **Placed** (`country.rs`): trees after the plots, objects, pitches, cemeteries and
+  solar parks and before the gardens' things and lanterns (which keep off them); checked
+  again (`keep`) once the land is as the game reads it (a coarse chunk's class, the
+  lakes); bushes (crowns under `BUSH_TALLEST`) last, in the open country only (the
+  gardens keep their own bushes; the gardens' generated trees are gone). Kinds: a
+  pointed narrow top a `Conifer`, in an orchard `Fruit`, by a stream `Bank`, else
+  `Broadleaf`; the crown's radius is in the terrain file (version 44, `Plant::crown`).
+- **Hedges** become `FenceKind::Hedge` fences of their own height and width (file
+  version 44, `Fence::width`), solid, among the bake's generated fences (lantern and
+  object gaps apply). The map's barriers win (a real hedge along one is cut there); a
+  real hedge wins over the plots' and gardens' generated borders and fences
+  (`country::yield_to`).
+- Keep-outs (`Country::why_not`): the map's edge, water, forest and scrub, roads for
+  cars (`ROAD_EDGE`; `JUNCTION_EDGE` within `JUNCTION` of a junction), paths, bridges,
+  houses, drives and paths to doors, things and objects, pitches, cemeteries, solar
+  parks, fences, the grid spots, checkpoints and drag strip starts of the `events.cfg`
+  beside the output (`race_points`). The bake's log counts what each took. If an AI or
+  event test fails over a tree, fix the keep-outs, never the test.
 
 ### The terrain's code
 

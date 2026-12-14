@@ -1,6 +1,6 @@
 //! Front gardens: the front part of a house's plot (`plots.rs`), between the house's
-//! side facing the road and the road (or its sidewalk): a lawn with a bush or two
-//! (sometimes a small tree), edged along the road by a low fence, wall or hedge
+//! side facing the road and the road (or its sidewalk): a lawn with a bush or two (its
+//! trees are the survey's, `country.rs`), edged along the road by a low fence, wall or hedge
 //! `OFF_EDGE` off a sidewalk's edge or `OFF_ROAD` off a road's (a verge), from one side
 //! of the plot to the other, with a gap at the drive and a gate before the door, from
 //! which a paved path leads to the door. The rest of the plot is lawn too. Farms get a
@@ -23,27 +23,31 @@ const MAPPED_REACH: f64 = 3.0;
 const FEWEST: usize = 7;
 const CELL: f64 = 8.0;
 
-/// A bush or tree the bake places (in a garden, or in the open country: `country.rs`).
+/// A bush or tree the bake places (in a garden, a cemetery, or the survey's:
+/// `country.rs`).
 pub struct Plant {
     pub at: Point,
     pub kind: PlantKind,
     /// Its height (m).
     pub size: f64,
+    /// Its crown's radius (m; 0: its kind's at its height, as the game draws it).
+    pub crown: f64,
 }
 
 /// What a plant is (the game's `PlantKind`; its byte in the map file).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlantKind {
     Bush = 0,
-    /// A small tree in a front garden.
-    GardenTree = 1,
-    /// A broadleaf in the open country.
+    /// A broadleaf.
     Broadleaf = 2,
+    /// A fruit tree (in an orchard).
     Fruit = 3,
-    /// A slim tree on a stream's bank.
+    /// A tree on a stream's bank (alder, willow).
     Bank = 4,
     /// A cemetery's thuja or cypress column.
     Column = 5,
+    /// A conifer (spruce, pine).
+    Conifer = 6,
 }
 
 /// What a house is for the gardens.
@@ -265,10 +269,11 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 way: 0,
                 kind,
                 height,
+                width: 0.0,
                 points,
             });
         }
-        // A bush or two, sometimes a small tree, off the way to the door and the drive.
+        // A bush or two, off the way to the door and the drive.
         if !plot.farm && depth >= SHALLOWEST {
             let half = (hs1 - hs0) / 2.0;
             let centre = plot.gate.unwrap_or(mid);
@@ -278,23 +283,15 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 let s = centre + side * (1.5 + roll(id, 10 + k as u64) * (half - 1.5).max(0.0));
                 let t = 0.8 + roll(id, 20 + k as u64) * (depth - OFF_ROAD - 1.6).max(0.0);
                 let at = frame.at(s, hd0 - t);
-                let tree = depth > 5.0 && roll(id, 30 + k as u64) < 0.25;
                 let clear = map.road_at(at, 0.8, usize::MAX).is_none()
                     && map.house_at(at, 0.8, |_| false).is_none()
                     && !drives.near(&all, at, 1.2);
                 if clear {
                     made.plants.push(Plant {
                         at,
-                        kind: if tree {
-                            PlantKind::GardenTree
-                        } else {
-                            PlantKind::Bush
-                        },
-                        size: if tree {
-                            3.5 + 2.0 * roll(id, 40)
-                        } else {
-                            0.7 + 0.6 * roll(id, 41)
-                        },
+                        kind: PlantKind::Bush,
+                        size: 0.7 + 0.6 * roll(id, 41),
+                        crown: 0.0,
                     });
                 }
             }

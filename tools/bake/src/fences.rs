@@ -27,6 +27,8 @@ pub struct Fence {
     pub kind: FenceKind,
     /// Height above the ground (m).
     pub height: f64,
+    /// How thick it is (m; 0: its kind's, as the game draws it): the survey's hedges'.
+    pub width: f64,
     pub points: Vec<Point>,
 }
 
@@ -431,6 +433,7 @@ mod tests {
             way,
             kind: FenceKind::GuardRail,
             height: 0.75,
+            width: 0.0,
             points,
         };
         let fences = vec![
@@ -496,6 +499,7 @@ mod tests {
             way: 1,
             kind: FenceKind::GuardRail,
             height: 0.75,
+            width: 0.0,
             points,
         };
         let mut fences = vec![
@@ -523,6 +527,7 @@ mod tests {
             way: 1,
             kind: FenceKind::GuardRail,
             height: 0.75,
+            width: 0.0,
             points,
         };
         // One along the edge (2.95 m out: on it by less than 10 cm), one 2 m in for

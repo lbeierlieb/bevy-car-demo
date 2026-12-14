@@ -381,6 +381,8 @@ pub struct Plant {
     pub kind: PlantKind,
     /// Its height (m).
     pub size: f32,
+    /// Its crown's radius (m; 0: its kind's at its height): the survey's trees'.
+    pub crown: f32,
 }
 
 /// What a plant is (its byte in the map file).
@@ -397,6 +399,8 @@ pub enum PlantKind {
     Bank = 4,
     /// A narrow column of a conifer (a cemetery's thuja or cypress).
     Column = 5,
+    /// A conifer (a spruce or pine) in the open country, as the forest's.
+    Conifer = 6,
 }
 
 impl PlantKind {
@@ -408,6 +412,7 @@ impl PlantKind {
             Self::Fruit,
             Self::Bank,
             Self::Column,
+            Self::Conifer,
         ]
         .get(usize::from(byte))
         .copied()

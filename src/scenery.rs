@@ -1003,29 +1003,19 @@ mod tests {
         }
     }
 
-    /// What the open country's trees and hedges (the bake's `country.rs`) cost: the
+    /// What the survey's trees, bushes and hedges (the bake's `country.rs`) cost: the
     /// objects mesh (houses' simple level, fences, trees) of the densest chunk, the densest
     /// village chunk and the average open-country chunk (no houses), with and without
-    /// them (without: the plants not in a garden and the hedges standing in fields left
-    /// out), and the obstacle grid. `cargo test --profile release-dev open_country_costs
-    /// -- --ignored --nocapture`.
+    /// them (without: the plants and hedges with a width of their own left out), and the
+    /// obstacle grid. `cargo test --profile release-dev open_country_costs -- --ignored
+    /// --nocapture`.
     #[test]
     #[ignore]
     fn open_country_costs() {
-        use crate::terrain::PlantKind;
-        use crate::terrain::format::class::{FARMLAND, LAWN, MEADOW};
         let after = Terrain::baked();
         let mut before = after.clone();
-        let field = |c: u8| c == 0 || (FARMLAND..=MEADOW).contains(&c);
-        before.plants.retain(|p| match p.kind {
-            PlantKind::GardenTree => true,
-            PlantKind::Bush => after.land_class(p.at.x, p.at.y) == LAWN,
-            _ => false,
-        });
-        before.fences.retain(|f| {
-            f.kind != crate::fences::FenceKind::Hedge
-                || !f.points.iter().all(|p| field(after.land_class(p.x, p.y)))
-        });
+        before.plants.retain(|p| p.crown == 0.0);
+        before.fences.retain(|f| f.width == 0.0);
         let mut kinds = std::collections::BTreeMap::new();
         for p in &after.plants {
             *kinds.entry(format!("{:?}", p.kind)).or_insert(0) += 1;

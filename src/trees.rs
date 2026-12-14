@@ -1,6 +1,7 @@
 //! Low-poly trees scattered over the forest areas (and bushes over scrub), and the plants
-//! the bake placed (`Terrain::plants`: front gardens, the open country's avenues, banks,
-//! orchards and field trees); trunks are obstacles (see `obstacles.rs`), bushes aren't.
+//! the bake placed (`Terrain::plants`: the survey's trees and bushes outside the forests,
+//! front gardens' bushes, cemeteries' trees), each as tall and its crown as wide as the
+//! bake says; trunks are obstacles (see `obstacles.rs`), bushes aren't.
 //! Positions come from a jittered grid, kept clear of roads, streams, the placed things
 //! (`Terrain::things`) and a corridor under the power lines (`CORRIDOR_HV`). Trees are meshed
 //! per terrain chunk, so a whole forest costs a few draw calls: a mesh of their own
@@ -16,6 +17,8 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use crate::terrain::format::class::{FOREST, SCRUB};
 use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 
+/// A placed plant's crown is drawn this much narrower or wider than its kind's at most.
+const WIDE: (f32, f32) = (0.5, 2.0);
 /// Grid spacing for tree candidates (m); each is jittered within its grid cell.
 const SPACING: f32 = 7.0;
 /// Space kept free beside road edges (m).
@@ -105,6 +108,18 @@ impl Kind {
         }
     }
 
+    /// Its crown's radius at size 1 (m, the ring's).
+    fn crown(self) -> f32 {
+        match self {
+            Self::Bush => 1.0,
+            Self::Spruce => 2.4,
+            Self::Broadleaf => 2.6,
+            Self::Fruit => 2.4,
+            Self::Bank => 1.9,
+            Self::Column => 0.75,
+        }
+    }
+
     /// The bake's plant as one of these, and its height at size 1 (m).
     fn of_plant(kind: PlantKind) -> (Self, f32) {
         let kind = match kind {
@@ -113,6 +128,7 @@ impl Kind {
             PlantKind::Fruit => Self::Fruit,
             PlantKind::Bank => Self::Bank,
             PlantKind::Column => Self::Column,
+            PlantKind::Conifer => Self::Spruce,
         };
         (kind, kind.top())
     }
@@ -124,6 +140,8 @@ pub struct Tree {
     pub kind: Kind,
     /// Scale (about 1).
     pub size: f32,
+    /// How much wider its crown is than its kind's at its size.
+    wide: f32,
     /// Which colour, and how it's turned about its trunk.
     pick: usize,
     turn: f32,
@@ -174,10 +192,18 @@ impl Forest {
             let p = plant.at;
             let seed = k as u32 ^ 0x9e37;
             let (kind, height) = Kind::of_plant(plant.kind);
+            let size = plant.size / height;
+            // (A pentagon as big as the crown's disc reaches out 1.15 times its radius.)
+            let wide = if plant.crown > 0.0 {
+                (1.15 * plant.crown / (kind.crown() * size)).clamp(WIDE.0, WIDE.1)
+            } else {
+                1.0
+            };
             Tree {
                 ground: Vec3::new(p.x, terrain.sample(p.x, p.y).0, p.y),
                 kind,
-                size: plant.size / height,
+                size,
+                wide,
                 pick: (hash(seed) * 3.0) as usize % 3,
                 turn: hash(seed ^ 0x7e3f) * TAU,
             }
@@ -192,6 +218,7 @@ impl Forest {
                 ground: Vec3::new(p.x, terrain.sample(p.x, p.y).0, p.y),
                 kind,
                 size: 0.7 + 0.6 * hash(i ^ 0x5bd1),
+                wide: 1.0,
                 pick: (hash(i ^ 0x2c1b) * 3.0) as usize % 3,
                 turn: hash(i ^ 0x7e3f) * TAU,
             }
@@ -205,22 +232,16 @@ impl Forest {
             let Tree {
                 ground,
                 size,
+                wide,
                 pick,
                 turn,
                 ..
             } = tree;
+            let r = size * wide * tree.kind.crown();
             let mesh = &mut out.mesh;
             let first = mesh.positions.len();
             match tree.kind {
-                Kind::Bush => crown(
-                    mesh,
-                    ground,
-                    0.0,
-                    1.0 * size,
-                    2.0 * size,
-                    LEAVES[pick],
-                    turn,
-                ),
+                Kind::Bush => crown(mesh, ground, 0.0, r, 2.0 * size, LEAVES[pick], turn),
                 Kind::Spruce => {
                     // Spruce: a short trunk and one long cone.
                     trunk(mesh, ground, 2.0 * size, 0.25 * size, turn);
@@ -228,7 +249,7 @@ impl Forest {
                         mesh,
                         ground,
                         1.5 * size,
-                        2.4 * size,
+                        r,
                         15.0 * size,
                         NEEDLES[pick],
                         turn,
@@ -237,54 +258,22 @@ impl Forest {
                 Kind::Broadleaf => {
                     // Broadleaf: a taller trunk and a rounded crown.
                     trunk(mesh, ground, 5.0 * size, 0.3 * size, turn);
-                    crown(
-                        mesh,
-                        ground,
-                        4.0 * size,
-                        2.6 * size,
-                        10.0 * size,
-                        LEAVES[pick],
-                        turn,
-                    );
+                    crown(mesh, ground, 4.0 * size, r, 10.0 * size, LEAVES[pick], turn);
                 }
                 Kind::Fruit => {
                     // A fruit tree: a short trunk and a wide, low crown.
                     trunk(mesh, ground, 1.8 * size, 0.18 * size, turn);
-                    round_crown(
-                        mesh,
-                        ground,
-                        1.2 * size,
-                        2.4 * size,
-                        5.0 * size,
-                        ORCHARD[pick],
-                        turn,
-                    );
+                    round_crown(mesh, ground, 1.2 * size, r, 5.0 * size, ORCHARD[pick], turn);
                 }
                 Kind::Bank => {
                     // An alder or willow: a slim crown low down a tall trunk.
                     trunk(mesh, ground, 3.5 * size, 0.2 * size, turn);
-                    round_crown(
-                        mesh,
-                        ground,
-                        1.6 * size,
-                        1.9 * size,
-                        8.0 * size,
-                        BANK[pick],
-                        turn,
-                    );
+                    round_crown(mesh, ground, 1.6 * size, r, 8.0 * size, BANK[pick], turn);
                 }
                 Kind::Column => {
                     // A thuja or cypress: a slim dark column from near the ground.
                     trunk(mesh, ground, 0.8 * size, 0.15 * size, turn);
-                    round_crown(
-                        mesh,
-                        ground,
-                        0.3 * size,
-                        0.75 * size,
-                        8.0 * size,
-                        NEEDLES[pick],
-                        turn,
-                    );
+                    round_crown(mesh, ground, 0.3 * size, r, 8.0 * size, NEEDLES[pick], turn);
                 }
             }
             out.sway_from(first, &tree);
@@ -563,8 +552,8 @@ fn round_crown(
 mod tests {
     use super::*;
 
-    /// The open country's trees (the bake's `country.rs`) stand 2.5 m off every road for
-    /// cars' edge, out of water, forest and houses, and their trunks are obstacles.
+    /// The survey's trees (the bake's `country.rs`) stand 2.5 m off every road for cars'
+    /// edge, out of water, forest and houses, and their trunks are obstacles.
     #[test]
     fn the_open_countrys_trees_keep_out_and_are_obstacles() {
         let terrain = Terrain::baked();
@@ -572,7 +561,7 @@ mod tests {
             .filter(|p| {
                 matches!(
                     p.kind,
-                    PlantKind::Broadleaf | PlantKind::Fruit | PlantKind::Bank
+                    PlantKind::Broadleaf | PlantKind::Fruit | PlantKind::Bank | PlantKind::Conifer
                 )
             })
             .map(|p| p.at)

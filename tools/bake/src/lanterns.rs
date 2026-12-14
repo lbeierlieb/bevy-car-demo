@@ -370,6 +370,7 @@ pub fn cut_gaps(fences: Vec<Fence>, standing: &[(Point, f64)]) -> Vec<Fence> {
                 way: 0,
                 kind: fence.kind,
                 height: fence.height,
+                width: fence.width,
                 points,
             });
         }
@@ -433,6 +434,7 @@ mod tests {
             way: 0,
             kind: crate::fences::FenceKind::Metal,
             height: 1.2,
+            width: 0.0,
             points: (0..=20).map(|i| (i as f64 * 0.5, 2.0)).collect(),
         };
         let pole = Lantern {

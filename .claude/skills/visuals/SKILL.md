@@ -274,6 +274,10 @@ module's header has the rules (which roads, where not, which reflector faces who
   Per vertex: UV0 = height on its tree (0 at the trunk's foot, 1 at the top) and the
   tree's phase; UV1 = how far its top sways in a full gust (`Kind::sway`) and how
   quickly.
+- A placed plant (`Terrain::plants`) is drawn as tall as its size and, where the bake
+  gives its crown's radius (`Plant::crown`: the survey's trees), its crown that wide
+  (`Tree::wide`, within `WIDE` of its kind's); a `Conifer` is drawn as the forest's
+  spruce. A hedge of the survey's is as thick as its `Fence::width` (drawn and solid).
 - `wind::SwayMaterial` (`StandardMaterial` extended by `Sway`, uniforms at binding 100)
   has a vertex shader only, the same file for the main pass and the prepass (shadows;
   `@if(PREPASS_PIPELINE)` picks the imports). The offset is horizontal and grows with

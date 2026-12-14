@@ -16,6 +16,7 @@ dependencies = [
  "quick-xml",
  "tiff",
  "ureq",
+ "weezl",
 ]
 
 [[package]]

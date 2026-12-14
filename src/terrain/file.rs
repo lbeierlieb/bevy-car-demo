@@ -108,8 +108,8 @@ impl Terrain {
         r.take(4)?;
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
-        // roofs with solar panels.)
-        if !(40..=43).contains(&version) {
+        // roofs with solar panels, one of 43 no crowns' and hedges' widths.)
+        if !(40..=44).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -440,6 +440,7 @@ impl Terrain {
                 kind,
                 generated: byte & 0x80 != 0,
                 height,
+                width: 0.0,
                 points,
             });
         }
@@ -474,7 +475,12 @@ impl Terrain {
             if !(0.0..=30.0).contains(&size) {
                 return Err(format!("a plant {size} m tall"));
             }
-            plants.push(Plant { at, kind, size });
+            plants.push(Plant {
+                at,
+                kind,
+                size,
+                crown: 0.0,
+            });
         }
         // A lake chunk (always at full detail): its index, its vertices' levels (cm above
         // the base; all low bytes, then all high bytes; `u16::MAX`: none), their distances
@@ -617,6 +623,9 @@ impl Terrain {
         };
         if version >= 43 {
             solar_roofs(&mut r, &mut buildings)?;
+        }
+        if version >= 44 {
+            widths(&mut r, &mut plants, &mut fences)?;
         }
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let mut terrain = Self {
@@ -765,6 +774,28 @@ fn solar_roofs(r: &mut Bytes, buildings: &mut [Building]) -> Result<(), String> 
         let building = (buildings.get_mut(index))
             .ok_or_else(|| format!("no building {index} for solar panels"))?;
         building.solar = f32::from(share) / 255.0;
+    }
+    Ok(())
+}
+
+/// Per plant its crown's radius, per fence its thickness (m, f32; 0: its kind's).
+fn widths(r: &mut Bytes, plants: &mut [Plant], fences: &mut [Fence]) -> Result<(), String> {
+    for (what, count) in [("plants", plants.len()), ("fences", fences.len())] {
+        let listed = r.count(4)?;
+        if listed != count {
+            return Err(format!("{listed} widths for {count} {what}"));
+        }
+        for k in 0..count {
+            let width = r.f32()?;
+            if !(0.0..=30.0).contains(&width) {
+                return Err(format!("{what} {width} m wide"));
+            }
+            if what == "plants" {
+                plants[k].crown = width;
+            } else {
+                fences[k].width = width;
+            }
+        }
     }
     Ok(())
 }

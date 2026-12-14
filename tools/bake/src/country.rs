@@ -1,21 +1,26 @@
-//! The open country's trees and hedges, by rules: the map's tree rows, avenues, trees
-//! along stream banks, orchards, hedges and lone trees on field edges, big trees alone in
-//! meadows (each a function with its constants). Everything is hashed from OSM ids (or
-//! the road's place in the list where it has none), so the same map bakes the same
-//! plants.
+//! The trees, bushes and hedges outside the forests, from the survey's surface model
+//! (`canopy.rs`): each crown a tree (or a bush in the open country) where it really
+//! stands, as tall and its crown as wide as it is; each hedge a hedge (a fence of its
+//! own, solid) along its real line, as high and wide as it is. The game grows its own
+//! trees in forest and scrub, so nothing is placed there.
 //!
-//! Every tree keeps out of the same places (`Country::why_not`): roads for cars by their
-//! edge + `ROAD_EDGE`, paths, water, houses, fences, junctions of roads for cars
-//! (`JUNCTION`), bridges and their ends, the race grids and checkpoints of the events'
-//! file (`RACE`), forest and scrub (the game grows its own trees there), and the
-//! villages' land (most rules: also anything built up, as the traffic network judges it).
+//! Everything keeps out of the same places (`Country::why_not`): the map's edge, water,
+//! forest and scrub, roads for cars by their edge + `ROAD_EDGE` (`JUNCTION_EDGE` near a
+//! junction of roads for cars: AI drivers run wide there), paths, bridges and their ends,
+//! houses, the plots' drives and paths, the things and objects, pitches, cemeteries and
+//! solar parks (all as houses, `HOUSE`), fences, the race grids and checkpoints of the
+//! events' file (`RACE`), and (trees) the plants placed before. A crown whose tree can't
+//! stand is dropped (counted by why); a hedge loses the stretches that can't (cut there).
+//! The map's barriers win over a real hedge alongside them, a real hedge over the bake's
+//! own fences and hedges (`yield_to`).
 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::Point;
+use crate::canopy::{Crown, Hedge};
 use crate::fences::{Fence, FenceKind};
 use crate::format::class::{FARMLAND, FOREST, MEADOW, SCRUB, WATER};
-use crate::gardens::{Plant, PlantKind, point_id, roll};
+use crate::gardens::{Plant, PlantKind};
 use crate::roads::{Road, RoadKind};
 
 /// Land use classes: farmland and meadow.
@@ -23,6 +28,10 @@ const FIELDS: std::ops::RangeInclusive<u8> = FARMLAND..=MEADOW;
 
 /// Room kept beside a road for cars, from its edge (m): beyond the verge and the ditch.
 pub const ROAD_EDGE: f64 = 2.5;
+/// Within `JUNCTION` of a junction of roads for cars, this much (m): sight lines, and AI
+/// drivers running wide.
+pub const JUNCTION_EDGE: f64 = 6.0;
+pub const JUNCTION: f64 = 30.0;
 /// Beside a path (m).
 const PATH_EDGE: f64 = 1.0;
 /// Beside a waterway's water (m), whose edge is as far out as its bed reaches
@@ -31,89 +40,42 @@ const WATER_EDGE: f64 = 1.0;
 /// Beside a bridge, from its edge, and around its ends (m).
 const BRIDGE_EDGE: f64 = 6.0;
 const BRIDGE_END: f64 = 15.0;
-/// Around a junction of roads for cars (m): sight lines, and AI drivers running wide.
-pub const JUNCTION: f64 = 30.0;
 /// Around a race's grid spot or checkpoint (m): no tree in its run-off.
 pub const RACE: f64 = 10.0;
-/// Room from a house's walls (m), and from a fence or hedge (m).
-const HOUSE: f64 = 3.0;
+/// Room from a house's walls (and the drives', things' …), and from a fence (m).
+const HOUSE: f64 = 2.0;
 const FENCE: f64 = 1.5;
-/// Built up (as the traffic network's rule): this many houses within this far (m).
-const BUILT_RADIUS: f64 = 90.0;
-const BUILT_HOUSES: usize = 8;
+/// Trees' trunks keep this far from each other (m).
+pub const SPACING: f64 = 1.5;
 
-/// Stream banks: trees in runs this long (m), a run planted with this chance (the rest are
-/// gaps), a tree this far apart along each bank (m), this far beyond the water's edge (m),
-/// a bush instead of a tree with this chance; trees and bushes this tall (m).
-const BANK_RUN: (f64, f64) = (50.0, 200.0);
-const BANK_COVER: f64 = 0.6;
-const BANK_STEP: (f64, f64) = (8.0, 14.0);
-const BANK_OFF: (f64, f64) = (1.2, 3.0);
-const BANK_BUSH: f64 = 0.2;
-const BANK_TREE_SIZE: (f64, f64) = (6.0, 10.0);
-const BANK_BUSH_SIZE: (f64, f64) = (1.5, 3.0);
+/// A crown under this high is a bush (m), placed in the open country only (fields,
+/// meadows, unclassed land, orchards: the gardens have their own).
+pub const BUSH_TALLEST: f32 = 2.5;
+/// A tree's crown is this wide at least, for its height: a narrower one is a pole, a mast
+/// or a lamp.
+const THINNEST: f32 = 0.08;
+/// A conifer's top stands this far over its crown round it (m, `Crown::drop`) at least,
+/// and its crown is this narrow for its height at most.
+const CONIFER_DROP: f32 = 1.0;
+const CONIFER_WIDEST: f32 = 0.3;
+/// Within this far of a waterway's water (m) a broadleaf is a bank's (alder, willow).
+const BANK_NEAR: f64 = 6.0;
+/// The heights and crowns' radii the game draws (m).
+const TALLEST: f32 = 30.0;
+const CROWN: (f32, f32) = (0.3, 15.0);
 
-/// Avenues: this share of the secondary, tertiary and unclassified roads' and paved
-/// tracks' ways outside villages, trees on both sides of this share of them (else on
-/// one), every 12-18 m (the same along a way), jittered along, this far beyond the
-/// road's edge (m); broadleaf this tall along the bigger roads, fruit trees along the
-/// small ones (m).
-const AVENUE_SHARE: f64 = 0.3;
-const AVENUE_BOTH: f64 = 0.7;
-const AVENUE_STEP: (f64, f64) = (12.0, 18.0);
-const AVENUE_JITTER: f64 = 1.5;
-const AVENUE_OFF: (f64, f64) = (2.6, 3.5);
-const AVENUE_BROADLEAF: (f64, f64) = (8.0, 12.0);
-const AVENUE_FRUIT: (f64, f64) = (4.5, 6.0);
-
-/// The map's tree rows (`natural=tree_row`): a broadleaf this far apart (m), jittered
-/// along, this tall (m).
-const ROW_STEP: f64 = 10.0;
-const ROW_JITTER: f64 = 1.0;
-const ROW_SIZE: (f64, f64) = (7.0, 11.0);
-
-/// Orchards (`landuse=orchard`): fruit trees on a square grid this wide (m) along the
-/// outline's longest edge, this far inside it at least (m), this share missing; this
-/// tall (m).
-const ORCHARD_GRID: f64 = 8.0;
-const ORCHARD_INSIDE: f64 = 3.0;
-const ORCHARD_MISSING: f64 = 0.05;
-const ORCHARD_SIZE: (f64, f64) = (4.0, 5.5);
-
-/// Field edges (the sides of a field's outline, split where it turns more than
-/// `SIDE_TURN`, at least `SIDE_SHORTEST` long, with another field or a track beyond):
-/// a hedge on this share of them, this high (m), this long (m; at most the side's
-/// length), its points this far apart (m), kept this far from another hedge (m); on the
-/// others a lone broadleaf about every `EDGE_TREE_EVERY` m, this tall (m), no other
-/// within `EDGE_TREE_ROOM` (m). Points near a road are pushed into the field, at most
-/// `PUSH` (m); where that isn't enough (a track crossing) there's a gap.
-const SIDE_TURN: f64 = 25.0;
-const SIDE_SHORTEST: f64 = 20.0;
-const HEDGE_SHARE: f64 = 0.2;
-const HEDGE_HEIGHT: (f64, f64) = (0.9, 2.0);
-const HEDGE_LENGTH: (f64, f64) = (30.0, 150.0);
+/// A hedge is sampled this often (m), kept in runs this long at least (m), as high and as
+/// wide as these (m).
 const HEDGE_STEP: f64 = 2.0;
-/// As thick as the game draws a hedge (m).
-const HEDGE_THICKNESS: f64 = 0.9;
-const HEDGE_ROOM: f64 = 4.0;
-const EDGE_TREE_EVERY: f64 = 100.0;
-const EDGE_TREE_SIZE: (f64, f64) = (8.0, 13.0);
-const EDGE_TREE_ROOM: f64 = 50.0;
-const PUSH: f64 = 6.0;
-/// Beyond a side, this far out, another field; or a track this near (m).
-const BEYOND: f64 = 6.0;
-const TRACK_NEAR: f64 = 8.0;
+const HEDGE_SHORTEST: f64 = 4.0;
+const HEDGE_HEIGHT: (f32, f32) = (0.8, 5.0);
+const HEDGE_WIDTH: (f32, f32) = (0.6, 4.0);
+/// The bake's own fences yield where a real hedge runs this near (m, beyond its half
+/// width), and keep runs this long at least (m).
+const YIELD: f64 = 1.5;
+const YIELD_SHORTEST: f64 = 4.0;
 
-/// Field trees: one candidate per square this wide (m) in a meadow, kept if it's this far
-/// inside its outline (m); this tall (m).
-const FIELD_TREE_CELL: f64 = 200.0;
-const FIELD_TREE_INSIDE: f64 = 15.0;
-const FIELD_TREE_SIZE: (f64, f64) = (12.0, 15.0);
-
-/// Trees keep this far from each other (m).
-const SPACING: f64 = 3.0;
-
-/// Why a place can't have a tree (for the counts and the conflicts file).
+/// Why a place can't have a tree (for the counts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
     Edge,
@@ -125,85 +87,40 @@ pub enum Why {
     Junction,
     Race,
     Forest,
-    Village,
     Crowded,
-}
-
-/// What a field is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldKind {
-    Farmland,
-    Meadow,
-    Orchard,
-}
-
-impl FieldKind {
-    pub fn of(tags: &crate::Tags) -> Option<Self> {
-        let tag = |k: &str| tags.get(k).map(String::as_str);
-        match (tag("landuse"), tag("natural")) {
-            (Some("farmland"), _) => Some(Self::Farmland),
-            (Some("orchard"), _) => Some(Self::Orchard),
-            (Some("meadow" | "grass"), _) | (_, Some("grassland")) => Some(Self::Meadow),
-            _ => None,
-        }
-    }
-}
-
-/// A field's outline (rings filled even-odd, as land use).
-pub struct Field<'a> {
-    pub id: i64,
-    pub kind: FieldKind,
-    pub rings: &'a [Vec<Point>],
+    /// A low crown in a garden or a village (the gardens' bushes are their own).
+    Garden,
+    /// Too narrow for its height: a pole, a mast, a lamp.
+    Thin,
 }
 
 /// What the rules see of the map.
 pub struct Land<'a> {
     pub roads: &'a [Road],
-    /// Per road, its OSM way (0: none, a sidewalk).
-    pub ways: &'a [i64],
     pub houses: &'a [&'a [Point]],
-    /// The plots' drives and paths (kept off as houses are, but no part of a village).
+    /// Kept off as houses are: the plots' drives and paths, the things and objects,
+    /// pitches, cemeteries, solar parks.
     pub drives: &'a [&'a [Point]],
     pub fences: &'a [Fence],
     /// The land use class at a point.
     pub class: &'a dyn Fn(Point) -> u8,
     /// Whether a lake (or its ring, where the game draws its water too) is at a point.
     pub lake: &'a dyn Fn(Point) -> bool,
-    /// Whether a place is far enough in from the map's edge for a tree (`RIM` + 5 m).
+    /// Whether a place is far enough in from the map's edge (`RIM` + 5 m).
     pub inside: &'a dyn Fn(Point) -> bool,
     /// The race grids' spots and checkpoints.
     pub races: &'a [Point],
-    /// Plants already placed (the gardens').
+    /// Plants already placed (the gardens', the cemeteries').
     pub plants: &'a [Plant],
-    /// The map's tree rows: way id, points.
-    pub tree_rows: &'a [(i64, Vec<Point>)],
-    pub fields: &'a [Field<'a>],
+    /// The orchards' outlines (rings filled even-odd).
+    pub orchards: &'a [Vec<Vec<Point>>],
 }
 
-/// An avenue that lost most of its trees in the open country to keep-outs (for the
-/// conflicts file): where (its middle), its way, how many trees it was to have, how many
-/// of them in the open country (not in villages or forest), and why they weren't planted.
-pub struct Loss {
-    pub at: Point,
-    pub way: i64,
-    pub planned: usize,
-    pub open: usize,
-    pub why: BTreeMap<Why, usize>,
-}
-
-/// An avenue that was to have this many trees in the open country, and lost half or
-/// more, is listed.
-const LOSS_LEAST: usize = 8;
-
-/// The plants placed, and per rule how many.
+/// The trees and bushes placed, how many of each kind, and how many crowns each keep-out
+/// took.
 pub struct Placed {
     pub plants: Vec<Plant>,
-    /// The field edges' hedges.
-    pub hedges: Vec<Fence>,
-    pub losses: Vec<Loss>,
-    /// (rule, trees, bushes).
-    pub counts: Vec<(&'static str, usize, usize)>,
-    /// How many places each keep-out took.
+    pub kinds: BTreeMap<String, usize>,
     pub dropped: BTreeMap<Why, usize>,
 }
 
@@ -247,96 +164,43 @@ fn to_segment(p: Point, a: Point, b: Point) -> f64 {
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
 }
 
-fn lerp((lo, hi): (f64, f64), t: f64) -> f64 {
-    lo + (hi - lo) * t
+fn bounds(points: &[Point]) -> (Point, Point) {
+    points.iter().fold(
+        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
+        |(lo, hi), p| {
+            (
+                (lo.0.min(p.0), lo.1.min(p.1)),
+                (hi.0.max(p.0), hi.1.max(p.1)),
+            )
+        },
+    )
 }
 
-/// A polyline walked by length: the point and its direction (unit) at `s` metres.
-struct Walk<'a> {
-    points: &'a [Point],
-    along: Vec<f64>,
+fn inside_rings(rings: &[Vec<Point>], p: Point) -> bool {
+    rings
+        .iter()
+        .filter(|r| crate::terrain::inside(r, p))
+        .count()
+        % 2
+        == 1
 }
-
-impl<'a> Walk<'a> {
-    fn new(points: &'a [Point]) -> Self {
-        let mut along = vec![0.0];
-        for w in points.windows(2) {
-            along.push(along.last().unwrap() + distance(w[0], w[1]));
-        }
-        Self { points, along }
-    }
-
-    fn length(&self) -> f64 {
-        *self.along.last().unwrap()
-    }
-
-    /// The point at `s`, its direction, and the segment it's on.
-    fn at(&self, s: f64) -> (Point, Point, usize) {
-        let i = self
-            .along
-            .partition_point(|&a| a <= s)
-            .clamp(1, self.points.len() - 1)
-            - 1;
-        let (a, b) = (self.points[i], self.points[i + 1]);
-        let len = (self.along[i + 1] - self.along[i]).max(1e-9);
-        let t = ((s - self.along[i]) / len).clamp(0.0, 1.0);
-        let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
-        ((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), dir, i)
-    }
-}
-
-/// Which keep-outs a rule obeys.
-#[derive(Clone, Copy)]
-struct Rule {
-    /// Not on the villages' land (residential, paved, gardens) nor anywhere built up.
-    outside_villages: bool,
-}
-
-const OPEN: Rule = Rule {
-    outside_villages: true,
-};
-/// What the map says (tree rows) or the villages' edges have (orchards).
-const ANYWHERE: Rule = Rule {
-    outside_villages: false,
-};
 
 /// The map's keep-outs, and the plants placed so far.
 struct Country<'a> {
     land: &'a Land<'a>,
     /// Road segments: (road, segment).
     roads: Index<(usize, usize)>,
-    /// Bridge ends.
     bridge_ends: Vec<Point>,
     houses: Index<usize>,
     fences: Index<(usize, usize)>,
     junctions: Index<Point>,
     races: Index<Point>,
-    /// The houses' centres, for the built-up rule.
-    centres: Index<Point>,
-    /// The plants placed (gardens' first), by cell.
+    /// The plants placed (the gardens' first), by cell.
     plants: Index<Point>,
-    placed: Vec<Plant>,
-    dropped: BTreeMap<Why, usize>,
-    hedges: Vec<Fence>,
-    losses: Vec<Loss>,
-    /// The hedges' points, and the lone edge trees.
-    hedge_points: Index<Point>,
-    edge_trees: Index<Point>,
 }
 
 impl<'a> Country<'a> {
     fn new(land: &'a Land<'a>) -> Self {
-        let bounds = |points: &[Point]| {
-            points.iter().fold(
-                ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-                |(lo, hi), p| {
-                    (
-                        (lo.0.min(p.0), lo.1.min(p.1)),
-                        (hi.0.max(p.0), hi.1.max(p.1)),
-                    )
-                },
-            )
-        };
         let mut roads = Index::new();
         let mut bridge_ends = Vec::new();
         // Junctions: nodes of roads for cars with three ways out or more.
@@ -346,7 +210,7 @@ impl<'a> Country<'a> {
             for i in 0..n - 1 {
                 let (lo, hi) = bounds(&road.points[i..=i + 1]);
                 let reach = road.widths[i].max(road.widths[i + 1]) / 2.0 + BRIDGE_EDGE;
-                roads.add(lo, hi, reach, (r, i));
+                roads.add(lo, hi, reach + f64::from(HEDGE_WIDTH.1), (r, i));
             }
             if road.path || road.kind == RoadKind::Water {
                 continue;
@@ -369,25 +233,18 @@ impl<'a> Country<'a> {
         }
         let mut races = Index::new();
         for &p in land.races {
-            races.add(p, p, RACE, p);
+            races.add(p, p, RACE + f64::from(HEDGE_WIDTH.1), p);
         }
         let mut houses = Index::new();
-        let mut centres = Index::new();
-        for (h, outline) in land.houses.iter().enumerate() {
+        for (h, outline) in land.houses.iter().chain(land.drives).enumerate() {
             let (lo, hi) = bounds(outline);
-            houses.add(lo, hi, HOUSE, h);
-            let c = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
-            centres.add(c, c, BUILT_RADIUS, c);
-        }
-        for (k, outline) in land.drives.iter().enumerate() {
-            let (lo, hi) = bounds(outline);
-            houses.add(lo, hi, HOUSE, land.houses.len() + k);
+            houses.add(lo, hi, HOUSE + f64::from(HEDGE_WIDTH.1), h);
         }
         let mut fences = Index::new();
         for (f, fence) in land.fences.iter().enumerate() {
             for i in 0..fence.points.len().saturating_sub(1) {
                 let (lo, hi) = bounds(&fence.points[i..=i + 1]);
-                fences.add(lo, hi, FENCE, (f, i));
+                fences.add(lo, hi, FENCE + f64::from(HEDGE_WIDTH.1), (f, i));
             }
         }
         let mut country = Self {
@@ -398,14 +255,7 @@ impl<'a> Country<'a> {
             fences,
             junctions,
             races,
-            centres,
             plants: Index::new(),
-            placed: Vec::new(),
-            dropped: BTreeMap::new(),
-            hedges: Vec::new(),
-            losses: Vec::new(),
-            hedge_points: Index::new(),
-            edge_trees: Index::new(),
         };
         for plant in land.plants {
             country.plants.add(plant.at, plant.at, SPACING, plant.at);
@@ -413,16 +263,9 @@ impl<'a> Country<'a> {
         country
     }
 
-    fn built_up(&self, p: Point) -> bool {
-        // The centres are in every cell within `BUILT_RADIUS` of theirs.
-        (self.centres.near(p).iter())
-            .filter(|c| distance(**c, p) < BUILT_RADIUS)
-            .count()
-            >= BUILT_HOUSES
-    }
-
-    /// Why a tree can't stand at `p` under `rule`, if it can't.
-    fn why_not(&self, p: Point, rule: Rule) -> Option<Why> {
+    /// Why a trunk (`half` 0) or a hedge `half` wide on each side can't stand at `p`, if
+    /// it can't.
+    fn why_not(&self, p: Point, half: f64) -> Option<Why> {
         let land = self.land;
         if !(land.inside)(p) {
             return Some(Why::Edge);
@@ -433,18 +276,17 @@ impl<'a> Country<'a> {
         match (land.class)(p) {
             WATER => return Some(Why::Water),
             FOREST | SCRUB => return Some(Why::Forest),
-            c if rule.outside_villages && !FIELDS.contains(&c) && c != 0 => {
-                return Some(Why::Village);
-            }
             _ => {}
         }
+        // (The nearest edge of a road for cars, for the junctions' rule.)
+        let mut road_edge = f64::MAX;
         for &(r, i) in self.roads.near(p) {
             let road = &land.roads[r];
-            let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
-            let d = to_segment(p, road.points[i], road.points[i + 1]) - half;
+            let wide = road.widths[i].max(road.widths[i + 1]) / 2.0;
+            let d = to_segment(p, road.points[i], road.points[i + 1]) - wide - half;
             let (room, why) = if road.kind == RoadKind::Water {
                 (
-                    WATER_EDGE + crate::water::reach(2.0 * half) - half,
+                    WATER_EDGE + crate::water::reach(2.0 * wide) - wide,
                     Why::Water,
                 )
             } else if road.path {
@@ -452,535 +294,220 @@ impl<'a> Country<'a> {
             } else if road.bridge {
                 (BRIDGE_EDGE, Why::Bridge)
             } else {
+                road_edge = road_edge.min(d);
                 (ROAD_EDGE, Why::Road)
             };
             if d < room {
                 return Some(why);
             }
         }
-        if self
-            .bridge_ends
-            .iter()
-            .any(|&e| distance(e, p) < BRIDGE_END)
-        {
+        if (self.bridge_ends.iter()).any(|&e| distance(e, p) < BRIDGE_END + half) {
             return Some(Why::Bridge);
         }
         for &h in self.houses.near(p) {
-            let o = land
-                .houses
-                .get(h)
-                .copied()
-                .unwrap_or_else(|| land.drives[h - land.houses.len()]);
-            let near = (0..o.len()).any(|i| to_segment(p, o[i], o[(i + 1) % o.len()]) < HOUSE);
+            let o =
+                (land.houses.get(h).copied()).unwrap_or_else(|| land.drives[h - land.houses.len()]);
+            let n = o.len();
+            let near = (0..n).any(|i| to_segment(p, o[i], o[(i + 1) % n]) < HOUSE + half);
             if near || crate::terrain::inside(o, p) {
                 return Some(Why::House);
             }
         }
         for &(f, i) in self.fences.near(p) {
             let points = &land.fences[f].points;
-            if to_segment(p, points[i], points[i + 1]) < FENCE {
+            if to_segment(p, points[i], points[i + 1]) < FENCE + half {
                 return Some(Why::Fence);
             }
         }
-        if self
-            .junctions
-            .near(p)
-            .iter()
-            .any(|&j| distance(j, p) < JUNCTION)
+        if road_edge < JUNCTION_EDGE
+            && (self.junctions.near(p).iter()).any(|&j| distance(j, p) < JUNCTION)
         {
             return Some(Why::Junction);
         }
-        if self.races.near(p).iter().any(|&j| distance(j, p) < RACE) {
+        if (self.races.near(p).iter()).any(|&j| distance(j, p) < RACE + half) {
             return Some(Why::Race);
         }
-        if rule.outside_villages && self.built_up(p) {
-            return Some(Why::Village);
-        }
-        if self
-            .plants
-            .near(p)
-            .iter()
-            .any(|&q| distance(q, p) < SPACING)
-        {
-            return Some(Why::Crowded);
-        }
         None
     }
 
-    /// The road for cars (its kind and class) whose edge is within `room` of `p`, if any.
-    fn road_near(&self, p: Point, room: f64) -> Option<&Road> {
-        self.roads.near(p).iter().find_map(|&(r, i)| {
+    /// Whether a waterway's water is within `room` of `p`.
+    fn by_water(&self, p: Point, room: f64) -> bool {
+        self.roads.near(p).iter().any(|&(r, i)| {
             let road = &self.land.roads[r];
-            let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
-            let d = to_segment(p, road.points[i], road.points[i + 1]) - half;
-            (!road.path && road.kind != RoadKind::Water && d < room).then_some(road)
+            let wide = road.widths[i].max(road.widths[i + 1]);
+            road.kind == RoadKind::Water
+                && to_segment(p, road.points[i], road.points[i + 1])
+                    < crate::water::reach(wide) + room
         })
     }
+}
 
-    /// `p` moved along `inward` until it's `room` off every road's edge (at most `PUSH`).
-    fn pushed(&self, p: Point, inward: Point, room: f64) -> Option<Point> {
-        let mut t = 0.0;
-        while t <= PUSH {
-            let q = (p.0 + inward.0 * t, p.1 + inward.1 * t);
-            if self.road_near(q, room).is_none() {
-                return Some(q);
-            }
-            t += 0.5;
-        }
-        None
-    }
-
-    /// Plants a tree or bush at `p` if it may stand there; why not otherwise.
-    fn plant(&mut self, p: Point, kind: PlantKind, size: f64, rule: Rule) -> Result<(), Why> {
-        if let Some(why) = self.why_not(p, rule) {
-            *self.dropped.entry(why).or_default() += 1;
-            return Err(why);
-        }
-        self.plants.add(p, p, SPACING, p);
-        self.placed.push(Plant { at: p, kind, size });
-        Ok(())
-    }
-
-    /// The trees and bushes planted since `from`.
-    fn counted(&self, from: usize) -> (usize, usize) {
-        let new = &self.placed[from..];
-        let bushes = new.iter().filter(|p| p.kind == PlantKind::Bush).count();
-        (new.len() - bushes, bushes)
-    }
-
-    /// An id for road `r`: its way's, else one from its first point (`point_id`).
-    fn way(&self, r: usize) -> u64 {
-        match self.land.ways[r] {
-            0 => point_id(self.land.roads[r].points[0]) | 1 << 61,
-            id => id as u64,
-        }
-    }
-
-    /// The map's tree rows: a broadleaf every 10 m.
-    fn tree_rows(&mut self) {
-        for (id, points) in self.land.tree_rows {
-            if points.len() < 2 {
-                continue;
-            }
-            let id = *id as u64;
-            let walk = Walk::new(points);
-            let mut s = ROW_STEP / 2.0;
-            let mut k = 0;
-            while s < walk.length() {
-                let jitter = (2.0 * roll(id, k * 2) - 1.0) * ROW_JITTER;
-                let (p, ..) = walk.at((s + jitter).clamp(0.0, walk.length()));
-                let size = lerp(ROW_SIZE, roll(id, k * 2 + 1));
-                let _ = self.plant(p, PlantKind::Broadleaf, size, ANYWHERE);
-                s += ROW_STEP;
-                k += 1;
-            }
-        }
-    }
-
-    /// Orchards: fruit trees on a grid along each one's longest edge.
-    fn orchards(&mut self) {
-        let land = self.land;
-        for field in land.fields.iter().filter(|f| f.kind == FieldKind::Orchard) {
-            let Some(outer) = field.rings.iter().max_by_key(|r| r.len()) else {
-                continue;
-            };
-            let n = outer.len();
-            if n < 3 {
-                continue;
-            }
-            let longest = (0..n)
-                .max_by(|&a, &b| {
-                    let len = |i: usize| distance(outer[i], outer[(i + 1) % n]);
-                    len(a).total_cmp(&len(b))
-                })
-                .unwrap();
-            let (a, b) = (outer[longest], outer[(longest + 1) % n]);
-            let len = distance(a, b).max(1e-9);
-            let u = ((b.0 - a.0) / len, (b.1 - a.1) / len);
-            let v = (-u.1, u.0);
-            // The grid's extent along u and v.
-            let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-            for p in field.rings.iter().flatten() {
-                let d = (p.0 - a.0, p.1 - a.1);
-                let (pu, pv) = (d.0 * u.0 + d.1 * u.1, d.0 * v.0 + d.1 * v.1);
-                lo = (lo.0.min(pu), lo.1.min(pv));
-                hi = (hi.0.max(pu), hi.1.max(pv));
-            }
-            let inside = |p: Point| {
-                field
-                    .rings
-                    .iter()
-                    .filter(|r| crate::terrain::inside(r, p))
-                    .count()
-                    % 2
-                    == 1
-            };
-            let edge = |p: Point| {
-                field
-                    .rings
-                    .iter()
-                    .flat_map(|r| {
-                        (0..r.len()).map(move |i| to_segment(p, r[i], r[(i + 1) % r.len()]))
-                    })
-                    .fold(f64::MAX, f64::min)
-            };
-            let id = field.id as u64;
-            // Rows start ORCHARD_INSIDE off the longest edge, whichever side the orchard is.
-            let first = |lo: f64| (lo / ORCHARD_GRID).floor() * ORCHARD_GRID;
-            let mut gv = first(lo.1) + ORCHARD_INSIDE.rem_euclid(ORCHARD_GRID);
-            let mut row = 0u64;
-            while gv <= hi.1 {
-                let mut gu = first(lo.0) + ORCHARD_INSIDE;
-                let mut column = 0u64;
-                while gu <= hi.0 {
-                    let p = (a.0 + u.0 * gu + v.0 * gv, a.1 + u.1 * gu + v.1 * gv);
-                    let salt = row << 24 | column;
-                    if inside(p)
-                        && edge(p) >= ORCHARD_INSIDE
-                        && roll(id, salt * 2) >= ORCHARD_MISSING
-                    {
-                        let size = lerp(ORCHARD_SIZE, roll(id, salt * 2 + 1));
-                        let _ = self.plant(p, PlantKind::Fruit, size, ANYWHERE);
-                    }
-                    gu += ORCHARD_GRID;
-                    column += 1;
-                }
-                gv += ORCHARD_GRID;
-                row += 1;
-            }
-        }
-    }
-
-    /// Field edges: hedges on some, a lone tree now and then on the others.
-    fn field_edges(&mut self) {
-        let land = self.land;
-        for field in land.fields.iter() {
-            if field.kind == FieldKind::Orchard {
-                continue;
-            }
-            let inside = |p: Point| {
-                (field.rings.iter())
-                    .filter(|r| crate::terrain::inside(r, p))
-                    .count()
-                    % 2
-                    == 1
-            };
-            for (k, ring) in field.rings.iter().enumerate() {
-                let mut ring = ring.clone();
-                if ring.len() > 1 && ring.first() == ring.last() {
-                    ring.pop();
-                }
-                for (j, side) in sides(&ring).into_iter().enumerate() {
-                    let id = (field.id as u64).wrapping_mul(31) ^ ((k as u64) << 40 | j as u64);
-                    self.field_side(&side, id, &inside);
-                }
-            }
-        }
-    }
-
-    /// One side of a field: a hedge or lone trees, if there's a field or a track beyond.
-    fn field_side(&mut self, side: &[Point], id: u64, inside: &dyn Fn(Point) -> bool) {
-        let walk = Walk::new(side);
-        let length = walk.length();
-        if length < SIDE_SHORTEST {
-            return;
-        }
-        // Which way is into the field, and what's beyond, at a few places along.
-        let (c, dir, _) = walk.at(length / 2.0);
-        let normal = (-dir.1, dir.0);
-        let probe = (c.0 + normal.0, c.1 + normal.1);
-        let sign = if inside(probe) { 1.0 } else { -1.0 };
-        let beyond_ok = (1..4)
-            .filter(|&q| {
-                let (p, dir, _) = walk.at(length * q as f64 / 4.0);
-                let out = (dir.1 * sign, -dir.0 * sign);
-                let far = (p.0 + out.0 * BEYOND, p.1 + out.1 * BEYOND);
-                FIELDS.contains(&(self.land.class)(far))
-                    || self
-                        .road_near(p, TRACK_NEAR)
-                        .is_some_and(|r| r.facts.class == 9)
+/// The survey's crowns (local metres) as trees and bushes where they may stand.
+pub fn trees(land: &Land, crowns: &[Crown]) -> Placed {
+    let mut country = Country::new(land);
+    let mut placed = Placed {
+        plants: Vec::new(),
+        kinds: BTreeMap::new(),
+        dropped: BTreeMap::new(),
+    };
+    let orchard = |p: Point| land.orchards.iter().any(|o| inside_rings(o, p));
+    for crown in crowns {
+        let p = crown.at;
+        let height = crown.height.min(TALLEST);
+        let bush = height < BUSH_TALLEST;
+        let open = || {
+            let c = (land.class)(p);
+            c == 0 || FIELDS.contains(&c) || orchard(p)
+        };
+        let why = if !bush && crown.radius < THINNEST * height {
+            Some(Why::Thin)
+        } else if bush && !open() {
+            Some(Why::Garden)
+        } else {
+            country.why_not(p, 0.0).or_else(|| {
+                (country.plants.near(p).iter())
+                    .any(|&q| distance(q, p) < SPACING)
+                    .then_some(Why::Crowded)
             })
-            .count()
-            >= 2;
-        if !beyond_ok {
-            return;
+        };
+        if let Some(why) = why {
+            *placed.dropped.entry(why).or_default() += 1;
+            continue;
         }
-        let inward_at = |dir: Point| (-dir.1 * sign, dir.0 * sign);
-        if roll(id, 1) < HEDGE_SHARE {
-            let hedge = lerp(HEDGE_LENGTH, roll(id, 2)).min(length);
-            let start = roll(id, 3) * (length - hedge);
-            let height = lerp(HEDGE_HEIGHT, roll(id, 4));
-            let half = HEDGE_THICKNESS / 2.0;
-            let (mut run, mut runs) = (Vec::new(), Vec::new());
-            let mut s = start;
-            while s <= start + hedge {
-                let (p, dir, _) = walk.at(s);
-                let keep = self
-                    .pushed(p, inward_at(dir), ROAD_EDGE + half)
-                    .filter(|&q| self.why_not(q, OPEN).is_none())
-                    .filter(|&q| {
-                        (self.hedge_points.near(q).iter()).all(|&h| distance(h, q) >= HEDGE_ROOM)
-                    });
-                match keep {
-                    Some(q) => run.push(q),
-                    None if run.len() >= 3 => runs.push(std::mem::take(&mut run)),
-                    None => run.clear(),
-                }
-                s += HEDGE_STEP;
+        let kind = if bush {
+            PlantKind::Bush
+        } else if crown.drop >= CONIFER_DROP && crown.radius <= CONIFER_WIDEST * height {
+            PlantKind::Conifer
+        } else if orchard(p) {
+            PlantKind::Fruit
+        } else if country.by_water(p, BANK_NEAR) {
+            PlantKind::Bank
+        } else {
+            PlantKind::Broadleaf
+        };
+        country.plants.add(p, p, SPACING, p);
+        *placed.kinds.entry(format!("{kind:?}")).or_default() += 1;
+        placed.plants.push(Plant {
+            at: p,
+            kind,
+            size: f64::from(height),
+            crown: f64::from(crown.radius.clamp(CROWN.0, CROWN.1)),
+        });
+    }
+    placed
+}
+
+/// The trees that may still stand where they are (checked again on a later `land`), and
+/// how many each keep-out took.
+pub fn keep(land: &Land, plants: Vec<Plant>) -> (Vec<Plant>, BTreeMap<Why, usize>) {
+    let country = Country::new(land);
+    let mut dropped = BTreeMap::new();
+    let kept = (plants.into_iter())
+        .filter(|p| match country.why_not(p.at, 0.0) {
+            Some(why) => {
+                *dropped.entry(why).or_default() += 1;
+                false
             }
-            if run.len() >= 3 {
-                runs.push(run);
-            }
-            for points in runs {
-                for &q in &points {
-                    self.hedge_points.add(q, q, HEDGE_ROOM, q);
+            None => true,
+        })
+        .collect();
+    (kept, dropped)
+}
+
+/// The survey's hedges (local metres) as hedges where they may stand, cut where they
+/// can't (`land.fences`: the map's barriers, which win); and how many of their points
+/// each keep-out took.
+pub fn hedges(land: &Land, hedges: &[Hedge]) -> (Vec<Fence>, BTreeMap<Why, usize>) {
+    let country = Country::new(land);
+    let mut out = Vec::new();
+    let mut dropped = BTreeMap::new();
+    for hedge in hedges {
+        let width = hedge.width.clamp(HEDGE_WIDTH.0, HEDGE_WIDTH.1);
+        let half = f64::from(width) / 2.0;
+        let mut run: Vec<Point> = Vec::new();
+        let mut runs = Vec::new();
+        for p in resampled(&hedge.points, HEDGE_STEP) {
+            match country.why_not(p, half) {
+                None => run.push(p),
+                Some(why) => {
+                    *dropped.entry(why).or_default() += 1;
+                    runs.push(std::mem::take(&mut run));
                 }
-                self.hedges.push(Fence {
+            }
+        }
+        runs.push(run);
+        for points in runs {
+            if length(&points) >= HEDGE_SHORTEST {
+                out.push(Fence {
                     way: 0,
                     kind: FenceKind::Hedge,
-                    height,
+                    height: f64::from(hedge.height.clamp(HEDGE_HEIGHT.0, HEDGE_HEIGHT.1)),
+                    width: f64::from(width),
                     points,
                 });
             }
-            return;
-        }
-        let mut s = roll(id, 5) * EDGE_TREE_EVERY;
-        let mut k = 0;
-        while s < length {
-            let (p, dir, _) = walk.at(s);
-            if let Some(q) = self.pushed(p, inward_at(dir), ROAD_EDGE)
-                && (self.edge_trees.near(q).iter()).all(|&t| distance(t, q) >= EDGE_TREE_ROOM)
-            {
-                let size = lerp(EDGE_TREE_SIZE, roll(id, 6 + k));
-                if self.plant(q, PlantKind::Broadleaf, size, OPEN).is_ok() {
-                    self.edge_trees.add(q, q, EDGE_TREE_ROOM, q);
-                }
-            }
-            s += EDGE_TREE_EVERY;
-            k += 1;
         }
     }
-
-    /// Field trees: now and then a big broadleaf alone in a meadow, well inside it.
-    fn field_trees(&mut self) {
-        let land = self.land;
-        let square = |v: f64| (v / FIELD_TREE_CELL).floor() as i64;
-        for field in land.fields.iter().filter(|f| f.kind == FieldKind::Meadow) {
-            let all = field.rings.iter().flatten();
-            let (lo, hi) = all.fold(
-                ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-                |(lo, hi), p| {
-                    (
-                        (lo.0.min(p.0), lo.1.min(p.1)),
-                        (hi.0.max(p.0), hi.1.max(p.1)),
-                    )
-                },
-            );
-            for sx in square(lo.0)..=square(hi.0) {
-                for sz in square(lo.1)..=square(hi.1) {
-                    // One candidate per square of the map, whichever meadow it falls in.
-                    let id = (sx as u64).wrapping_mul(0x9e37_79b9) ^ (sz as u64) << 32;
-                    let p = (
-                        (sx as f64 + roll(id, 1)) * FIELD_TREE_CELL,
-                        (sz as f64 + roll(id, 2)) * FIELD_TREE_CELL,
-                    );
-                    let inside = (field.rings.iter())
-                        .filter(|r| crate::terrain::inside(r, p))
-                        .count()
-                        % 2
-                        == 1;
-                    let edge = (field.rings.iter())
-                        .flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])))
-                        .map(|(a, b)| to_segment(p, a, b))
-                        .fold(f64::MAX, f64::min);
-                    if inside && edge >= FIELD_TREE_INSIDE {
-                        let size = lerp(FIELD_TREE_SIZE, roll(id, 3));
-                        let _ = self.plant(p, PlantKind::Broadleaf, size, OPEN);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Avenues: trees along some of the bigger roads outside villages, fruit trees along
-    /// the small ones.
-    fn avenues(&mut self) {
-        let land = self.land;
-        for (r, road) in land.roads.iter().enumerate() {
-            if road.path || road.bridge || road.kind == RoadKind::Water {
-                continue;
-            }
-            let fruit = match road.facts.class {
-                3 | 4 => false,
-                5 => true,
-                9 if road.kind == RoadKind::Asphalt => true,
-                _ => continue,
-            };
-            let way = self.way(r);
-            if roll(way, 101) >= AVENUE_SHARE {
-                continue;
-            }
-            let pick = roll(way, 102);
-            let sides: &[f64] = if pick < AVENUE_BOTH {
-                &[1.0, -1.0]
-            } else if pick < (1.0 + AVENUE_BOTH) / 2.0 {
-                &[1.0]
-            } else {
-                &[-1.0]
-            };
-            let step = lerp(AVENUE_STEP, roll(way, 103));
-            let (kind, size) = if fruit {
-                (PlantKind::Fruit, AVENUE_FRUIT)
-            } else {
-                (PlantKind::Broadleaf, AVENUE_BROADLEAF)
-            };
-            // Per piece of a way.
-            let id = way ^ (road.points[0].0.to_bits() >> 8);
-            let walk = Walk::new(&road.points);
-            let mut loss = Loss {
-                at: (0.0, 0.0),
-                way: land.ways[r],
-                planned: 0,
-                open: 0,
-                why: BTreeMap::new(),
-            };
-            for (side, &sign) in sides.iter().enumerate() {
-                let mut s = step / 2.0;
-                let mut k = (side as u64) << 32;
-                while s < walk.length() {
-                    let jitter = (2.0 * roll(id, k * 4) - 1.0) * AVENUE_JITTER;
-                    let (c, dir, i) = walk.at((s + jitter).clamp(0.0, walk.length()));
-                    let off = road.widths[i] / 2.0 + lerp(AVENUE_OFF, roll(id, k * 4 + 1));
-                    let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
-                    let size = lerp(size, roll(id, k * 4 + 2));
-                    let planted = self.plant(p, kind, size, OPEN);
-                    if let Err(why) = planted {
-                        *loss.why.entry(why).or_default() += 1;
-                    }
-                    loss.planned += 1;
-                    s += step;
-                    k += 1;
-                }
-            }
-            // Most of an avenue in the open country lost to keep-outs: say where and why.
-            let meant = |why: &Why| matches!(why, Why::Village | Why::Forest | Why::Edge);
-            let open = loss.planned
-                - loss
-                    .why
-                    .iter()
-                    .filter(|(w, _)| meant(w))
-                    .map(|(_, n)| n)
-                    .sum::<usize>();
-            let lost: usize = loss
-                .why
-                .iter()
-                .filter(|(w, _)| !meant(w))
-                .map(|(_, n)| n)
-                .sum();
-            if open >= LOSS_LEAST && lost * 2 >= open {
-                loss.at = walk.at(walk.length() / 2.0).0;
-                loss.open = open;
-                self.losses.push(loss);
-            }
-        }
-    }
-
-    /// Stream banks: along waterways, runs of trees (a few bushes) on both banks.
-    fn banks(&mut self) {
-        let land = self.land;
-        for (r, road) in land.roads.iter().enumerate() {
-            if road.kind != RoadKind::Water || road.bridge {
-                continue;
-            }
-            // Per piece of a way (a way leaving the map and coming back is two).
-            let id = self.way(r) ^ (road.points[0].0.to_bits() >> 8);
-            let walk = Walk::new(&road.points);
-            let (mut start, mut run) = (0.0, 0u64);
-            while start < walk.length() {
-                let length = lerp(BANK_RUN, roll(id, run * 4));
-                let planted = roll(id, run * 4 + 1) < BANK_COVER;
-                if planted {
-                    for (side, sign) in [(0u64, 1.0), (1, -1.0)] {
-                        let mut k = 0u64;
-                        let salt = (run << 20) + (side << 16);
-                        let mut s = start + lerp((0.0, BANK_STEP.0), roll(id, salt + 2));
-                        while s < (start + length).min(walk.length()) {
-                            let (c, dir, i) = walk.at(s);
-                            let edge = crate::water::reach(road.widths[i]);
-                            let off = edge + lerp(BANK_OFF, roll(id, salt + 3 + k * 8));
-                            let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
-                            let (kind, size) = if roll(id, salt + 4 + k * 8) < BANK_BUSH {
-                                (PlantKind::Bush, BANK_BUSH_SIZE)
-                            } else {
-                                (PlantKind::Bank, BANK_TREE_SIZE)
-                            };
-                            let size = lerp(size, roll(id, salt + 5 + k * 8));
-                            let _ = self.plant(p, kind, size, OPEN);
-                            s += lerp(BANK_STEP, roll(id, salt + 6 + k * 8));
-                            k += 1;
-                        }
-                    }
-                }
-                start += length;
-                run += 1;
-            }
-        }
-    }
+    (out, dropped)
 }
 
-/// The open country's plants, rule by rule.
-pub fn plant(land: &Land) -> Placed {
-    let mut country = Country::new(land);
-    let mut counts = Vec::new();
-    macro_rules! rule {
-        ($name:expr, $run:ident) => {
-            let from = country.placed.len();
-            country.$run();
-            let (trees, bushes) = country.counted(from);
-            counts.push(($name, trees, bushes));
-        };
-    }
-    rule!("tree rows", tree_rows);
-    rule!("avenues", avenues);
-    rule!("stream banks", banks);
-    rule!("orchards", orchards);
-    rule!("field edges", field_edges);
-    rule!("field trees", field_trees);
-    Placed {
-        plants: country.placed,
-        hedges: country.hedges,
-        losses: country.losses,
-        counts,
-        dropped: country.dropped,
-    }
+fn length(points: &[Point]) -> f64 {
+    points.windows(2).map(|w| distance(w[0], w[1])).sum()
 }
 
-/// A ring's sides: runs of its points (closing round) split where it turns more than
-/// `SIDE_TURN`.
-fn sides(ring: &[Point]) -> Vec<Vec<Point>> {
-    let n = ring.len();
-    if n < 3 {
-        return Vec::new();
+/// A line's points about `step` apart (its own points kept).
+fn resampled(points: &[Point], step: f64) -> Vec<Point> {
+    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
+    for w in points.windows(2) {
+        let n = (distance(w[0], w[1]) / step).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            out.push((
+                w[0].0 + (w[1].0 - w[0].0) * t,
+                w[0].1 + (w[1].1 - w[0].1) * t,
+            ));
+        }
     }
-    let heading = |i: usize| {
-        let (a, b) = (ring[i % n], ring[(i + 1) % n]);
-        (b.1 - a.1).atan2(b.0 - a.0)
+    out
+}
+
+/// The bake's own fences and hedges, cut where a real hedge runs within its half width +
+/// `YIELD` (the real one stands there; what's left under `YIELD_SHORTEST` goes).
+pub fn yield_to(fences: Vec<Fence>, real: &[Fence]) -> Vec<Fence> {
+    let mut index: Index<(usize, usize)> = Index::new();
+    for (f, hedge) in real.iter().enumerate() {
+        for i in 0..hedge.points.len().saturating_sub(1) {
+            let (lo, hi) = bounds(&hedge.points[i..=i + 1]);
+            index.add(lo, hi, hedge.width / 2.0 + YIELD, (f, i));
+        }
+    }
+    let taken = |p: Point| {
+        index.near(p).iter().any(|&(f, i)| {
+            let h = &real[f];
+            to_segment(p, h.points[i], h.points[i + 1]) < h.width / 2.0 + YIELD
+        })
     };
-    let corner = |i: usize| {
-        let turn = (heading(i) - heading(i + n - 1) + std::f64::consts::PI)
-            .rem_euclid(std::f64::consts::TAU)
-            - std::f64::consts::PI;
-        turn.abs() > SIDE_TURN.to_radians()
-    };
-    // Start at a corner (if there is none, anywhere).
-    let first = (0..n).find(|&i| corner(i)).unwrap_or(0);
     let mut out = Vec::new();
-    let mut side = vec![ring[first]];
-    for step in 1..=n {
-        let i = (first + step) % n;
-        side.push(ring[i]);
-        if corner(i) || step == n {
-            out.push(std::mem::replace(&mut side, vec![ring[i]]));
+    for fence in fences {
+        let points = resampled(&fence.points, 0.5);
+        if !points.iter().any(|&p| taken(p)) {
+            out.push(fence);
+            continue;
+        }
+        let mut run = Vec::new();
+        for p in points.into_iter().map(Some).chain([None]) {
+            match p {
+                Some(p) if !taken(p) => run.push(p),
+                _ => {
+                    let run = std::mem::take(&mut run);
+                    if length(&run) >= YIELD_SHORTEST {
+                        out.push(Fence {
+                            points: run,
+                            ..fence.clone()
+                        });
+                    }
+                }
+            }
         }
     }
     out
@@ -1019,220 +546,163 @@ mod tests {
         road
     }
 
-    fn land<'a>(
-        roads: &'a [Road],
-        ways: &'a [i64],
-        houses: &'a [&'a [Point]],
-        races: &'a [Point],
-    ) -> Land<'a> {
+    fn land<'a>(roads: &'a [Road], houses: &'a [&'a [Point]], races: &'a [Point]) -> Land<'a> {
         Land {
             roads,
-            ways,
             houses,
             drives: &[],
             fences: &[],
-            class: &|_| 2,
+            class: &|p: Point| if p.0 > 1000.0 { FOREST } else { MEADOW },
             lake: &|_| false,
             inside: &|p: Point| p.0.abs() <= 2000.0 && p.1.abs() <= 2000.0,
             races,
             plants: &[],
-            tree_rows: &[],
-            fields: &[],
+            orchards: &[],
         }
     }
 
-    /// A stream through fields gets runs of trees on both banks, beyond its water, and
-    /// none by the house or at the race's checkpoint near it.
-    #[test]
-    fn a_stream_gets_trees_on_its_banks() {
-        let stream = road(RoadKind::Water, 1.5, &[(-1000.0, 0.0), (1000.0, 0.0)], 1);
-        let house: &[Point] = &[(100.0, 2.0), (110.0, 2.0), (110.0, 12.0), (100.0, 12.0)];
-        let roads = [stream];
-        let races = [(-300.0, 3.0)];
-        let houses = [house];
-        let land = land(&roads, &[7], &houses, &races);
-        let placed = plant(&land);
-        let plants = &placed.plants;
-        assert!(plants.len() > 150, "{} plants", plants.len());
-        let north = plants.iter().filter(|p| p.at.1 < 0.0).count();
-        assert!(north > plants.len() / 3 && north < plants.len() * 2 / 3);
-        for p in plants {
-            let off = p.at.1.abs() - crate::water::reach(1.5);
-            assert!(
-                (BANK_OFF.0 - 1e-6..=BANK_OFF.1 + 1e-6).contains(&off),
-                "{p:?}",
-                p = p.at
-            );
-            assert!(distance(p.at, (105.0, 7.0)) > 8.0);
-            assert!(distance(p.at, races[0]) >= RACE);
+    fn crown(at: Point, height: f32, radius: f32) -> Crown {
+        Crown {
+            at,
+            height,
+            radius,
+            drop: 0.3,
         }
-        // About 60 % of the length planted (both banks, a tree every 11 m on average).
-        let cover = plants.len() as f64 * 11.0 / 2.0 / 2000.0;
-        assert!((0.35..0.85).contains(&cover), "cover {cover}");
-        // The same every time.
-        let again = plant(&land);
-        assert_eq!(again.plants.len(), plants.len());
-        assert!(again.plants.iter().zip(plants).all(|(a, b)| a.at == b.at));
     }
 
-    /// An avenue keeps its trees 2.5 m beyond the road's edge at least, and none within
-    /// 30 m of a junction.
+    /// Crowns by a road with a junction, a stream, a house, a race's checkpoint, in a
+    /// forest: the trees stand where they may, each dropped for its reason; a pointed
+    /// narrow top is a conifer, a low crown a bush, a narrow tall one a pole.
     #[test]
-    fn avenues_keep_off_the_road_and_junctions() {
-        // A track ending on it at its middle, on the node it shares.
-        let track_way = [(1, (-500.0, 0.0)), (100, (0.0, 0.0)), (2, (500.0, 0.0))];
-        let mut main = Road::new(RoadKind::Asphalt, 6.0, false, &track_way);
+    fn crowns_become_trees_where_they_may_stand() {
+        // A main road along x, a track ending on it at x = 0 (on the node it shares).
+        let way = [(1, (-500.0, 0.0)), (100, (0.0, 0.0)), (2, (500.0, 0.0))];
+        let mut main = Road::new(RoadKind::Asphalt, 6.0, false, &way);
         main.widths = vec![6.0; main.points.len()];
-        main.facts.class = 4;
-        let mut track = road(RoadKind::Gravel, 2.8, &[(0.0, 0.0), (0.0, 300.0)], 100);
-        track.facts.class = 9;
-        let roads = [main, track];
-        // Find a way id that gets an avenue.
-        let way = (1..100)
-            .find(|&w| roll(w as u64, 101) < AVENUE_SHARE)
-            .unwrap();
-        let ways = [way, 0];
-        let land = land(&roads, &ways, &[], &[]);
-        let placed = plant(&land);
-        assert!(placed.plants.len() > 30, "{} trees", placed.plants.len());
-        for p in &placed.plants {
-            assert_eq!(p.kind, PlantKind::Broadleaf);
-            assert!(p.at.1.abs() >= 3.0 + ROAD_EDGE, "{:?}", p.at);
-            assert!(distance(p.at, (0.0, 0.0)) >= JUNCTION, "{:?}", p.at);
-        }
-        assert!(placed.dropped[&Why::Junction] > 0);
-    }
-
-    /// An orchard gets fruit trees 8 m apart in rows along its longest edge, 3 m inside
-    /// its outline at least, but where a road runs through it.
-    #[test]
-    fn an_orchard_gets_its_grid() {
-        // A rhombus-ish outline turned 30°, its longest edge first.
-        let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
-        let turn = |(x, z): Point| (x * c - z * s + 100.0, x * s + z * c + 50.0);
-        let outline: Vec<Point> = [(0.0, 0.0), (120.0, 0.0), (110.0, 60.0), (10.0, 70.0)]
-            .into_iter()
-            .map(turn)
-            .collect();
-        let rings = [outline.clone()];
-        let fields = [Field {
-            id: 42,
-            kind: FieldKind::Orchard,
-            rings: &rings,
-        }];
-        let mut lane = road(
-            RoadKind::Gravel,
-            3.0,
-            &[turn((60.0, -20.0)), turn((60.0, 90.0))],
-            1,
+        let track = road(RoadKind::Gravel, 3.0, &[(0.0, 0.0), (0.0, 300.0)], 100);
+        let stream = road(
+            RoadKind::Water,
+            1.5,
+            &[(-500.0, 100.0), (500.0, 100.0)],
+            200,
         );
-        lane.facts.class = 9;
-        let roads = [lane];
-        let mut land = land(&roads, &[5], &[], &[]);
-        land.fields = &fields;
-        let placed = plant(&land);
-        let trees = &placed.plants;
-        // About (120 × 65 m less the rim) / 64 m², less the lane and 5 %.
-        assert!((70..130).contains(&trees.len()), "{} trees", trees.len());
-        for t in trees {
-            assert_eq!(t.kind, PlantKind::Fruit);
-            assert!(crate::terrain::inside(&outline, t.at));
-            // On the grid along the longest edge.
-            let d = (t.at.0 - outline[0].0, t.at.1 - outline[0].1);
-            let (u, v) = (d.0 * c + d.1 * s, -d.0 * s + d.1 * c);
-            for w in [u - ORCHARD_INSIDE, v - ORCHARD_INSIDE] {
-                let off = w.rem_euclid(ORCHARD_GRID);
-                assert!(off < 1e-6 || off > ORCHARD_GRID - 1e-6, "{u} {v}");
-            }
-            assert!((u - 60.0).abs() > 1.5 + ROAD_EDGE);
-        }
-    }
-
-    /// Two fields side by side with a track between: hedges and trees on their edges stand
-    /// off the track, and a big meadow gets a lone tree or two well inside it.
-    #[test]
-    fn field_edges_get_hedges_and_trees() {
-        let mut fields_rings = Vec::new();
-        for i in 0..12 {
-            let x = i as f64 * 150.0;
-            fields_rings.push(vec![vec![
-                (x, 0.0),
-                (x + 140.0, 0.0),
-                (x + 140.0, 400.0),
-                (x, 400.0),
-            ]]);
-        }
-        let fields: Vec<Field> = (fields_rings.iter().enumerate())
-            .map(|(i, rings)| Field {
-                id: 1000 + i as i64,
-                kind: if i % 3 == 0 {
-                    FieldKind::Meadow
-                } else {
-                    FieldKind::Farmland
-                },
-                rings,
-            })
-            .collect();
-        // Tracks along the gaps between the fields.
-        let roads: Vec<Road> = (1..12)
-            .map(|i| {
-                let x = i as f64 * 150.0 - 5.0;
-                let mut r = road(RoadKind::Gravel, 2.8, &[(x, -50.0), (x, 450.0)], i * 10);
-                r.facts.class = 9;
-                r
-            })
-            .collect();
-        let ways: Vec<i64> = (0..roads.len() as i64).map(|i| 500 + i).collect();
-        let mut land = land(&roads, &ways, &[], &[]);
-        land.fields = &fields;
-        let placed = plant(&land);
-        println!("{:?}, {} hedges", placed.counts, placed.hedges.len());
-        assert!(!placed.hedges.is_empty());
-        let off_tracks = |p: Point| {
-            roads
-                .iter()
-                .all(|r| (p.0 - r.points[0].0).abs() >= 1.4 + ROAD_EDGE - 1e-6)
-        };
-        for hedge in &placed.hedges {
-            assert_eq!(hedge.kind, FenceKind::Hedge);
-            for &p in &hedge.points {
-                assert!(off_tracks(p), "a hedge at {p:?}");
-            }
-        }
-        let edge_trees = placed
-            .counts
-            .iter()
-            .find(|c| c.0 == "field edges")
-            .unwrap()
-            .1;
-        let field_trees = placed
-            .counts
-            .iter()
-            .find(|c| c.0 == "field trees")
-            .unwrap()
-            .1;
-        assert!(edge_trees > 5, "{edge_trees} edge trees");
-        // 4 meadows of 5.6 ha: about 5 trees in all.
-        assert!((1..=12).contains(&field_trees), "{field_trees} field trees");
-        for p in &placed.plants {
-            assert!(off_tracks(p.at), "a tree at {:?}", p.at);
-        }
-    }
-
-    #[test]
-    fn a_ring_splits_into_sides_at_its_corners() {
-        let ring = [
-            (0.0, 0.0),
-            (50.0, 1.0),
-            (100.0, 0.0),
-            (100.0, 80.0),
-            (0.0, 80.0),
+        let roads = [main, track, stream];
+        let house: &[Point] = &[(100.0, 20.0), (110.0, 20.0), (110.0, 30.0), (100.0, 30.0)];
+        let houses = [house];
+        let races = [(-200.0, 8.0)];
+        let land = land(&roads, &houses, &races);
+        let crowns = [
+            crown((-100.0, 7.0), 12.0, 4.0),  // 4 m off the road's edge
+            crown((-100.0, 4.5), 12.0, 4.0),  // 1.5 m off it
+            crown((10.0, 7.5), 12.0, 4.0),    // 4.5 m off it, by the junction
+            crown((15.0, 40.0), 12.0, 4.0),   // well off both roads
+            crown((-200.0, 12.0), 12.0, 4.0), // at the checkpoint
+            crown((105.0, 25.0), 9.0, 3.0),   // on the house
+            crown((105.0, 31.0), 9.0, 3.0),   // 1 m off it
+            crown((200.0, 103.0), 9.0, 3.0),  // in the stream's bed
+            crown((200.0, 108.0), 9.0, 3.0),  // on its bank
+            crown((1200.0, 50.0), 20.0, 4.0), // in the forest
+            crown((300.0, 50.0), 1.8, 1.0),   // a bush in the meadow
+            crown((300.0, 51.0), 14.0, 0.6),  // a pole
+            Crown {
+                drop: 1.6,
+                ..crown((350.0, 50.0), 18.0, 2.5)
+            },
+            crown((-100.0, 7.5), 12.0, 4.0), // beside the first
         ];
-        let sides = sides(&ring);
-        assert_eq!(sides.len(), 4);
-        assert_eq!(sides[0], vec![(0.0, 0.0), (50.0, 1.0), (100.0, 0.0)]);
-        assert_eq!(sides[1], vec![(100.0, 0.0), (100.0, 80.0)]);
-        assert_eq!(sides[3], vec![(0.0, 80.0), (0.0, 0.0)]);
+        let placed = trees(&land, &crowns);
+        let at: Vec<Point> = placed.plants.iter().map(|p| p.at).collect();
+        assert_eq!(
+            at,
+            [
+                (-100.0, 7.0),
+                (15.0, 40.0),
+                (200.0, 108.0),
+                (300.0, 50.0),
+                (350.0, 50.0)
+            ]
+        );
+        let kinds: Vec<PlantKind> = placed.plants.iter().map(|p| p.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                PlantKind::Broadleaf,
+                PlantKind::Broadleaf,
+                PlantKind::Bank,
+                PlantKind::Bush,
+                PlantKind::Conifer
+            ]
+        );
+        assert_eq!((placed.plants[0].size, placed.plants[0].crown), (12.0, 4.0));
+        let dropped: Vec<(Why, usize)> = placed.dropped.into_iter().collect();
+        assert_eq!(
+            dropped,
+            [
+                (Why::Road, 1),
+                (Why::Water, 1),
+                (Why::House, 2),
+                (Why::Junction, 1),
+                (Why::Race, 1),
+                (Why::Forest, 1),
+                (Why::Crowded, 1),
+                (Why::Thin, 1)
+            ]
+        );
+    }
+
+    /// A hedge across a road and along a mapped fence: cut at the road (the room off its
+    /// edge and the hedge's half width), dropped along the fence (the map's wins); a
+    /// plot's border alongside it yields, and keeps what runs away from it.
+    #[test]
+    fn hedges_keep_off_and_win_over_the_bakes_fences() {
+        let roads = [road(
+            RoadKind::Asphalt,
+            6.0,
+            &[(0.0, -500.0), (0.0, 500.0)],
+            1,
+        )];
+        let mapped = [Fence {
+            way: 7,
+            kind: FenceKind::Rails,
+            height: 1.2,
+            width: 0.0,
+            points: vec![(60.0, 11.0), (100.0, 11.0)],
+        }];
+        let mut land = land(&roads, &[], &[]);
+        land.fences = &mapped;
+        let hedge = Hedge {
+            points: vec![(-100.0, 10.0), (100.0, 10.0)],
+            height: 2.5,
+            width: 2.0,
+        };
+        let (made, dropped) = hedges(&land, &[hedge]);
+        assert_eq!(made.len(), 2, "{dropped:?}");
+        for f in &made {
+            assert_eq!((f.kind, f.height, f.width), (FenceKind::Hedge, 2.5, 2.0));
+            for p in &f.points {
+                // Half the road, the room off its edge, half the hedge.
+                assert!(p.0.abs() >= 3.0 + ROAD_EDGE + 1.0, "{p:?}");
+                assert!(p.0 < 60.0 - FENCE, "{p:?}");
+            }
+        }
+        assert!(dropped[&Why::Road] > 0 && dropped[&Why::Fence] > 0);
+        // A plot's border along it from x = -50 to -20, then away from it.
+        let border = Fence {
+            way: 0,
+            kind: FenceKind::Panel,
+            height: 1.8,
+            width: 0.0,
+            points: vec![(-50.0, 11.5), (-20.0, 11.5), (-20.0, 40.0)],
+        };
+        let left = yield_to(vec![border], &made);
+        assert_eq!(left.len(), 1);
+        assert!(
+            left[0]
+                .points
+                .iter()
+                .all(|p| p.1 > 10.0 + 1.0 + YIELD - 1e-6)
+        );
+        assert!(length(&left[0].points) > 20.0);
     }
 
     #[test]

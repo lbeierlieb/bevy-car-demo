@@ -15,6 +15,7 @@
 //! `tools/bake/cache`; delete it to fetch fresh data. The map frame is aligned with the
 //! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
+mod canopy;
 mod cemetery;
 mod chunks;
 mod clearance;
@@ -400,6 +401,20 @@ impl Dgm1 {
         tile[(row * size + col) as usize] as f64
     }
 
+    /// The heights of the tile whose south-west corner is at `(e, n)` km (rows from north
+    /// to south), if fetched.
+    fn tile_at(&self, (e, n): (i64, i64)) -> Option<&[f32]> {
+        let km = self.size / 1000;
+        if e.rem_euclid(km) != 0 || n.rem_euclid(km) != 0 {
+            return None;
+        }
+        let (e, n) = (e / km - self.first.0, n / km - self.first.1);
+        if e < 0 || n < 0 || e >= self.columns || n >= self.rows {
+            return None;
+        }
+        self.tiles[(e * self.rows + n) as usize].as_deref()
+    }
+
     /// Bilinear between pixel centres.
     fn sample(&self, east: f64, north: f64) -> f64 {
         let (x, y) = (east - 0.5, north - 0.5);
@@ -585,8 +600,8 @@ struct Area {
     class: u8,
     /// Its way's or relation's id.
     id: i64,
-    /// A field, a meadow or an orchard (for the open country's trees).
-    field: Option<country::FieldKind>,
+    /// An orchard (its trees are fruit trees).
+    orchard: bool,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
     rings: Vec<Vec<Point>>,
     /// It reaches into the box the map file was first imported for (`Osm::bounds`' first):
@@ -896,6 +911,7 @@ const USAGE: &str = "usage:
   bake tiles <lat> <lon> <map.chunks>
   bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
+  bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
@@ -920,6 +936,9 @@ fn main() -> Result<(), Error> {
             rails::route(map, id.parse()?, |lat, lon| {
                 chunks.has(frame.to_local(lat, lon))
             })
+        }
+        [command, tile, x, y, size, dir] if command == "canopy" => {
+            canopy::picture(tile, x.parse()?, y.parse()?, size.parse()?, dir)
         }
         [map, lat, lon, size, out] => bake(map, lat, lon, size, out),
         _ => Err(USAGE.into()),
@@ -1024,7 +1043,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let (center, chunks) = extent(lat, lon, size)?;
     let region = Region::at(center)?;
     let frame = Frame::in_zone(center.0, center.1, region.zone());
-    eprintln!("terrain from {region:?}, UTM zone {}", frame.zone);
+    eprintln!(
+        "terrain from {region:?}, UTM zone {} ({:.0} E, {:.0} N)",
+        frame.zone, frame.east, frame.north
+    );
     let (chunks_x, chunks_z) = (chunks.chunks_x, chunks.chunks_z);
     let (cells_x, cells_z) = chunks.cells();
     // The rectangle round the map's chunks (all of the grid below), its lower corner.
@@ -1217,12 +1239,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut mapped_off_ground = Vec::new();
     let mut areas = Vec::new();
     let mut lot_list = Vec::new();
-    let mut tree_rows = Vec::new();
     for (&id, way) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
         let (refs, tags) = (&way.refs, &way.meta.tags);
-        if tags.get("natural").is_some_and(|n| n == "tree_row") {
-            tree_rows.push((id, points(&osm, refs, &frame)));
-        }
         if let Some((kind, height)) = fences::style(tags) {
             if fences::layered(tags) {
                 layered_fences.insert(id);
@@ -1241,6 +1259,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                         way: id,
                         kind,
                         height,
+                        width: 0.0,
                         points,
                     });
                 }
@@ -1266,7 +1285,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             areas.push(Area {
                 class,
                 id,
-                field: country::FieldKind::of(tags),
+                orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
                 rings: vec![points],
                 first: in_first(refs) || members_in_first.contains(&id),
                 lot: lot.is_some(),
@@ -1433,7 +1452,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             areas.push(Area {
                 class,
                 id,
-                field: country::FieldKind::of(tags),
+                orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
                 rings,
                 first: relation_in_first(relation),
                 lot: lot.is_some(),
@@ -1455,7 +1474,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         areas.push(Area {
             class: class::MEADOW,
             id,
-            field: None,
+            orchard: false,
             rings: vec![ring.clone()],
             first: false,
             lot: false,
@@ -1579,6 +1598,48 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // Roads off the houses, and a list of where they still run into one, as waypoints
     // for JOSM next to the map file.
     let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
+    // The survey's trees, bushes and hedges (`canopy.rs`, boiled down once per tile and
+    // cached; the map's houses masked), on the map's chunks, in local metres; Bavaria's
+    // only.
+    let (crowns, hedges) = if matches!(region, Region::Bavaria) {
+        let tiles: Vec<(i64, i64)> = survey::covering(1000, &survey::reach(&chunks, &frame, 0.0))
+            .into_keys()
+            .collect();
+        let utm: Vec<Vec<Point>> = (outlines.iter())
+            .map(|o| {
+                o.iter()
+                    .map(|p| (frame.east + p.0, frame.north - p.1))
+                    .collect()
+            })
+            .collect();
+        let local = |p: Point| (p.0 - frame.east, frame.north - p.1);
+        let (mut crowns, mut hedges, mut planes, mut rows) = (Vec::new(), Vec::new(), 0, 0);
+        for tile in canopy::canopy(&tiles, &utm, &|t| dgm.tile_at(t))? {
+            planes += tile.planes;
+            rows += tile.rows;
+            crowns.extend(
+                (tile.crowns.into_iter())
+                    .map(|c| canopy::Crown {
+                        at: local(c.at),
+                        ..c
+                    })
+                    .filter(|c| chunks.has(c.at)),
+            );
+            hedges.extend(tile.hedges.into_iter().map(|h| canopy::Hedge {
+                points: h.points.into_iter().map(local).collect(),
+                ..h
+            }));
+        }
+        eprintln!(
+            "survey: {} crowns and {} hedges on the map; {planes} planes and {rows} hedges in rows left out",
+            crowns.len(),
+            hedges.len()
+        );
+        (crowns, hedges)
+    } else {
+        eprintln!("no surface model for {region:?}: no trees or hedges outside the forests");
+        (Vec::new(), Vec::new())
+    };
     let (mut conflicts, moved, farthest) = clearance::nudge(&mut roads, &off_ground, &outlines);
     conflicts.sort_by(|a, b| b.overlap.total_cmp(&a.overlap));
     let mut markers: Vec<Marker> = conflicts
@@ -1810,9 +1871,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
         .unwrap_or_default();
+    let orchards: Vec<Vec<Vec<Point>>> = (areas.iter())
+        .filter(|a| a.orchard)
+        .map(|a| a.rings.clone())
+        .collect();
+    let edge = |p: Point| chunks.inside(p, RIM + 5.0);
     let (
         plots,
-        mut gardens,
+        gardens,
         generated,
         things,
         lanterns,
@@ -1820,6 +1886,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         mut power_lines,
         patches,
         keep_off,
+        survey_trees,
     ) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
@@ -1884,6 +1951,94 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .chain(cemeteries.outlines)
             .collect();
         patches.extend(cemeteries.paths);
+        // The survey's hedges where they may stand (the map's barriers win, the bake's own
+        // fences yield to them), and its trees (the gardens' bushes too near one go; its
+        // bushes are placed once the lawns are known, below).
+        let taken: Vec<Vec<Point>> = (all.iter().map(plots::Drive::corners))
+            .chain(wayside.things.iter().map(things::Thing::corners))
+            .chain(keep_off.iter().cloned())
+            .chain(solar.grounds().map(|(_, ring)| ring.clone()))
+            .collect();
+        let taken: Vec<&[Point]> = taken.iter().map(Vec::as_slice).collect();
+        let (real_hedges, hedges_dropped) = country::hedges(
+            &country::Land {
+                roads: &roads,
+                houses: &outlines,
+                drives: &taken,
+                fences: &fence_list,
+                class: &land,
+                lake: &|_| false,
+                inside: &edge,
+                races: &races,
+                plants: &[],
+                orchards: &orchards,
+            },
+            &hedges,
+        );
+        let hedge_length: f64 = (real_hedges.iter().flat_map(|h| h.points.windows(2)))
+            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+            .sum();
+        let longest = (real_hedges.iter())
+            .map(|h| {
+                let length: f64 = (h.points.windows(2))
+                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                    .sum();
+                (length, h.points[h.points.len() / 2])
+            })
+            .fold((0.0, (0.0, 0.0)), |a, b| if b.0 > a.0 { b } else { a });
+        eprintln!(
+            "survey: {} hedges placed, {:.1} km (the longest {:.0} m, its middle at ({:.0}, {:.0})); their points dropped: {hedges_dropped:?}",
+            real_hedges.len(),
+            hedge_length / 1000.0,
+            longest.0,
+            longest.1.0,
+            longest.1.1
+        );
+        generated = country::yield_to(generated, &real_hedges);
+        generated.extend(real_hedges);
+        let all_fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
+        let tall: Vec<canopy::Crown> = (crowns.iter())
+            .filter(|c| c.height >= country::BUSH_TALLEST)
+            .copied()
+            .collect();
+        let survey = country::trees(
+            &country::Land {
+                roads: &roads,
+                houses: &outlines,
+                drives: &taken,
+                fences: &all_fences,
+                class: &land,
+                lake: &|_| false,
+                inside: &edge,
+                races: &races,
+                plants: &cemeteries.plants,
+                orchards: &orchards,
+            },
+            &tall,
+        );
+        eprintln!(
+            "survey: {} of {} trees placed ({:?}); crowns dropped: {:?}",
+            survey.plants.len(),
+            tall.len(),
+            survey.kinds,
+            survey.dropped
+        );
+        {
+            let mut near: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+            let cell = |p: Point| ((p.0 / 16.0).floor() as i64, (p.1 / 16.0).floor() as i64);
+            for t in &survey.plants {
+                near.entry(cell(t.at)).or_default().push(t.at);
+            }
+            gardens.plants.retain(|p| {
+                let (cx, cz) = cell(p.at);
+                (cx - 1..=cx + 1).all(|x| {
+                    (cz - 1..=cz + 1).all(|z| {
+                        (near.get(&(x, z)).into_iter().flatten())
+                            .all(|&q| (p.at.0 - q.0).hypot(p.at.1 - q.1) >= country::SPACING)
+                    })
+                })
+            });
+        }
         {
             // (The gardens' plants near an object go: looked up by cell.)
             let mut near: HashMap<(i64, i64), Vec<(Point, f64)>> = HashMap::new();
@@ -1924,11 +2079,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         gardens.plants.extend(cemeteries.plants);
         // The things in the gardens, among every fence there now is.
         let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
-        let things = things::things(&map, &plots, &fences, &gardens.plants, &wayside.things);
-        // The street lanterns, clear of all that.
-        let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&things.plants))
+        let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&survey.plants))
             .map(|p| gardens::Plant { ..*p })
             .collect();
+        let things = things::things(&map, &plots, &fences, &plants, &wayside.things);
+        // The street lanterns, clear of all that.
         let placed: Vec<things::Thing> = (things.things.iter().chain(&wayside.things))
             .copied()
             .collect();
@@ -1956,6 +2111,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             power_lines,
             patches,
             keep_off,
+            survey.plants,
         )
     };
     for (what, [mapped, kept, moved, dropped]) in &wayside.counts {
@@ -1994,13 +2150,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         kinds[t.kind as usize] += 1;
     }
     eprintln!(
-        "{} things in the gardens (by kind {kinds:?}), {} fruit trees",
-        things.things.len(),
-        things.plants.len()
+        "{} things in the gardens (by kind {kinds:?})",
+        things.things.len()
     );
-    gardens
-        .plants
-        .extend(things.plants.into_iter().filter(|p| chunks.has(p.at)));
     // The gardens' things first (their places in the list hash their colours), then the
     // objects.
     let mut things: Vec<things::Thing> = (things.things.iter())
@@ -2213,17 +2365,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
 
-    // The open country's trees and hedges (after the waterways' beds and the chunks'
-    // detail are settled).
-    let fields: Vec<country::Field> = (areas.iter())
-        .filter_map(|a| {
-            Some(country::Field {
-                id: a.id,
-                kind: a.field?,
-                rings: &a.rings,
-            })
-        })
-        .collect();
+    // The survey's trees checked again now the land is as the game reads it (and the
+    // lakes are known), and its bushes in the open country (after the lawns and yards).
     // As the game reads it: a coarse chunk keeps the class at the middle of each block.
     let class_at = |(x, z): Point| {
         let (gx, gz) = (index_x(x).min(cells_x - 1), index_z(z).min(cells_z - 1));
@@ -2238,7 +2381,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 .any(|i| !lakes.levels[j * n + i].is_nan())
         })
     };
-    // (The drives and the gardens' things keep the trees and hedges off as houses do.)
+    // (The drives, things and lanterns keep the bushes off as houses do.)
     let drive_corners: Vec<Vec<Point>> = (drives.iter().map(plots::Drive::corners))
         .chain(things.iter().map(things::Thing::corners))
         .chain(
@@ -2250,61 +2393,50 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .chain(keep_off.iter().cloned())
         .collect();
     let drive_outlines: Vec<&[Point]> = drive_corners.iter().map(Vec::as_slice).collect();
-    let country = country::plant(&country::Land {
-        roads: &roads,
-        ways: &road_ways,
-        houses: &outlines,
-        drives: &drive_outlines,
-        fences: &fence_list,
-        class: &class_at,
-        lake: &lake_at,
-        inside: &|p| chunks.inside(p, RIM + 5.0),
-        races: &races,
-        plants: &gardens.plants,
-        tree_rows: &tree_rows,
-        fields: &fields,
-    });
-    let counts: Vec<String> = (country.counts.iter())
-        .map(|(rule, trees, bushes)| format!("{rule} {trees} trees, {bushes} bushes"))
-        .collect();
-    eprintln!(
-        "open country: {}; {} race points kept clear; places dropped: {:?}",
-        counts.join(", "),
-        races.len(),
-        country.dropped
+    let (trees, again) = country::keep(
+        &country::Land {
+            roads: &roads,
+            houses: &[],
+            drives: &[],
+            fences: &[],
+            class: &class_at,
+            lake: &lake_at,
+            inside: &edge,
+            races: &races,
+            plants: &[],
+            orchards: &orchards,
+        },
+        survey_trees,
     );
     let mut plants = gardens.plants;
-    plants.extend(country.plants);
-    let hedge_length: f64 = (country.hedges.iter().flat_map(|h| h.points.windows(2)))
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum();
-    eprintln!(
-        "open country: {} hedges on field edges, {:.1} km",
-        country.hedges.len(),
-        hedge_length / 1000.0
+    plants.extend(trees);
+    let low: Vec<canopy::Crown> = (crowns.iter())
+        .filter(|c| c.height < country::BUSH_TALLEST)
+        .copied()
+        .collect();
+    let bushes = country::trees(
+        &country::Land {
+            roads: &roads,
+            houses: &outlines,
+            drives: &drive_outlines,
+            fences: &fence_list,
+            class: &class_at,
+            lake: &lake_at,
+            inside: &edge,
+            races: &races,
+            plants: &plants,
+            orchards: &orchards,
+        },
+        &low,
     );
-    fence_list.extend(country.hedges);
-    // Avenues lost in bulk to keep-outs, so the map editor shows why a road has none.
     eprintln!(
-        "{} avenues lost half their trees or more to keep-outs, see {report}",
-        country.losses.len()
+        "survey: trees dropped again: {again:?}; {} of {} bushes placed, crowns dropped: {:?}; {} plants in all",
+        bushes.plants.len(),
+        low.len(),
+        bushes.dropped,
+        plants.len() + bushes.plants.len()
     );
-    markers.extend(country.losses.iter().map(|loss| {
-        let why: Vec<String> = (loss.why.iter())
-            .map(|(why, n)| format!("{n} {why:?}").to_lowercase())
-            .collect();
-        Marker {
-            at: loss.at,
-            name: "avenue".into(),
-            desc: format!(
-                "the avenue along road way {} lost {} of its {} trees in the open country to keep-outs ({})",
-                loss.way,
-                loss.open - (loss.planned - loss.why.values().sum::<usize>()),
-                loss.open,
-                why.join(", ")
-            ),
-        }
-    }));
+    plants.extend(bushes.plants);
 
     // Vertices of coarse chunks average the terrain around them (instead of point-sampling
     // it). A vertex shared by several chunks uses the coarsest of their steps.
@@ -2541,7 +2673,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // point count u32, points (x, z) f32,
     // roof count u32, then per roof with solar panels (`solar.rs`): its building u32 (by
     // its place among the buildings), the share of its sun side's roof they cover u8 (of
-    // 255).
+    // 255),
+    // plant count u32 and per plant its crown's radius f32 (0: its kind's; the survey's
+    // trees' their own), fence count u32 and per fence its thickness f32 (0: its kind's;
+    // the survey's hedges' their own).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2572,7 +2707,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&43u32.to_le_bytes());
+    put(&44u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2877,6 +3012,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for &(building, share) in &solar.roofs {
         put(&(building as u32).to_le_bytes());
         put(&[(share * 255.0).round().clamp(1.0, 255.0) as u8]);
+    }
+    put(&(plants.len() as u32).to_le_bytes());
+    for plant in &plants {
+        put(&(plant.crown as f32).to_le_bytes());
+    }
+    put(&(fence_list.len() as u32).to_le_bytes());
+    for fence in &fence_list {
+        put(&(fence.width as f32).to_le_bytes());
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

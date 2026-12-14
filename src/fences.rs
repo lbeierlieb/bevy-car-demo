@@ -79,7 +79,21 @@ pub struct Fence {
     pub generated: bool,
     /// Height above the ground (m).
     pub height: f32,
+    /// How thick it is (m; 0: its kind's, `FenceKind::thickness`): a hedge of the survey's
+    /// its own.
+    pub width: f32,
     pub points: Vec<Vec2>,
+}
+
+impl Fence {
+    /// How thick it is (m).
+    pub fn thickness(&self) -> f32 {
+        if self.width > 0.0 {
+            self.width
+        } else {
+            self.kind.thickness()
+        }
+    }
 }
 
 /// A straight piece of a fence, with a post at its start (and at its end if it's the
@@ -130,7 +144,7 @@ pub fn solid(
         center: (piece.a + piece.b) / 2.0,
         half: Vec2::new(
             piece.a.distance(piece.b) / 2.0,
-            fence.kind.thickness().max(SOLID) / 2.0,
+            fence.thickness().max(SOLID) / 2.0,
         ),
         bottom: ya.min(yb) - 0.5,
         top: ya.max(yb) + fence.height,
@@ -195,13 +209,14 @@ impl Fences {
             } else {
                 &mut *small
             };
-            draw(mesh, fence.kind, fence.height, a, b, piece.last);
+            draw(mesh, fence, a, b, piece.last);
         }
     }
 }
 
 /// One piece from ground point `a` to `b`.
-fn draw(mesh: &mut FlatMesh, kind: FenceKind, h: f32, a: Vec3, b: Vec3, last: bool) {
+fn draw(mesh: &mut FlatMesh, fence: &Fence, a: Vec3, b: Vec3, last: bool) {
+    let (kind, h) = (fence.kind, fence.height);
     let posts = |mesh: &mut FlatMesh, side: f32, height: f32, color| {
         post(mesh, a, side, height, color);
         if last {
@@ -225,8 +240,8 @@ fn draw(mesh: &mut FlatMesh, kind: FenceKind, h: f32, a: Vec3, b: Vec3, last: bo
             posts(mesh, 0.1, h, WOOD);
             slab(mesh, a, b, -FOOTING, h, 0.04, BOARDS);
         }
-        FenceKind::Wall => slab(mesh, a, b, -FOOTING, h, kind.thickness(), STONE),
-        FenceKind::Hedge => hedge(mesh, a, b, h, kind.thickness()),
+        FenceKind::Wall => slab(mesh, a, b, -FOOTING, h, fence.thickness(), STONE),
+        FenceKind::Hedge => hedge(mesh, a, b, h, fence.thickness()),
         FenceKind::GuardRail => {
             posts(mesh, 0.1, h - 0.05, STEEL);
             slab(mesh, a, b, h - 0.33, h, 0.06, STEEL);
@@ -364,6 +379,7 @@ mod tests {
             kind: FenceKind::Rails,
             generated: false,
             height: 1.2,
+            width: 0.0,
             points: vec![Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 1.0)],
         };
         let pieces = pieces(&fence, 0);

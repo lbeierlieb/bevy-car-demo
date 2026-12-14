@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 tiff = "0.11"
+weezl = "0.1"
 quick-xml = "0.42"
 ureq = "3"
 miniz_oxide = "0.9"

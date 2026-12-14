@@ -2,9 +2,8 @@
 //! a pure function of the map): per plot (`plots.rs`), hashed from its house's id,
 //! - behind the house 2–4 by the back garden's size (`picks`): a patio with a table and a
 //!   parasol by the house's rear, a shed in a rear corner, a trampoline or a swing set,
-//!   a raised vegetable bed, a rotary washing line, a firewood stack by the house, a
-//!   fruit tree (a plant: its trunk is solid as every tree's), bushes along the rear
-//!   border;
+//!   a raised vegetable bed, a rotary washing line, a firewood stack by the house, bushes
+//!   along the rear border (the gardens' trees are the survey's, `country.rs`);
 //! - in front: bins beside the drive behind the front fence, a letterbox by the gate;
 //! - on a farm's plot: two or three of hay bales, a trailer and a manure heap.
 //!
@@ -99,7 +98,7 @@ const TRAMPOLINES_APART: f64 = 40.0;
 const TRIES: u64 = 12;
 
 /// What may stand in a back garden, one pick each (a play thing: a trampoline or a swing
-/// set; bushes: two or three along the rear border; a fruit tree).
+/// set; bushes: two or three along the rear border).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pick {
     Patio,
@@ -108,18 +107,16 @@ enum Pick {
     Bed,
     WashingLine,
     Firewood,
-    FruitTree,
     Bushes,
 }
 
-const BACK: [Pick; 8] = [
+const BACK: [Pick; 7] = [
     Pick::Patio,
     Pick::Shed,
     Pick::Play,
     Pick::Bed,
     Pick::WashingLine,
     Pick::Firewood,
-    Pick::FruitTree,
     Pick::Bushes,
 ];
 
@@ -130,12 +127,10 @@ fn picks(area: f64) -> usize {
 
 pub struct Things {
     pub things: Vec<Thing>,
-    /// The fruit trees.
-    pub plants: Vec<Plant>,
 }
 
 /// The things in `plots`' gardens, with `fences` (the map's and the bake's), `plants`
-/// (the gardens') and `objects` (`wayside.rs`) on the map.
+/// (the gardens' and the survey's trees) and `objects` (`wayside.rs`) on the map.
 pub fn things(
     map: &Map,
     plots: &Plots,
@@ -149,7 +144,6 @@ pub fn things(
         Index::new((fences.iter().enumerate()).map(|(k, f)| (k, f.points.as_slice(), false)));
     let mut placed = Placed {
         things: Vec::new(),
-        plants: Vec::new(),
         cells: HashMap::new(),
         trampolines: Vec::new(),
     };
@@ -378,33 +372,6 @@ pub fn things(
                         CLEAR,
                     )
                 }
-                Pick::FruitTree => {
-                    let room = plant_room(PlantKind::Fruit);
-                    let spot = random(330, 3.0)
-                        .into_iter()
-                        .map(|(s, d)| frame.at(s, d))
-                        .find(|&p| {
-                            placed.free(p, room)
-                                && !wet(map, p, room + 2.0)
-                                && plot.holds(p, room)
-                                && map.house_at(p, room + 1.0, |_| false).is_none()
-                                && !drives.near(&all, p, room + CLEAR)
-                                && map.road_at(p, OFF_ROAD + room, usize::MAX).is_none()
-                                && (fence_index.near(p).iter()).all(|&(f, i)| {
-                                    to_segment(p, fences[f].points[i], fences[f].points[i + 1])
-                                        > room
-                                })
-                        });
-                    if let Some(at) = spot {
-                        placed.remember(at, room);
-                        placed.plants.push(Plant {
-                            at,
-                            kind: PlantKind::Fruit,
-                            size: 4.0 + 1.5 * roll(id, 340),
-                        });
-                    }
-                    spot.is_some()
-                }
                 Pick::Bushes => {
                     // Along the rear border, a metre in.
                     let [_, w, _] = thing::BOX[thing::BUSH as usize];
@@ -422,7 +389,6 @@ pub fn things(
     }
     Things {
         things: placed.things,
-        plants: placed.plants,
     }
 }
 
@@ -468,10 +434,9 @@ fn sort_by_roll<T>(items: &mut [T], id: u64, salt: u64) {
     }
 }
 
-/// What's placed so far: things and fruit trees, and every place taken with its reach.
+/// What's placed so far: things, and every place taken with its reach.
 struct Placed {
     things: Vec<Thing>,
-    plants: Vec<Plant>,
     cells: HashMap<(i64, i64), Vec<(Point, f64)>>,
     /// The trampolines so far.
     trampolines: Vec<Point>,

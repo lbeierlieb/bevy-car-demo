@@ -453,6 +453,7 @@ fn a_car_stops_at_a_fence_and_a_guard_rail() {
             kind,
             generated: false,
             height,
+            width: 0.0,
             points: vec![Vec2::new(-1.2, -10.0), Vec2::new(1.2, -10.0)],
         };
         let piece = fences::pieces(&fence, 0)[0];

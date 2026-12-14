@@ -410,6 +410,7 @@ pub fn tall(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Tall {
             way: id.abs(),
             kind: FenceKind::Metal,
             height: YARD_FENCE,
+            width: 0.0,
             points: ring,
         });
     }

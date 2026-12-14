@@ -52,9 +52,14 @@ settled with the user.
   `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
 - Road markings' looks wait for the user's judgement (a country road, a village
   junction, the motorway, day and night).
-- Open country's density; avenue trees solid close to the road's edge; generated field
-  hedges solid like every hedge; the junction keep-out gaps avenues at every field
-  track's mouth (`recipes.md`, "Open country").
+- The survey's trees and hedges (`canopy.rs`, `country.rs`): forest outlines in the
+  map differ from the data (woods the map lacks get the survey's trees as single
+  crowns, mapped forest the survey shows bare still grows the game's); low hedges
+  under about 1.5 m are mostly too blurred in the DOM20 to be found; sheds and halls
+  the map lacks are only left out when their roofs are smooth (LoD2's footprints,
+  phase 7); species from the top's shape only (photo colour, phase 8); trees solid by
+  the road's edge (`ROAD_EDGE`) wait for the user's judgement (`recipes.md`, "Open
+  country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
   planned, so AI drivers keep room to pass (`gardens.rs`, `OFF_ROAD`).
 - Things in the gardens: which kinds, how many per

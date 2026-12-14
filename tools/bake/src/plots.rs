@@ -910,6 +910,7 @@ pub fn plots(map: &Map) -> Plots {
                         way: 0,
                         kind,
                         height: h,
+                        width: 0.0,
                         points: run,
                     });
                 }
@@ -972,7 +973,7 @@ pub fn plots(map: &Map) -> Plots {
 }
 
 /// A border's run of points, if it's `SHORTEST` long.
-fn border_run(points: Vec<Point>, kind: FenceKind, height: f64) -> Option<Fence> {
+fn border_run(points: Vec<Point>, kind: FenceKind, height: f64, width: f64) -> Option<Fence> {
     let length: f64 = (points.windows(2))
         .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
         .sum();
@@ -980,6 +981,7 @@ fn border_run(points: Vec<Point>, kind: FenceKind, height: f64) -> Option<Fence>
         way: 0,
         kind,
         height,
+        width,
         points,
     })
 }
@@ -1050,12 +1052,13 @@ pub fn one_border<T: Copy>(fences: Vec<(Fence, T)>) -> Vec<(Fence, T)> {
                     std::mem::take(&mut run),
                     fence.kind,
                     fence.height,
+                    fence.width,
                 ));
             } else {
                 run.push(p);
             }
         }
-        made.extend(border_run(run, fence.kind, fence.height));
+        made.extend(border_run(run, fence.kind, fence.height, fence.width));
         // Remembered once the fence is done, so its own points don't stop it.
         for (i, p) in fence.points.iter().enumerate() {
             seen.entry(cell(*p))
@@ -1586,6 +1589,7 @@ mod tests {
             way: 1,
             kind: FenceKind::Wall,
             height: 1.5,
+            width: 0.0,
             points: vec![(-6.0, 5.0), (-6.0, 40.0)],
         }];
         let land = |_: Point| class::RESIDENTIAL;

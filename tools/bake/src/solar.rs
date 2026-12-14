@@ -630,6 +630,7 @@ fn fence(id: i64, ring: &[Point], g: Point, placer: &Placer) -> Vec<Fence> {
             way: id.abs(),
             kind: FenceKind::Metal,
             height: FENCE,
+            width: 0.0,
             points: straight(r),
         })
         .collect()

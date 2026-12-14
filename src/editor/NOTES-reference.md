@@ -137,6 +137,28 @@ holds: all four wheels get up without the car stopping, a wheel is off the groun
 for a few hundredths of a second, and at 30 km/h it is a bump, not a launch (roll of a
 couple of degrees, a little drift when straddling the kerb).
 
+## The survey's trees and hedges
+
+How `tools/bake/src/canopy.rs` boils the DOM20 down and what it finds on Gerach (the
+rules and constants are in its header; `bake canopy <e>_<n> <x> <y> <cells> <out.png>`
+draws a window of a tile: heights grey, crowns' discs green, conifers' blue, hedges
+yellow; houses not masked there).
+- The DOM20 is matched from aerial photos: crowns come out well, thin things blur. Low
+  hedges (under about 1.5 m) mostly vanish or break into bushes; hedgerows with trees in
+  them come out as rows of crowns (drawn as trees, which is what they look like). Solar
+  tables, poly tunnels and nursery rows come out as parallel hedges: left out as rows
+  (`ROWS`; Gerach has such a field the map doesn't call a solar park).
+- Some tiles' LZW chunks lack their end code (7 of Gerach's 171): `canopy::dom` reads
+  those chunk by chunk, leniently.
+- Roofs aren't told from crowns reliably by smoothness alone (roof planes' residual is
+  a few centimetres, small crowns' not much more): the map's houses are masked before
+  the segmentation (so the cache is keyed by them); what's left smooth is dropped.
+- Gerach (one bake): 171 tiles, about 520,000 crowns on the map, about 400,000 of them
+  in forest or scrub (the game's own trees there); about 40,000 trees and 5,700 bushes
+  placed, 1,300 of the trees conifers; 11,000 hedge lines found (900 more left out as
+  rows), 2,700 placed (23 km; the old generated field hedges were 109 km). The cache is about 7 MB; boiling all
+  tiles takes about a minute on 8 threads, below the bake's peak memory (about 8 GB).
+
 ## Mapping guide: the tags the bake reads
 
 `bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,
@@ -197,8 +219,9 @@ couple of degrees, a little drift when straddling the kerb).
   `guard_rail`, `railing`, `jersey_barrier`; `height` (m). A `barrier=gate` (or
   `lift_gate`, `swing_gate`, `entrance`, `cattle_grid` …) node opens a 3.5 m gap
   (`width`). All solid, gates always open.
-- **Trees**: `natural=tree_row`, `landuse=orchard` (see "The open country" in the
-  notes).
+- **Trees**: none mapped are read: every tree and hedge outside the forests is the
+  survey's (see "The open country" in the notes); `landuse=orchard` makes its trees
+  fruit trees.
 - **Objects by the way** (`tools/bake/src/wayside.rs`): `historic=wayside_cross`,
   `man_made=cross` and `memorial=cross` are crosses (`material`: `wood` a wooden one
   under a small roof, iron or metal with stone an iron cross on a pedestal, else

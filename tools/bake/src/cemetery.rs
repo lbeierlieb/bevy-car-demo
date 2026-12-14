@@ -254,7 +254,12 @@ fn lay_out(id: u64, ring: &[Point], gates: &[Point], placer: &mut Placer, out: &
             && placer.map.house_at(at, room + 1.0, |_| false).is_none();
         if clear {
             placer.reserve(at, room);
-            out.plants.push(Plant { at, kind, size });
+            out.plants.push(Plant {
+                at,
+                kind,
+                size,
+                crown: 0.0,
+            });
         }
         clear
     };
