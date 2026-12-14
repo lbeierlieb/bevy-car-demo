@@ -7,8 +7,8 @@ Upper Franconia around Gerach (Bavaria).
   corner, tires that grip, heat up and wear, engines from a cycle simulation with an ECU
   you can tune, and drivetrains made of parts that slip, wear and break.
 - **Multiplayer**: a server simulates every car from its players' inputs; your game
-  predicts your own car. Playing alone is a server of the game's own. There's traffic,
-  chat, and accounts that keep your cars.
+  predicts your own car. In a development build, playing alone is a server of the game's
+  own. There's traffic, chat, and accounts that keep your cars.
 - **Shops** on the map to buy, sell, build and tune cars. A car is a tree of parts, and
   what's fitted decides how it drives.
 - **Events** on the map, against other players and AI drivers.

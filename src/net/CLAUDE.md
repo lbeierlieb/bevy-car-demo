@@ -83,9 +83,10 @@ parameters, purchases).
   bake, at most `trials::MOST_RUNNING` at a time over all players. The maps go into
   `BakedMaps` for everyone. A wish isn't dropped when the player leaves the dyno. The
   game keeps the answer in `Connection::baked_for` and caches it.
-- The web runs no server: `server`, `shadow`, `spots`, `stash`, `trading`, `trials`,
-  `logging`, `server_app`/`run_server` and the events' games are built natively (and in
-  tests) only.
+- The web and the packaged game run no server: `server`, `shadow`, `spots`, `stash`,
+  `trading`, `trials`, `logging`, `server_app`/`run_server`, `db` and the events' games
+  are built only with the `server` feature, natively (and in tests): `cfg(any(test,
+  server))` (see "Apps" in the root note).
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a
   differing state and drives the kept steps after it again, meeting the remote cars as of
   each step (`others_at`, `meet_again`), and in their wakes as the step started
@@ -194,11 +195,14 @@ parameters, purchases).
 
 ## Multiplayer
 
-A multiplayer game. Native offers "Play alone" and "Join server" (a start menu); the
-web only asks for the name (and an account's password) and joins the server its page came
-from.
+A multiplayer game. Native offers "Join server" and, built with `solo` (the dev shell's
+build, not the Nix game or Windows packages: they only join servers), "Play alone" (a
+start menu); the web only asks for the name (and an account's password) and joins the
+server its page came from.
 
-- **Alone is joining a server of the game's own** (user's decision: one way to play):
+- **Alone is joining a server of the game's own** (user's decision: one way to play;
+  only with the `solo` feature, user's decision: the packages leave it out to build
+  quicker):
   `net::local::start` runs `net::server_app` on a thread, joined over `Loopback`, with
   the repo's shops and events, one player, chat off, and an SQLite file under
   `storage::data_dir()`. Dropping the `LocalLink` stops it, saving the player's car,

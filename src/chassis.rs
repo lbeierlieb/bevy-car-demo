@@ -393,7 +393,7 @@ pub struct CarBuild {
 
 impl CarBuild {
     /// The chassis as it leaves the factory (of the built-in catalogue).
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn factory(chassis: usize) -> Self {
         Self::factory_in(&crate::catalogue::builtin(), chassis)
     }

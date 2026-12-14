@@ -41,14 +41,14 @@ pub mod chassis;
 pub mod chat;
 pub mod cockpit;
 pub mod crops;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 pub mod db;
 pub mod dealers;
 pub mod debug;
 pub mod delineators;
 pub mod dyno;
 pub mod ecu_ui;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(editors)]
 pub mod editor;
 pub mod events;
 pub mod fences;
@@ -82,7 +82,7 @@ pub mod osm;
 pub mod owned;
 pub mod paint;
 pub mod physics;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(editors)]
 pub mod race_editor;
 pub mod rail;
 pub mod relief;

@@ -322,7 +322,7 @@ pub struct TrafficPlugin;
 impl Plugin for TrafficPlugin {
     fn build(&self, app: &mut App) {
         // The built-in catalogue, unless the server was given another.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(server)]
         if !app.world().contains_resource::<Current>() {
             app.insert_resource(Current(crate::catalogue::builtin()));
         }
@@ -981,9 +981,9 @@ fn step(
         Query<(Entity, &Visitor, Option<&Realm>)>,
     ),
     mut honked: Local<std::collections::HashSet<Entity>>,
-    #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
+    #[cfg(any(test, server))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     let started = std::time::Instant::now();
     let dt = time.delta_secs();
     let vehicles: Vec<Vehicle> = (traffic.iter())
@@ -1109,7 +1109,7 @@ fn step(
             }
         }
     }
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     if let Some(mut load) = load {
         let (spent, cars) = (started.elapsed(), traffic.iter().count() as u32);
         load.add(|costs| {

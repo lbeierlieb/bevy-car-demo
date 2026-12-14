@@ -646,13 +646,13 @@ impl Parts {
     }
 
     /// The factory version with the code `code` in the built-in catalogue.
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn factory(code: &str) -> Option<Self> {
         Self::factory_in(&crate::catalogue::builtin(), code)
     }
 
     /// The built-in catalogue's stock engine, the hot hatch's 1.6 four.
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn stock() -> Self {
         Self::factory("B16").expect("the 1.6 four")
     }

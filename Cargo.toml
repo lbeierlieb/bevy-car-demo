@@ -21,22 +21,36 @@ test = false
 name = "editor"
 path = "src/bin/editor.rs"
 test = false
+required-features = ["editors"]
 
 [[bin]]
 name = "races"
 path = "src/bin/races.rs"
 test = false
+required-features = ["editors"]
 
 [[bin]]
 name = "server"
 path = "src/bin/server.rs"
 test = false
+required-features = ["server"]
 
 # `shot`: the headless screenshot hook (`src/shot.rs`, native only) for `tools/dev/shot.sh`.
 # `profile`: spans for the Tracy profiler, bevy's (every system, the GPU's passes) and
 # ours (`profile_span!`), native only (see "Profiling" in CLAUDE.md).
+# `server`: the server's side (`net::server` and the rest it runs, the accounts' database,
+# the built-in catalogue, the events' games, baking engine maps), for the `server` app.
+# `solo`: playing alone, on the game's own server on a thread (`net::local`).
+# `editors`: the map and race editors (`editor`, `race_editor`).
+# The dev shell, `check.sh` and the tests have them all (default); the Nix packages pick
+# (the game: none, the server: `server`). All three mean nothing on the web (`build.rs`
+# makes the cfgs of the same names that the code asks, native only).
 [features]
-shot = []
+default = ["solo", "editors"]
+server = ["dep:sqlx", "dep:argon2", "dep:rpassword", "dep:ureq"]
+solo = ["server"]
+editors = ["server"]
+shot = ["solo"]
 profile = ["bevy/trace_tracy", "dep:tracy-client-sys"]
 
 [dependencies]
@@ -79,15 +93,16 @@ web-sys = { version = "0.3", features = [
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 wtransport = { version = "0.7.2", default-features = false, features = ["ring", "self-signed", "dangerous-configuration"] }
-# The server tells a Telegram bot who joins and leaves (`bin/server.rs`).
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The server tells a Telegram bot who joins and leaves (`bin/server.rs`); the map editor
+# asks Overpass for the map's data (`editor/chunks/overview.rs`). (`server`.)
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 # Accounts and what players own, in a database (`db.rs`): SQLite playing alone (and by
 # default on a server), MySQL or PostgreSQL for a server that wants one.
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite-bundled", "mysql", "postgres", "tls-rustls-ring-webpki"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite-bundled", "mysql", "postgres", "tls-rustls-ring-webpki"], optional = true }
 # Passwords are kept as argon2 hashes.
-argon2 = "0.6"
+argon2 = { version = "0.6", optional = true }
 # The server's `user` commands ask for passwords without showing them.
-rpassword = "7"
+rpassword = { version = "7", optional = true }
 # The window's icon (`icon.rs`): bevy doesn't set one, so through winit (bevy's own).
 winit = { version = "0.30", default-features = false }
 # Only to pin Tracy's protocol (`profile`): 0.31 is Tracy 0.15.0, the GUI the flake

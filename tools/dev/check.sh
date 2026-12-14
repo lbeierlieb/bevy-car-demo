@@ -2,7 +2,8 @@
 # Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
 # usage: check.sh [full|quick|fix]
 #   full (default): quick, then clippy native (with and without the `shot` feature, the
-#          library with `profile`) and wasm (`-D warnings`), then all tests.
+#          library with `profile`, the game without default features as the Nix packages
+#          build it) and wasm (`-D warnings`), then all tests.
 #   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
 #          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
@@ -106,6 +107,10 @@ if [ "$MODE" = full ]; then
     step "clippy (native, the library with Tracy's spans)"
     cargo clippy --lib --features profile -- -D warnings ||
         fail "clippy (--features profile)" "fix the warnings above (the fields of a profile_span!)"
+    step "clippy (native, the game as packaged: no playing alone, no server's side)"
+    cargo clippy --no-default-features --bin car-sim -- -D warnings ||
+        fail "clippy (--no-default-features)" "fix the warnings or errors above (code behind" \
+            "cfg(server), cfg(solo) or cfg(editors) that the game uses, or that's left unused)"
     step "Tests"
     # 8 threads: with all 16 the test binary peaks at ~11.6 GB of the VM's 15 and got
     # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.

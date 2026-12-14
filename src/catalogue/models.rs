@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 use std::collections::HashMap;
 
 use crate::body::model;
@@ -49,7 +49,7 @@ static ALL: LazyLock<Vec<(&str, &str, u64)>> = LazyLock::new(|| {
 
 /// Every model's text packed for the network (`store::pack`), by fingerprint: packed
 /// once (`pack_ahead`), not at each ask.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 static PACKED: LazyLock<HashMap<u64, Vec<u8>>> = LazyLock::new(|| {
     (ALL.iter())
         .map(|&(_, text, print)| (print, crate::physics::engine::store::pack(text)))
@@ -72,14 +72,14 @@ pub fn text(fingerprint: u64) -> Option<&'static str> {
 
 /// The model with `fingerprint`'s text packed for the network (`store::unpack` reads
 /// it), if it's one of these: what the server answers `ToServer::Model` with.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub fn packed(fingerprint: u64) -> Option<Vec<u8>> {
     PACKED.get(&fingerprint).cloned()
 }
 
 /// Packs the models now, on a thread of its own (a server starting: the first asks
 /// then find them packed, the server's thread never packs).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 pub fn pack_ahead() {
     std::thread::spawn(|| LazyLock::force(&PACKED));
 }

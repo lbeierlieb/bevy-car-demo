@@ -19,16 +19,16 @@ use crate::physics::engine::families::Family;
 use crate::physics::engine::parts::Slot;
 use crate::physics::tire::Compound;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 mod chassis;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 mod engines;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod items;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod models;
 /// None on the web, which has no built-in catalogue (its server serves no models).
-#[cfg(all(not(test), target_arch = "wasm32"))]
+#[cfg(not(any(test, server)))]
 pub mod models {
     pub fn text(_: u64) -> Option<&'static str> {
         None
@@ -40,11 +40,11 @@ pub mod models {
 }
 #[cfg(test)]
 mod fixtures;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 mod parts;
 mod wire;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub use chassis::DEFAULT_CHASSIS;
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
@@ -55,7 +55,7 @@ pub const RADIATOR: usize = 16;
 /// a modified one (`Parts::is_factory`).
 pub const EXHAUST: [usize; 3] = [13, 14, 15];
 pub const DIVERTER: usize = 20;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub use parts::{
     BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, FORGED_PISTONS, FORGED_RODS, HEAD_GASKET,
     INJECTORS, KNOCK_SENSOR, LARGE_INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, PISTONS, ROOTS_BLOWER,
@@ -314,7 +314,7 @@ impl std::fmt::Debug for Catalogue {
 }
 
 /// The catalogue made with the game.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub fn builtin() -> Shared {
     use std::sync::LazyLock;
     static BUILTIN: LazyLock<Shared> = LazyLock::new(|| {
@@ -326,7 +326,7 @@ pub fn builtin() -> Shared {
 
 /// The built-in catalogue before its items: its engines' presets fitting their factory
 /// ECUs.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 fn builtin_parts(cars: &[chassis::Car]) -> Catalogue {
     let mut catalogue = Catalogue::new(
         cars.iter().map(|car| car.chassis.clone()).collect(),

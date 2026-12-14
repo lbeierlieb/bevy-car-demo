@@ -51,6 +51,6 @@ fn main() {
     ))
     .run();
     // Playing alone, the game's own server saves the player's car as it stops.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(solo)]
     net::local::wait_for_saves();
 }

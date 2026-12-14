@@ -57,14 +57,14 @@ pub fn is_stock(hardware: &EngineHardware) -> bool {
 /// The maps baked with the game for the hardware with `fingerprint`, as compressed text
 /// for the network (see `unpack`): packed once (`pack_ahead`), not at each ask.
 pub fn packed(fingerprint: u64) -> Option<Vec<u8>> {
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     return PACKED.get(&fingerprint).cloned();
-    #[cfg(all(not(test), target_arch = "wasm32"))]
+    #[cfg(not(any(test, server)))]
     stock_text(fingerprint).map(pack)
 }
 
 /// The maps baked with the game, packed, by the fingerprint in their text.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 static PACKED: std::sync::LazyLock<std::collections::HashMap<u64, Vec<u8>>> =
     std::sync::LazyLock::new(|| {
         (BAKED.iter())
@@ -77,7 +77,7 @@ static PACKED: std::sync::LazyLock<std::collections::HashMap<u64, Vec<u8>>> =
 
 /// Packs the maps baked with the game now, on a thread of its own (a server starting:
 /// its thread never packs them).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 pub fn pack_ahead() {
     std::thread::spawn(|| std::sync::LazyLock::force(&PACKED));
 }
@@ -96,12 +96,12 @@ pub fn unpack(bytes: &[u8]) -> Option<String> {
 impl EngineMaps {
     /// The maps for `hardware`: baked with the game for the stock builds, or baked now
     /// (only the server's baking threads may; not on the web, which never bakes).
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn for_hardware(hardware: &EngineHardware) -> Self {
         Self::stock(hardware).unwrap_or_else(|| Self::bake_once(hardware))
     }
 
-    #[cfg(all(not(test), not(target_arch = "wasm32")))]
+    #[cfg(all(not(test), server))]
     fn bake_once(hardware: &EngineHardware) -> Self {
         Self::bake(hardware)
     }

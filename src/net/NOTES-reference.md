@@ -38,7 +38,8 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
 
 ## Multiplayer: deployment
 
-- **Nix**: `packages.default` (the game alone), `packages.windows` (see the
+- **Nix**: `packages.default` (the game alone, which only joins servers: no playing
+  alone in it, see "Apps" in the root note), `packages.windows` (see the
   `windows-build` skill), `packages.server`, `packages.web`, `nixosModules.server`
   (`nix/module.nix`, `services.car-sim`; certificate via `security.acme`). The system
   user is `car-sim`, not `DynamicUser`: systemd refuses one named like the existing

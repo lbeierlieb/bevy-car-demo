@@ -88,8 +88,9 @@
             ]
           );
 
-          # Each target builds its dependencies once (`*Deps`); its package and clippy
-          # check reuse them, so Bevy isn't compiled again for every derivation.
+          # Dependencies are built once per profile and features (`*Deps`) and reused by
+          # what builds with the same (`nativeDeps`, the dev shell's: the clippy checks),
+          # so Bevy isn't compiled again for every derivation.
           nativeArgs = {
             inherit pname version src;
             strictDeps = true;
@@ -98,6 +99,21 @@
             buildInputs = buildLibs ++ runtimeLibs;
           };
           nativeDeps = craneLib.buildDepsOnly nativeArgs;
+
+          # The packages' features: the game without playing alone (`solo`, which would
+          # build the server's side into it too), the server with its side only.
+          gameFeatures = "--locked --no-default-features";
+          serverFeatures = "--locked --no-default-features --features server";
+          # Their dependencies, built with the same features as each package,
+          # so the package doesn't build any of them again.
+          gameArgs = nativeArgs // {
+            cargoExtraArgs = gameFeatures;
+          };
+          gameDeps = craneLib.buildDepsOnly gameArgs;
+          serverArgs = nativeArgs // {
+            cargoExtraArgs = serverFeatures;
+          };
+          serverDeps = craneLib.buildDepsOnly serverArgs;
 
           wasmArgs = {
             pname = "${pname}-wasm";
@@ -113,10 +129,10 @@
           # package of its own. Each binary is a full LTO link of Bevy, so building them all
           # took about four times as long.
           native = craneLib.buildPackage (
-            nativeArgs
+            gameArgs
             // {
-              cargoArtifacts = nativeDeps;
-              cargoExtraArgs = "--locked --bin ${pname}";
+              cargoArtifacts = gameDeps;
+              cargoExtraArgs = "${gameFeatures} --bin ${pname}";
               nativeBuildInputs =
                 nativeArgs.nativeBuildInputs ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.makeWrapper ];
               postFixup = lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
@@ -129,11 +145,11 @@
 
           # The dedicated multiplayer server, headless.
           server = craneLib.buildPackage (
-            nativeArgs
+            serverArgs
             // {
               pname = "${pname}-server";
-              cargoArtifacts = nativeDeps;
-              cargoExtraArgs = "--locked --bin server";
+              cargoArtifacts = serverDeps;
+              cargoExtraArgs = "${serverFeatures} --bin server";
               meta = {
                 description = "Car Sim multiplayer server";
                 mainProgram = "server";
@@ -192,6 +208,8 @@
             CC_x86_64_pc_windows_gnu = "${mingwBin}cc";
             AR_x86_64_pc_windows_gnu = "${mingwBin}ar";
             WINDRES = "${mingwBin}windres";
+            # As the native game's.
+            cargoExtraArgs = gameFeatures;
           };
           windowsDeps = windowsCraneLib.buildDepsOnly windowsArgs;
           windowsReadme = pkgs.writeText "README.txt" ''
@@ -204,8 +222,10 @@
             gamepads work as controls (Esc, Settings, Controls); force feedback is only on
             Linux for now.
 
-            Settings and playing alone's garage are kept in %APPDATA%\car-sim, worked out
-            engine maps in %LOCALAPPDATA%\car-sim (can be deleted).
+            It plays on a server: give your name and the server's address.
+
+            Settings are kept in %APPDATA%\car-sim, worked out engine maps in
+            %LOCALAPPDATA%\car-sim (can be deleted).
 
             The menus' font is Ubuntu, under the Ubuntu Font Licence
             (UBUNTU-FONT-LICENCE.txt).
@@ -214,7 +234,7 @@
             windowsArgs
             // {
               cargoArtifacts = windowsDeps;
-              cargoExtraArgs = "--locked --bin ${pname}";
+              cargoExtraArgs = "${gameFeatures} --bin ${pname}";
               nativeBuildInputs = [ pkgs.zip ];
               # The host's strip doesn't know Windows executables.
               dontStrip = true;

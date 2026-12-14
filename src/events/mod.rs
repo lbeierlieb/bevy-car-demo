@@ -11,37 +11,37 @@
 //! the rules, `lobby`). The games themselves (`list`, `round`, `rounds`, `views`, `hunt`,
 //! `infected`, `race`, `drag`, `ai`, `dragster`, `routes`) are the server's, built natively only.
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod ai;
 pub mod bar;
 pub mod barriers;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod drag;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod dragster;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod hunt;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod infected;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 mod list;
 pub mod lobby;
 pub mod menus;
 pub mod objects;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod race;
 pub mod racing;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod round;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod rounds;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod routes;
 pub mod view;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod views;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub use list::{
     Event, EventKind, marker_spot, parse, read_routes, resolve, resolve_route, resolve_strip,
     start_spot,

@@ -8,30 +8,30 @@
 pub mod accounts;
 pub mod client;
 pub mod daytime;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod follow;
 pub mod following;
 pub mod link;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(solo)]
 pub mod local;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod logging;
 pub mod map_file;
 pub mod predict;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quic;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod server;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod shadow;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod spots;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod stash;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod trading;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub mod trials;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -40,7 +40,7 @@ pub mod wire;
 mod wire_bytes;
 
 pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, WantsGhost};
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub use server::{MapPlayers, Presence, Server, ServerPlugin};
 
 use bevy::ecs::resource::Resource;
@@ -87,7 +87,7 @@ pub fn connect(address: &str) -> Box<dyn link::Link> {
 /// The app a server runs, 60 updates a second: the world with its traffic (`cars` around
 /// each player) and `server` taking players. With `log`, it logs (the dedicated server;
 /// in a game the game logs already).
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub fn server_app(
     server: Server,
     terrain: crate::terrain::Terrain,
@@ -116,7 +116,7 @@ pub fn server_app(
 }
 
 /// Runs a server's app on this thread until it exits.
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub fn run_server(mut app: bevy::app::App) -> bevy::app::AppExit {
     // One thread for the systems: there's little to do in each, and handing it to the
     // task pool's threads every frame cost more than the work (an idle server: 2.3 % of a

@@ -554,8 +554,8 @@ In a browser, on other systems:
   down goes along the racers' up arrows ("Races and time trials", "The game's side").
 - Web: the ambience's cost in an audio worklet; the voices of other cars on wasm (a slow
   page could lower `VOICES`).
-- Windows: never run on real Windows; playing alone not tried under wine; the ambience's
-  local time (`bells.rs`) never run (`windows-build` skill).
+- Windows: never run on real Windows; the ambience's local time (`bells.rs`) never run
+  (`windows-build` skill).
 - ECU logs: the `logs` table's blob on MySQL and PostgreSQL (`on_another_database`,
   ignored).
 

@@ -742,7 +742,7 @@ impl CarSetup {
 
     /// A chassis of the built-in catalogue as it leaves the factory, with the factory's
     /// engine `option` for it.
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn factory(chassis: usize, option: usize) -> Self {
         Self::factory_in(&crate::catalogue::builtin(), chassis, option)
     }
@@ -750,7 +750,7 @@ impl CarSetup {
     /// `catalogue`'s `chassis` as it leaves the factory, with the factory's engine
     /// `option` for it. Bakes if its maps aren't shipped: not on the web (a car only to
     /// look at is `to_look_at`).
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn factory_in(catalogue: &Shared, chassis: usize, option: usize) -> Self {
         let (build, parts, car) = Self::stock(catalogue, chassis, option);
         let engine = EngineBuild::of_parts(&parts);
@@ -759,7 +759,7 @@ impl CarSetup {
 
     /// `catalogue`'s trim `id` (a stock car) as it leaves the factory, if there's one.
     /// Bakes if its maps aren't shipped: not on the web (to look at: `looked_at`).
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    #[cfg(any(test, server))]
     pub fn of_trim(catalogue: &Shared, id: &str) -> Option<Self> {
         let trim = catalogue.trims.iter().find(|trim| trim.id == id)?;
         let (build, parts) = trim.car.resolve(catalogue).ok()?;

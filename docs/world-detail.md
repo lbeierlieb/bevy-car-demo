@@ -269,7 +269,8 @@ design):
 - Near only: physics and the prediction's replay of our car, chunk meshes (to the view
   distance's reach, 400–660 m; `NEAR_RING` at once), crops' tufts, spray, wading, tire
   marks, ambience sampling, the shop we're at. Traffic isn't simulated on the client.
-- Playing alone runs the server in the game: natively only, so the whole map anyway.
+- Playing alone runs the server in the game: natively only (with `solo`), so the whole
+  map anyway.
 
 ### The first sketch of streaming
 

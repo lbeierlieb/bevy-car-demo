@@ -1,7 +1,8 @@
 //! Who a server lets in, and keeps things for: its database (`db`), as the server's
 //! systems use it. A server without one (`Server::accounts` none: tests, and a dedicated
 //! server not given a database) lets everyone in by the name they give, and keeps nothing.
-//! The web game never runs a server, so there it's only the type, never made.
+//! Built without the server's side (the web, and a game without the `server` feature) it's
+//! only the type, never made.
 
 use std::time::Duration;
 
@@ -11,9 +12,9 @@ use super::protocol::PlayerId;
 pub type AccountId = i64;
 
 /// How often the accounts playing are told to the database (see `db::REFRESH`).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 pub const REFRESH: Duration = crate::db::REFRESH;
-#[cfg(target_arch = "wasm32")]
+#[cfg(not(server))]
 pub const REFRESH: Duration = Duration::from_secs(10);
 
 /// Where a car or an item is: the car driven, or in the garage.
@@ -85,10 +86,10 @@ pub struct Admitted {
     pub logs: Vec<crate::logs::LogInfo>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 pub use native::Accounts;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(server)]
 mod native {
     use std::collections::HashMap;
 
@@ -309,11 +310,11 @@ mod native {
     }
 }
 
-/// The web game has no database (it never runs a server): there's no making one.
-#[cfg(target_arch = "wasm32")]
+/// Without the server's side there's no database: there's no making one.
+#[cfg(not(server))]
 pub struct Accounts(());
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(not(server))]
 impl Accounts {
     pub fn login(&mut self, _: PlayerId, _: &str, _: &str) {}
     pub fn answers(&mut self) -> Vec<(PlayerId, Result<Admitted, String>)> {

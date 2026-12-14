@@ -1,7 +1,8 @@
 //! Playing alone or on a server: the start menu (name, password, server address, "Play
-//! alone", "Join server"; on the web only the name, password and "Join", for the server the
-//! page came from; the password is an account's on the server, none for a guest, and never
-//! kept; alone is joining the game's own server, `net::local`; natively "Quit game"),
+//! alone" (only built with `solo`), "Join server"; on the web only the name, password and
+//! "Join", for the server the page came from; the password is an account's on the server,
+//! none for a guest, and never kept; alone is joining the game's own server, `net::local`;
+//! natively "Quit game"),
 //! what's shown while
 //! joining or when it fails (the players and leaving are in
 //! the central menu), name tags (`name_tags`), and the players the
@@ -72,13 +73,13 @@ impl Menu {
 }
 
 /// Plays alone: starts the game's own server and joins it.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(solo)]
 pub fn play_alone(commands: &mut Commands, menu: &mut Menu, terrain: &Terrain) {
     play_alone_with(commands, menu, terrain, net::local::TRAFFIC);
 }
 
 /// The same with `traffic` cars of traffic (the screenshots' `TRAFFIC`).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(solo)]
 pub fn play_alone_with(
     commands: &mut Commands,
     menu: &mut Menu,
@@ -202,7 +203,8 @@ fn menu(
             .add_enabled_ui(can_join, |ui| kit::button(ui, join))
             .inner
             .clicked();
-        let alone = !web && kit::button(ui, "Play alone").clicked();
+        // Only a game built with `solo` (never the web) plays alone.
+        let alone = cfg!(solo) && kit::button(ui, "Play alone").clicked();
         kit::section(ui, "Your name");
         kit::text_field(ui, &mut settings.name, "", 1);
         kit::section(ui, "Password");
@@ -233,11 +235,11 @@ fn menu(
             menu.open = false;
             menu.alone = false;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(solo)]
         if alone {
             play_alone(&mut commands, menu, &terrain);
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(not(solo))]
         let _ = alone;
     });
     Ok(())

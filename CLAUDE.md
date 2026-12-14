@@ -42,8 +42,8 @@ repo, so everything worth knowing between sessions belongs here.
 - The game never bakes engine maps (see "Engine model"): it uses maps shipped with it,
   cached, or sent by the server (asked for with `ToServer::Maps`, the dyno's
   `ToServer::BakeFor`); a car only looked at is `CarSetup::to_look_at`/`looked_at`. The
-  bake isn't built for the web; natively only the server's baking threads may bake
-  (`maps::bakes_here`).
+  bake is built only with the server's side (see "Apps", never for the web), and only
+  the server's baking threads may bake (`maps::bakes_here`).
 - After any edit to `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs` (a reformat
   counts: their text is in the maps' fingerprint) or to a factory engine's cylinder
   side, re-bake the stock engine maps (command in "Sandbox workflow").
@@ -128,13 +128,32 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   visuals, camera, HUD, map, sound, egui), help, the car the server gives (its
   catalogue's start), gizmos, telemetry, the central menu (Esc), shops, events, watching
   another player (`watching::WatchingPlugin`). Playing alone is joining a server of the
-  game's own (see "Multiplayer").
-- the **server** (`src/bin/server.rs`, native only, no window): `net::server_app`
-  (`WorldPlugin`, traffic, `net::ServerPlugin`: players, accounts, the catalogue, shops
-  and events), also what a game playing alone runs on a thread of its own.
+  game's own (see "Multiplayer"), only in a build with `solo`.
+- the **server** (`src/bin/server.rs`, native only, `server` feature, no window):
+  `net::server_app` (`WorldPlugin`, traffic, `net::ServerPlugin`: players, accounts, the
+  catalogue, shops and events), also what a game playing alone runs on a thread of its
+  own.
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
-  native only, have no `CorePlugin` (no cars): `editor::EditorPlugin` and
-  `race_editor::RaceEditorPlugin` both stand on `editor::BasePlugin` (see "Race editor").
+  native only (`editors` feature), have no `CorePlugin` (no cars):
+  `editor::EditorPlugin` and `race_editor::RaceEditorPlugin` both stand on
+  `editor::BasePlugin` (see "Race editor").
+
+Cargo features (user's decision): `server`, the server's side (the server app and all
+only it runs: `net::server` and the rest, the accounts' database, the built-in
+catalogue, the events' games, the engine maps' bake); `solo`, playing alone (`net::local`,
+the start menu's "Play alone"; needs `server`); `editors`, the two editors (needs
+`server`). All are default: the dev shell, `check.sh`, the tests. The Nix game and Windows
+packages are built without any (they only join servers, as the web build does), the
+server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.nix`).
+
+- `build.rs` makes the cfgs `server`, `solo` and `editors` from the features, natively
+  only: the web has none of them whatever the features. Code only the server runs is
+  `cfg(any(test, server))` (tests on the web build it too), never just
+  `not(target_arch = "wasm32")`, or the packaged game builds it again. Data the game
+  ships with natively (the built-in map, the stock engine maps) stays
+  `not(target_arch = "wasm32")`.
+- `check.sh` lints the game as packaged (`--no-default-features --bin car-sim`); tests
+  need the default features.
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `spawn_sun`,

@@ -35,9 +35,9 @@ marker" against the point too).
 User's decision: everything the game shows of an event comes from the server, so an
 event can be changed, or a new game added, without a new client, as long as it fits the
 view's pieces. The game knows no kinds of events: nothing of `round.rs`, `Game`, `Play`,
-`Outcome` or `Action` is on the wire or built for the web (the games' modules, `list.rs`
-and the server's parts are `cfg(any(test, not(target_arch = "wasm32")))`; keep anything
-per game there). `a_made_up_game_shows_as_its_view_says` proves it with a view no game
+`Outcome` or `Action` is on the wire or built for the web or the packaged game (the games' modules, `list.rs`
+and the server's parts are `cfg(any(test, server))`, see "Apps" in the root note; keep
+anything per game there). `a_made_up_game_shows_as_its_view_says` proves it with a view no game
 builds. Shops aren't done this way yet (user's decision).
 
 - On the wire: `ToClient::Events` (`Listed`: look, name, point per event),

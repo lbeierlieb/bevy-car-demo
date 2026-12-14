@@ -12,9 +12,9 @@
 use super::hardware::EngineHardware;
 use super::table::{self, Table, curve};
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 mod bake;
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(any(test, server))]
 pub use bake::{Bake, bakes_here};
 #[cfg(test)]
 pub use bake::{game_side_here, stray_bakes};
