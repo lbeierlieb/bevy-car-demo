@@ -275,8 +275,6 @@ settled with the user.
 
 Optimisations the user approved, to do now that the map streams:
 
-- The map view (M) draws every road point each frame (`src/map.rs`): simplified roads
-  per zoom, clipped to the screen (the user finds the map laggy).
 - The bake's peak memory: the conforming of roads keeps a record per vertex of the
   whole rectangle (`tools/bake/src/roads.rs`), the heights grid is cloned, the lakes'
   arrays cover the whole grid; the output must stay byte for byte the same.

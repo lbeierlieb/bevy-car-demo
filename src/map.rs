@@ -148,6 +148,8 @@ pub struct MapView {
     scale: f32,
     /// The ground image while it's being built.
     ground: Option<GroundImage>,
+    /// The roads being simplified (after the ground image).
+    roads: Option<Simplified>,
     /// Built from startup (see `prepare`).
     layers: Option<Layers>,
     /// The arrow keys held (x right, y down), taken from the game while it's open.
@@ -163,6 +165,7 @@ impl Default for MapView {
             center: Vec2::ZERO,
             scale: 0.0,
             ground: None,
+            roads: None,
             layers: None,
             arrows: Vec2::ZERO,
         }
@@ -173,6 +176,7 @@ impl MapView {
     /// Forgets the drawn layers, so they're built again from the map (after a re-bake).
     pub fn rebuild(&mut self) {
         self.ground = None;
+        self.roads = None;
         self.layers = None;
     }
 
@@ -212,23 +216,26 @@ impl MapView {
         );
 
         // Paths thin and light under everything else, then streams, tracks and paved
-        // roads on top.
-        for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-            if road.path && !road.raised && visible(lo, hi) {
-                let points = road.points.iter().map(|p| to_screen(*p)).collect();
-                painter.line(points, Stroke::new(PATH_WIDTH, PATH));
+        // roads on top (`Layers::order`), each at the coarsest level that is off its
+        // points by no more than `OFF_BY` of a screen point, only its pieces on screen.
+        let level = TOLERANCES.iter().rposition(|&t| t <= OFF_BY * scale);
+        for &r in &layers.order {
+            let r = r as usize;
+            let (road, (lo, hi)) = (&terrain.roads[r], layers.road_bounds[r]);
+            if !visible(lo, hi) {
+                continue;
             }
-        }
-        for kind in RoadKind::ALL {
-            let color = color32(kind.color());
-            for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-                if road.kind != kind || road.path || !visible(lo, hi) {
-                    continue;
-                }
+            let stroke = if road.path {
+                Stroke::new(PATH_WIDTH, PATH)
+            } else {
                 let width = (road.width / scale).max(MIN_ROAD_WIDTH);
-                let points = road.points.iter().map(|p| to_screen(*p)).collect();
-                painter.line(points, Stroke::new(width, color));
-            }
+                Stroke::new(width, color32(road.kind.color()))
+            };
+            let points = match level {
+                Some(level) => layers.roads.road(level, r),
+                None => &road.points,
+            };
+            clipped_line(painter, points, to_screen, screen, stroke);
         }
 
         if scale < HOUSES_BELOW {
@@ -240,6 +247,150 @@ impl MapView {
             }
         }
         true
+    }
+}
+
+/// Draws `points` (map points, `to_screen` taking them onto the screen) as a line: only
+/// its pieces on `screen` (grown by the line's half width), skipping points closer than
+/// `MIN_STEP` to the last one drawn (the last point is always drawn).
+fn clipped_line(
+    painter: &egui::Painter,
+    points: &[Vec2],
+    to_screen: impl Fn(Vec2) -> Pos2,
+    screen: Rect,
+    stroke: Stroke,
+) {
+    let Some((&first, rest)) = points.split_first() else {
+        return;
+    };
+    let clip = screen.expand(stroke.width / 2.0 + 1.0);
+    let mut last = to_screen(first);
+    let mut run: Vec<Pos2> = Vec::new();
+    for (i, &p) in rest.iter().enumerate() {
+        let at = to_screen(p);
+        if i + 1 < rest.len() && last.distance_sq(at) < MIN_STEP * MIN_STEP {
+            continue;
+        }
+        if clip.intersects(Rect::from_two_pos(last, at)) {
+            if run.is_empty() {
+                run.push(last);
+            }
+            run.push(at);
+        } else if !run.is_empty() {
+            painter.line(std::mem::take(&mut run), stroke);
+        }
+        last = at;
+    }
+    if !run.is_empty() {
+        painter.line(run, stroke);
+    }
+}
+
+/// The simplified roads' tolerances (metres off the source line at most, Douglas–Peucker;
+/// the source, its points about a metre apart, is drawn closer in). A coarser level
+/// (32 m) would need 64 m a point, farther out than the map zooms (1.5 times the whole
+/// map's fit) on any usual window.
+const TOLERANCES: [f32; 2] = [2.0, 8.0];
+/// A level is drawn once its tolerance is at most this part of a screen point.
+const OFF_BY: f32 = 0.5;
+/// Points closer than this to the last one drawn are skipped (screen points).
+const MIN_STEP: f32 = 0.5;
+/// Roads simplified between looks at the clock.
+const ROADS_PER_LOOK: usize = 64;
+
+/// Every road simplified at each of `TOLERANCES`, built a few roads a frame after the
+/// ground image (in the map's road order).
+struct Simplified {
+    /// Per tolerance: the roads' kept points one after another, and where each road's
+    /// start (and, one more, the last one's end).
+    levels: [(Vec<Vec2>, Vec<u32>); TOLERANCES.len()],
+    /// Douglas–Peucker's scratch: which points are kept, the spans still to look at.
+    keep: Vec<bool>,
+    spans: Vec<(usize, usize)>,
+}
+
+impl Simplified {
+    fn new() -> Self {
+        Self {
+            levels: std::array::from_fn(|_| (Vec::new(), vec![0])),
+            keep: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    /// Roads simplified so far.
+    fn done(&self) -> usize {
+        self.levels[0].1.len() - 1
+    }
+
+    /// Simplifies roads for up to `budget`; whether all of them are.
+    fn advance(&mut self, roads: &[terrain::Road], budget: Duration) -> bool {
+        let start = Instant::now();
+        while self.done() < roads.len() {
+            let points = &roads[self.done()].points;
+            for ((kept, starts), &tolerance) in self.levels.iter_mut().zip(&TOLERANCES) {
+                douglas_peucker(points, tolerance, &mut self.keep, &mut self.spans);
+                let keep = &self.keep;
+                kept.extend(
+                    points
+                        .iter()
+                        .zip(keep)
+                        .filter(|(_, k)| **k)
+                        .map(|(p, _)| *p),
+                );
+                starts.push(kept.len() as u32);
+            }
+            if self.done().is_multiple_of(ROADS_PER_LOOK) && start.elapsed() >= budget {
+                break;
+            }
+        }
+        self.done() == roads.len()
+    }
+
+    /// Road `r`'s points at level `level` (of `TOLERANCES`).
+    fn road(&self, level: usize, r: usize) -> &[Vec2] {
+        let (points, starts) = &self.levels[level];
+        &points[starts[r] as usize..starts[r + 1] as usize]
+    }
+}
+
+/// Marks in `keep` the points of `points` that Douglas–Peucker keeps within `tolerance`
+/// (metres): the ends, and recursively the point farthest off the line between two kept
+/// ones while it's farther than that.
+fn douglas_peucker(
+    points: &[Vec2],
+    tolerance: f32,
+    keep: &mut Vec<bool>,
+    spans: &mut Vec<(usize, usize)>,
+) {
+    let n = points.len();
+    keep.clear();
+    keep.resize(n, false);
+    if n == 0 {
+        return;
+    }
+    keep[0] = true;
+    keep[n - 1] = true;
+    spans.clear();
+    spans.push((0, n - 1));
+    while let Some((a, b)) = spans.pop() {
+        let (from, to) = (points[a], points[b]);
+        let span = to - from;
+        let length_sq = span.length_squared().max(1e-12);
+        let (mut farthest, mut at) = (tolerance, None);
+        for (i, &p) in points.iter().enumerate().take(b).skip(a + 1) {
+            // Off the segment (not its line: a road may double back past its ends).
+            let t = ((p - from).dot(span) / length_sq).clamp(0.0, 1.0);
+            let off = p.distance(from + span * t);
+            if off > farthest {
+                (farthest, at) = (off, Some(i));
+            }
+        }
+        if let Some(i) = at {
+            keep[i] = true;
+            spans.push((a, i));
+            spans.push((i, b));
+        }
     }
 }
 
@@ -366,11 +517,16 @@ struct Layers {
     ground: egui::TextureHandle,
     /// Each road's bounding box, to skip roads off screen.
     road_bounds: Vec<(Vec2, Vec2)>,
+    /// The roads drawn, bottom to top: paths (not sidewalks), then the others by kind
+    /// (`RoadKind::ALL`), each in the map's order.
+    order: Vec<u32>,
+    /// The roads simplified for drawing farther out.
+    roads: Simplified,
     houses: Vec<[Vec2; 4]>,
 }
 
 impl Layers {
-    fn new(ctx: &egui::Context, terrain: &Terrain, image: GroundImage) -> Self {
+    fn new(ctx: &egui::Context, terrain: &Terrain, image: GroundImage, roads: Simplified) -> Self {
         let ground = ctx.load_texture(
             "map ground",
             egui::ColorImage::new(image.size, image.pixels),
@@ -395,10 +551,22 @@ impl Layers {
                 (lo - road.width, hi + road.width)
             })
             .collect();
+        let numbered = || terrain.roads.iter().zip(0u32..);
+        let paths = numbered()
+            .filter(|(road, _)| road.path && !road.raised)
+            .map(|(_, r)| r);
+        let others = RoadKind::ALL.into_iter().flat_map(|kind| {
+            numbered()
+                .filter(move |(road, _)| !road.path && road.kind == kind)
+                .map(|(_, r)| r)
+        });
+        let order = paths.chain(others).collect();
         let houses = houses(terrain);
         Self {
             ground,
             road_bounds,
+            order,
+            roads,
             houses,
         }
     }
@@ -459,9 +627,10 @@ fn take_arrows(mut view: ResMut<MapView>, mut keys: ResMut<ButtonInput<KeyCode>>
     }
 }
 
-/// Builds the ground image a little every frame from startup (all at once if the map is
-/// already open), then the layers.
+/// Builds the ground image and then the simplified roads a little every frame from
+/// startup (all at once if the map is already open), then the layers.
 fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<MapView>) -> Result {
+    let start = Instant::now();
     let budget = if view.open {
         Duration::MAX
     } else {
@@ -473,9 +642,14 @@ fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<M
     if !ground.advance(&terrain, budget) {
         return Ok(());
     }
+    let roads = view.roads.get_or_insert_with(Simplified::new);
+    if !roads.advance(&terrain.roads, budget.saturating_sub(start.elapsed())) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let image = view.ground.take().expect("built above");
-    view.layers = Some(Layers::new(ctx, &terrain, image));
+    let roads = view.roads.take().expect("built above");
+    view.layers = Some(Layers::new(ctx, &terrain, image, roads));
     Ok(())
 }
 
@@ -564,8 +738,8 @@ fn draw(
 
             for line in lines.0.values().flatten() {
                 let [r, g, b] = line.color;
-                let points = line.points.iter().map(|p| to_screen(*p)).collect();
-                painter.line(points, Stroke::new(line.width, Color32::from_rgb(r, g, b)));
+                let stroke = Stroke::new(line.width, Color32::from_rgb(r, g, b));
+                clipped_line(&painter, &line.points, to_screen, screen, stroke);
             }
 
             for mark in marks.iter() {
@@ -767,5 +941,81 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 100_000);
+    }
+
+    /// Prints what drawing the map's land costs a frame on a streamed Gerach (the game's
+    /// input: the layer, no group here) on a 1920 × 1080 screen, the whole map, a mid zoom
+    /// and close in on the village: `paint_land`, then egui's tessellation of it, the
+    /// shapes' points and the meshes' vertices. Run it alone:
+    /// `cargo test --profile release-dev map_view_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn map_view_cost() {
+        let terrain = crate::terrain::stream::tests::streamed(|_| false);
+        let ctx = egui::Context::default();
+        let mut view = MapView::default();
+        let mut image = GroundImage::new(&terrain);
+        image.advance(&terrain, Duration::MAX);
+        let start = std::time::Instant::now();
+        let mut roads = Simplified::new();
+        roads.advance(&terrain.roads, Duration::MAX);
+        let source: usize = terrain.roads.iter().map(|r| r.points.len()).sum();
+        println!(
+            "roads simplified in {:.1} ms: {source} points, at {TOLERANCES:?} m {:?}",
+            start.elapsed().as_secs_f64() * 1000.0,
+            roads.levels.each_ref().map(|(points, _)| points.len()),
+        );
+        view.layers = Some(Layers::new(&ctx, &terrain, image, roads));
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0));
+        let (lo, hi) = terrain.bounds();
+        let fit = ((hi.x - lo.x) / screen.width()).max((hi.y - lo.y) / screen.height()) * 1.05;
+        let village = Vec2::new(-2650.0, -1780.0);
+        let frame = |center: Vec2, scale: f32| {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let start = std::time::Instant::now();
+            let output = ctx.run_ui(raw, |ui| {
+                let painter =
+                    egui::Painter::new(ui.ctx().clone(), egui::LayerId::background(), screen);
+                view.paint_land(&painter, &terrain, screen, center, scale);
+            });
+            let painted = start.elapsed().as_secs_f64();
+            let points: usize = (output.shapes.iter())
+                .map(|s| match &s.shape {
+                    Shape::Path(path) => path.points.len(),
+                    _ => 0,
+                })
+                .sum();
+            let start = std::time::Instant::now();
+            let meshes = ctx.tessellate(output.shapes, output.pixels_per_point);
+            let tessellated = start.elapsed().as_secs_f64();
+            let vertices: usize = (meshes.iter())
+                .map(|m| match &m.primitive {
+                    egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.len(),
+                    _ => 0,
+                })
+                .sum();
+            (painted, tessellated, points, vertices)
+        };
+        frame(village, 1.0);
+        for (what, center, scale) in [
+            ("the whole map", (lo + hi) / 2.0, fit),
+            ("mid zoom (8 m a point)", village, 8.0),
+            ("close in (1 m a point)", village, 1.0),
+        ] {
+            let runs: Vec<_> = (0..10).map(|_| frame(center, scale)).collect();
+            let best = |f: fn(&(f64, f64, usize, usize)) -> f64| {
+                runs.iter().map(f).fold(f64::MAX, f64::min) * 1000.0
+            };
+            let (_, _, points, vertices) = runs[0];
+            println!(
+                "{what:<26} {scale:>6.2} m/pt: paint {:>7.2} ms, tessellate {:>7.2} ms, \
+                 {points} points, {vertices} vertices",
+                best(|r| r.0),
+                best(|r| r.1),
+            );
+        }
     }
 }

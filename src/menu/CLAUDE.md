@@ -71,6 +71,13 @@ car's ECU.
   the map), coloured by `pixel_color`: a streamed map's layer carries the whole map's
   bytes (`Overview::image`), and its houses (`map::houses`), so the map shows all of
   it whatever chunks are here.
+- Roads are drawn simplified: each at a few Douglas–Peucker tolerances
+  (`map::TOLERANCES`), built a few roads a frame after the ground image, the coarsest
+  level off by at most half a screen point drawn (`OFF_BY`; closer in, the road's own
+  points), and only the pieces on screen, points under `MIN_STEP` apart skipped
+  (`clipped_line`, also the apps' `MapLines`). Never draw every point of every road on
+  screen: zoomed out that was over a million points and some 140 ms of egui's
+  tessellation a frame (`map_view_cost`, ignored, times it on the streamed layer).
 
 ### The kit (`kit.rs`)
 
