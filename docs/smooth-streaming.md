@@ -590,3 +590,91 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
     `rail::keep_railway` p99 2.0–2.2 a frame (made again on every change of `Terrain`),
     `scenery::reload` 6.5 / 3.4, `backdrop::compose` 6.0 (after), `terrain::edge::draw_barricades`
     p99 1.0, `traffic::parked::park` p99 0.6.
+
+### Step 4: entities, only what changed (done)
+
+- **What changed**: `stream::Following` (`src/terrain/stream/follow.rs`) tells a consumer
+  which groups came and went since it last looked (by the revision each came at, so a
+  group gone and come again is both; another map or the same one read again: all came).
+  An item made of the map is made again only when a group its making may look at
+  (`ByGroup`: a box round it, a superset) came while it was left out or went while it
+  was made (`to_redo`): a function of the map and of those groups, so the same as all at
+  once. Following the groups now:
+  - the edge barricades (`edge::draw_barricades`: despawned and drawn all on every
+    batch before);
+  - the parked cars (`park`: each spot's car kept, only spots a group came or went near
+    set down again; the list and the obstacles' grid only when a car changed, in the
+    spots' order as before; `show_parked` keyed by spot, so a batch takes away only
+    those whose ground went: before, every drawn car was despawned and spawned again);
+  - the level crossings (`rail::keep_railway`: made whole on every change of `Terrain`,
+    most frames while streaming; now per map for the timetables and per segment of the
+    line, `Terrain::segment_crossings` / `gather_crossings`);
+  - the ambience's places (`cue`: gathered anew, and what's heard started afresh, on every
+    change of `Terrain`; now the houses by `Terrain::id`, the rest per map);
+  - crops' tufts (`stream_tufts`: the waiting tiles all tried again and every outline
+    dropped on a miss; now a waiting tile is tried again only when a group came near,
+    a built one dropped when one went, only outlines with all their chunks round here
+    kept, and the outlines a tile looks into made first, each a budgeted piece of its
+    own; a piece isn't started when the longest of its kind lately wouldn't fit the
+    budget).
+  Already only what changed, unchanged: the shops' and events' markers and event objects
+  (only those whose ground was missing, `shops::Missed`), the lanterns' lights (by
+  `Terrain::id`), the scenery's chunks. `things::tall` / `things::wires` respawn only on
+  `scenery::Reload` (another map); `backdrop::compose` is a render node, not a consumer.
+- **Decisions this step made** (within the plan): nothing follows `is_changed` on
+  `Terrain` any more (the fetcher's boxes and the parked cars touch it every frame).
+  No spawning budget beyond the tufts': a group brings a few barricades and some tens of
+  parked cars (a quarter of a millisecond at most below), only a new map spawns them
+  all (as before). The parked cars' grid is still made whole when a car changes (a few
+  hundred boxes, well under 0.1 ms; a grid per group would need the boxes' order kept
+  across tiles).
+- **Same answers**: a test per consumer, groups of a pool coming and going in made-up
+  orders (`stream::tests::comings_and_goings`, some groups coming again replaced) against
+  the groups at the end all at once, to the bit:
+  `the_edge_barricades_follow_the_groups_as_drawn_all_at_once` (each barricade's place
+  and mesh), `parked_cars_follow_the_groups_as_parked_all_at_once` (the cars, their
+  boxes in the obstacles in order, those drawn), `level_crossings_follow_the_groups_as_found_all_at_once`
+  (and the whole map's once every group came), `the_places_follow_the_groups_as_found_all_at_once`,
+  `tufts_follow_the_groups_as_built_all_at_once` (each tile's mesh, those waiting, every
+  tile in reach tried). No existing test changed; every streamed-equals-whole and
+  server-agreement test unchanged and green.
+- **Figures** (results in `step4/`, `step4-motorway/`, `step4-motorway-v1/` (before the
+  tufts' outlines were pieces of their own), `step4-baunach/` of the helpers' folder):
+  - Per batch (`stream_update_costs`' new lines: 16 groups here, all of them at once,
+    which each did on every batch before, against one group coming; noisy, a frame
+    without a change 0.06-0.1 ms): the edge barricades 1.1-3.2 -> 0.27-0.42 ms; the
+    parked cars with their grid and those drawn 1.6-1.8 -> 0.24-0.28; the level
+    crossings 2.0-2.2 -> 0.12-0.14 (and none on frames without a batch). The ambience's
+    places (its test's batches, some 700 houses) 0.16 -> 0.02-0.03 ms.
+  - Motorway shot (step 3b -> now; DRIVE done at frame 1815 as before): worst `main app`
+    frame 43.4 -> 52.8 ms (frame 151: `visuals::add_car_meshes` 20.3, out of scope; 8.0
+    ms of it streaming), p99 23.7 -> 21.4, mean 14.1 -> 13.7. **Streaming work a frame
+    p99 5.49 -> 4.90 ms, worst 14.4 -> 8.0**, over 2 ms 222 -> 153 frames, over 8 ms 5 ->
+    1. By span, p99 a frame / worst: `crops::stream_tufts` 3.29 / 10.39 -> 2.30 / 6.91
+    (a tile now 0.94 / 1.64, an outline 5.5 / 6.9: one outline is the worst left, the
+    backlog); `rail::keep_railway` 1.79 / 2.95 -> 0.02 / 0.28;
+    `terrain::edge::draw_barricades` 1.06 / 1.27 -> 0.02 / 0.12; `traffic::parked::park`
+    0.57 / 1.59 -> 0.15 / 0.62 ("map: parked cars put back" 0.59 / 1.60 -> 0.17 / 0.63);
+    `audio::ambience::cue` 0.56 / 1.72 -> 0.14 / 0.20; `show_parked` 0.01 / 0.09 ->
+    0.01 / 0.05; unchanged: `scenery::stream` 2.08 / 3.54 -> 1.79 / 4.16,
+    `scenery::reload` 1.47 / 6.19 -> 1.44 / 2.94, `stream_map` 1.88 / 2.70 -> 1.74 /
+    2.94. (The first run, before the outlines were pieces: tufts 2.77 / 9.79, a single
+    tile up to 9.8 ms with its outlines.)
+  - Baunach shot (step 3b -> now; DRIVE done at frame 1921 as before): worst `main app`
+    49.5 -> 51.4 ms (frame 1308: `bevy_egui::output::process_output_system` 23.4, 0.4
+    ms streaming), p99 24.0 -> 23.1, mean 14.1 -> 13.8. **Streaming work a frame p99
+    5.48 -> 3.93 ms, worst 7.7 -> 6.7**, over 2 ms 224 -> 160, over 8 ms 0 -> 0. By
+    span: `crops::stream_tufts` 2.66 / 5.78 -> 1.80 / 5.55; `rail::keep_railway` 2.16 /
+    2.90 -> 0.02 / 0.74; `draw_barricades` 1.05 / 1.19 -> 0.02 / 0.13; `park` 0.66 /
+    1.16 -> 0.14 / 0.45; `cue` 0.59 / 1.27 -> 0.15 / 0.22; `show_parked` 0.03 / 0.25 ->
+    0.02 / 0.26.
+  - Headless Baunach drive (one run; its only consumer of these the parked cars):
+    longest frame 4.4-4.5 -> 5.2 ms (frame 151, no batch), with a batch 4.1-4.3 -> 4.1,
+    a batch put in place 2.7 ms at most (the parked cars put back in it), `stepped` 1.7
+    ms: within noise.
+  - Not measured again (code not touched): the server, `map_memory`,
+    `chunk_build_costs`, `worker_memory`, `change_costs`.
+- **To know**: the main thread's longest frames are now bevy's and the traffic cars'
+  meshes (`visuals::add_car_meshes` up to 20 ms, egui's output once 23 ms), the fixed
+  steps under the shots' `STEP`, then the scenery's chunks (`scenery::stream`, step 5)
+  and a tuft outline (up to some 7 ms under the shots' load).

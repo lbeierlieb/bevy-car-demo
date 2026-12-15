@@ -137,8 +137,10 @@ sound around the camera. Client only, nothing sent.
   and night come from `grade::Darkness` (`DUSK`, `NIGHT`). A train near (the drawn
   ones, `rail::show::Shown`) is the hum's road where it's louder (`TRAIN`, by its speed):
   its only sound (no horn).
-- `Places` (buildings, churches, points along busy roads) is rebuilt when `Terrain`
-  changes (a server's map, a streamed map's groups). On a streamed map the houses are
+- `Places` (buildings, churches, points along busy roads): the churches and busy roads
+  worked out per map, the houses following a streamed map's groups (kept by the
+  building's `Terrain::id`, only new ones worked out:
+  `the_places_follow_the_groups_as_found_all_at_once`). On a streamed map the houses are
   those here (enough for `VILLAGE`), the churches the layer's, all of them
   (`ambience::churches`: the bells carry farther than the groups here).
 - Crops rustle (`CROP_RUSTLE`, `crops::crop_of`) whatever the "Crops" graphics setting.

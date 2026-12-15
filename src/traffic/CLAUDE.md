@@ -167,11 +167,15 @@ and the looks are to confirm (the backlog).
   they keep clear too.
 - On a streamed map the spots are its layer's (`Overview::spots`, the whole map's) and
   the cars stand only where all their ground is here (each placement watched,
-  `terrain::watch_missing`), made again with `Terrain::revision`; groups coming and
-  going keep the parked cars' grid, and `terrain::stream::change_groups` runs `park` at
-  once (`a_streamed_map_parks_the_whole_maps_cars_where_their_ground_is_here`).
+  `terrain::watch_missing`); only the spots a group came or went near are set down again
+  (`terrain::stream::to_redo`), and the list and grid change only when a car did, in
+  the spots' order whatever came when
+  (`parked_cars_follow_the_groups_as_parked_all_at_once`); groups coming and going keep
+  the parked cars' grid, and `terrain::stream::change_groups` runs `park` at once
+  (`a_streamed_map_parks_the_whole_maps_cars_where_their_ground_is_here`).
 - The game draws those within `SHOW` of the camera (`ShowParkedPlugin`) with a `Parked`
-  marker: never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
+  marker (the spot's place, so a batch takes away only cars whose ground went; another
+  map or catalogue draws all anew): never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
   `dark_head`, `dark_tail`).
 - Tests: `parked_cars_keep_off_roads_lanes_and_lots`, `parked_cars_stand_on_drives`,
   `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,

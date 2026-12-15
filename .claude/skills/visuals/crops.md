@@ -47,10 +47,17 @@ tufts).
   chunk's ground looks into its neighbours'), cleared on a reload or a change of setting
   (which rebuilds every chunk, so "Off" shows the cells' colours again).
 - Tufts (`crops::tufts`, `stream_tufts`): tiles of `TILE` within `TUFT_FADE` of the
-  camera, built nearest first within `TUFT_BUDGET` a frame, on a jittered grid hashed
+  camera, built nearest first within `TUFT_BUDGET` a frame (the outlines a tile looks
+  into made first, each a piece of work of its own, a few ms each; a piece isn't started
+  when the longest of its kind lately wouldn't fit, the frame's first always is), on a
+  jittered grid hashed
   from the world grid (the same wherever built), only where the straightened canopy
   covers the point (`Outline::inside`). The shader folds a tip down into the canopy
-  towards the fade's end, so nothing pops. No shadows; rebuilt on `scenery::Reload`.
+  towards the fade's end, so nothing pops. No shadows; rebuilt on `scenery::Reload`. On
+  a streamed map a tile whose ground was missing waits for a group to come within
+  `waits_for` (its chunks' outlines look into the chunks round), a tile built is dropped
+  when one goes there, and only outlines whose chunks round are all here are kept
+  (`Outlines::keep_whole`): `tufts_follow_the_groups_as_built_all_at_once`.
 - `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, `Vec4`s at binding
   100, cull none; the same file for the prepass) moves vertices only. UV0 = (bend share,
   crop height): 0 at the edge's foot and a stem's root, 1 on the canopy, more up a tuft.

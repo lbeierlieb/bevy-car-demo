@@ -723,19 +723,33 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   guard); `change_groups` takes them one after another, and must stay
   equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
   Everything else made of the chunks here follows
-  `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
-  chunks of groups gone despawned (its `Parts` are made again in the builder, off the
-  main thread, sharing the road-only parts);
-  the edge barricades drawn again (those whose ground is here); the parked cars; the
+  `Terrain::revision` (0 on a whole map, up by one with every change), **only what came
+  and went** (user's decision): `stream::Following` says which groups came and went since
+  a consumer last looked (`stream/follow.rs`; a group gone and come again is both, by the
+  revision it came at), and each item made of the map is made again only when a group
+  its making may look at (`stream::ByGroup`, a box round it: a superset) came while it
+  was left out or went while it was made (`stream::to_redo`), so the result is what
+  making them all at once with the groups here gives. So: the edge barricades
+  (`edge::draw_barricades`), the parked cars, their grid and those drawn (by spot), the
+  level crossings (`rail::keep_railway`, per segment of the line), crops' tuft tiles
+  (`stream_tufts`); the ambience's places keep the houses by `Terrain::id`
+  (`audio::ambience`); the scenery's chunks of groups gone despawned (its `Parts` are
+  made again in the builder, off the main thread, sharing the road-only parts); the
   shops' and events' markers set down where their ground was missing set down again once
   the ground under them is here (`shops::Missed`: only those), event objects likewise; the
-  lanterns' lights keep their lantern by `Terrain::id` (`place_of` back).
+  lanterns' lights keep their lantern by `Terrain::id` (`place_of` back). Each has a
+  test of groups coming and going in made-up orders against all at once
+  (`stream::tests::comings_and_goings`, e.g.
+  `the_edge_barricades_follow_the_groups_as_drawn_all_at_once`). Nothing follows
+  `is_changed` on `Terrain`: anything that changes it (the fetcher's boxes, the parked
+  cars) would make it all again every frame.
 - **A revision's work is the frame's** (natively and on the web): what follows it must
   cost about what came, never the whole map or every item again. Putting every shop
   again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
   about once a second while driving (`a_streamed_drive_through_baunach_has_no_long_frames`,
   ignored, prints the longest frame along that drive and `Stats::stepped`, the longest
-  frame's steps).
+  frame's steps). `stream_update_costs` (ignored) times the consumers that follow the
+  groups, all at once against a group coming.
 - **Made only with all it needs here**: what's made of ground is made watched
   (`watch_missing`) and kept only if nothing it needed was missing, else made again when
   the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a

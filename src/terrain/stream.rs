@@ -239,8 +239,8 @@ impl Terrain {
     }
 
     /// How often groups came or went on a streamed map (0 on a whole map, which never
-    /// changes so): what's made of the chunks here is made again when it changes
-    /// (`scenery`'s parts, the parked cars, markers set down where a chunk was missing).
+    /// changes so): what's made of the chunks here follows it, adding what the groups
+    /// that came bring and taking away what those that went had (`Following`).
     pub fn revision(&self) -> u64 {
         self.stream.as_ref().map_or(0, |s| s.revision)
     }

@@ -295,6 +295,10 @@ decided with the user):
   groups there: the shot's car waits about 220 frames more than the old thread's did
   (`docs/smooth-streaming.md`, step 3). Telling the place ahead or prefetching along the
   road would help.
+- Crops' tufts: a chunk's outline (`crops::Outline::new`, for the tiles near the camera)
+  is made on the main thread, a piece of work of its own but up to some 7 ms under the
+  shots' load (1–2 ms natively alone); the chunks' builder makes the same outlines for
+  the canopy and could hand them back (`docs/smooth-streaming.md`, step 4).
 - After a far move the near ring comes from the builder a few frames later (asked for
   first; no frame waits for it, user's decision): a hole for those frames where the
   groups were already here ("The map's chunks" in the `visuals` skill).
