@@ -484,3 +484,109 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
     `stream_update_costs`, `worker_memory` (the code they measure is untouched but for
     the fence boxes, which `guard_rail_costs` measures).
 
+### Step 3b: collision boxes from the builder, only near the car (done)
+
+- **What changed**: a group's collision boxes are `Boxed` in `Streamed::boxes` (apart
+  from the group, with `partial` and the revision `made`; `Group::came` is the revision
+  a group came at). The game's batches go in without them (`Changing::elsewhere`: no
+  `Boxes` stage; those of groups gone or come again dropped, the rest carried over from
+  the world's map, `keep_boxes_of`). `map_stream::keep_boxes` asks the builder for the
+  groups' near our car (`ToWorker::Boxes`, queued before any build, the builder's parts
+  made again only before its next build), puts what comes back in (`FromWorker::Boxes`,
+  a tile's own arrays, `Tile::parts` / `from_parts`: nothing rebuilt on the main thread;
+  `put_boxes`, `gather_obstacles` with the layer's tile kept per revision; not a change of
+  `Terrain` for change detection) and drops those far off. `Terrain::settled` asks for
+  boxes made with the groups it needs here (a group's left partial for a group farther
+  off that came since miss nothing within the radius); the shots' `LINEUP` waits for
+  the ground only (`ground_settled`). Without a builder the boxes are made in the frame.
+  `Changing::new` (tests, tools) still makes them as before.
+- **The near reach** (constants in `map_stream`): `BOXES_ROUND` 150 m round the focus
+  always (more than a two-second replay behind, room to turn); along the car's velocity
+  for `BOXES_AHEAD` 4 s, every `BOXES_STEP` (50 m), the groups `settled` will want there
+  (`HOLD` plus the things' reach, 166 m on Gerach: a ring round the car smaller than that
+  had the car held where a group needed there came in its ring's edge); dropped beyond
+  `BOXES_KEEP` 600 m and not wanted. Measured: the builder makes a group's boxes in 1.9
+  ms mean, 6 ms the longest (`change_costs`; a batch of a few up to 43 ms in the motorway
+  shot under lavapipe); the longest wait for boxes asked was 0.9–1.1 s, at the join (the
+  builder reading the layer first), otherwise within a frame or two; 4 s at 70 m/s is
+  280 m, a group's side is 384 m.
+- **Same answers**: `the_builders_collision_boxes_are_the_maps_own` (new): groups coming
+  and going in a random order round two spots, the game's way (no boxes in the batch, the
+  builder told the same files, asked through the messages, sometimes only some groups):
+  each tile the builder hands back equals the main thread's `group_boxes` of the same
+  groups, keys, boxes, grid and extent to the bit, partial alike; with every group's put
+  in, the map's boxes are those `Changing::new` makes, by key, and the boxes near 200
+  points come in the same order. `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`
+  green with corrections as Anna's (0 differing); every other streamed-equals-whole test
+  unchanged. Tests changed: `a_map_read_whole_is_its_groups_all_here` reads the tiles
+  from `Streamed::boxes` (moved out of `Group`, the same comparison); the streamed
+  players of `net/tests/streaming.rs` get a builder thread (`Builders::on_thread`), as the
+  game's scenery has one; `change_costs` also times the game's batches;
+  `messages_to_and_from_the_worker_read_back` has the boxes' messages.
+- **Figures** (step 3 -> 3b; results in `step3b-*` of the helpers' folder; `spans.py`
+  added there: every main-app system's p99 and worst a frame and the worst frames'
+  longest systems, the render world's left out):
+  - Motorway shot: DRIVE done at frame 1815 (2031; the old thread's finish 1815): the
+    car waits no longer than on the thread. Worst `main app` frame 65.9 -> 43.4 ms (frame
+    151, the first after DRIVE's start: `add_car_meshes` 8.7, the fixed steps 7.3, crop
+    tufts 6.1), p99 24.8 -> 23.7, mean 14.9 -> 14.1. Streaming work a frame p99 6.44 ->
+    5.49 ms, worst 12.0 -> 14.4 (frame 1773: `crops::stream_tufts` 10.4), frames over 2
+    ms 462 -> 222, over 8 ms 7 -> 5. `stream_map` p99 3.30 -> 1.88 ms, worst 5.93 -> 2.70.
+    Groups handed 121 in 50 batches; groups with boxes at most 12 (before: every group
+    here, up to some 49); 59 groups' boxes made, 37 dropped. Off the frame the builder's
+    boxes 20 asks, 190 ms in all, 43 ms the longest (several groups).
+  - Per batch (`change_costs`): the game's batch of one 2.5–2.6 ms mean, 3.3–3.5 the
+    longest (with boxes, as before, 4.4–4.5), its steps 0.18 ms mean, 0.73 the longest;
+    a group's boxes 1.9 ms mean, 6.0 the longest (now the builder's); handed over (a
+    tile's parts out and back) and put in under 0.01 ms.
+  - Headless Baunach drive (three runs): longest frame 5.6 -> 4.4–4.5 ms, with a batch
+    3.6 -> 4.1–4.3 (frame 71: the join, the budget grown while waiting); `stepped` 3.2 ->
+    1.6–2.0 ms, 0–1 of 137–143 frames over 2 ms; groups with boxes at most 13 (of some 27
+    here), 34 made, 24 dropped; `behind` 8.1–8.3 ms.
+  - drives_across_groups: placed after 610–628 frames (304: the builder reads the layer,
+    0.9 s, before it makes the first boxes; the test's frames take a few ms, so that's
+    some 300 frames), `stepped` 1.7 ms, none of 21 frames over 2 ms, corrections 0 as
+    Anna's.
+  - Unchanged: the server (`step_cost` 178.0 µs, it keeps every group's tiles:
+    `map_memory`'s tiles 82.3 MiB, 1.92 M boxes in 861 tiles, the map's data 389 MiB);
+    `worker_memory` 57.3 MiB for the layer (its 25 groups 9.7 MiB, 26 ms: their parts
+    are now made at the next build, so the chunk after costs that).
+- **Other `Changing` stages** (decision 4): all well under the step budget now
+  (`change_costs`: a slice inflated 0.32 / 0.60 ms, a read 0.17 / 0.45, its road grid
+  0.25 / 0.51, the lists 0.19 / 0.57, the chunks 0.09, the obstacles together 0.25 /
+  0.33; in the motorway trace `stream_map` p99 1.9 ms a frame). Moving them to the
+  builder isn't clean: the main thread needs the group itself (its chunks, lakes, road
+  blocks and things, for the ground and the physics), so the builder would hand back
+  every group's parts as arrays, as large as the group's file inflated (about 180 KB a
+  group), to be gathered on the main thread all the same, and a second encoding of every
+  group would have to stay equal to the files'. Not done.
+- **To know**: a join now waits for the builder to read the layer (about a second)
+  before its first boxes; the builder could make its `Parts::new` after the first boxes
+  (not done: `Parts::again` of none isn't `Parts::new`).
+- **Baunach in a shot** (decision 3; `baunach.sh` in the helpers: `DRIVE="20,150;645,2572;2600,4360"`,
+  3543 m from Baunach towards Breitengüßbach, traffic 30, `STEP=0.1`, 2000 frames, Tracy;
+  `spans.py` and `frames.py` over frames 151–2020): before (on step 3) DRIVE wasn't done by
+  frame 2000, now at 1921. Streaming work a frame p99 6.25 -> 5.48 ms, worst 15.6 -> 7.7
+  (before: frame 171, a group's obstacles 14.3 ms on the frame), over 8 ms 9 -> 0;
+  `stream_map` worst 14.9 -> 3.9 ms. `main app` worst 50.5 -> 49.5 ms, p99 25.9 -> 24.0,
+  mean 14.4 -> 14.1. **The main thread's longest frames there, by system** (worst a frame
+  before / after, p99 a frame; for steps 4 and 5 and beyond, whatever their step):
+  - `visuals::add_car_meshes` (a traffic car's meshes added): 11.9 / 20.0 ms, p99 about
+    1; the worst frame of both Baunach runs and of the motorway one (9.2 there; 32.7 in
+    step 3's). The biggest single spike.
+  - The fixed steps (`run_fixed_main_schedule`, of it `sim::simulate`, our car): 23.9 /
+    15.5 ms, p99 10–11 (`simulate` 15.7 / 11.4, p99 6.5–7). Under `STEP=0.1` a frame
+    takes a tenth of a second of steps (several of them), so the shot overstates this;
+    at 60 fps a frame has one or two.
+  - bevy's `check_entities_needing_specialization` for our extended materials (`WetLook`,
+    `Sway`, `WireLook`): 15.4 / 10.7 ms in single frames (meshes of those materials
+    spawned: chunks, wires), p99 under 1.
+  - bevy's visibility: `reset_view_visibility` 24.1 ms (frame 151, before; 5.6 after),
+    `check_dir_light_mesh_visibility` 18.2 (before), `propagate_parent_transforms` 6.2,
+    `update_mesh_previous_global_transforms` up to 4.1.
+  - `bevy_egui::run_egui_context_pass_loop_system`: 10.7 / 5.5 ms (the HUD and panels).
+  - Streaming's own: `scenery::stream` 8.2 / 6.7 ms (p99 2.2–2.6: reading a chunk's
+    arrays, spawning), `crops::stream_tufts` 6.2 / 5.8 (10.4 on the motorway),
+    `rail::keep_railway` p99 2.0–2.2 a frame (made again on every change of `Terrain`),
+    `scenery::reload` 6.5 / 3.4, `backdrop::compose` 6.0 (after), `terrain::edge::draw_barricades`
+    p99 1.0, `traffic::parked::park` p99 0.6.
