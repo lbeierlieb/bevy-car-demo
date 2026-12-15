@@ -5,7 +5,7 @@ well back, a long fastback roof running down to a short boot lid, louvred rear q
 in place of side glass, a cove along the doors ending in a scoop ahead of the rear wheel,
 slim chrome bumpers), with a face, lamps, grille and tail of its own.
 
-    tools/models/build.sh corwin [--render DIR [--add-ons] [--smooth] [--views ...]]
+    tools/models/build.sh corwin [--render DIR [--add-ons] [--views ...]]  (renders smooth always)
 
 How it is made: one loft of rings (the right half's section) at stations from the nose
 to the tail. Every ring has the same points, each with its own rule:
@@ -27,8 +27,9 @@ so its walls are square. The bumpers are solid chrome blades standing off the bo
 cuts between pieces lie under them, on flat faces or along crisp edges, so no piece's
 edge crosses a rounded corner.
 
-Edges meant to be crisp meet at more than `car.SMOOTH_ANGLE`, soft ones at well under,
-so the smooth renders (`--smooth`) show the lines the game's flat shading only hints at.
+Edges meant to be crisp meet at more than `SMOOTH` (`car.SMOOTH_ANGLE`), soft ones at
+well under: the game shades it smooth at that angle (the file's "smooth" line), and its
+renders are smooth too, as the game draws it.
 
 Coordinates while building: x from the nose (the front bumper's face), a across to the
 right, z up; `P` turns them into Blender's.
@@ -40,6 +41,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
+
+# Shaded smooth in the game and the renders (the file's "smooth" line): sharp where faces
+# meet at more than this (degrees) or two tones meet.
+SMOOTH = car.SMOOTH_ANGLE
 
 # The chassis (`catalogue/chassis.rs`, `corwin()`): the factory's wheels.
 LENGTH = 4.61
@@ -705,6 +710,6 @@ if __name__ == "__main__":
     args = car.args()
     build()
     if args["out"]:
-        car.export(args["out"])
+        car.export(args["out"], smooth=SMOOTH)
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=args["smooth"])
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=SMOOTH)

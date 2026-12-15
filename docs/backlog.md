@@ -114,6 +114,8 @@ settled with the user.
   engine subframe has the chassis' own track ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
   `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
+- Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
+  soft ones well under) and switched on ("Smooth shading" in `tools/models/CLAUDE.md`).
 - Car models: the user's review of the Tessel, Merrow, Aldine, Bothy and Corwin (its A
   pillar looks thick from the driver's seat); night lamps and mechanicals checked on
   every model ("Car models", `tools/models/corwin.py`).

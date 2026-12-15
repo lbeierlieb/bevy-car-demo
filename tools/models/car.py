@@ -520,11 +520,13 @@ class Wrap:
                         mesh.face(corners, tone)
 
 
-def export(path):
+def export(path, smooth=0):
     """Writes every piece object (modifiers applied) to the game's model file: text,
-    "carmodel 1", then per piece "piece <name>", its vertices "v x y z" (the game's
-    design frame, millimetres) and triangles "t a b c tone" (vertex numbers within the
-    piece, the tone's place in `TONES`)."""
+    "carmodel 1", with `smooth` (whole degrees, a car made for it: `SMOOTH_ANGLE`) a line
+    "smooth <degrees>" (the game shades it smooth as `shade_smooth` does; without, flat),
+    then per piece "piece <name>", its vertices "v x y z" (the game's design frame,
+    millimetres) and triangles "t a b c tone" (vertex numbers within the piece, the tone's
+    place in `TONES`)."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     pieces = []
     for obj in bpy.context.scene.objects:
@@ -554,7 +556,7 @@ def export(path):
         evaluated.to_mesh_clear()
         pieces.append((obj.name, verts, triangles))
     pieces.sort(key=lambda piece: PIECES.index(piece[0]))
-    lines = [HEADER]
+    lines = [HEADER] + ([f"smooth {round(smooth)}"] if smooth else [])
     for name, verts, triangles in pieces:
         lines.append(f"piece {name}")
         lines.extend("v %d %d %d" % v for v in verts)

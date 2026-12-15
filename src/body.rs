@@ -217,7 +217,7 @@ impl Dress {
     }
 }
 
-/// Collects flat-shaded, coloured triangles.
+/// Collects coloured triangles, flat shaded unless given their corners' normals.
 #[derive(Default)]
 pub(crate) struct Builder {
     positions: Vec<[f32; 3]>,
@@ -225,20 +225,32 @@ pub(crate) struct Builder {
     colors: Vec<[f32; 4]>,
 }
 
+/// A triangle's face normal (front face counter-clockwise), none if it's degenerate.
+pub(crate) fn face_normal(a: Vec3, b: Vec3, c: Vec3) -> Option<Vec3> {
+    let normal = (b - a).cross(c - a);
+    (normal.length_squared() >= 1e-12).then(|| normal.normalize())
+}
+
 impl Builder {
-    /// A triangle, front face counter-clockwise; degenerate ones are dropped.
+    /// A triangle, front face counter-clockwise, flat shaded; degenerate ones are dropped.
     pub(crate) fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 3]) {
-        let normal = (b - a).cross(c - a);
-        if normal.length_squared() < 1e-12 {
+        if let Some(normal) = face_normal(a, b, c) {
+            self.shaded([a, b, c], [normal; 3], color);
+        }
+    }
+
+    /// A triangle with a normal at each corner; degenerate ones are dropped.
+    pub(crate) fn shaded(&mut self, corners: [Vec3; 3], normals: [Vec3; 3], color: [f32; 3]) {
+        let [a, b, c] = corners;
+        if face_normal(a, b, c).is_none() {
             return;
         }
-        let normal = normal.normalize().to_array();
         let color = Color::srgb(color[0], color[1], color[2])
             .to_linear()
             .to_f32_array();
-        for vertex in [a, b, c] {
+        for (vertex, normal) in corners.into_iter().zip(normals) {
             self.positions.push(vertex.to_array());
-            self.normals.push(normal);
+            self.normals.push(normal.to_array());
             self.colors.push(color);
         }
     }

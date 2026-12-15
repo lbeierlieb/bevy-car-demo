@@ -5,11 +5,12 @@
 //! it (here and in its cache, `~/.cache/car-sim/models`). Until it has it, the body isn't
 //! drawn; the outlines say where everything is for what isn't drawing.
 //!
-//! The file is text: "carmodel 1", then per piece "piece <name>" ("Shell", a `Panel`'s
-//! name with ".L"/".R" for paired ones, "RearWing" for the rear spoiler as a wing,
-//! "WideFender" for a fender as a widebody one, "RearFlare" for the welded rear flares), its
-//! vertices "v x y z" (millimetres) and triangles "t a b c tone" (vertices of the piece,
-//! the tone as in `color`).
+//! The file is text: "carmodel 1", optionally "smooth <degrees>" (the model's smoothing
+//! angle, `shade`; without it, or 0, flat shaded), then per piece "piece <name>"
+//! ("Shell", a `Panel`'s name with ".L"/".R" for paired ones, "RearWing" for the rear
+//! spoiler as a wing, "WideFender" for a fender as a widebody one, "RearFlare" for the
+//! welded rear flares), its vertices "v x y z" (millimetres) and triangles "t a b c tone"
+//! (vertices of the piece, the tone as in `color`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -19,6 +20,7 @@ use bevy::prelude::*;
 
 use super::{
     BAY, Builder, CARPET, DARK, Dress, GLASS, HEADLINER, LAMP, METAL, Side, TAIL_LAMP, TRIM,
+    face_normal,
 };
 use crate::items::Panel;
 
@@ -139,6 +141,8 @@ pub(crate) struct Piece {
     pub(crate) part: Part,
     /// Corners and tone.
     pub(crate) triangles: Vec<([Vec3; 3], u8)>,
+    /// The normal at each triangle's corners (`shade`).
+    normals: Vec<[Vec3; 3]>,
 }
 
 pub(crate) struct Model {
@@ -154,6 +158,7 @@ impl Model {
         }
         let mut pieces: Vec<Piece> = Vec::new();
         let mut vertices: Vec<Vec3> = Vec::new();
+        let mut smooth = 0;
         for (n, line) in lines {
             let fail = || format!("line {}: {line}", n + 1);
             let mut words = line.split_ascii_whitespace();
@@ -165,6 +170,12 @@ impl Model {
                 (numbers.len() == count).then_some(numbers).ok_or_else(fail)
             };
             match first {
+                Some("smooth") if n == 1 => {
+                    smooth = numbers(1)?[0];
+                    if !(0..=180).contains(&smooth) {
+                        return Err(fail());
+                    }
+                }
                 Some("piece") => {
                     let name = line[5..].trim();
                     let part = Part::from_name(name).ok_or_else(|| format!("no piece {name}"))?;
@@ -174,6 +185,7 @@ impl Model {
                     pieces.push(Piece {
                         part,
                         triangles: Vec::new(),
+                        normals: Vec::new(),
                     });
                     vertices.clear();
                 }
@@ -196,6 +208,9 @@ impl Model {
                 None => {}
                 Some(_) => return Err(fail()),
             }
+        }
+        for piece in &mut pieces {
+            piece.normals = shade(&piece.triangles, (smooth as f32).to_radians());
         }
         Ok(Self { pieces })
     }
@@ -263,8 +278,8 @@ impl Model {
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
         let mut builder = Builder::default();
         for (piece, paint) in self.dressed(dress) {
-            for &([a, b, c], tone) in &piece.triangles {
-                builder.triangle(a, b, c, color(tone, paint));
+            for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
+                builder.shaded(corners, normals, color(tone, paint));
             }
         }
         builder.build()
@@ -316,6 +331,108 @@ impl Model {
             reversing: middles(reversing),
         }
     }
+}
+
+/// The normal at each corner of a piece's triangles (corners and tone), smooth shaded as
+/// `car.py`'s smooth renders are (`car.shade_smooth`), so the game looks like them: corners
+/// at the same place (the file's millimetres) share the normal of their fan, the triangles
+/// round the corner reached across smooth edges, weighted by their angle at it. An edge is
+/// smooth where exactly two triangles meet over it, wound alike, of one tone, at less than
+/// `angle` (radians); anywhere else sharp. A corner whose fan is its triangle alone (all
+/// of them at `angle` 0: a flat model) has the triangle's face normal, exactly as a flat
+/// `Builder::triangle` (degenerate triangles, which it drops, get none).
+fn shade(triangles: &[([Vec3; 3], u8)], angle: f32) -> Vec<[Vec3; 3]> {
+    let faces: Vec<Option<Vec3>> = (triangles.iter())
+        .map(|&([a, b, c], _)| face_normal(a, b, c))
+        .collect();
+    // The corners' places, numbered; each edge (lower number first) with the triangle
+    // and which corner it starts at, sorted so the triangles on an edge come together.
+    let mut places: bevy::platform::collections::HashMap<[i32; 3], u32> =
+        bevy::platform::collections::HashMap::with_capacity(triangles.len());
+    let mut edges: Vec<(u64, u32)> = Vec::with_capacity(3 * triangles.len());
+    for (t, (corners, _)) in triangles.iter().enumerate() {
+        if faces[t].is_none() {
+            continue;
+        }
+        let ids = corners.map(|v| {
+            let next = places.len() as u32;
+            *places
+                .entry((v * 1000.0).round().as_ivec3().to_array())
+                .or_insert(next)
+        });
+        for k in 0..3 {
+            let (a, b) = (ids[k], ids[(k + 1) % 3]);
+            let edge = u64::from(a.min(b)) << 32 | u64::from(a.max(b));
+            edges.push((edge, (3 * t + k) as u32));
+        }
+    }
+    edges.sort_unstable_by_key(|e| e.0);
+    // Corners (3 t + k) joined into fans across smooth edges.
+    let mut fans: Vec<u32> = (0..3 * triangles.len() as u32).collect();
+    fn root(fans: &mut [u32], mut i: u32) -> u32 {
+        while fans[i as usize] != i {
+            fans[i as usize] = fans[fans[i as usize] as usize];
+            i = fans[i as usize];
+        }
+        i
+    }
+    let cos = angle.cos();
+    for group in edges.chunk_by(|e, f| e.0 == f.0) {
+        let [(_, first), (_, second)] = *group else {
+            continue;
+        };
+        let (s, i) = (first as usize / 3, first as usize % 3);
+        let (t, j) = (second as usize / 3, second as usize % 3);
+        let [Some(m), Some(n)] = [faces[s], faces[t]] else {
+            continue;
+        };
+        let place = |t: usize, k: usize| (triangles[t].0[k] * 1000.0).round();
+        // Wound alike: the edge runs the other way round in the second triangle.
+        let alike = place(s, i) == place(t, (j + 1) % 3);
+        if !alike || triangles[s].1 != triangles[t].1 || angle <= 0.0 || m.dot(n) <= cos {
+            continue;
+        }
+        for (k, l) in [(i, (j + 1) % 3), ((i + 1) % 3, j)] {
+            let (a, b) = (
+                root(&mut fans, (3 * s + k) as u32),
+                root(&mut fans, (3 * t + l) as u32),
+            );
+            fans[a as usize] = b;
+        }
+    }
+    // Each fan's normal: its triangles' normals weighted by their angle at the corner
+    // (a fan of one triangle keeps its face normal).
+    for i in 0..fans.len() {
+        fans[i] = root(&mut fans, i as u32);
+    }
+    let mut counts = vec![0u32; fans.len()];
+    for &fan in &fans {
+        counts[fan as usize] += 1;
+    }
+    let mut sums = vec![Vec3::ZERO; fans.len()];
+    for (corner, &fan) in fans.iter().enumerate() {
+        let (t, k) = (corner / 3, corner % 3);
+        if let Some(n) = faces[t].filter(|_| counts[fan as usize] > 1) {
+            let c = triangles[t].0;
+            let weight = (c[(k + 1) % 3] - c[k]).angle_between(c[(k + 2) % 3] - c[k]);
+            sums[fan as usize] += n * weight;
+        }
+    }
+    (0..triangles.len())
+        .map(|t| {
+            let Some(n) = faces[t] else {
+                return [Vec3::ZERO; 3];
+            };
+            [0, 1, 2].map(|k| {
+                let fan = fans[3 * t + k] as usize;
+                if counts[fan] > 1 {
+                    sums[fan].normalize_or(n)
+                } else {
+                    n
+                }
+            })
+        })
+        .collect()
 }
 
 /// A model's lamp lenses (`Model::lamps`), in the design frame.
@@ -728,6 +845,131 @@ mod tests {
         }
     }
 
+    /// Two dresses that between them draw every piece a model can have: every panel
+    /// fitted, then with the wing, the widebody fenders and the flares.
+    fn every_piece() -> [Dress; 2] {
+        let mut all = Dress::stock([0.7, 0.2, 0.1]);
+        for panel in Panel::ALL {
+            for side in [Side::Middle, Side::Left, Side::Right] {
+                if all.get(panel, side).is_none() {
+                    all.pieces.push((panel, side, [0.3, 0.5, 0.9]));
+                }
+            }
+        }
+        let mut other = Dress {
+            wing: true,
+            wide: [true; 2],
+            flares: Some([0.4, 0.6, 0.2]),
+            ..Dress::stock([0.7, 0.2, 0.1])
+        };
+        other.pieces = all.pieces.clone();
+        [all, other]
+    }
+
+    /// The flat mesh every model was drawn with before smooth shading: a face normal on
+    /// each corner.
+    fn flat_mesh(model: &Model, dress: &Dress) -> Mesh {
+        let mut builder = Builder::default();
+        for (piece, paint) in model.dressed(dress) {
+            for &([a, b, c], tone) in &piece.triangles {
+                builder.triangle(a, b, c, color(tone, paint));
+            }
+        }
+        builder.build()
+    }
+
+    fn same_meshes(a: &Mesh, b: &Mesh, what: &str) {
+        for attribute in [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_COLOR,
+        ] {
+            let bytes = |m: &Mesh| m.attribute(attribute).map(|a| a.get_bytes().to_vec());
+            assert!(bytes(a) == bytes(b), "{what}: {}", attribute.name);
+        }
+        assert_eq!(a.indices(), b.indices(), "{what}");
+    }
+
+    /// The flat models (every one but those with a smoothing angle) are drawn exactly as
+    /// they were before the game could shade smooth.
+    #[test]
+    fn flat_models_are_drawn_as_they_always_were() {
+        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
+        {
+            if name == "corwin" {
+                continue;
+            }
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for dress in every_piece() {
+                same_meshes(&model.mesh(&dress), &flat_mesh(&model, &dress), name);
+            }
+        }
+    }
+
+    /// A smooth model is the same flat shading with its angle at 0 (one way to shade,
+    /// whatever the angle), and smooth with it: most corners' normals lean off their
+    /// triangles', none away from them.
+    #[test]
+    fn a_smooth_model_is_flat_at_angle_0_and_smooth_within_its_angle() {
+        let (_, text) = (crate::catalogue::models::all())
+            .find(|(name, _)| *name == "corwin")
+            .unwrap();
+        let (header, rest) = text.split_once('\n').unwrap();
+        let (smooth, rest) = rest.split_once('\n').unwrap();
+        let angle: f32 = smooth.strip_prefix("smooth ").unwrap().parse().unwrap();
+        assert!(angle > 0.0);
+        let smooth = Model::parse(text).unwrap();
+        let flat = Model::parse(&format!("{header}\nsmooth 0\n{rest}")).unwrap();
+        let without = Model::parse(&format!("{header}\n{rest}")).unwrap();
+        for dress in every_piece() {
+            same_meshes(&flat.mesh(&dress), &flat_mesh(&flat, &dress), "at 0");
+            same_meshes(&without.mesh(&dress), &flat_mesh(&flat, &dress), "without");
+        }
+        let (mut corners, mut leaning) = (0, 0);
+        for piece in &smooth.pieces {
+            for (&([a, b, c], _), normals) in piece.triangles.iter().zip(&piece.normals) {
+                let Some(face) = face_normal(a, b, c) else {
+                    continue;
+                };
+                for n in normals {
+                    corners += 1;
+                    assert!((n.length() - 1.0).abs() < 1e-4);
+                    let off = n.angle_between(face).to_degrees();
+                    assert!(off < 80.0, "{off}° off its triangle");
+                    leaning += usize::from(off > 0.5);
+                }
+            }
+        }
+        assert!(
+            leaning * 4 > corners,
+            "{leaning} of {corners} corners smooth"
+        );
+    }
+
+    /// What reading a model and building its mesh cost (the game does both as a model
+    /// comes, the mesh again for each dress): `cargo test --profile release-dev
+    /// model_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn model_costs() {
+        for (name, text) in crate::catalogue::models::all() {
+            let runs = 20;
+            let start = std::time::Instant::now();
+            for _ in 0..runs {
+                std::hint::black_box(Model::parse(text).unwrap());
+            }
+            let parse = start.elapsed() / runs;
+            let model = Model::parse(text).unwrap();
+            let dress = Dress::stock([0.7, 0.2, 0.1]);
+            let start = std::time::Instant::now();
+            for _ in 0..runs {
+                std::hint::black_box(model.mesh(&dress));
+            }
+            let mesh = start.elapsed() / runs;
+            let triangles: usize = model.pieces.iter().map(|p| p.triangles.len()).sum();
+            println!("{name}: {triangles} triangles, read {parse:?}, mesh {mesh:?}");
+        }
+    }
     #[test]
     fn a_model_is_kept_only_if_it_is_the_one_asked_for() {
         let (_, text) = crate::catalogue::models::all().next().unwrap();

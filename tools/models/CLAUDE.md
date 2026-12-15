@@ -5,8 +5,9 @@ working in `tools/models/`; keep it up to date. Open items: `docs/backlog.md`.
 
 ## What they are
 
-Every chassis' body is a model made in Blender: low-poly, flat shaded, vertex colours by
-tone, no textures, in the game's own text format. `Body::model` is the model's
+Every chassis' body is a model made in Blender: low-poly, flat shaded (or smooth, see
+"Smooth shading" below), vertex colours by tone, no textures, in the game's own text
+format. `Body::model` is the model's
 fingerprint (`model::fingerprint`); `src/body/model.rs` reads it, draws it with the
 `Dress` (`Model::mesh`) and finds its lamps (`Model::lamps`). The chassis' outlines
 (`src/body.rs`) stay for everything that isn't drawing (collision box, engine room,
@@ -56,7 +57,24 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   where faces meet at more than `car.SMOOTH_ANGLE` or two tones meet, to judge a
   shape's lines (a model made for it keeps crisp edges over that angle, soft ones well
   under). It works on copies of the meshes after `export`, so the file stays the same.
-  Send the renders to the user for review.
+  A smooth model's script renders smooth always (as the game draws it). Send the
+  renders to the user for review.
+- **Smooth shading** (user's decision): a model made for it (only the Corwin:
+  `corwin.py`'s `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+  to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
+  (still "carmodel 1"; without the line the file is byte for byte as before and the
+  model flat). The game works the normals out as it reads the model
+  (`model::shade`, once per model): what `car.shade_smooth` does, per piece (as
+  Blender per object), corners merged at the file's millimetres, an edge sharp over the
+  angle, between two tones, where it isn't two triangles wound alike; each corner the
+  angle-weighted normal of its fan. The game and the smooth renders must agree: change
+  both together. A flat model is the same code at angle 0
+  (`flat_models_are_drawn_as_they_always_were`). Decals are their own faces lifted off
+  the body, so they shade smooth among themselves, sharp at their edges (as in the
+  renders). The lamps' lenses (`Model::lamps`) stay flat. To turn it on for a car: give
+  its script a `SMOOTH`, pass it to `export` and `render` as `corwin.py` does, make its
+  crisp edges meet at more than the angle, and check the renders and the game. An old
+  game can't read the line: a smooth model's first build goes with a `PROTOCOL` bump.
 - **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`; the tractor,
   `tractor.py`, and with its cultivator, `tractor_cultivator.py`): a model of the
   `Shell` alone, drawn whole in the rig's paint, listed in `catalogue/models.rs`'
@@ -79,7 +97,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
-`corwin.py` fastbacks (the Corwin's edges made for `--smooth`, its grille a real
+`corwin.py` fastbacks (the Corwin's edges made for smooth shading, its grille a real
 recess), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 

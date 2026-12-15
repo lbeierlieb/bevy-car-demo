@@ -173,7 +173,9 @@ models"), drawn with a `Dress` (`items::dress`: the colour of the shell and of e
 fitted body part): a piece is drawn if its part is fitted, add-ons only with what
 they're on. **Until the game has the model, the body isn't drawn** (no stand-in, user's
 decision); the wheels and mechanicals are, and `visuals` draws the car again when it
-comes. `mechanicals.rs` draws what's under the body from the tree as a second mesh.
+comes. A model is flat shaded unless its file gives a smoothing angle (see "Smooth
+shading" in `tools/models/CLAUDE.md`). `mechanicals.rs` draws what's under the body from
+the tree as a second mesh.
 Read the reference's "The body in pieces" before changing either file.
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)

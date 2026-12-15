@@ -1,4 +1,5 @@
 carmodel 1
+smooth 30
 piece Shell
 v 470 785 -2130
 v 0 773 -2178
