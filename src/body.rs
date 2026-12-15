@@ -225,6 +225,13 @@ pub(crate) struct Builder {
     colors: Vec<[f32; 4]>,
 }
 
+/// A colour (sRGB) as a vertex takes it: linear, opaque.
+pub(crate) fn linear(color: [f32; 3]) -> [f32; 4] {
+    Color::srgb(color[0], color[1], color[2])
+        .to_linear()
+        .to_f32_array()
+}
+
 /// A triangle's face normal (front face counter-clockwise), none if it's degenerate.
 pub(crate) fn face_normal(a: Vec3, b: Vec3, c: Vec3) -> Option<Vec3> {
     let normal = (b - a).cross(c - a);
@@ -232,6 +239,16 @@ pub(crate) fn face_normal(a: Vec3, b: Vec3, c: Vec3) -> Option<Vec3> {
 }
 
 impl Builder {
+    /// Room for `triangles` triangles at once: a model's mesh is large, and growing it
+    /// step by step cost more than building it.
+    pub(crate) fn with_capacity(triangles: usize) -> Self {
+        Self {
+            positions: Vec::with_capacity(3 * triangles),
+            normals: Vec::with_capacity(3 * triangles),
+            colors: Vec::with_capacity(3 * triangles),
+        }
+    }
+
     /// A triangle, front face counter-clockwise, flat shaded; degenerate ones are dropped.
     pub(crate) fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 3]) {
         if let Some(normal) = face_normal(a, b, c) {
@@ -241,13 +258,21 @@ impl Builder {
 
     /// A triangle with a normal at each corner; degenerate ones are dropped.
     pub(crate) fn shaded(&mut self, corners: [Vec3; 3], normals: [Vec3; 3], color: [f32; 3]) {
+        self.shaded_linear(corners, normals, linear(color));
+    }
+
+    /// `shaded` with the colour already linear (`linear`): converting it is most of a
+    /// triangle's cost, and a model has few colours.
+    pub(crate) fn shaded_linear(
+        &mut self,
+        corners: [Vec3; 3],
+        normals: [Vec3; 3],
+        color: [f32; 4],
+    ) {
         let [a, b, c] = corners;
         if face_normal(a, b, c).is_none() {
             return;
         }
-        let color = Color::srgb(color[0], color[1], color[2])
-            .to_linear()
-            .to_f32_array();
         for (vertex, normal) in corners.into_iter().zip(normals) {
             self.positions.push(vertex.to_array());
             self.normals.push(normal.to_array());

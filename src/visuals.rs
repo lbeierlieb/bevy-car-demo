@@ -344,11 +344,14 @@ fn add_car_meshes(
         let key = (build.catalogue.fingerprint(), build.chassis);
         let body = match shared.bodies.get(&(key.0, key.1, dress.key())) {
             Some(body) => Some(body.clone()),
-            None => (build.chassis().body.mesh(&dress)).map(|mesh| {
-                let body = meshes.add(mesh);
-                (shared.bodies).insert((key.0, key.1, dress.key()), body.clone());
-                body
-            }),
+            None => {
+                let _span = crate::profile_span!("car meshes: a body");
+                (build.chassis().body.mesh(&dress)).map(|mesh| {
+                    let body = meshes.add(mesh);
+                    (shared.bodies).insert((key.0, key.1, dress.key()), body.clone());
+                    body
+                })
+            }
         };
         let under = (shared.unders)
             .entry((
@@ -357,6 +360,7 @@ fn add_car_meshes(
                 crate::mechanicals::key(&looks.car),
             ))
             .or_insert_with(|| {
+                let _span = crate::profile_span!("car meshes: an underside");
                 meshes.add(crate::mechanicals::mesh(
                     &build.catalogue,
                     build.chassis(),
@@ -372,6 +376,7 @@ fn add_car_meshes(
             let [head, tail, reverse, indicators @ ..] = match shared.lamps.get(&key) {
                 Some(lamps) => lamps.clone(),
                 None => {
+                    let _span = crate::profile_span!("car meshes: a chassis' lamps");
                     let lamps = build.chassis().body.lamps()?;
                     let [fl, fr, rl, rr] = lamps.indicators;
                     let lamps = [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr]
@@ -407,6 +412,7 @@ fn add_car_meshes(
                 .clone()
         });
         let m = shared.materials(&mut materials, Finish::of(ghost, None));
+        let _span = crate::profile_span!("car meshes: spawned");
         // Dressed as it should be by `refinish`.
         commands
             .entity(entity)

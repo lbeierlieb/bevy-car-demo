@@ -276,10 +276,14 @@ impl Model {
     }
 
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
-        let mut builder = Builder::default();
+        let triangles = (self.dressed(dress)).map(|(p, _)| p.triangles.len()).sum();
+        let mut builder = Builder::with_capacity(triangles);
         for (piece, paint) in self.dressed(dress) {
+            // Each tone's colour in this paint, made linear once.
+            let tones: [[f32; 4]; TONES] =
+                std::array::from_fn(|tone| super::linear(color(tone as u8, paint)));
             for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
-                builder.shaded(corners, normals, color(tone, paint));
+                builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
             }
         }
         builder.build()
@@ -888,6 +892,25 @@ mod tests {
             assert!(bytes(a) == bytes(b), "{what}: {}", attribute.name);
         }
         assert_eq!(a.indices(), b.indices(), "{what}");
+    }
+
+    /// Every model's mesh is what building it triangle by triangle gives, to the bit (its
+    /// tones' colours made linear once per piece, not per triangle).
+    #[test]
+    fn a_models_mesh_is_its_triangles_one_by_one() {
+        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
+        {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for dress in every_piece() {
+                let mut builder = Builder::default();
+                for (piece, paint) in model.dressed(&dress) {
+                    for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
+                        builder.shaded(corners, normals, color(tone, paint));
+                    }
+                }
+                same_meshes(&model.mesh(&dress), &builder.build(), name);
+            }
+        }
     }
 
     /// The flat models (every one but those with a smoothing angle) are drawn exactly as
