@@ -9,6 +9,7 @@
 //! distance of the next lantern not lit (`FADE`), so a light moving to another lantern
 //! is dark when it moves and nothing pops.
 
+use bevy::camera::primitives::Frustum;
 use bevy::prelude::*;
 
 use crate::grade::Darkness;
@@ -173,6 +174,19 @@ impl Plugin for LanternLightsPlugin {
     }
 }
 
+/// How much farther than its range a light still counts as reaching into the view (m):
+/// the camera's frustum is last frame's, and it may have turned since.
+const VIEW_MARGIN: f32 = 10.0;
+
+/// Whether a light under a lantern's head at `head` can light anything in `frustum`.
+fn reaches(frustum: &Frustum, head: Vec3) -> bool {
+    let reach = bevy::camera::primitives::Sphere {
+        center: head.into(),
+        radius: RANGE + VIEW_MARGIN,
+    };
+    frustum.intersects_sphere(&reach, true)
+}
+
 /// One of the pool's lights, and the lantern it's over (by its place in the whole map's
 /// list, `Terrain::id`: a streamed map's list changes as groups come and go).
 #[derive(Component)]
@@ -205,7 +219,7 @@ fn spawn_pool(mut commands: Commands) {
 fn light_nearest(
     terrain: Res<Terrain>,
     darkness: Res<Darkness>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<(&GlobalTransform, Option<&Frustum>), With<Camera3d>>,
     mut lights: Query<(
         &mut StreetLight,
         &mut SpotLight,
@@ -213,11 +227,12 @@ fn light_nearest(
         &mut Visibility,
     )>,
 ) {
-    let (dark, eye, ahead) = match cameras.iter().next() {
-        Some(camera) if darkness.0 > 0.02 => (
+    let (dark, eye, ahead, frustum) = match cameras.iter().next() {
+        Some((camera, frustum)) if darkness.0 > 0.02 => (
             darkness.0,
             camera.translation(),
             camera.forward().xz().normalize_or_zero(),
+            frustum,
         ),
         _ => {
             for (mut light, _, _, mut visibility) in &mut lights {
@@ -257,12 +272,19 @@ fn light_nearest(
             continue;
         };
         let fade = lit.iter().find(|l| l.0 == i).map_or(0.0, |l| l.1);
+        let head = lantern.head(&terrain);
+        // A light faded out, or whose reach is all out of view, is hidden: bevy then
+        // leaves it out of the lights it clusters, as a light at no intensity is not.
+        if fade <= 0.0 || frustum.is_some_and(|f| !reaches(f, head)) {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
         let intensity = LIGHT * dark * fade;
         if spot.intensity != intensity {
             spot.intensity = intensity;
         }
         transform.set_if_neq(
-            Transform::from_translation(lantern.head(&terrain))
+            Transform::from_translation(head)
                 .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
         );
         visibility.set_if_neq(Visibility::Visible);

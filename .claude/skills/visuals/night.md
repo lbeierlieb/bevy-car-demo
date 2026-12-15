@@ -65,7 +65,9 @@ the lanterns nearest the camera (`lanterns::nearest`), those behind it counting 
 (`BEHIND`), each fading with its distance towards the first lantern not lit (`FADE`): a
 light moving over is dark when it moves, so nothing pops. A smaller pool, or one
 counting lanterns behind as near, lights only some 50 m ahead in a village: driving
-through, the lights are seen to come on ahead. Hidden by day. With our car's four
+through, the lights are seen to come on ahead. Hidden by day, and any faded out or whose
+reach (`RANGE` and `VIEW_MARGIN`, the frustum being last frame's) is out of view: a light
+at no intensity is still clustered. With our car's four
 that's 20 spot lights at most. Bright
 and wide enough for a clear pool on road and sidewalk, not so bright that the grade
 washes out close by (`LIGHT`, `RANGE`, `BEAM`: check a night street with a lantern near
