@@ -179,3 +179,98 @@ spawns per frame (nearest first), keeping the near ring's behaviour after a far 
 ## Progress
 
 (Each step adds its outcome and figures here.)
+
+### How to measure (step 0 set this up; repeat it exactly)
+
+Helpers in the scratch folder `/tmp/claude-1000/-repo/feb46ecb-b769-4dd3-a416-0b45e3f9552a/scratchpad/streaming/`
+(not in the repo; each script's header says what it does, and the commands below
+rebuild them if the folder is gone). Results go in a folder per step there (`step0/`, …).
+
+- **Tests** (`tests.sh OUTDIR [test …]`): each test alone, one after another, as
+  `systemd-run --user --scope -q -p MemoryMax=13G nix develop -c bash -c
+  'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev --lib <name> --
+  --include-ignored --nocapture --test-threads 1'`, for
+  `a_streamed_drive_through_baunach_has_no_long_frames`,
+  `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`,
+  `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`, `change_costs`,
+  `stream_update_costs`, `step_cost`, `a_full_grid_costs` (default `GRID_SECONDS`),
+  `map_memory`, `chunk_build_costs`, `ground_cost`, `worker_memory`. The noisy ones
+  (the Baunach drive, `change_costs`, `stream_update_costs`, `step_cost`) run three
+  times; give the range.
+- **Server binary** (`server.sh`): `cargo build --profile release-dev --bin server`
+  (plain features: a shot leaves a `shot,profile` server there, so build again after
+  one), then three runs each of `server --port 47613 --traffic 0` and with the default
+  traffic: time from launch to the "Listening" line and to the first frame done (the
+  "… traffic cars" report line), and `VmRSS` / `VmHWM` from `/proc/<pid>/status` 20 s later.
+- **Motorway drive** (`motorway.sh OUTDIR`): `FEATURES=shot,profile TRAFFIC=30 STEP=0.1
+  SLOWFRAMES=50 DRIVE="30,150;2359,4398;5482,678"`, a fresh `XDG_CONFIG_HOME`
+  (default preset), `shot.sh out.png 2100`; `tracy-capture -o game.tracy -p <port> -f`
+  beside it on the game's port (the server takes 8086, the game the next: found with
+  `ss -ltnpH` for `"car-sim"`). DRIVE's route is 4997 m, done at frame 1815.
+- **The 99th percentile by span** (`frames.py`): `tracy-csvexport -u -s $'\t'
+  game.tracy | python3 -I frames.py` (in the dev shell). Frames are the `main app` spans
+  (one a frame; rendering, lavapipe's, is on the render thread, outside them); frames
+  from 151 on (the join and DRIVE's route search at frame 150 left out). A frame's
+  streaming work is the sum of these systems' spans starting in it (on any thread: the
+  executor runs systems on its pool; nested ones counted once): `map_stream::stream_map`,
+  `scenery::reload` (the parts again), `scenery::stream`, `edge::draw_barricades`,
+  `parked::park`, `parked::show_parked`, `crops::stream_tufts`, `shops::place`,
+  `events::place`, `events::objects::objects`, `things::tall::respawn`,
+  `things::wires::respawn`, `rail::keep_railway`, `lanterns::light_nearest`,
+  `audio::ambience::cue`. Printed: the worst `main app` frame (and less `shot::drive`,
+  the shot's own corrections), p99 and worst streaming work a frame, each span's p99 a
+  frame, worst and total, and the custom `map: …` spans off the frame (the native
+  background change). A step that moves streaming work into a new system adds it to
+  `STREAMING` there and says so.
+- **Not measured**: the headless Chromium smoke test. Its page (a `smoke.html` driving
+  the Worker by hand) wasn't kept, and a wasm build plus Chromium is too heavy to
+  repeat every step here. Stand-ins: `worker_memory` (the Worker's code natively) and the
+  `InFrame` runs (the web's main thread). For reference only, that test on an earlier
+  `main` (wasm in headless Chromium): the Worker read the layer in 1.25 s, took 9 groups
+  in 41 ms, built 81 chunks in 2.48 s. Nor the editors' startup (step 1 measures its own
+  before and after).
+
+### Step 0: baseline (on `main` at 23c2b3a)
+
+- **Headless Baunach drive** (three runs; 10630 frames, 30 batches put in place): the
+  longest frame 4.5–5.5 ms native, 5.6–5.8 ms in the frame; the longest with a batch
+  2.4–4.0 ms native, 2.3–2.6 ms in the frame. In-frame `Stats::stepped` 3.1 ms; batch
+  work 1.1 s native (thread), 1.0 s in steps.
+- **`a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`**: 9 batches,
+  `stepped` 2.8 ms (the longest frame's steps), the longest put in place 0.58 ms; the
+  thread twin (`…_on_the_whole_map`) 0.62 ms, work 0.32 s.
+- **Motorway drive** (shot, Tracy, frames 151–2120): the worst `main app` frame 62.8 ms
+  (frame 151, the first after DRIVE's start, 32 ms of it streaming), then 59.3, 58.0,
+  57.6, 56.4 ms (frames 365, 520, 521, 364: 43–44 ms streaming each); `main app` p99
+  41.0 ms, mean 14.2; `shot::drive` never in a worst frame. **Streaming work a frame:
+  p99 27.5 ms, worst 43.9 ms**, 97 frames over 2 ms, 42 over 8 ms. By span (p99 a frame
+  / worst / total): `scenery::reload` (the parts again, 41 times) 25.9 / 40.1 / 1119 ms;
+  `crops::stream_tufts` 1.8 / 9.4 / 275; `rail::keep_railway` 1.5 / 2.8 / 78;
+  `edge::draw_barricades` 1.0 / 1.2 / 42; `stream_map` 0.7 / 1.6 / 153 (of it the parked
+  cars put back 0.6 / 1.5); `audio::ambience::cue` 0.5 / 1.2 / 86; `scenery::stream`
+  0.4 / 0.8 / 484; the rest under 0.2. Off the frame (the native thread): a group's
+  obstacles worst 4.6 ms, the lists 3.3, a group read 3.3. SLOWFRAMES: the join's frames
+  up to 375 ms and DRIVE's route search 515 ms at frame 150 (the shot's own), then
+  nothing over 59 ms.
+- **Per batch** (`change_costs`, 49 groups here, 124 k obstacles): a batch of one
+  4.7–5.0 ms; by step mean / longest ms: the lists 0.69 / 1.73, boxes 0.58 / 1.43, a
+  read 0.44 / 0.98, inflate 0.32 / 0.59, obstacles 0.27 / 0.35, chunks 0.12 / 0.38,
+  apply 0.02, roads 0.01. **Per consumer** (`stream_update_costs`, 256 chunks here, per
+  group): `add_group` 7–8 ms (2.4 MiB); `Parts::again` 10–11 ms (7.4 MiB; the forest 6,
+  the track 2, delineators 2, fences 1); the parked cars 1 ms; their grid, the edge
+  barricades, the railway under 1 ms each; a streamed `Parts::new` 0.33 s, 11.8 MiB
+  (42.7 peak).
+- **Server**: `step_cost` 175.5–176.1 µs a step (2.11 % of a core). `a_full_grid_costs`
+  (µs a server step: car steps / collisions / think / traffic / whole frame):
+  1 × (1 + 15 AI) 3827 / 8 / 54 / 0 / 3981 (48 %); 2 × (1 + 12 AI) 6141 / 11 / 79 / 0 /
+  6362 (76 %); 1 × (2 + 0 AI) with traffic 268 / 5 / 0 / 133 (17 cars) / 469 (6 %).
+  The binary on Gerach: listening after 1.91–1.99 s, first frame 3.81–3.88 s, VmHWM =
+  VmRSS 393.7–394.3 MB, the same with and without traffic.
+- **Native whole map**: `map_memory`: `Terrain::parse` 239.4 MiB held (317.4 peak),
+  1.80 s; `obstacles::build` 83.6 MiB (102.5 peak), 1.55 s; `Network::new` 11.0 MiB,
+  0.27 s; `Parts::new` 25.1 MiB, 0.56 s; the map's data in the running game 371.2 MiB.
+  `chunk_build_costs`: 36 chunks mean 8.23 ms, longest 18.48 (ground 4.34, roads 2.50).
+  `ground_cost`: 646 ns a call, sum 171005361.2851547.
+- **Web stand-in**: `worker_memory`: the layer and its parts 57.3 MiB held (152.7 peak),
+  0.86 s; 25 groups 9.5 MiB more (19.1 peak), 38 ms; a chunk built 17 ms, 4779 KB
+  handed back. The `InFrame` runs above.
