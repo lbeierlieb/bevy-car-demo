@@ -27,6 +27,7 @@ use super::*;
 use crate::obstacles::Key;
 use crate::physics::collision::{Obstacles, Tile, Upright};
 
+mod follow;
 mod overview;
 mod read;
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub(crate) mod tests;
 mod whole;
 mod write;
 
+pub use follow::{ByGroup, Followed, Following, to_redo};
 pub use overview::Overview;
 pub use write::Split;
 
@@ -290,10 +292,13 @@ impl Terrain {
     /// The groups with chunks on the map within `radius` of `p` (the ground drawn there
     /// past the map's edge counts: the nearest chunk's).
     pub fn groups_near(&self, p: Vec2, radius: f32) -> Vec<UVec2> {
-        let (a, b) = (
-            self.layout.chunk_of(p - radius),
-            self.layout.chunk_of(p + radius),
-        );
+        self.groups_in(p - radius, p + radius)
+    }
+
+    /// The groups with chunks on the map between `lo` and `hi` (the ground drawn there
+    /// past the map's edge counts: the nearest chunk's).
+    pub fn groups_in(&self, lo: Vec2, hi: Vec2) -> Vec<UVec2> {
+        let (a, b) = (self.layout.chunk_of(lo), self.layout.chunk_of(hi));
         let (w, h) = (self.chunks_x() as i32, self.chunks_z() as i32);
         let mut out = Vec::new();
         for cz in a.y.clamp(0, h - 1)..=b.y.clamp(0, h - 1) {

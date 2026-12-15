@@ -46,6 +46,61 @@ pub(crate) fn streamed(want: impl Fn(UVec2) -> bool) -> Terrain {
     terrain
 }
 
+/// A batch of groups: those that came, those that went.
+pub(crate) type Batch = (Vec<UVec2>, Vec<UVec2>);
+
+/// Groups of `pool` coming and going in a made-up order (`seed`), from none here: per
+/// batch some of those not here come (now and then one here comes again, replaced) and
+/// some here go. The batches (what came, what went) and the groups here at the end.
+pub(crate) fn comings_and_goings(
+    pool: &[UVec2],
+    batches: usize,
+    seed: u64,
+) -> (Vec<Batch>, Vec<UVec2>) {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut roll = move |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n.max(1)
+    };
+    let mut here: Vec<UVec2> = Vec::new();
+    let mut out = Vec::new();
+    for _ in 0..batches {
+        let mut came: Vec<UVec2> = (pool.iter())
+            .filter(|g| !here.contains(g))
+            .filter(|_| roll(3) != 0)
+            .copied()
+            .collect();
+        let went: Vec<UVec2> = (here.iter()).filter(|_| roll(3) == 0).copied().collect();
+        if let Some(&again) = here.iter().find(|g| !went.contains(g) && roll(4) == 0) {
+            came.push(again);
+        }
+        here.retain(|g| !went.contains(g));
+        for g in &came {
+            if !here.contains(g) {
+                here.push(*g);
+            }
+        }
+        out.push((came, went));
+    }
+    here.sort_unstable_by_key(|g| (g.y, g.x));
+    (out, here)
+}
+
+/// Gerach's files of `groups`.
+pub(crate) fn group_files(groups: &[UVec2]) -> Vec<&'static [u8]> {
+    let (_, split) = gerach();
+    (groups.iter())
+        .map(|g| {
+            let (_, file) = (split.groups.iter())
+                .find(|(h, _)| h == g)
+                .expect("a group");
+            file.as_slice()
+        })
+        .collect()
+}
+
 /// Whether two grounds are the same to the bit.
 fn same_ground(a: Ground, b: Ground) -> bool {
     a.height.to_bits() == b.height.to_bits()

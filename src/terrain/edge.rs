@@ -7,6 +7,7 @@
 
 use bevy::prelude::*;
 
+use super::stream::{ByGroup, Following, to_redo};
 use super::{EDGE_BARRICADES, FlatMesh, RoadClass, Terrain};
 use crate::events::barriers::{Barrier, BarrierParts, spawn_barrier};
 
@@ -143,24 +144,32 @@ impl Terrain {
     }
 }
 
-/// Draws the edge barricades (the driving apps and the editors), anew whenever
-/// the map changes (a streamed map's whenever groups come or go: those whose ground is
-/// here).
+/// Draws the edge barricades (the driving apps and the editors): those whose ground is
+/// here (a streamed map's), each made again only when a group its ground may be on came
+/// (one left out) or went (one drawn), `stream::to_redo`.
 pub struct EdgePlugin;
 
 impl Plugin for EdgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, draw_barricades);
+        app.init_resource::<Drawn>()
+            .add_systems(Update, draw_barricades);
     }
 }
 
-/// The barricades drawn, and the map (its fingerprint and revision) they're of.
-#[derive(Default)]
+/// The barricades drawn (by their place in `Terrain::edge_barricades`), and what of the
+/// map's groups they follow.
+#[derive(Resource, Default)]
 struct Drawn {
-    map: Option<(u64, u64)>,
-    entities: Vec<Entity>,
+    following: Following,
+    barricades: Vec<Barrier>,
+    by_group: ByGroup,
+    entities: Vec<Option<Entity>>,
     parts: Option<BarrierParts>,
 }
+
+/// How far round a barricade (past its half width) its drawing may look at the ground (m):
+/// more than it does (the ground under its ends).
+const LOOKS: f32 = super::stream::MARGIN;
 
 fn draw_barricades(
     mut commands: Commands,
@@ -168,35 +177,131 @@ fn draw_barricades(
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut drawn: Local<Drawn>,
+    mut drawn: ResMut<Drawn>,
 ) {
-    let map = (terrain.fingerprint, terrain.revision());
-    if drawn.map == Some(map) {
+    let drawn = &mut *drawn;
+    let Some(followed) = drawn.following.follow(&terrain) else {
         return;
-    }
-    drawn.map = Some(map);
-    for entity in drawn.entities.drain(..) {
-        commands.entity(entity).despawn();
+    };
+    if followed.new {
+        for entity in drawn.entities.drain(..).flatten() {
+            commands.entity(entity).despawn();
+        }
+        drawn.barricades = terrain.edge_barricades();
+        let boxes = (drawn.barricades.iter()).map(|b| {
+            let reach = b.width / 2.0 + LOOKS;
+            (b.at - reach, b.at + reach)
+        });
+        drawn.by_group = ByGroup::new(&terrain, boxes);
+        drawn.entities = vec![None; drawn.barricades.len()];
     }
     let parts = (drawn.parts).get_or_insert_with(|| BarrierParts::new(&mut images, &mut materials));
-    let entities = (terrain.edge_barricades().iter())
-        .filter_map(|barricade| {
-            let (entity, missed) = super::watch_missing(|| {
-                spawn_barrier(&mut commands, &mut meshes, &terrain, parts, barricade)
-            });
-            if missed {
-                commands.entity(entity).despawn();
-            }
-            (!missed).then_some(entity)
-        })
-        .collect();
-    drawn.entities = entities;
+    let entities = &mut drawn.entities;
+    let redo = to_redo(&followed, &drawn.by_group, entities.len(), |k| {
+        entities[k].is_some()
+    });
+    for k in redo {
+        if let Some(entity) = entities[k].take() {
+            commands.entity(entity).despawn();
+        }
+        let (entity, missed) = super::watch_missing(|| {
+            spawn_barrier(
+                &mut commands,
+                &mut meshes,
+                &terrain,
+                parts,
+                &drawn.barricades[k],
+            )
+        });
+        if missed {
+            commands.entity(entity).despawn();
+        } else {
+            entities[k] = Some(entity);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::terrain::{EDGE_RESCUE, RoadClass};
+
+    /// An app drawing `terrain`'s edge barricades.
+    fn drawing(terrain: Terrain) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), EdgePlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(terrain);
+        app.update();
+        app
+    }
+
+    /// Each barricade drawn: its place and its mesh's points, as bits.
+    fn drawn(app: &mut App) -> Vec<Option<Vec<[u32; 3]>>> {
+        let world = app.world();
+        let meshes = world.resource::<Assets<Mesh>>();
+        (world.resource::<Drawn>().entities.iter())
+            .map(|entity| {
+                let entity = world.entity((*entity)?);
+                let mesh = meshes.get(&entity.get::<Mesh3d>()?.0)?;
+                let at = entity.get::<Transform>()?.translation;
+                let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+                Some(
+                    std::iter::once(at.to_array())
+                        .chain(points.iter().copied())
+                        .map(|p| p.map(f32::to_bits))
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// A streamed map's groups coming and going in any order draw the barricades that
+    /// drawing them all at once with the groups here at the end does, to the bit; only
+    /// those a group came or went near are made again.
+    #[test]
+    fn the_edge_barricades_follow_the_groups_as_drawn_all_at_once() {
+        use crate::terrain::stream::change_groups;
+        use crate::terrain::stream::tests::{comings_and_goings, gerach, group_files, streamed};
+        let (whole, split) = gerach();
+        let barricades = whole.edge_barricades();
+        // The groups round the barricades, and a few others.
+        let mut pool: Vec<UVec2> = (barricades.iter())
+            .flat_map(|b| whole.groups_near(b.at, b.width / 2.0 + LOOKS))
+            .collect();
+        pool.extend(whole.groups().into_iter().step_by(7));
+        pool.sort_unstable_by_key(|g| (g.y, g.x));
+        pool.dedup();
+        for seed in 1..=3 {
+            let (batches, here) = comings_and_goings(&pool, 6, seed);
+            let mut app = drawing(Terrain::from_layer(&split.layer).unwrap());
+            let mut longest: f32 = 0.0;
+            for (came, went) in &batches {
+                change_groups(app.world_mut(), &group_files(came), went).unwrap();
+                let start = std::time::Instant::now();
+                app.update();
+                longest = longest.max(start.elapsed().as_secs_f32());
+            }
+            let mut fresh = drawing(streamed(|g| here.contains(&g)));
+            let (mine, theirs) = (drawn(&mut app), drawn(&mut fresh));
+            let shown = mine.iter().flatten().count();
+            println!(
+                "seed {seed}: {shown} of {} barricades drawn, a batch's frame {:.2} ms at most",
+                mine.len(),
+                longest * 1000.0
+            );
+            assert!(shown > 0 && shown < mine.len());
+            assert!(mine == theirs, "seed {seed}: not those drawn at once");
+            // Every mesh drawn is a barricade's (none left behind).
+            let count = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+            assert_eq!(count, shown);
+        }
+        // The whole map: every one.
+        let mut app = drawing(whole.clone());
+        assert!(drawn(&mut app).iter().all(Option::is_some));
+    }
 
     /// On Gerach every road for cars but tracks that crosses the barricades' line is closed
     /// there (the motorway's two carriageways too), each barricade on the line, across its
