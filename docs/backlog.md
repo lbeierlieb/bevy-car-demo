@@ -295,6 +295,8 @@ decided with the user):
   groups there: the shot's car waits about 220 frames more than the old thread's did
   (`docs/smooth-streaming.md`, step 3). Telling the place ahead or prefetching along the
   road would help.
+- Joining takes about 1 s longer since the groups' collision boxes come from the
+  builder (`docs/smooth-streaming.md`, step 3b); not critical (user's decision).
 - Crops' tufts: a chunk's outline (`crops::Outline::new`, for the tiles near the camera)
   is made on the main thread, a piece of work of its own but up to some 7 ms under the
   shots' load (1–2 ms natively alone); the chunks' builder makes the same outlines for
