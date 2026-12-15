@@ -241,6 +241,9 @@ server's map").
   (`visuals::add_rig_meshes`) and hears it. What our car runs into of a remote car is
   its `looks::Bulk` (box, mass, inertia), put on with its `Looks` or `Rig`: code about
   colliding with remote cars reads that, never `Looks`.
+- Our car is spawned with its `Visibility` (`client::take_your_car`): its cockpit and
+  lights are its children from the same frame, and bevy warns (B0004) for a child of a
+  parent without it. Any entity given mesh children is spawned visible likewise.
 - **Every car from the server alike** (user's decision, so players can hide in traffic):
   one counter (`traffic::CarNumbers`, `CarId`) for traffic and players' cars, never tied
   to a `PlayerId` on the wire. `ToClient::Cars` is unreliable; `Looks`, `Tag` (the name a

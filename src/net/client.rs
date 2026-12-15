@@ -361,11 +361,19 @@ fn take_your_car(
             new.keep_settings(&car);
             new.drivetrain.neutral();
             commands.entity(entity).despawn();
-            commands.spawn((Transform::from_translation(new.body.position), new));
+            commands.spawn((
+                Transform::from_translation(new.body.position),
+                Visibility::default(),
+                new,
+            ));
         }
         Err(_) => match prediction.start(setup, connection.inputs.iter().copied(), &terrain) {
             Some(car) => {
-                commands.spawn((Transform::from_translation(car.body.position), car));
+                commands.spawn((
+                    Transform::from_translation(car.body.position),
+                    Visibility::default(),
+                    car,
+                ));
             }
             // (A state of another car, one we had before: the next is this one's.)
             None => connection.your_car = Some(spec),
