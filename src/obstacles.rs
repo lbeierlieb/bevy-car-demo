@@ -44,11 +44,14 @@ pub(crate) fn tile(boxes: Vec<(Key, Upright)>) -> Tile {
 pub(crate) use crate::physics::collision::Key;
 
 /// Which of the map's obstacles `each` makes: all (a whole map), or for a streamed map
-/// those of what a group brought (by their places in the terrain's lists, and its
-/// chunks' trees), or those of the whole-map layer (parapets, piers, barricades).
+/// those of what group `group` brought (by their places in the terrain's lists, and its
+/// chunks' trees; of a fence only the pieces reaching its chunks,
+/// `Terrain::reaches_group`), or those of the whole-map layer (parapets, piers,
+/// barricades).
 pub(crate) enum Which<'a> {
     All,
     Group {
+        group: UVec2,
         buildings: &'a [usize],
         fences: &'a [usize],
         lanterns: &'a [usize],
@@ -99,6 +102,7 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
             lanterns,
             things,
             chunks,
+            ..
         } => (
             buildings.to_vec(),
             fences.to_vec(),
@@ -200,7 +204,15 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
         let fence = &terrain.fences[i];
         let id = terrain.id(List::Fences, i) as u32;
         for (k, piece) in fences::pieces(fence, i).iter().enumerate() {
-            // (A fence's pieces each on their own: a long one's reach far.)
+            // (A fence's pieces each on their own: a long one's reach far. A group makes
+            // those reaching its chunks: each piece is made by every group under it.)
+            if let Which::Group { group, .. } = which {
+                let wide = fence.thickness().max(fences::SOLID);
+                let (lo, hi) = (piece.a.min(piece.b) - wide, piece.a.max(piece.b) + wide);
+                if !terrain.reaches_group(lo, hi, *group) {
+                    continue;
+                }
+            }
             item((4, id, k as u32), &mut |made| {
                 made.push(fences::solid(terrain, fence, piece));
             });

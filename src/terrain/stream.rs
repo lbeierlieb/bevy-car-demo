@@ -279,6 +279,25 @@ impl Terrain {
         out
     }
 
+    /// Whether what lies between `lo` and `hi` reaches within `MARGIN` of group `g`'s
+    /// chunks (beyond the map's edge: of the chunks its ground is drawn from), as `split`
+    /// finds which groups carry a thing.
+    pub fn reaches_group(&self, lo: Vec2, hi: Vec2, g: UVec2) -> bool {
+        let (a, b) = (
+            self.layout.chunk_of(lo - MARGIN),
+            self.layout.chunk_of(hi + MARGIN),
+        );
+        let (w, h) = (self.chunks_x() as i32, self.chunks_z() as i32);
+        let nearest = |index: usize| match &self.stream {
+            Some(stream) => stream.nearest[index] as usize,
+            None => self.chunk(index).map_or(index, |c| c.index),
+        };
+        (a.y.clamp(0, h - 1)..=b.y.clamp(0, h - 1)).any(|cz| {
+            (a.x.clamp(0, w - 1)..=b.x.clamp(0, w - 1))
+                .any(|cx| self.group_of_chunk(nearest(cz as usize * w as usize + cx as usize)) == g)
+        })
+    }
+
     /// Whether everything within `radius` of `p` answers as on the whole map: the ground,
     /// the roads, the water and the obstacles (a car there steps as the server's). Always
     /// on a whole map; on a streamed one when every group within `radius` and the farthest
@@ -551,6 +570,7 @@ impl Making {
         use crate::obstacles::Which;
         let start = bevy::platform::time::Instant::now();
         let (nb, nf) = (self.buildings.len(), self.fences.len());
+        let groups_x = terrain.group_count().x;
         while self.next < self.pieces() {
             let k = self.next;
             let one = |list: &[usize], i: usize| list[i..=i].to_vec();
@@ -568,6 +588,7 @@ impl Making {
                 _ => (vec![], vec![], vec![], self.things.clone(), vec![]),
             };
             let which = Which::Group {
+                group: UVec2::new(self.index % groups_x, self.index / groups_x),
                 buildings: &buildings,
                 fences: &fences,
                 lanterns: &lanterns,

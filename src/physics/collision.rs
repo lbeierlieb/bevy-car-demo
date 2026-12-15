@@ -604,9 +604,24 @@ pub struct Obstacles {
     tiles: std::sync::Arc<Vec<std::sync::Arc<Tile>>>,
 }
 
+/// A key packed into a word, in the same order: what made it (8 bits), which of those (32),
+/// which of its boxes (24; a thing has never so many).
+fn pack((kind, which, k): Key) -> u64 {
+    u64::from(kind) << 56 | u64::from(which) << 24 | u64::from(k.min((1 << 24) - 1))
+}
+
+fn unpack(key: u64) -> Key {
+    (
+        (key >> 56) as u8,
+        (key >> 24) as u32,
+        (key & ((1 << 24) - 1)) as u32,
+    )
+}
+
 /// A grid of its own over some boxes, each with its key (ascending), and their extent.
 pub struct Tile {
-    keys: Vec<Key>,
+    /// (Packed, `pack`: in the same order.)
+    keys: Vec<u64>,
     grid: Obstacles,
     lo: Vec2,
     hi: Vec2,
@@ -621,7 +636,8 @@ impl Default for Tile {
 impl Tile {
     /// The tile of `boxes` (their keys ascending, each once) in cells of `cell` metres.
     pub fn new(boxes: Vec<(Key, Upright)>, cell: f32) -> Self {
-        let (keys, boxes): (Vec<Key>, Vec<Upright>) = boxes.into_iter().unzip();
+        let (keys, boxes): (Vec<u64>, Vec<Upright>) =
+            boxes.into_iter().map(|(key, b)| (pack(key), b)).unzip();
         debug_assert!(keys.windows(2).all(|w| w[0] < w[1]));
         let grid = Obstacles::new(boxes, cell);
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
@@ -634,7 +650,10 @@ impl Tile {
 
     /// Its boxes, with their keys.
     pub fn boxes(&self) -> impl Iterator<Item = (Key, &Upright)> {
-        self.keys.iter().copied().zip(self.grid.boxes.iter())
+        self.keys
+            .iter()
+            .map(|&k| unpack(k))
+            .zip(self.grid.boxes.iter())
     }
 
     pub fn len(&self) -> usize {
@@ -782,7 +801,7 @@ impl Obstacles {
     /// their keys, each once.
     fn near_tiles(&self, center: Vec2, reach: f32) -> Vec<&Upright> {
         let (lo, hi) = (center - reach, center + reach);
-        let mut found: Vec<(Key, &Upright)> = Vec::new();
+        let mut found: Vec<(u64, &Upright)> = Vec::new();
         let mut tiles = 0;
         for tile in self.tiles.iter() {
             if tile.is_empty() || tile.hi.cmplt(lo).any() || tile.lo.cmpgt(hi).any() {

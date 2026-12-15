@@ -10,7 +10,7 @@ use crate::terrain::{FlatMesh, Terrain};
 /// far apart at most.
 const PIECE: f32 = 2.5;
 /// Collision boxes are at least this thick (m), so a fast car can't slip through.
-const SOLID: f32 = 0.3;
+pub(crate) const SOLID: f32 = 0.3;
 /// Closed fences at least this tall cast shadows (m, `FenceKind::casts`).
 const CASTS: f32 = 1.5;
 /// Walls, hedges and panels reach this far into the ground (m), so slopes show no gap.
