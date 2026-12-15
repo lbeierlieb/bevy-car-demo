@@ -30,8 +30,10 @@ thread keeps no `Parts`: it asks for a chunk (`ToWorker::Build`, with the camera
 and the graphics options; `remote_in_flight` at a time) and spawns what comes back (one
 buffer, on the web transferred: `scenery/arrays.rs`, which round-trips every mesh to the
 bit; read within `TAKE_IN_BUDGET` a frame), one finished chunk a frame unless the view
-is filling after a far move. A far move's near ring is asked first; natively the frame
-waits for it (`NEAR_WAIT` at most), the Worker's come a few frames later. A graphics
+is filling after a far move. A far move's near ring is asked first and lands when it
+comes, a few frames later; no frame ever waits for the builder (user's decision: a chunk
+not drawn for a few frames rather than a long frame; the car holds until its ground is
+`settled` all the same). A graphics
 change or a map switch drops what was asked (`ToWorker::Clear`, a new generation) and
 builds anew. The fetching stays on the main thread. Without a Worker the web builds them
 in the frame within a budget. The tests also stand a `worker::Builder` on the main

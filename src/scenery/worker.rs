@@ -471,11 +471,6 @@ pub trait Remote: Send + Sync + 'static {
     fn whole(&self, _terrain: &Terrain) {}
     /// The next thing it handed back (`FromWorker`, written), if any.
     fn reply(&self) -> Option<Vec<u8>>;
-    /// The next thing it hands back, waiting for it up to `timeout` seconds where this
-    /// thread can wait (natively); none if it can't.
-    fn wait(&self, _timeout: f32) -> Option<Vec<u8>> {
-        None
-    }
 }
 
 /// The builder chunks are built by (natively the scenery's thread, `native::start`; on
@@ -544,9 +539,8 @@ impl Remote for InPlace {
 /// side (as many as bevy's async compute threads, which built them before).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod native {
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+    use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use bevy::prelude::*;
 
@@ -651,15 +645,6 @@ pub(super) mod native {
                 Ok(bytes) => Some(bytes),
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => panic!("{STOPPED}"),
-            }
-        }
-
-        fn wait(&self, timeout: f32) -> Option<Vec<u8>> {
-            let timeout = Duration::from_secs_f32(timeout.max(0.0));
-            match self.from.lock().unwrap().recv_timeout(timeout) {
-                Ok(bytes) => Some(bytes),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => panic!("{STOPPED}"),
             }
         }
     }

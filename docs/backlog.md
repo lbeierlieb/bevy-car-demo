@@ -290,9 +290,9 @@ decided with the user):
   wasm) holds the page up once while joining (the screen says "Loading"); the Worker
   reads it too. Its peak (146 MiB, `find_meetings` and `join_ends` over every road
   point; the layer could carry `meets` and `joins`) stays in both wasm heaps.
-- After a far move the web's near ring comes from the Worker a few frames later than
-  natively (asked for first; natively the frame waits for it): a hole for those frames
-  where the groups were already here ("The map's chunks" in the `visuals` skill).
+- After a far move the near ring comes from the builder a few frames later (asked for
+  first; no frame waits for it, user's decision): a hole for those frames where the
+  groups were already here ("The map's chunks" in the `visuals` skill).
 - Local play for players (user's decision): bundles
   shipping the server binary, a small web server for the map's layer and groups, and a
   launcher script starting both, then the game pointed at localhost; the dev shell has

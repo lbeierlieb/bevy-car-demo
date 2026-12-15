@@ -17,8 +17,7 @@
 //! `Terrain::chunks_mut`).
 //!
 //! After a far move (a join, a race's start, a rescue, a shot's `PLACE`) every chunk
-//! missing within `NEAR_RING` of the camera is asked for at once, first (natively the
-//! frame waits for them, `NEAR_WAIT` at most; the Worker's come a few frames later), and
+//! missing within `NEAR_RING` of the camera is asked for at once, first, and
 //! the rest as above (without a Worker within `FILL_BUDGET` a frame) until nothing in
 //! reach is missing (it logs "View at … filled"). It runs after the
 //! camera's move is propagated and before the asset events and visibility, so the new
@@ -73,12 +72,6 @@ const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 /// besides a far move's near ring. Natively `worker::native::in_flight`.
 #[cfg(target_arch = "wasm32")]
 const REMOTE_IN_FLIGHT: usize = 2;
-/// How long a frame waits at most for a far move's near ring from the builder where it
-/// can wait (natively; s): only a guard against a reply that never comes. It's asked
-/// first, but may have a batch's parts to make before, or a whole map's (`Parts::new`,
-/// seconds on a busy machine: at 2 s the tests' far move sometimes found a hole), as the
-/// frame waited for its own builds before.
-const NEAR_WAIT: f32 = 10.0;
 /// How long a frame takes in what the Worker handed back (s; copied in and read into
 /// meshes, about a millisecond a chunk natively: `a_chunk_written_as_arrays_reads_back_the_same`),
 /// at least one.
@@ -696,8 +689,9 @@ fn stream(
         scenery.loaded[index] = Some(entities);
         spawned += 1;
     };
-    // The near ring's builds started together (natively side by side, before any other),
-    // then waited for.
+    // The near ring's builds started together (natively side by side, before any other).
+    // No frame waits for them (user's decision: a chunk not drawn for a few frames
+    // rather than a long frame): they land when the builder hands them back.
     let near_ring: Vec<usize> = (wanted.iter())
         .take_while(|&&(_, near, _)| near)
         .map(|&(index, ..)| index)
@@ -714,22 +708,6 @@ fn stream(
                 None => ask(index, scenery.generation),
             };
             scenery.building.insert(index, building);
-        }
-    }
-    // Natively the frame waits for the builder's (the Worker's come when they come).
-    if let Some(builders) = builders {
-        let since = Instant::now();
-        let asked = |scenery: &Scenery| {
-            (near_ring.iter()).any(|index| {
-                (scenery.building.get(index)).is_some_and(|b| matches!(b.state, BuildState::Asked))
-            })
-        };
-        while asked(scenery) {
-            let left = NEAR_WAIT - since.elapsed().as_secs_f32();
-            let Some(bytes) = builders.0.wait(left).filter(|_| left > 0.0) else {
-                break;
-            };
-            take_in(scenery, &bytes);
         }
     }
     for &index in &near_ring {
@@ -1719,11 +1697,11 @@ mod tests {
     }
 
     /// After a far move (the start's view at the spawn, then across the map), the near
-    /// ring is there in the first frame and the rest follows over the next frames. Prints
-    /// the first frame's time (the near ring built), the longest after it (the rest is
-    /// built by the builder's thread) and how long the view took (run alone to measure).
+    /// ring is asked first and comes a few frames later (no frame waits for it, user's
+    /// decision), and the rest follows over the next frames. Prints the frames until the near ring was
+    /// there, the longest frame and how long the view took (run alone to measure).
     #[test]
-    fn a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames() {
+    fn a_far_move_fills_the_near_ring_first_and_the_rest_over_frames() {
         let (mut app, camera) = streaming();
         // The village's spawn, then by the paint shop.
         for eye in [Vec2::new(-2989.0, -2015.0), Vec2::new(3489.0, -76.0)] {
@@ -1750,19 +1728,16 @@ mod tests {
                 })
                 .count();
             let start = std::time::Instant::now();
-            // The first frame's (the near ring's) and the longest after it.
-            let (mut frames, mut first, mut worst) = (0, 0.0, 0.0f32);
+            // The frames until the near ring was there, and the longest frame.
+            let (mut frames, mut ring, mut worst) = (0, None, 0.0f32);
             loop {
                 let frame = std::time::Instant::now();
                 app.update();
-                let took = frame.elapsed().as_secs_f32();
-                match frames {
-                    0 => first = took,
-                    _ => worst = worst.max(took),
-                }
+                worst = worst.max(frame.elapsed().as_secs_f32());
                 frames += 1;
-                assert_eq!(missing(&app, &in_ring), 0, "a hole near the camera");
-                // (Natively the frames don't wait for the builds: there are many.)
+                if ring.is_none() && missing(&app, &in_ring) == 0 {
+                    ring = Some(frames);
+                }
                 assert!(start.elapsed().as_secs() < 60, "the view never filled");
                 if missing(&app, &in_view) == 0 {
                     break;
@@ -1772,9 +1747,9 @@ mod tests {
             assert!(app.world().resource::<Scenery>().fill.is_none());
             println!(
                 "view at {eye}: {chunks} chunks in {frames} frames, {:.0} ms of building, \
-                 the first frame {:.0} ms, the longest after it {:.1} ms",
+                 the near ring after {} frames, the longest frame {:.1} ms",
                 start.elapsed().as_secs_f32() * 1000.0,
-                first * 1000.0,
+                ring.unwrap_or(frames),
                 worst * 1000.0
             );
         }
