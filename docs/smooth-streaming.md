@@ -190,6 +190,31 @@ objects, crop tufts, markers. Spawning goes under a per-frame budget where a gro
 bring many. For each: a test that adding and removing groups in any order gives the
 same entities (or data) as loading all at once; the per-batch cost before and after.
 
+### Step 4b: the wind without rewriting materials (added by the user)
+
+`src/wind.rs` rewrites the shared tree material every frame (`Assets::get_mut`), so bevy
+prepares every mesh using it again each frame (about 150–190 chunk tree meshes in
+Baunach, `prepared_mesh_producer`); `src/crops.rs` and maybe `src/water.rs` do the same
+with theirs. Take what changes every frame out of the materials: the time from bevy's
+`globals.time` in the shaders; the gust (or whatever else moves) changed rarely, e.g. a
+target and its start time the shader eases towards, so the material is written a few
+times a second at most, or less (no storage buffer: WebGL 2). Trees, crops and water must
+look the same (screenshots before and after, the `visuals` skill). Measured: in the
+Baunach drive, meshes prepared a frame and `prepared_mesh_producer` / the main app's
+per-frame cost (`town.py`), before and after.
+
+### Step 4c: traffic cars' small parts only near (added by the user)
+
+A car is about 50 entities (`add_car_meshes` in `src/visuals.rs`: body, underside, lamp
+lenses, and per corner tire, flat tire, rim, two spokes, upright, coilover, four arm
+links); a moving one changes all of them every frame, about 1,200 traffic part meshes
+re-prepared a frame in Baunach. Give the small parts (arms, uprights, coilovers, spokes,
+the flat tire) a `VisibilityRange` of a few tens of metres (popping is fine, user's
+decision), and skip posing parts that are hidden where it's cheap to know. Measured: traffic's
+share of the Baunach drive's frame (`town.py`: the parts' posing, transform propagation,
+visibility, `extract_meshes_for_gpu_building`, `prepared_mesh_producer`) before and
+after.
+
 ### Step 5: mesh uploads
 
 Measure whether frames where several chunks are spawned (meshes made into Bevy assets
@@ -211,9 +236,10 @@ spawns per frame (nearest first), keeping the near ring's behaviour after a far 
 
 ### How to measure (step 0 set this up; repeat it exactly)
 
-Helpers in the scratch folder `/tmp/claude-1000/-repo/feb46ecb-b769-4dd3-a416-0b45e3f9552a/scratchpad/streaming/`
-(not in the repo; each script's header says what it does, and the commands below
-rebuild them if the folder is gone). Results go in a folder per step there (`step0/`, …).
+Helpers in `tools/dev/streaming/` (each script's header says what it does; deleted
+with this plan in step 6). Results go in a folder per step in the session's scratchpad
+(big Tracy traces deleted once summarised: the root filesystem is RAM). Earlier steps'
+result folders are gone; their figures are below.
 
 - **Tests** (`tests.sh OUTDIR [test …]`): each test alone, one after another, as
   `systemd-run --user --scope -q -p MemoryMax=13G nix develop -c bash -c
@@ -714,3 +740,20 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
     p99 21.0 -> 19.9, worst 31.4 -> 33.9 (frame 385, 1.9 ms streaming). The builder made
     205 tiles and 25 outlines (39 ms in all) where the frame made 2233 tiles and 205
     outlines (326 ms): at speed there are none.
+
+### Town frames (done; added by the user before the tufts)
+
+- **What changed**: still cars are posed once (`pose_parts` and the lights write only
+  what changed); lantern lights faded out or out of view are hidden; car body meshes are
+  built about 5x faster (colours made linear once per tone); at most `CARS_A_FRAME` new
+  cars get their meshes a frame, the nearest first (our own always); our car is spawned
+  with `Visibility` (no B0004 warnings); the rule "change only what changed, measure in
+  a town" in `CLAUDE.md`.
+- **Found not to matter** (sandbox, Baunach): parked cars' entity count (all off: the
+  same frame time), the lights' count (clustering costs per view), egui.
+- **Found to matter, left for 4b and 4c**: the wind's material rewritten every frame;
+  traffic cars' part count. Worst `add_car_meshes` frame 38.5 -> 6.8 ms.
+
+## Next
+
+Steps 4b, 4c, 5, 6, in that order, each by a subagent, one after another.
