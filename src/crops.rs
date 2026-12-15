@@ -40,6 +40,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, ShaderType};
 use bevy::shader::ShaderRef;
 
 use crate::graphics::{Crops, Graphics};
+use crate::terrain::stream::Following;
 use crate::terrain::{FlatMesh, Terrain, hash};
 use crate::wind::Wind;
 use std::sync::Arc;
@@ -1345,6 +1346,11 @@ impl Outlines {
             .unwrap_or(false)
     }
 
+    /// Whether chunk `chunk`'s outline is made.
+    fn has(&self, chunk: usize) -> bool {
+        self.by_chunk.contains_key(&chunk)
+    }
+
     /// Keeps only the outlines of the chunks `keep` says.
     pub fn retain(&mut self, keep: impl Fn(usize) -> bool) {
         self.by_chunk.retain(|&chunk, _| keep(chunk));
@@ -1352,6 +1358,18 @@ impl Outlines {
 
     pub fn clear(&mut self) {
         self.by_chunk.clear();
+    }
+
+    /// Keeps only the outlines whose chunk and those round it are here (a streamed map's):
+    /// those made as the whole map's, which stay so.
+    fn keep_whole(&mut self, terrain: &Terrain) {
+        self.retain(|chunk| {
+            around(terrain, chunk).into_iter().all(|c| {
+                let (lo, hi) = terrain.chunk_bounds(c);
+                let middle = (lo + hi) / 2.0;
+                terrain.resident(middle.x, middle.y)
+            })
+        });
     }
 }
 
@@ -1361,10 +1379,21 @@ impl Outlines {
 struct TuftTiles {
     tiles: HashMap<IVec2, Option<Entity>>,
     outlines: Outlines,
-    /// Tiles that needed a chunk that isn't here (a streamed map's), tried again when
-    /// groups came or went (the `Terrain::revision` they were tried at).
+    /// Tiles that needed a chunk that isn't here (a streamed map's), tried again when a
+    /// group came near (within `WAITS_FOR`).
     waiting: std::collections::HashSet<IVec2>,
-    waiting_at: u64,
+    following: Following,
+    /// How long the longest tile built lately took (s), and an outline made for one: a
+    /// piece of work isn't started when the frame's work so far and this would pass
+    /// `TUFT_BUDGET` (but the frame's first).
+    tile_cost: f32,
+    outline_cost: f32,
+}
+
+/// How far round a tile its tufts may look at the ground (m): its chunks' outlines look
+/// into the chunks round them.
+fn waits_for(terrain: &Terrain) -> f32 {
+    terrain.chunk_cells() as f32 * terrain.cell_size() + crate::terrain::stream::MARGIN
 }
 
 /// The lower corner of tile `tile` (on the cells' grid, from the chunk grid's origin).
@@ -1402,9 +1431,29 @@ fn stream_tufts(
         let lo = tile_corner(&terrain, tile);
         eye.clamp(lo, lo + TILE).distance(eye)
     };
-    if tiles.waiting_at != terrain.revision() {
-        tiles.waiting.clear();
-        tiles.waiting_at = terrain.revision();
+    if let Some(followed) = tiles.following.follow(&terrain) {
+        // Those waiting for a group that came are tried again, those built on ground that
+        // went taken away (both rarely: the camera is where the map is here).
+        let reach = waits_for(&terrain);
+        let near = |tile: IVec2, groups: &[UVec2]| {
+            let lo = tile_corner(&terrain, tile);
+            let near = terrain.groups_in(lo - reach, lo + TILE + reach);
+            groups.iter().any(|g| near.contains(g))
+        };
+        let tiles = &mut *tiles;
+        tiles
+            .waiting
+            .retain(|&tile| !followed.new && !near(tile, &followed.came));
+        if !followed.went.is_empty() {
+            tiles.outlines.keep_whole(&terrain);
+        }
+        tiles.tiles.retain(|&tile, entity| {
+            let keep = !near(tile, &followed.went);
+            if !keep && let Some(entity) = entity {
+                commands.entity(*entity).despawn();
+            }
+            keep
+        });
     }
     tiles.tiles.retain(|&tile, entity| {
         let keep = from_eye(tile) < TUFT_FADE.1 + TILE;
@@ -1427,7 +1476,57 @@ fn stream_tufts(
         .collect();
     wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let start = Instant::now();
-    for (tile, _) in wanted {
+    // (Lately: the longest, coming down slowly.)
+    let lately = |cost: &mut f32, took: f32| *cost = took.max(*cost * 0.9);
+    let mut worked = false;
+    'tiles: for (tile, _) in wanted {
+        // The outlines of the chunks it looks into first (`Outlines::inside`), each a
+        // piece of work of its own: a few ms each.
+        let lo = tile_corner(&terrain, tile);
+        let (a, b) = (
+            lo - TUFT_IN - terrain.cell_size() / 2.0,
+            lo + TILE + TUFT_IN - terrain.cell_size() / 2.0,
+        );
+        let mut chunks: Vec<usize> = [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b]
+            .map(|p| terrain.chunk_at(p))
+            .to_vec();
+        chunks.sort_unstable();
+        chunks.dedup();
+        let mut outline_missed = false;
+        for chunk in chunks {
+            if tiles.outlines.has(chunk) {
+                continue;
+            }
+            let spent = start.elapsed().as_secs_f32();
+            if worked && spent + tiles.outline_cost > TUFT_BUDGET {
+                break 'tiles;
+            }
+            worked = true;
+            let _span = crate::profile_span!("tufts: an outline");
+            let ((), missed) = crate::terrain::watch_missing(|| {
+                tiles.outlines.get(&terrain, chunk);
+            });
+            lately(
+                &mut tiles.outline_cost,
+                start.elapsed().as_secs_f32() - spent,
+            );
+            if missed {
+                // (Made with chunks round it missing: not the whole map's.)
+                tiles.outlines.retain(|c| c != chunk);
+                outline_missed = true;
+                break;
+            }
+        }
+        if outline_missed {
+            tiles.waiting.insert(tile);
+            continue;
+        }
+        let spent = start.elapsed().as_secs_f32();
+        if worked && spent + tiles.tile_cost > TUFT_BUDGET {
+            break;
+        }
+        worked = true;
+        let _span = crate::profile_span!("tufts: a tile");
         let mut mesh = CropMesh::default();
         let ((), missed) = crate::terrain::watch_missing(|| {
             tufts(
@@ -1437,9 +1536,10 @@ fn stream_tufts(
                 &mut mesh,
             )
         });
+        lately(&mut tiles.tile_cost, start.elapsed().as_secs_f32() - spent);
         if missed {
-            // (Its outlines may be wrong too.)
-            tiles.outlines.clear();
+            // (The outlines made with chunks round them missing may be wrong too.)
+            tiles.outlines.keep_whole(&terrain);
             tiles.waiting.insert(tile);
             continue;
         }
@@ -1453,9 +1553,6 @@ fn stream_tufts(
                 .id()
         });
         tiles.tiles.insert(tile, entity);
-        if start.elapsed().as_secs_f32() > TUFT_BUDGET {
-            break;
-        }
     }
 }
 
@@ -1858,6 +1955,114 @@ mod tests {
         // aerial photo; now another block, by the town at the map's south edge, its fields
         // cut round gardens: 4.1 m.)
         assert!(run > 4.0, "{run}");
+    }
+
+    /// An app building the tufts on `terrain` round `eye`.
+    fn tufting(terrain: Terrain, eye: Vec2) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_resource::<TuftTiles>()
+            .add_message::<crate::scenery::Reload>()
+            .insert_resource(CropMaterialHandle(Handle::default()))
+            .insert_resource(terrain)
+            .add_systems(Update, stream_tufts);
+        let at = Vec3::new(eye.x, 0.0, eye.y);
+        app.world_mut()
+            .spawn((Camera3d::default(), GlobalTransform::from_translation(at)));
+        app.update();
+        app
+    }
+
+    /// Runs the app until no tile is tried for a few frames.
+    fn settle(app: &mut App) {
+        let tried = |app: &App| {
+            let tiles = app.world().resource::<TuftTiles>();
+            tiles.tiles.len() + tiles.waiting.len()
+        };
+        let mut same = 0;
+        while same < 5 {
+            let before = tried(app);
+            app.update();
+            same = if tried(app) == before { same + 1 } else { 0 };
+        }
+    }
+
+    /// What `tiles_built` sees.
+    type Built = (Map<(i32, i32), Option<Vec<[u32; 3]>>>, Vec<(i32, i32)>);
+
+    /// The tiles built: each one's mesh's points as bits (none: no crop there), and the
+    /// tiles waiting.
+    fn tiles_built(app: &App) -> Built {
+        let world = app.world();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let tiles = world.resource::<TuftTiles>();
+        let built = (tiles.tiles.iter())
+            .map(|(tile, entity)| {
+                let points = entity.map(|entity| {
+                    let mesh = meshes.get(&world.get::<Mesh3d>(entity).unwrap().0).unwrap();
+                    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+                    (points.as_float3().unwrap().iter())
+                        .map(|p| p.map(f32::to_bits))
+                        .collect()
+                });
+                ((tile.x, tile.y), points)
+            })
+            .collect();
+        let mut waiting: Vec<_> = tiles.waiting.iter().map(|t| (t.x, t.y)).collect();
+        waiting.sort_unstable();
+        (built, waiting)
+    }
+
+    /// A streamed map's groups coming and going in any order, the camera in the fields by
+    /// a group's edge, build the tufts building them all at once with the groups here at
+    /// the end does, to the bit, and wait for the same.
+    #[test]
+    fn tufts_follow_the_groups_as_built_all_at_once() {
+        use crate::terrain::stream::change_groups;
+        use crate::terrain::stream::tests::{comings_and_goings, gerach, group_files, streamed};
+        let (whole, split) = gerach();
+        // A tile of crops by a group's corner, the camera on it.
+        let block = richest_block(whole, 1);
+        let g = whole.group_of_chunk(block[0].0);
+        let (lo, _) = whole.group_bounds(g);
+        let eye = (0..)
+            .map(|k| lo + Vec2::splat(4.0 + k as f32 * 8.0))
+            .find(|p| crop_of(whole.land_class(p.x, p.y)).is_some())
+            .unwrap();
+        let pool = whole.groups_near(eye, 200.0);
+        assert!(pool.len() >= 4, "{pool:?}");
+        // Every tile in reach is tried: built or waiting.
+        let mut all = tufting(whole.clone(), eye);
+        settle(&mut all);
+        let in_reach = tiles_built(&all).0.len();
+        for seed in 1..=4 {
+            let (batches, here) = comings_and_goings(&pool, 6, seed);
+            let mut app = tufting(Terrain::from_layer(&split.layer).unwrap(), eye);
+            for (came, went) in &batches {
+                change_groups(app.world_mut(), &group_files(came), went).unwrap();
+                app.update();
+                app.update();
+            }
+            settle(&mut app);
+            let mut fresh = tufting(streamed(|g| here.contains(&g)), eye);
+            settle(&mut fresh);
+            let (mine, theirs) = (tiles_built(&app), tiles_built(&fresh));
+            let tufted = mine.0.values().flatten().count();
+            println!(
+                "seed {seed}: {} tiles, {tufted} with tufts, {} waiting",
+                mine.0.len(),
+                mine.1.len()
+            );
+            assert!(mine == theirs, "seed {seed}: not those built at once");
+            assert_eq!(
+                mine.0.len() + mine.1.len(),
+                in_reach,
+                "seed {seed}: not all tried"
+            );
+            let count = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+            assert_eq!(count, tufted, "seed {seed}: meshes left behind");
+        }
     }
 
     /// What the crops cost: the share of Gerach's grain and green fields in coarse chunks,
