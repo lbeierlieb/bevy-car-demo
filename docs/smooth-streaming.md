@@ -274,3 +274,72 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
 - **Web stand-in**: `worker_memory`: the layer and its parts 57.3 MiB held (152.7 peak),
   0.86 s; 25 groups 9.5 MiB more (19.1 peak), 38 ms; a chunk built 17 ms, 4779 KB
   handed back. The `InFrame` runs above.
+
+### Step 1: one map form everywhere (done)
+
+- **What changed**: `Terrain::parse` reads the file whole (`Terrain::parse_whole`, now
+  only for `split` and the tests' checks) and puts it into its groups
+  (`stream/whole.rs`, `into_groups`): split in memory with the split's own `carried` and
+  road blocks, nothing encoded, chunks and lakes shared, every group here, each group's
+  obstacles' tile made on up to `THREADS` (4) threads. The server, both editors, the
+  shots' `LINEUP` and the tests' `Terrain::baked` all have it. Every map's obstacles are
+  tiles (the made-up maps' `obstacles::build` one tile); `Obstacles` keeps its plain grid
+  only for the barriers, parked cars and the tests' walls. Gone: the `is_streamed`
+  branches in `Forest::new`, `obstacles::each`, `predict::reconcile`, the parked cars'
+  spots and `power::ground` (supports keep their ground from the parse); kept:
+  `is_streamed` (now "made from a layer") for the fetcher and `traffic::lights`.
+- **Decisions this step made** (within the plan): a map read whole keeps no `Overview`
+  (its consumers work it out as before) and its lists are the file's own (the groups
+  carry no things: a copy of them cost 34 MiB), so it keeps every group for good
+  (`Changing` refuses). A group makes only the fence pieces reaching its chunks (it made
+  every piece of every fence it carries: 1.20 M fence boxes in the tiles for 0.77 M
+  pieces), and the tiles' keys are packed: both for memory. The made-up maps
+  (`Terrain::flat`, `Terrain::empty`, the fixtures) stay outside groups.
+- **Same answers**: `a_map_read_whole_is_its_groups_all_here` checks the map read into
+  groups against its split's files all read (chunks, places, road grid, every tile's
+  boxes, barricades, supports) and against the map read whole (every chunk with
+  `check_chunk`, every obstacle in key order, the parked cars' spots, the barricades);
+  `ground_cost`'s sum is unchanged. Tests changed: those that built Gerach's obstacles
+  again now use the map's own (the server's form); `the_road_grid_holds_what_lists_per_
+  cell_would` reads the groups' grid; `masked` takes a map read whole; the rescue's
+  timing test clears the obstacles (its map had none before; with the village's houses
+  the cable is longer and the flight 0.26 s over the test's bound).
+- **Server fallback**: not needed (`step_cost` +1.3 %).
+- **Figures** (step 0 -> step 1, same tools; helpers' results in `step1/`, `step1-run2/`,
+  `step1-run3/`, the editors' before in `step1-before/`; `editors.sh` added to the
+  helpers: each editor run headless to its third frame, wall time and VmHWM):
+  - Server: `step_cost` 175.5–176.1 -> 178.0–178.5 µs a step (+1.3 %);
+    `a_full_grid_costs` 1 × (1 + 15 AI) 3981 -> 4000 µs (collisions 8 -> 6), 2 × (1 + 12
+    AI) 6362 -> 6426 (collisions 11 -> 9), 2 players with traffic 469 -> 488 (+4 %).
+  - The server binary on Gerach: first frame done 3.81–3.88 -> 3.36–3.53 s (−10 %:
+    the obstacles are made on 4 threads); "Listening" 1.91–1.99 -> 3.01–3.15 s (the
+    obstacles are made before it now, inside `parse`; it has no players before its first
+    frame either way); VmHWM 394 -> 466–467 MB (+18 %), VmRSS 394 -> 439–440 MB
+    (+12 %), with and without traffic alike. (On 16 threads it was 2.9 s and 518 MB:
+    hence `THREADS`.)
+  - The editors: the map editor 10.1–10.3 -> 11.2–11.3 s to its third frame, VmHWM
+    1.81 -> 1.89–1.91 GB; the race editor 7.9–8.7 -> 9.6–9.9 s, 1.46–1.47 -> 1.57 GB
+    (they now make the map's obstacles, which they had not).
+  - `map_memory`: `parse_whole` 239.4 MiB (317.4 peak) 1.82 s, `into_groups` 102.8 MiB
+    more (121.4 peak) 1.59 s, of it the tiles 83.7 MiB (1.95 M boxes in 861 tiles, 1.77 M
+    once each); before `parse` 239.4 + `obstacles::build` 83.6 MiB, 3.35 s together; the
+    map's data in the running game 371.2 -> 390.4 MiB. `ground_cost` 646 -> 648 ns, the
+    same sum. `chunk_build_costs` mean 8.23 -> 8.18 ms, longest 18.48 -> 18.59.
+    `worker_memory` unchanged (57.3 / 9.5 MiB, a chunk 17 ms).
+  - Streaming (client, unchanged code but the tiles): `change_costs` a batch of one
+    4.4–4.7 ms (4.7–5.0); `stream_update_costs` the same (`add_group` 7–8 ms,
+    `Parts::again` 10 ms). Headless Baunach drive (three runs): longest frame 4.5–7.3 ms
+    native (4.5–5.5), 5.2–8.2 in the frame (5.6–5.8; the 8.2 at frame 51, the join), the
+    longest with a batch 2.5–2.9 native, 2.4–3.2 in the frame; in-frame `stepped` 3.1–3.9
+    ms. `…_stepping_the_map_in_the_frame…` `stepped` 3.3 ms, longest put in place 0.64;
+    the thread twin 0.63 ms, work 0.24 s.
+  - Motorway drive: worst `main app` frame 62.9 ms (frame 151, 30 ms streaming; was
+    62.8), p99 40.6 (41.0), mean 14.2; streaming work a frame p99 28.6 ms (27.5), worst
+    44.2 (43.9), 105 frames over 2 ms (97), 45 over 8 ms (42): within noise, still
+    `scenery::reload` (the parts again) by far. Off the frame a group's obstacles total
+    260 ms (353: the fence pieces).
+- **Not done / to know**: an unfiltered `Obstacles::near` (a candidate set, cells of 8 m)
+  now gives the tiles' candidates on the server too, which differ from the old single
+  grid's: whatever filters exactly (contacts, the tests' comparisons, `any` with a
+  distance test) is the same; the rescue's cable (the highest top among the candidates)
+  and anything else taking the raw set may differ slightly from before.
