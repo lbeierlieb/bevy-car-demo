@@ -79,8 +79,9 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
-`corwin.py` fastbacks, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car
-of one loft per part). What they don't say, or what is easy to get wrong:
+`corwin.py` fastbacks (the Corwin's edges made for `--smooth`, its grille a real
+recess), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
+per part). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
   heights from side-view profiles (`car.Curve`, which never overshoots; a kink is two

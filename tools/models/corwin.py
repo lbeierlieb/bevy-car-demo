@@ -1,22 +1,37 @@
 """The Corwin: a sixties front-engine, rear-drive 2+2 fastback, shaped like the
 first-generation American pony car's fastback of 1965-66 (proportions and silhouette: a
-long, low bonnet, a wide mouth with round lamps at its ends, the cabin set well back, a
-long fastback roof running down to a short boot lid with a little lip, louvred rear
-quarters in place of side glass, a scoop ahead of the rear wheel, slim chrome bumpers),
-with a nose, tail, lamps and grille of its own.
+long bonnet over a shark nose, the mouth wide with round lamps at its ends, the cabin set
+well back, a long fastback roof running down to a short boot lid, louvred rear quarters
+in place of side glass, a cove along the doors ending in a scoop ahead of the rear wheel,
+slim chrome bumpers), with a face, lamps, grille and tail of its own.
 
-    tools/models/build.sh corwin [--render DIR [--add-ons] [--views ...]]
+    tools/models/build.sh corwin [--render DIR [--add-ons] [--smooth] [--views ...]]
 
-Built as the Harlow is (see `harlow.py`): one loft of rings at stations from the nose's
-tip to the tail's, each ring point following its own rule, the pieces cut along bands and
-stations, lamps, glass frames and shut lines cast on as decals. A fastback: the rear glass
-is the shell's; the boot lid (the `Hatch`) runs from the glass's foot over the short deck
-and down the tail panel to the bumper. The front: the bonnet's leading edge over an
-upright face, the mouth (the grille) in it between the wings' round lamps; the bumper a
-chrome blade across the mouth's foot over a painted valance.
+How it is made: one loft of rings (the right half's section) at stations from the nose
+to the tail. Every ring has the same points, each with its own rule:
 
-Coordinates while building: x from the nose (station), a across to the right, z up;
-`P` turns them into Blender's.
+    0-4    the floor: the middle, the grille opening's edge (twice: its wall), the
+           floor's edge, the wheel well's top
+    5-11   the side: the sill, the rocker, the lower line, the cove's two edges, the
+           crease, a narrow band over it (the crease's crisp edge)
+    12     the shoulder: the crisp edge of the fenders' and quarters' tops
+    13-20  the top: the glass's foot, its top, the roof's rail, the windscreen's and rear
+           glass's edges, on to the middle
+
+The ends are the same loft: the rings shrink to a line across the car (the bonnet's
+leading edge, the tail panel's foot), top and bottom meeting, so the leaning face is the
+floor's bands and the tail panel the top's. The rings are sheared in plan (`shear`): a
+shallow V at the nose, the tail's corners a little forward. The grille's opening is real:
+the face's middle points sit back between two doubled stations and a doubled ring point,
+so its walls are square. The bumpers are solid chrome blades standing off the body; the
+cuts between pieces lie under them, on flat faces or along crisp edges, so no piece's
+edge crosses a rounded corner.
+
+Edges meant to be crisp meet at more than `car.SMOOTH_ANGLE`, soft ones at well under,
+so the smooth renders (`--smooth`) show the lines the game's flat shading only hints at.
+
+Coordinates while building: x from the nose (the front bumper's face), a across to the
+right, z up; `P` turns them into Blender's.
 """
 
 import math
@@ -28,8 +43,8 @@ import car  # noqa: E402
 
 # The chassis (`catalogue/chassis.rs`, `corwin()`): the factory's wheels.
 LENGTH = 4.61
-HALF = 1.73 / 2
-FRONT_OVERHANG = 0.97
+HALF = 1.71 / 2
+FRONT_OVERHANG = 0.81
 WHEELBASE = 2.74
 TRACK = (1.43, 1.43)
 RADIUS = (0.3213, 0.3213)  # 205/70 R14
@@ -39,63 +54,88 @@ ARCH_CLEARANCE = 0.05
 WELL_CLEARANCE = (0.12, 0.03)  # inside the wheels: the front ones steer
 FLOOR = 0.15
 
-# Plan: the half-width eases in towards the ends (as `Body::half_width`), and the ends
-# curve back a little at the corners (`shift`): a square nose and tail, flat sides.
-NOSE, NOSE_TAPER = 0.9, 0.9  # as `Body::half_width` (its NOSE_TAPER)
-TAIL, TAIL_TAPER = 0.92, 0.8  # as `Body::half_width` (its TAIL_TAPER)
-NOSE_ROUND, NOSE_ROUND_LENGTH = 0.08, 0.35
-TAIL_ROUND, TAIL_ROUND_LENGTH = 0.05, 0.3
-# How far the side's upper points (over the crease, under the belt) sit in from the side.
-SHOULDER = (0.02, 0.045)
+X0, X1 = 0.0, 4.59  # the body's ends: the bonnet's lip, the tail panel's foot
+NOSE_SWEEP, NOSE_L = 0.085, 0.43  # the nose's V in plan: how far back at 0.8 m out
+TAIL_SWEEP, TAIL_L, TAIL_KNOT, TAIL_V = 0.03, 0.35, 0.62, 0.008
 
-# Stations of the side view's corners.
-BONNET = (0.0, 1.86)  # its front edge is the nose's tip, over the face
-FACE_SPLIT = 0.03  # the face (the mouth, the lamps) is the shell's down to the bumper's top
-NOSE_FACE = 0.12  # the valance under it, down to the chin, is the bumper's
-SCREEN = (1.92, 2.62)  # windscreen: base, top (the roof's front)
-REAR_GLASS = (3.05, 3.92)  # the roof's end, the glass's foot
-TAIL_TOP = 4.52  # the boot lid's rear edge (the lip)
-BUMPER_BACK = 4.56  # where the rear bumper's top meets the tail panel
-DOOR = (1.90, 3.04)
-ROOF_HALF = 0.53  # half the roof's width at the glass's top
-QUARTER_END = DOOR[1]  # no quarter glass: the louvred quarters are paint
-LOUVRES = (3.10, 3.58)  # the louvred panel on the rear quarter, its stations
+# The face: a plane leaning back under the bonnet's lip (a shark nose), the lip rounded
+# (radius RHO) into the bonnet, which leaves it rising LIP_SLOPE.
+FACE_LEAN = 0.40  # m back per m down
+Z_NOSE = 0.785  # the lip's foremost point
+RHO, LIP_SLOPE = 0.03, 0.30
+R_CORNER = 0.07  # the face's corners in plan
+S_SEAM = 0.09  # the shell's nose (face, lip, corners) ends here, on flat faces
+_n = math.hypot(1.0, FACE_LEAN)
+T1 = (X0 + RHO * (1 - 1 / _n), Z_NOSE - RHO * FACE_LEAN / _n)  # where the lip's round meets the face
+_n = math.hypot(1.0, LIP_SLOPE)
+T2 = (X0 + RHO * (1 - LIP_SLOPE / _n), Z_NOSE + RHO / _n)  # and where it meets the bonnet
+Z_C0 = T2[1] - LIP_SLOPE * (T2[0] - X0)  # the bonnet's line carried on to the tip
 
-# The centreline's top: the nose's leading edge, bonnet, windscreen, roof, the long rear
-# glass, boot lid with its lip, tail panel, bumper. The ends' tips are the nose's top and
-# the bumper's foot.
+
+def lip_drop(d):
+    """How far the top sits under the bonnet's line, `d` in from the outline of the nose
+    (the lip's round)."""
+    d = max(d, 0.0)
+    if d >= T2[0] - X0:
+        return 0.0
+    return Z_C0 + LIP_SLOPE * d - (Z_NOSE + math.sqrt(max(RHO**2 - (d - RHO) ** 2, 0.0)))
+
+
+def face_s(z):
+    return T1[0] + (T1[1] - z) * FACE_LEAN
+
+
+GRILLE = (0.47, 0.612, 0.76)  # the opening: half-width, foot, top
+RECESS = 0.08
+EPS = 0.003
+S_A, S_B = face_s(GRILLE[2]), face_s(GRILLE[1])
+S_FACE = face_s(0.52)  # the face's foot, behind the bumper's blade
+S_CHIN = 0.21
+BUMPER_Z = (0.49, 0.53)
+
+BONNET_END = 1.56
+SCREEN = (1.62, 2.07)
+REAR_GLASS = (3.08, 4.05)  # the roof's end, the break where the fastback meets the deck
+GLASS_FOOT = 3.82  # the rear glass's foot (its frame's); paint from there to the break
+TAIL_TOP = 4.52
+PANEL = 4.527  # the tail panel's top
+DOOR = (1.66, 2.88)
+LOUVRES = (2.96, 3.56)
+SCOOP = (3.04, 3.12)
+
 UP = car.Curve([
-    (0.0, 0.745), (0.008, 0.765), (0.025, 0.778), (0.06, 0.786), (0.15, 0.794),
-    (0.35, 0.806), (0.6, 0.82), (0.9, 0.836), (1.2, 0.852), (1.5, 0.868),
-    (BONNET[1], 0.885), (SCREEN[0], 0.895), (2.0, 0.952), (2.1, 1.018), (2.2, 1.082),
-    (2.3, 1.14), (2.4, 1.19), (2.5, 1.232), (SCREEN[1], 1.268), (2.75, 1.29),
-    (2.88, 1.298), (2.97, 1.295), (REAR_GLASS[0], 1.287), (3.15, 1.262), (3.3, 1.231),
-    (3.45, 1.196), (3.6, 1.158), (3.75, 1.12), (REAR_GLASS[1], 1.078), (4.05, 1.052),
-    (4.2, 1.03), (4.35, 1.012), (4.45, 1.004), (4.5, 1.003), (TAIL_TOP, 1.004),
-    (4.528, 0.99), (4.535, 0.96), (4.542, 0.90), (4.55, 0.84), (BUMPER_BACK, 0.78),
-    (4.575, 0.72), (4.59, 0.66), (4.6, 0.60), (4.607, 0.55), (LENGTH, 0.50),
+    # (Without the lip's round, which `lip_drop` takes off.)
+    (X0, Z_C0), (0.105, Z_C0 + LIP_SLOPE * 0.105), (0.14, 0.847),
+    (0.17, 0.857), (0.22, 0.870), (0.3, 0.888), (0.45, 0.901), (0.6, 0.909), (0.8, 0.916),
+    (1.0, 0.923), (1.2, 0.929), (1.4, 0.934), (BONNET_END, 0.937), (SCREEN[0], 0.942),
+    (1.7, 1.004), (1.8, 1.074), (1.9, 1.145), (2.0, 1.218), (SCREEN[1], 1.254),
+    (2.2, 1.290), (2.3, 1.301), (2.4, 1.303), (2.5, 1.301), (2.6, 1.293), (2.7, 1.282),
+    (2.8, 1.267), (2.9, 1.249), (3.0, 1.228), (REAR_GLASS[0], 1.205), (3.3, 1.132),
+    (3.5, 1.065), (3.7, 0.998), (3.85, 0.948), (3.95, 0.914), (REAR_GLASS[1], 0.880),
+    (4.15, 0.872), (4.3, 0.862), (4.42, 0.855), (4.49, 0.852), (4.515, 0.857), (TAIL_TOP, 0.857),
+    (PANEL, 0.835), (4.56, 0.67), (X1, 0.52),
 ])
-# The underside: the upright face under the nose's top, the bumper's chin, the floor, the
-# rear valance.
 LOW = car.Curve([
-    (0.0, 0.745), (0.006, 0.715), (0.014, 0.66), (0.022, 0.58), (FACE_SPLIT, 0.52),
-    (0.045, 0.45), (0.07, 0.38), (0.10, 0.33), (NOSE_FACE, 0.30), (0.2, 0.25),
-    (0.35, 0.215), (0.6, 0.19), (0.85, 0.17), (1.05, FLOOR), (3.35, FLOOR),
-    (3.55, 0.19), (3.85, 0.25), (4.1, 0.30), (4.3, 0.34), (4.45, 0.37), (4.53, 0.39),
-    (4.57, 0.41), (4.595, 0.44), (4.605, 0.47), (LENGTH, 0.50),
+    (X0, Z_NOSE), T1, (S_A, GRILLE[2]), (S_B, GRILLE[1]), (S_FACE, 0.52), (face_s(0.47), 0.47),
+    (0.145, 0.41), (0.17, 0.36), (S_CHIN, 0.304), (0.35, 0.261), (0.55, 0.223),
+    (0.75, 0.185), (0.9, FLOOR), (3.2, FLOOR), (3.4, 0.199), (3.7, 0.237), (3.95, 0.257),
+    (4.2, 0.266), (4.37, 0.276), (4.45, 0.30), (4.5, 0.335), (4.54, 0.39), (4.57, 0.45),
+    (X1, 0.52),
 ])
-# The belt (the side glass's foot), level, rising a little at the rear to the deck.
-BELT = car.Curve([
-    (SCREEN[0], 0.902), (2.5, 0.912), (3.1, 0.93), (3.5, 0.96), (REAR_GLASS[1], 1.03),
-])
-# The side's sculpture: from over the front wheel back along the doors, rising into the
-# scoop ahead of the rear wheel; and the bumpers' top line along the side.
-CREASE = car.Curve([(0.4, 0.70), (1.8, 0.715), (3.0, 0.735), (3.3, 0.76), (4.5, 0.78)])
-BUMPER_LINE = car.Curve([(0.3, 0.46), (0.6, 0.47), (4.1, 0.54), (4.5, 0.56)])
+# The shoulder (the fenders' and quarters' crisp top edge), the crease along the side,
+# and the lower line (the bumpers' line at the ends, the cove's foot between).
+SZ = car.Curve([(0.0, 0.868), (1.3, 0.868), (1.75, 0.85), (2.9, 0.85), (3.6, 0.86), (4.05, 0.866), (4.5, 0.842)])
+CREASE = car.Curve([(0.1, 0.725), (1.8, 0.715), (2.95, 0.705), (3.15, 0.727), (4.5, 0.76)])
+LOWLINE = car.Curve([(0.2, 0.47), (0.44, 0.47), (1.3, 0.40), (3.0, 0.40), (3.9, 0.50), (4.6, 0.50)])
 
 FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
 P, side_y, outline, section = FRAME.P, FRAME.side_y, FRAME.outline, FRAME.section
 clamp, lerp, strip = car.clamp, car.lerp, car.strip
+
+# Ring points.
+G_IN, G_OUT, EDGE, WELL, SILL, TURN, ROCKER, LOWER, COVE0, COVE1, CREASE_P, CREASE_TOP, SHOULDER = range(1, 14)
+FOOT, GTOP, RAIL, GLASS = 14, 15, 16, 17  # the glass's foot and top, the screen's edge, the rear glass's edge
+MID = 21
 
 
 def smooth(t):
@@ -103,24 +143,33 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def half_width(s):
-    ease = lambda t: math.sin(clamp(t) * math.pi / 2)  # noqa: E731
-    nose = NOSE + (1 - NOSE) * ease(s / NOSE_TAPER)
-    tail = TAIL + (1 - TAIL) * ease((LENGTH - s) / TAIL_TAPER)
-    return HALF * min(nose, tail)
+def W(s):
+    """The side's half-width (at the crease)."""
+    nose = 0.80 + (HALF - 0.80) * math.sin(clamp(s / 0.9) * math.pi / 2)
+    return min(nose, lerp(HALF, 0.823, smooth((s - 3.65) / 0.94)))
 
 
-def body_width(s):
-    """The side's half-width (flat sides: no waist)."""
-    return half_width(s)
+def tumble(s):
+    """How far in the shoulder's edge sits from the side."""
+    # (none at the tail, so the tail panel's corners are square)
+    return lerp(0.035, 0.06, smooth((s - 0.1) / 0.7)) - 0.012 * smooth((s - 3.6) / 0.6) - 0.034 * smooth((s - 4.15) / 0.35)
 
 
-def shift(s, f):
-    """How far a point `f` of the half-width out sits behind its station: the ends' corners
-    curve back (forward at the tail)."""
-    front = NOSE_ROUND * f * f * clamp(1 - s / NOSE_ROUND_LENGTH) ** 2
-    rear = TAIL_ROUND * f * f * clamp(1 - (LENGTH - s) / TAIL_ROUND_LENGTH) ** 2
-    return front - rear
+def floor_mid(s):
+    """The floor's middle point: the grille opening's edge at the nose, the tail's knot
+    at the tail."""
+    return lerp(GRILLE[0], TAIL_KNOT, smooth((s - 1.0) / 2.5))
+
+
+def shear(s, a):
+    """How far behind its station a point `a` out sits."""
+    out = 0.0
+    if s < NOSE_L:
+        out += NOSE_SWEEP * a / 0.8 * (1 - (s - X0) / (NOSE_L - X0)) ** 2
+    if s > X1 - TAIL_L:
+        # (A touch of V in the middle too: flat across it, the halves would merge.)
+        out -= (TAIL_V * min(a, TAIL_KNOT) / TAIL_KNOT + TAIL_SWEEP * clamp((a - TAIL_KNOT) / 0.2)) * (1 - (X1 - s) / TAIL_L) ** 2
+    return out
 
 
 def arch_at(s):
@@ -131,14 +180,8 @@ def arch_at(s):
     return None
 
 
-def flare(s):
-    """The arches' lips stand out a little."""
-    out = 0.0
-    for axle in (0, 1):
-        d = abs(s - AXLES[axle]) / 0.45
-        if d < 1:
-            out = max(out, 0.008 * (1 + math.cos(math.pi * d)) / 2)
-    return out
+ARCH_ENDS = (AXLES[0] + RADIUS[0] + ARCH_CLEARANCE, AXLES[1] + RADIUS[1] + ARCH_CLEARANCE)
+ARCH_STARTS = (AXLES[0] - RADIUS[0] - ARCH_CLEARANCE, AXLES[1] - RADIUS[1] - ARCH_CLEARANCE)
 
 
 def fade(s):
@@ -147,387 +190,504 @@ def fade(s):
 
 
 def hollow(s):
-    """How deep the cove under the sculpture is, 1 along the doors, fading towards the
-    ends (deepest leading into the scoop)."""
-    return clamp((s - 0.7) / 0.5) * clamp((3.45 - s) / 0.3)
+    """The cove along the doors (1: full depth), ending in the scoop."""
+    return smooth((s - 1.2) / 0.5) * (1 - clamp((s - SCOOP[0]) / (SCOOP[1] - SCOOP[0])))
 
 
-def side_top(s):
-    """The lower body's top edge at the side: the bonnet's and boot's edges, the belt along
-    the greenhouse."""
-    if SCREEN[0] <= s <= REAR_GLASS[1]:
-        t = (s - SCREEN[0]) / (REAR_GLASS[1] - SCREEN[0])
-        e0 = UP(SCREEN[0]) - 0.02 - BELT(SCREEN[0])
-        e1 = UP(REAR_GLASS[1]) - 0.02 - BELT(REAR_GLASS[1])
-        return BELT(s) + lerp(e0, e1, t)
-    return max(UP(s) - 0.02 * fade(s), LOW(s))
+def lip_k(s):
+    """0 at the nose's tip (where every top point is on the lip's edge), 1 behind the
+    lip's round."""
+    return clamp((s - X0) / (T2[0] - X0))
 
 
-def dome(s):
-    """How far the bonnet's middle stands over its sides at s (a low ridge)."""
-    return 0.012 * smooth((s - 0.1) / 0.3) * (1 - smooth((s - 1.6) / 0.25))
+def shoulder(s):
+    """The shoulder's edge: (across, height)."""
+    z = max(min(SZ(s), UP(s) - 0.010 * (lip_k(s) if s < 2 else fade(s))), LOW(s))
+    return W(s) - tumble(s), z
 
 
-# The deck's top points from its edge in, as parts of the half-width; the bonnet's ridge
-# between DOME_F[0] and DOME_F[1].
-DECK_F = (0.86, 0.80, 0.68, 0.55, 0.42, 0.33, 0.16, 0.0)
-DOME_F = (0.30, 0.22)
+def bonnet(s):
+    """The top's points over the bonnet: (across, height), from just inside the fender's
+    edge to the middle; a low ridge along the middle."""
+    a_s, z_s = shoulder(s)
+    up = UP(s)
+    d = up - z_s
+    return [(f * a_s, up - d * f**2.5 - (0.006 * lip_k(s) if f else 0.0)) for f in (0.90, 0.87, 0.845, 0.68, 0.5, 0.3, 0.11, 0.0)]
 
 
-def deck_top(w, s):
-    """The bonnet's (and boot's) top points from its edge in: (across, drop under the
-    middle)."""
-    d = dome(s)
-    out = []
-    for f in DECK_F:
-        rise = smooth((DOME_F[0] - f) / (DOME_F[0] - DOME_F[1]))
-        # A little peaked in the middle, so the halves never merge into one face across
-        # it (an n-gon triangulated unevenly: the body no longer mirrored).
-        out.append((f * w, 0.025 * f**1.5 + d * (1 - rise)))
-    return out
+ROOF = [(0.0, 0.0), (0.60, 0.105), (0.565, 0.080), (0.52, 0.055), (0.40, 0.020), (0.27, 0.008), (0.13, 0.002), (0.0, 0.0)]
 
 
-def roof_top(s, rear=False):
-    rw = ROOF_HALF - 0.03 * clamp((s - 2.9) / 0.3)
-    edge = 0.045 if rear else 0.035
-    return [(rw, 0.07), (rw - edge, 0.04)] + [(f * rw, 0.03 * f**1.5) for f in (0.8, 0.65, 0.5, 0.35, 0.18, 0.0)]
+def roof(s):
+    up = UP(s)
+    return [(a, up - drop) for a, drop in ROOF]
 
 
-def top_points(s, w):
-    if s < SCREEN[0] or s > REAR_GLASS[1]:
-        return deck_top(w, s)
+def deck(s):
+    """The top's points over the boot: the quarters' tops, the lid with its edges a
+    little raised (a bead), a slight crown."""
+    a_s, _ = shoulder(s)
+    up, k = UP(s), fade(s)
+    points = [(a_s - 0.05, 0.006), (0.69, 0.003), (0.655, 0.002), (TAIL_KNOT, -0.004), (0.58, 0.010), (0.38, 0.006), (0.18, 0.003), (0.0, 0.0)]
+    return [(a, up - drop * k) for a, drop in points]
+
+
+def blend(a, b, sa, sb, s):
+    """Between two layouts: across straight, the heights as their drops under the middle."""
+    t = (s - sa) / (sb - sa)
+    up = UP(s)
+    return [(lerp(p[0], q[0], t), up - lerp(UP(sa) - p[1], UP(sb) - q[1], t)) for p, q in zip(a, b)]
+
+
+BELT = car.Curve([
+    (SCREEN[0], bonnet(SCREEN[0])[0][1]), (1.8, 0.885), (2.9, 0.885), (3.5, 0.893),
+    (REAR_GLASS[1], deck(REAR_GLASS[1])[0][1]),
+])
+
+
+def top_points(s):
+    if s <= SCREEN[0]:
+        return bonnet(s)
+    if s >= REAR_GLASS[1]:
+        return deck(s)
     if s < SCREEN[1]:
-        t = (s - SCREEN[0]) / (SCREEN[1] - SCREEN[0])
-        a, b = deck_top(w, s), roof_top(SCREEN[1])
+        points = blend(bonnet(SCREEN[0]), roof(SCREEN[1]), *SCREEN, s)
     elif s <= REAR_GLASS[0]:
-        return roof_top(s)
+        points = roof(s)
     else:
-        t = 1 - (s - REAR_GLASS[0]) / (REAR_GLASS[1] - REAR_GLASS[0])
-        a, b = deck_top(w, s), roof_top(REAR_GLASS[0], rear=True)
-    return [(lerp(p[0], q[0], t), lerp(p[1], q[1], t)) for p, q in zip(a, b)]
-
-
-# Ring points (their places in a ring) and the bands between them (band k: points k, k+1).
-WELL_TOP, ROCKER, BUMPER_POINT, CREASE_POINT, BELT_POINT, PILLAR = 4, 6, 8, 10, 13, 14
-ROOF = PILLAR + 1  # the top's bands from here: glass, roof, bonnet's and boot's tops
+        points = blend(roof(REAR_GLASS[0]), deck(REAR_GLASS[1]), *REAR_GLASS, s)
+    # The glass's foot stands inside the shoulder, on the belt.
+    a_s, _ = shoulder(s)
+    ledge = lerp(0.1 * a_s, 0.05, smooth((s - 3.0) / (REAR_GLASS[1] - 3.0)))
+    points[0] = (a_s - ledge, BELT(s))
+    return points
 
 
 def ring(s):
-    """The right half's section at station s, (x, a, z) from the floor's middle round the
+    """The right half's section at station s: (x, a, z) from the floor's middle round the
     side to the top's middle."""
-    w = body_width(s)
-    lo, up, top = LOW(s), UP(s), side_top(s)
-    f = flare(s)
-    h = hollow(s)
-    # Behind the rear wheels the bumper's foot turns in under it (its corners round off).
-    tuck = 0.04 * smooth((s - 4.15) / 0.4)
+    w, lo, up = W(s), LOW(s), UP(s)
+    a_s, z_s = shoulder(s)
+    q = clamp((LOWLINE(s) - lo) / 0.12)  # the side rolls in under the lower line
+    g = floor_mid(s)
     arch = arch_at(s)
-    crease = CREASE(s)
     if arch:
         axle, dx, r = arch
         over = RADIUS[axle] + math.sqrt(max(r * r - dx * dx, 0.0))
         wall = TRACK[axle] / 2 - TIRE_WIDTH[axle] / 2 - WELL_CLEARANCE[axle]
-        wi, z2, z3, a3 = wall, over, over, w + f - 0.008  # the lip rolled in
-        lows = (z3 + 0.025, z3 + 0.031, z3 + 0.037)
+        g = min(g, wall)
+        low = [(wall, lo), (wall, over), (w - 0.015, over), (w, over + 0.015)]
+    elif s < ARCH_STARTS[0]:
+        # The nose's corner rounded in plan (a quarter turn EDGE to ROCKER; on the leaning
+        # face that is a rise along the ring), widening into the roll under the bumper.
+        rr = lerp(R_CORNER, 0.09, q)
+        e = 1e-4
+        m = min(max((LOW(s - e) - LOW(s + e)) / (2 * e), 0.5), 1 / FACE_LEAN)
+        low = [(w - rr + rr * math.sin(t), lo + rr * (1 - math.cos(t)) * m) for t in (math.pi / 8 * i for i in range(5))]
     else:
-        wi, z2, z3, a3 = 0.8 * w, lo, lo + 0.03 * fade(s), w - 0.03 - tuck + f
-        lows = (max(0.27, z3 + 0.035), max(0.40, z3 + 0.06), max(BUMPER_LINE(s), z3 + 0.08))
-    sides, prev = [], min(z3, top)
-    for z in (z3,) + lows:
-        prev = min(max(z, prev), top)
-        sides.append(prev)
-    z3, z4, z5, z6 = sides
-    # Where the side is too low for the crease (the nose, the tail), the points above the
-    # bumper's line spread out to the top rather than gathering under it.
-    z8 = min(crease, z6 + 0.65 * (top - z6))
-    z7 = z8 - min(0.03, 0.4 * (z8 - z6))
-    z9 = z8 + max(top - 0.05 - z8, 0.45 * (top - z8))
-    z10 = top - min(0.018, 0.25 * (top - z8))
-    z11 = top
-    shoulder = w - SHOULDER[1]
-    points = [
-        (0.0, lo), (0.35 * wi, lo), (0.7 * wi, lo), (wi, lo), (wi, z2),
-        (a3, z3), (w + f if arch else w - 0.025 - 0.6 * tuck + 0.7 * f, z4),
-        (w - 0.005 - 0.2 * tuck + 0.8 * f, z5), (w - 0.012 * h + 0.6 * f, z6), (w - 0.022 * h + 0.4 * f, z7),
-        (w + 0.3 * f, z8), (w - SHOULDER[0], z9), (shoulder, z10), (shoulder - 0.03, z11),
-    ]
-    k = fade(s)
-    for a, drop in top_points(s, w):
-        points.append((a, max(up - drop * k, lo, min(z11, up))))
-    return [(s + shift(s, a / w), a, z) for a, z in points]
+        low = [(w - 0.10 * q, lo), (w - 0.10 * q, lo), (w - 0.045 * q, lo + 0.015 * q), (w - 0.045 * q, lo + 0.015 * q), (w - 0.008 * q, lo + 0.07 * q)]
+    if arch:
+        low.insert(3, low[2])
+    h = hollow(s)
+    line, crease = LOWLINE(s), CREASE(s)
+    if not arch and s < ARCH_STARTS[0]:
+        line = max(line, low[4][1] + 0.02)  # a flat strip over the corner's round
+    side = low[2:] + [(w, line), (w - 0.016 * h, line + 0.06), (w - 0.022 * h, crease - 0.045), (w, crease), (w - 0.014, crease + 0.02)]
+    fixed, prev = [], None
+    for a, z in side:
+        z = z if prev is None else max(z, prev + 0.002)
+        prev = z
+        fixed.append((a, max(min(z, z_s), lo)))
+    # The floor a shallow V, so its halves never merge into faces across the middle.
+    keel = lo - 0.006 * fade(s) * clamp((lo - 0.1) / 0.05) * clamp((s - X0) / 0.01)
+    points = [(0.0, keel), (g, lo), (g, lo)] + low[:2] + fixed + [(a_s, z_s)]
+    points += [(a, max(z, lo)) for a, z in top_points(s)]
+    if s < 0.2:
+        points = nose(s, points)
+    out = []
+    for i, (a, z) in enumerate(points):
+        x = s + shear(s, a)
+        if i <= G_IN and S_A + EPS / 2 < s < S_B - EPS / 2:
+            x += RECESS
+        out.append((x, a, z))
+    return out
+
+
+def outline_half(s):
+    """The nose's outline in plan: the half-width at station s (the corner's round)."""
+    d = s - X0
+    return W(s) - R_CORNER + math.sqrt(max(R_CORNER**2 - (R_CORNER - min(d, R_CORNER)) ** 2, 0.0))
+
+
+def inside(s, a):
+    """How far a point is inside the nose's outline in plan."""
+    d, c = s - X0, W(s) - R_CORNER
+    if a <= c:
+        return d
+    if d >= R_CORNER:
+        return W(s) - a
+    return R_CORNER - math.hypot(a - c, R_CORNER - d)
+
+
+def nose(s, points):
+    """The ring at the nose: cut to the outline's rounded corner, and the top rounded
+    down to it all the way round (the lip's round), so the face flows into the bonnet and
+    the fenders. Round the corner the shoulder's and the next two top points sample the
+    round; behind it they ease back to their own places."""
+    lo = LOW(s)
+    am = outline_half(s)
+    t = smooth((s - X0 - 0.02) / 0.16)
+    _, z_s = points[SHOULDER]
+    cap = z_s - lip_drop(0.0)
+    out = list(points)
+    for i in range(EDGE, CREASE_TOP + 1):
+        a, z = points[i]
+        out[i] = (min(a, am), max(min(z, cap), lo))
+    a, z = out[CREASE_TOP]
+    out[CREASE_TOP] = (lerp(am, a, t), lerp(max(cap, lo), z, t))
+    for i, inset in ((SHOULDER, 0.005), (FOOT, 0.011), (GTOP, T2[0] - X0)):
+        a, z = points[i]
+        a = lerp(am - inset, a, t)
+        out[i] = (a, max(z - lip_drop(inside(s, a)), lo))
+    for i in range(GTOP + 1, len(points)):
+        a, z = points[i]
+        out[i] = (a, max(z - lip_drop(inside(s, a)), lo))
+    return out
 
 
 def stations():
-    xs = [0, 0.008, 0.016, FACE_SPLIT, 0.045, 0.07, 0.095, NOSE_FACE, 0.16, 0.22, 0.3]
-    xs += [0.4, 0.55, 0.75, 1.0, 1.25, 1.5, BONNET[1], DOOR[0]]
-    xs += [lerp(*SCREEN, i / 7) for i in range(8)]
-    xs += [2.75, 2.88, 2.97, DOOR[1]]
-    xs += [lerp(*REAR_GLASS, i / 7) for i in range(8)]
-    xs += list(LOUVRES)
-    xs += [4.05, 4.2, 4.35, 4.45, 4.5, TAIL_TOP, 4.528, 4.535, 4.542, 4.55]
-    xs += [BUMPER_BACK, 4.575, 4.59, 4.6, 4.607, LENGTH]
-    # Round the arches, but not crowding the stations above; their edges in pairs, one
-    # just outside, one just in.
+    xs = [X0, T1[0], 0.005, S_A, S_A + EPS, T2[0], 0.03, 0.04, 0.055, S_B - EPS, S_B, 0.075, S_SEAM, S_FACE, face_s(0.47), 0.145, 0.17, S_CHIN, 0.28, 0.36]
+    xs += [0.52, 0.6, 0.7, 0.8, 1.0, 1.2, 1.4, BONNET_END, DOOR[0], 1.45]
+    xs += [lerp(*SCREEN, i / 4) for i in range(5)]
+    xs += [2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, DOOR[1], 3.0]
+    xs += [lerp(*REAR_GLASS, i / 6) for i in range(7)] + [GLASS_FOOT]
+    xs += list(LOUVRES) + list(SCOOP) + [2.96]
+    xs += [4.15, 4.3, 4.42, 4.49, 4.515, TAIL_TOP, PANEL, 4.54, 4.56, 4.575, X1]
     for axle in (0, 1):
         r = RADIUS[axle] + ARCH_CLEARANCE
-        arch = [AXLES[axle] - (r - 1e-4) + 2 * (r - 1e-4) * i / 9 for i in range(10)]
-        xs += [x for x in arch[1:-1] if min(abs(x - y) for y in xs) > 0.03]
-        xs += [arch[0], arch[-1], AXLES[axle] - r - 1e-3, AXLES[axle] + r + 1e-3]
+        arch = [AXLES[axle] - (r - 1e-4) * math.cos(math.pi * i / 12) for i in range(13)]
+        xs = [x for x in xs if not (arch[0] - 0.03 < x < arch[-1] + 0.03)]
+        xs += arch + [AXLES[axle] - r - 1e-3, AXLES[axle] + r + 1e-3]
     return sorted(set(round(x, 5) for x in xs))
-
-
-ARCH_ENDS = (AXLES[0] + RADIUS[0] + ARCH_CLEARANCE, AXLES[1] + RADIUS[1] + ARCH_CLEARANCE)
-ARCH_STARTS = (AXLES[0] - RADIUS[0] - ARCH_CLEARANCE, AXLES[1] - RADIUS[1] - ARCH_CLEARANCE)
 
 
 def classify(k, xm):
     """(piece, outside tone, inside tone) of band k between stations around xm."""
     cabin = SCREEN[0] - 0.04 < xm < REAR_GLASS[1] + 0.02
-    if xm < FACE_SPLIT and k < PILLAR:
-        return "Shell", "Paint", "Inside"  # the face: the mouth and the lamps
-    if xm < NOSE_FACE and k <= 4:
-        return "FrontBumper", "Paint", "Inside"  # the valance under the mouth
+    front, rear = xm < ARCH_STARTS[0], xm > ARCH_ENDS[1]
+    if xm < S_SEAM or (xm < S_FACE and k < LOWER):
+        if k == 0 and S_A + EPS < xm < S_B - EPS:
+            return "Shell", "Dark", "Inside"  # the grille
+        return "Shell", "Paint", "Inside"  # the nose: the face, the lip, the corners
+    if xm < S_CHIN and k <= WELL:
+        return "FrontBumper", "Paint", "Inside"  # the valance
+    if xm > 4.42 and k <= WELL:
+        return "RearBumper", "Paint", "Inside"
     if k <= 2:
         return "Shell", "Dark", "Carpet"
-    if k in (3, 4):
-        return "Shell", "Dark", None  # the wells
+    if k < ROCKER and S_FACE < xm and front:
+        return "FrontBumper", "Paint", "Inside"
+    if k < ROCKER and rear:
+        return "RearBumper", "Paint", "Inside"
+    if k in (EDGE, WELL):
+        return "Shell", "Dark", None
+    if k == ROCKER and (front and xm > S_FACE or rear):
+        return ("FrontBumper" if front else "RearBumper"), "Paint", "Inside"
     inside = "Trim" if cabin else "Inside"
     door = "Door.R" if DOOR[0] <= xm < DOOR[1] else None
-    if k == BELT_POINT and SCREEN[0] <= xm < QUARTER_END:  # the door's glass
+    if k == FOOT and SCREEN[0] <= xm < DOOR[1]:
         return (door or "Shell"), "Glass", None
-    if k >= ROOF and SCREEN[0] <= xm < SCREEN[1]:
+    if k >= RAIL and SCREEN[0] <= xm < SCREEN[1]:
         return "Shell", "Glass", None
-    if k >= ROOF and REAR_GLASS[0] <= xm < REAR_GLASS[1]:
+    if k >= GLASS and REAR_GLASS[0] <= xm < GLASS_FOOT:
         return "Shell", "Glass", None
-    if k >= ROOF and SCREEN[1] <= xm < REAR_GLASS[0]:
+    if k >= GTOP and SCREEN[1] <= xm < REAR_GLASS[0]:
         return "Shell", "Paint", "Headliner"
-    if xm < ARCH_STARTS[0] and k < BUMPER_POINT:
-        return "FrontBumper", "Paint", "Inside"
-    if xm > BUMPER_BACK or (xm > ARCH_ENDS[1] and k < BUMPER_POINT):
-        return "RearBumper", "Paint", "Inside"
-    if k >= PILLAR and xm < BONNET[1]:
+    if k >= GTOP and xm < BONNET_END:
         return "Bonnet", "Paint", "Inside"
-    if k >= ROOF and xm >= REAR_GLASS[1]:
+    if k >= GLASS and REAR_GLASS[1] <= xm < TAIL_TOP:
         return "Hatch", "Paint", "Trim"
-    if door and ROCKER <= k <= BELT_POINT:
+    if door and ROCKER <= k <= SHOULDER:
         return door, "Paint", "Trim"
-    if xm < DOOR[0] and 5 <= k <= BELT_POINT:
+    if xm < DOOR[0] and SILL <= k <= FOOT:
         return "Fender.R", "Paint", inside
     return "Shell", "Paint", inside
 
 
+XS = stations()
+RINGS = [ring(s) for s in XS]
+WRAP = car.Wrap(P, lambda: (XS, RINGS))
+
+
+def solid(mesh, rings, tone):
+    """`Mesh.solid`, the rings turned so its faces point out."""
+    centre = [sum(p[i] for r in rings for p in r) / sum(len(r) for r in rings) for i in range(3)]
+    a, b = rings[0], rings[1]
+    quad = [a[0], a[1], b[1], b[0]]
+    mid = [sum(p[i] for p in quad) / 4 for i in range(3)]
+    n = car.normal(quad)
+    if sum(n[i] * (mid[i] - centre[i]) for i in range(3)) < 0:
+        rings = [list(reversed(r)) for r in rings]
+    mesh.solid(rings, tone)
+
+
+def fillet(a, c, b, r, n=6):
+    """The corner c of the plan path a, c, b rounded with radius r: its points."""
+    def unit(p, q):
+        d = (q[0] - p[0], q[1] - p[1])
+        length = math.hypot(*d)
+        return d[0] / length, d[1] / length
+
+    u, v = unit(c, a), unit(c, b)
+    half = math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1]))) / 2
+    t = r / math.tan(half)
+    p, q = (c[0] + u[0] * t, c[1] + u[1] * t), (c[0] + v[0] * t, c[1] + v[1] * t)
+    bis = unit((0, 0), (u[0] + v[0], u[1] + v[1]))
+    m = (c[0] + bis[0] * r / math.sin(half), c[1] + bis[1] * r / math.sin(half))
+    a0 = math.atan2(p[1] - m[1], p[0] - m[0])
+    a1 = math.atan2(q[1] - m[1], q[0] - m[0])
+    d = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+    return [(m[0] + r * math.cos(a0 + d * i / n), m[1] + r * math.sin(a0 + d * i / n)) for i in range(n + 1)]
+
+
+def blade(mesh, path, z, out):
+    """A chrome bumper blade along `path` ((x, a) in plan, the right half from the
+    middle), mirrored into one solid; `out`: -1 the front's (forward is out), 1 the
+    rear's."""
+    profile = [(-0.03, -0.040), (0.012, -0.036), (0.02, -0.014), (0.02, 0.014), (0.012, 0.036), (-0.03, 0.040)]
+    full = [(x, -a) for x, a in reversed(path[1:])] + list(path)
+    rings = []
+    for i, (x, a) in enumerate(full):
+        p0, p1 = full[max(i - 1, 0)], full[min(i + 1, len(full) - 1)]
+        tx, ta = p1[0] - p0[0], p1[1] - p0[1]
+        n = math.hypot(tx, ta)
+        nx, na = out * ta / n, -out * tx / n
+        rings.append([P(x + d * nx, a + d * na, z + dz) for d, dz in profile])
+    solid(mesh, rings, "Metal")
+
+
 def body(pieces):
-    xs = stations()
-    car.loft(pieces, [[P(*p) for p in ring(s)] for s in xs], xs, classify)
+    car.loft(pieces, [[P(*p) for p in r] for r in RINGS], XS, classify)
     # The firewall, and a dashboard under the windscreen.
-    fw = BONNET[1] + 0.03
-    wall = [P(fw, 0, FLOOR), P(fw, 0.72, FLOOR), P(fw, 0.72, 0.86), P(fw, 0, 0.86)]
+    fw = BONNET_END + 0.03
+    wall = [P(fw, 0, FLOOR), P(fw, 0.70, FLOOR), P(fw, 0.70, 0.88), P(fw, 0, 0.9)]
     pieces.face("Shell", wall, (0, 1, 0), "Inside", "Trim")
-    pieces.mesh("Shell").box(P(2.12, 0.38, 0.84), (0.42, 0.28, 0.1), "Trim")
+    pieces.mesh("Shell").box(P(SCREEN[0] + 0.2, 0.38, 0.82), (0.42, 0.28, 0.1), "Trim")
+    # The bumpers: chrome blades round the corners.
+    corner = (0.03 + NOSE_SWEEP * 0.812 / 0.8, 0.812)
+    path = [(0.03, 0.0), (0.03 + NOSE_SWEEP * 0.4 / 0.8, 0.4)] + fillet((0.03, 0.0), corner, (0.38, 0.835), 0.07) + [(0.38, 0.835)]
+    blade(pieces.whole("FrontBumper"), path, BUMPER_Z[0], -1)
+    path = [(4.59, 0.0), (4.59, 0.5)] + fillet((4.59, 0.0), (4.59, 0.823), (4.34, 0.831), 0.07) + [(4.34, 0.831)]
+    blade(pieces.whole("RearBumper"), path, BUMPER_Z[1], 1)
 
 
-def glass_top(s):
-    """Height of the side glass's top edge (the pillars' outer edge) at station s."""
-    return ring(s)[PILLAR][2]
+FRONT, REAR, SIDE = car.FRONT, car.REAR, car.SIDE
 
 
-SIDE, FRONT, REAR, TOP = car.SIDE, car.FRONT, car.REAR, car.TOP
-HATCH_EDGE = 0.66  # across, where the boot lid's sides meet the shell on the tail panel
-
-
-WRAP = car.Wrap(P, lambda: (stations(), [ring(s) for s in stations()]))
-surface, on_body = WRAP.surface, WRAP.paint
-
-
-def circle(cx, cz, r, n=16):
+def circle(cx, cz, r, n=20):
     return [(cx + r * math.cos(2 * math.pi * i / n), cz + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+
+
+def oblong(cx, cz, w, h, n=8):
+    r = h / 2
+    left = [(cx - w / 2 + r - r * math.sin(math.pi * i / n), cz + r * math.cos(math.pi * i / n)) for i in range(n + 1)]
+    right = [(cx + w / 2 - r + r * math.sin(math.pi * i / n), cz - r * math.cos(math.pi * i / n)) for i in range(n + 1)]
+    return left + right
+
+
+def at(s, k):
+    """Ring point k at station s: (x, a, z)."""
+    return ring(s)[k]
+
+
+def u_at(s, z):
+    """The place along the ring of the side's point at height z, station s."""
+    points = ring(s)
+    for k in range(SILL, SHOULDER):
+        z0, z1 = points[k][2], points[k + 1][2]
+        if z0 <= z <= z1 and z1 > z0:
+            return k + (z - z0) / (z1 - z0)
+    return float(SHOULDER)
 
 
 def decals(pieces):
     bvh = pieces.bvh()
+    on = WRAP.paint
 
     def paint(name, polygon, view, tone, lift=0.004, cell=0.06):
         car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
 
-    # The door's glass: a vent wing at its front, the window behind, framed in chrome.
-    belt = lambda x: side_top(x) + 0.004  # noqa: E731
-    top = lambda x: glass_top(x) - 0.004  # noqa: E731
-    rim = 0.014
-    x0, x1 = SCREEN[0] + 0.01, DOOR[1] - 0.01
-    paint("Door.R", outline(x0, x1, belt, lambda x: belt(x) + rim), SIDE, "Metal", 0.005, 0.1)
-    paint("Door.R", outline(x0, x1, lambda x: top(x) - rim, top), SIDE, "Metal", 0.005, 0.1)
-    paint("Door.R", outline(DOOR[1] - 0.025, DOOR[1] - 0.005, belt, top, 2), SIDE, "Metal", 0.005, 0.1)
-    vent = SCREEN[0] + 0.32
-    paint("Door.R", outline(vent - 0.012, vent + 0.004, belt, top, 2), SIDE, "Metal", 0.005, 0.1)
-
-    # The louvred rear quarter: a dark panel with slats raked like the roof, behind the
-    # door's glass.
-    q0, q1 = LOUVRES
-    qtop = lambda x: min(top(x), lerp(top(q0), belt(q1) + 0.03, (x - q0) / (q1 - q0)))  # noqa: E731
-    paint("Shell", outline(q0, q1, lambda x: belt(x) + 0.02, qtop, 8), SIDE, "Dark", 0.004, 0.1)
-    for i in range(5):
-        x = lerp(q0 + 0.06, q1 - 0.12, i / 4)
-        z0, z1 = belt(x + 0.07) + 0.03, qtop(x) - 0.012
-        if z1 > z0 + 0.02:
-            paint("Shell", strip([(side_y(x + 0.07), z0), (side_y(x), z1)], 0.012), SIDE, "Paint", 0.006, 0.05)
-
-    # The face: a wide mouth with rounded ends, dark behind a fine mesh, a bar across it
-    # with a ring in the middle (no badge); the round head lamps at its ends in chrome
-    # rings.
-    def face(polygon, tone, lift, cell=0.03):
-        paint("Shell", polygon, FRONT, tone, lift, cell)
-
-    mouth = [(0.0, 0.705), (-0.50, 0.705)] + [(-0.50 - 0.09 * math.sin(math.pi * i / 8), 0.615 + 0.09 * math.cos(math.pi * i / 8)) for i in range(1, 8)] + [(-0.50, 0.525), (0.0, 0.525)]
-    # A slim chrome surround round the mouth.
-    surround = [(0.0, 0.715), (-0.50, 0.715)] + [(-0.50 - 0.10 * math.sin(math.pi * i / 8), 0.615 + 0.10 * math.cos(math.pi * i / 8)) for i in range(1, 8)] + [(-0.50, 0.515), (0.0, 0.515)]
-    face(surround, "Metal", 0.002)
-    face(mouth, "Dark", 0.003)
-    for z in (0.56, 0.60, 0.64, 0.68):
-        face(strip([(0.0, z), (-0.55, z)], 0.004), "Trim", 0.005, 0.05)
-    face(strip([(0.0, 0.615), (-0.48, 0.615)], 0.01), "Metal", 0.006, 0.05)
-    face(circle(0.0, 0.615, 0.045), "Metal", 0.007)
-    face(circle(0.0, 0.615, 0.03), "Dark", 0.008)
-    for tone, r, lift in (("Metal", 0.095, 0.005), ("Lamp", 0.08, 0.007)):
-        face(circle(-0.70, 0.66, r), tone, lift)
-
-    # The tail: a dark panel across between the lamps, the lamps wide rounded oblongs at
-    # its ends with a chrome bezel, a round reversing lamp under each; the plate on the
-    # bumper. The lid's edge at a = HATCH_EDGE splits them.
-    def tail(polygon, tone, lift):
-        for piece, keep in (("Hatch", False), ("Shell", True)):
-            part = car._clip(polygon, 0, HATCH_EDGE, keep)
-            if len(part) >= 3:
-                paint(piece, part, REAR, tone, lift, 0.03)
-
-    tail([(0.0, 0.80), (0.70, 0.80), (0.72, 0.82), (0.72, 0.95), (0.0, 0.95)], "Dark", 0.003)
-
-    def oblong(c, w, h):
-        r = h / 2
-        left = [(c - w / 2 + r - r * math.sin(math.pi * i / 8), 0.875 + r * math.cos(math.pi * i / 8)) for i in range(9)]
-        right = [(c + w / 2 - r + r * math.sin(math.pi * i / 8), 0.875 - r * math.cos(math.pi * i / 8)) for i in range(9)]
-        return left + right
-
-    tail(oblong(0.53, 0.30, 0.12), "Metal", 0.005)
-    tail(oblong(0.53, 0.28, 0.10), "TailLamp", 0.006)
-    plate = [(0.0, 0.83), (0.16, 0.83), (0.165, 0.835), (0.165, 0.92), (0.16, 0.925), (0.0, 0.925)]
-    paint("Hatch", plate, REAR, "Inside", 0.0045, 0.08)
-    # The chrome bumpers: blades across the face's foot and the tail.
-    blade = [(0.0, 0.515), (-0.68, 0.515), (-0.72, 0.49), (-0.68, 0.455), (0.0, 0.455)]
-    paint("FrontBumper", blade, FRONT, "Metal", 0.005, 0.05)
-    blade = [(0.0, 0.70), (0.70, 0.70), (0.74, 0.66), (0.70, 0.62), (0.0, 0.62)]
-    paint("RearBumper", blade, REAR, "Metal", 0.005, 0.05)
-
-    # The fastback's rear glass between broad sails: the roof's paint over its sides,
-    # widening down to its foot, in a chrome rim.
     shell = pieces.mesh("Shell")
-    g0, g1 = REAR_GLASS
-    sail = [(g0 + 0.02, ROOF), (g1, ROOF), (g1, ROOF + 2.4), (3.7, ROOF + 1.7), (3.4, ROOF + 1.0), (g0 + 0.06, ROOF + 0.45)]
-    on_body(shell, sail, "Paint", 0.003, (0.05, 0.25))
-    edge = sail[2:] + [(x - 0.015, u + 0.1) for x, u in reversed(sail[2:])]
-    on_body(shell, edge, "Metal", 0.0045, (0.05, 0.25))
+    # The grille: fine bright bars across the dark opening, two uprights and a diamond in
+    # the middle (no badge).
+    g, z0, z1 = GRILLE
+    zm = (z0 + z1) / 2
+    for i in range(1, 6):
+        z = lerp(z0, z1, i / 6)
+        paint("Shell", strip([(0.0, z), (-(g - 0.012), z)], 0.005), FRONT, "Metal", 0.004, 0.25)
+    for a in (0.16, 0.32):
+        paint("Shell", strip([(-a, z0 + 0.012), (-a, z1 - 0.012)], 0.008), FRONT, "Trim", 0.006, 0.25)
+    paint("Shell", [(0.0, zm + 0.04), (-0.065, zm), (0.0, zm - 0.04)], FRONT, "Metal", 0.008, 0.25)
+    paint("Shell", [(0.0, zm + 0.024), (-0.04, zm), (0.0, zm - 0.024)], FRONT, "Dark", 0.010, 0.25)
+    # The head lamps: round, in bright rings, on the pods either side of the opening.
+    lamp = (-0.636, 0.680)
+    paint("Shell", circle(*lamp, 0.088), FRONT, "Metal", 0.004, 0.25)
+    paint("Shell", circle(*lamp, 0.073), FRONT, "Lamp", 0.007, 0.25)
+    # Small round side lamps in the valance.
+    paint("FrontBumper", circle(-0.60, 0.385, 0.030, 12), FRONT, "Trim", 0.004, 0.25)
+    paint("FrontBumper", circle(-0.60, 0.385, 0.022, 12), FRONT, "Metal", 0.007, 0.25)
 
-    # The scoop ahead of the rear wheel at the end of the side's sculpture: a dark mouth
-    # facing forward under a chrome lip.
-    sx0, sx1 = DOOR[1] + 0.05, ARCH_STARTS[1] - 0.02
-    scoop = [(side_y(sx0), 0.71), (side_y(sx1), 0.755), (side_y(sx1), 0.62), (side_y(sx0 + 0.05), 0.665)]
-    paint("Shell", scoop, SIDE, "Dark", 0.004, 0.04)
-    paint("Shell", strip([(side_y(sx0), 0.712), (side_y(sx1), 0.757)], 0.012), SIDE, "Metal", 0.005, 0.04)
+    # The tail: one long lamp each side in a bright bezel, split by two bright bars; the
+    # plate's recess in the middle.
+    for tone, grow, lift in (("Metal", 0.012, 0.004), ("TailLamp", 0.0, 0.007)):
+        paint("Shell", oblong(0.545, 0.70, 0.27 + 2 * grow, 0.095 + 2 * grow), REAR, tone, lift, 0.25)
+    for a in (0.50, 0.59):
+        paint("Shell", strip([(a, 0.657), (a, 0.743)], 0.008), REAR, "Metal", 0.009, 0.25)
+    paint("Shell", [(0.0, 0.64), (0.17, 0.64), (0.17, 0.75), (0.0, 0.75)], REAR, "Inside", 0.004, 0.25)
+    paint("Shell", strip([(0.19, 0.70), (0.39, 0.70)], 0.006), REAR, "Metal", 0.004, 0.25)
 
-    # Door handles: chrome pulls under the belt near the door's rear edge.
-    x1 = DOOR[1] - 0.08
-    x0 = x1 - 0.14
-    zh = BELT(x0) - 0.07
-    handle = [(side_y(x1), zh - 0.01), (side_y(x0), zh - 0.01), (side_y(x0 - 0.005), zh), (side_y(x0), zh + 0.01), (side_y(x1), zh + 0.01)]
-    paint("Door.R", handle, SIDE, "Metal", 0.003, 0.1)
+    # The side glass: bright frames, a vent wing's post.
+    door = pieces.mesh("Door.R")
+    f, t = FOOT, GTOP
+    def rim(s):
+        """The frame's width at station s, as a part of the glass's height there."""
+        points = ring(s)
+        (_, a0, z0), (_, a1, z1) = points[FOOT], points[GTOP]
+        return min(0.45, 0.016 / max(math.hypot(a1 - a0, z1 - z0), 1e-6))
+
+    xs = [x for x in XS if DOOR[0] + 0.03 < x < DOOR[1]]
+    xs = [DOOR[0] + 0.03] + xs + [DOOR[1]]
+    for x0, x1 in zip(xs, xs[1:]):
+        on(door, [(x0, f), (x1, f), (x1, f + rim(x1)), (x0, f + rim(x0))], "Metal", 0.004, (0.3, 1.0))
+        on(door, [(x0, t - rim(x0)), (x1, t - rim(x1)), (x1, t), (x0, t)], "Metal", 0.004, (0.3, 1.0))
+    on(door, [(DOOR[1] - 0.022, f), (DOOR[1], f), (DOOR[1], t), (DOOR[1] - 0.022, t)], "Metal", 0.005, (0.3, 1.0))
+    vent = DOOR[0] + 0.36
+    on(door, [(vent - 0.016, f), (vent, f), (vent + 0.012, t), (vent - 0.004, t)], "Metal", 0.005, (0.3, 1.0))
+    # The A pillar's foot over the glass's point.
+    on(shell, [(SCREEN[0], f), (DOOR[0], f), (DOOR[0], t), (SCREEN[0], t)], "Paint", 0.003, (0.3, 1.0))
+
+    # The louvred rear quarter: a dark panel with raked body-coloured slats.
+    q0, q1 = LOUVRES
+    on(shell, [(q0, f + 0.14), (q1, f + 0.2), (q1, t - 0.2), (q0, t - 0.1)], "Dark", 0.003, (0.3, 1.0))
+    for i in range(5):
+        x = lerp(q0 + 0.055, q1 - 0.07, i / 4)
+        on(shell, [(x + 0.03, f + 0.16), (x + 0.055, f + 0.16), (x - 0.02, t - 0.14), (x - 0.045, t - 0.14)], "Paint", 0.007, (0.3, 1.0))
+
+    # The scoop at the cove's end, ahead of the rear wheel: a dark mouth, a bright lip.
+    s0, s1 = SCOOP
+    f0, f1 = s0 - 0.035, s1 - 0.003
+    mouth = [(f0, u_at(f0, 0.615)), (f1, u_at(f1, 0.545)), (f1, u_at(f1, 0.70)), (f0, u_at(f0, 0.685))]
+    on(shell, mouth, "Dark", 0.003, (0.3, 1.0))
+    on(shell, [(f1, mouth[1][1]), (f1 + 0.012, u_at(f1 + 0.012, 0.535)), (f1 + 0.012, u_at(f1 + 0.012, 0.708)), (f1, mouth[2][1])], "Metal", 0.004, (0.3, 1.0))
+
+    # The windscreen's and the rear glass's bright frames; the rear glass's corners
+    # rounded with the body's paint.
+    w0, w1 = SCREEN
+    on(shell, [(w0, RAIL), (w1, RAIL), (w1, RAIL + 0.3), (w0, RAIL + 0.3)], "Metal", 0.004, (0.3, 1.0))
+    on(shell, [(w1 - 0.018, RAIL), (w1, RAIL), (w1, MID), (w1 - 0.018, MID)], "Metal", 0.004, (0.3, 1.0))
+    on(shell, [(w0, RAIL), (w0 + 0.018, RAIL), (w0 + 0.018, MID), (w0, MID)], "Metal", 0.004, (0.3, 1.0))
+    g0, g1 = REAR_GLASS[0], GLASS_FOOT
+    r, ru, wx, wu = 0.10, 0.75, 0.014, 0.11
+    n = 6
+    angles = [math.pi / 2 * i / n for i in range(n + 1)]
+
+    def edge(inset):
+        """The glass's edge in (station, place along the ring), `inset` of the rim's
+        width in."""
+        rx, rv = r - inset * wx, ru - inset * wu
+        cu = GLASS + ru
+        path = [(g0 + inset * wx, float(MID))]
+        path += [(g0 + r - rx * math.cos(t), cu - rv * math.sin(t)) for t in angles]
+        path += [(g1 - r + rx * math.cos(t), cu - rv * math.sin(t)) for t in reversed(angles)]
+        return path + [(g1 - inset * wx, float(MID))]
+
+    outer, inner = edge(0), edge(1)
+    for i in range(len(outer) - 1):
+        on(shell, [outer[i], outer[i + 1], inner[i + 1], inner[i]], "Metal", 0.0045, (0.3, 1.0))
+    for corner, arc in (((g0, GLASS), outer[1 : n + 2]), ((g1, GLASS), outer[n + 2 : 2 * n + 3])):
+        for p, q in zip(arc, arc[1:]):
+            on(shell, [corner, p, q], "Paint", 0.003, (0.3, 1.0))
+
     # The cowl's dark grille.
-    cowl = [(0.0, side_y(BONNET[1] + 0.008)), (0.66, side_y(BONNET[1] + 0.008)), (0.64, side_y(SCREEN[0] + 0.012)), (0.0, side_y(SCREEN[0] + 0.012))]
-    paint("Shell", cowl, TOP, "Dark", 0.003, 0.1)
+    on(shell, [(BONNET_END + 0.012, GTOP + 0.3), (SCREEN[0] - 0.012, GTOP + 0.3), (SCREEN[0] - 0.012, MID), (BONNET_END + 0.012, MID)], "Dark", 0.003, (0.3, 1.0))
 
-    # Shut lines: the door's edges, the bonnet's and the boot lid's edges.
-    line = 0.006
+    # Shut lines: the doors', the bonnet's, the boot lid's.
     for x in DOOR:
-        z0 = ring(x)[ROCKER][2] + 0.005
-        paint("Door.R", strip([(side_y(x), z0), (side_y(x), side_top(x))], line), SIDE, "Dark", 0.002, 0.03)
-    xs = [lerp(0.05, BONNET[1], i / 12) for i in range(13)]
-    edge = [(ring(x)[PILLAR][1], side_y(ring(x)[PILLAR][0])) for x in xs]
-    paint("Bonnet", strip(edge + [(0.0, edge[-1][1])], line), TOP, "Dark", 0.002, 0.05)
-    xs = [lerp(REAR_GLASS[1] + 0.01, TAIL_TOP - 0.01, i / 8) for i in range(9)]
-    edge = [(ring(x)[ROOF][1], side_y(ring(x)[ROOF][0])) for x in xs]
-    paint("Hatch", strip([(0.0, edge[0][1])] + edge, line), TOP, "Dark", 0.002, 0.05)
+        on(door, [(x - 0.003, ROCKER), (x + 0.003, ROCKER), (x + 0.003, FOOT), (x - 0.003, FOOT)], "Dark", 0.002, (0.3, 1.0))
+    bonnet_ = pieces.mesh("Bonnet")
+    on(bonnet_, [(0.2, GTOP), (BONNET_END, GTOP), (BONNET_END, GTOP + 0.3), (0.2, GTOP + 0.3)], "Dark", 0.002, (0.3, 1.0))
+    on(bonnet_, [(BONNET_END - 0.006, GTOP), (BONNET_END, GTOP), (BONNET_END, MID), (BONNET_END - 0.006, MID)], "Dark", 0.002, (0.3, 1.0))
+    hatch = pieces.mesh("Hatch")
+    on(hatch, [(REAR_GLASS[1], GLASS), (TAIL_TOP - 0.01, GLASS), (TAIL_TOP - 0.01, GLASS + 0.15), (REAR_GLASS[1], GLASS + 0.15)], "Dark", 0.002, (0.3, 1.0))
+    on(hatch, [(TAIL_TOP - 0.016, GLASS), (TAIL_TOP - 0.01, GLASS), (TAIL_TOP - 0.01, MID), (TAIL_TOP - 0.016, MID)], "Dark", 0.002, (0.3, 1.0))
+
+    # The door handle: a bright pull under the belt.
+    centre = WRAP.surface(DOOR[1] - 0.15, CREASE_TOP + 0.72)
+    door.box((centre.x + 0.008, centre.y, centre.z), (0.022, 0.13, 0.022), "Metal")
 
 
 def mirror(pieces):
     """The door mirror: a small round chrome pod on a stalk at the door's front corner,
     its glass facing back."""
     mesh = pieces.mesh("Mirror.R")
-    x, z = DOOR[0] + 0.2, side_top(DOOR[0] + 0.18) + 0.06
-    base = ring(DOOR[0] + 0.18)[BELT_POINT][1]
+    x = DOOR[0] + 0.24
+    _, base, foot = at(x, FOOT)
+    z = foot + 0.075
 
     def pod(s):
-        r = 0.045 * (1 - 0.15 * s)
-        return [(r * math.cos(2 * math.pi * i / 8), r * math.sin(2 * math.pi * i / 8)) for i in range(8)]
+        r = 0.045 * (1 - 0.2 * s * s)
+        return [(r * math.cos(2 * math.pi * i / 10), r * math.sin(2 * math.pi * i / 10)) for i in range(10)]
 
-    stalk = [(0.02, -0.08), (-0.02, -0.08), (-0.015, -0.04), (0.015, -0.04)]
-    mesh.solid([section(x, base - 0.012, z, stalk), section(x, base + 0.07, z + 0.02, stalk)], "Metal")
-    rings = [section(x, base + 0.06 + 0.06 * s, z, pod(s)) for s in (0.0, 0.5, 1.0)]
-    mesh.solid(rings, "Paint")
+    stalk = [(0.015, -0.085), (-0.015, -0.085), (-0.012, -0.03), (0.012, -0.03)]
+    solid(mesh, [section(x, base + 0.02, z, stalk), section(x, base + 0.075, z + 0.012, stalk)], "Metal")
+    solid(mesh, [section(x, base + 0.06 + 0.07 * s, z, pod(s)) for s in (0.0, 0.5, 1.0)], "Metal")
     back = x + 0.045 + 0.003
-    a0, a1 = base + 0.07, base + 0.11
-    glass = [P(back, a0, z - 0.03), P(back, a1, z - 0.03), P(back, a1, z + 0.03), P(back, a0, z + 0.03)]
+    a0, a1 = base + 0.07, base + 0.12
+    glass = [P(back, a0, z - 0.028), P(back, a1, z - 0.028), P(back, a1, z + 0.028), P(back, a0, z + 0.028)]
     pieces.face("Mirror.R", glass, (0, -1, 0), "Glass")
 
 
 def add_ons(pieces):
     # Front lip: a chin spoiler under the valance from arch to arch, dark underneath.
-    z0 = LOW(NOSE_FACE + 0.02) - 0.01
-    x_front = 0.08
-    plan = [(x_front + shift(x_front, f) - 0.02, f * (half_width(x_front) - 0.02)) for f in (0.0, 0.25, 0.5, 0.7, 0.85, 0.95, 1.0)]
-    plan += [(s + shift(s, 1.0), half_width(s) - 0.01) for s in (0.25, 0.4, ARCH_STARTS[0] - 0.01)]
-    plan += [(ARCH_STARTS[0] - 0.01, half_width(0.5) - 0.08), (0.25, half_width(0.25) - 0.12), (0.18, 0.0)]
-    mesh = pieces.mesh("FrontLip")
-    mesh.slab([P(x, a, 0)[:2] for x, a in plan], z0 - 0.012, z0, "Paint", "Dark")
+    z0 = LOW(S_CHIN) - 0.008
+    front = [(0.17 + NOSE_SWEEP * a / 0.8 * 0.5, a) for a in (0.0, 0.3, 0.55, 0.72)]
+    plan = front + [(0.25, 0.80), (0.33, 0.815), (ARCH_STARTS[0] - 0.01, 0.825)]
+    plan += [(ARCH_STARTS[0] - 0.01, 0.74), (0.30, 0.66), (0.26, 0.0)]
+    pieces.mesh("FrontLip").slab([P(x, a, 0)[:2] for x, a in plan], z0 - 0.014, z0, "Paint", "Dark")
     # Side skirts: a sill extension between the arches.
-    profile = [(-0.04, 0.13), (0.02, 0.13), (0.026, 0.15), (0.004, 0.25), (-0.01, 0.30)]
-    xs = [ARCH_ENDS[0] + 0.01 + (ARCH_STARTS[1] - ARCH_ENDS[0] - 0.02) * i / 6 for i in range(7)]
-    rings = [[P(x, body_width(x) + da, z) for da, z in profile] for x in xs]
-    pieces.mesh("SideSkirt.R").solid(rings, "Paint")
-    # Boot lid spoiler: a taller ducktail along the lid's rear edge, following its crown.
-    mesh = pieces.whole("RearSpoiler")
-    x0, x1 = 4.42, TAIL_TOP
-    edge = 0.86 * half_width(x1)
+    profile = [(-0.05, 0.125), (0.012, 0.125), (0.02, 0.145), (0.004, 0.24), (-0.012, 0.27)]
+    xs = [ARCH_ENDS[0] + 0.012 + (ARCH_STARTS[1] - ARCH_ENDS[0] - 0.024) * i / 6 for i in range(7)]
+    solid(pieces.mesh("SideSkirt.R"), [[P(x, W(x) + da, z) for da, z in profile] for x in xs], "Paint")
+    # Boot lid spoiler: a ducktail along the lid's rear edge.
+    x0, x1 = 4.36, TAIL_TOP
     rings = []
-    for f in [-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1]:
-        a = f * edge
-        drop = 0.025 * (abs(a) / half_width(x1)) ** 1.5
+    for a in (-0.61, -0.45, -0.2, 0.0, 0.2, 0.45, 0.61):
+        drop = 0.008 * (abs(a) / 0.6) ** 2
         z_0, z_1 = UP(x0) - drop, UP(x1) - drop
-        lip = [(x1 - x0, -0.006), (0.0, -0.004), (0.0, 0.004), (x1 - x0 + 0.01, 0.05)]
-        rings.append([P(x0 + dx, a, lerp(z_0, z_1, dx / (x1 - x0)) + dz) for dx, dz in lip])
-    mesh.solid(rings, "Paint")
+        lip = [(x1 - x0, -0.008), (0.0, -0.004), (0.0, 0.004), (x1 - x0 + 0.012, 0.055)]
+        rings.append([P(x0 + dx, a, lerp(z_0, z_1, clamp(dx / (x1 - x0))) + dz) for dx, dz in lip])
+    solid(pieces.whole("RearSpoiler"), rings, "Paint")
     # The wing: an aerofoil on two stands from the boot lid, with end plates.
     mesh = pieces.whole("RearWing")
-    x0 = 4.42
     zt = UP(x0)
-    span = 0.86 * half_width(x0)
-    chord, lift = 0.22, 0.15
+    span, chord, lift = 0.70, 0.22, 0.15
     foil = [(chord, 0.018), (chord * 0.5, -0.006), (0.0, 0.0), (0.025, 0.022), (chord * 0.5, 0.026)]
-    rings = [section(x0 - 0.06, a, zt + lift, foil) for a in (-span, -span / 2, 0, span / 2, span)]
-    mesh.solid(rings, "Paint")
+    solid(mesh, [section(x0 - 0.06, a, zt + lift, foil) for a in (-span, -span / 2, 0, span / 2, span)], "Paint")
     for side in (-1, 1):
-        a = side * 0.55 * span
+        a = side * 0.4
         stand = [(0.08, 0.0), (-0.02, 0.0), (-0.02, lift * 0.4), (0.02, lift + 0.01), (0.10, lift + 0.01), (0.06, lift * 0.4)]
-        mesh.solid([section(x0 - 0.04, a - 0.006, zt - 0.01, stand), section(x0 - 0.04, a + 0.006, zt - 0.01, stand)], "Dark")
+        solid(mesh, [section(x0 - 0.04, a - 0.006, zt - 0.012, stand), section(x0 - 0.04, a + 0.006, zt - 0.012, stand)], "Dark")
         plate = [(chord + 0.03, -0.04), (-0.01, -0.04), (-0.01, 0.06), (chord + 0.03, 0.06)]
-        mesh.solid([section(x0 - 0.06, side * span - 0.004, zt + lift, plate), section(x0 - 0.06, side * span + 0.004, zt + lift, plate)], "Paint")
-    # Diffuser: a panel under the rear bumper rising to the tail, with dark strakes.
+        solid(mesh, [section(x0 - 0.06, side * span - 0.004, zt + lift, plate), section(x0 - 0.06, side * span + 0.004, zt + lift, plate)], "Paint")
+    # Diffuser: a panel under the rear valance rising to the tail, with dark strakes.
     mesh = pieces.whole("Diffuser")
-    x0, x1 = ARCH_ENDS[1] + 0.05, LENGTH - 0.03
-    half = half_width(x1) - 0.18
-    z0, z1 = LOW(x0) - 0.012, LOW(x1 - 0.03) - 0.006
+    x0, x1 = ARCH_ENDS[1] + 0.05, 4.5
+    z0, z1 = LOW(x0) - 0.012, LOW(x1) - 0.012
     panel = [(x1 - x0, z1 - z0 - 0.008), (0.0, -0.008), (0.0, 0.0), (x1 - x0, z1 - z0)]
-    mesh.solid([section(x0, a, z0, panel) for a in (-half, half)], "Paint")
-    for a in (-0.32, -0.11, 0.11, 0.32):
+    solid(mesh, [section(x0, a, z0, panel) for a in (-0.6, 0.6)], "Paint")
+    for a in (-0.36, -0.12, 0.12, 0.36):
         strake = [(x1 - x0 - 0.01, z1 - z0 - 0.07), (0.05, -0.006), (x1 - x0 - 0.01, z1 - z0 - 0.006)]
-        mesh.solid([section(x0, a - 0.004, z0, strake), section(x0, a + 0.004, z0, strake)], "Dark")
+        solid(mesh, [section(x0, a - 0.004, z0, strake), section(x0, a + 0.004, z0, strake)], "Dark")
 
 
 def build():
