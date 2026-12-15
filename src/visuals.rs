@@ -666,13 +666,16 @@ fn add_rig_meshes(
 /// A rig's wheels roll as its `Motion` says (the steered axle's as the first front
 /// wheel, the others as the first rear one) and its steered ones steer.
 fn pose_rig_wheels(
-    rigs: Query<(&Rig, &Motion)>,
-    mut wheels: Query<(&RigWheel, &ChildOf, &mut Transform)>,
+    rigs: Query<(&Rig, Ref<Motion>)>,
+    mut wheels: Query<(Ref<RigWheel>, &ChildOf, &mut Transform)>,
 ) {
     for (wheel, child_of, mut transform) in &mut wheels {
         let Ok((rig, motion)) = rigs.get(child_of.parent()) else {
             continue;
         };
+        if !motion.is_changed() && !wheel.is_added() {
+            continue;
+        }
         let Some(a) = rig.axles.get(wheel.axle) else {
             continue;
         };
@@ -696,23 +699,28 @@ fn pose_rig_wheels(
             ),
             _ => continue,
         };
-        *transform = Transform {
+        transform.set_if_neq(Transform {
             translation: rig.body_offset + Vec3::new(wheel.x, radius, a.z),
             rotation,
             scale,
-        };
+        });
     }
 }
 
-/// Parts are children of the car, so they're posed directly in the chassis frame.
+/// Parts are children of the car, so they're posed directly in the chassis frame. Only
+/// a part that's new or whose car's `Motion` changed is posed, and only what differs is
+/// written: a car standing still (a parked car above all) costs next to nothing a frame.
 fn pose_parts(
-    cars: Query<(&Looks, &Motion)>,
-    mut parts: Query<(&Part, &ChildOf, &mut Transform, &mut Visibility)>,
+    cars: Query<(&Looks, Ref<Motion>)>,
+    mut parts: Query<(Ref<Part>, &ChildOf, &mut Transform, &mut Visibility)>,
 ) {
     for (part, child_of, mut transform, mut visibility) in &mut parts {
         let Ok((looks, motion)) = cars.get(child_of.parent()) else {
             continue;
         };
+        if !motion.is_changed() && !part.is_added() {
+            continue;
+        }
         let wheel_motion = &motion.wheels[part.corner];
         let pose = looks.corner_pose(part.corner, &motion.wheels);
         let WheelLooks { radius, width, rim } = part.wheel;
@@ -736,7 +744,7 @@ fn pose_parts(
         } else {
             Visibility::Hidden
         });
-        *transform = match part.kind {
+        transform.set_if_neq(match part.kind {
             PartKind::Tire => wheel(spinning, Vec3::new(radius, width, radius)),
             PartKind::FlatTire => wheel(
                 pose.upright * Quat::from_rotation_z(FRAC_PI_2),
@@ -759,7 +767,7 @@ fn pose_parts(
                 let offset = Vec3::Z * if front { -ARM_SPREAD } else { ARM_SPREAD };
                 bar(pivot + offset, ball, 0.035)
             }
-        };
+        });
     }
 }
 
@@ -860,5 +868,76 @@ mod tests {
                 assert_eq!(material.0, *want, "{trim}: corner {}", lamp.corner);
             }
         }
+    }
+
+    /// A car standing still (a parked car above all) has its meshes posed and lit once:
+    /// on later frames nothing of it is written, so bevy prepares none of them again; one
+    /// whose wheels turn has its wheels posed again.
+    #[test]
+    fn a_car_standing_still_touches_none_of_its_meshes() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        let mut lenses = Assets::<StandardMaterial>::default();
+        let mut lens = || lenses.add(StandardMaterial::default());
+        world.insert_resource(Glow {
+            head: lens(),
+            tail: lens(),
+            brake: lens(),
+            reverse: lens(),
+            indicator: lens(),
+            dark_head: lens(),
+            dark_tail: lens(),
+        });
+        world.init_resource::<Time>();
+        // (A mesh has its visibility as in the game, where bevy's plugins require it.)
+        world.register_required_components::<Mesh3d, Visibility>();
+        let car = (world.spawn((Looks::of(&setup), Motion::default()))).id();
+        let mut frame = Schedule::default();
+        frame.add_systems(
+            (
+                add_car_meshes,
+                refinish,
+                pose_parts,
+                light_rear_lamps,
+                light_indicators,
+                hide_a_ghosts_head_lamps,
+            )
+                .chain(),
+        );
+        frame.run(&mut world);
+        frame.run(&mut world);
+        // What a frame wrote of the car's meshes.
+        let written = |world: &mut World, frame: &mut Schedule| {
+            let before = world.change_tick();
+            world.increment_change_tick();
+            frame.run(world);
+            let now = world.change_tick();
+            let mut meshes = world.query::<(
+                Entity,
+                Ref<Transform>,
+                Ref<Visibility>,
+                Option<Ref<MeshMaterial3d<CarMaterial>>>,
+                Option<Ref<MeshMaterial3d<StandardMaterial>>>,
+            )>();
+            let new = |tick: bevy::ecs::change_detection::Tick| tick.is_newer_than(before, now);
+            (meshes.iter(world))
+                .filter(|(entity, ..)| *entity != car)
+                .filter(|(_, transform, visibility, car, lamp)| {
+                    new(transform.last_changed())
+                        || new(visibility.last_changed())
+                        || car.as_ref().is_some_and(|m| new(m.last_changed()))
+                        || lamp.as_ref().is_some_and(|m| new(m.last_changed()))
+                })
+                .count()
+        };
+        assert_eq!(written(&mut world, &mut frame), 0);
+        world.increment_change_tick();
+        world.get_mut::<Motion>(car).unwrap().wheels[0].spin = 1.0;
+        assert!(written(&mut world, &mut frame) > 0);
+        assert_eq!(written(&mut world, &mut frame), 0);
     }
 }

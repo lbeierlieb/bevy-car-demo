@@ -417,13 +417,15 @@ fn show(
         *transform = car.transform(looks.body_offset);
         commands.entity(entity).insert((car.motion(&looks), looks));
     }
+    // Written only where they differ: a car standing (at a light, in a queue) changes
+    // nothing, so its parts aren't posed again (see `visuals::pose_parts`).
     for (car, looks, mut transform, mut motion) in &mut cars {
-        *transform = car.transform(looks.body_offset);
-        *motion = car.motion(looks);
+        transform.set_if_neq(car.transform(looks.body_offset));
+        motion.set_if_neq(car.motion(looks));
     }
     for (car, rig, mut transform, mut motion) in &mut rigs {
-        *transform = car.transform(rig.body_offset);
-        *motion = car.rig_motion();
+        transform.set_if_neq(car.transform(rig.body_offset));
+        motion.set_if_neq(car.rig_motion());
     }
 }
 

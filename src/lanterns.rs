@@ -257,9 +257,14 @@ fn light_nearest(
             continue;
         };
         let fade = lit.iter().find(|l| l.0 == i).map_or(0.0, |l| l.1);
-        spot.intensity = LIGHT * dark * fade;
-        *transform = Transform::from_translation(lantern.head(&terrain))
-            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        let intensity = LIGHT * dark * fade;
+        if spot.intensity != intensity {
+            spot.intensity = intensity;
+        }
+        transform.set_if_neq(
+            Transform::from_translation(lantern.head(&terrain))
+                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+        );
         visibility.set_if_neq(Visibility::Visible);
     }
 }

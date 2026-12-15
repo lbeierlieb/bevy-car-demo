@@ -371,7 +371,10 @@ fn lights(
             Light::Head => (true, HEADLIGHT),
             Light::Reverse => (reversing, REVERSE_LIGHT),
         };
-        spot.intensity = full * dark;
+        let intensity = full * dark;
+        if spot.intensity != intensity {
+            spot.intensity = intensity;
+        }
         visibility.set_if_neq(if on && dark > 0.02 {
             Visibility::Inherited
         } else {
