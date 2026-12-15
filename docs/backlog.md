@@ -285,7 +285,7 @@ decided with the user):
   only the page starting (the game, the Worker connected) and the Worker on its own
   (headless Chromium from nixpkgs: the layer, groups and chunks built and handed back)
   were tried; the web's frame costs of a batch (`map_stream::STEP_BUDGET`) are estimated
-  from native (`InFrame`). Try a join on the deployed server.
+  from native (the same steps on the main thread). Try a join on the deployed server.
 - On the web the layer's read (`Loaded::streamed`, about 0.55 s natively, 1–1.4 s in
   wasm) holds the page up once while joining (the screen says "Loading"); the Worker
   reads it too. Its peak (146 MiB, `find_meetings` and `join_ends` over every road

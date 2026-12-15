@@ -351,13 +351,16 @@ server's map").
   `Rings::load` of the focus (the watched car, else ours, else where the server's latest
   state has ours: `Prediction::told_at`) are asked for nearest first, then those round
   the `Lookouts` (the shots' places and cameras; kept from eviction too), `IN_FLIGHT` at a
-  time; those beyond `Rings::evict` go. What came goes into a clone of the map, natively
-  on a thread (`Terrain::change_groups`), on the web (no threads) a few of
-  `stream::Changing`'s steps a frame (`STEP_BUDGET`; after the first, an all-at-once
-  step only if the longest of its kind so far ends within `MOST_STEPPED`;
-  `map_stream::InFrame` does the same natively, for tests:
-  `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one` prints the longest
-  frame's, `Stats::stepped`, `Stats::over`), one batch at a time, then put in place
+  time; those beyond `Rings::evict` go. What came goes into a clone of the map a few of
+  `stream::Changing`'s steps a frame, on the main thread on every platform (user's
+  decision: one path, so every native run and test takes the web's; no thread):
+  `STEP_BUDGET` a frame, an all-at-once step after the first only if the longest of its
+  kind so far ends within `MOST_STEPPED` (about 2 ms a frame natively;
+  `a_streamed_player_drives_across_groups_as_one_on_the_whole_map` prints the longest
+  frame's, `Stats::stepped`, `Stats::over`). While our car waits for the map (held, or
+  not placed yet) the budget grows each frame up to `BEHIND_BUDGET` (`GROWS`;
+  `Stats::behind`), so streaming that fell behind catches up while the car stands. One
+  batch at a time, then put in place
   the frame after (`stream::put_changed`, which puts the parked cars back): at once
   while our car waits for it, else at most every `BATCH_EVERY`. The builder of the chunk
   meshes (`scenery::worker::Builders`: natively a thread, on the web the Worker) gets the

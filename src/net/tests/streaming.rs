@@ -175,21 +175,11 @@ impl Corrections {
 /// Two players on Gerach's server: Anna on the whole map, Ben joining as the game does,
 /// streaming it. Ben is placed only once the map round him is here, drives along the
 /// motorway across several groups never held (the groups ahead come in time), and his
-/// game agrees with the server's car as Anna's does; the groups behind him go.
+/// game agrees with the server's car as Anna's does; the groups behind him go. It prints
+/// what the frames took of the groups going into the map (`Stats::stepped`, the longest
+/// frame's steps; `longest`, putting a batch in place).
 #[test]
 fn a_streamed_player_drives_across_groups_as_one_on_the_whole_map() {
-    drives_across_groups(false);
-}
-
-/// The same with the groups going into the map in the frame, a few steps at a time, as
-/// on the web (`map_stream::InFrame`): it prints what the frames took of it
-/// (`Stats::stepped`, the longest frame's steps; `longest`, putting a batch in place).
-#[test]
-fn a_streamed_player_stepping_the_map_in_the_frame_drives_as_one() {
-    drives_across_groups(true);
-}
-
-fn drives_across_groups(in_frame: bool) {
     let (gerach, split) = crate::terrain::stream::tests::gerach();
     let path = motorway(gerach);
     // Anna 1.6 km ahead on the same carriageway: the two never meet or see each other.
@@ -205,9 +195,6 @@ fn drives_across_groups(in_frame: bool) {
         evict: 600.0,
         hold: 50.0,
     });
-    if in_frame {
-        ben.insert_resource(crate::net::map_stream::InFrame);
-    }
     for app in [&mut anna, &mut ben] {
         teleport(app, move |car| {
             let engine = car.setup.engine.clone();
@@ -630,17 +617,12 @@ fn baunach_to_breitengussbach(terrain: &Terrain) -> Vec<Vec2> {
 /// rings as the game's). Each batch of groups put in place is a new `Terrain::revision`;
 /// what follows it (here the shops' and events' markers, `shops::place`, `events::place`,
 /// with the client's own) ran on that frame. Prints the longest frame of the streamed
-/// player and the longest that put a batch in place, the groups going into the map on a
-/// thread (native) and a few steps a frame (as on the web, `InFrame`); none may be long
-/// (every batch put every shop again: some 400 ms). Timing: ignored, run on its own.
+/// player and the longest that put a batch in place (the groups go into the map a few
+/// steps a frame, `Stats::stepped` the longest frame's); none may be long (every batch put
+/// every shop again: some 400 ms). Timing: ignored, run on its own.
 #[test]
 #[ignore]
 fn a_streamed_drive_through_baunach_has_no_long_frames() {
-    drive_through_baunach(false);
-    drive_through_baunach(true);
-}
-
-fn drive_through_baunach(in_frame: bool) {
     let (gerach, split) = crate::terrain::stream::tests::gerach();
     let path = baunach_to_breitengussbach(gerach);
     let start = (path[30], yaw(path[30], path[40]));
@@ -660,9 +642,6 @@ fn drive_through_baunach(in_frame: bool) {
         .init_resource::<crate::shops::AtShop>()
         .init_resource::<crate::events::Events>()
         .add_systems(Update, (crate::shops::place, crate::events::place));
-    if in_frame {
-        ben.insert_resource(crate::net::map_stream::InFrame);
-    }
     let mut all = [&mut server, &mut ben];
     let waited = std::time::Instant::now();
     while our_car(all[1]).is_none() || connection(all[1]).your_car.is_some() {
@@ -717,10 +696,9 @@ fn drive_through_baunach(in_frame: bool) {
         assert!(frame < 20_000, "Ben didn't get there");
     }
     println!(
-        "Baunach to Breitengüßbach{}: {frame} frames, {batches} batches put in place; the \
+        "Baunach to Breitengüßbach: {frame} frames, {batches} batches put in place; the \
          longest frame {:.1} ms (frame {}), the longest with a batch {:.1} ms (frame {}); \
          streaming {:?}",
-        if in_frame { " (in the frame)" } else { "" },
         longest.0,
         longest.1,
         longest_batch.0,

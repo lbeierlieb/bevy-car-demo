@@ -692,9 +692,9 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   (`the_layer_carries_what_the_game_needs_of_the_whole_map`). Something new of that
   kind goes there (and `stream::write::VERSION` up).
 - **The game's side** (which groups, when, fetched how, the car held where they aren't
-  here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. Natively it changes
-  a clone of the map on a thread, on the web a few steps a frame, and puts it in place
-  (`stream::put_changed`); the builder of the chunk meshes (natively a thread, on the web
+  here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. It changes a clone
+  of the map a few steps a frame on the main thread, on every platform (user's decision:
+  one path, no thread), and puts it in place (`stream::put_changed`); the builder of the chunk meshes (natively a thread, on the web
   the Worker) gets the same files into a map of its own (`Terrain::drawn_only`; see "The map's chunks" in the
   `visuals` skill).
 - **Groups coming and going**: `stream::change_groups` (the world's terrain's
@@ -724,8 +724,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   cost about what came, never the whole map or every item again. Putting every shop
   again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
   about once a second while driving (`a_streamed_drive_through_baunach_has_no_long_frames`,
-  ignored, prints the longest frame along that drive, native and in the frame, and
-  `Stats::stepped`, the longest frame's steps in the frame).
+  ignored, prints the longest frame along that drive and `Stats::stepped`, the longest
+  frame's steps).
 - **Made only with all it needs here**: what's made of ground is made watched
   (`watch_missing`) and kept only if nothing it needed was missing, else made again when
   the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a

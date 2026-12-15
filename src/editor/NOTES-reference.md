@@ -282,13 +282,15 @@ markings over every road, once per map). The layer's peak is `find_meetings` and
 The fetcher (`net::map_stream`; `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`
 prints its `Stats`, natively, release-dev, its rings smaller than the game's): a join
 on the motorway fetched the layer (7.41 MB) and 4 groups (0.55 MB) before the car was
-placed (`HOLD`, 50 m); the 9 batches took some 230 ms of work together on their thread
-(the motorway's guard rails sample the ground every 2 m: a group's obstacles 5–18 ms
-there) and under 1 ms each on the frame (`stream::put_changed`; the scenery's
-`Parts::again` is the builder's, off the frame). Stepped in the frame as on the web
-(`a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`, and the Baunach drive's
-second run): 1 ms most frames (`STEP_BUDGET`), 2–3 % of them over 2 ms (`MOST_STEPPED`,
-`Stats::over`), the longest 2.7–4.9 ms (a frame's first step, or the piece past the
+placed (`HOLD`, 50 m, after some 300 frames); the 9 batches took some 200 ms of work
+together, a few steps a frame on the main thread, and under 1 ms each putting them in
+place (`stream::put_changed`; the scenery's `Parts::again` is the builder's, off the
+frame). The motorway's guard rails find the ground at each post (every 2 m): a group's
+obstacles 3–6 ms there, of it the fences 1.5–3.3 ms, nine tenths of that the ground
+lookups (13–20 road segments near each post; `guard_rail_costs`, ignored, prints it).
+A frame's steps (here and the Baunach drive): 1 ms most frames (`STEP_BUDGET`), 2–3 % of them over 2 ms (`MOST_STEPPED`,
+`Stats::over`), 8 ms while the car waits (`BEHIND_BUDGET`, `Stats::behind`), the longest
+otherwise 2.5–3.2 ms (a frame's first step, or the piece past the
 budget: a big house's or a long fence's boxes, 1–2 ms; these timings jitter by a ms or
 two here). The steps' longest in `change_costs`: under 1 ms each (a group's obstacles a
 piece at a time, its forest a few roads at a time and its chunks' trees one by one; a

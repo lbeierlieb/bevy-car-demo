@@ -5,8 +5,8 @@
 //! (`map_file::Loaded::streamed`, `map_file::switch`) and says hello again, then fetches
 //! the groups round where it's wanted (`stream::group_file`), nearest first, a few at a
 //! time (`IN_FLIGHT`), and hands what came to the map in batches
-//! (`terrain::stream::Changing`: natively on a thread, on the web a few steps a frame,
-//! `STEP_BUDGET`; one batch at a time), evicting those beyond the eviction ring in the
+//! (`terrain::stream::Changing`: a few steps a frame on the main thread, `STEP_BUDGET`,
+//! on every platform; one batch at a time), evicting those beyond the eviction ring in the
 //! same batch. A file that doesn't come, or doesn't read, is logged
 //! and asked for again later (`backoff`); nothing here panics.
 //!
@@ -56,8 +56,8 @@ pub const HOLD: f32 = 50.0;
 /// How many files are asked for at once.
 pub const IN_FLIGHT: usize = 4;
 /// Groups that came are handed to the map at most this often (s; a batch of one costs
-/// about 5 ms natively, a few ms more each group more: `Changing`'s steps), at once while
-/// our car waits for them, or when nothing more is coming.
+/// about 5 ms natively, a few ms more each group more: `Changing`'s steps, spread over
+/// frames), at once while our car waits for them, or when nothing more is coming.
 pub const BATCH_EVERY: f64 = 1.0;
 /// The most groups handed over in one batch while driving, and while our car waits for
 /// them.
@@ -66,10 +66,10 @@ pub const MOST_BATCH: usize = 16;
 /// Groups beyond the eviction ring go with the next batch, or on their own after this
 /// long (s).
 const EVICT_EVERY: f64 = 5.0;
-/// Where a batch goes into the map in the frame (the web, `InFrame`), its steps
-/// (`Changing`) are taken until this much of the frame has gone to them (s), at least one
-/// a frame; one going on piece by piece (inflating, a group's obstacles) stops after the
-/// piece that passes it.
+/// A batch goes into the map a few of its steps (`Changing`) a frame, on the main thread
+/// on every platform: they're taken until this much of the frame has gone to them (s), at
+/// least one a frame; one going on piece by piece (inflating, a group's obstacles) stops
+/// after the piece that passes it.
 pub const STEP_BUDGET: f32 = 0.001;
 /// After a frame's first step, one that goes all at once (reading a group, putting a list
 /// together) is taken only if the longest of its kind so far would end within this (s):
@@ -77,6 +77,13 @@ pub const STEP_BUDGET: f32 = 0.001;
 /// than any before of its kind, or the piece that passes `STEP_BUDGET`, a big house's or
 /// a long fence's boxes, may pass it).
 pub const MOST_STEPPED: f32 = 0.002;
+/// While our car waits for the map (held where it isn't here, or not placed yet: it
+/// stands still, so a longer frame isn't felt), the steps' budget grows by this each frame
+/// (`STEP_BUDGET` times it, again and again), up to `BEHIND_BUDGET`, and goes back to
+/// `STEP_BUDGET` once the car drives on: so streaming that fell behind catches up.
+const GROWS: f32 = 1.5;
+/// The most a frame's steps take while our car waits (s; `MOST_STEPPED` past it likewise).
+pub const BEHIND_BUDGET: f32 = 0.008;
 /// The first wait before asking again for a file that didn't come (s), doubled each time
 /// up to `MOST_RETRY`.
 const FIRST_RETRY: f64 = 1.0;
@@ -131,12 +138,6 @@ pub struct Lookouts(pub Vec<Vec2>);
 /// The source of the map's files in place of HTTP from the server's URL (tests).
 #[derive(Resource, Clone)]
 pub struct MapFiles(pub Arc<dyn Source>);
-
-/// Natively a batch goes into a copy of the map on a thread; with this (tests measuring
-/// what the web's frames take), in the frame a few steps at a time as on the web, which
-/// has no threads (`STEP_BUDGET`).
-#[derive(Resource, Clone, Copy, Default, Debug)]
-pub struct InFrame;
 
 /// Whether `url` will do for `--map-url`: an `http(s)://` URL or a path on the server's
 /// host (from `/`).
@@ -279,6 +280,8 @@ pub struct Stream {
     /// so far (s, `Stepping::steps`).
     changing: Option<Change>,
     step_costs: HashMap<&'static str, f32>,
+    /// The frame's steps' budget (s): `STEP_BUDGET`, more while our car waits (`GROWS`).
+    budget: f32,
     /// When the last batch went to the map (s).
     batched: f64,
     /// Whether our car waits for the map (not placed yet, or held), and how many of the
@@ -297,33 +300,29 @@ pub struct Stats {
     /// Files that didn't come or read.
     pub failures: usize,
     /// Batches handed to the map; the longest and all of them on the frame (s: put in
-    /// place, the parked cars put back), and all of their work (s: natively on a thread,
-    /// on the web and `InFrame` in steps over frames: then the longest frame's steps too,
-    /// and how many frames' steps took over `MOST_STEPPED` of how many took steps).
+    /// place, the parked cars put back), all of their work (s: their steps over frames),
+    /// the longest frame's steps, and how many frames' steps took over `MOST_STEPPED` of
+    /// how many frames took steps (all while our car drove: within `STEP_BUDGET`), and
+    /// the longest frame's steps while it waited (`BEHIND_BUDGET`).
     pub batches: usize,
     pub longest: f32,
     pub total: f32,
     pub work: f32,
     pub stepped: f32,
     pub over: (usize, usize),
+    pub behind: f32,
     /// Bytes handed to the map (the layer's and the groups').
     pub handed: usize,
     /// Bytes and groups handed to the map when our car was first placed (the join's cost).
     pub placed: Option<(usize, usize)>,
 }
 
-/// A batch's groups going into a copy of the map (natively on a thread, on the web in
-/// steps), and the map's revision it was copied at.
+/// A batch's groups going into a copy of the map a few steps a frame, and the map's
+/// revision it was copied at.
 struct Change {
-    work: Work,
+    work: Box<Stepping>,
     revision: u64,
     groups: Vec<UVec2>,
-}
-
-enum Work {
-    Thread(Task<Changed>),
-    /// A few steps a frame (`InFrame`, the web).
-    Steps(Box<Stepping>),
 }
 
 /// A batch going into the copy `copy` step by step.
@@ -339,11 +338,17 @@ struct Stepping {
 }
 
 impl Stepping {
-    /// Its steps within `STEP_BUDGET` (at least one): done or not, and how long they took
-    /// (s). After the first, one that goes all at once is taken only if it's likely to
-    /// end within `MOST_STEPPED` (by the longest of its kind so far, `longest`); one that
-    /// goes on piece by piece stops where the budget ends.
-    fn steps(&mut self, longest: &mut HashMap<&'static str, f32>) -> (Option<Changed>, f32) {
+    /// Its steps within `budget` (s; `STEP_BUDGET`, or more while behind; at least one):
+    /// done or not, and how long they took (s). After the first, one that goes all at once
+    /// is taken only if it's likely to end within `MOST_STEPPED` past the budget's
+    /// `STEP_BUDGET` (by the longest of its kind so far, `longest`); one that goes on
+    /// piece by piece stops where the budget ends.
+    fn steps(
+        &mut self,
+        longest: &mut HashMap<&'static str, f32>,
+        budget: f32,
+    ) -> (Option<Changed>, f32) {
+        let most = MOST_STEPPED + budget - STEP_BUDGET;
         let start = Instant::now();
         let files: Vec<&[u8]> = (self.batch.iter())
             .map(|(_, bytes, _)| bytes.as_slice())
@@ -354,12 +359,12 @@ impl Stepping {
             let (kind, piecewise) = self.changing.next_step();
             let before = start.elapsed().as_secs_f32();
             let likely = longest.get(kind).copied().unwrap_or(0.0);
-            if !first && !piecewise && before + likely > MOST_STEPPED {
+            if !first && !piecewise && before + likely > most {
                 self.took += before;
                 return (None, before);
             }
             first = false;
-            let done = (self.changing).step_within(copy, &files, STEP_BUDGET - before);
+            let done = (self.changing).step_within(copy, &files, budget - before);
             let took = start.elapsed().as_secs_f32();
             if !piecewise {
                 let most = longest.entry(kind).or_default();
@@ -376,7 +381,7 @@ impl Stepping {
                 );
                 return (Some(changed), took);
             }
-            if took >= STEP_BUDGET {
+            if took >= budget {
                 self.took += took;
                 return (None, took);
             }
@@ -434,6 +439,7 @@ impl Stream {
             failed: HashMap::new(),
             changing: None,
             step_costs: HashMap::new(),
+            budget: STEP_BUDGET,
             batched: f64::NEG_INFINITY,
             waiting: None,
             stats: Stats::default(),
@@ -614,26 +620,32 @@ impl Stream {
             self.failed(g, &why, now);
         }
         if let Some(change) = &mut self.changing {
-            let done = match &mut change.work {
-                Work::Thread(task) => task.poll(),
-                Work::Steps(stepping) if stepping.done.is_some() => stepping.done.take().map(Ok),
-                Work::Steps(stepping) => {
+            let stepping = &mut change.work;
+            let done = match stepping.done.take() {
+                Some(done) => Some(done),
+                None => {
                     // (What they came to is put in place the frame after.)
-                    let (came, took) = stepping.steps(&mut self.step_costs);
+                    // (While our car waited the frame before, the budget grows.)
+                    self.budget = match self.waiting {
+                        Some(_) => (self.budget * GROWS).min(BEHIND_BUDGET),
+                        None => STEP_BUDGET,
+                    };
+                    let (came, took) = stepping.steps(&mut self.step_costs, self.budget);
                     stepping.done = came;
-                    self.stats.stepped = self.stats.stepped.max(took);
-                    self.stats.over.0 += usize::from(took > MOST_STEPPED);
-                    self.stats.over.1 += 1;
+                    if self.budget > STEP_BUDGET {
+                        self.stats.behind = self.stats.behind.max(took);
+                    } else {
+                        self.stats.stepped = self.stats.stepped.max(took);
+                        self.stats.over.0 += usize::from(took > MOST_STEPPED);
+                        self.stats.over.1 += 1;
+                    }
                     None
                 }
             };
             if let Some(done) = done {
                 let revision = change.revision;
                 self.changing = None;
-                match done {
-                    Ok(done) => self.changed(world, done, revision, now),
-                    Err(why) => warn!("The map's groups: {why}"),
-                }
+                self.changed(world, done, revision, now);
             }
         }
         let terrain = world.resource::<Terrain>();
@@ -730,32 +742,20 @@ impl Stream {
                 self.came.drain(..n).collect()
             }
         };
-        // On a copy of the map (a cheap clone: its lists are shared), natively on a thread,
-        // on the web a few steps a frame; put in place once done (`changed`).
-        let mut copy = terrain.clone();
+        // On a copy of the map (a cheap clone: its lists are shared), a few steps a frame;
+        // put in place once done (`changed`).
+        let copy = terrain.clone();
         let revision = copy.revision();
         self.batched = now;
         let groups = batch.iter().map(|(g, ..)| *g).collect();
-        let in_frame = cfg!(target_arch = "wasm32") || world.contains_resource::<InFrame>();
-        let work = if in_frame {
-            Work::Steps(Box::new(Stepping {
-                copy: Some(copy),
-                changing: stream::Changing::new(&evict),
-                batch,
-                evict,
-                took: 0.0,
-                done: None,
-            }))
-        } else {
-            Work::Thread(Task::spawn(move || {
-                let start = Instant::now();
-                let files: Vec<&[u8]> =
-                    batch.iter().map(|(_, bytes, _)| bytes.as_slice()).collect();
-                let result = copy.change_groups(&files, &evict);
-                let took = start.elapsed().as_secs_f32();
-                (result.map(|_| copy), batch, evict, took)
-            }))
-        };
+        let work = Box::new(Stepping {
+            copy: Some(copy),
+            changing: stream::Changing::new(&evict),
+            batch,
+            evict,
+            took: 0.0,
+            done: None,
+        });
         self.changing = Some(Change {
             groups,
             work,
