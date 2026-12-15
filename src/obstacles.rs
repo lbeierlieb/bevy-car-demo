@@ -223,6 +223,9 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
     for i in fences {
         let fence = &terrain.fences[i];
         let id = terrain.id(List::Fences, i) as u32;
+        // Each post's ground found once: a piece mostly starts where the one before ended
+        // (kept only if found with all it needed here).
+        let mut last: Option<(Vec2, f32)> = None;
         for (k, piece) in fences::pieces(fence, i).iter().enumerate() {
             // (A fence's pieces each on their own: a long one's reach far. A group makes
             // those reaching its chunks: each piece is made by every group under it.)
@@ -234,7 +237,14 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
                 }
             }
             item((4, id, k as u32), &mut |made| {
-                made.push(fences::solid(terrain, fence, piece));
+                let ya = match last {
+                    Some((p, y)) if p == piece.a => y,
+                    _ => fences::ground(terrain, piece.a),
+                };
+                let (yb, missed) =
+                    crate::terrain::watch_missing(|| fences::ground(terrain, piece.b));
+                last = (!missed).then_some((piece.b, yb));
+                made.push(fences::solid_on(fence, piece, ya, yb));
             });
         }
     }

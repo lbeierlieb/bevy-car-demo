@@ -695,3 +695,98 @@ fn change_costs() {
         mean * 1e3
     );
 }
+
+/// Where a group's obstacles' time goes where guard rails are many (the groups with the
+/// most guard rail pieces, each streamed with those round it): all of them
+/// (`Making::more`), the fences' alone (`obstacles::each`), of those the pieces cut and
+/// kept for the group, the ground at their ends, and the tile made of the group's boxes.
+#[test]
+#[ignore]
+fn guard_rail_costs() {
+    use crate::fences::FenceKind;
+    use crate::obstacles::Which;
+    use std::time::Instant;
+    let whole = Terrain::baked();
+    let mut count: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for (i, fence) in whole.fences.iter().enumerate() {
+        if fence.kind == FenceKind::GuardRail {
+            for piece in crate::fences::pieces(fence, i) {
+                let g = whole.group_of_chunk(whole.chunk_at((piece.a + piece.b) / 2.0));
+                *count.entry((g.x, g.y)).or_default() += 1;
+            }
+        }
+    }
+    let mut ranked: Vec<(usize, (u32, u32))> = count.into_iter().map(|(g, n)| (n, g)).collect();
+    ranked.sort_unstable_by(|a, b| b.cmp(a));
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
+    for &(rails, (gx, gy)) in ranked.iter().take(5) {
+        let g = UVec2::new(gx, gy);
+        let terrain = streamed(|h| h.x.abs_diff(g.x) <= 1 && h.y.abs_diff(g.y) <= 1);
+        let index = g.y * terrain.group_count().x + g.x;
+        let making = terrain.making(index);
+        let fences = making.fences.clone();
+        let t = Instant::now();
+        let mut all = terrain.making(index);
+        while !all.more(&terrain, f32::INFINITY) {}
+        let (boxes, _) = all.boxes();
+        let t_all = ms(t);
+        let which = Which::Group {
+            group: g,
+            buildings: &[],
+            fences: &fences,
+            lanterns: &[],
+            things: &[],
+            chunks: &[],
+            forest: None,
+        };
+        let t = Instant::now();
+        let mut fence_boxes = 0;
+        crate::obstacles::each(&terrain, &which, &mut |_, _| fence_boxes += 1);
+        let t_fences = ms(t);
+        let t = Instant::now();
+        let mut pieces = Vec::new();
+        for &i in &fences {
+            let fence = &terrain.fences[i];
+            for piece in crate::fences::pieces(fence, i) {
+                let wide = fence.thickness().max(crate::fences::SOLID);
+                let (lo, hi) = (piece.a.min(piece.b) - wide, piece.a.max(piece.b) + wide);
+                if terrain.reaches_group(lo, hi, g) {
+                    pieces.push(piece);
+                }
+            }
+        }
+        let t_pieces = ms(t);
+        let t = Instant::now();
+        let mut sum = 0.0;
+        for piece in &pieces {
+            sum += terrain.sample(piece.a.x, piece.a.y).0 + terrain.sample(piece.b.x, piece.b.y).0;
+        }
+        let t_ground = ms(t);
+        // Of a lookup, what finding the land's triangle and the road grid's segments
+        // near takes (the rest is working out each segment's road there).
+        let t = Instant::now();
+        let mut near = 0;
+        for piece in &pieces {
+            sum += terrain.land(piece.a.x, piece.a.y).0 + terrain.land(piece.b.x, piece.b.y).0;
+            near +=
+                terrain.road_grid.near(piece.a).count() + terrain.road_grid.near(piece.b).count();
+        }
+        let t_land = ms(t);
+        let n = boxes.len();
+        let t = Instant::now();
+        let tile = crate::obstacles::tile(boxes);
+        let t_tile = ms(t);
+        std::hint::black_box(tile);
+        let lookups = (2 * pieces.len()).max(1) as f64;
+        println!(
+            "group {g}: {rails} guard rail pieces, {} fences; all {n} boxes {t_all:.2} ms; \
+             fences {fence_boxes} boxes {t_fences:.2} ms (pieces cut and kept {t_pieces:.2}, \
+             the ground at both ends of each {t_ground:.2}, {:.0} ns a lookup, of it the land \
+             and the road grid {t_land:.2}, {:.1} segments near); tile {t_tile:.2} ms \
+             ({sum:.0})",
+            fences.len(),
+            t_ground * 1e6 / lookups,
+            near as f64 / lookups,
+        );
+    }
+}

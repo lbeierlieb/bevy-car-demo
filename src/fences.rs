@@ -138,7 +138,21 @@ pub fn solid(
     fence: &Fence,
     piece: &Piece,
 ) -> crate::physics::collision::Upright {
-    let (ya, yb) = (ground(terrain, piece.a), ground(terrain, piece.b));
+    solid_on(
+        fence,
+        piece,
+        ground(terrain, piece.a),
+        ground(terrain, piece.b),
+    )
+}
+
+/// `solid` with the ground at the piece's ends given (`ya`, `yb`: `ground`'s).
+pub(crate) fn solid_on(
+    fence: &Fence,
+    piece: &Piece,
+    ya: f32,
+    yb: f32,
+) -> crate::physics::collision::Upright {
     let axis = (piece.b - piece.a).normalize_or(Vec2::X);
     crate::physics::collision::Upright {
         center: (piece.a + piece.b) / 2.0,
@@ -153,7 +167,7 @@ pub fn solid(
 }
 
 /// The ground a fence stands on: beneath any bridge, the road where there is one.
-fn ground(terrain: &Terrain, p: Vec2) -> f32 {
+pub(crate) fn ground(terrain: &Terrain, p: Vec2) -> f32 {
     terrain.sample(p.x, p.y).0
 }
 
