@@ -1331,6 +1331,7 @@ mod tests {
             .collect();
         let mut part = Terrain::from_layer(&split.layer).unwrap();
         part.add_groups(&files).unwrap();
+        let before = part.clone();
         println!("{} groups, {} chunks here", near.len(), chunks(&near));
         let (parts, took) = measure(|| Parts::new(&part));
         line("scenery's Parts::new (streamed)", &took);
@@ -1380,6 +1381,52 @@ mod tests {
         line("per group: the edge barricades", &took);
         let (_, took) = measure(|| crate::rail::Railway::new(&part));
         line("per group: the railway", &took);
+        // The consumers as the game runs them, following the groups: everything at once on
+        // the groups here (what each did on every batch before it followed them), then the
+        // group coming.
+        let consumer = |name: &str, mut app: App| {
+            app.insert_resource(Terrain::empty()).update();
+            app.insert_resource(before.clone());
+            let start = std::time::Instant::now();
+            app.update();
+            let all = start.elapsed().as_secs_f32() * 1000.0;
+            (app.world_mut().resource_mut::<Terrain>())
+                .add_group(one)
+                .unwrap();
+            let start = std::time::Instant::now();
+            app.update();
+            let coming = start.elapsed().as_secs_f32() * 1000.0;
+            let start = std::time::Instant::now();
+            app.update();
+            let idle = start.elapsed().as_secs_f32() * 1000.0;
+            println!(
+                "{name}: all at once {all:.3} ms, a group coming {coming:.3} ms (a frame \
+                 without {idle:.3})"
+            );
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins(crate::terrain::edge::EdgePlugin);
+        consumer("the edge barricades drawn", app);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::catalogue::Current(catalogue.clone()))
+            .init_resource::<crate::traffic::FactoryLooks>()
+            .add_plugins((
+                crate::traffic::parked::ParkedPlugin,
+                crate::traffic::parked::ShowParkedPlugin,
+            ));
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(spawn.x, 0.0, spawn.y)),
+        ));
+        consumer("the parked cars, their grid and those drawn", app);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::rail::RailPlugin));
+        consumer("the level crossings", app);
     }
 
     /// Where a Worker builds the chunks (here a `worker::Builder` on this thread in its
