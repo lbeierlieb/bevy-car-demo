@@ -290,6 +290,11 @@ decided with the user):
   wasm) holds the page up once while joining (the screen says "Loading"); the Worker
   reads it too. Its peak (146 MiB, `find_meetings` and `join_ends` over every road
   point; the layer could carry `meets` and `joins`) stays in both wasm heaps.
+- With the map's steps on the main thread (1 ms a frame, more only while the car waits),
+  a car going much faster than real driving (the motorway shot, 3 m a frame) outruns the
+  groups there: the shot's car waits about 220 frames more than the old thread's did
+  (`docs/smooth-streaming.md`, step 3). Telling the place ahead or prefetching along the
+  road would help.
 - After a far move the near ring comes from the builder a few frames later (asked for
   first; no frame waits for it, user's decision): a hole for those frames where the
   groups were already here ("The map's chunks" in the `visuals` skill).

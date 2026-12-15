@@ -399,51 +399,58 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
   `Parts` on the main thread (12 MiB and more). `scenery::stream`'s near-ring wait can
   hold a far move's frame behind a batch's parts in the builder (up to ~35 ms seen; `NEAR_WAIT`, 10 s, only guards against a reply that never comes).
 
-### Step 3: one way to update the map for physics (stopped: needs the user)
+### Step 3: one way to update the map for physics (done)
 
-- **Stopped** under "a step needs a decision this plan doesn't make". Going to the
-  budgeted steps natively works and is green, every frame's steps within about 2 ms
-  (a few % past it), but the motorway shot's worst frame got much worse (42.8 ->
-  110.9 ms): at the shot's 3 m a frame (`STEP=0.1`) the steps can't keep up (a
-  motorway group's obstacles some 15 ms on the main thread under lavapipe, the guard
-  rails), groups come late, and their chunks land inside `scenery`'s near ring, whose
-  frame waits for the builder (93 ms). A smaller (0.6 ms) or larger budget doesn't fix
-  it; guarding every piece by the longest so far throttled batches to nothing. A car at
-  70 m/s and 60 fps moves 1.2 m a frame, so the game itself likely keeps up, but the
-  plan's yardstick says otherwise. To decide: accept it (and the shot's speed as an
-  outlier), a budget that grows while streaming is behind (past 2 ms), cheaper
-  obstacles (the guard rails sample the ground every 2 m), or keep the native thread.
-- **What's on main** (5569b2e, the part that helps either way): every step of
-  `stream::Changing` under about 1 ms natively (`change_costs`' longest 1.5 -> 0.95 ms):
-  a group's forest made a few roads at a time (`trees::MakingForest`) and its chunks'
-  trees one by one (the trees were one piece of up to 9 ms in Baunach; a forest window
-  per chunk cost +60 % work and much more on a map read whole, so dropped), a group's
-  road grid blocks a step of their own, the lists one by one; in the frame, a piecewise
-  step stops where `STEP_BUDGET` ends and an all-at-once one starts only if the longest
-  of its kind so far ends within `MOST_STEPPED` (2 ms); `Stats::over` counts frames
-  past it. Native still uses the thread.
-- **The one-path change** is on branch `smooth-streaming-step3-one-path` (e327b85, green,
-  `check.sh` full): `InFrame` gone, `put_changed` only after the frame's steps;
-  `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one` folded into
-  `…drives_across_groups_as_one_on_the_whole_map`, the Baunach drive one run. Merge it
-  (with whatever fix is chosen) to finish the step.
+- **First stopped for the user**: the one path alone (the branch at e327b85) took the
+  motorway shot's worst frame from 42.8 to 110.9 ms: a motorway group's obstacles (the
+  guard rails) cost too much for 1 ms a frame, groups came late, and natively the frame
+  waited for their chunks from the builder (93 ms). The user's decisions, then built in
+  this order:
+  1. **No frame waits for chunks** (user's decision; 3878966): `NEAR_WAIT` and
+     `Remote::wait` gone; a far move's near ring is asked first and lands when it comes,
+     natively as on the web. `a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames`
+     is now `…_first_…` (it asserted the ring in the first frame, which only the wait
+     gave); its longest frame 630 -> 11.4 ms (first move) and 33 -> 7.9 ms (second), the
+     ring there after 1026 and 43 frames.
+  2. **Guard rails' obstacles cheaper, the same boxes** (e1b08f4): profiled first (`guard_rail_costs`, ignored: the five groups with the most
+     guard rail pieces): the fences are 60–70 % of such a group's obstacles, the ground
+     lookups 90 % of the fences' (420–640 ns each, 13–20 road segments near every post);
+     cutting pieces 0.1–0.3 ms, the tile 0.3–0.6. Each post's ground is now found once:
+     the fences' time 2.6–5.7 -> 1.5–3.2 ms, a group's obstacles 3.7–8.2 -> 2.7–5.6 ms.
+     No cheaper exact lookup: the land and the road grid are only 10–15 % of a lookup,
+     the rest is each near segment's road, all needed for the exact blend.
+  3. **Straight, level guard rail pieces joined into longer collision boxes** (user's
+     decision; 4f30098, PROTOCOL 222): `fences::JOINED` (3 pieces, 6 m) at most, while
+     every post is within `STRAIGHT` (3 cm) of the box's line and the ground within
+     `LEVEL` (5 cm); runs of three from the rail's start, so every group makes the same
+     boxes. 16 m boxes (8 pieces, first tried) made a car glancing off the rail stop dead
+     at a box's end, 8 m ones made it bounce off; at 6 m it slides as along the pieces
+     (`a_car_slides_along_a_joined_guard_rail_as_along_its_pieces`, 5–30 degrees).
+     Gerach's boxes 1 767 144 -> 1 734 859; the motorway groups' fence boxes 30–45 %
+     fewer; no time saved (the lookups are the time), the tile a little quicker.
+  4. **The one path**, with **a budget that grows while our car waits** for the map
+     (`GROWS`, up to `BEHIND_BUDGET`, 8 ms; `Stats::behind`): without it the shot's car
+     was held some 300 frames more than on the thread (its DRIVE done at frame 2113
+     against 1815), with it some 220 (2031).
 - **Same answers**: every streamed-equals-whole and server-agreement test unchanged and
-  green on both commits (a group's boxes are sorted by key, so pieces' order doesn't
-  matter).
-- **Figures** (results in `step3*/` of the helpers' folder; `step3/motorway` is the
-  branch at 1 ms, `motorway-0.6ms` and `motorway-1.5ms-pieceguard` the tries):
-  - Baunach drive, main (3 runs): native unchanged (longest frame 4.4-4.9 ms, with a
-    batch 2.5-3.0); in the frame `stepped` 3.6-4.9 ms (3.1-3.9 before), 19-26 of ~900
-    frames over 2 ms. Branch: `stepped` 2.8-3.3 ms, the same share over 2 ms, longest
-    frame 4.9-6.3 ms (4.4-4.9 on the thread), with a batch 3.5-3.6.
-  - drives_across_groups: in the frame `stepped` 3.3 -> 2.7 ms (main), placed after
-    346 -> 328 frames; branch 3.0 ms, placed after 322 (310 on the thread).
-  - Motorway shot, branch at 1 ms (step 2 -> step 3): worst frame 42.8 -> 110.9 ms, p99
-    26.2 -> 23.2, mean 13.7 -> 14.3; `stream_map` a frame p99 0.75 -> 3.20 ms, worst
-    1.81 -> 5.12; streaming work a frame p99 5.68 -> 6.74, worst 16.5 -> 101.2, over 2 ms
-    147 -> 490; groups read on the frame 96 against 150 on the thread. At 0.6 ms: worst
-    102 ms, `stream_map` p99 2.38, 83 groups read.
-  - Unchanged on main: `step_cost` 177.7-178.2 µs, `a_full_grid_costs`, `map_memory`
-    (`into_groups` 1.58 s), `chunk_build_costs`, `stream_update_costs`,
-    `worker_memory`, `ground_cost` (same sum). The server binary's startup wasn't run
-    again (`into_groups` unchanged in `map_memory`).
+  green; the joined boxes are the whole map's on every group.
+- **Figures** (results in `step3-final*/` and `step3-final-tests/` of the helpers'
+  folder; `step3-final1` the one path without the growing budget, `step3-final2` a run
+  on a loaded host, all frames slow, not used):
+  - Motorway shot (step 2 -> now): worst `main app` frame 42.8 -> 65.9 ms (frame 367:
+    32.7 ms of it `visuals::add_car_meshes`, a traffic car's meshes, not streaming,
+    10.0 ms streaming; step 2's trace had that system at up to 40.8 ms too); the next
+    36.3, 34.1, 31.6 ms; p99 26.2 -> 24.8, mean 13.7 -> 14.9. Streaming work a frame
+    p99 5.68 -> 6.44 ms, worst 16.5 -> 12.0, over 2 ms 147 -> 462 frames, over 8 ms 7 ->
+    7. `stream_map` a frame p99 0.75 -> 3.30 ms, worst 1.81 -> 5.93 (lavapipe's load
+    stretches the 1 ms budget's steps). Groups read on the frame 93 (step 2: 150 on the
+    thread; the one path without growth 100). The car waited for the map about 220
+    frames more than on the thread at the shot's 3 m a frame (a car at 70 m/s and 60 fps
+    goes 1.2 m).
+  - Baunach drive (headless, one run): longest frame 5.6 ms, with a batch 3.6;
+    `stepped` 3.2 ms, 22 of 780 frames over 2 ms, `behind` 8.3 ms (the join).
+  - drives_across_groups: placed after 304 frames (322 on the branch, 310 on the
+    thread), `stepped` 2.5 ms, 2 of 115 frames over 2 ms.
+  - Unchanged: the server (`step_cost`, startup), `map_memory`, `chunk_build_costs`,
+    `stream_update_costs`, `worker_memory` (the code they measure is untouched but for
+    the fence boxes, which `guard_rail_costs` measures).
