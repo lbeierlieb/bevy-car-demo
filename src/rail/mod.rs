@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use crate::net::daytime::{DAY, GameClock};
 use crate::physics::collision::Obb;
 use crate::physics::rigid_body::RigidBody;
+use crate::terrain::stream::{ByGroup, Following};
 use crate::terrain::{RailLine, Terrain};
 use track::RAIL_TOP;
 
@@ -312,8 +313,9 @@ pub struct Closed {
     pub way: Vec2,
 }
 
-/// Keeps `Railway` for the map (on the server and in the game), worked out anew when
-/// the map changes.
+/// Keeps `Railway` for the map (on the server and in the game): the timetables worked
+/// out for each map, the level crossings as the road grid here has them (a streamed
+/// map's: only those of the line's segments a group came or went near again).
 pub struct RailPlugin;
 
 impl Plugin for RailPlugin {
@@ -323,15 +325,122 @@ impl Plugin for RailPlugin {
     }
 }
 
-fn keep_railway(terrain: Option<Res<Terrain>>, mut railway: ResMut<Railway>) {
-    if let Some(terrain) = terrain.filter(|t| t.is_changed()) {
-        *railway = Railway::new(&terrain);
+/// What `keep_railway` follows of the map's groups: per line, its segments by the groups
+/// round them and the crossings each found (`Terrain::segment_crossings`).
+#[derive(Default)]
+struct Kept {
+    following: Following,
+    lines: Vec<(ByGroup, Vec<Vec<crate::terrain::LevelCrossing>>)>,
+}
+
+/// How far round a segment of a line its crossings may look (m): more than the road
+/// grid's cells at its ends reach.
+const LOOKS: f32 = crate::terrain::stream::MARGIN;
+
+fn keep_railway(
+    terrain: Option<Res<Terrain>>,
+    mut railway: ResMut<Railway>,
+    mut kept: Local<Kept>,
+) {
+    let Some(terrain) = terrain else {
+        return;
+    };
+    if terrain.is_added() {
+        kept.following.forget();
+    }
+    let Some(followed) = kept.following.follow(&terrain) else {
+        return;
+    };
+    let kept = &mut *kept;
+    if followed.new {
+        railway.timetables = terrain.rail_lines.iter().map(Timetable::new).collect();
+        railway.crossings = vec![Vec::new(); terrain.rail_lines.len()];
+        kept.lines = (terrain.rail_lines.iter())
+            .map(|line| {
+                let boxes = (line.points.windows(2))
+                    .map(|w| (w[0].min(w[1]) - LOOKS, w[0].max(w[1]) + LOOKS));
+                let segments = line.points.len().saturating_sub(1);
+                (ByGroup::new(&terrain, boxes), vec![Vec::new(); segments])
+            })
+            .collect();
+    }
+    let changed: Vec<UVec2> = followed
+        .came
+        .iter()
+        .chain(&followed.went)
+        .copied()
+        .collect();
+    for (i, line) in terrain.rail_lines.iter().enumerate() {
+        let (by_group, found) = &mut kept.lines[i];
+        let redo = if followed.new {
+            (0..found.len()).collect()
+        } else {
+            by_group.touching(&changed)
+        };
+        if redo.is_empty() && !followed.new {
+            continue;
+        }
+        for k in redo {
+            found[k] = terrain.segment_crossings(line, k);
+        }
+        railway.crossings[i] = crate::terrain::gather_crossings(found);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A streamed map's groups coming and going in any order give the level crossings
+    /// that the groups here at the end give at once (and the whole map's where they're
+    /// all here).
+    #[test]
+    fn level_crossings_follow_the_groups_as_found_all_at_once() {
+        use crate::terrain::stream::change_groups;
+        use crate::terrain::stream::tests::{comings_and_goings, gerach, group_files, streamed};
+        let (whole, split) = gerach();
+        let railway = |terrain: Terrain| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, RailPlugin))
+                .insert_resource(terrain);
+            app.update();
+            app
+        };
+        let crossings = |app: &App| app.world().resource::<Railway>().crossings.clone();
+        // The groups along the line.
+        let mut pool: Vec<UVec2> = (whole.rail_lines.iter())
+            .flat_map(|line| line.points.iter().step_by(4))
+            .flat_map(|&p| whole.groups_near(p, 50.0))
+            .collect();
+        pool.sort_unstable_by_key(|g| (g.y, g.x));
+        pool.dedup();
+        let all = crossings(&railway(whole.clone()));
+        let total: usize = all.iter().map(Vec::len).sum();
+        assert!(total > 5, "{total} crossings");
+        for seed in 1..=3 {
+            let (batches, here) = comings_and_goings(&pool, 6, seed);
+            let mut app = railway(Terrain::from_layer(&split.layer).unwrap());
+            for (came, went) in &batches {
+                change_groups(app.world_mut(), &group_files(came), went).unwrap();
+                app.update();
+            }
+            let mine = crossings(&app);
+            let at_once = crossings(&railway(streamed(|g| here.contains(&g))));
+            let count: usize = mine.iter().map(Vec::len).sum();
+            println!("seed {seed}: {count} of {total} crossings");
+            assert_eq!(mine, at_once, "seed {seed}");
+            if seed > 1 {
+                continue;
+            }
+            // Then every group: the whole map's.
+            let rest: Vec<UVec2> = (whole.groups().into_iter())
+                .filter(|g| !here.contains(g))
+                .collect();
+            change_groups(app.world_mut(), &group_files(&rest), &[]).unwrap();
+            app.update();
+            assert_eq!(crossings(&app), all, "seed {seed}: all here");
+        }
+    }
 
     #[test]
     fn the_train_runs_there_and_back_by_the_clock() {

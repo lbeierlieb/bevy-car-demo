@@ -46,7 +46,7 @@ pub use file::fingerprint;
 pub use lots::Lot;
 pub use mesh::{FlatMesh, ground_color, hash};
 pub use patches::Patch;
-pub use rails::{LevelCrossing, RailLine};
+pub use rails::{LevelCrossing, RailLine, gather_crossings};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
 pub use road::{

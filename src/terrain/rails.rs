@@ -58,48 +58,62 @@ pub struct LevelCrossing {
     pub road: usize,
 }
 
+/// A line's level crossings in order along it, from those each of its segments found
+/// (`Terrain::segment_crossings`, in the segments' order): a road's two pieces meeting
+/// on the line are one.
+pub fn gather_crossings(found: &[Vec<LevelCrossing>]) -> Vec<LevelCrossing> {
+    let mut all: Vec<LevelCrossing> = found.iter().flatten().copied().collect();
+    all.sort_by(|a, b| a.along.total_cmp(&b.along));
+    all.dedup_by(|b, a| b.along - a.along < 5.0);
+    all
+}
+
 /// A road crossing a line this much above or below it doesn't meet it (a bridge) (m).
 const LEVEL: f32 = 1.5;
 
 impl Terrain {
     /// The roads for cars on the ground crossing `line` on the level, in order along it.
     pub fn level_crossings(&self, line: &RailLine) -> Vec<LevelCrossing> {
+        let found: Vec<_> = (0..line.points.len().saturating_sub(1))
+            .map(|k| self.segment_crossings(line, k))
+            .collect();
+        gather_crossings(&found)
+    }
+
+    /// Those crossing `line`'s segment `k` (from point `k` to the next), as found: what
+    /// the road grid has at its ends (`gather_crossings` puts them in order).
+    pub fn segment_crossings(&self, line: &RailLine, k: usize) -> Vec<LevelCrossing> {
         let mut found: Vec<LevelCrossing> = Vec::new();
-        for k in 0..line.points.len() - 1 {
-            let (a, b) = (line.points[k], line.points[k + 1]);
-            let mut near: Vec<(u32, u32)> = self.road_grid.near(a).collect();
-            near.extend(self.road_grid.near(b));
-            near.sort_unstable();
-            near.dedup();
-            for (r, i) in near {
-                let (r, i) = (r as usize, i as usize);
-                // (Past the roads: the corners.)
-                let Some(road) = self.roads.get(r) else {
-                    continue;
-                };
-                if !road.for_cars() || road.bridge {
-                    continue;
-                }
-                let (c, d) = (road.points[i], road.points[i + 1]);
-                let Some((t, u)) = crossing(a, b, c, d) else {
-                    continue;
-                };
-                let line_height = line.heights[k] + (line.heights[k + 1] - line.heights[k]) * t;
-                let road_height = road.heights[i] + (road.heights[i + 1] - road.heights[i]) * u;
-                if (line_height - road_height).abs() > LEVEL {
-                    continue;
-                }
-                let along = line.along[k] + t * (line.along[k + 1] - line.along[k]);
-                found.push(LevelCrossing {
-                    along,
-                    at: a.lerp(b, t),
-                    road: r,
-                });
+        let (a, b) = (line.points[k], line.points[k + 1]);
+        let mut near: Vec<(u32, u32)> = self.road_grid.near(a).collect();
+        near.extend(self.road_grid.near(b));
+        near.sort_unstable();
+        near.dedup();
+        for (r, i) in near {
+            let (r, i) = (r as usize, i as usize);
+            // (Past the roads: the corners.)
+            let Some(road) = self.roads.get(r) else {
+                continue;
+            };
+            if !road.for_cars() || road.bridge {
+                continue;
             }
+            let (c, d) = (road.points[i], road.points[i + 1]);
+            let Some((t, u)) = crossing(a, b, c, d) else {
+                continue;
+            };
+            let line_height = line.heights[k] + (line.heights[k + 1] - line.heights[k]) * t;
+            let road_height = road.heights[i] + (road.heights[i + 1] - road.heights[i]) * u;
+            if (line_height - road_height).abs() > LEVEL {
+                continue;
+            }
+            let along = line.along[k] + t * (line.along[k + 1] - line.along[k]);
+            found.push(LevelCrossing {
+                along,
+                at: a.lerp(b, t),
+                road: r,
+            });
         }
-        found.sort_by(|a, b| a.along.total_cmp(&b.along));
-        // A road's two pieces meeting on the line are one crossing.
-        found.dedup_by(|b, a| b.along - a.along < 5.0);
         found
     }
 
