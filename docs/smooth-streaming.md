@@ -215,6 +215,31 @@ share of the Baunach drive's frame (`town.py`: the parts' posing, transform prop
 visibility, `extract_meshes_for_gpu_building`, `prepared_mesh_producer`) before and
 after.
 
+### Step 4d: the ground under the wheels, and no catch-up spiral (added by the user)
+
+Found in a Chromium trace of the web build driving through Baunach (the deployed wasm's
+functions matched by their constants, not names): in runs of 140–180 ms frames, about
+85% of the main thread is our own car's physics steps, most of it the replay after the
+server's state (`reconcile`, "replay" in `src/net/predict.rs`), and about three quarters
+of a car step is `Terrain::ground` (finding each wheel's road and summing its
+`relief::Waves`). A slow frame leaves more fixed steps and a longer replay for the next
+one: rewinds and teleports. Firefox, a little quicker there, stays under the edge.
+Not the Worker (idle), GC or the GPU process.
+
+1. **Measure natively first**: `Terrain::ground`'s share of a car step and of the
+   replay in the Baunach drive (add spans or a cost test beside `ground_cost`).
+2. **A cheaper ground lookup**: e.g. each wheel's road from the step before tried first,
+   the waves' sums cheaper. The results stay the same to the bit (a test against the
+   old lookup over a drive), so the physics doesn't change; a hint kept outside the
+   physics state, or in `snapshot!` if it must be in it.
+3. **Bound the spiral**: a cap on fixed steps caught up in one frame and on a replay's
+   length; past them take the server's state as it is (snap) instead of replaying, never
+   stalling the frame (user's decision: never block). Check the replay test drives and
+   the net tests still pass.
+4. Measured: the Baunach drive's car step, replay and `main app` figures before and
+   after. The user can repeat the Chromium recording (DevTools, Performance) after the
+   deploy.
+
 ### Step 5: mesh uploads
 
 Measure whether frames where several chunks are spawned (meshes made into Bevy assets
@@ -756,4 +781,4 @@ result folders are gone; their figures are below.
 
 ## Next
 
-Steps 4b, 4c, 5, 6, in that order, each by a subagent, one after another.
+Steps 4b, 4c, 4d, 5, 6, in that order, each by a subagent, one after another.
