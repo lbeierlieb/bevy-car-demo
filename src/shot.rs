@@ -31,6 +31,7 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (preset, buildings_detail, water_detail, settings).chain(),
             );
+            app.add_systems(PreUpdate, time_of_day);
             app.add_systems(Last, (frame_times, census, slow_frames));
             app.add_systems(First, frame_start);
             app.add_systems(PreUpdate, drive.after(place_car));
@@ -1692,6 +1693,34 @@ fn settings(mut frame: Local<u32>, graphics: Option<ResMut<crate::graphics::Grap
                 *graphics = wanted;
             }
         }
+    }
+}
+
+/// TIME="night" (`day`, `dusk`, `night` or `server`): holds that time of day from the
+/// start in place of the server's (`grade::Fixed`; players can't); `TIME="night@100;
+/// server@108"` sets each at that frame instead.
+fn time_of_day(mut frame: Local<u32>, fixed: Option<ResMut<crate::grade::Fixed>>) {
+    use crate::grade::Look;
+    *frame += 1;
+    let (Ok(spec), Some(mut fixed)) = (std::env::var("TIME"), fixed) else {
+        return;
+    };
+    for one in spec.split(';') {
+        let (name, at) = match one.rsplit_once('@') {
+            Some((name, at)) => (name, at.parse::<u32>().expect("TIME: a frame")),
+            None => (one, 1),
+        };
+        if at != *frame {
+            continue;
+        }
+        fixed.0 = match name.trim() {
+            "day" => Some(Look::DAY),
+            "dusk" => Some(Look::DUSK),
+            "night" => Some(Look::NIGHT),
+            "server" => None,
+            other => panic!("TIME: day, dusk, night or server, not {other}"),
+        };
+        warn!("TIME {name} at frame {}", *frame);
     }
 }
 

@@ -1,15 +1,16 @@
 //! Post-processing and the time of day: a colour grade over the 3D view (one full-screen
 //! pass, `shaders/grade.wesl`) and the sun's and the sky light's colour and strength,
-//! for day, dusk, night, or a cycle through them with dawn, blended all the way, at its
-//! own pace or by the server's game clock (`net::daytime`).
+//! through day, dusk, night and dawn, blended all the way, by the server's game clock
+//! (`net::daytime`): players always see the server's time (user's decision). Before a
+//! server has told it (the start menu) the cycle runs at its own pace (`LOCAL_DAY`);
+//! only shots fix a time of day (`Fixed`).
 //!
 //! The day is graded like a modern spy thriller: cool, teal shadows against warm
 //! highlights, crushed blacks, a firm S-curve, a little less saturation, a teal sky.
 //! Night is "day for night" as in film (darker, bluer, washed out, the sky held down),
 //! with the sun turned into weak, cold moonlight so shadows fade. Off in the graphics
 //! settings, there's no pass, and the time of day is in the lights and the sky alone
-//! (`Look::ungraded`; the web starts with it off); with "Day and night" off it's always
-//! day. In a shop's scene
+//! (`Look::ungraded`; the web starts with it off). In a shop's scene
 //! (`car::Away`) it's always day, so the rooms stay lit.
 //!
 //! With post-processing the camera renders in HDR with bloom (stronger at night, for
@@ -40,7 +41,7 @@ use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
 
-use crate::graphics::{Graphics, TimeOfDay};
+use crate::graphics::Graphics;
 
 pub struct GradePlugin;
 
@@ -52,6 +53,7 @@ impl Plugin for GradePlugin {
             UniformComponentPlugin::<Grade>::default(),
         ))
         .init_resource::<Clock>()
+        .init_resource::<Fixed>()
         .init_resource::<Darkness>()
         .add_systems(PostUpdate, apply);
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
@@ -77,9 +79,8 @@ pub const SUN: f32 = 5_000.0;
 pub const AMBIENT: f32 = 250.0;
 
 /// How far through the day the cycle is (0..1: 0 sunrise, 0.25 noon, 0.5 sunset, 0.75
-/// midnight). Advanced by the frame's time over the day's length, so changing the length
-/// doesn't jump; set by the server's clock while the sky follows it (`TimeOfDay::Server`,
-/// once told), so the cycle chosen after goes on from there.
+/// midnight). Set by the server's clock once told; before that advanced by the frame's
+/// time over `LOCAL_DAY`.
 #[derive(Resource)]
 pub struct Clock(pub f32);
 
@@ -89,6 +90,14 @@ impl Default for Clock {
         Self(0.12)
     }
 }
+
+/// How long a day of the cycle takes before a server has told its clock (seconds).
+const LOCAL_DAY: f32 = 24.0 * 60.0;
+
+/// A time of day held in place of the cycle (the server's or the local one): only shots
+/// set it (`TIME` in `shot`); players always see the server's time (user's decision).
+#[derive(Resource, Default)]
+pub struct Fixed(pub Option<Look>);
 
 /// How dark it is (0 day, 1 night): how much `night`'s lamps and windows glow.
 #[derive(Resource, Default)]
@@ -402,16 +411,6 @@ impl Look {
             tint(self.sky, Self::DAY.sky),
         )
     }
-
-    /// The look for the setting, at that point of the cycle.
-    pub fn of(time: TimeOfDay, phase: f32) -> Self {
-        match time {
-            TimeOfDay::Day => Self::DAY,
-            TimeOfDay::Dusk => Self::DUSK,
-            TimeOfDay::Night => Self::NIGHT,
-            TimeOfDay::Server | TimeOfDay::Cycle => Self::cycle(phase),
-        }
-    }
 }
 
 /// Runs the clock (or takes the server's), puts the grade on the 3D camera (or takes it off with
@@ -424,6 +423,7 @@ fn apply(
     connection: Option<Res<crate::net::Connection>>,
     away: Option<Res<crate::car::Away>>,
     mut clock: ResMut<Clock>,
+    fixed: Res<Fixed>,
     mut darkness: ResMut<Darkness>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut clear: ResMut<ClearColor>,
@@ -436,18 +436,16 @@ fn apply(
         With<crate::camera::ChaseCamera>,
     >,
 ) {
-    let server = (connection.as_ref())
-        .and_then(|connection| connection.daytime)
-        .filter(|_| graphics.time_of_day == TimeOfDay::Server);
+    let server = (connection.as_ref()).and_then(|connection| connection.daytime);
     clock.0 = match server {
         Some(daytime) => daytime.phase(real.elapsed_secs_f64()),
-        None => (clock.0 + time.delta_secs() / (graphics.day_minutes as f32 * 60.0)).fract(),
+        None => (clock.0 + time.delta_secs() / LOCAL_DAY).fract(),
     };
     let away = away.is_some_and(|away| away.0);
-    let look = if graphics.day_night && !away {
-        Look::of(graphics.time_of_day, clock.0)
-    } else {
-        Look::DAY
+    let look = match fixed.0 {
+        _ if away => Look::DAY,
+        Some(look) => look,
+        None => Look::cycle(clock.0),
     };
     let (sun, light, sky) = if graphics.post {
         (look.sun, look.ambient, look.sky)

@@ -16,8 +16,8 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES, SPEED_FOVS};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, Blur, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles,
-    Preset as GraphicsPreset, RESOLUTIONS, Shadows, TimeOfDay, ViewDistance,
+    Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, Particles,
+    Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
@@ -1225,25 +1225,6 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         });
     }
     kit::toggle(ui, "Post-processing", &mut new.post);
-    kit::toggle(ui, "Day and night", &mut new.day_night);
-    if new.day_night {
-        kit::pick(
-            ui,
-            "Time of day",
-            &mut new.time_of_day,
-            &TimeOfDay::ALL,
-            |t| t.name().into(),
-        );
-        if new.time_of_day == TimeOfDay::Cycle {
-            kit::pick(
-                ui,
-                "Length of a day",
-                &mut new.day_minutes,
-                &DAY_LENGTHS,
-                |m| format!("{m} min"),
-            );
-        }
-    }
     kit::note(
         ui,
         "Shadows, multisampling, a far view and a high resolution cost the most. FXAA \

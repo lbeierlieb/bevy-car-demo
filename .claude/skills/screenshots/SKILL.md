@@ -150,6 +150,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   between, waiting where the map isn't here yet. `SLOWFRAMES=ms` logs every frame whose
   main schedule (the CPU's work outside rendering) took longer ("SLOW frame …") and the
   longest at the shot's frame. Recipe: "Measuring a drive" in `recipes.md`.
+- `TIME=day|dusk|night` holds that time of day from the start in place of the server's
+  (the game has no setting for it); `TIME="night@100;server@108"` at those frames
+  (`server`: the server's again). Without it the sky is the server's clock's.
 - `GRAPHICS="post off@100;post on@108"` sets graphics settings at those frames, as the
   menu would (lines of `graphics.cfg`, `,` apart for several at once; a warning line
   "GRAPHICS …" each). Recipe: "Graphics settings" in `recipes.md`.

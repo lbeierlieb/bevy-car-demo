@@ -6,7 +6,7 @@ description: Graphics settings and render resolution (src/graphics.rs, src/backd
 # Visuals
 
 All of this is local and cosmetic: nothing is sent to the server. Only the time of day
-can come from it ("Server time", below).
+comes from it ("Server time", below).
 
 In files of their own beside this one, read the one a task needs:
 
@@ -108,7 +108,7 @@ steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunk
 (`Graphics::NICEST`). `Graphics` (`graphics.cfg`) holds the settings, all applied live:
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
-`graphics::by_display`), post-processing and the time of day, tire smoke, dirt and
+`graphics::by_display`), post-processing, tire smoke, dirt and
 tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
@@ -124,7 +124,7 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 - **Presets** (user's decision: Lowest, Low, Medium, High; Lowest everything off at
   50 %; native defaults to High, the web to Low): `graphics::Preset`, what each sets is
   `Preset::applied`. A preset sets everything that costs frames, none of the taste
-  (vsync, the frame cap, showing it, day and night, the time of day, a day's length): a
+  (vsync, the frame cap, showing it, motion blur): a
   new setting belongs to one or the other. Nothing about the preset is saved: a file
   reads back as whatever preset it matches (`Preset::of`), else "Custom".
 - Comparing settings: `PRESET=… FRAMETIMES=60` in shots. On lavapipe MSAA is most of
@@ -193,15 +193,18 @@ the tonemapping (`grade::graded`, `src/shaders/grade.wesl`). The day is
 graded like a modern Bond film (user's decision). Uniform fields are `Vec4`s (WebGL 2
 padding).
 
-Settings: `post on|off`, `time day|dusk|night|cycle` (`TimeOfDay`), `day_length`
-(`DAY_LENGTHS`), `day_night on|off` (off: always day). The time of day works with
-post-processing off too (user's decision): `Look::ungraded`.
+Setting: `post on|off`. The time of day works with post-processing off too (user's
+decision): `Look::ungraded`.
 
-- **Server time** (`time server`, `TimeOfDay::Server`; the default, user's decision):
-  the cycle's looks at the server's game clock (`Connection::daytime`, see "The game
-  clock" in `src/net/CLAUDE.md`), the same for everyone there; `grade::Clock` is set from
-  it each frame, so choosing Cycle after goes on from there. Before a server has told it
-  (the start menu) it runs the local cycle. A saved file keeps the time it names.
+- **Server time** (user's decision: the game always follows the server's day and night,
+  no setting for it): the cycle's looks at the server's game clock
+  (`Connection::daytime`, see "The game clock" in `src/net/CLAUDE.md`), the same for
+  everyone there; `grade::Clock` is set from it each frame. Before a server has told it
+  (the start menu) the cycle runs on its own (`LOCAL_DAY`). The editors have no
+  `GradePlugin` (their own fixed light). An old `graphics.cfg`'s lines for the time of
+  day are ignored (`an_old_files_time_of_day_is_ignored`).
+- Shots alone hold a time of day (`grade::Fixed`, set by `TIME` in `shot.rs`; see the
+  `screenshots` skill).
 
 - A `grade::Look` per time of day is the grade plus the sun's and the ambient light's
   colour and strength; the cycle (`grade::Clock`) blends them. A look also tints the sky

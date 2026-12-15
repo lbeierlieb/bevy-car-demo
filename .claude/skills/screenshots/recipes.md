@@ -172,7 +172,7 @@ Keep one `DATA` folder: the car with its parts and the logs stay in `alone.db` t
 
 ## Water
 
-`PARKED=1`, 90 frames; the time of day from the config dir (see "Lamps"), `WATER=simple`
+`PARKED=1`, 90 frames; the time of day by `TIME` (see "Lamps"), `WATER=simple`
 or `detailed` (the graphics setting, saved: pass it each time).
 - A stream through a village: `EYE="2687,-4030,7,2687,-4055"`; close up along it
   `EYE="2680,-4042,2.5,2700,-4058"`; from above `EYE="2687,-4040,25,2687,-4048"`.
@@ -226,8 +226,8 @@ from 100: `post off`, `post on` (twice), `shadows off|low|medium|high`, `antiali
 off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
 `buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
 off|canopy|tufts`, `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
-`motion_blur low|off`, `antialiasing msaa`, `day_night off|on`, `time night|server`,
-`fps on|off`, `vsync off|on`, `frame_cap 30|off`, `day_length 4|24`. Lavapipe is Vulkan:
+`motion_blur low|off`, `antialiasing msaa`, `fps on|off`, `vsync off|on`, `frame_cap
+30|off`; beside it `TIME="night@…;server@…"`. Lavapipe is Vulkan:
 WebGL 2's limits aren't tried.
 
 ## Measuring a drive
@@ -243,7 +243,7 @@ The motorway: `DRIVE="30,150;2359,4398;5482,678"` (the sprint "Autobahn Kurz").
   Breitengüßbach, 900–1300 open country between: compare a span's ms a frame over those
   ranges (`tracy-csvexport -u`, filtered, never written whole to the RAM-backed disk),
   and the main app's per-frame median. 800 frames cover Baunach; at night with
-  `GRAPHICS="time night@100"` (the lanterns' lights).
+  `TIME="night@100"` (the lanterns' lights).
 - The sandbox's main app is mostly `STEP`'s twelve physics steps a frame and its town
   difference small; real hardware shows more (frames there are the user's traces).
 
@@ -266,15 +266,15 @@ the guard rail and the lane dashes blur, the car stays sharp. Frame times withou
   `crops::tests::crop_costs` prints roads through each crop and a coarse chunk half
   crop (a coarse field from above: `EYE="4752,-260,70,4752,-144"`).
 - Settings from the config dir (its car-sim/settings/graphics.cfg): `crops off|canopy|tufts`;
-  dusk `time dusk` and `post on`; WebGL 2 `WGPU_SETTINGS_PRIO=webgl2` with `view near`
+  dusk `TIME=dusk`; WebGL 2 `WGPU_SETTINGS_PRIO=webgl2` with `view near`
   and `crops canopy` (the web's).
 - Frame cost: "Show frame rate" (`fps on`) shows `STEP`'s time under `STEP`: leave
   `STEP` out to read lavapipe's.
 
 ## Lamps
 
-The time of day comes from the shot's config dir: settings/graphics.cfg with `time
-night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
+The time of day: `TIME=night` (or `day`, `dusk`; see `TIME` in `SKILL.md`), with
+post-processing on (the default preset's).
 - Braking from behind: `PARKED=1 CARCAM="0,1.6,-7"`, 60 frames, keys `s`.
 - Reversing: `TAPS="KeyQ@40"` (the car stands in neutral: Q is R; after `TRIM`'s car
   is there, by frame ~30);
@@ -288,10 +288,10 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
 - Traffic signalling: `SIGNALLING=1 TRAFFICCAM="9,2.4,0"`, 240 frames (the nearest car
   with an indicator on: by day the roadster turning right at the junction by the
   stream); the shot may fall in the blink's dark part (0.3 of 0.7 s): try a few frames
-  more with `STEP=0.05` (dusk config, 256 frames: a van signalling left).
+  more with `STEP=0.05` (`TIME=dusk`, 256 frames: a van signalling left).
 - Traffic's hazards: a car broken down on the motorway's shoulder at night:
   `TRAFFIC=60 BREAKDOWNS=1 HAZARDS=1 STEP=0.05 PLACE="4695.18,1486.42,150"
-  TRAFFICCAM="9,2.6,0,-5"`, 650 frames (night config dir; `BREAKDOWNS=1` breaks one down
+  TRAFFICCAM="9,2.6,0,-5"`, 650 frames (`TIME=night`; `BREAKDOWNS=1` breaks one down
   some 300 m off a few seconds after the car is on the motorway, in real time, so it
   needs the frames; `HAZARDS=1` keeps `TRAFFICCAM` to cars with both indicators on).
 - A car drawn while a ghost (bought on the dealer's marker), then driven off it:
@@ -334,7 +334,7 @@ opens with the focus on "Leave".
   choice: `TAPS="Enter@194;Enter@200;ArrowDown@206;ArrowDown@208;ArrowRight@212"`, 240
   frames (the first trim, with the note on lending); the barrier at (−2942, −1938) from the route's road
   `EYE="-2958,-1935,2,-2942,-1938.4"` (close: `EYE="-2949,-1934,1.6,-2942,-1938.4"`),
-  at night with the night config dir (see "Lamps"); the map with `;KeyM@236` added to
+  at night with `TIME=night`; the map with `;KeyM@236` added to
   `TAPS` (the keys argument `m` opens it too early: the marker then takes no Enter). In
   the race editor: the route copied from `assets/events.cfg` into a file, `BIN=races
   ARGS=<file> EDITCAM="-2968,-1930,18,-100,-30"`, 90 frames; with
@@ -368,7 +368,7 @@ after the start, the green 14–20 frames after it; keys `ew` with `KEYSHELD="23
 put first in and floor it about at the green (earlier: a red light), nothing steers or
 shifts up (the hint about the rev limiter shows). The timeslip in the lobby: 520
 frames with `KEYSHELD="262,330"` (the AI finishes, the round closes 20 s later). At
-night: a config dir whose `graphics.cfg` (in its car-sim/settings folder) says `time night` and `post on`.
+night: `TIME=night`.
 
 ## Villages
 
@@ -393,7 +393,7 @@ the old asset gives the box houses with the same binary (the shot's server reads
   `EYE="-1225,-985,45,-1285,-925"`; along its street `EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"`,
   close to a gable `EYE="-1262,-934,1.8,-1290,-926"`.
 - An L-shaped farmhouse and its yard from above: `EYE="2545,-4020,30,2572,-4050"`.
-- Lit windows at night: a night config dir (see "Lamps"), `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
+- Lit windows at night: `TIME=night`, `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
 - Rooftop panels on a survey roof: as in "Solar parks".
 - The onion-dome village's street: `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
 - More: find shapes by kind or footprint in `Terrain::shapes` (`Shape::building`,
@@ -423,8 +423,8 @@ BUILDINGS=detailed`; `EYE`'s seventh value aims up at them:
   kiosk by the railway: `EYE="-733,133,1.6,-736.6,142.1,0,1.5"`.
 - The wind turbine (none on the map: `TURBINE` puts one in the field beside the lattice
   mast): `TURBINE="-600,330" EYE="-420,120,1.7,-600,330,0,110"`; far off, its far
-  copy fading: `EYE="-600,-320,1.7,-600,330,0,80"`. Its lights at night: a night
-  config dir (see "Lamps") and `STEP=0.05`, 124 frames lit, 136 dark (the blink).
+  copy fading: `EYE="-600,-320,1.7,-600,330,0,80"`. Its lights at night: `TIME=night`
+  and `STEP=0.05`, 124 frames lit, 136 dark (the blink).
 - More: list the things of kinds from `format::thing::TALL` on as in "Objects by the
   way".
 
@@ -486,7 +486,7 @@ frames (fewer and the first shot after a build still shows "Starting"), from abo
   `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
 - The village east: `EYE="1915,735,45,1957,800"`, street `EYE="1953.9,769.8,1.8,1959.2,841.0,1"`.
 - Sidewalks both sides: `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
-- Street lanterns at night: a night config dir (see "Lamps"), `EYE="2991,-252.8,1.7,
+- Street lanterns at night: `TIME=night`, `EYE="2991,-252.8,1.7,
   3033.4,-267.7,1"`; `CAR_SIM_NO_STREET_LIGHTS=1` leaves the pool of lights out, with
   `FRAMETIMES=100` to compare.
 - A back garden with a patio, shed, trampolines, a washing line and firewood (the
@@ -533,12 +533,11 @@ it: `TRAFFIC=60 PLACE="11250,-9480,150" EYE="11050,-9430,30,11095,-9484"`, 500 f
 queues wait at the entries while the ring flows. The busiest signalled junction (and a
 second one 25 m off its east leg): `PLACE="3150,4450,150" EYE="2955,4440,14,2990,4405"`
 (lights from close: `EYE="2962,4385,7,2992,4414"`); cars in the frame are luck, `BRAKING=1
-TRAFFICCAM="11,3.5,0"` follows one braking (often for a light). At night with the night
-config dir (see "Lamps").
+TRAFFICCAM="11,3.5,0"` follows one braking (often for a light). At night with `TIME=night`.
 
 ## Road markings
 
-90 frames each; day or night by the config dir (see "Lamps"). Driver's height `EYE`
+90 frames each; day or night by `TIME` (see "Lamps"). Driver's height `EYE`
 with the lane snap, chase view `PLACE`:
 - A country road (primary, a crossing with mouth dashes):
   `EYE="2999.59,1025.69,1.3,2985,1080,1"`, `PLACE="2999.59,1025.69,20"`.
@@ -585,7 +584,7 @@ The fields' classes and the ground's tint from the aerial photo (see "Fields" in
 also with `CAR_SIM_TINT=off` to compare; before and after a bake change: the old asset
 as in "Houses". Farmland from above `EYE="1560,-1100,70,1660,-1000"`; a split polygon's
 strips from higher `EYE="3850,-1550,90,4100,-1300"`; a road through fields at eye height
-`EYE="4100,-1180,1.6,3700,-1000,1"` (dusk: a config dir with `time dusk` and `post on`);
+`EYE="4100,-1180,1.6,3700,-1000,1"` (dusk: `TIME=dusk`);
 gardens at a village's edge `EYE="-1150,-1060,40,-1260,-950"`. The bake draws the photo
 beside the classes for any window (`BAKE_FIELDS`, "Fields").
 
@@ -593,7 +592,7 @@ beside the classes for any window (`BAKE_FIELDS`, "Fields").
 
 A primary road south of a crossroads (`TRAFFIC=0`, posts every 50 m both sides): one
 close by day `EYE="2978.5,1094,1.0,2975.85,1100.69"` (60 frames; its rectangle faces
-southbound traffic); at night (the night config, see "Lamps") in the chase view with
+southbound traffic); at night (`TIME=night`) in the chase view with
 the next posts' reflectors ahead `PLACE="2982,1125,150"`, 220 frames.
 
 ## Bridges

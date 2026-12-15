@@ -112,49 +112,6 @@ impl ViewDistance {
     }
 }
 
-/// The time of day (the lights, the sky and, with post-processing, the colour grade).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TimeOfDay {
-    /// The server's game clock (`net::daytime`), the same for everyone there; the default
-    /// (user's decision). Before a server has told it: the cycle.
-    Server,
-    Day,
-    Dusk,
-    Night,
-    /// Dawn, day, dusk and night in turn, blended, a day in `Graphics::day_minutes`.
-    Cycle,
-}
-
-impl TimeOfDay {
-    pub const ALL: [Self; 5] = [
-        Self::Server,
-        Self::Day,
-        Self::Dusk,
-        Self::Night,
-        Self::Cycle,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Server => "Server time",
-            Self::Day => "Day",
-            Self::Dusk => "Dusk",
-            Self::Night => "Night",
-            Self::Cycle => "Cycle",
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Server => "server",
-            Self::Day => "day",
-            Self::Dusk => "dusk",
-            Self::Night => "night",
-            Self::Cycle => "cycle",
-        }
-    }
-}
-
 /// How much the tires throw up: smoke, dust, mud (`spray`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Particles {
@@ -290,8 +247,8 @@ impl Crops {
 
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// in the wind), none of what's taste (vsync, the frame rate limit and showing it, day
-/// and night, the time of day, a day's length, motion blur).
+/// in the wind), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
     Lowest,
@@ -392,9 +349,6 @@ impl Preset {
     }
 }
 
-/// The lengths of a day in the cycle offered (minutes).
-pub const DAY_LENGTHS: [u32; 5] = [4, 12, 24, 48, 96];
-
 /// The frame rate limits offered (frames per second; none: as fast as it goes).
 pub const FRAME_CAPS: [Option<u32>; 6] = [None, Some(30), Some(60), Some(90), Some(120), Some(144)];
 
@@ -425,11 +379,6 @@ pub struct Graphics {
     pub show_fps: bool,
     /// The colour grade pass (`grade`).
     pub post: bool,
-    /// Whether the time of day changes the picture and the lights (off: always day).
-    pub day_night: bool,
-    pub time_of_day: TimeOfDay,
-    /// How long a day of the cycle takes (minutes).
-    pub day_minutes: u32,
     /// Tire smoke, dust and mud.
     pub particles: Particles,
     /// Houses simple or detailed near the camera.
@@ -467,9 +416,6 @@ impl Graphics {
         frame_cap: None,
         show_fps: false,
         post: true,
-        day_night: true,
-        time_of_day: TimeOfDay::Server,
-        day_minutes: 24,
         particles: Particles::High,
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
@@ -509,20 +455,6 @@ impl Graphics {
                 }
                 ("post", "on") => graphics.post = true,
                 ("post", "off") => graphics.post = false,
-                ("day_night", "on") => graphics.day_night = true,
-                ("day_night", "off") => graphics.day_night = false,
-                ("time", key) => {
-                    if let Some(&time) = TimeOfDay::ALL.iter().find(|t| t.key() == key) {
-                        graphics.time_of_day = time;
-                    }
-                }
-                ("day_length", minutes) => {
-                    if let Ok(minutes) = minutes.parse()
-                        && DAY_LENGTHS.contains(&minutes)
-                    {
-                        graphics.day_minutes = minutes;
-                    }
-                }
                 ("particles", key) => {
                     if let Some(&p) = Particles::ALL.iter().find(|p| p.key() == key) {
                         graphics.particles = p;
@@ -593,9 +525,6 @@ impl Graphics {
         let vsync = if self.vsync { "on" } else { "off" };
         let fps = if self.show_fps { "on" } else { "off" };
         let post = if self.post { "on" } else { "off" };
-        let time = self.time_of_day.key();
-        let day_night = if self.day_night { "on" } else { "off" };
-        let day = self.day_minutes;
         let particles = self.particles.key();
         let buildings = self.buildings.key();
         let water = self.water.key();
@@ -606,8 +535,8 @@ impl Graphics {
         let resolution = self.resolution.map_or("display".into(), |p| p.to_string());
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
-             vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
-             time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
+             vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
+             particles {particles}\nbuildings {buildings}\n\
              water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n"
         )
     }
@@ -1051,9 +980,6 @@ mod tests {
             frame_cap: Some(60),
             show_fps: true,
             post: false,
-            day_night: false,
-            time_of_day: TimeOfDay::Night,
-            day_minutes: 48,
             particles: Particles::Low,
             buildings: Buildings::Simple,
             water: Buildings::Simple,
@@ -1092,20 +1018,18 @@ mod tests {
         assert_eq!(Graphics::parse(&old), graphics);
     }
 
-    /// The sky follows the server's clock unless a saved file chose otherwise.
+    /// The time of day is no setting (players always see the server's, user's decision):
+    /// an old file's lines for it are ignored, the rest still read.
     #[test]
-    fn the_time_of_day_reads_back_and_defaults_to_the_servers() {
-        assert_eq!(Graphics::default().time_of_day, TimeOfDay::Server);
-        assert_eq!(Graphics::parse("").time_of_day, TimeOfDay::Server);
-        for time_of_day in TimeOfDay::ALL {
-            let graphics = Graphics {
-                time_of_day,
-                ..Graphics::NICEST
-            };
-            assert_eq!(Graphics::parse(&graphics.text()), graphics);
-        }
-        assert_eq!(Graphics::parse("time cycle").time_of_day, TimeOfDay::Cycle);
-        assert_eq!(Graphics::parse("time night").time_of_day, TimeOfDay::Night);
+    fn an_old_files_time_of_day_is_ignored() {
+        let graphics = Graphics {
+            shadows: Shadows::Low,
+            post: false,
+            ..Graphics::NICEST
+        };
+        let old = "shadows low\npost off\nday_night off\ntime night\nday_length 48\n";
+        assert_eq!(Graphics::NICEST.with(old), graphics);
+        assert!(!graphics.text().contains("time"));
     }
 
     /// A preset sets everything that costs frames and nothing that's taste; settings at a
@@ -1125,9 +1049,6 @@ mod tests {
             vsync: false,
             frame_cap: Some(60),
             show_fps: true,
-            day_night: false,
-            time_of_day: TimeOfDay::Dusk,
-            day_minutes: 96,
             motion_blur: Blur::High,
             ..Graphics::NICEST
         };
@@ -1140,9 +1061,6 @@ mod tests {
                 vsync: false,
                 frame_cap: Some(60),
                 show_fps: true,
-                day_night: false,
-                time_of_day: TimeOfDay::Dusk,
-                day_minutes: 96,
                 motion_blur: Blur::High,
                 ..graphics
             };
