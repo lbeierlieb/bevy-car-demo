@@ -684,7 +684,7 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   traffic lights' heads and cycles, the parking spots; the power supports' ground goes
   into the layer's lines). The scenery's road markings are made once, from the layer, so
   nothing they need may come from the groups
-  (`a_streamed_maps_chunks_built_here_are_the_whole_maps` checks every chunk spawned). A consumer that needs the whole map asks `Terrain::overview` and, on a
+  (`a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps` checks every chunk spawned). A consumer that needs the whole map asks `Terrain::overview` and, on a
   whole map, works it out itself (`map::houses`, `things::tall::list`,
   `audio::ambience::churches`, `lights::Signalling`, `traffic::parked`'s `spots_of`)
   (`the_layer_carries_what_the_game_needs_of_the_whole_map`). Something new of that
@@ -692,8 +692,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
 - **The game's side** (which groups, when, fetched how, the car held where they aren't
   here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. Natively it changes
   a clone of the map on a thread, on the web a few steps a frame, and puts it in place
-  (`stream::put_changed`); on the web the Worker that builds the chunk meshes gets the same
-  files into a map of its own (`Terrain::drawn_only`; see "The map's chunks" in the
+  (`stream::put_changed`); the builder of the chunk meshes (natively a thread, on the web
+  the Worker) gets the same files into a map of its own (`Terrain::drawn_only`; see "The map's chunks" in the
   `visuals` skill).
 - **Groups coming and going**: `stream::change_groups` (the world's terrain's
   `Terrain::change_groups`, evicting and adding at once, then the parked cars put back
@@ -710,7 +710,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
   Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
-  `Parts` made again (sharing the road-only parts), its chunks of groups gone despawned;
+  chunks of groups gone despawned (its `Parts` are made again in the builder, off the
+  main thread, sharing the road-only parts);
   the edge barricades drawn again (those whose ground is here); the parked cars; the
   shops' and events' markers set down where their ground was missing set down again once
   the ground under them is here (`shops::Missed`: only those), event objects likewise; the

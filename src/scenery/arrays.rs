@@ -1,12 +1,9 @@
 //! A chunk's built meshes as plain bytes and back (`write_built`, `read_built`): how the
-//! web's Worker hands a chunk it built to the main thread (`worker`), one buffer it
-//! transfers. Every mesh's attributes and indices as they are, to the bit (the native
-//! tests round-trip Gerach's chunks), with a list of indices that only counts up
-//! (`FlatMesh`'s and the others') sent as its length. Reading never panics: a damaged
+//! chunks' builder hands a chunk it built to the main thread (`worker`), one buffer (the
+//! web's Worker transfers it). Every mesh's attributes and indices as they are, to the
+//! bit (the native tests round-trip Gerach's chunks), with a list of indices that only
+//! counts up (`FlatMesh`'s and the others') sent as its length. Reading never panics: a damaged
 //! buffer is an error.
-
-// (Natively only the tests write chunks: the Worker's are the web's.)
-#![cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};

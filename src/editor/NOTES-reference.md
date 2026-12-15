@@ -284,17 +284,17 @@ on the motorway fetched the layer (7.41 MB) and 4 groups (0.55 MB) before the ca
 placed (`HOLD`, 50 m); the 9 batches took some 300 ms of work together on their thread
 (the motorway's guard rails sample the ground every 2 m: a group's obstacles 5–18 ms
 there) and under 1 ms each on the frame (`stream::put_changed`; the scenery's
-`Parts::again` the frame after comes on top natively). Stepped in the frame as on the
+`Parts::again` is the builder's, off the frame). Stepped in the frame as on the
 web (`a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`), no frame's steps
 took over 3 ms natively (the budget's 1 ms and the step that passes it: a group's
 obstacles are made a piece at a time, a file inflated a piece at a time; the web about
 1.5–2.5 times: 4.5–7.5 ms, an estimate).
 
-**The web's Worker** (`scenery::worker`; natively a `worker::Builder`, `worker_memory`,
+**The chunks' builder** (`scenery::worker`, the web's Worker, natively a thread; `worker_memory`,
 ignored, release-dev; wasm32 within a few %): the layer and its parts 57 MiB held, 153
 MiB at its peak (`from_layer`'s: the wasm heap keeps it), 0.9 s; the 25 groups within the
 load ring and their parts again 9.5 MiB more (19 at the peak), 38 ms; a village chunk's
-build 18 ms, 4.8 MB handed back. The main thread keeps no `Parts` then (some 12 MiB and
+build 18 ms, 4.8 MB handed back. The main thread keeps no `Parts` (some 12 MiB and
 more per group). A chunk as arrays (`a_chunk_written_as_arrays_reads_back_the_same`,
 every 40th group's chunks): 1.3 MB on average, written in 0.5 ms, read in 0.15 ms (on
 the main thread, besides copying it in from the transferred buffer).

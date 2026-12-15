@@ -1,22 +1,23 @@
-//! The web's Worker building chunk meshes off the main thread (see "The map's chunks" in
-//! the `visuals` skill): the same wasm module started a second time in a Web Worker
-//! (`web/worker.js`, given the compiled module by `web/index.html`), with no Bevy app,
-//! only a `Builder`. The main thread hands it the map as it streams it (`ToWorker::Layer`,
-//! `ToWorker::Groups`: the same files, into a map of its own drawn from only,
-//! `Terrain::drawn_only`, and its own `Parts`) and asks for chunks (`ToWorker::Build`,
+//! The builder of the map's chunk meshes, off the main thread (see "The map's chunks" in
+//! the `visuals` skill): the same code and messages on every platform. On the web it's
+//! the same wasm module started a second time in a Web Worker (`web/worker.js`, given the
+//! compiled module by `web/index.html`), with no Bevy app, only a `Builder`; natively a
+//! thread of its own (`native`), building a few chunks side by side. The main thread
+//! hands it the map as it streams it (`ToWorker::Layer`, `ToWorker::Groups`: the same
+//! files, into a map of its own drawn from only, `Terrain::drawn_only`, and its own
+//! `Parts`, made again there after each batch) and asks for chunks (`ToWorker::Build`,
 //! the camera's place and the graphics options with each); it hands back each chunk's
-//! meshes as one transferred buffer (`FromWorker::Built`, `arrays`), which the main thread
-//! spawns as a chunk built on its own pool would be (`scenery::stream`).
+//! meshes as one buffer (`FromWorker::Built`, `arrays`; on the web transferred), which
+//! the main thread spawns (`scenery::stream`). A map read whole (natively only: the
+//! editors, the game's empty start, the tests) is handed over as it is
+//! (`Builders::whole`), not as files.
 //!
 //! The fetching stays on the main thread (`net::map_stream`): where the map is wanted
 //! (the car, a watched one, the prediction holding) is the main thread's to know, and a
 //! fetch costs it nothing but the bytes, which it needs anyway for the physics.
 //!
-//! What's platform-free here (the messages, `Builder`) runs natively in the tests, a
-//! `Builder` in place of the Worker (`Remote`); only the JavaScript glue is the web's.
-
-// (Natively only the tests have a Worker: `InPlace`.)
-#![cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+//! The tests also stand a `Builder` on the main thread in for it (`InPlace`), every
+//! message written and read.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -218,6 +219,22 @@ pub(super) struct Builder {
     generation: u32,
 }
 
+/// A chunk's build, ready to run (on any thread: `Builder::begin`).
+struct Job {
+    generation: u32,
+    index: usize,
+    options: Options,
+    outlines: Outlines,
+    parts: Arc<Parts>,
+}
+
+impl Job {
+    fn run(&mut self) -> Built {
+        let outlines = std::mem::take(&mut self.outlines);
+        build_chunk(&self.parts, self.index, self.options, outlines)
+    }
+}
+
 impl Builder {
     /// Takes a message (to do with `work`); a `Clear` at once.
     pub(super) fn take(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -281,7 +298,10 @@ impl Builder {
                     return Some(FromWorker::Problem(format!("The map's groups: {why}")));
                 }
                 self.revision = revision;
-                let parts = Parts::again(self.parts.as_deref(), terrain);
+                let parts = {
+                    let _span = crate::profile_span!("scenery's parts again");
+                    Parts::again(self.parts.as_deref(), terrain)
+                };
                 self.parts = Some(Arc::new(parts));
                 self.outlines.retain(|index| terrain.chunk_resident(index));
                 say(&format!(
@@ -293,60 +313,145 @@ impl Builder {
                 ));
                 None
             }
-            ToWorker::Build {
-                generation,
-                revision: _,
-                index,
-                detailed,
-                crops,
-                eye,
-                unload,
-            } => {
-                if generation < self.generation {
-                    return None;
+            build @ ToWorker::Build { .. } => match self.begin(build) {
+                Ok(mut job) => {
+                    let built = job.run();
+                    Some(self.end(job, built))
                 }
-                let index = index as usize;
-                let missed = |revision| FromWorker::Built {
-                    generation,
-                    revision,
-                    index: index as u32,
-                    built: Built {
-                        origin: Vec3::ZERO,
-                        meshes: Vec::new(),
-                        outlines: Default::default(),
-                        missed: true,
-                    },
-                };
-                let (Some(terrain), Some(parts)) = (&self.terrain, &self.parts) else {
-                    return Some(missed(self.revision));
-                };
-                if index >= terrain.chunk_count()
-                    || !terrain.has_chunk(index)
-                    || !parts.ready(index)
-                {
-                    return Some(missed(self.revision));
-                }
-                self.outlines.retain(|c| {
-                    let (lo, hi) = terrain.chunk_bounds(c);
-                    ((lo + hi) / 2.0).distance(eye) < unload
-                });
-                let options = Options { detailed, crops };
-                let around = self.outlines.around(terrain, index);
-                let mut built = build_chunk(parts, index, options, around);
-                self.outlines.merge(std::mem::take(&mut built.outlines));
-                if built.missed {
-                    // (Not spawned: no need to hand its meshes over.)
-                    return Some(missed(self.revision));
-                }
-                Some(FromWorker::Built {
-                    generation,
-                    revision: self.revision,
-                    index: index as u32,
-                    built,
-                })
-            }
+                Err(reply) => reply,
+            },
             ToWorker::Clear { .. } => None,
         }
+    }
+
+    /// A map read whole, as it is (natively: `Builders::whole`): a map of its own from it,
+    /// everything asked before dropped.
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    pub(super) fn whole(&mut self, mut terrain: Terrain) {
+        let start = bevy::platform::time::Instant::now();
+        terrain.obstacles = Default::default();
+        self.queue.clear();
+        self.parts = Some(Arc::new(Parts::new(&terrain)));
+        self.revision = terrain.revision();
+        self.terrain = Some(terrain);
+        self.outlines.clear();
+        say(&format!(
+            "The chunks' builder is on a map read whole ({:.2} s)",
+            start.elapsed().as_secs_f32()
+        ));
+    }
+
+    /// A chunk's build asked for (`ToWorker::Build`), ready to run on any thread; or what
+    /// to hand back at once (its chunk not here, or not all it needs known), if anything
+    /// (an older generation's: nothing).
+    fn begin(&mut self, message: ToWorker) -> Result<Job, Option<FromWorker>> {
+        let ToWorker::Build {
+            generation,
+            revision: _,
+            index,
+            detailed,
+            crops,
+            eye,
+            unload,
+        } = message
+        else {
+            return Err(None);
+        };
+        if generation < self.generation {
+            return Err(None);
+        }
+        let index = index as usize;
+        let (Some(terrain), Some(parts)) = (&self.terrain, &self.parts) else {
+            return Err(Some(self.missed(generation, index)));
+        };
+        if index >= terrain.chunk_count() || !terrain.has_chunk(index) || !parts.ready(index) {
+            return Err(Some(self.missed(generation, index)));
+        }
+        self.outlines.retain(|c| {
+            let (lo, hi) = terrain.chunk_bounds(c);
+            ((lo + hi) / 2.0).distance(eye) < unload
+        });
+        Ok(Job {
+            generation,
+            index,
+            options: Options { detailed, crops },
+            outlines: self.outlines.around(terrain, index),
+            parts: parts.clone(),
+        })
+    }
+
+    /// What to hand back of `job`, built (`built`): the crops' outlines it made kept.
+    fn end(&mut self, job: Job, mut built: Built) -> FromWorker {
+        self.outlines.merge(std::mem::take(&mut built.outlines));
+        if built.missed {
+            // (Not spawned: no need to hand its meshes over.)
+            return self.missed(job.generation, job.index);
+        }
+        FromWorker::Built {
+            generation: job.generation,
+            revision: self.revision,
+            index: job.index as u32,
+            built,
+        }
+    }
+
+    /// Chunk `index` not built: it needed a chunk that isn't here, or a part of it isn't
+    /// known yet.
+    fn missed(&self, generation: u32, index: usize) -> FromWorker {
+        FromWorker::Built {
+            generation,
+            revision: self.revision,
+            index: index as u32,
+            built: Built {
+                origin: Vec3::ZERO,
+                meshes: Vec::new(),
+                outlines: Default::default(),
+                missed: true,
+            },
+        }
+    }
+
+    /// Natively: as `work`, but up to `threads` chunks' builds next in the queue side by
+    /// side (each on a thread of its own, the first on this one), what to hand back of
+    /// each.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn work_side_by_side(&mut self, threads: usize) -> Vec<FromWorker> {
+        let mut out = Vec::new();
+        let mut jobs = Vec::new();
+        while jobs.len() < threads && matches!(self.queue.front(), Some(ToWorker::Build { .. })) {
+            let build = self.queue.pop_front().expect("a build");
+            match self.begin(build) {
+                Ok(job) => jobs.push(job),
+                Err(reply) => out.extend(reply),
+            }
+        }
+        if jobs.is_empty() {
+            return out.into_iter().chain(self.work()).collect();
+        }
+        let built: Vec<Built> = std::thread::scope(|scope| {
+            let (first, others) = jobs.split_first_mut().expect("a job");
+            let others: Vec<_> = (others.iter_mut())
+                .map(|job| {
+                    std::thread::Builder::new()
+                        .name("chunk builder".into())
+                        .spawn_scoped(scope, move || job.run())
+                        .expect("couldn't start a thread")
+                })
+                .collect();
+            let mut built = vec![first.run()];
+            for thread in others {
+                built.push(
+                    thread
+                        .join()
+                        .unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                );
+            }
+            built
+        });
+        for (job, built) in jobs.into_iter().zip(built) {
+            out.push(self.end(job, built));
+        }
+        out
     }
 }
 
@@ -358,17 +463,23 @@ fn say(what: &str) {
     debug!("{what}");
 }
 
-/// Where chunks are built other than on this thread's pool (the web's Worker; in tests a
-/// `Builder` in place of it): messages posted to it (`ToWorker`, written), and what came
-/// back so far.
+/// Where chunks are built (the web's Worker, natively a thread, in tests also a `Builder`
+/// in place of it): messages posted to it (`ToWorker`, written), and what it handed back.
 pub trait Remote: Send + Sync + 'static {
     fn post(&self, message: Vec<u8>);
-    /// What came back since (`FromWorker`, written), until `budget` seconds have gone on
-    /// taking it in (at least one).
-    fn replies(&self, budget: f32) -> Vec<Vec<u8>>;
+    /// A map read whole handed over as it is (natively; the web has none).
+    fn whole(&self, _terrain: &Terrain) {}
+    /// The next thing it handed back (`FromWorker`, written), if any.
+    fn reply(&self) -> Option<Vec<u8>>;
+    /// The next thing it hands back, waiting for it up to `timeout` seconds where this
+    /// thread can wait (natively); none if it can't.
+    fn wait(&self, _timeout: f32) -> Option<Vec<u8>> {
+        None
+    }
 }
 
-/// The Worker chunks are built by, if there is one (the web's page started it).
+/// The builder chunks are built by (natively the scenery's thread, `native::start`; on
+/// the web the Worker the page started, if it did).
 #[derive(Resource, Clone)]
 pub struct Builders(pub Arc<dyn Remote>);
 
@@ -376,9 +487,14 @@ impl Builders {
     pub(crate) fn tell(&self, message: &ToWorker) {
         self.0.post(message.write());
     }
+
+    /// Hands it `terrain`, a map read whole (not streamed: no files to tell it).
+    pub(crate) fn whole(&self, terrain: &Terrain) {
+        self.0.whole(terrain);
+    }
 }
 
-/// Tells the world's Worker (if any) `message`.
+/// Tells the world's builder (if any) `message`.
 pub(crate) fn tell(world: &World, message: &ToWorker) {
     if let Some(builders) = world.get_resource::<Builders>() {
         builders.tell(message);
@@ -395,19 +511,157 @@ pub(super) struct InPlace {
 }
 
 #[cfg(test)]
-impl Remote for InPlace {
-    fn post(&self, message: Vec<u8>) {
-        let mut builder = self.builder.lock().unwrap();
-        builder.take(&message).expect("a message the Worker reads");
+impl InPlace {
+    fn work(&self, builder: &mut Builder) {
         while builder.busy() {
             if let Some(reply) = builder.work() {
                 self.out.lock().unwrap().push_back(reply.write());
             }
         }
     }
+}
 
-    fn replies(&self, _: f32) -> Vec<Vec<u8>> {
-        self.out.lock().unwrap().drain(..).collect()
+#[cfg(test)]
+impl Remote for InPlace {
+    fn post(&self, message: Vec<u8>) {
+        let mut builder = self.builder.lock().unwrap();
+        builder.take(&message).expect("a message the Worker reads");
+        self.work(&mut builder);
+    }
+
+    fn whole(&self, terrain: &Terrain) {
+        let mut builder = self.builder.lock().unwrap();
+        builder.whole(terrain.clone());
+        self.work(&mut builder);
+    }
+
+    fn reply(&self) -> Option<Vec<u8>> {
+        self.out.lock().unwrap().pop_front()
+    }
+}
+
+/// Natively the builder is a thread of its own, building up to `threads()` chunks side by
+/// side (as many as bevy's async compute threads, which built them before).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod native {
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use bevy::prelude::*;
+
+    use super::{Builder, Builders, Remote};
+    use crate::terrain::Terrain;
+
+    /// How many chunks it builds side by side: a quarter of the cores, 1 to 4 (bevy's
+    /// async compute threads).
+    fn threads() -> usize {
+        (std::thread::available_parallelism().map_or(1, |n| n.get()) / 4).clamp(1, 4)
+    }
+
+    /// How many chunks are asked of it at a time: one more than it builds side by side,
+    /// so it has the next ready.
+    pub(in crate::scenery) fn in_flight() -> usize {
+        threads() + 1
+    }
+
+    /// What the main thread hands it.
+    enum In {
+        Message(Vec<u8>),
+        Whole(Box<Terrain>),
+    }
+
+    /// The main thread's side of it.
+    struct Thread {
+        to: Sender<In>,
+        from: Mutex<Receiver<Vec<u8>>>,
+    }
+
+    /// Starts the builder's thread (it ends with its `Builders`).
+    pub(in crate::scenery) fn start() -> Builders {
+        let (to, inbox) = channel();
+        let (outbox, from) = channel();
+        let threads = threads();
+        std::thread::Builder::new()
+            .name("chunk builder".into())
+            .spawn(move || run(inbox, outbox, threads))
+            .expect("couldn't start the chunks' builder");
+        Builders(Arc::new(Thread {
+            to,
+            from: Mutex::new(from),
+        }))
+    }
+
+    /// The builder's thread: whatever came first (waiting while there's nothing to do),
+    /// then the next thing asked (a few builds side by side), until the main thread's side
+    /// is gone.
+    fn run(inbox: Receiver<In>, outbox: Sender<Vec<u8>>, threads: usize) {
+        let mut builder = Builder::default();
+        let take = |builder: &mut Builder, message: In| match message {
+            In::Message(bytes) => {
+                if let Err(why) = builder.take(&bytes) {
+                    error!("The chunks' builder: {why}");
+                }
+            }
+            In::Whole(terrain) => builder.whole(*terrain),
+        };
+        loop {
+            if !builder.busy() {
+                match inbox.recv() {
+                    Ok(message) => take(&mut builder, message),
+                    Err(_) => return,
+                }
+            }
+            loop {
+                match inbox.try_recv() {
+                    Ok(message) => take(&mut builder, message),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
+            for reply in builder.work_side_by_side(threads) {
+                if outbox.send(reply.write()).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+
+    const STOPPED: &str = "The chunks' builder stopped (see above)";
+
+    impl Thread {
+        fn send(&self, message: In) {
+            self.to.send(message).expect(STOPPED);
+        }
+    }
+
+    impl Remote for Thread {
+        fn post(&self, message: Vec<u8>) {
+            self.send(In::Message(message));
+        }
+
+        fn whole(&self, terrain: &Terrain) {
+            let mut terrain = terrain.clone();
+            terrain.obstacles = Default::default();
+            self.send(In::Whole(Box::new(terrain)));
+        }
+
+        fn reply(&self) -> Option<Vec<u8>> {
+            match self.from.lock().unwrap().try_recv() {
+                Ok(bytes) => Some(bytes),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => panic!("{STOPPED}"),
+            }
+        }
+
+        fn wait(&self, timeout: f32) -> Option<Vec<u8>> {
+            let timeout = Duration::from_secs_f32(timeout.max(0.0));
+            match self.from.lock().unwrap().recv_timeout(timeout) {
+                Ok(bytes) => Some(bytes),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => panic!("{STOPPED}"),
+            }
+        }
     }
 }
 
@@ -470,19 +724,9 @@ pub mod web {
             });
         }
 
-        fn replies(&self, budget: f32) -> Vec<Vec<u8>> {
-            let start = bevy::platform::time::Instant::now();
-            let mut out = Vec::new();
-            INBOX.with(|inbox| {
-                let mut inbox = inbox.borrow_mut();
-                while let Some(buffer) = inbox.pop_front() {
-                    out.push(Uint8Array::new(&buffer).to_vec());
-                    if start.elapsed().as_secs_f32() >= budget {
-                        break;
-                    }
-                }
-            });
-            out
+        fn reply(&self) -> Option<Vec<u8>> {
+            let buffer = INBOX.with(|inbox| inbox.borrow_mut().pop_front())?;
+            Some(Uint8Array::new(&buffer).to_vec())
         }
     }
 

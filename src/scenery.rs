@@ -6,20 +6,21 @@
 //!
 //! Streaming (`stream`): chunks whose middle is within the view distance's reach
 //! (`ViewDistance::reach`) are built nearest first. A chunk's build (its meshes, several
-//! milliseconds: longer than a frame at a high frame rate) runs natively on bevy's async
-//! compute threads, `in_flight` at a time, and only the finished meshes are spawned on the
-//! main thread, so driving never waits for one. On the web (no threads) the page's Worker
-//! builds them (`worker`, `Builders`: the same build, its meshes handed back as arrays,
-//! `REMOTE_IN_FLIGHT` asked at a time; the main thread keeps no `Parts` then); without a
-//! Worker a chunk is built in the frame, within `BUILD_BUDGET` a frame (at least one).
-//! What a build reads is `Parts`, shared with the threads (the map's clone: cheap, see
+//! milliseconds: longer than a frame at a high frame rate) runs in the builder
+//! (`worker`, `Builders`: natively a thread of its own building a few side by side, on
+//! the web the page's Worker; the same code and messages), which keeps its own copy of
+//! the map and its own `Parts` (made again there as groups come and go) and hands each
+//! chunk's meshes back as arrays, `remote_in_flight` asked at a time; the main thread
+//! only spawns them, so driving never waits for one, and keeps no `Parts`. On the web
+//! without a Worker a chunk is built in the frame, within `BUILD_BUDGET` a frame (at
+//! least one). What a build reads is `Parts` (the map's clone: cheap, see
 //! `Terrain::chunks_mut`).
 //!
 //! After a far move (a join, a race's start, a rescue, a shot's `PLACE`) every chunk
-//! missing within `NEAR_RING` of the camera is built at once (natively side by side, the
-//! frame waiting for them; the Worker's are asked for first, and come a few frames
-//! later), and the rest as above (on the web within `FILL_BUDGET` a frame)
-//! until nothing in reach is missing (it logs "View at … filled"). It runs after the
+//! missing within `NEAR_RING` of the camera is asked for at once, first (natively the
+//! frame waits for them, `NEAR_WAIT` at most; the Worker's come a few frames later), and
+//! the rest as above (without a Worker within `FILL_BUDGET` a frame) until nothing in
+//! reach is missing (it logs "View at … filled"). It runs after the
 //! camera's move is propagated and before the asset events and visibility, so the new
 //! chunks are drawn in the frame they're spawned; meshes placed at a chunk's middle get
 //! their `GlobalTransform` at spawn for that.
@@ -54,7 +55,6 @@ use worker::{Builders, FromWorker, ToWorker};
 /// this much time has gone (s), at least one: a chunk (about 100 m square) takes some 8 ms
 /// on average in the sandbox VM (`chunk_build_costs`), a village's up to about 15 ms, one
 /// in the fields less.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const BUILD_BUDGET: f32 = 0.004;
 /// A chunk missing this near the camera (m, to the chunk's nearest point) means a far
 /// move (a join, a race's start, a rescue across the map): every chunk missing within it
@@ -64,15 +64,21 @@ const BUILD_BUDGET: f32 = 0.004;
 const NEAR_RING: f32 = 50.0;
 /// On the web, the budget while the view fills after a far move (s), until nothing within
 /// the load distance is missing.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const FILL_BUDGET: f32 = 0.012;
 /// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
 /// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
 const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 /// How many chunks are asked of the Worker at a time (it builds one after another; one
 /// more waiting keeps it busy, more would only be dropped when the camera turns away),
-/// besides a far move's near ring.
+/// besides a far move's near ring. Natively `worker::native::in_flight`.
+#[cfg(target_arch = "wasm32")]
 const REMOTE_IN_FLIGHT: usize = 2;
+/// How long a frame waits at most for a far move's near ring from the builder where it
+/// can wait (natively; s): only a guard against a reply that never comes. It's asked
+/// first, but may have a batch's parts to make before, or a whole map's (`Parts::new`,
+/// seconds on a busy machine: at 2 s the tests' far move sometimes found a hole), as the
+/// frame waited for its own builds before.
+const NEAR_WAIT: f32 = 10.0;
 /// How long a frame takes in what the Worker handed back (s; copied in and read into
 /// meshes, about a millisecond a chunk natively: `a_chunk_written_as_arrays_reads_back_the_same`),
 /// at least one.
@@ -82,10 +88,14 @@ pub struct SceneryPlugin;
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
-        // The page's Worker, if it started one.
+        // The page's Worker, if it started one; natively the builder's thread.
         #[cfg(target_arch = "wasm32")]
         if let Some(builders) = worker::web::connect() {
             app.insert_resource(builders);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !app.world().contains_resource::<Builders>() {
+            app.insert_resource(worker::native::start());
         }
         app.add_plugins((
             crate::water::WaterPlugin,
@@ -135,9 +145,10 @@ pub struct WindowGlow(pub Handle<StandardMaterial>);
 pub struct ReflectorGlow(pub Handle<StandardMaterial>);
 
 /// What chunks are built from: the map (a clone, without its obstacles, which a build
-/// doesn't need and which change with the parked cars) and its things by chunk. Shared
-/// with the builds running; made anew on `Reload` and (a streamed map) whenever groups
-/// come or go, sharing what's made of the layer's roads alone.
+/// doesn't need and which change with the parked cars) and its things by chunk. The
+/// builder's (`worker::Builder`; here only on the web without a Worker), shared with the
+/// builds running; made anew for a new map and (a streamed map) whenever groups come or
+/// go, sharing what's made of the layer's roads alone.
 struct Parts {
     terrain: Terrain,
     roads: RoadRibbons,
@@ -241,10 +252,10 @@ pub(crate) fn parts_memory(terrain: &Terrain) -> isize {
 #[derive(Resource)]
 struct Scenery {
     /// The map the chunks are of (a cheap clone of it), and what they're built from here
-    /// (none where the Worker builds them).
+    /// (none where the builder builds them: always natively).
     terrain: Terrain,
     parts: Option<Arc<Parts>>,
-    /// Whether the Worker builds them (`Builders`), and the generation of what's asked of
+    /// Whether the builder builds them (`Builders`), and the generation of what's asked of
     /// it (up by one whenever the chunks are built anew: what comes of an older one is
     /// dropped).
     remote: bool,
@@ -321,6 +332,11 @@ fn setup(
     builders: Option<Res<Builders>>,
 ) {
     let remote = builders.is_some();
+    if let Some(builders) = &builders
+        && !terrain.is_streamed()
+    {
+        builders.whole(&terrain);
+    }
     let mut clone = terrain.clone();
     clone.obstacles = Default::default();
     let window = materials.add(StandardMaterial {
@@ -426,6 +442,12 @@ fn reload(
     };
     if reloads.read().count() > 0 {
         scenery.clear(&mut commands, builders.as_deref());
+        // (A streamed map's layer and groups are told the builder as they come.)
+        if let Some(builders) = builders.as_deref().filter(|_| scenery.remote)
+            && !terrain.is_streamed()
+        {
+            builders.whole(&terrain);
+        }
         scenery.parts = None;
         scenery.parts = scenery.parts_of(&terrain);
         scenery.terrain = clone();
@@ -436,10 +458,10 @@ fn reload(
     if had.fingerprint != terrain.fingerprint || had.revision() == terrain.revision() {
         return;
     }
-    // A streamed map's groups came or went: the parts again (the Worker makes its own),
+    // A streamed map's groups came or went: the parts again (the builder makes its own),
     // the chunks gone taken away (and their builds), those waiting tried again. The
     // chunks built stay: each is as the whole map's.
-    let _span = crate::profile_span!("scenery's parts again");
+    let _span = crate::profile_span!("scenery: a revision");
     let scenery = &mut *scenery;
     scenery.parts = scenery.parts_of(&terrain);
     scenery.terrain = clone();
@@ -466,59 +488,63 @@ struct Building {
 }
 
 enum BuildState {
-    /// Natively, a task on bevy's async compute threads.
-    #[cfg(not(target_arch = "wasm32"))]
-    Task(bevy::tasks::Task<Built>),
-    /// Built (on the web without a Worker, in the frame), or handed back by the Worker.
+    /// Built (on the web without a Worker, in the frame), or handed back by the builder.
     Done(Built),
-    /// Asked of the Worker.
+    /// Asked of the builder.
     Asked,
 }
 
-/// Starts building chunk `index` here (natively on the async compute threads, on the web
-/// in the frame).
+/// Builds chunk `index` here, in the frame (the web without a Worker).
 fn start(parts: &Arc<Parts>, index: usize, options: Options, outlines: Outlines) -> Building {
     let revision = parts.terrain.revision();
-    #[cfg(not(target_arch = "wasm32"))]
-    let state = {
-        let parts = parts.clone();
-        BuildState::Task(
-            bevy::tasks::AsyncComputeTaskPool::get()
-                .spawn(async move { build_chunk(&parts, index, options, outlines) }),
-        )
-    };
-    #[cfg(target_arch = "wasm32")]
     let state = BuildState::Done(build_chunk(parts, index, options, outlines));
     Building { revision, state }
 }
 
 impl Building {
     fn is_done(&self) -> bool {
-        match &self.state {
-            #[cfg(not(target_arch = "wasm32"))]
-            BuildState::Task(task) => task.is_finished(),
-            BuildState::Done(_) => true,
-            BuildState::Asked => false,
-        }
+        matches!(self.state, BuildState::Done(_))
     }
 
-    /// The build's chunk (waiting for it if it isn't done; none if the Worker hasn't
-    /// handed it back).
+    /// The build's chunk (none if the builder hasn't handed it back).
     fn finish(self) -> Option<Built> {
         match self.state {
-            #[cfg(not(target_arch = "wasm32"))]
-            BuildState::Task(task) => Some(bevy::tasks::block_on(task)),
             BuildState::Done(built) => Some(built),
             BuildState::Asked => None,
         }
     }
 }
 
-/// How many chunks are built at a time natively (besides a far move's near ring): as many
-/// as there are async compute threads.
-#[cfg(not(target_arch = "wasm32"))]
-fn in_flight() -> usize {
-    bevy::tasks::AsyncComputeTaskPool::get().thread_num().max(1)
+/// How many chunks are asked of the builder at a time (besides a far move's near ring).
+fn remote_in_flight() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    return REMOTE_IN_FLIGHT;
+    #[cfg(not(target_arch = "wasm32"))]
+    worker::native::in_flight()
+}
+
+/// Takes in what the builder handed back (`bytes`): a build it was asked for (an older
+/// generation's, or one not wanted any more, dropped).
+fn take_in(scenery: &mut Scenery, bytes: &[u8]) {
+    match FromWorker::read(bytes) {
+        Ok(FromWorker::Built {
+            generation,
+            revision,
+            index,
+            built,
+        }) => {
+            let index = index as usize;
+            if let Some(building) = scenery.building.get_mut(&index)
+                && generation == scenery.generation
+                && matches!(building.state, BuildState::Asked)
+            {
+                building.revision = revision;
+                building.state = BuildState::Done(built);
+            }
+        }
+        Ok(FromWorker::Problem(why)) => warn!("The chunks' builder: {why}"),
+        Err(why) => warn!("What the chunks' builder handed back: {why}"),
+    }
 }
 
 type Outlines = crate::crops::Outlines;
@@ -567,28 +593,13 @@ fn stream(
     let revision = terrain.revision();
     let eye = camera.translation().xz();
     let builders = builders.as_deref().filter(|_| scenery.remote);
-    // What the Worker handed back: the builds it was asked for (an older generation's,
-    // or one not wanted any more, dropped).
+    // What the builder handed back, within the budget (at least one).
     if let Some(builders) = builders {
-        for bytes in builders.0.replies(TAKE_IN_BUDGET) {
-            match FromWorker::read(&bytes) {
-                Ok(FromWorker::Built {
-                    generation,
-                    revision,
-                    index,
-                    built,
-                }) => {
-                    let index = index as usize;
-                    if let Some(building) = scenery.building.get_mut(&index)
-                        && generation == scenery.generation
-                        && matches!(building.state, BuildState::Asked)
-                    {
-                        building.revision = revision;
-                        building.state = BuildState::Done(built);
-                    }
-                }
-                Ok(FromWorker::Problem(why)) => warn!("The Worker: {why}"),
-                Err(why) => warn!("What the Worker handed back: {why}"),
+        let start = Instant::now();
+        while let Some(bytes) = builders.0.reply() {
+            take_in(scenery, &bytes);
+            if start.elapsed().as_secs_f32() >= TAKE_IN_BUDGET {
+                break;
             }
         }
     }
@@ -657,7 +668,6 @@ fn stream(
             worst: 0.0,
         });
     }
-    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     let budget = if scenery.fill.is_some() {
         FILL_BUDGET
     } else {
@@ -706,9 +716,24 @@ fn stream(
             scenery.building.insert(index, building);
         }
     }
-    // (The Worker's come when they come.)
-    if parts.is_some() {
-        for &index in &near_ring {
+    // Natively the frame waits for the builder's (the Worker's come when they come).
+    if let Some(builders) = builders {
+        let since = Instant::now();
+        let asked = |scenery: &Scenery| {
+            (near_ring.iter()).any(|index| {
+                (scenery.building.get(index)).is_some_and(|b| matches!(b.state, BuildState::Asked))
+            })
+        };
+        while asked(scenery) {
+            let left = NEAR_WAIT - since.elapsed().as_secs_f32();
+            let Some(bytes) = builders.0.wait(left).filter(|_| left > 0.0) else {
+                break;
+            };
+            take_in(scenery, &bytes);
+        }
+    }
+    for &index in &near_ring {
+        if scenery.building.get(&index).is_some_and(Building::is_done) {
             land(scenery, index);
         }
     }
@@ -720,7 +745,7 @@ fn stream(
             continue;
         }
         let Some(parts) = &parts else {
-            if scenery.building.len() >= REMOTE_IN_FLIGHT {
+            if scenery.building.len() >= remote_in_flight() {
                 break;
             }
             scenery
@@ -728,12 +753,7 @@ fn stream(
                 .insert(index, ask(index, scenery.generation));
             continue;
         };
-        #[cfg(target_arch = "wasm32")]
         if started > 0 && start_time.elapsed().as_secs_f32() > budget {
-            break;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if scenery.building.len() >= in_flight() {
             break;
         }
         let outlines = scenery.outlines.around(terrain, index);
@@ -741,15 +761,13 @@ fn stream(
         scenery.building.insert(index, building);
         started += 1;
     }
-    let _ = started;
-    // Every finished one spawned; natively (and the Worker's), but while the view fills,
-    // one a frame (the nearest), so the frame's work and the meshes' upload stay small.
+    // Every finished one spawned; the builder's, but while the view fills, one a frame (the
+    // nearest), so the frame's work and the meshes' upload stay small.
     let mut done: Vec<usize> = (scenery.building.iter())
         .filter(|(_, building)| building.is_done())
         .map(|(&index, _)| index)
         .collect();
-    let one_a_frame = !cfg!(target_arch = "wasm32") || scenery.remote;
-    if one_a_frame && scenery.fill.is_none() {
+    if scenery.remote && scenery.fill.is_none() {
         done.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
         done.truncate(1);
     }
@@ -1233,11 +1251,12 @@ mod tests {
             .map(|(g, f)| (*g, f.as_slice()))
             .collect();
         let (mut app, camera) = streaming_on(Terrain::from_layer(&split.layer).unwrap());
+        tell(&app, &worker::ToWorker::Layer(split.layer.clone()));
         let eye = Vec2::new(11000.0, -8900.0);
         *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
             GlobalTransform::from_translation(Vec3::new(eye.x, 0.0, eye.y));
         let (load, _) = ViewDistance::Far.reach();
-        // Sets the groups here to those within `radius` of the camera.
+        // Sets the groups here to those within `radius` of the camera, the builder's too.
         let ring = |app: &mut App, radius: f32| {
             let want = whole.groups_near(eye, radius);
             let here = app.world().resource::<Terrain>().groups_here();
@@ -1247,6 +1266,15 @@ mod tests {
                 .collect();
             let evict: Vec<UVec2> = here.into_iter().filter(|g| !want.contains(g)).collect();
             change_groups(app.world_mut(), &add, &evict).unwrap();
+            let revision = app.world().resource::<Terrain>().revision();
+            tell(
+                app,
+                &worker::ToWorker::Groups {
+                    revision,
+                    files: add.iter().map(|f| f.to_vec()).collect(),
+                    evict,
+                },
+            );
         };
         // Runs until no build is left, then what's loaded: every loaded chunk here.
         let settle = |app: &mut App| {
@@ -1374,33 +1402,32 @@ mod tests {
         line("per group: the railway", &took);
     }
 
-    /// Where a Worker builds the chunks (here a `worker::Builder` in its place, told the
-    /// map as the game tells it, every message written and read): the chunks of a
-    /// streamed map come and go with its groups as built here, and every chunk spawned is
+    /// Where a Worker builds the chunks (here a `worker::Builder` on this thread in its
+    /// place, told the map as the game tells it, every message written and read): the
+    /// chunks of a streamed map come and go with its groups, and every chunk spawned is
     /// the whole map's, mesh for mesh, entity for entity, to the bit (the graphics changed
     /// half-way: all built again, with the other houses).
     #[test]
     fn a_streamed_maps_chunks_from_the_worker_are_the_whole_maps() {
-        streamed_chunks_are_the_whole_maps(true);
+        streamed_chunks_are_the_whole_maps(Some(Builders(Arc::new(worker::InPlace::default()))));
     }
 
+    /// The same with the native builder (its thread, building a few side by side).
     #[test]
-    fn a_streamed_maps_chunks_built_here_are_the_whole_maps() {
-        streamed_chunks_are_the_whole_maps(false);
+    fn a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps() {
+        streamed_chunks_are_the_whole_maps(None);
     }
 
-    fn streamed_chunks_are_the_whole_maps(remote: bool) {
+    fn streamed_chunks_are_the_whole_maps(builders: Option<Builders>) {
         use crate::terrain::stream::{change_groups, tests::gerach};
-        use worker::{InPlace, ToWorker};
+        use worker::ToWorker;
         let (whole, split) = gerach();
         let files: std::collections::HashMap<UVec2, &[u8]> = (split.groups.iter())
             .map(|(g, f)| (*g, f.as_slice()))
             .collect();
-        let builders = Builders(Arc::new(InPlace::default()));
-        let (mut app, camera) = streaming_with(
-            Terrain::from_layer(&split.layer).unwrap(),
-            remote.then(|| builders.clone()),
-        );
+        let (mut app, camera) =
+            streaming_with(Terrain::from_layer(&split.layer).unwrap(), builders);
+        let builders = app.world().resource::<Builders>().clone();
         builders.tell(&ToWorker::Layer(split.layer.clone()));
         let eye = Vec2::new(11000.0, -8900.0);
         *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
@@ -1442,10 +1469,9 @@ mod tests {
             let whole_parts = Parts::new(whole);
             let world = app.world();
             let scenery = world.resource::<Scenery>();
-            assert_eq!(
+            assert!(
                 scenery.parts.is_none(),
-                remote,
-                "parts kept where the Worker builds"
+                "parts kept where the builder builds"
             );
             let assets = world.resource::<Assets<Mesh>>();
             let mut checked = 0;
@@ -1592,6 +1618,11 @@ mod tests {
         assert!(near.is_culled(DETAILED_RANGE.end));
     }
 
+    /// Tells `app`'s builder `message` (as `net::map_stream` does in the game).
+    fn tell(app: &App, message: &worker::ToWorker) {
+        app.world().resource::<Builders>().tell(message);
+    }
+
     /// An app streaming Gerach's chunks round its camera (returned), which starts off the
     /// map (the map's setup).
     fn streaming() -> (App, Entity) {
@@ -1603,12 +1634,16 @@ mod tests {
         streaming_with(terrain, None)
     }
 
-    /// The same, the chunks built by `builders` if given (as by the web's Worker).
+    /// The same, the chunks built by `builders` if given (as by the web's Worker), else
+    /// by the builder's thread (as natively).
     fn streaming_with(terrain: Terrain, builders: Option<Builders>) -> (App, Entity) {
         let mut app = App::new();
-        if let Some(builders) = builders {
-            app.insert_resource(builders);
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let thread = worker::native::start;
+        // (The web's tests have no threads: one on this one.)
+        #[cfg(target_arch = "wasm32")]
+        let thread = || Builders(Arc::new(worker::InPlace::default()));
+        app.insert_resource(builders.unwrap_or_else(thread));
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
@@ -1626,7 +1661,7 @@ mod tests {
     }
 
     /// Driving on (the camera along the motorway, 70 m/s at 60 frames a second), the chunks
-    /// ahead come (built on other threads natively) and the view is whole once they're
+    /// ahead come (built by the builder's thread) and the view is whole once they're
     /// in; none is built twice, none is kept out of reach, and a reload mid-way drops the
     /// builds running and starts again.
     #[test]
@@ -1685,8 +1720,8 @@ mod tests {
 
     /// After a far move (the start's view at the spawn, then across the map), the near
     /// ring is there in the first frame and the rest follows over the next frames. Prints
-    /// the first frame's time (the near ring built), the longest after it (natively the rest is
-    /// built on other threads) and how long the view took (run alone to measure).
+    /// the first frame's time (the near ring built), the longest after it (the rest is
+    /// built by the builder's thread) and how long the view took (run alone to measure).
     #[test]
     fn a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames() {
         let (mut app, camera) = streaming();

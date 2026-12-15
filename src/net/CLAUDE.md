@@ -357,10 +357,10 @@ server's map").
   natively, for tests: `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`
   prints the longest frame's, `Stats::stepped`), one batch at a time, then put in place
   the frame after (`stream::put_changed`, which puts the parked cars back): at once
-  while our car waits for it, else at most every `BATCH_EVERY`. Where a Worker builds the
-  chunk meshes (the web, `scenery::worker::Builders`), the layer and each batch put in
-  place go to it too, the batch with the map's revision it made (`ToWorker::Layer`,
-  `ToWorker::Groups`): the fetching stays here, as where the map is wanted is the main
+  while our car waits for it, else at most every `BATCH_EVERY`. The builder of the chunk
+  meshes (`scenery::worker::Builders`: natively a thread, on the web the Worker) gets the
+  layer and each batch put in place too, the batch with the map's revision it made
+  (`ToWorker::Layer`, `ToWorker::Groups`): the fetching stays here, as where the map is wanted is the main
   thread's to know. A file that doesn't come
   or read is logged and asked for again after a growing wait (`backoff`); a damaged group
   in a batch is found by handing the batch's groups over one by one; the layer is given
