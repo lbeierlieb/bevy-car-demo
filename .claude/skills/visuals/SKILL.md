@@ -235,6 +235,19 @@ made at startup. `HAZE` is also the fog's colour (so the land fades into the hor
 and `SUN` also where the directional light sits. The sun is high, so it's never in the
 chase view. Knobs at the top of the file.
 
+## Cars' meshes (`src/visuals.rs`)
+
+- `add_car_meshes` gives at most `CARS_A_FRAME` cars their meshes a frame, the nearest
+  the camera first (our own car always); the others wait (`Undrawn`) and keep what
+  they had. A batch of cars coming at once (parked cars as their ground lands, traffic)
+  made and uploaded all their meshes in one frame.
+- Bodies are cached by `Dress::key`, so each new paint of a model is a new mesh;
+  `Model::mesh` makes its tones' colours linear once per piece and reserves its room once
+  (`a_models_mesh_is_its_triangles_one_by_one` holds it to the bit). Spans: "car meshes:
+  …".
+- A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
+  writes nothing a frame.
+
 ## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
 
 Blended (half transparent) meshes are drawn in the order of their middles (the mesh's

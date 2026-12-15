@@ -144,6 +144,17 @@ fn flat_tire_mesh(bottom: f32) -> Mesh {
 /// A car's meshes (its body and parts), which go when its looks change.
 type CarMeshes = Or<(With<Body>, With<Part>)>;
 
+/// How many cars a frame get their meshes at most, nearest the camera first (our own car
+/// always, besides): a batch coming at once (parked cars as their ground lands, traffic
+/// appearing) made and uploaded all their meshes in one frame. A car waiting (`Undrawn`)
+/// keeps the meshes it had, or isn't drawn yet for those frames.
+const CARS_A_FRAME: usize = 3;
+
+/// A car whose looks are new or changed but whose meshes wait for a later frame
+/// (`CARS_A_FRAME`).
+#[derive(Component)]
+struct Undrawn;
+
 /// A car whose looks are new or changed.
 type NewCar = (
     Entity,
@@ -317,11 +328,14 @@ fn retint(mut gone: RemovedComponents<Tint>, mut cars: Query<&mut Looks>) {
 #[allow(clippy::type_complexity)]
 fn add_car_meshes(
     mut commands: Commands,
-    cars: Query<NewCar, Or<(Changed<Looks>, Changed<Tint>)>>,
+    cars: Query<
+        (NewCar, Has<crate::car::Car>, Option<&Transform>),
+        Or<(Changed<Looks>, Changed<Tint>, With<Undrawn>)>,
+    >,
+    cameras: Query<&GlobalTransform, With<Camera3d>>,
     old: Query<(), CarMeshes>,
     mut shared: ResMut<Shared>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<CarMaterial>>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<CarMaterial>>),
     glow: Option<Res<crate::night::Glow>>,
 ) {
     let shared = &mut *shared;
@@ -329,7 +343,27 @@ fn add_car_meshes(
         shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
-    for (entity, looks, children, ghost, tint) in &cars {
+    // Ours first, then the others nearest the camera first.
+    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    let mut due: Vec<_> = (cars.iter())
+        .map(|(car, ours, at)| {
+            let away = (eye.zip(at)).map_or(0.0, |(eye, at)| eye.distance_squared(at.translation));
+            (!ours, away, car)
+        })
+        .collect();
+    due.sort_by(|a, b| {
+        (a.0, a.1)
+            .partial_cmp(&(b.0, b.1))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut drawn = 0;
+    for (other, _, (entity, looks, children, ghost, tint)) in due {
+        if other && drawn >= CARS_A_FRAME {
+            commands.entity(entity).try_insert(Undrawn);
+            continue;
+        }
+        drawn += usize::from(other);
+        commands.entity(entity).try_remove::<Undrawn>();
         for &child in children.into_iter().flatten() {
             if old.contains(child) {
                 commands.entity(child).despawn();
@@ -874,6 +908,41 @@ mod tests {
                 assert_eq!(material.0, *want, "{trim}: corner {}", lamp.corner);
             }
         }
+    }
+
+    /// Cars coming all at once get their meshes `CARS_A_FRAME` a frame, the nearest the
+    /// camera first, until every one has them.
+    #[test]
+    fn cars_coming_at_once_get_their_meshes_a_few_a_frame_nearest_first() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        world.spawn((Camera3d::default(), GlobalTransform::default()));
+        let cars: Vec<Entity> = (0..10)
+            .map(|k| {
+                let at = Transform::from_xyz(10.0 * (10 - k) as f32, 0.0, 0.0);
+                (world.spawn((Looks::of(&setup), Motion::default(), at))).id()
+            })
+            .collect();
+        let mut frame = Schedule::default();
+        frame.add_systems(add_car_meshes);
+        let drawn = |world: &mut World| -> Vec<bool> {
+            let mut bodies = world.query_filtered::<&ChildOf, With<Body>>();
+            let parents: Vec<Entity> = bodies.iter(world).map(ChildOf::parent).collect();
+            cars.iter().map(|car| parents.contains(car)).collect()
+        };
+        frame.run(&mut world);
+        // The last ones spawned are the nearest.
+        let first: Vec<bool> = (0..10).map(|k| k >= 10 - CARS_A_FRAME).collect();
+        assert_eq!(drawn(&mut world), first);
+        for _ in 0..10 / CARS_A_FRAME {
+            frame.run(&mut world);
+        }
+        assert_eq!(drawn(&mut world), vec![true; 10]);
+        assert_eq!(world.query::<&Undrawn>().iter(&world).count(), 0);
     }
 
     /// A car standing still (a parked car above all) has its meshes posed and lit once:
