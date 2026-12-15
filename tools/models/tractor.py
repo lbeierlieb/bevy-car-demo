@@ -215,7 +215,7 @@ def main(implement=False):
     if args["render"]:
         length = IMPLEMENT[1] if implement else BACK
         mid = Vector(P(length / 2, 0.0, 1.4))
-        car.render(args["render"], views=args["views"], scale=length + 2.5, target=tuple(mid))
+        car.render(args["render"], views=args["views"], scale=length + 2.5, target=tuple(mid), smooth=args["smooth"])
 
 
 if __name__ == "__main__":

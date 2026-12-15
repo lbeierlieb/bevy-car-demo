@@ -204,4 +204,4 @@ if __name__ == "__main__":
         car.export(args["out"])
     if args["render"]:
         mid = Vector(P(LENGTH / 2, 0.0, 2.0))
-        car.render(args["render"], views=args["views"], scale=28.0, target=tuple(mid))
+        car.render(args["render"], views=args["views"], scale=28.0, target=tuple(mid), smooth=args["smooth"])

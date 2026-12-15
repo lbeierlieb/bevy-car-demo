@@ -555,4 +555,4 @@ if __name__ == "__main__":
     if args["out"]:
         car.export(args["out"])
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"])
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=args["smooth"])

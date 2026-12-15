@@ -41,7 +41,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   wheel sizes (the physics stays as it is). Where its proportions need other outlines
   (a higher bonnet), the chassis' outlines change in the same commit, with the tests
   that pin them.
-- **Building**: `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]`
+- **Building**: `tools/models/build.sh <car> [--render DIR [--add-ons] [--smooth] [--views a,b]]`
   runs Blender headless (from nixpkgs; the first run fetches it) and writes
   `src/catalogue/models/<car>.model`, committed with the script. The build is
   deterministic. A new model needs a line in `catalogue/models.rs`'s `MODELS` and
@@ -51,8 +51,12 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 - **Renders** (`car.render`): Cycles on the CPU only (Workbench and EEVEE need OpenGL,
   which the sandbox hasn't got); orthographic views, more in `car.EXTRA_VIEWS`, `scale`
   and `target` to zoom in (from a scratch script calling the car's `build()`). Back
-  faces render transparent, as the game culls them. Send the renders to the user for
-  review.
+  faces render transparent, as the game culls them. Flat shaded as the game draws them;
+  `--smooth` (`render`'s `smooth`, `car.shade_smooth`) shades smooth with sharp edges
+  where faces meet at more than `car.SMOOTH_ANGLE` or two tones meet, to judge a
+  shape's lines (a model made for it keeps crisp edges over that angle, soft ones well
+  under). It works on copies of the meshes after `export`, so the file stays the same.
+  Send the renders to the user for review.
 - **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`; the tractor,
   `tractor.py`, and with its cultivator, `tractor_cultivator.py`): a model of the
   `Shell` alone, drawn whole in the rig's paint, listed in `catalogue/models.rs`'

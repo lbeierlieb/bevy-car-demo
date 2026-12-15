@@ -665,12 +665,46 @@ ADD_ONS = ["FrontLip", "SideSkirt.L", "SideSkirt.R", "RearSpoiler", "RearWing", 
 WIDE = ["WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"]
 
 
-def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False):
+# Smooth renders' default: sharp where faces meet at more than this (degrees).
+SMOOTH_ANGLE = 30.0
+
+
+def shade_smooth(angle):
+    """For the renders only: every piece smooth shaded, sharp where its faces meet at more
+    than `angle` degrees or two tones meet (frames, lamps, glass). Works on copies of the
+    meshes, so what `export` writes stays as built (it merges the decals' and lofts'
+    touching corners, which the file keeps apart)."""
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or obj.name.startswith("_"):
+            continue
+        obj.data = obj.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4)
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.shade_smooth()
+        obj.data.set_sharp_from_angle(angle=math.radians(angle))
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        for e in bm.edges:
+            if len({f.material_index for f in e.link_faces}) > 1:
+                e.smooth = False
+        bm.to_mesh(obj.data)
+        bm.free()
+
+
+def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False, smooth=None):
     """Renders the model from each of `views` (names in `VIEWS` or `EXTRA_VIEWS`; all of
     `VIEWS` if none) into `folder` (Cycles, on the CPU), the stock pieces only unless
     `add_ons`; with `wide` the widebody pieces (`WIDE`) in the stock fenders' place.
-    `scale`: the width the orthographic views show (m), round `target`."""
+    `scale`: the width the orthographic views show (m), round `target`. Flat shaded as
+    the game draws it, or with `smooth` (an angle, see `shade_smooth`) smooth shaded with
+    sharp edges, to judge a shape's lines. Call it after `export` (it may be called again
+    for more views)."""
     scene = bpy.context.scene
+    if smooth:
+        shade_smooth(smooth)
     for name in ADD_ONS:
         if name in bpy.data.objects:
             bpy.data.objects[name].hide_render = not add_ons
@@ -723,12 +757,12 @@ def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale
 def args():
     """The script's own arguments (after Blender's "--"): --out FILE, --render DIR,
     --add-ons (render the add-on parts too), --wide (render the widebody pieces), --views
-    a,b (which views, see `render`)."""
+    a,b (which views, see `render`), --smooth (render smooth shaded, `SMOOTH_ANGLE`)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None}
+    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None, "smooth": None}
     while argv:
         key = argv.pop(0).lstrip("-")
-        out[key] = True if key in ("add-ons", "wide") else argv.pop(0)
+        out[key] = True if key in ("add-ons", "wide") else SMOOTH_ANGLE if key == "smooth" else argv.pop(0)
     if out["views"]:
         out["views"] = out["views"].split(",")
     return out
