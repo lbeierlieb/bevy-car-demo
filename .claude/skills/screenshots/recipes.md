@@ -238,6 +238,14 @@ DRIVE="20,150;645,2572;2600,4360"`, 2100 frames (some 3.6 km; half an hour on la
 with the High preset). The shot's server is built with `profile` too and takes Tracy's
 port first: the game listens on the next (`ss -ltnp`, then `tracy-capture -p port -f`).
 The motorway: `DRIVE="30,150;2359,4398;5482,678"` (the sprint "Autobahn Kurz").
+- Frame costs in town (the rule in the root note's cross-cutting rules): this drive, with
+  its traffic and the parked cars drawn. Frames about 200–700 are Baunach, 1450–1900
+  Breitengüßbach, 900–1300 open country between: compare a span's ms a frame over those
+  ranges (`tracy-csvexport -u`, filtered, never written whole to the RAM-backed disk),
+  and the main app's per-frame median. 800 frames cover Baunach; at night with
+  `GRAPHICS="time night@100"` (the lanterns' lights).
+- The sandbox's main app is mostly `STEP`'s twelve physics steps a frame and its town
+  difference small; real hardware shows more (frames there are the user's traces).
 
 ## Motion blur
 

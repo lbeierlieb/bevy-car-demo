@@ -59,6 +59,11 @@ repo, so everything worth knowing between sessions belongs here.
   for an entity gone by then, with no game file in the message. No global error handler
   that swallows them (it would hide real bugs). See "What others see and hear" in
   `src/net/CLAUDE.md`.
+- Anything touching many entities a frame changes only what changed (`set_if_neq` or a
+  comparison): never rewrite a Transform, Visibility or material handle of something
+  that didn't change. A material asset changed (`Assets::get_mut`) marks every mesh using
+  it changed, and bevy prepares them all again. Frame costs are measured in a town with
+  parked cars and traffic, by CPU span (the `screenshots` skill's "Measuring a drive").
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
