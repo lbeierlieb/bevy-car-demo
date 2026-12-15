@@ -343,3 +343,58 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
   grid's: whatever filters exactly (contacts, the tests' comparisons, `any` with a
   distance test) is the same; the rescue's cable (the highest top among the candidates)
   and anything else taking the raw set may differ slightly from before.
+
+### Step 2: one builder (done)
+
+- **What changed**: the chunks' builder (`scenery::worker::Builder`, the same code and
+  messages as the web's Worker) runs natively on a thread of its own
+  (`worker::native::start`, put in by `SceneryPlugin`), building up to a quarter of the
+  cores' chunks side by side (1 to 4, as bevy's async compute threads did:
+  `Builder::work_side_by_side`, scoped threads). It reads the layer and every batch of
+  groups `net::map_stream` tells it (the same `ToWorker::Layer` / `Groups`) into a map of
+  its own and makes its `Parts` again there; the main thread keeps no `Parts`, asks
+  `remote_in_flight` chunks at a time and reads what comes back from the arrays within
+  `TAKE_IN_BUDGET` (`Remote::reply`, one at a time now on both platforms). Nothing builds
+  on bevy's task pool; `Parts::again` is never on the main thread natively.
+- **Decisions this step made** (within the plan): a map read whole (the editors, the
+  game's empty start, the tests' `Terrain::baked`, the map editor's re-bake) has no files
+  to tell, so it's handed to the builder as it is (`Builders::whole`, natively only; the
+  web never has one). A far move's near ring: natively the frame still waits for the
+  builder's (`Remote::wait`, `NEAR_WAIT` at most), as it waited for its own builds; the
+  web's come a few frames later as before. Without a Worker the web still builds in the
+  frame (`start`).
+- **Same answers**: `a_streamed_maps_chunks_from_the_worker_are_the_whole_maps` unchanged
+  and green; its twin `a_streamed_maps_chunks_built_here_are_the_whole_maps` is now
+  `…_from_the_builders_thread_…` (nothing builds "here" natively any more: the same
+  check, every spawned chunk the whole map's to the bit, through the native thread). The
+  other scenery tests tell the builder the layer and groups as the game does
+  (`a_streamed_maps_chunks_come_and_go_with_its_groups`); none had to change otherwise.
+  `chunk_build_costs`, `stream_update_costs`, `worker_memory` unchanged.
+- **Figures** (step 1 -> step 2; results in `step2/`):
+  - Motorway drive: worst `main app` frame 62.9 -> 42.8 ms (frame 153, 5.3 ms of it
+    streaming; the next 42.5, 31.4, 31.0 ms: lavapipe and the rest, not streaming), p99
+    40.6 -> 26.2, mean 14.2 -> 13.7. **Streaming work a frame: p99 28.6 -> 5.7 ms, worst
+    44.2 -> 16.5** (frame 165, right after DRIVE's start: `scenery::stream`), frames over
+    2 ms 105 -> 147, over 8 ms 45 -> 7. By span (p99 / worst / total): `scenery::stream`
+    2.1 / 16.4 / 808 ms (was 0.4 / 0.8 / 484: it now reads the arrays and, after a far
+    move, waits for the near ring); `crops::stream_tufts` 2.9 / 8.8 / 326;
+    `scenery::reload` 1.4 / 8.3 / 75 (was 25.9 / 40.1 / 1119: no parts any more; what's
+    left is mostly the old map's clone dropped, the evicted groups freed here);
+    `rail::keep_railway` 1.7 / 2.5; `stream_map` 0.8 / 1.8. Off the frame the builder's
+    parts again 28 times, worst 34 ms, 638 ms in all.
+  - `a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames` (no figures
+    before): the first far move's first frame 630 ms (the builder still making the whole
+    map's `Parts::new` it was just handed: tests only), the second's 33 ms; the longest
+    frame after 5–6 ms.
+  - Editors (third frame, three runs): map editor 11.2–11.3 -> 10.8–11.1 s, VmHWM
+    1.89–1.91 -> 1.98–2.03 GB (+5 %: the builder's `Parts::new` at startup on its thread
+    beside the rest); race editor 9.6–9.9 -> 8.9–9.2 s, 1.57 -> 1.66 GB (+6 %).
+  - Unchanged (code not touched): the headless Baunach drive (no scenery in it: longest
+    frame 4.4 ms native, 5.3 in the frame); `map_memory`; `chunk_build_costs` mean 8.15
+    ms, longest 18.5; `stream_update_costs` (`Parts::again` 11 ms, now the builder's);
+    `worker_memory` (57.3 / 9.5 MiB, a chunk 17 ms); the server (no scenery: not run
+    again).
+- **To know**: the native game now holds the builder's own copy of the layer and groups
+  (`worker_memory`: some 57 MiB, 153 at the layer's read beside the main thread's) and no
+  `Parts` on the main thread (12 MiB and more). `scenery::stream`'s near-ring wait can
+  hold a far move's frame behind a batch's parts in the builder (up to ~35 ms seen; `NEAR_WAIT`, 10 s, only guards against a reply that never comes).
