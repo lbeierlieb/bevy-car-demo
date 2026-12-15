@@ -46,18 +46,34 @@ tufts).
   own, kept in `Scenery`'s `crops::Outlines` for the chunks within the unload distance (a
   chunk's ground looks into its neighbours'), cleared on a reload or a change of setting
   (which rebuilds every chunk, so "Off" shows the cells' colours again).
-- Tufts (`crops::tufts`, `stream_tufts`): tiles of `TILE` within `TUFT_FADE` of the
-  camera, built nearest first within `TUFT_BUDGET` a frame (the outlines a tile looks
-  into made first, each a piece of work of its own, a few ms each; a piece isn't started
-  when the longest of its kind lately wouldn't fit, the frame's first always is), on a
-  jittered grid hashed
-  from the world grid (the same wherever built), only where the straightened canopy
-  covers the point (`Outline::inside`). The shader folds a tip down into the canopy
-  towards the fade's end, so nothing pops. No shadows; rebuilt on `scenery::Reload`. On
-  a streamed map a tile whose ground was missing waits for a group to come within
-  `waits_for` (its chunks' outlines look into the chunks round), a tile built is dropped
-  when one goes there, and only outlines whose chunks round are all here are kept
-  (`Outlines::keep_whole`): `tufts_follow_the_groups_as_built_all_at_once`.
+- Tufts (`crops::tufts`, `stream_tufts`): tiles of `TILE` near the camera on a jittered
+  grid hashed from the world grid (the same wherever built), only where the straightened
+  canopy covers the point (`Outline::inside`). The shader folds a tip down into the
+  canopy towards the ring's end, so nothing pops. No shadows; rebuilt on
+  `scenery::Reload`.
+  - The ring follows the camera's speed (`TuftRing`, smoothed over `SPEED_SETTLES`, a
+    move over `JUMP` in a frame a cut, not speed): all of `TUFT_FADE` up to the first of
+    `TUFT_SPEEDS`, none from the second (user's decision: at speed nobody looks at the
+    tufts), the shader's fold (`CropUniforms::of`'s `fade`) shrinking with it; never
+    the same two values (the shader's `smoothstep`). Tiles beyond the ring's end and a
+    tile go.
+  - Made by the chunks' builder (`TuftBuilder` in `scenery::worker`'s `Builder`, the
+    same messages natively and on the web): the main thread only asks
+    (`ToWorker::Tufts`, the tiles wanted nearest first, the list replacing the one
+    before, sent only when the wanted set changed) and spawns what comes back
+    (`TuftMade`, a tile's mesh through `arrays`, to the bit) within `TUFT_BUDGET`. It
+    never waits (user's decision: a tile missing is fine). The builder keeps the tiles
+    in a queue of their own, a piece (an outline a tile looks into, or the tile) at a time
+    only when nothing else is asked, so tufts never delay chunks or collision boxes;
+    it keeps its own outlines for them (only those made with every chunk round them
+    here, `Outlines::keep_whole`), within `OUTLINES_KEPT` of the camera. A reply is
+    taken only for the main thread's map at the same revision and generation (a reload
+    or the setting turned off starts another); else the tile is asked again. Without a
+    builder (the web without a Worker) there are no tufts.
+  - On a streamed map a tile whose ground was missing waits for a group to come within
+    `waits_for`, and a tile built is dropped when one goes there:
+    `tufts_follow_the_groups_as_built_all_at_once` (also: the builder's tiles are those
+    `tufts` makes on the map read whole, to the bit), `the_tufts_ring_is_empty_at_speed`.
 - `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, `Vec4`s at binding
   100, cull none; the same file for the prepass) moves vertices only. UV0 = (bend share,
   crop height): 0 at the edge's foot and a stem's root, 1 on the canopy, more up a tuft.

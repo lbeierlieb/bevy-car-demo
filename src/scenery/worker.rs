@@ -10,9 +10,11 @@
 //! meshes as one buffer (`FromWorker::Built`, `arrays`; on the web transferred), which
 //! the main thread spawns (`scenery::stream`). It also makes groups' collision boxes
 //! for the main thread's map (`ToWorker::Boxes`, before any build waiting: those near
-//! our car, `net::map_stream`), handed back as a tile's arrays (`BoxesMade`). A map read whole (natively only: the
-//! editors, the game's empty start, the tests) is handed over as it is
-//! (`Builders::whole`), not as files.
+//! our car, `net::map_stream`), handed back as a tile's arrays (`BoxesMade`), and the
+//! crops' tufts near the camera (`ToWorker::Tufts`, a queue of their own worked on only
+//! when nothing else is: `crops::TuftBuilder`), handed back a tile's mesh at a time. A
+//! map read whole (natively only: the editors, the game's empty start, the tests) is
+//! handed over as it is (`Builders::whole`), not as files.
 //!
 //! The fetching stays on the main thread (`net::map_stream`): where the map is wanted
 //! (the car, a watched one, the prediction holding) is the main thread's to know, and a
@@ -26,8 +28,11 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::arrays::{Reader, Writer, read_built, read_tile, write_built, write_tile};
+use super::arrays::{
+    Reader, Writer, read_built, read_mesh, read_tile, write_built, write_mesh, write_tile,
+};
 use super::{Built, Options, Outlines, Parts, build_chunk};
+use crate::crops::{TuftBuilder, TuftMade};
 use crate::physics::collision::TileParts;
 use crate::terrain::Terrain;
 
@@ -76,6 +81,14 @@ pub(crate) enum ToWorker {
     /// Make these groups' collision boxes (`Terrain::group_boxes`) for the main thread's
     /// map at `revision` (taken before any chunk's build: our car may be waiting for them).
     Boxes { revision: u64, groups: Vec<UVec2> },
+    /// Make these tiles of crops' tufts (`crops::TuftBuilder`), nearest first, the camera
+    /// at `eye`: the list replaces the one before (those not made yet and not in it
+    /// dropped); worked on only when there's nothing else to do.
+    Tufts {
+        generation: u32,
+        eye: Vec2,
+        tiles: Vec<IVec2>,
+    },
 }
 
 /// What the Worker hands back.
@@ -92,6 +105,8 @@ pub(super) enum FromWorker {
     Problem(String),
     /// Groups' collision boxes (`ToWorker::Boxes`).
     Boxes(BoxesMade),
+    /// A tile of tufts (`ToWorker::Tufts`).
+    Tuft(Box<TuftMade>),
 }
 
 /// Groups' collision boxes asked for at `revision` (`ToWorker::Boxes`): each made one
@@ -104,7 +119,7 @@ pub(crate) struct BoxesMade {
 }
 
 impl BoxesMade {
-    /// What the builder handed back (`Builders::reply` with `boxes`), if it's boxes.
+    /// What the builder handed back (`Builders::reply` with `Reply::Boxes`), if it's boxes.
     pub(crate) fn read(bytes: &[u8]) -> Result<Option<Self>, String> {
         match FromWorker::read(bytes)? {
             FromWorker::Boxes(boxes) => Ok(Some(boxes)),
@@ -113,9 +128,41 @@ impl BoxesMade {
     }
 }
 
-/// What `FromWorker::write` begins with: a chunk's build (or a problem), or collision
-/// boxes (`Builders` sorts them for their readers).
+/// What `FromWorker::write` begins with: a chunk's build (or a problem), collision boxes
+/// or a tile of tufts (`Builders` sorts them for their readers, `Reply`).
 const BOXES: u8 = 3;
+const TUFT: u8 = 4;
+
+impl TuftMade {
+    /// What the builder handed back (`Builders::reply` with `Reply::Tufts`).
+    pub(crate) fn read(bytes: &[u8]) -> Result<Self, String> {
+        match FromWorker::read(bytes)? {
+            FromWorker::Tuft(made) => Ok(*made),
+            _ => Err("not a tile of tufts".into()),
+        }
+    }
+}
+
+/// Whose a reply from the builder is (`Builders::reply`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reply {
+    /// A chunk's build or a problem (`scenery::stream`).
+    Chunks,
+    /// Collision boxes (`net::map_stream`).
+    Boxes,
+    /// A tile of tufts (`crops::stream_tufts`).
+    Tufts,
+}
+
+impl Reply {
+    fn of(bytes: &[u8]) -> Self {
+        match bytes.first() {
+            Some(&BOXES) => Reply::Boxes,
+            Some(&TUFT) => Reply::Tufts,
+            _ => Reply::Chunks,
+        }
+    }
+}
 
 impl ToWorker {
     pub(crate) fn write(&self) -> Vec<u8> {
@@ -169,6 +216,21 @@ impl ToWorker {
                 out.u64(*revision);
                 write_groups(&mut out, groups);
             }
+            ToWorker::Tufts {
+                generation,
+                eye,
+                tiles,
+            } => {
+                out.u8(6);
+                out.u32(*generation);
+                out.f32(eye.x);
+                out.f32(eye.y);
+                out.u32(tiles.len() as u32);
+                for t in tiles {
+                    out.u32(t.x as u32);
+                    out.u32(t.y as u32);
+                }
+            }
         }
         out.0
     }
@@ -210,6 +272,13 @@ impl ToWorker {
             5 => ToWorker::Boxes {
                 revision: r.u64()?,
                 groups: read_groups(&mut r)?,
+            },
+            6 => ToWorker::Tufts {
+                generation: r.u32()?,
+                eye: Vec2::new(r.f32()?, r.f32()?),
+                tiles: (0..r.count(8)?)
+                    .map(|_| Ok(IVec2::new(r.u32()? as i32, r.u32()? as i32)))
+                    .collect::<Result<_, String>>()?,
             },
             kind => return Err(format!("no message to the Worker of kind {kind}")),
         };
@@ -254,6 +323,27 @@ impl FromWorker {
                 }
                 write_groups(&mut out, missed);
             }
+            FromWorker::Tuft(made) => {
+                let TuftMade {
+                    generation,
+                    revision,
+                    tile,
+                    mesh,
+                } = &**made;
+                out.u8(TUFT);
+                out.u32(*generation);
+                out.u64(*revision);
+                out.u32(tile.x as u32);
+                out.u32(tile.y as u32);
+                match mesh {
+                    None => out.u8(0),
+                    Some(None) => out.u8(1),
+                    Some(Some(mesh)) => {
+                        out.u8(2);
+                        write_mesh(&mut out, mesh);
+                    }
+                }
+            }
         }
         out.0
     }
@@ -282,6 +372,22 @@ impl FromWorker {
                     missed: read_groups(&mut r)?,
                 })
             }
+            TUFT => {
+                let (generation, revision) = (r.u32()?, r.u64()?);
+                let tile = IVec2::new(r.u32()? as i32, r.u32()? as i32);
+                let mesh = match r.u8()? {
+                    0 => None,
+                    1 => Some(None),
+                    2 => Some(Some(read_mesh(&mut r)?)),
+                    n => return Err(format!("a tile of tufts of kind {n}")),
+                };
+                FromWorker::Tuft(Box::new(TuftMade {
+                    generation,
+                    revision,
+                    tile,
+                    mesh,
+                }))
+            }
             kind => return Err(format!("no message from the Worker of kind {kind}")),
         };
         r.done()?;
@@ -291,7 +397,8 @@ impl FromWorker {
 
 /// The Worker's side: its own map (drawn from only) and parts, the crops' outlines it
 /// keeps, and what it's been asked, done one at a time (`work`) so a newer message can
-/// drop older builds first (`ToWorker::Clear`).
+/// drop older builds first (`ToWorker::Clear`); the tufts' tiles in a queue of their own,
+/// worked on when nothing else is to do.
 #[derive(Default)]
 pub(super) struct Builder {
     terrain: Option<Terrain>,
@@ -305,6 +412,7 @@ pub(super) struct Builder {
     queue: VecDeque<ToWorker>,
     /// Builds asked for before this are dropped.
     generation: u32,
+    tufts: TuftBuilder,
 }
 
 /// A chunk's build, ready to run (on any thread: `Builder::begin`).
@@ -339,6 +447,11 @@ impl Builder {
                 self.queue.clear();
                 self.queue.push_back(ToWorker::Layer(bytes));
             }
+            ToWorker::Tufts {
+                generation,
+                eye,
+                tiles,
+            } => self.tufts.ask(generation, eye, tiles),
             boxes @ ToWorker::Boxes { .. } => {
                 // (Before the builds waiting, after the rest: the map's groups the main
                 // thread had when it asked come first.)
@@ -354,12 +467,20 @@ impl Builder {
 
     /// Whether there's something to do.
     pub(super) fn busy(&self) -> bool {
-        !self.queue.is_empty()
+        !self.queue.is_empty() || (self.terrain.is_some() && self.tufts.busy())
     }
 
-    /// Does the next thing asked: what to hand back, if anything.
+    /// Does the next thing asked (a piece of the tufts' work when nothing else is): what to
+    /// hand back, if anything.
     pub(super) fn work(&mut self) -> Option<FromWorker> {
-        match self.queue.pop_front()? {
+        let Some(message) = self.queue.pop_front() else {
+            let terrain = self.terrain.as_ref()?;
+            return self
+                .tufts
+                .piece(terrain, self.revision)
+                .map(|made| FromWorker::Tuft(Box::new(made)));
+        };
+        match message {
             ToWorker::Layer(bytes) => {
                 let start = bevy::platform::time::Instant::now();
                 match Terrain::from_layer(&bytes) {
@@ -370,6 +491,7 @@ impl Builder {
                         self.terrain = Some(terrain);
                         self.revision = 0;
                         self.outlines.clear();
+                        self.tufts.new_map();
                         say(&format!(
                             "The Worker is on the map's layer ({} bytes, {:.2} s)",
                             bytes.len(),
@@ -397,6 +519,7 @@ impl Builder {
                 self.revision = revision;
                 self.parts_due = true;
                 self.outlines.retain(|index| terrain.chunk_resident(index));
+                self.tufts.groups_changed(terrain, !evict.is_empty());
                 say(&format!(
                     "The Worker: {} groups came, {} went, {} here ({:.0} ms)",
                     files.len(),
@@ -413,7 +536,8 @@ impl Builder {
                 }
                 Err(reply) => reply,
             },
-            ToWorker::Clear { .. } => None,
+            // (Taken at once, never queued.)
+            ToWorker::Clear { .. } | ToWorker::Tufts { .. } => None,
             ToWorker::Boxes { revision, groups } => Some(self.boxes(revision, groups)),
         }
     }
@@ -451,6 +575,7 @@ impl Builder {
         self.revision = terrain.revision();
         self.terrain = Some(terrain);
         self.outlines.clear();
+        self.tufts.new_map();
         say(&format!(
             "The chunks' builder is on a map read whole ({:.2} s)",
             start.elapsed().as_secs_f32()
@@ -606,7 +731,7 @@ pub trait Remote: Send + Sync + 'static {
 #[derive(Resource, Clone)]
 pub struct Builders {
     remote: Arc<dyn Remote>,
-    sorted: Arc<std::sync::Mutex<[VecDeque<Vec<u8>>; 2]>>,
+    sorted: Arc<std::sync::Mutex<[VecDeque<Vec<u8>>; 3]>>,
 }
 
 impl Builders {
@@ -634,19 +759,18 @@ impl Builders {
         self.remote.post(message.write());
     }
 
-    /// The next thing it handed back (`FromWorker`, written) of the chunks' (a build, a
-    /// problem) or, `boxes`, of the collision boxes'.
-    pub(crate) fn reply(&self, boxes: bool) -> Option<Vec<u8>> {
+    /// The next thing it handed back (`FromWorker`, written) for `whose`.
+    pub(crate) fn reply(&self, whose: Reply) -> Option<Vec<u8>> {
         let mut sorted = self.sorted.lock().unwrap();
-        if let Some(bytes) = sorted[usize::from(boxes)].pop_front() {
+        if let Some(bytes) = sorted[whose as usize].pop_front() {
             return Some(bytes);
         }
         while let Some(bytes) = self.remote.reply() {
-            let kind = bytes.first() == Some(&BOXES);
-            if kind == boxes {
+            let kind = Reply::of(&bytes);
+            if kind == whose {
                 return Some(bytes);
             }
-            sorted[usize::from(kind)].push_back(bytes);
+            sorted[kind as usize].push_back(bytes);
         }
         None
     }
@@ -952,6 +1076,11 @@ mod tests {
                 revision: 9,
                 groups: vec![UVec2::new(1, 2), UVec2::new(30, 4)],
             },
+            ToWorker::Tufts {
+                generation: 3,
+                eye: Vec2::new(-7.5, 12.0),
+                tiles: vec![IVec2::new(-1, 2), IVec2::new(300, -40)],
+            },
         ];
         for message in &messages {
             let bytes = message.write();
@@ -995,6 +1124,35 @@ mod tests {
         assert_eq!(bits(&again), bits(&tile));
         for n in 0..boxes.len() {
             assert!(FromWorker::read(&boxes[..n]).is_err());
+        }
+        // A tile of tufts: its mesh to the bit, none, or missed.
+        let mut mesh = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[1.0f32, -2.5, 3.25]; 3])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.5f32, 0.75]; 3]);
+        mesh.insert_indices(bevy::mesh::Indices::U32(vec![0, 1, 2]));
+        for made in [None, Some(None), Some(Some(mesh))] {
+            let expected = made.as_ref().map(|m| m.as_ref().map(|m| format!("{m:?}")));
+            let bytes = FromWorker::Tuft(Box::new(TuftMade {
+                generation: 2,
+                revision: 11,
+                tile: IVec2::new(-3, 40),
+                mesh: made,
+            }))
+            .write();
+            let back = TuftMade::read(&bytes).unwrap();
+            assert!(back.generation == 2 && back.revision == 11);
+            assert_eq!(back.tile, IVec2::new(-3, 40));
+            let got = back
+                .mesh
+                .as_ref()
+                .map(|m| m.as_ref().map(|m| format!("{m:?}")));
+            assert_eq!(got, expected);
+            for n in 0..bytes.len() {
+                assert!(FromWorker::read(&bytes[..n]).is_err());
+            }
         }
         let mut damaged = tile.parts();
         damaged.items[0] = 99;

@@ -16,9 +16,10 @@
 //! - The ground under and round it (`soil`): where crops are drawn their fields' ground
 //!   is grass, and soil (the stems' colour) inside each crop's foot, cut along it.
 //! - Near tufts (`TuftTiles`): within `TUFT_FADE` of the camera, tiles of `TILE` m with
-//!   thin crossed blades sticking out of the canopy, as many as `TUFTS` per m², built as
-//!   the camera moves; the shader folds them into the canopy towards the ring's edge, so
-//!   nothing pops.
+//!   thin crossed blades sticking out of the canopy, as many as `TUFTS` per m², made by
+//!   the chunks' builder (`TuftBuilder`) as the camera moves; the ring shrinks with the
+//!   camera's speed, to none at speed (`TuftRing`); the shader folds them into the canopy
+//!   towards the ring's edge, so nothing pops.
 //! - `CropMaterial` (`shaders/crop.wesl`): gust waves rolling downwind (two wave trains,
 //!   `WAVELENGTHS`, travelling `SPEED` m/s, faster and deeper in a gust; the phase is
 //!   kept here, so the shader never sees a large time), the tops bending downwind up to
@@ -40,6 +41,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, ShaderType};
 use bevy::shader::ShaderRef;
 
 use crate::graphics::{Crops, Graphics};
+use crate::scenery::worker::{Builders, Reply, ToWorker};
 use crate::terrain::stream::Following;
 use crate::terrain::{FlatMesh, Terrain, hash};
 use crate::wind::Wind;
@@ -131,7 +133,7 @@ pub const WAVELENGTHS: (f32, f32) = (12.0, 19.0);
 pub const SPEED: (f32, f32) = (3.0, 5.0);
 
 /// Tufts: the tiles' side (m), how many per m², and from where they fold into the canopy
-/// to where they're gone (m from the camera).
+/// to where they're gone (m from the camera), when slow (`TuftRing`).
 pub const TILE: f32 = 16.0;
 pub const TUFTS: f32 = 5.0;
 pub const TUFT_FADE: (f32, f32) = (28.0, 40.0);
@@ -140,8 +142,9 @@ const TUFT_FOOT: f32 = 0.12;
 const BLADE_WIDTH: f32 = 0.09;
 /// Tufts stand at least this far inside the canopy's edge (m).
 const TUFT_IN: f32 = 0.25;
-/// Tiles are built each frame until this much time has gone (s), at least one.
-const TUFT_BUDGET: f32 = 0.002;
+/// Tiles the builder made are spawned each frame until this much time has gone (s), at
+/// least one.
+const TUFT_BUDGET: f32 = 0.001;
 
 pub struct CropsPlugin;
 
@@ -151,9 +154,10 @@ impl Plugin for CropsPlugin {
         app.add_plugins(MaterialPlugin::<CropMaterial>::default())
             .init_resource::<Waves>()
             .init_resource::<TuftTiles>()
+            .init_resource::<TuftRing>()
             .add_systems(Startup, setup)
             .add_systems(Update, roll)
-            .add_systems(PostUpdate, (blow, stream_tufts));
+            .add_systems(PostUpdate, (follow_camera, (blow, stream_tufts)).chain());
     }
 }
 
@@ -227,14 +231,15 @@ fn roll(time: Res<Time>, wind: Res<Wind>, mut waves: ResMut<Waves>) {
 }
 
 impl CropUniforms {
-    pub fn of(wind: &Wind, waves: &Waves, eye: Vec2) -> Self {
+    /// `fade`: where tufts start folding and where they're gone (`TuftRing::fade`).
+    pub fn of(wind: &Wind, waves: &Waves, eye: Vec2, fade: (f32, f32)) -> Self {
         let g = wind.gust.clamp(0.0, 1.0);
         let share = |(lull, gust): (f32, f32)| lull + (gust - lull) * g;
         let to = Wind::toward();
         Self {
             wind: Vec4::new(to.x, to.y, BEND * share(LEAN), BEND * share(DEPTH)),
             waves: Vec4::new(waves.phase.x, waves.phase.y, share(SHEEN), 0.0),
-            eye: Vec4::new(eye.x, eye.y, TUFT_FADE.0, TUFT_FADE.1),
+            eye: Vec4::new(eye.x, eye.y, fade.0, fade.1),
         }
     }
 }
@@ -243,6 +248,7 @@ impl CropUniforms {
 fn blow(
     wind: Res<Wind>,
     waves: Res<Waves>,
+    ring: Res<TuftRing>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     material: Option<Res<CropMaterialHandle>>,
     mut materials: ResMut<Assets<CropMaterial>>,
@@ -254,7 +260,7 @@ fn blow(
         .iter()
         .next()
         .map_or(Vec2::ZERO, |c| c.translation().xz());
-    let uniforms = CropUniforms::of(&wind, &waves, eye);
+    let uniforms = CropUniforms::of(&wind, &waves, eye, ring.fade());
     if materials
         .get(&material.0)
         .is_some_and(|m| m.extension.uniforms != uniforms)
@@ -1373,21 +1379,196 @@ impl Outlines {
     }
 }
 
+/// How far the tufts' ring reaches with the camera's speed (`TuftRing`): all of
+/// `TUFT_FADE` up to the first (m/s, about 40 km/h), none from the second (about 85 km/h),
+/// shrinking in between. At speed nobody looks at the tufts (user's decision: skip them).
+pub const TUFT_SPEEDS: (f32, f32) = (11.0, 24.0);
+/// The camera's speed is smoothed over about this long (s), so the ring grows and shrinks
+/// smoothly (the tiles keep up, the shader folds them in and out).
+const SPEED_SETTLES: f32 = 0.6;
+/// A frame's move longer than this (m) is a cut (a view switched, a rescue, a far move),
+/// not speed.
+const JUMP: f32 = 30.0;
+
+/// The camera's speed, smoothed, and with it how far the tufts reach (`TUFT_SPEEDS`).
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct TuftRing {
+    last: Option<Vec2>,
+    pub speed: f32,
+}
+
+impl TuftRing {
+    /// The camera at `eye` after `dt` (s).
+    pub fn follow(&mut self, eye: Vec2, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        if let Some(last) = self.last {
+            let moved = eye.distance(last);
+            if moved < JUMP {
+                let k = 1.0 - (-dt / SPEED_SETTLES).exp();
+                self.speed += (moved / dt - self.speed) * k;
+            }
+        }
+        self.last = Some(eye);
+    }
+
+    /// The share of `TUFT_FADE` the ring reaches (1 slow, 0 fast).
+    pub fn share(&self) -> f32 {
+        let (slow, fast) = TUFT_SPEEDS;
+        1.0 - ((self.speed - slow) / (fast - slow)).clamp(0.0, 1.0)
+    }
+
+    /// Where tufts start folding and where they're gone (m from the camera); never the
+    /// same (the shader's `smoothstep` wants them apart), however fast.
+    pub fn fade(&self) -> (f32, f32) {
+        let share = self.share().max(0.01);
+        (TUFT_FADE.0 * share, TUFT_FADE.1 * share)
+    }
+
+    /// How far tiles are built (m from the camera; 0: none).
+    pub fn reach(&self) -> f32 {
+        TUFT_FADE.1 * self.share()
+    }
+}
+
+fn follow_camera(
+    time: Res<Time>,
+    camera: Query<&GlobalTransform, With<Camera3d>>,
+    mut ring: ResMut<TuftRing>,
+) {
+    if let Some(camera) = camera.iter().next() {
+        ring.follow(camera.translation().xz(), time.delta_secs());
+    }
+}
+
+/// How far round the camera (m) the builder keeps the outlines it made for tufts.
+const OUTLINES_KEPT: f32 = TUFT_FADE.1 + TILE;
+
+/// A tile of tufts the builder made (`TuftBuilder`) for `generation` on its map at
+/// `revision`: `None` if it needed a chunk that isn't here, else its mesh (`None`: no crop
+/// there).
+pub struct TuftMade {
+    pub generation: u32,
+    pub revision: u64,
+    pub tile: IVec2,
+    pub mesh: Option<Option<Mesh>>,
+}
+
+/// The tufts' side of the chunks' builder (`scenery::worker`): the tiles asked for
+/// (`ToWorker::Tufts`, the main thread's list replacing the one before, nearest first),
+/// worked on a piece at a time (an outline, a tile) only when the builder has nothing
+/// else to do, and the chunks' outlines they look into kept (only those made with every
+/// chunk round them here: the whole map's).
+#[derive(Default)]
+pub struct TuftBuilder {
+    generation: u32,
+    queue: std::collections::VecDeque<IVec2>,
+    eye: Vec2,
+    outlines: Outlines,
+}
+
+impl TuftBuilder {
+    /// The tiles wanted now, nearest first, for `generation` (another: the outlines kept
+    /// dropped, a map read again), the camera at `eye`.
+    pub fn ask(&mut self, generation: u32, eye: Vec2, tiles: Vec<IVec2>) {
+        if generation != self.generation {
+            self.outlines.clear();
+            self.generation = generation;
+        }
+        self.queue = tiles.into();
+        self.eye = eye;
+    }
+
+    pub fn busy(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    /// Another map: no outline of the one before kept.
+    pub fn new_map(&mut self) {
+        self.outlines.clear();
+    }
+
+    /// Groups went (`went`) or came on `terrain`: only outlines still the whole map's
+    /// kept.
+    pub fn groups_changed(&mut self, terrain: &Terrain, went: bool) {
+        if went {
+            self.outlines.keep_whole(terrain);
+        }
+    }
+
+    /// The next piece of work on `terrain` (at `revision`): an outline the next tile looks
+    /// into, or the tile itself; a tile done (made, or missing ground) to hand back.
+    pub fn piece(&mut self, terrain: &Terrain, revision: u64) -> Option<TuftMade> {
+        let &tile = self.queue.front()?;
+        let eye = self.eye;
+        self.outlines.by_chunk.retain(|&chunk, _| {
+            let (lo, hi) = terrain.chunk_bounds(chunk);
+            eye.clamp(lo, hi).distance(eye) < OUTLINES_KEPT
+        });
+        let done = |mesh| {
+            Some(TuftMade {
+                generation: self.generation,
+                revision,
+                tile,
+                mesh,
+            })
+        };
+        // The outlines of the chunks it looks into first (`Outlines::inside`), each a
+        // piece of work of its own (a few ms each).
+        let lo = tile_corner(terrain, tile);
+        let (a, b) = (
+            lo - TUFT_IN - terrain.cell_size() / 2.0,
+            lo + TILE + TUFT_IN - terrain.cell_size() / 2.0,
+        );
+        let mut chunks: Vec<usize> = [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b]
+            .map(|p| terrain.chunk_at(p))
+            .to_vec();
+        chunks.sort_unstable();
+        chunks.dedup();
+        if let Some(chunk) = chunks.into_iter().find(|&c| !self.outlines.has(c)) {
+            let _span = crate::profile_span!("tufts: an outline");
+            let ((), missed) = crate::terrain::watch_missing(|| {
+                self.outlines.get(terrain, chunk);
+            });
+            if !missed {
+                return None;
+            }
+            // (Made with chunks round it missing: not the whole map's.)
+            self.outlines.retain(|c| c != chunk);
+            self.queue.pop_front();
+            return done(None);
+        }
+        let _span = crate::profile_span!("tufts: a tile");
+        self.queue.pop_front();
+        let mut mesh = CropMesh::default();
+        let ((), missed) =
+            crate::terrain::watch_missing(|| tufts(terrain, lo, &mut self.outlines, &mut mesh));
+        if missed {
+            // (The outlines made with chunks round them missing may be wrong too.)
+            self.outlines.keep_whole(terrain);
+            return done(None);
+        }
+        done(Some((!mesh.is_empty()).then(|| mesh.build())))
+    }
+}
+
 /// The tufts' tiles near the camera (an entity for every tile built, `None` if it has
-/// no crop).
+/// no crop), made by the chunks' builder (`TuftBuilder`).
 #[derive(Resource, Default)]
 struct TuftTiles {
     tiles: HashMap<IVec2, Option<Entity>>,
-    outlines: Outlines,
     /// Tiles that needed a chunk that isn't here (a streamed map's), tried again when a
-    /// group came near (within `WAITS_FOR`).
+    /// group came near (within `waits_for`).
     waiting: std::collections::HashSet<IVec2>,
     following: Following,
-    /// How long the longest tile built lately took (s), and an outline made for one: a
-    /// piece of work isn't started when the frame's work so far and this would pass
-    /// `TUFT_BUDGET` (but the frame's first).
-    tile_cost: f32,
-    outline_cost: f32,
+    /// The tiles the builder was last asked for and hasn't handed back.
+    asked: std::collections::HashSet<IVec2>,
+    /// What the builder's tiles are made for: another after a reload or the setting
+    /// turned off (what it hands back of an older one is dropped).
+    generation: u32,
+    /// Whether tiles are wanted (a generation's are in hand or asked for).
+    live: bool,
 }
 
 /// How far round a tile its tufts may look at the ground (m): its chunks' outlines look
@@ -1401,8 +1582,11 @@ fn tile_corner(terrain: &Terrain, tile: IVec2) -> Vec2 {
     tile.as_vec2() * TILE + terrain.grid_origin()
 }
 
-/// Builds the tiles of tufts coming within `TUFT_FADE` of the camera, drops those well
-/// beyond it, and all of them without the setting.
+/// Asks the builder for the tiles of tufts coming within the ring (`TuftRing::reach`) of
+/// the camera, nearest first (the list replacing the one before, so those that left the
+/// ring are dropped), spawns those it handed back (within `TUFT_BUDGET`, at least one),
+/// drops those well beyond the ring, and all of them without the setting or a builder.
+/// Never waits for the builder: a tile not there yet is simply not drawn.
 #[allow(clippy::too_many_arguments)]
 fn stream_tufts(
     mut commands: Commands,
@@ -1412,41 +1596,59 @@ fn stream_tufts(
     camera: Query<&GlobalTransform, With<Camera3d>>,
     graphics: Option<Res<Graphics>>,
     material: Option<Res<CropMaterialHandle>>,
+    builders: Option<Res<Builders>>,
+    ring: Res<TuftRing>,
     mut reloads: MessageReader<crate::scenery::Reload>,
 ) {
     let on = graphics.is_none_or(|g| g.crops == Crops::Tufts);
     let reloaded = reloads.read().count() > 0;
-    let (Some(material), Ok(camera), true, false) = (material, camera.single(), on, reloaded)
+    let tiles = &mut *tiles;
+    let (Some(material), Some(builders), Ok(camera), true, false) =
+        (material, builders.as_deref(), camera.single(), on, reloaded)
     else {
         for (_, entity) in tiles.tiles.drain() {
             if let Some(entity) = entity {
                 commands.entity(entity).despawn();
             }
         }
-        tiles.outlines.by_chunk.clear();
+        tiles.asked.clear();
+        if tiles.live {
+            // (What the builder hands back of these dropped, and it told to stop.)
+            tiles.live = false;
+            tiles.generation += 1;
+            if let Some(builders) = &builders {
+                builders.tell(&ToWorker::Tufts {
+                    generation: tiles.generation,
+                    eye: Vec2::ZERO,
+                    tiles: Vec::new(),
+                });
+            }
+        }
         return;
     };
+    if !tiles.live {
+        tiles.live = true;
+        tiles.generation += 1;
+    }
     let eye = camera.translation().xz();
     let from_eye = |tile: IVec2| {
         let lo = tile_corner(&terrain, tile);
         eye.clamp(lo, lo + TILE).distance(eye)
     };
+    let reach = ring.reach();
     if let Some(followed) = tiles.following.follow(&terrain) {
         // Those waiting for a group that came are tried again, those built on ground that
-        // went taken away (both rarely: the camera is where the map is here).
-        let reach = waits_for(&terrain);
+        // went taken away (both rarely: the camera is where the map is here); everything
+        // wanted asked again (the builder's map changed too).
+        let around = waits_for(&terrain);
         let near = |tile: IVec2, groups: &[UVec2]| {
             let lo = tile_corner(&terrain, tile);
-            let near = terrain.groups_in(lo - reach, lo + TILE + reach);
+            let near = terrain.groups_in(lo - around, lo + TILE + around);
             groups.iter().any(|g| near.contains(g))
         };
-        let tiles = &mut *tiles;
         tiles
             .waiting
             .retain(|&tile| !followed.new && !near(tile, &followed.came));
-        if !followed.went.is_empty() {
-            tiles.outlines.keep_whole(&terrain);
-        }
         tiles.tiles.retain(|&tile, entity| {
             let keep = !near(tile, &followed.went);
             if !keep && let Some(entity) = entity {
@@ -1454,112 +1656,84 @@ fn stream_tufts(
             }
             keep
         });
+        tiles.asked.clear();
     }
+    // Those well beyond the ring (all of them at speed) taken away.
     tiles.tiles.retain(|&tile, entity| {
-        let keep = from_eye(tile) < TUFT_FADE.1 + TILE;
+        let keep = reach > 0.0 && from_eye(tile) < reach + TILE;
         if !keep && let Some(entity) = entity {
             commands.entity(*entity).despawn();
         }
         keep
     });
-    tiles.outlines.by_chunk.retain(|&chunk, _| {
-        let (lo, hi) = terrain.chunk_bounds(chunk);
-        eye.clamp(lo, hi).distance(eye) < TUFT_FADE.1 + TILE
-    });
-    let at = ((eye - terrain.grid_origin()) / TILE).floor().as_ivec2();
-    let reach = (TUFT_FADE.1 / TILE).ceil() as i32 + 1;
-    let mut wanted: Vec<(IVec2, f32)> = (-reach..=reach)
-        .flat_map(|b| (-reach..=reach).map(move |a| at + IVec2::new(a, b)))
-        .filter(|tile| !tiles.tiles.contains_key(tile) && !tiles.waiting.contains(tile))
-        .map(|tile| (tile, from_eye(tile)))
-        .filter(|&(_, d)| d < TUFT_FADE.1)
-        .collect();
-    wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
+    // What the builder handed back: only what's for this map as it is now and still
+    // wanted (else asked again, if wanted).
     let start = Instant::now();
-    // (Lately: the longest, coming down slowly.)
-    let lately = |cost: &mut f32, took: f32| *cost = took.max(*cost * 0.9);
-    let mut worked = false;
-    'tiles: for (tile, _) in wanted {
-        // The outlines of the chunks it looks into first (`Outlines::inside`), each a
-        // piece of work of its own: a few ms each.
-        let lo = tile_corner(&terrain, tile);
-        let (a, b) = (
-            lo - TUFT_IN - terrain.cell_size() / 2.0,
-            lo + TILE + TUFT_IN - terrain.cell_size() / 2.0,
-        );
-        let mut chunks: Vec<usize> = [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b]
-            .map(|p| terrain.chunk_at(p))
-            .to_vec();
-        chunks.sort_unstable();
-        chunks.dedup();
-        let mut outline_missed = false;
-        for chunk in chunks {
-            if tiles.outlines.has(chunk) {
+    while let Some(bytes) = builders.reply(Reply::Tufts) {
+        let made = match TuftMade::read(&bytes) {
+            Ok(made) => made,
+            Err(why) => {
+                warn!("The tufts the builder made: {why}");
                 continue;
             }
-            let spent = start.elapsed().as_secs_f32();
-            if worked && spent + tiles.outline_cost > TUFT_BUDGET {
-                break 'tiles;
-            }
-            worked = true;
-            let _span = crate::profile_span!("tufts: an outline");
-            let ((), missed) = crate::terrain::watch_missing(|| {
-                tiles.outlines.get(&terrain, chunk);
-            });
-            lately(
-                &mut tiles.outline_cost,
-                start.elapsed().as_secs_f32() - spent,
-            );
-            if missed {
-                // (Made with chunks round it missing: not the whole map's.)
-                tiles.outlines.retain(|c| c != chunk);
-                outline_missed = true;
-                break;
-            }
-        }
-        if outline_missed {
-            tiles.waiting.insert(tile);
+        };
+        if made.generation != tiles.generation {
             continue;
         }
-        let spent = start.elapsed().as_secs_f32();
-        if worked && spent + tiles.tile_cost > TUFT_BUDGET {
+        tiles.asked.remove(&made.tile);
+        if made.revision != terrain.revision()
+            || tiles.tiles.contains_key(&made.tile)
+            || from_eye(made.tile) >= reach
+        {
+            continue;
+        }
+        match made.mesh {
+            None => {
+                tiles.waiting.insert(made.tile);
+            }
+            Some(mesh) => {
+                let entity = mesh.map(|mesh| {
+                    commands
+                        .spawn((
+                            Mesh3d(meshes.add(mesh)),
+                            MeshMaterial3d(material.0.clone()),
+                            NotShadowCaster,
+                        ))
+                        .id()
+                });
+                tiles.tiles.insert(made.tile, entity);
+            }
+        }
+        if start.elapsed().as_secs_f32() > TUFT_BUDGET {
             break;
         }
-        worked = true;
-        let _span = crate::profile_span!("tufts: a tile");
-        let mut mesh = CropMesh::default();
-        let ((), missed) = crate::terrain::watch_missing(|| {
-            tufts(
-                &terrain,
-                tile_corner(&terrain, tile),
-                &mut tiles.outlines,
-                &mut mesh,
-            )
-        });
-        lately(&mut tiles.tile_cost, start.elapsed().as_secs_f32() - spent);
-        if missed {
-            // (The outlines made with chunks round them missing may be wrong too.)
-            tiles.outlines.keep_whole(&terrain);
-            tiles.waiting.insert(tile);
-            continue;
-        }
-        let entity = (!mesh.is_empty()).then(|| {
-            commands
-                .spawn((
-                    Mesh3d(meshes.add(mesh.build())),
-                    MeshMaterial3d(material.0.clone()),
-                    NotShadowCaster,
-                ))
-                .id()
-        });
-        tiles.tiles.insert(tile, entity);
     }
+    // Those wanted, nearest first; the builder told when they aren't those it was.
+    let at = ((eye - terrain.grid_origin()) / TILE).floor().as_ivec2();
+    let around = (reach / TILE).ceil() as i32 + 1;
+    let mut wanted: Vec<(IVec2, f32)> = (-around..=around)
+        .flat_map(|b| (-around..=around).map(move |a| at + IVec2::new(a, b)))
+        .filter(|tile| !tiles.tiles.contains_key(tile) && !tiles.waiting.contains(tile))
+        .map(|tile| (tile, from_eye(tile)))
+        .filter(|&(_, d)| d < reach)
+        .collect();
+    if wanted.len() == tiles.asked.len() && wanted.iter().all(|(t, _)| tiles.asked.contains(t)) {
+        return;
+    }
+    wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
+    tiles.asked = wanted.iter().map(|&(tile, _)| tile).collect();
+    builders.tell(&ToWorker::Tufts {
+        generation: tiles.generation,
+        eye,
+        tiles: wanted.into_iter().map(|(tile, _)| tile).collect(),
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::terrain::{RoadRibbons, ground_color};
+    use bevy::mesh::VertexAttributeValues;
     use std::collections::HashMap as Map;
 
     /// A point on the map to a millimetre, for matching edges.
@@ -1957,15 +2131,18 @@ mod tests {
         assert!(run > 4.0, "{run}");
     }
 
-    /// An app building the tufts on `terrain` round `eye`.
-    fn tufting(terrain: Terrain, eye: Vec2) -> App {
+    /// An app building the tufts on `terrain` round `eye`, made by `builders` (a builder in
+    /// place, told the map by the caller).
+    fn tufting(terrain: Terrain, eye: Vec2, builders: Builders) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_resource::<TuftTiles>()
+            .init_resource::<TuftRing>()
             .add_message::<crate::scenery::Reload>()
             .insert_resource(CropMaterialHandle(Handle::default()))
             .insert_resource(terrain)
+            .insert_resource(builders)
             .add_systems(Update, stream_tufts);
         let at = Vec3::new(eye.x, 0.0, eye.y);
         app.world_mut()
@@ -1974,39 +2151,63 @@ mod tests {
         app
     }
 
-    /// Runs the app until no tile is tried for a few frames.
+    /// A builder in place on `terrain`, a map read whole.
+    fn builder_on(terrain: &Terrain) -> Builders {
+        let builders = Builders::in_place();
+        builders.whole(terrain);
+        builders
+    }
+
+    /// Runs the app until no tile is tried for a few frames and none is asked for.
     fn settle(app: &mut App) {
         let tried = |app: &App| {
             let tiles = app.world().resource::<TuftTiles>();
-            tiles.tiles.len() + tiles.waiting.len()
+            (
+                tiles.tiles.len() + tiles.waiting.len(),
+                tiles.asked.is_empty(),
+            )
         };
         let mut same = 0;
         while same < 5 {
             let before = tried(app);
             app.update();
-            same = if tried(app) == before { same + 1 } else { 0 };
+            let now = tried(app);
+            same = if now == before && now.1 { same + 1 } else { 0 };
         }
     }
 
-    /// What `tiles_built` sees.
-    type Built = (Map<(i32, i32), Option<Vec<[u32; 3]>>>, Vec<(i32, i32)>);
+    /// A mesh's attributes and indices as bits.
+    fn mesh_bits(mesh: &Mesh) -> Vec<Vec<u32>> {
+        let mut bits: Vec<Vec<u32>> = (mesh.attributes())
+            .map(|(_, values)| {
+                let floats: Vec<f32> = match values {
+                    VertexAttributeValues::Float32x2(v) => v.as_flattened().to_vec(),
+                    VertexAttributeValues::Float32x3(v) => v.as_flattened().to_vec(),
+                    VertexAttributeValues::Float32x4(v) => v.as_flattened().to_vec(),
+                    other => panic!("{other:?}"),
+                };
+                floats.into_iter().map(f32::to_bits).collect()
+            })
+            .collect();
+        bits.push(mesh.indices().unwrap().iter().map(|i| i as u32).collect());
+        bits
+    }
 
-    /// The tiles built: each one's mesh's points as bits (none: no crop there), and the
-    /// tiles waiting.
+    /// What `tiles_built` sees.
+    type Built = (Map<(i32, i32), Option<Vec<Vec<u32>>>>, Vec<(i32, i32)>);
+
+    /// The tiles built: each one's mesh as bits (none: no crop there), and the tiles
+    /// waiting.
     fn tiles_built(app: &App) -> Built {
         let world = app.world();
         let meshes = world.resource::<Assets<Mesh>>();
         let tiles = world.resource::<TuftTiles>();
         let built = (tiles.tiles.iter())
             .map(|(tile, entity)| {
-                let points = entity.map(|entity| {
-                    let mesh = meshes.get(&world.get::<Mesh3d>(entity).unwrap().0).unwrap();
-                    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
-                    (points.as_float3().unwrap().iter())
-                        .map(|p| p.map(f32::to_bits))
-                        .collect()
+                let bits = entity.map(|entity| {
+                    mesh_bits(meshes.get(&world.get::<Mesh3d>(entity).unwrap().0).unwrap())
                 });
-                ((tile.x, tile.y), points)
+                ((tile.x, tile.y), bits)
             })
             .collect();
         let mut waiting: Vec<_> = tiles.waiting.iter().map(|t| (t.x, t.y)).collect();
@@ -2014,9 +2215,11 @@ mod tests {
         (built, waiting)
     }
 
-    /// A streamed map's groups coming and going in any order, the camera in the fields by
-    /// a group's edge, build the tufts building them all at once with the groups here at
-    /// the end does, to the bit, and wait for the same.
+    /// The builder's tiles of tufts are those the main thread built (`tufts` on the map
+    /// read whole, the outlines made afresh), to the bit; and a streamed map's groups
+    /// coming and going in any order, the camera in the fields by a group's edge, build
+    /// the tufts building them all at once with the groups here at the end does, to the
+    /// bit, and wait for the same.
     #[test]
     fn tufts_follow_the_groups_as_built_all_at_once() {
         use crate::terrain::stream::change_groups;
@@ -2033,19 +2236,49 @@ mod tests {
         let pool = whole.groups_near(eye, 200.0);
         assert!(pool.len() >= 4, "{pool:?}");
         // Every tile in reach is tried: built or waiting.
-        let mut all = tufting(whole.clone(), eye);
+        let mut all = tufting(whole.clone(), eye, builder_on(whole));
         settle(&mut all);
-        let in_reach = tiles_built(&all).0.len();
+        let (built, waiting) = tiles_built(&all);
+        let in_reach = built.len();
+        assert!(waiting.is_empty());
+        // Each as the main thread built it.
+        let mut tufted = 0;
+        for (&(x, y), bits) in &built {
+            let mut mesh = CropMesh::default();
+            let corner = tile_corner(whole, IVec2::new(x, y));
+            tufts(whole, corner, &mut Outlines::default(), &mut mesh);
+            let here = (!mesh.is_empty()).then(|| mesh_bits(&mesh.build()));
+            assert!(&here == bits, "tile {x},{y} not the main thread's");
+            tufted += usize::from(here.is_some());
+        }
+        println!("the whole map: {in_reach} tiles, {tufted} with tufts");
+        assert!(tufted >= 4, "{tufted}");
+        // The map's layer and groups, as the game tells the builder.
+        let told = |files: &[&[u8]], evict: Vec<UVec2>, revision: u64| ToWorker::Groups {
+            revision,
+            files: files.iter().map(|f| f.to_vec()).collect(),
+            evict,
+        };
         for seed in 1..=4 {
             let (batches, here) = comings_and_goings(&pool, 6, seed);
-            let mut app = tufting(Terrain::from_layer(&split.layer).unwrap(), eye);
+            let builders = Builders::in_place();
+            builders.tell(&ToWorker::Layer(split.layer.clone()));
+            let terrain = Terrain::from_layer(&split.layer).unwrap();
+            let mut app = tufting(terrain, eye, builders.clone());
             for (came, went) in &batches {
                 change_groups(app.world_mut(), &group_files(came), went).unwrap();
+                let revision = app.world().resource::<Terrain>().revision();
+                builders.tell(&told(&group_files(came), went.clone(), revision));
                 app.update();
                 app.update();
             }
             settle(&mut app);
-            let mut fresh = tufting(streamed(|g| here.contains(&g)), eye);
+            let fresh_map = streamed(|g| here.contains(&g));
+            let fresh_builders = Builders::in_place();
+            fresh_builders.tell(&ToWorker::Layer(split.layer.clone()));
+            let revision = fresh_map.revision();
+            fresh_builders.tell(&told(&group_files(&here), Vec::new(), revision));
+            let mut fresh = tufting(fresh_map, eye, fresh_builders);
             settle(&mut fresh);
             let (mine, theirs) = (tiles_built(&app), tiles_built(&fresh));
             let tufted = mine.0.values().flatten().count();
@@ -2060,9 +2293,78 @@ mod tests {
                 in_reach,
                 "seed {seed}: not all tried"
             );
+            // Those built are the whole map's.
+            for (tile, bits) in &mine.0 {
+                assert!(
+                    bits == &built[tile],
+                    "seed {seed}: tile {tile:?} not the whole map's"
+                );
+            }
             let count = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
             assert_eq!(count, tufted, "seed {seed}: meshes left behind");
         }
+    }
+
+    /// The ring follows the camera's speed: whole when slow, none at speed (and every tile
+    /// gone, none asked for), whole again once slow.
+    #[test]
+    fn the_tufts_ring_is_empty_at_speed() {
+        let mut ring = TuftRing::default();
+        let dt = 1.0 / 60.0;
+        let mut at = Vec2::ZERO;
+        let mut drive = |ring: &mut TuftRing, speed: f32, seconds: f32| {
+            for _ in 0..(seconds / dt) as usize {
+                at.x += speed * dt;
+                ring.follow(at, dt);
+            }
+        };
+        drive(&mut ring, TUFT_SPEEDS.0 * 0.9, 5.0);
+        assert_eq!(ring.reach(), TUFT_FADE.1);
+        drive(&mut ring, TUFT_SPEEDS.1 * 1.1, 5.0);
+        assert_eq!(ring.reach(), 0.0);
+        let (fold, gone) = ring.fade();
+        assert!(0.0 < fold && fold < gone && gone < 1.0, "{fold} {gone}");
+        // A cut (a rescue, a far move) isn't speed.
+        let mut still = TuftRing::default();
+        still.follow(Vec2::ZERO, dt);
+        still.follow(Vec2::splat(5000.0), dt);
+        assert_eq!(still.speed, 0.0);
+        // In the game: the camera driving through the fields at motorway speed.
+        let whole = &crate::terrain::stream::tests::gerach().0;
+        let block = richest_block(whole, 1);
+        let (lo, hi) = whole.chunk_bounds(block[0].0);
+        let eye = (lo + hi) / 2.0;
+        let mut app = tufting(whole.clone(), eye, builder_on(whole));
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f32(dt),
+        ))
+        .add_systems(Update, follow_camera.before(stream_tufts));
+        settle(&mut app);
+        let tiles = |app: &App| app.world().resource::<TuftTiles>().tiles.len();
+        assert!(tiles(&app) > 0);
+        let speed = 120.0 / 3.6;
+        for _ in 0..(3.0 / dt) as usize {
+            let world = app.world_mut();
+            let camera = world
+                .query_filtered::<Entity, With<Camera3d>>()
+                .single(world)
+                .unwrap();
+            let mut at = world.get_mut::<GlobalTransform>(camera).unwrap();
+            *at = GlobalTransform::from_translation(at.translation() + Vec3::X * speed * dt);
+            app.update();
+        }
+        assert_eq!(app.world().resource::<TuftRing>().reach(), 0.0);
+        let state = app.world().resource::<TuftTiles>();
+        assert!(state.tiles.is_empty() && state.asked.is_empty());
+        let count = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+        assert_eq!(count, 0);
+        // Stopped: the ring comes back.
+        for _ in 0..(3.0 / dt) as usize {
+            app.update();
+        }
+        settle(&mut app);
+        assert_eq!(app.world().resource::<TuftRing>().reach(), TUFT_FADE.1);
+        assert!(tiles(&app) > 0);
     }
 
     /// What the crops cost: the share of Gerach's grain and green fields in coarse chunks,

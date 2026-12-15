@@ -25,7 +25,7 @@ compiles it once and hands it to `web/worker.js`; the game finds the Worker as
 (`Terrain::drawn_only`: no obstacles) and its own `Parts`, made again there after each
 batch (before its next build: collision boxes asked meanwhile come first; it also makes
 the groups' collision boxes near the car, `ToWorker::Boxes`, see "The fetcher" in
-`src/net/CLAUDE.md`), told the layer and every batch of groups as the main thread puts them in place
+`src/net/CLAUDE.md`, and, when nothing else is asked, the crops' tufts, see `crops.md`), told the layer and every batch of groups as the main thread puts them in place
 (`net::map_stream`, `ToWorker`); a map read whole (natively only: the editors, the
 game's empty start, the tests) is handed over as it is (`Builders::whole`). The main
 thread keeps no `Parts`: it asks for a chunk (`ToWorker::Build`, with the camera's place

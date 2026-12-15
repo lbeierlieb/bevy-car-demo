@@ -459,7 +459,7 @@ fn groups_coming_and_going_in_any_order_are_as_all_at_once() {
 /// order round a few spots, as in `groups_coming_and_going_in_any_order_are_as_all_at_once`.
 #[test]
 fn the_builders_collision_boxes_are_the_maps_own() {
-    use crate::scenery::worker::{BoxesMade, Builders, ToWorker};
+    use crate::scenery::worker::{BoxesMade, Builders, Reply, ToWorker};
     let (whole, split) = gerach();
     let files = files(split);
     let mut seed = 0x1b87_3593_u32;
@@ -538,7 +538,7 @@ fn the_builders_collision_boxes_are_the_maps_own() {
                 revision,
                 made,
                 missed,
-            }))) = builders.reply(true).map(|b| BoxesMade::read(&b))
+            }))) = builders.reply(Reply::Boxes).map(|b| BoxesMade::read(&b))
             else {
                 panic!("no boxes from the builder");
             };
@@ -563,7 +563,7 @@ fn the_builders_collision_boxes_are_the_maps_own() {
             groups: ask,
         });
         if let Some(Ok(Some(BoxesMade { revision, made, .. }))) =
-            builders.reply(true).map(|b| BoxesMade::read(&b))
+            builders.reply(Reply::Boxes).map(|b| BoxesMade::read(&b))
         {
             for (g, partial, tile) in made {
                 let tile = Arc::new(Tile::from_parts(tile).unwrap());

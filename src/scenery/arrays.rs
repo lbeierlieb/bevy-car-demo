@@ -229,7 +229,7 @@ pub(super) fn read_tile(r: &mut Reader) -> Result<TileParts, String> {
     })
 }
 
-fn write_mesh(out: &mut Writer, mesh: &Mesh) {
+pub(super) fn write_mesh(out: &mut Writer, mesh: &Mesh) {
     assert_eq!(mesh.primitive_topology(), PrimitiveTopology::TriangleList);
     let attributes: Vec<_> = mesh.attributes().collect();
     out.u8(attributes.len() as u8);
@@ -282,7 +282,7 @@ fn write_mesh(out: &mut Writer, mesh: &Mesh) {
     }
 }
 
-fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
+pub(super) fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
     // (As every chunk mesh is made: `FlatMesh::build` and the others.)
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,

@@ -36,7 +36,7 @@ use super::predict::Prediction;
 use super::protocol::{PROTOCOL, ToServer};
 use crate::car::Car;
 use crate::physics::collision::Tile;
-use crate::scenery::worker::{BoxesMade, Builders, ToWorker};
+use crate::scenery::worker::{BoxesMade, Builders, Reply, ToWorker};
 use crate::terrain::{Terrain, stream};
 
 /// The load ring (m round the focus, as `Terrain::groups_near`: a square): the view's
@@ -874,7 +874,7 @@ impl Stream {
         let builders = world.get_resource::<Builders>().cloned();
         let mut changed = false;
         // What the builder made.
-        while let Some(bytes) = builders.as_ref().and_then(|b| b.reply(true)) {
+        while let Some(bytes) = builders.as_ref().and_then(|b| b.reply(Reply::Boxes)) {
             let (revision, made, missed) = match BoxesMade::read(&bytes) {
                 Ok(Some(BoxesMade {
                     revision,

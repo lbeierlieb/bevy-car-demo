@@ -48,7 +48,7 @@ use crate::trees::{Forest, TreeMesh};
 mod arrays;
 pub mod worker;
 
-use worker::{Builders, FromWorker, ToWorker};
+use worker::{Builders, FromWorker, Reply, ToWorker};
 
 /// On the web (chunks built in the frame), chunks are built nearest first each frame until
 /// this much time has gone (s), at least one: a chunk (about 100 m square) takes some 8 ms
@@ -536,8 +536,8 @@ fn take_in(scenery: &mut Scenery, bytes: &[u8]) {
             }
         }
         Ok(FromWorker::Problem(why)) => warn!("The chunks' builder: {why}"),
-        // (`net::map_stream`'s: never sorted here.)
-        Ok(FromWorker::Boxes(_)) => {}
+        // (`net::map_stream`'s and the tufts': never sorted here.)
+        Ok(FromWorker::Boxes(_) | FromWorker::Tuft(_)) => {}
         Err(why) => warn!("What the chunks' builder handed back: {why}"),
     }
 }
@@ -591,7 +591,7 @@ fn stream(
     // What the builder handed back, within the budget (at least one).
     if let Some(builders) = builders {
         let start = Instant::now();
-        while let Some(bytes) = builders.reply(false) {
+        while let Some(bytes) = builders.reply(Reply::Chunks) {
             take_in(scenery, &bytes);
             if start.elapsed().as_secs_f32() >= TAKE_IN_BUDGET {
                 break;
