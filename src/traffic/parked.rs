@@ -26,6 +26,7 @@ use crate::catalogue::{Current, Shared};
 use crate::looks::{Looks, Motion};
 use crate::physics::collision::{Obstacles, Upright};
 use crate::terrain::format::class;
+use crate::terrain::stream::{ByGroup, Following, to_redo};
 use crate::terrain::{Drive, Terrain};
 
 /// The share of houses with a drive that have a car on it, and of farm buildings with
@@ -87,13 +88,21 @@ pub struct ParkedCar {
 /// the terrain's obstacles by `park`.
 #[derive(Resource, Default)]
 pub struct ParkedCars {
-    /// The map's fingerprint the spots are of, its revision and the catalogue's the cars
-    /// are of.
+    /// The map's fingerprint the spots are of, and the catalogue's the cars are of.
     map: Option<u64>,
-    revision: u64,
     catalogue: Option<u64>,
     spots: Arc<Vec<Spot>>,
+    /// The groups each spot's car may stand on, and what of the map's groups the cars
+    /// follow (a streamed map's: `terrain::stream::to_redo`).
+    by_group: ByGroup,
+    following: Following,
+    /// Each spot's car (none if none parks there, or its ground isn't all here).
+    at: Vec<Option<ParkedCar>>,
+    /// The cars parked, in their spots' order, and each one's spot.
     pub cars: Vec<ParkedCar>,
+    spot_of: Vec<usize>,
+    /// Counts up whenever every car may have changed (another map or catalogue).
+    generation: u64,
 }
 
 /// The parked cars in the terrain's obstacles, on the server and in the game alike.
@@ -106,9 +115,13 @@ impl Plugin for ParkedPlugin {
     }
 }
 
+/// How far round a spot (past `SLOT_LENGTH`) setting its car down may look at the ground
+/// (m): more than it does (the ground under its wheels and box).
+const LOOKS: f32 = crate::terrain::stream::MARGIN;
+
 /// Works the spots out when the map is new, the cars when the catalogue is or (a streamed
-/// map) groups came or went, and puts their boxes into the obstacles wherever they aren't
-/// (built anew from the map).
+/// map) groups came or went (only those of spots a group came or went near), and puts
+/// their boxes into the obstacles wherever they aren't (built anew from the map).
 pub fn park(
     mut terrain: ResMut<Terrain>,
     catalogue: Option<Res<Current>>,
@@ -116,20 +129,48 @@ pub fn park(
 ) {
     let fingerprint = catalogue.as_ref().map(|c| c.fingerprint());
     let new_map = parked.map != Some(terrain.fingerprint);
+    // (Only marked changed when the cars are.)
+    let p = parked.bypass_change_detection();
     if new_map {
-        parked.spots = spots_of(&terrain);
-        parked.map = Some(terrain.fingerprint);
+        p.spots = spots_of(&terrain);
+        p.map = Some(terrain.fingerprint);
+        let reach = SLOT_LENGTH + LOOKS;
+        p.by_group = ByGroup::new(
+            &terrain,
+            p.spots.iter().map(|s| (s.at - reach, s.at + reach)),
+        );
     }
-    if new_map || parked.catalogue != fingerprint || parked.revision != terrain.revision() {
-        parked.catalogue = fingerprint;
-        parked.revision = terrain.revision();
-        parked.cars = match &catalogue {
-            Some(catalogue) => cars(&terrain, &parked.spots, catalogue),
-            None => Vec::new(),
-        };
+    if new_map || p.catalogue != fingerprint {
+        p.catalogue = fingerprint;
+        p.following.forget();
+        p.at = vec![None; p.spots.len()];
+        p.generation += 1;
+    }
+    let mut changed = false;
+    if let Some(followed) = p.following.follow(&terrain) {
+        let at = &p.at;
+        let redo = to_redo(&followed, &p.by_group, at.len(), |k| at[k].is_some());
+        changed = followed.new;
+        if let Some(catalogue) = &catalogue
+            && let Some(choice) = Choice::of(catalogue)
+        {
+            for k in redo {
+                let car = car_at(&terrain, catalogue, &choice, &p.spots[k]);
+                changed |= car.is_some() || p.at[k].is_some();
+                p.at[k] = car;
+            }
+        }
+        if changed {
+            (p.cars, p.spot_of) = (p.at.iter().enumerate())
+                .filter_map(|(k, car)| Some((car.clone()?, k)))
+                .unzip();
+        }
+    }
+    if changed {
+        parked.set_changed();
     }
     let boxes = terrain.obstacles.parked();
-    if new_map || boxes.len() != parked.cars.len() || parked.is_changed() {
+    if new_map || boxes.len() != parked.cars.len() || changed {
         let solids = parked.cars.iter().map(|car| car.solid).collect();
         terrain.obstacles = terrain.obstacles.with_parked(solids);
     }
@@ -402,44 +443,71 @@ impl Grid {
 /// in traffic, in a factory paint, both by the spot's hash; set on the ground. On a
 /// streamed map only those whose ground is here (each as on the whole map).
 pub fn cars(terrain: &Terrain, spots: &[Spot], catalogue: &Shared) -> Vec<ParkedCar> {
-    // The chassis that fit, with their boxes, and how often each comes.
-    let hulls: Vec<_> = (0..catalogue.chassis.len())
-        .map(|chassis| (chassis, TrafficCar::parked(catalogue, chassis, 0).hull))
-        .filter(|(chassis, hull)| {
-            catalogue.chassis[*chassis].traffic > 0.0
-                && hull.half.z * 2.0 <= SLOT_LENGTH
-                && hull.half.x * 2.0 <= SLOT_WIDTH
-        })
-        .collect();
-    let total: f32 = hulls
-        .iter()
-        .map(|(chassis, _)| catalogue.chassis[*chassis].traffic)
-        .sum();
-    let paints: Vec<usize> = (0..catalogue.paints.len())
-        .filter(|&paint| !catalogue.paints[paint].shop)
-        .collect();
-    if hulls.is_empty() || paints.is_empty() {
+    let Some(choice) = Choice::of(catalogue) else {
         return Vec::new();
-    }
-    spots
-        .iter()
-        // (Only those near the chunks here are tried.)
-        .filter(|spot| terrain.resident(spot.at.x, spot.at.y))
-        .filter_map(|spot| {
-            let roll = share(mix(spot.hash ^ 1)) * total;
-            let mut sum = 0.0;
-            let &(chassis, _) = (hulls.iter())
-                .find(|(chassis, _)| {
-                    sum += catalogue.chassis[*chassis].traffic;
-                    roll < sum
-                })
-                .unwrap_or(hulls.last().unwrap());
-            let paint = paints[(mix(spot.hash ^ 2) % paints.len() as u64) as usize];
-            let (car, missed) =
-                crate::terrain::watch_missing(|| place(terrain, catalogue, spot, chassis, paint));
-            (!missed).then_some(car)
-        })
+    };
+    (spots.iter())
+        .filter_map(|spot| car_at(terrain, catalogue, &choice, spot))
         .collect()
+}
+
+/// What a parked car is chosen among: the chassis that fit, with their boxes, how often
+/// each comes in all, and the factory paints.
+struct Choice {
+    hulls: Vec<(usize, crate::physics::collision::Obb)>,
+    total: f32,
+    paints: Vec<usize>,
+}
+
+impl Choice {
+    /// `None` if no chassis fits or there's no paint.
+    fn of(catalogue: &Shared) -> Option<Self> {
+        let hulls: Vec<_> = (0..catalogue.chassis.len())
+            .map(|chassis| (chassis, TrafficCar::parked(catalogue, chassis, 0).hull))
+            .filter(|(chassis, hull)| {
+                catalogue.chassis[*chassis].traffic > 0.0
+                    && hull.half.z * 2.0 <= SLOT_LENGTH
+                    && hull.half.x * 2.0 <= SLOT_WIDTH
+            })
+            .collect();
+        let total: f32 = hulls
+            .iter()
+            .map(|(chassis, _)| catalogue.chassis[*chassis].traffic)
+            .sum();
+        let paints: Vec<usize> = (0..catalogue.paints.len())
+            .filter(|&paint| !catalogue.paints[paint].shop)
+            .collect();
+        (!hulls.is_empty() && !paints.is_empty()).then_some(Self {
+            hulls,
+            total,
+            paints,
+        })
+    }
+}
+
+/// The car at `spot` (`cars`), if its ground is here.
+fn car_at(
+    terrain: &Terrain,
+    catalogue: &Shared,
+    choice: &Choice,
+    spot: &Spot,
+) -> Option<ParkedCar> {
+    // (Only those near the chunks here are tried.)
+    if !terrain.resident(spot.at.x, spot.at.y) {
+        return None;
+    }
+    let roll = share(mix(spot.hash ^ 1)) * choice.total;
+    let mut sum = 0.0;
+    let &(chassis, _) = (choice.hulls.iter())
+        .find(|(chassis, _)| {
+            sum += catalogue.chassis[*chassis].traffic;
+            roll < sum
+        })
+        .unwrap_or(choice.hulls.last().unwrap());
+    let paint = choice.paints[(mix(spot.hash ^ 2) % choice.paints.len() as u64) as usize];
+    let (car, missed) =
+        crate::terrain::watch_missing(|| place(terrain, catalogue, spot, chassis, paint));
+    (!missed).then_some(car)
 }
 
 /// The car `chassis` in `paint` set down at `spot`: its box's middle over the spot's.
@@ -497,17 +565,21 @@ impl Plugin for ShowParkedPlugin {
     }
 }
 
-/// A parked car drawn (by its place in `ParkedCars::cars`): drawn as any car with
+/// A parked car drawn (by its spot's place in the map's spots): drawn as any car with
 /// `Looks` and `Motion`, but never heard, and its lamps stay dark.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Parked(pub usize);
 
-/// The parked cars drawn, by their place in `ParkedCars::cars`.
+/// The parked cars drawn, by their spots, and the cars' generation they're of
+/// (`ParkedCars::generation`).
 #[derive(Resource, Default)]
-struct Shown(std::collections::HashMap<usize, Entity>);
+struct Shown {
+    entities: std::collections::HashMap<usize, Entity>,
+    generation: u64,
+}
 
-/// Draws the parked cars within `SHOW` of the camera and takes those past `HIDE` away;
-/// all of them anew when the cars change.
+/// Draws the parked cars within `SHOW` of the camera and takes those past `HIDE` away,
+/// or gone (their ground went); all of them anew when the map or catalogue change.
 fn show_parked(
     mut commands: Commands,
     parked: Res<ParkedCars>,
@@ -516,8 +588,9 @@ fn show_parked(
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut shown: ResMut<Shown>,
 ) {
-    if parked.is_changed() {
-        for (_, entity) in shown.0.drain() {
+    if shown.generation != parked.generation {
+        shown.generation = parked.generation;
+        for (_, entity) in shown.entities.drain() {
             commands.entity(entity).try_despawn();
         }
     }
@@ -525,18 +598,17 @@ fn show_parked(
         return;
     };
     let eye = camera.translation().xz();
-    shown.0.retain(|&i, entity| {
-        let keep = parked
-            .cars
-            .get(i)
+    shown.entities.retain(|&k, entity| {
+        let keep = (parked.at.get(k))
+            .and_then(Option::as_ref)
             .is_some_and(|car| car.position.xz().distance(eye) < HIDE);
         if !keep {
             commands.entity(*entity).try_despawn();
         }
         keep
     });
-    for (i, car) in parked.cars.iter().enumerate() {
-        if shown.0.contains_key(&i) || car.position.xz().distance(eye) > SHOW {
+    for (car, &k) in parked.cars.iter().zip(&parked.spot_of) {
+        if shown.entities.contains_key(&k) || car.position.xz().distance(eye) > SHOW {
             continue;
         }
         let looks: Looks = factory.get(&catalogue, car.chassis, car.paint);
@@ -545,8 +617,8 @@ fn show_parked(
             Transform::from_translation(car.position - car.rotation * looks.body_offset)
                 .with_rotation(car.rotation);
         let entity =
-            (commands.spawn((Parked(i), looks, motion, transform, Visibility::default()))).id();
-        shown.0.insert(i, entity);
+            (commands.spawn((Parked(k), looks, motion, transform, Visibility::default()))).id();
+        shown.entities.insert(k, entity);
     }
 }
 
@@ -727,6 +799,88 @@ mod tests {
         part.change_groups(&[other.unwrap().1.as_slice()], &[g])
             .unwrap();
         assert_eq!(part.obstacles.parked().len(), here.len());
+    }
+
+    /// An app parking cars on `terrain` and drawing those near `eye`.
+    fn parking(terrain: Terrain, eye: Vec2) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, ParkedPlugin, ShowParkedPlugin))
+            .init_resource::<super::super::FactoryLooks>()
+            .insert_resource(Current(crate::catalogue::builtin()))
+            .insert_resource(terrain);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(eye.x, 0.0, eye.y)),
+        ));
+        app.update();
+        app
+    }
+
+    /// What `parked` sees.
+    type Seen = (
+        Vec<(usize, [u32; 7])>,
+        Vec<[u32; 7]>,
+        Vec<(usize, [u32; 3])>,
+    );
+
+    /// The cars parked (each one's spot and box), their boxes in the obstacles and the
+    /// cars drawn (spot and place), as bits.
+    fn parked(app: &mut App) -> Seen {
+        let bits = |s: &Upright| {
+            [
+                s.center.x, s.center.y, s.half.x, s.half.y, s.bottom, s.top, s.angle,
+            ]
+            .map(f32::to_bits)
+        };
+        let world = app.world();
+        let cars = world.resource::<ParkedCars>();
+        let list = (cars.spot_of.iter().copied())
+            .zip(cars.cars.iter().map(|c| bits(&c.solid)))
+            .collect();
+        let boxes = (world.resource::<Terrain>().obstacles.parked().iter())
+            .map(bits)
+            .collect();
+        let mut drawn: Vec<_> = (app.world_mut())
+            .query::<(&Parked, &Transform)>()
+            .iter(app.world())
+            .map(|(p, t)| (p.0, t.translation.to_array().map(f32::to_bits)))
+            .collect();
+        drawn.sort_unstable();
+        (list, boxes, drawn)
+    }
+
+    /// A streamed map's groups coming and going in any order park and draw the cars that
+    /// parking them all at once with the groups here at the end does, to the bit, their
+    /// boxes in the obstacles in the same order.
+    #[test]
+    fn parked_cars_follow_the_groups_as_parked_all_at_once() {
+        use crate::terrain::stream::change_groups;
+        use crate::terrain::stream::tests::{comings_and_goings, gerach, group_files, streamed};
+        let (whole, split) = gerach();
+        let eye = Spawn::DEFAULT.at;
+        let pool = whole.groups_near(eye, 900.0);
+        for seed in 1..=3 {
+            let (batches, here) = comings_and_goings(&pool, 6, seed);
+            let mut app = parking(Terrain::from_layer(&split.layer).unwrap(), eye);
+            for (came, went) in &batches {
+                change_groups(app.world_mut(), &group_files(came), went).unwrap();
+                app.update();
+            }
+            let mut fresh = parking(streamed(|g| here.contains(&g)), eye);
+            let (mine, theirs) = (parked(&mut app), parked(&mut fresh));
+            println!(
+                "seed {seed}: {} cars parked, {} drawn",
+                mine.0.len(),
+                mine.2.len()
+            );
+            assert!(!mine.0.is_empty() && !mine.2.is_empty());
+            assert!(
+                mine.0 == theirs.0,
+                "seed {seed}: not the cars parked at once"
+            );
+            assert!(mine.1 == theirs.1, "seed {seed}: not their boxes");
+            assert!(mine.2 == theirs.2, "seed {seed}: not those drawn at once");
+        }
     }
 
     /// The server and the game find the same cars: the map read anew (as a server's map
