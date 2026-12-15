@@ -131,6 +131,108 @@ pub fn pieces(fence: &Fence, index: usize) -> Vec<Piece> {
     out
 }
 
+/// A guard rail's collision boxes join its pieces (2 m) this many at most (6 m), in runs
+/// of this many from its start (`runs`): a run's boxes are made of its own posts alone, so
+/// every group making one makes the same. No more: a box touches a car in one contact
+/// (`Obb::contact`), and a car glancing off a rail of boxes longer than itself moved
+/// otherwise than along the pieces: with 16 m boxes it stopped dead at the next box's
+/// end, with 8 m ones it bounced off; with 6 m ones it slides as along the pieces
+/// (`a_car_slides_along_a_joined_guard_rail_as_along_its_pieces`).
+pub(crate) const JOINED: usize = 3;
+/// Pieces join only while every post of the box lies this close (m) to its middle line: the
+/// box (`SOLID` thick) then still holds the drawn rail (0.12 m) with room on both sides at
+/// every post, so a car scraping along meets one flat face, no piece's end to catch on and
+/// no gap.
+const STRAIGHT: f32 = 0.03;
+/// Pieces join only while their posts' ground differs by at most this (m): a box's top
+/// (its highest post's ground plus the height) stands at most this above the rail at any
+/// post, its bottom (half a metre under the lowest) as much lower; a single piece on a
+/// 2.5 % slope is off by as much.
+const LEVEL: f32 = 0.05;
+
+/// The runs of a fence's `count` pieces (`pieces`) whose boxes are made together
+/// (`solids`): a guard rail's `JOINED` at a time, any other fence's one by one.
+pub fn runs(fence: &Fence, count: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+    let n = if fence.kind == FenceKind::GuardRail {
+        JOINED
+    } else {
+        1
+    };
+    (0..count).step_by(n).map(move |s| s..(s + n).min(count))
+}
+
+/// The boxes for collisions of a run of a fence's pieces (`runs`), into `out`: a piece's
+/// own (`solid`), but a guard rail's consecutive pieces joined into one box while
+/// straight and level enough (`STRAIGHT`, `LEVEL`). Each post's ground is found once
+/// (`last`: a post's ground found before, as the run before ended; returned: the run's
+/// last post's).
+pub fn solids(
+    terrain: &Terrain,
+    fence: &Fence,
+    pieces: &[Piece],
+    mut last: Option<(Vec2, f32)>,
+    out: &mut Vec<crate::physics::collision::Upright>,
+) -> Option<(Vec2, f32)> {
+    // The ground at each piece's ends (a piece mostly starts where the one before ended).
+    let mut ends: Vec<(f32, f32)> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let ya = match last {
+            Some((p, y)) if p == piece.a => y,
+            _ => ground(terrain, piece.a),
+        };
+        let yb = ground(terrain, piece.b);
+        last = Some((piece.b, yb));
+        ends.push((ya, yb));
+    }
+    let mut s = 0;
+    while s < pieces.len() {
+        let mut e = s + 1;
+        if fence.kind == FenceKind::GuardRail {
+            while e < pieces.len() && joins(&pieces[s..=e], &ends[s..=e]) {
+                e += 1;
+            }
+        }
+        if e == s + 1 {
+            out.push(solid_on(fence, &pieces[s], ends[s].0, ends[s].1));
+        } else {
+            let (low, high) = (ends[s..e].iter())
+                .fold((f32::MAX, f32::MIN), |(lo, hi), &(a, b)| {
+                    (lo.min(a).min(b), hi.max(a).max(b))
+                });
+            let (a, b) = (pieces[s].a, pieces[e - 1].b);
+            out.push(crate::physics::collision::Upright {
+                center: (a + b) / 2.0,
+                half: Vec2::new(a.distance(b) / 2.0, fence.thickness().max(SOLID) / 2.0),
+                bottom: low - 0.5,
+                top: high + fence.height,
+                angle: (b - a).normalize_or(Vec2::X).to_angle(),
+            });
+        }
+        s = e;
+    }
+    last
+}
+
+/// Whether consecutive pieces `pieces` (with the ground at their ends) make one box:
+/// every post within `STRAIGHT` of the line from the first to the last, each piece going
+/// on along it, the ground within `LEVEL`.
+fn joins(pieces: &[Piece], ends: &[(f32, f32)]) -> bool {
+    let (a, b) = (pieces[0].a, pieces[pieces.len() - 1].b);
+    let Some(axis) = (b - a).try_normalize() else {
+        return false;
+    };
+    let straight = pieces.iter().all(|piece| {
+        (piece.b - piece.a).dot(axis) > 0.0
+            && [piece.a, piece.b]
+                .iter()
+                .all(|&p| (p - a).perp_dot(axis).abs() <= STRAIGHT)
+    });
+    let (low, high) = (ends.iter()).fold((f32::MAX, f32::MIN), |(lo, hi), &(a, b)| {
+        (lo.min(a).min(b), hi.max(a).max(b))
+    });
+    straight && high - low <= LEVEL
+}
+
 /// A fence piece's box for collisions: from below the ground to its top, at least
 /// `SOLID` thick.
 pub fn solid(
@@ -405,6 +507,7 @@ fn post(mesh: &mut FlatMesh, base: Vec3, side: f32, height: f32, color: [f32; 4]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::physics::collision::Upright;
 
     #[test]
     fn fences_come_in_short_pieces_with_a_post_at_the_end() {
@@ -420,5 +523,104 @@ mod tests {
         assert!(pieces.iter().all(|p| p.a.distance(p.b) <= PIECE + 1e-5));
         assert_eq!(pieces.iter().filter(|p| p.last).count(), 1);
         assert_eq!(pieces[4].b, Vec2::new(10.0, 1.0));
+    }
+
+    /// A guard rail along `points` on `terrain`: its pieces and its boxes for collisions.
+    fn rail(terrain: &Terrain, points: Vec<Vec2>) -> (Vec<Piece>, Vec<Upright>) {
+        let fence = Fence {
+            kind: FenceKind::GuardRail,
+            generated: false,
+            height: 0.75,
+            width: 0.0,
+            points,
+        };
+        let pieces = pieces(&fence, 0);
+        let mut boxes = Vec::new();
+        for run in runs(&fence, pieces.len()) {
+            solids(terrain, &fence, &pieces[run], None, &mut boxes);
+        }
+        (pieces, boxes)
+    }
+
+    /// Every post (each piece's ends) stands in a box with the drawn rail (0.12 m thick)
+    /// inside it, the box from at least half a metre under its ground to at least the
+    /// rail's top there, and (a box of joined pieces) at most `LEVEL` higher. Returns the
+    /// longest box.
+    fn every_post_held(terrain: &Terrain, pieces: &[Piece], boxes: &[Upright]) -> f32 {
+        for p in pieces.iter().flat_map(|piece| [piece.a, piece.b]) {
+            let y = ground(terrain, p);
+            let held = boxes.iter().any(|b| {
+                let axis = Vec2::from_angle(b.angle);
+                let d = p - b.center;
+                d.dot(axis).abs() <= b.half.x + 1e-3
+                    && d.perp_dot(axis).abs() + 0.06 <= b.half.y
+                    && b.bottom <= y - 0.5 + 1e-4
+                    && b.top >= y + 0.75 - 1e-4
+                    && (b.top <= y + 0.75 + LEVEL + 1e-4 || b.half.x < 1.0 + 1e-3)
+            });
+            assert!(held, "the post at {p} isn't in a box");
+        }
+        boxes.iter().map(|b| 2.0 * b.half.x).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_straight_level_guard_rail_makes_few_long_boxes() {
+        let terrain = Terrain::flat();
+        let (pieces, boxes) = rail(&terrain, vec![Vec2::new(-50.0, 3.0), Vec2::new(50.0, 3.0)]);
+        assert_eq!(pieces.len(), 50);
+        // `JOINED` pieces a box.
+        assert_eq!(boxes.len(), 50usize.div_ceil(JOINED));
+        let longest = every_post_held(&terrain, &pieces, &boxes);
+        assert!((longest - 2.0 * JOINED as f32).abs() < 1e-3, "{longest}");
+        // Its corners: a straight rail drawn as several lines joins across them.
+        let (pieces, boxes) = rail(
+            &terrain,
+            vec![
+                Vec2::new(-50.0, 3.0),
+                Vec2::new(-20.0, 3.01),
+                Vec2::new(10.0, 3.0),
+            ],
+        );
+        assert_eq!((pieces.len(), boxes.len()), (32, 32usize.div_ceil(JOINED)));
+        every_post_held(&terrain, &pieces, &boxes);
+        // Other fences stay a box a piece.
+        let fence = Fence {
+            kind: FenceKind::Metal,
+            generated: false,
+            height: 1.2,
+            width: 0.0,
+            points: vec![Vec2::new(-50.0, 3.0), Vec2::new(50.0, 3.0)],
+        };
+        let cut = super::pieces(&fence, 0);
+        let mut boxes = Vec::new();
+        for run in runs(&fence, cut.len()) {
+            solids(&terrain, &fence, &cut[run], None, &mut boxes);
+        }
+        assert_eq!(boxes.len(), cut.len());
+    }
+
+    #[test]
+    fn a_curved_or_sloped_guard_rail_keeps_short_boxes() {
+        // A bend of 30 m radius, a point every 2 m: no two pieces are straight enough.
+        let terrain = Terrain::flat();
+        let arc: Vec<Vec2> = (0..=24)
+            .map(|k| Vec2::from_angle(k as f32 * 2.0 / 30.0) * 30.0)
+            .collect();
+        let (pieces, boxes) = rail(&terrain, arc);
+        assert_eq!(boxes.len(), pieces.len());
+        every_post_held(&terrain, &pieces, &boxes);
+        // Up a 3 % slope (6 cm a piece): none join.
+        let terrain = Terrain::tilted(0.03);
+        let along = vec![Vec2::new(-50.0, 3.0), Vec2::new(50.0, 3.0)];
+        let (pieces, boxes) = rail(&terrain, along.clone());
+        assert_eq!(boxes.len(), pieces.len());
+        every_post_held(&terrain, &pieces, &boxes);
+        // Up 1 % (2 cm a piece): two at a time (of each run of three, two and one).
+        let terrain = Terrain::tilted(0.01);
+        let (pieces, boxes) = rail(&terrain, along);
+        assert_eq!(JOINED, 3);
+        assert_eq!(boxes.len(), 33);
+        let longest = every_post_held(&terrain, &pieces, &boxes);
+        assert!(longest < 4.0 + 1e-3, "{longest}");
     }
 }

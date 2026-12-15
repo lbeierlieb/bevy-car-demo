@@ -399,9 +399,18 @@ fn a_nearly_empty_tank_starves_the_engine_in_a_long_corner() {
 /// The hatch driving at `speed` (m/s) along -z on flat ground towards `obstacle`, for
 /// `seconds`, without the driver doing anything once it's let go.
 fn drive_into(obstacle: crate::physics::collision::Upright, speed: f32, seconds: f32) -> Car {
+    drive_into_all(vec![obstacle], speed, seconds)
+}
+
+/// `drive_into` with several obstacles.
+fn drive_into_all(
+    obstacles: Vec<crate::physics::collision::Upright>,
+    speed: f32,
+    seconds: f32,
+) -> Car {
     use crate::physics::collision::Obstacles;
     let mut terrain = Terrain::flat();
-    terrain.obstacles = Obstacles::new(vec![obstacle], 8.0);
+    terrain.obstacles = Obstacles::new(obstacles, 8.0);
     let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     // Let it settle on its springs, then send it off.
@@ -463,6 +472,52 @@ fn a_car_stops_at_a_fence_and_a_guard_rail() {
             car.body.position.z > -8.5,
             "went through the {kind:?}: {}",
             car.body.position
+        );
+    }
+}
+
+/// A long guard rail's pieces joined into boxes (`fences::solids`) stop a car and let it
+/// slide along as its boxes a piece did: hit at 5 to 30 degrees, it never passes, and
+/// gets as far along it as with a box a piece, as fast (no catching on a box's end).
+#[test]
+fn a_car_slides_along_a_joined_guard_rail_as_along_its_pieces() {
+    use crate::fences::{self, Fence, FenceKind};
+    let terrain = Terrain::flat();
+    for degrees in [5.0f32, 10.0, 20.0, 30.0] {
+        // From 2.5 m to the car's right, closing in on its way.
+        let toward = Vec2::new(-degrees.to_radians().tan(), -1.0).normalize();
+        let (from, to) = (Vec2::new(2.5, 0.0), Vec2::new(2.5, 0.0) + toward * 150.0);
+        let fence = Fence {
+            kind: FenceKind::GuardRail,
+            generated: false,
+            height: 0.75,
+            width: 0.0,
+            points: vec![from, to],
+        };
+        let pieces = fences::pieces(&fence, 0);
+        let mut joined = Vec::new();
+        for run in fences::runs(&fence, pieces.len()) {
+            fences::solids(&terrain, &fence, &pieces[run], None, &mut joined);
+        }
+        let apart: Vec<_> = (pieces.iter())
+            .map(|piece| fences::solid(&terrain, &fence, piece))
+            .collect();
+        assert!(joined.len() * 2 < apart.len(), "{} boxes", joined.len());
+        let ends = [joined, apart].map(|boxes| {
+            let car = drive_into_all(boxes, 20.0, 3.0);
+            let p = car.body.position.xz();
+            // Still on its side of the rail.
+            let side = (p - from).perp_dot(toward);
+            assert!(side > 0.5, "through the rail at {degrees}: {p} ({side})");
+            (p, car.body.velocity.length())
+        });
+        println!("{degrees} degrees: {ends:?}");
+        // As far along it and as fast (a steep hit's bounce off it goes its own way).
+        let ((p, v), (q, w)) = (ends[0], ends[1]);
+        let along = |p: Vec2| (p - from).dot(toward);
+        assert!(
+            (along(p) - along(q)).abs() < 1.5 && v > w - 1.0,
+            "at {degrees}: {ends:?}"
         );
     }
 }

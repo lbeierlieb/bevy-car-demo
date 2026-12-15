@@ -223,28 +223,32 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
     for i in fences {
         let fence = &terrain.fences[i];
         let id = terrain.id(List::Fences, i) as u32;
-        // Each post's ground found once: a piece mostly starts where the one before ended
-        // (kept only if found with all it needed here).
+        let pieces = fences::pieces(fence, i);
+        // Each post's ground found once: a run mostly starts where the one before ended
+        // (kept only if that one was made with all it needed here).
         let mut last: Option<(Vec2, f32)> = None;
-        for (k, piece) in fences::pieces(fence, i).iter().enumerate() {
-            // (A fence's pieces each on their own: a long one's reach far. A group makes
-            // those reaching its chunks: each piece is made by every group under it.)
+        for run in fences::runs(fence, pieces.len()) {
+            let run_pieces = &pieces[run.clone()];
+            // (A fence's runs each on their own: a long one's reach far. A group makes
+            // those with a piece reaching its chunks: each run is made by every group
+            // under it, the same boxes, the same keys.)
             if let Which::Group { group, .. } = which {
                 let wide = fence.thickness().max(fences::SOLID);
-                let (lo, hi) = (piece.a.min(piece.b) - wide, piece.a.max(piece.b) + wide);
-                if !terrain.reaches_group(lo, hi, *group) {
+                let reaches = run_pieces.iter().any(|piece| {
+                    let (lo, hi) = (piece.a.min(piece.b) - wide, piece.a.max(piece.b) + wide);
+                    terrain.reaches_group(lo, hi, *group)
+                });
+                if !reaches {
                     continue;
                 }
             }
-            item((4, id, k as u32), &mut |made| {
-                let ya = match last {
-                    Some((p, y)) if p == piece.a => y,
-                    _ => fences::ground(terrain, piece.a),
-                };
-                let (yb, missed) =
-                    crate::terrain::watch_missing(|| fences::ground(terrain, piece.b));
-                last = (!missed).then_some((piece.b, yb));
-                made.push(fences::solid_on(fence, piece, ya, yb));
+            // (Its boxes numbered on from its first piece's: a run makes at most as many
+            // as it has pieces.)
+            item((4, id, run.start as u32), &mut |made| {
+                let (end, missed) = crate::terrain::watch_missing(|| {
+                    fences::solids(terrain, fence, run_pieces, last, made)
+                });
+                last = end.filter(|_| !missed);
             });
         }
     }
