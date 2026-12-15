@@ -197,8 +197,7 @@ impl Terrain {
         let barricades = Arc::new(terrain.find_barricades());
         Arc::make_mut(terrain.stream.as_mut().expect("streamed")).barricades = barricades;
         terrain.gather_chunks();
-        terrain.gather_lists(0);
-        terrain.gather_lists(1);
+        terrain.gather_lists();
         terrain.gather_roads();
         terrain.gather_obstacles();
         Ok(terrain)
@@ -265,13 +264,19 @@ pub(super) fn group_inflated(
     terrain: &Terrain,
     stream: &Streamed,
     data: Vec<u8>,
-) -> Result<(u32, Group), String> {
+) -> Result<(u32, Group, Vec<u32>), String> {
     read_group(terrain, stream, Bytes::inflated(data))
 }
 
-/// A group's file for the streamed map `terrain` (whose state is `stream`): its index and
-/// what it brought (no obstacles yet).
-fn read_group(terrain: &Terrain, stream: &Streamed, mut r: Bytes) -> Result<(u32, Group), String> {
+/// A group's file for the streamed map `terrain` (whose state is `stream`): its index,
+/// what it brought (no obstacles yet, nor its blocks of the road grid) and the roads and
+/// corners reaching into its chunks (ascending, corners numbered after the roads: its
+/// blocks are `Terrain::group_blocks` of them).
+fn read_group(
+    terrain: &Terrain,
+    stream: &Streamed,
+    mut r: Bytes,
+) -> Result<(u32, Group, Vec<u32>), String> {
     let layout = &terrain.layout;
     if !r.ahead(20)? || r.take(4)? != GROUP_MAGIC {
         return Err("not a map's group".into());
@@ -398,17 +403,17 @@ fn read_group(terrain: &Terrain, stream: &Streamed, mut r: Bytes) -> Result<(u32
     }
     let items = read_items(&mut r, layout, &stream.totals)?;
     r.finish()?;
-    let grid = terrain.group_blocks(&roads, g);
     Ok((
         index,
         Group {
             chunks,
             lakes,
-            grid,
+            grid: Default::default(),
             items,
             tile: Default::default(),
             partial: false,
         },
+        roads,
     ))
 }
 

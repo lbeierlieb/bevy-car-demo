@@ -68,9 +68,15 @@ pub const MOST_BATCH: usize = 16;
 const EVICT_EVERY: f64 = 5.0;
 /// Where a batch goes into the map in the frame (the web, `InFrame`), its steps
 /// (`Changing`) are taken until this much of the frame has gone to them (s), at least one
-/// a frame: each takes up to some 2 ms natively (`change_costs`), so a frame's are within
-/// about 4 ms natively, 8 on the web.
+/// a frame; one going on piece by piece (inflating, a group's obstacles) stops after the
+/// piece that passes it.
 pub const STEP_BUDGET: f32 = 0.001;
+/// After a frame's first step, one that goes all at once (reading a group, putting a list
+/// together) is taken only if the longest of its kind so far would end within this (s):
+/// so a frame's steps stay within about 2 ms natively (`Stats::stepped`; a step longer
+/// than any before of its kind, or the piece that passes `STEP_BUDGET`, a big house's or
+/// a long fence's boxes, may pass it).
+pub const MOST_STEPPED: f32 = 0.002;
 /// The first wait before asking again for a file that didn't come (s), doubled each time
 /// up to `MOST_RETRY`.
 const FIRST_RETRY: f64 = 1.0;
@@ -269,8 +275,10 @@ pub struct Stream {
     came: Vec<(UVec2, Vec<u8>, bool)>,
     /// Groups that didn't come or read: how often, and not before when to ask again (s).
     failed: HashMap<UVec2, (u32, f64)>,
-    /// The batch being put together (one at a time).
+    /// The batch being put together (one at a time), and the longest step of each kind
+    /// so far (s, `Stepping::steps`).
     changing: Option<Change>,
+    step_costs: HashMap<&'static str, f32>,
     /// When the last batch went to the map (s).
     batched: f64,
     /// Whether our car waits for the map (not placed yet, or held), and how many of the
@@ -290,12 +298,14 @@ pub struct Stats {
     pub failures: usize,
     /// Batches handed to the map; the longest and all of them on the frame (s: put in
     /// place, the parked cars put back), and all of their work (s: natively on a thread,
-    /// on the web and `InFrame` in steps over frames: then the longest frame's steps too).
+    /// on the web and `InFrame` in steps over frames: then the longest frame's steps too,
+    /// and how many frames' steps took over `MOST_STEPPED` of how many took steps).
     pub batches: usize,
     pub longest: f32,
     pub total: f32,
     pub work: f32,
     pub stepped: f32,
+    pub over: (usize, usize),
     /// Bytes handed to the map (the layer's and the groups').
     pub handed: usize,
     /// Bytes and groups handed to the map when our car was first placed (the join's cost).
@@ -330,16 +340,31 @@ struct Stepping {
 
 impl Stepping {
     /// Its steps within `STEP_BUDGET` (at least one): done or not, and how long they took
-    /// (s).
-    fn steps(&mut self) -> (Option<Changed>, f32) {
+    /// (s). After the first, one that goes all at once is taken only if it's likely to
+    /// end within `MOST_STEPPED` (by the longest of its kind so far, `longest`); one that
+    /// goes on piece by piece stops where the budget ends.
+    fn steps(&mut self, longest: &mut HashMap<&'static str, f32>) -> (Option<Changed>, f32) {
         let start = Instant::now();
         let files: Vec<&[u8]> = (self.batch.iter())
             .map(|(_, bytes, _)| bytes.as_slice())
             .collect();
+        let mut first = true;
         loop {
             let copy = self.copy.as_mut().expect("not done yet");
-            let done = self.changing.step(copy, &files);
+            let (kind, piecewise) = self.changing.next_step();
+            let before = start.elapsed().as_secs_f32();
+            let likely = longest.get(kind).copied().unwrap_or(0.0);
+            if !first && !piecewise && before + likely > MOST_STEPPED {
+                self.took += before;
+                return (None, before);
+            }
+            first = false;
+            let done = (self.changing).step_within(copy, &files, STEP_BUDGET - before);
             let took = start.elapsed().as_secs_f32();
+            if !piecewise {
+                let most = longest.entry(kind).or_default();
+                *most = most.max(took - before);
+            }
             if let Some(done) = done {
                 self.took += took;
                 let copy = self.copy.take().expect("not done yet");
@@ -408,6 +433,7 @@ impl Stream {
             came: Vec::new(),
             failed: HashMap::new(),
             changing: None,
+            step_costs: HashMap::new(),
             batched: f64::NEG_INFINITY,
             waiting: None,
             stats: Stats::default(),
@@ -593,9 +619,11 @@ impl Stream {
                 Work::Steps(stepping) if stepping.done.is_some() => stepping.done.take().map(Ok),
                 Work::Steps(stepping) => {
                     // (What they came to is put in place the frame after.)
-                    let (came, took) = stepping.steps();
+                    let (came, took) = stepping.steps(&mut self.step_costs);
                     stepping.done = came;
                     self.stats.stepped = self.stats.stepped.max(took);
+                    self.stats.over.0 += usize::from(took > MOST_STEPPED);
+                    self.stats.over.1 += 1;
                     None
                 }
             };

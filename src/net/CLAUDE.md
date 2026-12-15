@@ -353,9 +353,11 @@ server's map").
   the `Lookouts` (the shots' places and cameras; kept from eviction too), `IN_FLIGHT` at a
   time; those beyond `Rings::evict` go. What came goes into a clone of the map, natively
   on a thread (`Terrain::change_groups`), on the web (no threads) a few of
-  `stream::Changing`'s steps a frame (`STEP_BUDGET`; `map_stream::InFrame` does the same
-  natively, for tests: `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`
-  prints the longest frame's, `Stats::stepped`), one batch at a time, then put in place
+  `stream::Changing`'s steps a frame (`STEP_BUDGET`; after the first, an all-at-once
+  step only if the longest of its kind so far ends within `MOST_STEPPED`;
+  `map_stream::InFrame` does the same natively, for tests:
+  `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one` prints the longest
+  frame's, `Stats::stepped`, `Stats::over`), one batch at a time, then put in place
   the frame after (`stream::put_changed`, which puts the parked cars back): at once
   while our car waits for it, else at most every `BATCH_EVERY`. The builder of the chunk
   meshes (`scenery::worker::Builders`: natively a thread, on the web the Worker) gets the

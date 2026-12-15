@@ -144,6 +144,17 @@ pub(super) struct Items {
     gates: Vec<(u32, Vec2)>,
 }
 
+/// The parts of `Terrain::gather_lists`.
+const LIST_PARTS: usize = 7;
+
+/// The houses and their shapes put together (each list's places on the whole map and
+/// items), waiting for their drives (`Terrain::gather_list`).
+#[derive(Default)]
+struct Gathering {
+    buildings: Option<(Vec<u32>, Vec<Building>)>,
+    shapes: Option<(Vec<u32>, Vec<Shape>)>,
+}
+
 impl Streamed {
     pub(super) fn step(&self, index: usize) -> usize {
         usize::from(self.steps[index])
@@ -406,8 +417,19 @@ impl Terrain {
 
     /// Puts the groups' area things together into the terrain's lists (each item once, in
     /// the whole map's order, cross references as places in them), and the drives' grid:
-    /// the houses, their shapes and drives (`half` 0), or the rest (1).
-    fn gather_lists(&mut self, half: usize) {
+    /// all of them (`gather_list`'s parts one after another).
+    fn gather_lists(&mut self) {
+        let mut gathering = Gathering::default();
+        for part in 0..LIST_PARTS {
+            self.gather_list(part, &mut gathering);
+        }
+    }
+
+    /// One part of `gather_lists` (of `LIST_PARTS`, in order): the houses (0) and their
+    /// shapes (1) kept in `gathering` until their drives (2) come, then the three with
+    /// their cross references made places here; the fences (3), plants (4), things (5),
+    /// lanterns and gates (6).
+    fn gather_list(&mut self, part: usize, gathering: &mut Gathering) {
         let stream = self.stream.as_ref().expect("streamed").clone();
         let groups: Vec<&Group> = stream.groups.values().map(|g| &**g).collect();
         // Each list, every item once.
@@ -421,47 +443,59 @@ impl Terrain {
             all.into_iter().map(|(id, t)| (*id, t.clone())).unzip()
         }
         let mut ids: Vec<(List, Vec<u32>)> = Vec::new();
-        if half == 0 {
-            let (building_ids, mut buildings) = union(groups.iter().map(|g| &g.items.buildings));
-            let (shape_ids, mut shapes) = union(groups.iter().map(|g| &g.items.shapes));
-            let (drive_ids, mut drives) = union(groups.iter().map(|g| &g.items.drives));
-            // Cross references from places on the whole map to places here (a group
-            // carries what its things refer to, so each is here).
-            let local =
-                |ids: &[u32], id: usize| ids.binary_search(&(id as u32)).unwrap_or_else(|k| k);
-            for building in &mut buildings {
-                building.shape = building.shape.map(|s| local(&shape_ids, s as usize) as u32);
+        match part {
+            0 => gathering.buildings = Some(union(groups.iter().map(|g| &g.items.buildings))),
+            1 => gathering.shapes = Some(union(groups.iter().map(|g| &g.items.shapes))),
+            2 => {
+                let (building_ids, mut buildings) =
+                    gathering.buildings.take().expect("the houses first");
+                let (shape_ids, mut shapes) = gathering.shapes.take().expect("the shapes first");
+                let (drive_ids, mut drives) = union(groups.iter().map(|g| &g.items.drives));
+                // Cross references from places on the whole map to places here (a group
+                // carries what its things refer to, so each is here).
+                let local =
+                    |ids: &[u32], id: usize| ids.binary_search(&(id as u32)).unwrap_or_else(|k| k);
+                for building in &mut buildings {
+                    building.shape = building.shape.map(|s| local(&shape_ids, s as usize) as u32);
+                }
+                for shape in &mut shapes {
+                    shape.building = local(&building_ids, shape.building);
+                }
+                for drive in &mut drives {
+                    drive.house = local(&building_ids, drive.house);
+                }
+                self.drive_grid =
+                    lots::LotGrid::of_bounds(drives.iter().map(|d| d.area.bounds()), &self.layout);
+                self.buildings = buildings.into();
+                self.shapes = Arc::new(shapes);
+                self.drives = drives.into();
+                ids.push((List::Buildings, building_ids));
+                ids.push((List::Shapes, shape_ids));
+                ids.push((List::Drives, drive_ids));
             }
-            for shape in &mut shapes {
-                shape.building = local(&building_ids, shape.building);
+            3 => {
+                let (fence_ids, fences) = union(groups.iter().map(|g| &g.items.fences));
+                self.fences = fences.into();
+                ids.push((List::Fences, fence_ids));
             }
-            for drive in &mut drives {
-                drive.house = local(&building_ids, drive.house);
+            4 => {
+                let (plant_ids, plants) = union(groups.iter().map(|g| &g.items.plants));
+                self.plants = plants.into();
+                ids.push((List::Plants, plant_ids));
             }
-            self.drive_grid =
-                lots::LotGrid::of_bounds(drives.iter().map(|d| d.area.bounds()), &self.layout);
-            self.buildings = buildings.into();
-            self.shapes = Arc::new(shapes);
-            self.drives = drives.into();
-            ids.push((List::Buildings, building_ids));
-            ids.push((List::Shapes, shape_ids));
-            ids.push((List::Drives, drive_ids));
-        } else {
-            let (fence_ids, fences) = union(groups.iter().map(|g| &g.items.fences));
-            let (plant_ids, plants) = union(groups.iter().map(|g| &g.items.plants));
-            let (thing_ids, things) = union(groups.iter().map(|g| &g.items.things));
-            let (lantern_ids, lanterns) = union(groups.iter().map(|g| &g.items.lanterns));
-            let (gate_ids, gates) = union(groups.iter().map(|g| &g.items.gates));
-            self.fences = fences.into();
-            self.plants = plants.into();
-            self.things = things.into();
-            self.lanterns = lanterns.into();
-            self.gates = gates.into();
-            ids.push((List::Fences, fence_ids));
-            ids.push((List::Plants, plant_ids));
-            ids.push((List::Things, thing_ids));
-            ids.push((List::Lanterns, lantern_ids));
-            ids.push((List::Gates, gate_ids));
+            5 => {
+                let (thing_ids, things) = union(groups.iter().map(|g| &g.items.things));
+                self.things = things.into();
+                ids.push((List::Things, thing_ids));
+            }
+            _ => {
+                let (lantern_ids, lanterns) = union(groups.iter().map(|g| &g.items.lanterns));
+                let (gate_ids, gates) = union(groups.iter().map(|g| &g.items.gates));
+                self.lanterns = lanterns.into();
+                self.gates = gates.into();
+                ids.push((List::Lanterns, lantern_ids));
+                ids.push((List::Gates, gate_ids));
+            }
         }
         drop(groups);
         drop(stream);
@@ -527,6 +561,8 @@ impl Terrain {
             lanterns: places(List::Lanterns, lanterns),
             things: places(List::Things, things),
             chunks: group.chunks.iter().map(|c| c.index).collect(),
+            forest: None,
+            made_forest: None,
             next: 0,
             boxes: Vec::new(),
             complete: true,
@@ -559,12 +595,12 @@ impl Terrain {
 
 /// Groups coming and going on a streamed map a step at a time (`step`), each a small part
 /// of `Terrain::change_groups` (which takes them all one after another): inflating a file
-/// (a piece of it: `SLICE`), reading it,
-/// putting the chunks together, the lists, the road grid, a group's obstacles (some of
-/// them a step: `SLICE`), the obstacles together. Where there are no threads (the web) a frame takes a few and the
-/// next the rest, on a copy of the map put in place once done
-/// (`net::map_stream`). The terrain stepped must be the same one each step, changed by
-/// nothing else meanwhile.
+/// (a piece of it: `SLICE`), reading it, its blocks of the road grid, putting the chunks
+/// together, each list (`gather_list`), the road grid, a group's obstacles (some pieces of
+/// them a step: `SLICE`; its forest a few roads at a time), the obstacles together. The
+/// game takes a few a frame on every platform and the next frame the rest, on a copy of the
+/// map put in place once done (`net::map_stream`). The terrain stepped must be the same one
+/// each step, changed by nothing else meanwhile.
 pub struct Changing {
     evict: Vec<UVec2>,
     stage: Stage,
@@ -578,10 +614,16 @@ pub struct Changing {
     /// The file being inflated, or inflated to be read.
     inflating: Option<read::Inflating>,
     inflated: Option<Vec<u8>>,
+    /// The roads and corners reaching into the group read last (for its blocks of the
+    /// road grid).
+    roads: Vec<u32>,
+    /// The lists being put together.
+    gathering: Gathering,
 }
 
-/// A group's obstacles being made, a piece at a time (a house, the trees, a fence, the
-/// lanterns, the things: a long guard rail samples the ground every two metres).
+/// A group's obstacles being made, a piece at a time (a house, the trees round its chunks
+/// a few roads at a time, a chunk's trees, a fence, the lanterns, the things: a long guard
+/// rail samples the ground every two metres).
 struct Making {
     index: u32,
     buildings: Vec<usize>,
@@ -589,7 +631,11 @@ struct Making {
     lanterns: Vec<usize>,
     things: Vec<usize>,
     chunks: Vec<usize>,
-    /// The next piece (the buildings, the trees, the fences, the lanterns, the things).
+    /// The trees round its chunks, being made or made (after the buildings).
+    forest: Option<crate::trees::MakingForest>,
+    made_forest: Option<crate::trees::Forest>,
+    /// The next piece (the buildings, the forest, each chunk's trees, the fences, the
+    /// lanterns, the things).
     next: usize,
     boxes: Vec<(Key, Upright)>,
     /// Whether none was left out (for ground that isn't here).
@@ -602,29 +648,55 @@ const SLICE: f32 = 0.0005;
 
 impl Making {
     fn pieces(&self) -> usize {
-        self.buildings.len() + 1 + self.fences.len() + 2
+        self.buildings.len() + 1 + self.chunks.len() + self.fences.len() + 2
     }
 
-    /// Makes the next pieces until `SLICE` has gone: whether all are made.
-    fn more(&mut self, terrain: &Terrain) -> bool {
+    /// Makes the next pieces until `slice` seconds have gone (at least one): whether all
+    /// are made.
+    fn more(&mut self, terrain: &Terrain, slice: f32) -> bool {
         use crate::obstacles::Which;
         let start = bevy::platform::time::Instant::now();
-        let (nb, nf) = (self.buildings.len(), self.fences.len());
+        let (nb, nc, nf) = (self.buildings.len(), self.chunks.len(), self.fences.len());
         let groups_x = terrain.group_count().x;
         while self.next < self.pieces() {
             let k = self.next;
+            if k == nb {
+                if !self.chunks.is_empty() {
+                    let left = slice - start.elapsed().as_secs_f32();
+                    let making = (self.forest).get_or_insert_with(|| {
+                        crate::obstacles::group_forest(terrain, &self.chunks)
+                    });
+                    if !making.more(terrain, left) {
+                        return false;
+                    }
+                    self.made_forest = self.forest.take().map(|f| f.done());
+                }
+                self.next += 1;
+                if start.elapsed().as_secs_f32() >= slice {
+                    break;
+                }
+                continue;
+            }
             let one = |list: &[usize], i: usize| list[i..=i].to_vec();
             let (buildings, fences, lanterns, things, chunks) = match k {
                 _ if k < nb => (one(&self.buildings, k), vec![], vec![], vec![], vec![]),
-                _ if k == nb => (vec![], vec![], vec![], vec![], self.chunks.clone()),
-                _ if k < nb + 1 + nf => (
+                _ if k <= nb + nc => (
                     vec![],
-                    one(&self.fences, k - nb - 1),
+                    vec![],
+                    vec![],
+                    vec![],
+                    one(&self.chunks, k - nb - 1),
+                ),
+                _ if k <= nb + nc + nf => (
+                    vec![],
+                    one(&self.fences, k - nb - 1 - nc),
                     vec![],
                     vec![],
                     vec![],
                 ),
-                _ if k == nb + 1 + nf => (vec![], vec![], self.lanterns.clone(), vec![], vec![]),
+                _ if k == nb + 1 + nc + nf => {
+                    (vec![], vec![], self.lanterns.clone(), vec![], vec![])
+                }
                 _ => (vec![], vec![], vec![], self.things.clone(), vec![]),
             };
             let which = Which::Group {
@@ -634,12 +706,13 @@ impl Making {
                 lanterns: &lanterns,
                 things: &things,
                 chunks: &chunks,
+                forest: self.made_forest.as_ref(),
             };
             let boxes = &mut self.boxes;
             self.complete &=
                 crate::obstacles::each(terrain, &which, &mut |key, b| boxes.push((key, b)));
             self.next += 1;
-            if start.elapsed().as_secs_f32() >= SLICE {
+            if start.elapsed().as_secs_f32() >= slice {
                 break;
             }
         }
@@ -664,6 +737,7 @@ impl Making {
 enum Stage {
     Inflate(usize),
     Read(usize),
+    Grid(usize),
     Apply,
     Chunks,
     Lists(usize),
@@ -684,6 +758,31 @@ impl Changing {
             making: None,
             inflating: None,
             inflated: None,
+            roads: Vec::new(),
+            gathering: Gathering::default(),
+        }
+    }
+
+    /// The kind of step `step` takes next (to tell its time from others'), and whether
+    /// it goes on piece by piece (inflating, a group's obstacles: `step_within`'s slice)
+    /// rather than all at once.
+    pub fn next_step(&self) -> (&'static str, bool) {
+        match self.stage {
+            Stage::Inflate(_) => ("inflate", true),
+            Stage::Read(_) => ("read", false),
+            Stage::Grid(_) => ("grid", false),
+            Stage::Apply => ("apply", false),
+            Stage::Chunks => ("chunks", false),
+            Stage::Lists(0) => ("houses", false),
+            Stage::Lists(1) => ("shapes", false),
+            Stage::Lists(2) => ("drives", false),
+            Stage::Lists(3) => ("fences", false),
+            Stage::Lists(4) => ("plants", false),
+            Stage::Lists(5) => ("things", false),
+            Stage::Lists(_) => ("lanterns", false),
+            Stage::Roads => ("roads", false),
+            Stage::Boxes(_) => ("boxes", true),
+            Stage::Obstacles => ("obstacles", false),
         }
     }
 
@@ -693,6 +792,17 @@ impl Changing {
         &mut self,
         terrain: &mut Terrain,
         files: &[&[u8]],
+    ) -> Option<Result<Vec<UVec2>, String>> {
+        self.step_within(terrain, files, SLICE)
+    }
+
+    /// The same, a step that goes on piece by piece (inflating, a group's obstacles)
+    /// stopping after the piece that passes `slice` (s) instead of `SLICE`.
+    pub fn step_within(
+        &mut self,
+        terrain: &mut Terrain,
+        files: &[&[u8]],
+        slice: f32,
     ) -> Option<Result<Vec<UVec2>, String>> {
         let Some(stream) = &terrain.stream else {
             return Some(Err("not a streamed map".into()));
@@ -709,7 +819,7 @@ impl Changing {
                     return None;
                 };
                 let inflating = self.inflating.get_or_insert_with(read::Inflating::new);
-                match inflating.more(file, SLICE) {
+                match inflating.more(file, slice) {
                     None => {}
                     Some(Ok(data)) => {
                         self.inflating = None;
@@ -723,9 +833,19 @@ impl Changing {
                 let _span = crate::profile_span!("map: a group read");
                 let data = self.inflated.take().expect("inflated");
                 match read::group_inflated(terrain, stream, data) {
-                    Ok(group) => self.read.push(group),
+                    Ok((index, group, roads)) => {
+                        self.read.push((index, group));
+                        self.roads = roads;
+                    }
                     Err(why) => return Some(Err(why)),
                 }
+                self.stage = Stage::Grid(k);
+            }
+            Stage::Grid(k) => {
+                let _span = crate::profile_span!("map: a group's road grid");
+                let (index, group) = self.read.last_mut().expect("read");
+                let g = UVec2::new(*index % gx, *index / gx);
+                group.grid = terrain.group_blocks(&self.roads, g);
                 self.stage = if k + 1 < files.len() {
                     Stage::Inflate(k + 1)
                 } else {
@@ -756,11 +876,11 @@ impl Changing {
                 terrain.gather_chunks();
                 self.stage = Stage::Lists(0);
             }
-            Stage::Lists(half) => {
+            Stage::Lists(part) => {
                 let _span = crate::profile_span!("map: the lists together");
-                terrain.gather_lists(half);
-                self.stage = if half == 0 {
-                    Stage::Lists(1)
+                terrain.gather_list(part, &mut self.gathering);
+                self.stage = if part + 1 < LIST_PARTS {
+                    Stage::Lists(part + 1)
                 } else {
                     Stage::Roads
                 };
@@ -799,7 +919,7 @@ impl Changing {
                 if let Some(&index) = self.again.get(k) {
                     let _span = crate::profile_span!("map: a group's obstacles");
                     let making = self.making.get_or_insert_with(|| terrain.making(index));
-                    if !making.more(terrain) {
+                    if !making.more(terrain, slice) {
                         return None;
                     }
                     let making = self.making.take().expect("making");

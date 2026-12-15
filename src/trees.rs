@@ -189,17 +189,18 @@ impl Forest {
     /// The trees of the chunks between `lo` and `hi` only (a streamed map's group: the
     /// obstacles of its trees), each where the whole map's `new` has it.
     pub fn within(terrain: &Terrain, lo: Vec2, hi: Vec2) -> Self {
-        let mut plants = vec![Vec::new(); terrain.chunk_count()];
-        for (k, plant) in terrain.plants.iter().enumerate() {
-            let chunk = terrain.chunk_at(plant.at);
-            if terrain.has_chunk(chunk) {
-                plants[chunk].push(k);
-            }
-        }
+        let mut making = Self::making(terrain, lo, hi);
+        while !making.more(terrain, f32::INFINITY) {}
+        making.done()
+    }
+
+    /// `within`, made a piece at a time (`MakingForest::more`).
+    pub fn making(terrain: &Terrain, lo: Vec2, hi: Vec2) -> MakingForest {
         // (A tree of a chunk may stand up to a lattice cell past its side.)
-        Self {
-            mask: RoadMask::new(terrain, lo - SPACING, hi + SPACING),
-            plants,
+        MakingForest {
+            mask: RoadMask::window(terrain, lo - SPACING, hi + SPACING),
+            plants: None,
+            road: 0,
         }
     }
 
@@ -392,6 +393,64 @@ impl TreeMesh {
     }
 }
 
+/// A `Forest` being made (`Forest::making`): the plants by chunk, then the mask a few
+/// roads at a time, then the rest of it.
+pub struct MakingForest {
+    mask: RoadMask,
+    plants: Option<Vec<Vec<usize>>>,
+    /// The next road for the mask (past the last: the rest of it).
+    road: usize,
+}
+
+impl MakingForest {
+    /// Makes more of it until `slice` seconds have gone (at least a piece): whether it's
+    /// all made (`done`).
+    pub fn more(&mut self, terrain: &Terrain, slice: f32) -> bool {
+        let start = bevy::platform::time::Instant::now();
+        let gone = || start.elapsed().as_secs_f32() >= slice;
+        if self.plants.is_none() {
+            let mut plants = vec![Vec::new(); terrain.chunk_count()];
+            for (k, plant) in terrain.plants.iter().enumerate() {
+                let chunk = terrain.chunk_at(plant.at);
+                if terrain.has_chunk(chunk) {
+                    plants[chunk].push(k);
+                }
+            }
+            self.plants = Some(plants);
+            if gone() {
+                return false;
+            }
+        }
+        while self.road < terrain.roads.len() {
+            // (The time looked at every so many roads: most pass by the window.)
+            let to = (self.road + ROADS_A_PIECE).min(terrain.roads.len());
+            for r in self.road..to {
+                self.mask.road(terrain, r);
+            }
+            self.road = to;
+            if gone() {
+                return false;
+            }
+        }
+        if self.road == terrain.roads.len() {
+            self.mask.rest(terrain);
+            self.road += 1;
+        }
+        true
+    }
+
+    /// The forest, once `more` said it's all made.
+    pub fn done(self) -> Forest {
+        Forest {
+            mask: self.mask,
+            plants: self.plants.expect("made"),
+        }
+    }
+}
+
+/// How many roads `MakingForest::more` puts into the mask between looks at the time.
+const ROADS_A_PIECE: usize = 64;
+
 /// Cells within `CLEARANCE` of a road or stream, a power line's corridor, a placed thing:
 /// of a lattice over the map's rectangle, those of a window of it (all of them for the
 /// whole map).
@@ -406,8 +465,9 @@ struct RoadMask {
 }
 
 impl RoadMask {
-    /// The mask's window over the cells between `from` and `to` (and one more round).
-    fn new(terrain: &Terrain, from: Vec2, to: Vec2) -> Self {
+    /// The mask's window over the cells between `from` and `to` (and one more round),
+    /// with nothing in it yet (`road` each road, then `rest`).
+    fn window(terrain: &Terrain, from: Vec2, to: Vec2) -> Self {
         let (lo, hi) = terrain.bounds();
         let whole = ((hi - lo) / MASK_CELL).ceil().as_uvec2();
         let mut mask = Self {
@@ -421,39 +481,55 @@ impl RoadMask {
         mask.first = a.saturating_sub(UVec2::ONE);
         mask.size = (b + UVec2::ONE).min(whole - 1) - mask.first + UVec2::ONE;
         mask.bits = vec![0; (mask.size.x * mask.size.y).div_ceil(64) as usize];
-        // Cells of the window between whole-lattice cells `a` and `b`, with their middles
-        // (always worked out on the whole lattice, so a window's are the whole mask's).
-        let (first, last) = (mask.first, mask.first + mask.size - UVec2::ONE);
-        let window = move |a: UVec2, b: UVec2| {
-            let (a, b) = (a.max(first), b.min(last));
-            (a.y..=b.y).flat_map(move |z| (a.x..=b.x).map(move |x| UVec2::new(x, z)))
-        };
-        let middle = |c: UVec2| (c.as_vec2() + 0.5) * MASK_CELL + lo;
-        let (size, first) = (mask.size, mask.first);
-        let index = move |c: UVec2| ((c.y - first.y) * size.x + c.x - first.x) as usize;
-        for (r, road) in terrain.roads.iter().enumerate() {
-            let reach = road.widest() / 2.0 + CLEARANCE;
-            // (A road whose points' box doesn't reach the window has no segment that does.)
-            if let Some((lo, hi)) = terrain.road_bounds(r) {
-                let (lo, hi) = (mask.cell(lo - reach), mask.cell(hi + reach));
-                if hi.cmplt(first).any() || lo.cmpgt(last).any() {
-                    continue;
-                }
+        mask
+    }
+
+    /// Cells of the window between whole-lattice cells `a` and `b`.
+    fn cells(&self, a: UVec2, b: UVec2) -> impl Iterator<Item = UVec2> + use<> {
+        let (first, last) = (self.first, self.first + self.size - UVec2::ONE);
+        let (a, b) = (a.max(first), b.min(last));
+        (a.y..=b.y).flat_map(move |z| (a.x..=b.x).map(move |x| UVec2::new(x, z)))
+    }
+
+    /// Cell `c`'s middle (always worked out on the whole lattice, so a window's are the
+    /// whole mask's).
+    fn middle(&self, c: UVec2) -> Vec2 {
+        (c.as_vec2() + 0.5) * MASK_CELL + self.lo
+    }
+
+    /// Cell `c`'s place in the window's bits.
+    fn index(&self, c: UVec2) -> usize {
+        ((c.y - self.first.y) * self.size.x + c.x - self.first.x) as usize
+    }
+
+    /// Blocks the cells near road `r`.
+    fn road(&mut self, terrain: &Terrain, r: usize) {
+        let road = &terrain.roads[r];
+        let (first, last) = (self.first, self.first + self.size - UVec2::ONE);
+        let reach = road.widest() / 2.0 + CLEARANCE;
+        // (A road whose points' box doesn't reach the window has no segment that does.)
+        if let Some((lo, hi)) = terrain.road_bounds(r) {
+            let (lo, hi) = (self.cell(lo - reach), self.cell(hi + reach));
+            if hi.cmplt(first).any() || lo.cmpgt(last).any() {
+                return;
             }
-            for pair in road.points.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
-                let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
-                for c in window(lo, hi) {
-                    let p = middle(c);
-                    let t =
-                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                    // Cell centre test, widened by half a cell diagonal.
-                    if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
-                        mask.block(index(c));
-                    }
+        }
+        for pair in road.points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let (lo, hi) = (self.cell(a.min(b) - reach), self.cell(a.max(b) + reach));
+            for c in self.cells(lo, hi) {
+                let p = self.middle(c);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                // Cell centre test, widened by half a cell diagonal.
+                if p.distance(a + (b - a) * t) < reach + MASK_CELL * 0.71 {
+                    self.block(self.index(c));
                 }
             }
         }
+    }
+
+    /// Blocks the power lines' corridors and the cells round the placed things.
+    fn rest(&mut self, terrain: &Terrain) {
         // The power lines' corridors, cleared through the woods.
         for span in &terrain.power.spans {
             let lines = &terrain.power;
@@ -462,26 +538,25 @@ impl RoadMask {
                 lines.supports[span.b].thing.at,
             );
             let reach = if span.hv { CORRIDOR_HV } else { CORRIDOR_MINOR };
-            let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
-            for c in window(lo, hi) {
-                let p = middle(c);
+            let (lo, hi) = (self.cell(a.min(b) - reach), self.cell(a.max(b) + reach));
+            for c in self.cells(lo, hi) {
+                let p = self.middle(c);
                 let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
                 if p.distance(a + (b - a) * t) < reach {
-                    mask.block(index(c));
+                    self.block(self.index(c));
                 }
             }
         }
         // The placed things (a hunting stand at a wood's edge, a shrine in it).
         for t in &terrain.things {
             let reach = crate::terrain::format::thing::REACH[t.kind as usize] as f32 + 1.0;
-            let (lo, hi) = (mask.cell(t.at - reach), mask.cell(t.at + reach));
-            for c in window(lo, hi) {
-                if middle(c).distance(t.at) < reach + MASK_CELL * 0.71 {
-                    mask.block(index(c));
+            let (lo, hi) = (self.cell(t.at - reach), self.cell(t.at + reach));
+            for c in self.cells(lo, hi) {
+                if self.middle(c).distance(t.at) < reach + MASK_CELL * 0.71 {
+                    self.block(self.index(c));
                 }
             }
         }
-        mask
     }
 
     /// The whole lattice's cell `p` is in (clamped to it).

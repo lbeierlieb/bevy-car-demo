@@ -62,8 +62,21 @@ pub(crate) enum Which<'a> {
         lanterns: &'a [usize],
         things: &'a [usize],
         chunks: &'a [usize],
+        /// The trees round the group's chunks (`group_forest`), if made already.
+        forest: Option<&'a Forest>,
     },
     Layer,
+}
+
+/// The trees round a group's chunks `chunks` (its trees' boxes, `Which::Group`), to be
+/// made (`MakingForest::more`).
+pub(crate) fn group_forest(terrain: &Terrain, chunks: &[usize]) -> crate::trees::MakingForest {
+    let (lo, hi) = (chunks.iter())
+        .map(|&c| terrain.chunk_bounds(c))
+        .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), (a, b)| {
+            (lo.min(a), hi.max(b))
+        });
+    Forest::making(terrain, lo, hi)
 }
 
 /// The obstacles `which` says, each with its key (ascending), into `out`. One whose
@@ -142,15 +155,22 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
         });
     }
     if !chunks.is_empty() {
-        let forest = if let Which::All = which {
-            Forest::new(terrain)
-        } else {
-            let (lo, hi) = (chunks.iter())
-                .map(|&c| terrain.chunk_bounds(c))
-                .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), (a, b)| {
-                    (lo.min(a), hi.max(b))
-                });
-            Forest::within(terrain, lo, hi)
+        let made;
+        let forest = match which {
+            Which::Group {
+                forest: Some(forest),
+                ..
+            } => *forest,
+            Which::All => {
+                made = Forest::new(terrain);
+                &made
+            }
+            _ => {
+                let mut making = group_forest(terrain, &chunks);
+                while !making.more(terrain, f32::INFINITY) {}
+                made = making.done();
+                &made
+            }
         };
         for chunk in chunks {
             item((1, chunk as u32, 0), &mut |made| {

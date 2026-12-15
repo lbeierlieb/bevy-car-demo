@@ -115,7 +115,7 @@ impl Terrain {
                         &mut list(List::Things),
                     ],
                 );
-                while !making.more(terrain) {}
+                while !making.more(terrain, f32::INFINITY) {}
                 making.boxes()
             },
             |(boxes, complete)| tiles.push((crate::obstacles::tile(boxes), complete)),

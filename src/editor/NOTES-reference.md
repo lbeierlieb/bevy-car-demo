@@ -270,10 +270,11 @@ and the tree mask's roads together over all the groups here); the scenery's
 `Parts::again` 10 ms (the forest's mask window 6 ms, the rest a ms or two; the
 markings, the posts' junctions and the ribbons' runs by chunk kept); the parked cars,
 their grid, the edge barricades and the railway about a ms together. Step by step
-(`change_costs`, ignored, in `terrain/stream/tests.rs`: 25 groups here, one coming and
-one going at a time, `Changing`'s steps): a file read 0.7 ms, the chunks 1.2 (the
-longest 4), the lists 1.0, the road grid 0.6, a group's obstacles 1.0 (up to 1.8), the
-obstacles together 0.3; about 5 ms a batch of one. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
+(`change_costs`, ignored, in `terrain/stream/tests.rs`: 49 groups here, one coming and
+one going at a time, `Changing`'s steps, mean / longest): a slice inflated 0.31 / 0.6
+ms, a file read 0.17 / 0.44, its road grid blocks 0.27 / 0.6, the chunks 0.1 / 0.2, a
+list 0.17 / 0.54, a slice of a group's obstacles 0.49 / 0.95, the obstacles together
+0.25 / 0.33; about 4.5 ms a batch of one. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
 markings over every road, once per map). The layer's peak is `find_meetings` and
 `join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
 6.5.
@@ -281,14 +282,18 @@ markings over every road, once per map). The layer's peak is `find_meetings` and
 The fetcher (`net::map_stream`; `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`
 prints its `Stats`, natively, release-dev, its rings smaller than the game's): a join
 on the motorway fetched the layer (7.41 MB) and 4 groups (0.55 MB) before the car was
-placed (`HOLD`, 50 m); the 9 batches took some 300 ms of work together on their thread
+placed (`HOLD`, 50 m); the 9 batches took some 230 ms of work together on their thread
 (the motorway's guard rails sample the ground every 2 m: a group's obstacles 5–18 ms
 there) and under 1 ms each on the frame (`stream::put_changed`; the scenery's
-`Parts::again` is the builder's, off the frame). Stepped in the frame as on the
-web (`a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`), no frame's steps
-took over 3 ms natively (the budget's 1 ms and the step that passes it: a group's
-obstacles are made a piece at a time, a file inflated a piece at a time; the web about
-1.5–2.5 times: 4.5–7.5 ms, an estimate).
+`Parts::again` is the builder's, off the frame). Stepped in the frame as on the web
+(`a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`, and the Baunach drive's
+second run): 1 ms most frames (`STEP_BUDGET`), 2–3 % of them over 2 ms (`MOST_STEPPED`,
+`Stats::over`), the longest 2.7–4.9 ms (a frame's first step, or the piece past the
+budget: a big house's or a long fence's boxes, 1–2 ms; these timings jitter by a ms or
+two here). The steps' longest in `change_costs`: under 1 ms each (a group's obstacles a
+piece at a time, its forest a few roads at a time and its chunks' trees one by one; a
+file inflated a piece at a time, then read, then its blocks of the road grid; the lists
+one by one). The web about 1.5–2.5 times (an estimate).
 
 **The chunks' builder** (`scenery::worker`, the web's Worker, natively a thread; `worker_memory`,
 ignored, release-dev; wasm32 within a few %): the layer and its parts 57 MiB held, 153

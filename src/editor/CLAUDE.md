@@ -675,7 +675,9 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
 - The tree mask (`trees::RoadMask`) can be a window of the whole lattice
   (`Forest::within`, worked out on the whole lattice's cells; a streamed map's
   `Forest::new` is the window round the chunks here); a chunk's trees may stand up to a
-  lattice cell past its side.
+  lattice cell past its side. A group's obstacles make its window's forest a few roads at
+  a time (`Forest::making`, `trees::MakingForest`), then each chunk's trees a piece:
+  a window per chunk would cost more in all (every road and plant looked at each time).
 - **The overview** (`stream::Overview`, in the layer, worked out from the whole map by
   the consumers' own functions, so a streamed map's are the whole map's: the map view's
   image bytes and houses, the tall things with their ground, the churches, the houses'
@@ -703,10 +705,12 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   chunks and lists are gathered from the groups again (no deep copy of the lists twice);
   what looks at a window of the map passes the roads far off by (`Terrain::road_bounds`,
   the layer's: the tree mask); the edge barricades are found once, from the layer.
-  `stream::Changing` takes a change a step at a time (a file read, the chunks, the lists,
-  the road grid, a group's obstacles, the obstacles together; `change_costs`, ignored,
-  times them), for a frame to take a few (the web's, see "The fetcher" in
-  `src/net/CLAUDE.md`); `change_groups` takes them one after another, and must stay
+  `stream::Changing` takes a change a step at a time (a file inflated a piece at a time,
+  read, its blocks of the road grid, the chunks, each list, the road grid, a group's
+  obstacles a piece at a time, the obstacles together; `change_costs`, ignored, times
+  them), for a frame to take a few (see "The fetcher" in `src/net/CLAUDE.md`): keep every
+  step and piece well under 2 ms (`Changing::next_step` names each kind for the frame's
+  guard); `change_groups` takes them one after another, and must stay
   equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
   Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change): the scenery's
@@ -720,7 +724,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   cost about what came, never the whole map or every item again. Putting every shop
   again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
   about once a second while driving (`a_streamed_drive_through_baunach_has_no_long_frames`,
-  ignored, prints the longest frame along that drive, native and in the frame).
+  ignored, prints the longest frame along that drive, native and in the frame, and
+  `Stats::stepped`, the longest frame's steps in the frame).
 - **Made only with all it needs here**: what's made of ground is made watched
   (`watch_missing`) and kept only if nothing it needed was missing, else made again when
   the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a
