@@ -359,8 +359,8 @@ the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRi
 `grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `lots.rs`,
 `drives.rs`, `spots.rs`
 (`Spawn` and where to put a car), `format.rs` (shared with the bake, see "Map
-editing"), `stream.rs` and `stream/` (the map split for streaming, see "Streaming the
-map"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
+editing"), `stream.rs` and `stream/` (the map split for streaming, and every map read into its
+groups, see "Streaming the map"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
 allocator and the ignored `map_memory`, what the map and what's built from it take in
 memory and time, and `ground_cost`; re-run it after changing any of them and update the reference's "The map in
 memory").
@@ -616,11 +616,26 @@ full-window map, the real country greyed round it (`overview`, an Overpass query
 
 The game streams the map in groups of `stream::GROUP` × `GROUP` chunks (of the
 rectangle, from its corner) instead of the whole file, in every build (user's decision;
-no persistent cache of meshes or groups, user's decision: plain HTTP caching only). The server and the editors keep the
-whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/write.rs`,
-`stream/read.rs`, `stream/overview.rs`. Streamed or not is asked of the map
-(`Terrain::is_streamed`, `overview`), never of the target.
-- **Split** (`Terrain::split`, from the parsed whole map, so it never disagrees with the
+no persistent cache of meshes or groups, user's decision: plain HTTP caching only). Code:
+`src/terrain/stream.rs` (its header has the rules), `stream/write.rs`, `stream/read.rs`,
+`stream/overview.rs`, `stream/whole.rs`.
+- **One map form** (user's decision): every map read is a streamed map. The server, the
+  editors and the tests read the whole file (`Terrain::parse`) into a streamed map with
+  every group here (`into_groups`, `stream/whole.rs`): the file read whole
+  (`Terrain::parse_whole`, used only to split it and by the tests to check against), split
+  in memory (each group what `split` writes into its file: the same `carried`, the same
+  roads in its blocks; nothing encoded, the chunks and lakes not copied) and put together
+  as the game puts groups that came (the road grid, each group's obstacles' tile, made on
+  up to `THREADS` threads). It answers as the split's files all here and as the map read
+  whole, to the bit (`a_map_read_whole_is_its_groups_all_here`). Two differences: no
+  overview (its consumers work it out from the map), and its lists are the file's own
+  (every thing in its place; the groups carry none), so it keeps every group for good
+  (`stream::Changing` refuses a change). Only the made-up maps (`Terrain::flat`,
+  `Terrain::empty`, the tests' fixtures) aren't in groups; they answer as a map with every
+  group here. `Terrain::is_streamed` asks whether a map streams (made from a layer, its
+  groups coming and going), never of the target; code needing that is rare (the fetcher,
+  `traffic::lights`): what's made of the map works the same on every map.
+- **Split** (`Terrain::split`, of the map read whole, so it never disagrees with the
   file; `server [--map file] split DIR` writes `DIR/<fingerprint in hex>-<the files' version>/`, `stream::folder`: an older layout never read from a cache):
   the layer (`stream::LAYER`: the rectangle, the chunks' steps, roads with their features,
   junction lines and zebras, corners as settled, lots, rails, power lines, patches, the
@@ -649,8 +664,10 @@ whole map. Code: `src/terrain/stream.rs` (its header has the rules), `stream/wri
 - **Obstacles** are made per group as it comes (`obstacles::each` with `Which::Group`),
   each thing only if all ground it stands on is here (else left out, the group marked
   partial and made again when a group beside it comes), keyed by their place in the
-  whole map's order (`obstacles::Key`), into a tile of the group's own; the map's
-  obstacles are the tiles (`Obstacles::tiled`), `near` giving their boxes in key order,
+  whole map's order (`obstacles::Key`), into a tile of the group's own (of a fence only the
+  pieces reaching within `MARGIN` of its chunks: `Terrain::reaches_group`); every map's
+  obstacles are the tiles (`Obstacles::tiled`; a made-up map's all in one,
+  `obstacles::build`), `near` giving their boxes in key order,
   each once (a box two groups carry is in both tiles): any box there is the whole map's,
   in its order, so contacts come in the same order as the server's. The layer's
   (parapets, piers, barricades) only on chunks here, a tile made again with every change.

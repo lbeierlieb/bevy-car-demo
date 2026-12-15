@@ -765,6 +765,10 @@ impl Terrain {
     /// loaded. The fingerprint stays the file's; a map without its tint must never be
     /// split or written (the games draw the tint from the split files).
     pub fn drop_tint(&mut self) {
+        if self.stream.is_some() {
+            self.drop_groups_tint();
+            return;
+        }
         for chunk in self.chunks_mut() {
             std::sync::Arc::make_mut(chunk).tint = Vec::new();
         }

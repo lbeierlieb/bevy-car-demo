@@ -316,7 +316,8 @@ server's map").
     below what's seen or heard and, if our prediction meets it, keeps the corrections
     the tests print (the reference's "Tests") as they were.
 - **The server's map** (`map_file.rs`, `map_stream.rs`). User's decisions: the server
-  keeps the whole map and stays authoritative; the game streams it over HTTP in every
+  keeps the whole map (read into its groups, all here: see "Streaming the map") and stays
+  authoritative; the game streams it over HTTP in every
   build (see "Streaming the map" in `src/editor/CLAUDE.md`) and starts on
   `Terrain::empty` (`TerrainPlugin`; the server and the editors put theirs in first). The
   server never serves files itself (a web server does: nginx deployed, python's locally).
@@ -334,7 +335,8 @@ server's map").
   - Anything new built once from `Terrain` on the client must be rebuilt in `switch`;
     what's made of the chunks here follows `Terrain::revision` (see "Streaming the map").
     Off the server the map stays as it was until the next join switches.
-  - `Terrain::parse` never panics, whatever the file (a damaged map must be an error):
+  - `Terrain::parse` never panics, whatever the file (a damaged map, or one that can't be
+    put into groups, must be an error):
     counts are checked against the bytes left, kinds and indices looked up, floats
     finite, sizes within the `MOST_*` bounds. Anything new read from the file needs the
     same checks (fuzzed by `a_damaged_map_file_is_an_error`); the layer and groups the

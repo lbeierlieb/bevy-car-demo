@@ -114,7 +114,7 @@ fn a_map_of_two_groups_of_chunks_reads_as_written() {
 /// rectangle (for chunk indices).
 fn l_with_a_hole() -> (Terrain, IVec2, IVec2) {
     let hole = IVec2::new(20, 20);
-    let baked = Terrain::baked();
+    let baked = Terrain::baked_whole();
     let first = baked.grid_chunks().0;
     let terrain = baked.masked(|c| {
         let g = c + first;

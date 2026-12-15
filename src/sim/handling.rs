@@ -802,8 +802,7 @@ fn step_cost() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(default)
     };
-    let mut terrain = Terrain::baked();
-    terrain.obstacles = crate::obstacles::build(&terrain);
+    let terrain = Terrain::baked();
     let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
     let mut start = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
     start.drivetrain.automatic = true;

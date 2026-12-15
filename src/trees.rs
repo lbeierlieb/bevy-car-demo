@@ -170,21 +170,18 @@ pub struct Forest {
 }
 
 impl Forest {
-    /// The whole map's trees; a streamed map's of the chunks here (the mask's window round
-    /// them: each tree where the whole map's `new` has it).
+    /// The trees of the chunks here (the mask's window round them: each tree where it
+    /// stands with every chunk here).
     pub fn new(terrain: &Terrain) -> Self {
-        let (mut lo, mut hi) = terrain.bounds();
-        if terrain.is_streamed() {
-            (lo, hi) = (0..terrain.chunk_count())
-                .filter(|&i| terrain.chunk_resident(i))
-                .map(|i| terrain.chunk_bounds(i))
-                .fold((Vec2::MAX, Vec2::MIN), |(a, b), (l, h)| {
-                    (a.min(l), b.max(h))
-                });
-            if lo.x > hi.x {
-                let (l, _) = terrain.bounds();
-                (lo, hi) = (l, l);
-            }
+        let (mut lo, mut hi) = (0..terrain.chunk_count())
+            .filter(|&i| terrain.chunk_resident(i))
+            .map(|i| terrain.chunk_bounds(i))
+            .fold((Vec2::MAX, Vec2::MIN), |(a, b), (l, h)| {
+                (a.min(l), b.max(h))
+            });
+        if lo.x > hi.x {
+            let (l, _) = terrain.bounds();
+            (lo, hi) = (l, l);
         }
         Self::within(terrain, lo, hi)
     }
@@ -691,8 +688,8 @@ mod tests {
         }
         // Their trunks are in the obstacle grid.
         let obstacles = crate::obstacles::build(&terrain);
-        let trunks: std::collections::HashSet<[i32; 2]> = (obstacles.boxes.iter())
-            .map(|b| (b.center * 10.0).round().as_ivec2().to_array())
+        let trunks: std::collections::HashSet<[i32; 2]> = (obstacles.keyed().into_iter())
+            .map(|(_, b)| (b.center * 10.0).round().as_ivec2().to_array())
             .collect();
         for p in &country {
             assert!(

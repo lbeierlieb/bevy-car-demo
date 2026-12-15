@@ -15,7 +15,6 @@ use bevy::prelude::*;
 use super::wayside::Frame;
 use super::{Thing, beam, ring};
 use crate::terrain::FlatMesh;
-use crate::terrain::Terrain;
 use crate::terrain::format::{power, thing};
 
 /// A support of a line: its thing (on the map, the same as in `Terrain::things`), the
@@ -51,22 +50,19 @@ pub fn is_power(kind: u8) -> bool {
     matches!(kind, thing::PYLON | thing::POLE | thing::POLE_FRAME)
 }
 
-/// The ground under a support: the map's where it's on it (on a streamed map the
-/// layer's, the whole map's ground there: the wires are drawn anywhere).
-pub fn ground(terrain: &Terrain, s: &Support) -> f32 {
-    if s.placed && !terrain.is_streamed() {
-        terrain.sample(s.thing.at.x, s.thing.at.y).0
-    } else {
-        s.ground
-    }
+/// The ground under a support: the map's where it's on it (as `Terrain::parse_whole`
+/// finds it, and a streamed map's layer has it: the wires are drawn anywhere), else the
+/// file's.
+pub fn ground(s: &Support) -> f32 {
+    s.ground
 }
 
 /// A support's frame on its ground.
-pub(super) fn frame(terrain: &Terrain, s: &Support) -> Frame {
+pub(super) fn frame(s: &Support) -> Frame {
     let axis = Vec2::from_angle(s.thing.angle);
     let at = s.thing.at;
     Frame {
-        base: Vec3::new(at.x, ground(terrain, s), at.y),
+        base: Vec3::new(at.x, ground(s), at.y),
         axis,
         side: axis.perp(),
     }
@@ -408,6 +404,7 @@ fn taper(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terrain::Terrain;
     use crate::things::wires::wires;
 
     /// Gerach's lines: their supports and spans counted, the supports on the map among the

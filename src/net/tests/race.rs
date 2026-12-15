@@ -502,8 +502,7 @@ fn grid_cost(lobbies: usize, humans: usize, ai: usize, traffic: bool, seconds: f
     use crate::events::race::{AiDriver, COUNTDOWN, Settings};
     use crate::events::round::{Action, Game};
     use crate::events::{Events, Placed, lobby::LobbyPlugin};
-    let mut terrain = Terrain::baked();
-    terrain.obstacles = crate::obstacles::build(&terrain);
+    let terrain = Terrain::baked();
     let ring = ring_with_grid(&terrain, 16);
     let marker = ring.at;
     let events: Vec<_> = (0..lobbies)

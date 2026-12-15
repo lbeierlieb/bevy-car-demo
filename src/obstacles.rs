@@ -1,5 +1,7 @@
-//! The map's houses, tree trunks, fences, bridge parapets, foot bridges' piers and edge barricades as boxes for collisions, built once
-//! at startup into the terrain's grid of obstacles.
+//! The map's houses, tree trunks, fences, bridge parapets, foot bridges' piers and edge
+//! barricades as boxes for collisions: made per group of chunks as the map's groups come
+//! (`terrain::stream`, a map read whole too), each group's in a tile of its own
+//! (`Obstacles::tiled`); a made-up map's (`build`) at startup, in one tile.
 
 use bevy::prelude::*;
 
@@ -16,8 +18,11 @@ pub struct ObstaclesPlugin;
 
 impl Plugin for ObstaclesPlugin {
     fn build(&self, app: &mut App) {
+        // (A map read or streamed comes with its own.)
         app.add_systems(Startup, |mut terrain: ResMut<Terrain>| {
-            terrain.obstacles = build(&terrain);
+            if terrain.obstacles.is_empty() {
+                terrain.obstacles = build(&terrain);
+            }
         });
     }
 }
@@ -25,11 +30,12 @@ impl Plugin for ObstaclesPlugin {
 /// Every house (walls up to the ridge: its fitted box, or boxes covering the survey's
 /// footprint, `buildings::cover`), every tree trunk (a square as wide as it), the
 /// fences (in pieces), the placed things (the gardens', crosses, shrines, bus stops, hunting stands …), the street lanterns' poles, the parapets along bridges (in pieces a couple of metres long, down to the slab's
-/// bottom, so nothing slips under them) and the foot bridges' piers.
+/// bottom, so nothing slips under them) and the foot bridges' piers: all the map's in one
+/// tile (a made-up map's, the tests'; a map in groups has a tile a group).
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
-    each(terrain, &Which::All, &mut |_, b| boxes.push(b));
-    Obstacles::new(boxes, CELL)
+    each(terrain, &Which::All, &mut |key, b| boxes.push((key, b)));
+    Obstacles::tiled(vec![std::sync::Arc::new(tile(boxes))])
 }
 
 /// A tile of a streamed map's obstacles (`Obstacles::tiled`) from boxes with their keys
@@ -43,11 +49,10 @@ pub(crate) fn tile(boxes: Vec<(Key, Upright)>) -> Tile {
 /// which of its boxes.
 pub(crate) use crate::physics::collision::Key;
 
-/// Which of the map's obstacles `each` makes: all (a whole map), or for a streamed map
-/// those of what group `group` brought (by their places in the terrain's lists, and its
-/// chunks' trees; of a fence only the pieces reaching its chunks,
-/// `Terrain::reaches_group`), or those of the whole-map layer (parapets, piers,
-/// barricades).
+/// Which of the map's obstacles `each` makes: all (a made-up map), or those of what group
+/// `group` brought (by their places in the terrain's lists, and its chunks' trees; of a
+/// fence only the pieces reaching its chunks, `Terrain::reaches_group`), or those of the
+/// whole-map layer (parapets, piers, barricades).
 pub(crate) enum Which<'a> {
     All,
     Group {
@@ -61,26 +66,21 @@ pub(crate) enum Which<'a> {
     Layer,
 }
 
-/// The obstacles `which` says, each with its key, into `out`. On a streamed map one
-/// whose making needed ground that isn't here is left out (made again once that's here,
+/// The obstacles `which` says, each with its key (ascending), into `out`. One whose
+/// making needed ground that isn't here is left out (made again once that's here,
 /// `stream`), so every box made is the whole map's. Returns whether none was left out.
 pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Upright)) -> bool {
     use crate::terrain::List;
-    let streamed = terrain.is_streamed();
-    // Makes one thing's boxes; on a streamed map only if no ground it needed is missing.
-    // (Its boxes are numbered on from the key's third part.)
+    // Makes one thing's boxes, only if no ground it needed is missing. (Its boxes are
+    // numbered on from the key's third part.)
     let mut made = Vec::new();
     let mut complete = true;
     let mut item = |key: Key, make: &mut dyn FnMut(&mut Vec<Upright>)| {
         made.clear();
-        if streamed {
-            let ((), missed) = crate::terrain::watch_missing(|| make(&mut made));
-            if missed {
-                complete = false;
-                return;
-            }
-        } else {
-            make(&mut made);
+        let ((), missed) = crate::terrain::watch_missing(|| make(&mut made));
+        if missed {
+            complete = false;
+            return;
         }
         for (k, b) in made.drain(..).enumerate() {
             out((key.0, key.1, key.2 + k as u32), b);
@@ -142,15 +142,15 @@ pub(crate) fn each(terrain: &Terrain, which: &Which, out: &mut dyn FnMut(Key, Up
         });
     }
     if !chunks.is_empty() {
-        let forest = if streamed {
+        let forest = if let Which::All = which {
+            Forest::new(terrain)
+        } else {
             let (lo, hi) = (chunks.iter())
                 .map(|&c| terrain.chunk_bounds(c))
                 .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), (a, b)| {
                     (lo.min(a), hi.max(b))
                 });
             Forest::within(terrain, lo, hi)
-        } else {
-            Forest::new(terrain)
         };
         for chunk in chunks {
             item((1, chunk as u32, 0), &mut |made| {
@@ -256,9 +256,9 @@ mod tests {
         let houses = terrain.buildings.len();
         println!(
             "{} obstacles ({houses} buildings) in {:?}",
-            obstacles.boxes.len(),
+            obstacles.len(),
             start.elapsed()
         );
-        assert!(obstacles.boxes.len() > houses);
+        assert!(obstacles.len() > houses);
     }
 }

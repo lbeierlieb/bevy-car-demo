@@ -62,11 +62,14 @@ impl Terrain {
         }
     }
 
-    /// This map with only the chunks `keep` says are on it (by chunk of the rectangle,
-    /// (0, 0) at its lower corner): for tests of maps of any shape. Everything else
-    /// (roads, houses, plants) stays as it is, as if the bake had left it in.
+    /// This map read whole (`parse_whole`, e.g. `Terrain::baked_whole`) with only the
+    /// chunks `keep` says are on it (by chunk of the rectangle, (0, 0) at its lower
+    /// corner), read into its groups as `parse` does: for tests of maps of any shape.
+    /// Everything else (roads, houses, plants) stays as it is, as if the bake had left it
+    /// in.
     #[cfg(test)]
     pub fn masked(&self, keep: impl Fn(IVec2) -> bool) -> Self {
+        assert!(self.stream.is_none(), "a map read whole is masked");
         let (w, h) = (self.layout.chunks_x, self.layout.chunks_z);
         let inside: Vec<bool> = (0..w * h)
             .map(|i| {
@@ -88,7 +91,7 @@ impl Terrain {
         terrain.road_grid =
             std::sync::Arc::new(RoadGrid::new(&terrain.roads, &terrain.corners, &layout));
         terrain.layout = layout;
-        terrain
+        terrain.into_groups().expect("a masked map in groups")
     }
 
     /// A baked file of a tiny map (for tests of sending maps): 256 m square, flat at height 0

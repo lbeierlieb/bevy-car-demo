@@ -581,9 +581,10 @@ impl Upright {
 pub type Key = (u8, u32, u32);
 
 /// Things that don't move, in a uniform grid over the xz plane: each cell lists the boxes
-/// reaching into it. A streamed map's are tiles instead (`tiled`): a grid per group of
-/// chunks, its boxes keyed by their place in the whole map's order, so a group coming or
-/// going changes only its own.
+/// reaching into it (`new`: the races' barriers, the parked cars, the tests' walls). A
+/// map's are tiles (`tiled`): a grid per group of chunks, its boxes keyed by their place in
+/// the whole map's order, so a group coming or going changes only its own (a made-up map's
+/// all in one, `obstacles::build`).
 #[derive(Clone, Default)]
 pub struct Obstacles {
     /// Shared by clones (as the terrain's lists are), so a terrain's clone is cheap.
@@ -658,6 +659,15 @@ impl Tile {
 
     pub fn len(&self) -> usize {
         self.keys.len()
+    }
+
+    /// The heap it holds (bytes).
+    #[cfg(test)]
+    pub fn memory(&self) -> usize {
+        let g = &self.grid;
+        self.keys.capacity() * 8
+            + (g.boxes.len() * size_of::<Upright>())
+            + (g.starts.len() + g.items.len()) * 4
     }
 
     pub fn is_empty(&self) -> bool {
@@ -838,6 +848,14 @@ impl Obstacles {
     /// Its tiles (none unless `tiled`).
     pub fn tiles(&self) -> &[std::sync::Arc<Tile>] {
         &self.tiles
+    }
+
+    /// A tiled grid's boxes (not the parked cars'), in the order of their keys, each once.
+    pub fn keyed(&self) -> Vec<(Key, &Upright)> {
+        let mut all: Vec<(Key, &Upright)> = self.tiles.iter().flat_map(|t| t.boxes()).collect();
+        all.sort_unstable_by_key(|(key, _)| *key);
+        all.dedup_by_key(|(key, _)| *key);
+        all
     }
 
     /// How many boxes it has (of the map, not the parked cars; a tiled grid's as many as

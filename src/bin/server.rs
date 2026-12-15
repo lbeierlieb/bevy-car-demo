@@ -415,7 +415,7 @@ fn split(before: &[String], after: &[String]) -> i32 {
         );
         return 0;
     }
-    let written = car_sim::terrain::Terrain::parse(&file)
+    let written = car_sim::terrain::Terrain::parse_whole(&file)
         .and_then(|terrain| terrain.split())
         .and_then(|split| {
             split

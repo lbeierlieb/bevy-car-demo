@@ -149,19 +149,12 @@ impl Terrain {
             totals,
             groups: BTreeMap::new(),
             ids: Default::default(),
-            overview: Arc::new(overview),
+            overview: Some(Arc::new(overview)),
             revision: 0,
-            road_bounds: Arc::new(
-                (roads.iter())
-                    .map(|road| {
-                        (road.points.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
-                            (lo.min(p), hi.max(p))
-                        })
-                    })
-                    .collect(),
-            ),
+            road_bounds: road_bounds(&roads),
             barricades: Default::default(),
             solid: true,
+            whole: false,
         };
         let mut layout = layout;
         layout.table = vec![HERE_NOT; count];
@@ -405,19 +398,7 @@ fn read_group(terrain: &Terrain, stream: &Streamed, mut r: Bytes) -> Result<(u32
     }
     let items = read_items(&mut r, layout, &stream.totals)?;
     r.finish()?;
-    // Its chunks' blocks of the road grid, from the roads and corners reaching into them.
-    let split = roads.partition_point(|&r| (r as usize) < terrain.roads.len());
-    let corners: Vec<u32> = (roads[split..].iter())
-        .map(|&c| c - terrain.roads.len() as u32)
-        .collect();
-    let grid = super::super::ribbons::Blocks::of(
-        &terrain.roads,
-        Some(&roads[..split]),
-        &terrain.corners,
-        Some(&corners),
-        layout,
-        |i| terrain.group_of_chunk(i) == g,
-    );
+    let grid = terrain.group_blocks(&roads, g);
     Ok((
         index,
         Group {

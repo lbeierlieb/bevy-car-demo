@@ -5,15 +5,26 @@ use std::sync::LazyLock;
 
 use super::*;
 
-/// Gerach with its obstacles, and split (once for the tests).
+/// Gerach as the server reads it (`Terrain::baked`: every group here, its obstacles
+/// made), and split (once for the tests).
 pub(crate) fn gerach() -> &'static (Terrain, Split) {
     static GERACH: LazyLock<(Terrain, Split)> = LazyLock::new(|| {
-        let mut terrain = Terrain::baked();
-        terrain.obstacles = crate::obstacles::build(&terrain);
-        let split = terrain.split().expect("Gerach splits");
+        let terrain = Terrain::baked();
+        let split = (Terrain::baked_whole().split()).expect("Gerach splits");
         (terrain, split)
     });
     &GERACH
+}
+
+/// Gerach read whole (`Terrain::parse_whole`) with its obstacles (`obstacles::build`): what
+/// every map was before maps were read into groups, which the map in groups must answer as.
+fn gerach_whole() -> &'static Terrain {
+    static WHOLE: LazyLock<Terrain> = LazyLock::new(|| {
+        let mut whole = Terrain::baked_whole();
+        whole.obstacles = crate::obstacles::build(&whole);
+        whole
+    });
+    &WHOLE
 }
 
 /// Gerach's groups' files by group.
@@ -158,6 +169,91 @@ fn check_chunk(whole: &Terrain, part: &Terrain, index: usize) {
         }
     });
     assert!(!missed, "chunk {index} needed a chunk that isn't here");
+}
+
+/// A map read whole (`Terrain::parse`: split in memory, every group here) is its split's
+/// groups all read from their files: the same chunks, lists, road grid, obstacles' tiles,
+/// edge barricades and the rest of the streamed state. And it answers as the map read
+/// whole did before maps were read into groups (`parse_whole`, its obstacles in one tile):
+/// every chunk to the bit (`check_chunk`), every obstacle the same in the same order, the
+/// same things in its lists, parked cars' spots and edge barricades.
+#[test]
+fn a_map_read_whole_is_its_groups_all_here() {
+    let (groups, split) = gerach();
+    let whole = gerach_whole();
+    // As its split's files, all here.
+    let mut files = Terrain::from_layer(&split.layer).unwrap();
+    let all: Vec<&[u8]> = split.groups.iter().map(|(_, f)| f.as_slice()).collect();
+    files.add_groups(&all).unwrap();
+    assert_eq!(files.groups_here(), groups.groups_here());
+    assert_eq!(files.layout.table, groups.layout.table);
+    let indices = |t: &Terrain| t.chunks.iter().map(|c| c.index).collect::<Vec<_>>();
+    assert_eq!(indices(&files), indices(groups));
+    let (a, b) = (
+        files.stream.as_ref().unwrap(),
+        groups.stream.as_ref().unwrap(),
+    );
+    assert_eq!(a.ids, b.ids);
+    assert!(a.steps == b.steps && a.nearest == b.nearest && a.totals == b.totals);
+    assert_eq!(a.edge_low.to_bits(), b.edge_low.to_bits());
+    assert_eq!(a.reach.to_bits(), b.reach.to_bits());
+    assert!(a.road_bounds == b.road_bounds && a.barricades == b.barricades);
+    assert!((a.groups.keys()).eq(b.groups.keys()));
+    for ((index, ga), gb) in a.groups.iter().zip(b.groups.values()) {
+        let boxes = |g: &Group| {
+            g.tile
+                .boxes()
+                .map(|(k, b)| (k, bits(b)))
+                .collect::<Vec<_>>()
+        };
+        assert!(boxes(ga) == boxes(gb), "group {index}'s obstacles");
+        assert_eq!(ga.partial, gb.partial);
+        assert_eq!(ga.lakes.len(), gb.lakes.len());
+    }
+    assert!(*files.road_grid == *groups.road_grid, "the road grid");
+    assert_eq!(files.power.supports, groups.power.supports);
+    // As the map read whole: its lists' things in the same places, every chunk, the
+    // obstacles, the parked cars' spots, the barricades.
+    let counts = |t: &Terrain| {
+        [
+            t.buildings.len(),
+            t.shapes.len(),
+            t.fences.len(),
+            t.plants.len(),
+            t.things.len(),
+            t.lanterns.len(),
+            t.drives.len(),
+            t.gates.len(),
+        ]
+    };
+    assert_eq!(counts(groups), counts(whole));
+    assert!(
+        b.ids
+            .iter()
+            .all(|ids| (ids.iter()).enumerate().all(|(k, &id)| id as usize == k))
+    );
+    assert!(
+        (groups.buildings.iter().zip(whole.buildings.iter()))
+            .all(|(a, b)| a.id == b.id && a.outline == b.outline && a.shape == b.shape)
+    );
+    assert!((groups.plants.iter().zip(whole.plants.iter())).all(|(a, b)| a.at == b.at));
+    assert!(*groups.things == *whole.things && *groups.lanterns == *whole.lanterns);
+    assert!(*groups.gates == *whole.gates);
+    assert_eq!(groups.power.supports, whole.power.supports);
+    for index in (0..whole.chunk_count()).filter(|&i| whole.has_chunk(i)) {
+        check_chunk(whole, groups, index);
+    }
+    let keyed = |t: &Terrain| {
+        (t.obstacles.keyed().into_iter())
+            .map(|(k, b)| (k, bits(b)))
+            .collect::<Vec<_>>()
+    };
+    assert!(keyed(groups) == keyed(whole), "the obstacles");
+    assert_eq!(groups.edge_barricades(), whole.edge_barricades());
+    assert_eq!(
+        crate::traffic::parked::spots(groups, &groups.obstacles),
+        crate::traffic::parked::spots(whole, &whole.obstacles)
+    );
 }
 
 /// Every chunk of Gerach answers on the streamed map as on the whole one, with its group
@@ -349,10 +445,11 @@ fn a_group_of_another_map_is_refused() {
         &crate::terrain::file::tests::tiny_map_with_everything(),
         1,
     );
-    let tiny = Terrain::parse(&file).unwrap();
+    let tiny = Terrain::parse_whole(&file).unwrap();
     let split = tiny.split().unwrap();
     let mut part = Terrain::from_layer(&split.layer).unwrap();
     assert!(part.split().is_err());
+    assert!(Terrain::parse(&file).unwrap().split().is_err());
     let (_, gerach) = gerach();
     assert!(part.add_group(&gerach.groups[0].1).is_err());
     assert!(part.groups_here().is_empty());
@@ -384,7 +481,7 @@ fn damaged_layer_and_group_files_are_errors() {
         &crate::terrain::file::tests::tiny_map_with_everything(),
         1,
     );
-    let split = Terrain::parse(&file).unwrap().split().unwrap();
+    let split = Terrain::parse_whole(&file).unwrap().split().unwrap();
     let inflate = |f: &[u8]| miniz_oxide::inflate::decompress_to_vec_zlib(f).unwrap();
     let layer = inflate(&split.layer);
     let group = inflate(&split.groups[0].1);
@@ -437,7 +534,7 @@ fn damaged_layer_and_group_files_are_errors() {
 #[ignore]
 fn stream_sizes() {
     use crate::terrain::memory::{line, measure, mib};
-    let whole = Terrain::baked();
+    let whole = Terrain::baked_whole();
     let (split, took) = measure(|| whole.split().unwrap());
     line("Terrain::split", &took);
     let mut sizes: Vec<usize> = split.groups.iter().map(|(_, f)| f.len()).collect();
@@ -513,13 +610,12 @@ fn stream_sizes() {
     line("evict_group", &took);
     drop(part);
     drop(split);
-    let (whole, took) = measure(|| {
-        let mut whole = Terrain::parse(BAKED).unwrap();
-        whole.obstacles = crate::obstacles::build(&whole);
-        whole
-    });
-    line("the whole map: parse and obstacles", &took);
-    println!("  {} obstacles", whole.obstacles.boxes.len());
+    let (whole, took) = measure(|| Terrain::parse(BAKED).unwrap());
+    line(
+        "the whole map: parse (into its groups, obstacles made)",
+        &took,
+    );
+    println!("  {} obstacles", whole.obstacles.len());
 }
 
 /// What groups coming and going cost, step by step (`Changing`; the web takes them a few

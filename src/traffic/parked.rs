@@ -421,11 +421,10 @@ pub fn cars(terrain: &Terrain, spots: &[Spot], catalogue: &Shared) -> Vec<Parked
     if hulls.is_empty() || paints.is_empty() {
         return Vec::new();
     }
-    let streamed = terrain.is_streamed();
     spots
         .iter()
         // (Only those near the chunks here are tried.)
-        .filter(|spot| !streamed || terrain.resident(spot.at.x, spot.at.y))
+        .filter(|spot| terrain.resident(spot.at.x, spot.at.y))
         .filter_map(|spot| {
             let roll = share(mix(spot.hash ^ 1)) * total;
             let mut sum = 0.0;
@@ -559,8 +558,7 @@ mod tests {
 
     /// Gerach with its obstacles and parked cars from the built-in catalogue.
     fn gerach() -> (Terrain, Vec<Spot>, Vec<ParkedCar>) {
-        let mut terrain = Terrain::baked();
-        terrain.obstacles = crate::obstacles::build(&terrain);
+        let terrain = Terrain::baked();
         let start = std::time::Instant::now();
         let spots = spots(&terrain, &terrain.obstacles);
         let found = start.elapsed();
@@ -737,18 +735,17 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn parked_cars_are_the_same_on_every_side() {
         let (terrain, spots, cars) = gerach();
-        let mut again = Terrain::parse(Terrain::baked_file()).unwrap();
-        again.obstacles = crate::obstacles::build(&again);
+        let again = Terrain::parse(Terrain::baked_file()).unwrap();
         assert_eq!(super::spots(&again, &again.obstacles), spots);
         let solids: Vec<Upright> = cars.iter().map(|c| c.solid).collect();
         let with = terrain.obstacles.with_parked(solids.clone());
         assert_eq!(with.parked().len(), cars.len());
-        assert_eq!(with.boxes.len(), terrain.obstacles.boxes.len());
+        assert_eq!(with.len(), terrain.obstacles.len());
         let mut parked = again.clone();
         parked.obstacles = with;
         let bare = map_obstacles(&parked);
         assert!(bare.parked().is_empty());
-        assert_eq!(bare.boxes.len(), again.obstacles.boxes.len());
+        assert_eq!(bare.len(), again.obstacles.len());
         assert_eq!(super::spots(&parked, &bare), spots);
     }
 }

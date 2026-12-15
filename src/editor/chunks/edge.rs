@@ -218,7 +218,7 @@ mod tests {
     fn the_tools_edge_is_the_games_on_a_masked_map() {
         use crate::terrain::{RoadClass, Terrain};
         let gone = |c: IVec2| (c.x >= 50 && c.y < 44) || c == IVec2::new(20, 20);
-        let terrain = Terrain::baked().masked(|c| !gone(c));
+        let terrain = Terrain::baked_whole().masked(|c| !gone(c));
         // The view reads the map's chunks (`Terrain::has_chunk`): those taken away are out.
         let chunks = Chunks::baked(&terrain);
         let (first, last) = terrain.grid_chunks();

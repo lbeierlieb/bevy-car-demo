@@ -1118,7 +1118,7 @@ fn spawn(
     }
     // Power lines' supports beyond the map's chunks: seen near too, not solid.
     for s in terrain.power.supports.iter().filter(|s| !s.placed) {
-        let f = super::power::frame(&terrain, s);
+        let f = super::power::frame(s);
         let mut mesh = FlatMesh::default();
         draw_in(&f, &s.thing, &mut mesh, false);
         let material = materials.add(StandardMaterial {

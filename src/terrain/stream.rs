@@ -1,8 +1,9 @@
-//! A map streamed in groups of chunks (the web game; see "Streaming the map" in
+//! A map in groups of chunks, the one form of every map read (see "Streaming the map" in
 //! `src/editor/CLAUDE.md`): the whole map file split into a whole-map layer and a file per
 //! group of `GROUP` × `GROUP` chunks (`Terrain::split`), and a `Terrain` made from the
 //! layer with any groups here, added and evicted as the game goes (`Terrain::from_layer`,
-//! `add_group`, `evict_group`).
+//! `add_group`, `evict_group`); a map read whole is split in memory with every group here
+//! (`whole.rs`, `Terrain::parse`).
 //!
 //! What a streamed map answers on the chunks here is what the whole map answers there, to
 //! the bit: a group carries its chunks as the whole map holds them after the parse (the
@@ -30,6 +31,7 @@ mod overview;
 mod read;
 #[cfg(test)]
 pub(crate) mod tests;
+mod whole;
 mod write;
 
 pub use overview::Overview;
@@ -93,8 +95,9 @@ pub(super) struct Streamed {
     /// Per list, each item's place in the whole map's (as the terrain's lists hold them:
     /// the groups' together, ascending).
     ids: [Vec<u32>; LISTS],
-    /// What the game needs of the whole map beyond the chunks here (the layer's).
-    overview: Arc<Overview>,
+    /// What the game needs of the whole map beyond the chunks here (the layer's; none on
+    /// a map read whole, `into_groups`: its consumers work it out themselves).
+    overview: Option<Arc<Overview>>,
     /// How often groups came or went (`Terrain::revision`).
     revision: u64,
     /// Each road's points' box (corners), so what looks at a window of the map passes the
@@ -104,6 +107,9 @@ pub(super) struct Streamed {
     barricades: Arc<Vec<crate::events::barriers::Barrier>>,
     /// Whether obstacles are made (not for a map only drawn: `Terrain::drawn_only`).
     solid: bool,
+    /// A map read whole (`into_groups`): every group here for good, the things only in
+    /// the terrain's lists (the groups carry none), so no group comes or goes.
+    whole: bool,
 }
 
 /// What a group brought.
@@ -192,15 +198,17 @@ impl Terrain {
         self
     }
 
-    /// Whether this is a streamed map (`stream`): only some of its chunks may be here.
+    /// Whether this map streams: made from a layer (`from_layer`), its groups coming and
+    /// going as they're fetched, only some of its chunks here (maybe none yet). A map read
+    /// whole (`Terrain::parse`) has every group here for good.
     pub fn is_streamed(&self) -> bool {
-        self.stream.is_some()
+        self.overview().is_some()
     }
 
     /// A streamed map's whole-map facts for the game (its layer's: `Overview`); `None` on
-    /// a whole map, whose consumers work them out from it.
+    /// a map read whole, whose consumers work them out from it.
     pub fn overview(&self) -> Option<&Overview> {
-        self.stream.as_ref().map(|s| &*s.overview)
+        self.stream.as_ref().and_then(|s| s.overview.as_deref())
     }
 
     /// How often groups came or went on a streamed map (0 on a whole map, which never
@@ -463,6 +471,23 @@ impl Terrain {
         }
     }
 
+    /// Group `g`'s chunks' blocks of the road grid, from the roads and corners reaching
+    /// into them (`roads`, ascending, corners numbered after the roads).
+    fn group_blocks(&self, roads: &[u32], g: UVec2) -> ribbons::Blocks {
+        let split = roads.partition_point(|&r| (r as usize) < self.roads.len());
+        let corners: Vec<u32> = (roads[split..].iter())
+            .map(|&c| c - self.roads.len() as u32)
+            .collect();
+        ribbons::Blocks::of(
+            &self.roads,
+            Some(&roads[..split]),
+            &self.corners,
+            Some(&corners),
+            &self.layout,
+            |i| self.group_of_chunk(i) == g,
+        )
+    }
+
     /// The road grid of the chunks here: the groups' blocks together.
     fn gather_roads(&mut self) {
         let stream = self.stream.as_ref().expect("streamed");
@@ -473,19 +498,34 @@ impl Terrain {
     /// What group `index`'s obstacles are made of (`obstacles::each`), to make a piece at
     /// a time (`Making::more`).
     fn making(&self, index: u32) -> Making {
+        let items = &self.stream.as_ref().expect("streamed").groups[&index].items;
+        self.making_of(
+            index,
+            [
+                &mut items.buildings.iter().map(|b| b.0),
+                &mut items.fences.iter().map(|b| b.0),
+                &mut items.lanterns.iter().map(|b| b.0),
+                &mut items.things.iter().map(|b| b.0),
+            ],
+        )
+    }
+
+    /// What group `index`'s obstacles are made of, of the buildings, fences, lanterns and
+    /// things it carries (their places on the whole map, ascending).
+    fn making_of(&self, index: u32, carried: [&mut dyn Iterator<Item = u32>; 4]) -> Making {
         let stream = self.stream.as_ref().expect("streamed");
         let group = &stream.groups[&index];
         let places = |list: List, items: &mut dyn Iterator<Item = u32>| -> Vec<usize> {
             let ids = &stream.ids[list as usize];
             items.filter_map(|id| ids.binary_search(&id).ok()).collect()
         };
-        let items = &group.items;
+        let [buildings, fences, lanterns, things] = carried;
         Making {
             index,
-            buildings: places(List::Buildings, &mut items.buildings.iter().map(|b| b.0)),
-            fences: places(List::Fences, &mut items.fences.iter().map(|b| b.0)),
-            lanterns: places(List::Lanterns, &mut items.lanterns.iter().map(|b| b.0)),
-            things: places(List::Things, &mut items.things.iter().map(|b| b.0)),
+            buildings: places(List::Buildings, buildings),
+            fences: places(List::Fences, fences),
+            lanterns: places(List::Lanterns, lanterns),
+            things: places(List::Things, things),
             chunks: group.chunks.iter().map(|c| c.index).collect(),
             next: 0,
             boxes: Vec::new(),
@@ -607,10 +647,16 @@ impl Making {
     }
 
     /// The tile of what was made, and whether none was left out.
-    fn done(mut self) -> (Tile, bool) {
-        // (In the order of their keys: the pieces come so but for the kinds' order.)
+    fn done(self) -> (Tile, bool) {
+        let (boxes, complete) = self.boxes();
+        (crate::obstacles::tile(boxes), complete)
+    }
+
+    /// What was made in the order of their keys, and whether none was left out.
+    fn boxes(mut self) -> (Vec<(Key, Upright)>, bool) {
+        // (The pieces come so but for the kinds' order.)
         self.boxes.sort_by_key(|(key, _)| *key);
-        (crate::obstacles::tile(self.boxes), self.complete)
+        (self.boxes, self.complete)
     }
 }
 
@@ -651,6 +697,9 @@ impl Changing {
         let Some(stream) = &terrain.stream else {
             return Some(Err("not a streamed map".into()));
         };
+        if stream.whole {
+            return Some(Err("a map read whole keeps all its groups".into()));
+        }
         let (gx, solid) = (stream.groups_x as u32, stream.solid);
         match self.stage {
             Stage::Inflate(k) => {
@@ -818,4 +867,17 @@ fn groups_changed(world: &mut bevy::prelude::World) -> Result<(), String> {
         (world.run_system_once(crate::traffic::parked::park)).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Each road's points' box (`Streamed::road_bounds`).
+fn road_bounds(roads: &[Road]) -> Arc<Vec<(Vec2, Vec2)>> {
+    Arc::new(
+        (roads.iter())
+            .map(|road| {
+                (road.points.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
+                    (lo.min(p), hi.max(p))
+                })
+            })
+            .collect(),
+    )
 }

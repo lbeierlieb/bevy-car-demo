@@ -1142,7 +1142,6 @@ mod gerach {
     fn gerachs_infected_starts_on_the_parking_lot() {
         use crate::traffic::parked;
         let mut terrain = Terrain::baked();
-        terrain.obstacles = crate::obstacles::build(&terrain);
         let cars = parked::cars(
             &terrain,
             &parked::spots(&terrain, &terrain.obstacles),

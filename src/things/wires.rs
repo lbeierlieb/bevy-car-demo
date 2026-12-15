@@ -109,7 +109,7 @@ pub fn wires(terrain: &Terrain, span: &Span) -> Vec<Wire> {
     let (Some(ha), Some(hb)) = (power::head(&sa.thing), power::head(&sb.thing)) else {
         return Vec::new();
     };
-    let (fa, fb) = (power::frame(terrain, sa), power::frame(terrain, sb));
+    let (fa, fb) = (power::frame(sa), power::frame(sb));
     let left = (sb.thing.at - sa.thing.at).normalize_or(Vec2::X).perp();
     let world = |f: &super::wayside::Frame, points: &[(f64, f64)]| -> Vec<Vec3> {
         (points.iter())
@@ -192,7 +192,7 @@ fn tiles(terrain: &Terrain) -> Vec<(Vec3, Vec<usize>)> {
     by.into_iter()
         .map(|((x, z), spans)| {
             let s = &lines.supports[lines.spans[spans[0]].a];
-            let y = power::ground(terrain, s);
+            let y = power::ground(s);
             let mid = Vec3::new((x as f32 + 0.5) * TILE, y, (z as f32 + 0.5) * TILE);
             (mid, spans)
         })

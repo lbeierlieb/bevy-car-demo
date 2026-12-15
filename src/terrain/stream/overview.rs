@@ -45,7 +45,7 @@ impl Overview {
 
     /// A whole map's.
     pub fn of(terrain: &Terrain) -> Self {
-        let obstacles = if terrain.obstacles.boxes.is_empty() {
+        let obstacles = if terrain.obstacles.is_empty() {
             crate::obstacles::build(terrain)
         } else {
             terrain.obstacles.with_parked(Vec::new())

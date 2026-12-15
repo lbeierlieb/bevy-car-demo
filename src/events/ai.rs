@@ -3630,24 +3630,24 @@ mod tests {
     fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
         use crate::physics::collision::Obstacles;
         let mut among = terrain.clone();
-        let mut boxes = terrain.obstacles.boxes.to_vec();
+        // (The map's boxes, then the barriers': as `sim::step_car_among` meets them.)
+        let mut boxes: Vec<_> = (terrain.obstacles.keyed().into_iter())
+            .map(|(key, b)| (key, *b))
+            .collect();
+        let barriers = crate::events::race::barrier_obstacles(&course.barriers, terrain);
         boxes.extend(
-            crate::events::race::barrier_obstacles(&course.barriers, terrain)
-                .boxes
-                .iter()
-                .cloned(),
+            (barriers.boxes.iter())
+                .enumerate()
+                .map(|(k, b)| ((u8::MAX, k as u32, 0), *b)),
         );
-        among.obstacles = Obstacles::new(boxes, 8.0);
+        among.obstacles = Obstacles::tiled(vec![std::sync::Arc::new(
+            crate::physics::collision::Tile::new(boxes, 8.0),
+        )]);
         among
     }
 
     fn with_obstacles() -> Terrain {
-        static BUILT: std::sync::LazyLock<Terrain> = std::sync::LazyLock::new(|| {
-            let mut terrain = Terrain::baked();
-            terrain.obstacles = crate::obstacles::build(&terrain);
-            terrain
-        });
-        BUILT.clone()
+        Terrain::baked()
     }
 
     /// The built-in catalogue's factory car of chassis `name`.

@@ -1838,7 +1838,7 @@ mod tests {
             let obstacles = crate::obstacles::build(terrain);
             println!(
                 "obstacles {name}: {} boxes in {:?}",
-                obstacles.boxes.len(),
+                obstacles.len(),
                 start.elapsed()
             );
         }

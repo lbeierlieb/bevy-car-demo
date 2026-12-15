@@ -124,9 +124,10 @@ fn parts(terrain: &Terrain) -> Vec<(&'static str, usize)> {
     ]
 }
 
-/// Prints what Gerach's map takes in memory: reading the file (held, the peak, by part),
-/// then what the game builds from it (obstacles, the road network, the scenery's parts,
-/// the map view's image).
+/// Prints what Gerach's map takes in memory: reading the file whole (held, the peak, by
+/// part), putting it into its groups (`Terrain::parse` is both: the groups' things and
+/// obstacles' tiles by part), then what the game builds from it (the road network, the
+/// scenery's parts, the map view's image).
 #[test]
 #[ignore]
 fn map_memory() {
@@ -135,8 +136,8 @@ fn map_memory() {
     });
     line("the file inflated whole (parse never is)", &took);
     drop(inflated);
-    let (terrain, took) = measure(|| Terrain::parse(BAKED).unwrap());
-    line("Terrain::parse", &took);
+    let (terrain, took) = measure(|| Terrain::parse_whole(BAKED).unwrap());
+    line("Terrain::parse_whole", &took);
     let mut rest = took.held;
     for (what, bytes) in parts(&terrain) {
         println!("  {what:<38} {:>8.1} MiB", mib(bytes as isize));
@@ -152,24 +153,38 @@ fn map_memory() {
     line("  the road grid alone", &took);
     drop(grid);
     let (obstacles, took) = measure(|| crate::obstacles::build(&terrain));
-    line("obstacles::build", &took);
+    line("  (obstacles::build, all in one tile)", &took);
+    drop(obstacles);
+    let (terrain, took) = measure(|| terrain.into_groups().unwrap());
+    line("into_groups (Terrain::parse's rest)", &took);
     total += took.held;
+    let (tiles, boxes, groups) = terrain.tiles_memory();
+    println!(
+        "  of it the obstacles' tiles             {:>8.1} MiB ({boxes} boxes in {groups} \
+         tiles, {} once each)",
+        mib(tiles as isize),
+        terrain.obstacles.keyed().len()
+    );
+    println!(
+        "  of it the road grid                    {:>8.1} MiB; the lists' places {:.1} MiB",
+        mib(terrain.road_grid.memory() as isize),
+        mib(terrain.ids_memory() as isize)
+    );
     let (network, took) = measure(|| crate::traffic::network::Network::new(&terrain));
     line("Network::new", &took);
     total += took.held;
     drop(network);
-    let mut terrain = terrain;
-    terrain.obstacles = obstacles;
     total += crate::scenery::parts_memory(&terrain);
     total += crate::map::image_memory(&terrain);
-    // The dedicated server drops the tint once the map is loaded.
-    let ((), took) = measure(|| terrain.drop_tint());
-    line("the server's Terrain::drop_tint", &took);
     println!(
         "{:<40} {:>8.1} MiB",
         "the map's data in the running game",
         mib(total)
     );
+    // The dedicated server drops the tint once the map is loaded.
+    let mut terrain = terrain;
+    let ((), took) = measure(|| terrain.drop_tint());
+    line("the server's Terrain::drop_tint", &took);
 }
 
 /// Prints how long `Terrain::ground` takes along the roads and over the map, and a sum of

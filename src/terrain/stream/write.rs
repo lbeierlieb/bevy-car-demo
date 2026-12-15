@@ -126,9 +126,47 @@ impl Terrain {
     /// group of chunks on the map, each compressed. The same map always splits the same
     /// way, and a streamed map made of the files answers as this one on the chunks here.
     pub fn split(&self) -> Result<Split, String> {
-        if self.is_streamed() {
-            return Err("a streamed map can't be split again".into());
+        if self.stream.is_some() {
+            return Err("only a map read whole (`parse_whole`) splits".into());
         }
+        let (carried, reach) = self.carried();
+        let groups_x = self.group_count().x as usize;
+        // The layer.
+        let mut out = Out::default();
+        out.0.extend_from_slice(LAYER_MAGIC);
+        out.u32(VERSION);
+        out.u64(self.fingerprint);
+        self.write_layer(&mut out, reach)?;
+        let layer = out.compressed();
+        // The groups.
+        let mut groups = Vec::new();
+        for (g, lists) in carried.iter().enumerate() {
+            let at = UVec2::new((g % groups_x) as u32, (g / groups_x) as u32);
+            let chunks = self.group_chunks(at);
+            if chunks.is_empty() {
+                continue;
+            }
+            let mut out = Out::default();
+            out.0.extend_from_slice(GROUP_MAGIC);
+            out.u32(VERSION);
+            out.u64(self.fingerprint);
+            out.u32(g as u32);
+            self.write_group(&mut out, &chunks, lists)?;
+            groups.push((at, out.compressed()));
+        }
+        Ok(Split {
+            fingerprint: self.fingerprint,
+            layer,
+            groups,
+        })
+    }
+
+    /// What each group (by its index, row by row) carries of each list (places on the
+    /// whole map): every thing reaching within `MARGIN` of its chunks or whose making
+    /// needs ground there, and what those refer to; and how far any thing's ground
+    /// reaches from a point on it (`reach`, `MARGIN` added). The split's (`split`, and in
+    /// memory `into_groups`).
+    pub(super) fn carried(&self) -> (Vec<[BTreeSet<u32>; LISTS]>, f32) {
         let count = self.chunk_count();
         // The chunk on the map each chunk of the rectangle is drawn from.
         let nearest: Vec<u32> = (0..count)
@@ -267,34 +305,7 @@ impl Terrain {
                 }
             }
         }
-        // The layer.
-        let mut out = Out::default();
-        out.0.extend_from_slice(LAYER_MAGIC);
-        out.u32(VERSION);
-        out.u64(self.fingerprint);
-        self.write_layer(&mut out, reach)?;
-        let layer = out.compressed();
-        // The groups.
-        let mut groups = Vec::new();
-        for (g, lists) in carried.iter().enumerate() {
-            let at = UVec2::new((g % groups_x) as u32, (g / groups_x) as u32);
-            let chunks = self.group_chunks(at);
-            if chunks.is_empty() {
-                continue;
-            }
-            let mut out = Out::default();
-            out.0.extend_from_slice(GROUP_MAGIC);
-            out.u32(VERSION);
-            out.u64(self.fingerprint);
-            out.u32(g as u32);
-            self.write_group(&mut out, &chunks, lists)?;
-            groups.push((at, out.compressed()));
-        }
-        Ok(Split {
-            fingerprint: self.fingerprint,
-            layer,
-            groups,
-        })
+        (carried, reach)
     }
 
     /// The layer's content after its head: the map's frame and rectangle, which chunks
@@ -388,7 +399,7 @@ impl Terrain {
             out.point(s.thing.at);
             // (A placed one's the map's ground under it: a streamed map's wires are drawn
             // from the layer, `power::ground`.)
-            out.f32(crate::things::power::ground(self, s));
+            out.f32(crate::things::power::ground(s));
             out.f32(s.thing.angle);
             out.f32(s.thing.height);
         }
@@ -610,10 +621,7 @@ impl Terrain {
             }
         }
         // The roads and corners reaching into its blocks.
-        let mut roads: BTreeSet<u32> = BTreeSet::new();
-        for &index in chunks {
-            roads.extend(self.road_grid.in_block(index));
-        }
+        let roads = self.roads_in_blocks(chunks);
         out.len(roads.len());
         for r in roads {
             out.u32(r);
@@ -702,6 +710,18 @@ impl Terrain {
             out.point(self.gates[k as usize]);
         }
         Ok(())
+    }
+}
+
+impl Terrain {
+    /// The roads and corners (corners numbered after the roads) reaching into the blocks
+    /// of the road grid of `chunks`, ascending: what a group's blocks are made of.
+    pub(super) fn roads_in_blocks(&self, chunks: &[usize]) -> Vec<u32> {
+        let mut roads: BTreeSet<u32> = BTreeSet::new();
+        for &index in chunks {
+            roads.extend(self.road_grid.in_block(index));
+        }
+        roads.into_iter().collect()
     }
 }
 

@@ -73,7 +73,8 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
   `shaders/wire.wesl` turns to the eye and widens to `MIN_PIXELS`, its alpha the real
   width's share (vertex colour's alpha): far wires fade instead of flickering between
   pixels. Blended (no depth, no prepass), lit, fogged, no shadows, no lights at night.
-  On a streamed map every support's ground is the layer's (`power::ground`).
+  Every support keeps its ground (`power::ground`: the map's heights where it's on the
+  map, found when the map is read; a streamed map's from its layer).
   The vertex normal carries the wire's direction, the first UV the side and radius.
 
 ## The ground's colours and tint (`src/terrain/mesh.rs`)

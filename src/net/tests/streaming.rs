@@ -417,7 +417,10 @@ fn the_car_holds_where_the_map_isnt_here_and_drives_on_once_it_is() {
 /// The tiny test map, parsed and split.
 fn tiny() -> (Terrain, Split) {
     let terrain = Terrain::parse(&Terrain::tiny_file(0)).unwrap();
-    let split = terrain.split().unwrap();
+    let split = (Terrain::parse_whole(&Terrain::tiny_file(0))
+        .unwrap()
+        .split())
+    .unwrap();
     (terrain, split)
 }
 

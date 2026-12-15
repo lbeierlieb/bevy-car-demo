@@ -239,51 +239,50 @@ pub fn reconcile(
         return;
     }
     let moved = yours.moved != prediction.moved;
-    // Where the map isn't here round it (where the server has it, or ours): held, the
-    // server's state taken as it comes; once it is, driven on from the server's.
-    if terrain.is_streamed() {
-        let ours = cars.single().ok().map(|(car, _)| car.body.position);
-        if unsettled(Car::position_in(&yours.state)) || (!prediction.holding && unsettled(ours)) {
-            prediction.hold();
-            let Ok((mut car, _)) = cars.single_mut() else {
-                return;
-            };
-            let (was, turned) = (car.body.position, car.body.rotation);
-            if snapshot::load(&mut *car, &yours.state) {
-                prediction.moved = yours.moved;
-                if let Some(correction) = correction.as_deref_mut() {
-                    correction.moved(&car, was, turned);
-                }
-            }
+    // Where the map isn't here round it (where the server has it, or ours; a map read
+    // whole always is): held, the server's state taken as it comes; once it is, driven on
+    // from the server's.
+    let ours = cars.single().ok().map(|(car, _)| car.body.position);
+    if unsettled(Car::position_in(&yours.state)) || (!prediction.holding && unsettled(ours)) {
+        prediction.hold();
+        let Ok((mut car, _)) = cars.single_mut() else {
             return;
-        }
-        if prediction.holding {
-            let Ok((mut car, _)) = cars.single_mut() else {
-                return;
-            };
-            let (was, turned) = (car.body.position, car.body.rotation);
-            if !snapshot::load(&mut *car, &yours.state) {
-                return;
-            }
-            info!("Our car drives on: the map round it is here");
-            prediction.holding = false;
+        };
+        let (was, turned) = (car.body.position, car.body.rotation);
+        if snapshot::load(&mut *car, &yours.state) {
             prediction.moved = yours.moved;
-            prediction.history.clear();
-            let knocks = car.knocks;
-            for (kept, input) in connection.inputs() {
-                if (kept.wrapping_sub(yours.step) as i32) > 0 {
-                    car.in_scene(input.away);
-                    car.drive(&input, STEP);
-                    step_car(&mut car, &terrain, STEP);
-                    (prediction.history).push_back((kept, input, snapshot::save(&*car)));
-                }
-            }
-            car.knocks = knocks;
             if let Some(correction) = correction.as_deref_mut() {
                 correction.moved(&car, was, turned);
             }
+        }
+        return;
+    }
+    if prediction.holding {
+        let Ok((mut car, _)) = cars.single_mut() else {
+            return;
+        };
+        let (was, turned) = (car.body.position, car.body.rotation);
+        if !snapshot::load(&mut *car, &yours.state) {
             return;
         }
+        info!("Our car drives on: the map round it is here");
+        prediction.holding = false;
+        prediction.moved = yours.moved;
+        prediction.history.clear();
+        let knocks = car.knocks;
+        for (kept, input) in connection.inputs() {
+            if (kept.wrapping_sub(yours.step) as i32) > 0 {
+                car.in_scene(input.away);
+                car.drive(&input, STEP);
+                step_car(&mut car, &terrain, STEP);
+                (prediction.history).push_back((kept, input, snapshot::save(&*car)));
+            }
+        }
+        car.knocks = knocks;
+        if let Some(correction) = correction.as_deref_mut() {
+            correction.moved(&car, was, turned);
+        }
+        return;
     }
     if !moved && step.input.away {
         prediction.report.away += 1;

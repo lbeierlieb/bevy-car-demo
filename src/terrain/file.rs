@@ -65,12 +65,30 @@ impl Terrain {
         BAKED
     }
 
-    /// Parses a baked map (format described in `tools/bake`), inflating it as it reads
-    /// (`Bytes`: the whole inflated file is never held). Chunks are stored at different
+    /// Gerach built into the tests read whole (`parse_whole`, read once and copied): to
+    /// split, mask (`masked`) or check the map in groups against.
+    #[cfg(test)]
+    pub fn baked_whole() -> Self {
+        static BAKED_WHOLE: std::sync::LazyLock<Terrain> = std::sync::LazyLock::new(|| {
+            Terrain::parse_whole(BAKED).expect("Gerach's map is broken")
+        });
+        BAKED_WHOLE.clone()
+    }
+
+    /// Reads a baked map (`parse_whole`) into the one form every map is in: a streamed map
+    /// with every group here (`into_groups`: split in memory, its groups put together as
+    /// the game's are), its obstacles made.
+    pub fn parse(file: &[u8]) -> Result<Self, String> {
+        Self::parse_whole(file)?.into_groups()
+    }
+
+    /// Parses a baked map (format described in `tools/bake`) whole, inflating it as it
+    /// reads (`Bytes`: the whole inflated file is never held), without obstacles: what
+    /// `split` splits, and `parse` puts into groups. Chunks are stored at different
     /// resolutions, their heights as the file has them (`Heights`), the vertices of coarse
     /// chunks lying on their coarse triangles, so physics queries match the rendered
     /// surface exactly.
-    pub fn parse(file: &[u8]) -> Result<Self, String> {
+    pub fn parse_whole(file: &[u8]) -> Result<Self, String> {
         let mut r = Bytes::new(file);
         if !r.ahead(8)? || r.take(4)? != b"CSTR" {
             return Err("not a baked terrain file".into());
@@ -434,6 +452,20 @@ impl Terrain {
         terrain.share_edges();
         terrain.find_splits();
         terrain.settle_corners();
+        // The ground under the power lines' supports on the map, as the map's heights
+        // have it (beyond the map's chunks the file's).
+        let grounds: Vec<Option<f32>> = (terrain.power.supports.iter())
+            .map(|s| {
+                s.placed
+                    .then(|| terrain.sample(s.thing.at.x, s.thing.at.y).0)
+            })
+            .collect();
+        let power = std::sync::Arc::get_mut(&mut terrain.power).expect("its own");
+        for (support, ground) in power.supports.iter_mut().zip(grounds) {
+            if let Some(ground) = ground {
+                support.ground = ground;
+            }
+        }
         Ok(terrain)
     }
 }
@@ -1515,8 +1547,7 @@ pub(super) mod tests {
     /// to hit, the road network.
     fn read_as_a_server_map(content: &[u8]) -> Result<(), String> {
         let file = miniz_oxide::deflate::compress_to_vec_zlib(content, 1);
-        let mut terrain = Terrain::parse(&file)?;
-        terrain.obstacles = crate::obstacles::build(&terrain);
+        let terrain = Terrain::parse(&file)?;
         crate::traffic::network::Network::new(&terrain);
         crate::markings::Markings::new(&terrain);
         Ok(())

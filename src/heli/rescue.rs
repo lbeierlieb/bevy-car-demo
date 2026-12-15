@@ -479,7 +479,9 @@ mod tests {
     /// its roof, back to the road there: how long until it's let go of, the car then, and
     /// where it was to go.
     fn rescue(off: f32) -> (f32, Car, Vec2, f32) {
-        let terrain = Terrain::baked();
+        // (Without the houses and trees round it: the cable as short as it gets.)
+        let mut terrain = Terrain::baked();
+        terrain.obstacles = Default::default();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
         let side = Vec2::new(yaw.cos(), -yaw.sin());
         let p = spawn + off * side;

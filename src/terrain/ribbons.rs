@@ -261,6 +261,9 @@ impl Blocks {
 /// A block's place in `RoadGrid::blocks` when its chunk is on the map but not here.
 const BLOCK_NOT_HERE: u32 = u32::MAX - 1;
 
+/// The most parts (groups) a grid is put together of (`assemble`).
+pub(super) const MOST_PARTS: usize = (BLOCK_NOT_HERE >> PART_SHIFT) as usize - 1;
+
 impl RoadGrid {
     pub(super) fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
         Self::of(roads, None, corners, None, layout, |_| true)
@@ -306,7 +309,7 @@ impl RoadGrid {
     /// shared, not copied.
     pub(super) fn assemble(layout: &Layout, parts: &[&Blocks]) -> Self {
         let mut grid = Self::shell(layout);
-        assert!(parts.len() < (BLOCK_NOT_HERE >> PART_SHIFT) as usize);
+        assert!(parts.len() <= MOST_PARTS);
         for (p, part) in parts.iter().enumerate() {
             assert!(part.blocks.len() < 1 << PART_SHIFT);
             for (k, &block) in part.blocks.iter().enumerate() {
@@ -372,13 +375,13 @@ impl RoadGrid {
         out
     }
 
-    /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.
+    /// Cell (`cx`, `cz`)'s place among the cells of the rectangle by block (each block's
+    /// cells together), if its chunk is on the map.
     #[cfg(test)]
     fn kept(&self, cx: usize, cz: usize) -> Option<usize> {
         let b = self.per_block;
-        // (The whole map's: one part.)
-        self.place(cx, cz)
-            .map(|(slot, local)| (slot & ((1 << PART_SHIFT) - 1)) as usize * b * b + local)
+        let block = cz / b * self.blocks_x + cx / b;
+        (self.blocks[block] != u32::MAX).then_some(block * b * b + cz % b * b + cx % b)
     }
 
     pub(super) fn cell(&self, p: Vec2) -> (usize, usize) {
@@ -1037,16 +1040,16 @@ mod tests {
         );
     }
 
-    /// Gerach's road grid holds in every cell exactly the entries, in the same order, of
-    /// a grid built the plain way (a list per cell, every entry pushed into each cell its
-    /// box covers): every lookup (`at`, `near`, `around`) answers as that did.
+    /// Gerach's road grid (its groups' blocks together) holds in every cell exactly the
+    /// entries, in the same order, of a grid built the plain way (a list per cell, every
+    /// entry pushed into each cell its box covers): every lookup (`at`, `near`, `around`)
+    /// answers as that did.
     #[test]
     fn the_road_grid_holds_what_lists_per_cell_would() {
         let terrain = Terrain::baked();
         let grid = &terrain.road_grid;
         let b = grid.per_block;
-        let mut lists: Vec<Vec<(u32, u32)>> =
-            vec![Vec::new(); grid.blocks.iter().filter(|&&s| s != u32::MAX).count() * b * b];
+        let mut lists: Vec<Vec<(u32, u32)>> = vec![Vec::new(); grid.blocks.len() * b * b];
         let mut put = |lo: Vec2, hi: Vec2, entry| {
             let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
             for cz in z0..=z1 {
@@ -1075,7 +1078,7 @@ mod tests {
             });
             put(lo, hi, ((terrain.roads.len() + c) as u32, 0));
         }
-        assert!(matches!(grid.parts[0].starts, Starts::Blocks { .. }));
+        assert!((grid.parts.iter()).all(|p| matches!(p.starts, Starts::Blocks { .. })));
         let mut entries = 0;
         for cz in 0..grid.cells_z {
             for cx in 0..grid.cells_x {
@@ -1086,11 +1089,8 @@ mod tests {
             }
         }
         assert!(entries > 10_000_000, "{entries}");
-        assert!(
-            grid.parts[0].runs.len() * 5 < entries,
-            "{} runs",
-            grid.parts[0].runs.len()
-        );
+        let runs: usize = grid.parts.iter().map(|p| p.runs.len()).sum();
+        assert!(runs * 5 < entries, "{runs} runs");
     }
 
     /// A block whose runs don't fit `u16` offsets keeps a start per cell, and answers the

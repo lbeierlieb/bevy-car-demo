@@ -724,7 +724,7 @@ mod tests {
                 crate::obstacles::build(&terrain),
                 crate::obstacles::build(&again),
             );
-            assert_eq!(ours.boxes.len(), theirs.boxes.len());
+            assert_eq!(ours.len(), theirs.len());
         }
     }
 

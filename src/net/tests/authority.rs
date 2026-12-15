@@ -894,8 +894,7 @@ fn no_wake_comes_from_another_realm() {
 #[test]
 fn a_parked_car_stops_a_car_here_and_on_the_server() {
     use crate::traffic::parked::{self, ParkedPlugin};
-    let mut terrain = Terrain::baked();
-    terrain.obstacles = crate::obstacles::build(&terrain);
+    let terrain = Terrain::baked();
     let spots = parked::spots(&terrain, &terrain.obstacles);
     let cars = parked::cars(&terrain, &spots, &crate::catalogue::builtin());
     // One with clear ground behind it, near the spawn.
