@@ -670,8 +670,18 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   `obstacles::build`), `near` giving their boxes in key order,
   each once (a box two groups carry is in both tiles): any box there is the whole map's,
   in its order, so contacts come in the same order as the server's. The layer's
-  (parapets, piers, barricades) only on chunks here, a tile made again with every change.
-  Rebuilding keeps the parked cars' grid (`Obstacles::keeping_parked`).
+  (parapets, piers, barricades) only on chunks here, a tile made again with every change
+  (`Streamed::layer_tile`). Rebuilding keeps the parked cars' grid
+  (`Obstacles::keeping_parked`). A group's tile is `Boxed` (in `Streamed::boxes`, apart
+  from the group: with whether it's partial and the revision it was made at); it's
+  current (`Terrain::boxes_current`) unless partial with a group beside it that came
+  since (`Group::came`). `Changing::new` (`change_groups`: the tests, the builder's map)
+  makes them as groups come; **the game's** (`Changing::elsewhere`) doesn't: the
+  chunks' builder makes the groups' near our car (`Terrain::group_boxes`, user's
+  decision; see "The fetcher" in `src/net/CLAUDE.md`), put in with `put_boxes`, dropped
+  with `drop_boxes`, carried over a batch by `keep_boxes_of`
+  (`the_builders_collision_boxes_are_the_maps_own`: each tile the main thread's to the
+  bit). `Terrain::settled` asks for the boxes too (`ground_settled` doesn't).
 - The tree mask (`trees::RoadMask`) can be a window of the whole lattice
   (`Forest::within`, worked out on the whole lattice's cells; a streamed map's
   `Forest::new` is the window round the chunks here); a chunk's trees may stand up to a

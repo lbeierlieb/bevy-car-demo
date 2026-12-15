@@ -8,7 +8,9 @@
 //! `Parts`, made again there after each batch) and asks for chunks (`ToWorker::Build`,
 //! the camera's place and the graphics options with each); it hands back each chunk's
 //! meshes as one buffer (`FromWorker::Built`, `arrays`; on the web transferred), which
-//! the main thread spawns (`scenery::stream`). A map read whole (natively only: the
+//! the main thread spawns (`scenery::stream`). It also makes groups' collision boxes
+//! for the main thread's map (`ToWorker::Boxes`, before any build waiting: those near
+//! our car, `net::map_stream`), handed back as a tile's arrays (`BoxesMade`). A map read whole (natively only: the
 //! editors, the game's empty start, the tests) is handed over as it is
 //! (`Builders::whole`), not as files.
 //!
@@ -24,9 +26,25 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::arrays::{Reader, Writer, read_built, write_built};
+use super::arrays::{Reader, Writer, read_built, read_tile, write_built, write_tile};
 use super::{Built, Options, Outlines, Parts, build_chunk};
+use crate::physics::collision::TileParts;
 use crate::terrain::Terrain;
+
+/// Groups (`ToWorker::Boxes`, `FromWorker::Boxes`).
+fn write_groups(out: &mut Writer, groups: &[UVec2]) {
+    out.u32(groups.len() as u32);
+    for g in groups {
+        out.u32(g.x);
+        out.u32(g.y);
+    }
+}
+
+fn read_groups(r: &mut Reader) -> Result<Vec<UVec2>, String> {
+    (0..r.count(8)?)
+        .map(|_| Ok(UVec2::new(r.u32()?, r.u32()?)))
+        .collect()
+}
 
 /// What the main thread tells the Worker.
 #[derive(Debug, PartialEq)]
@@ -55,6 +73,9 @@ pub(crate) enum ToWorker {
     /// Every build asked for before `generation` dropped (the graphics changed, the map
     /// was switched).
     Clear { generation: u32 },
+    /// Make these groups' collision boxes (`Terrain::group_boxes`) for the main thread's
+    /// map at `revision` (taken before any chunk's build: our car may be waiting for them).
+    Boxes { revision: u64, groups: Vec<UVec2> },
 }
 
 /// What the Worker hands back.
@@ -69,7 +90,32 @@ pub(super) enum FromWorker {
     },
     /// Something went wrong (logged).
     Problem(String),
+    /// Groups' collision boxes (`ToWorker::Boxes`).
+    Boxes(BoxesMade),
 }
+
+/// Groups' collision boxes asked for at `revision` (`ToWorker::Boxes`): each made one
+/// with whether some were left out for ground that isn't here, and those not made (not
+/// here, or the map not at that revision any more: asked again if still wanted).
+pub(crate) struct BoxesMade {
+    pub revision: u64,
+    pub made: Vec<(UVec2, bool, TileParts)>,
+    pub missed: Vec<UVec2>,
+}
+
+impl BoxesMade {
+    /// What the builder handed back (`Builders::reply` with `boxes`), if it's boxes.
+    pub(crate) fn read(bytes: &[u8]) -> Result<Option<Self>, String> {
+        match FromWorker::read(bytes)? {
+            FromWorker::Boxes(boxes) => Ok(Some(boxes)),
+            _ => Ok(None),
+        }
+    }
+}
+
+/// What `FromWorker::write` begins with: a chunk's build (or a problem), or collision
+/// boxes (`Builders` sorts them for their readers).
+const BOXES: u8 = 3;
 
 impl ToWorker {
     pub(crate) fn write(&self) -> Vec<u8> {
@@ -118,6 +164,11 @@ impl ToWorker {
                 out.u8(4);
                 out.u32(*generation);
             }
+            ToWorker::Boxes { revision, groups } => {
+                out.u8(5);
+                out.u64(*revision);
+                write_groups(&mut out, groups);
+            }
         }
         out.0
     }
@@ -156,6 +207,10 @@ impl ToWorker {
             4 => ToWorker::Clear {
                 generation: r.u32()?,
             },
+            5 => ToWorker::Boxes {
+                revision: r.u64()?,
+                groups: read_groups(&mut r)?,
+            },
             kind => return Err(format!("no message to the Worker of kind {kind}")),
         };
         r.done()?;
@@ -183,6 +238,22 @@ impl FromWorker {
                 out.u8(2);
                 out.bytes(why.as_bytes());
             }
+            FromWorker::Boxes(BoxesMade {
+                revision,
+                made,
+                missed,
+            }) => {
+                out.u8(BOXES);
+                out.u64(*revision);
+                out.u32(made.len() as u32);
+                for (g, partial, tile) in made {
+                    out.u32(g.x);
+                    out.u32(g.y);
+                    out.u8(*partial as u8);
+                    write_tile(&mut out, tile);
+                }
+                write_groups(&mut out, missed);
+            }
         }
         out.0
     }
@@ -197,6 +268,20 @@ impl FromWorker {
                 built: read_built(&mut r)?,
             },
             2 => FromWorker::Problem(String::from_utf8_lossy(r.bytes()?).into_owned()),
+            BOXES => {
+                let revision = r.u64()?;
+                let made = (0..r.count(9)?)
+                    .map(|_| {
+                        let g = UVec2::new(r.u32()?, r.u32()?);
+                        Ok((g, r.u8()? != 0, read_tile(&mut r)?))
+                    })
+                    .collect::<Result<_, String>>()?;
+                FromWorker::Boxes(BoxesMade {
+                    revision,
+                    made,
+                    missed: read_groups(&mut r)?,
+                })
+            }
             kind => return Err(format!("no message from the Worker of kind {kind}")),
         };
         r.done()?;
@@ -211,6 +296,9 @@ impl FromWorker {
 pub(super) struct Builder {
     terrain: Option<Terrain>,
     parts: Option<Arc<Parts>>,
+    /// Whether the parts are to be made again (groups came or went) before the next build:
+    /// not at once, so collision boxes asked meanwhile come first.
+    parts_due: bool,
     /// The main thread's map's revision this one is at.
     revision: u64,
     outlines: Outlines,
@@ -251,6 +339,14 @@ impl Builder {
                 self.queue.clear();
                 self.queue.push_back(ToWorker::Layer(bytes));
             }
+            boxes @ ToWorker::Boxes { .. } => {
+                // (Before the builds waiting, after the rest: the map's groups the main
+                // thread had when it asked come first.)
+                let at = (self.queue.iter())
+                    .rposition(|m| !matches!(m, ToWorker::Build { .. }))
+                    .map_or(0, |k| k + 1);
+                self.queue.insert(at, boxes);
+            }
             message => self.queue.push_back(message),
         }
         Ok(())
@@ -270,6 +366,7 @@ impl Builder {
                     Ok(terrain) => {
                         let terrain = terrain.drawn_only();
                         self.parts = Some(Arc::new(Parts::new(&terrain)));
+                        self.parts_due = false;
                         self.terrain = Some(terrain);
                         self.revision = 0;
                         self.outlines.clear();
@@ -298,11 +395,7 @@ impl Builder {
                     return Some(FromWorker::Problem(format!("The map's groups: {why}")));
                 }
                 self.revision = revision;
-                let parts = {
-                    let _span = crate::profile_span!("scenery's parts again");
-                    Parts::again(self.parts.as_deref(), terrain)
-                };
-                self.parts = Some(Arc::new(parts));
+                self.parts_due = true;
                 self.outlines.retain(|index| terrain.chunk_resident(index));
                 say(&format!(
                     "The Worker: {} groups came, {} went, {} here ({:.0} ms)",
@@ -321,7 +414,29 @@ impl Builder {
                 Err(reply) => reply,
             },
             ToWorker::Clear { .. } => None,
+            ToWorker::Boxes { revision, groups } => Some(self.boxes(revision, groups)),
         }
+    }
+
+    /// Groups' collision boxes (`ToWorker::Boxes`), made on its map if that's at
+    /// `revision` (the main thread's when it asked).
+    fn boxes(&self, revision: u64, groups: Vec<UVec2>) -> FromWorker {
+        let _span = crate::profile_span!("map: boxes made (builder)");
+        let (mut made, mut missed) = (Vec::new(), Vec::new());
+        for g in groups {
+            let boxes = (self.terrain.as_ref())
+                .filter(|_| self.revision == revision)
+                .and_then(|terrain| terrain.group_boxes(g));
+            match boxes {
+                Some((tile, partial)) => made.push((g, partial, tile.parts())),
+                None => missed.push(g),
+            }
+        }
+        FromWorker::Boxes(BoxesMade {
+            revision,
+            made,
+            missed,
+        })
     }
 
     /// A map read whole, as it is (natively: `Builders::whole`): a map of its own from it,
@@ -332,6 +447,7 @@ impl Builder {
         terrain.obstacles = Default::default();
         self.queue.clear();
         self.parts = Some(Arc::new(Parts::new(&terrain)));
+        self.parts_due = false;
         self.revision = terrain.revision();
         self.terrain = Some(terrain);
         self.outlines.clear();
@@ -360,6 +476,7 @@ impl Builder {
         if generation < self.generation {
             return Err(None);
         }
+        self.parts_again();
         let index = index as usize;
         let (Some(terrain), Some(parts)) = (&self.terrain, &self.parts) else {
             return Err(Some(self.missed(generation, index)));
@@ -378,6 +495,15 @@ impl Builder {
             outlines: self.outlines.around(terrain, index),
             parts: parts.clone(),
         })
+    }
+
+    /// The parts made again if groups came or went since (`parts_due`).
+    fn parts_again(&mut self) {
+        if let (true, Some(terrain)) = (self.parts_due, &self.terrain) {
+            let _span = crate::profile_span!("scenery's parts again");
+            self.parts = Some(Arc::new(Parts::again(self.parts.as_deref(), terrain)));
+        }
+        self.parts_due = false;
     }
 
     /// What to hand back of `job`, built (`built`): the crops' outlines it made kept.
@@ -474,18 +600,60 @@ pub trait Remote: Send + Sync + 'static {
 }
 
 /// The builder chunks are built by (natively the scenery's thread, `native::start`; on
-/// the web the Worker the page started, if it did).
+/// the web the Worker the page started, if it did), and what it handed back sorted for
+/// their readers: the chunks' (`scenery::stream`) and the collision boxes'
+/// (`net::map_stream`).
 #[derive(Resource, Clone)]
-pub struct Builders(pub Arc<dyn Remote>);
+pub struct Builders {
+    remote: Arc<dyn Remote>,
+    sorted: Arc<std::sync::Mutex<[VecDeque<Vec<u8>>; 2]>>,
+}
 
 impl Builders {
+    pub fn new(remote: Arc<dyn Remote>) -> Self {
+        Self {
+            remote,
+            sorted: Default::default(),
+        }
+    }
+
+    /// Natively, a builder on a thread of its own (as the scenery starts: tests without
+    /// it that stream the map).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn on_thread() -> Self {
+        native::start()
+    }
+
+    /// A builder on this thread, each message worked on as it's posted (tests).
+    #[cfg(test)]
+    pub fn in_place() -> Self {
+        Self::new(Arc::new(InPlace::default()))
+    }
+
     pub(crate) fn tell(&self, message: &ToWorker) {
-        self.0.post(message.write());
+        self.remote.post(message.write());
+    }
+
+    /// The next thing it handed back (`FromWorker`, written) of the chunks' (a build, a
+    /// problem) or, `boxes`, of the collision boxes'.
+    pub(crate) fn reply(&self, boxes: bool) -> Option<Vec<u8>> {
+        let mut sorted = self.sorted.lock().unwrap();
+        if let Some(bytes) = sorted[usize::from(boxes)].pop_front() {
+            return Some(bytes);
+        }
+        while let Some(bytes) = self.remote.reply() {
+            let kind = bytes.first() == Some(&BOXES);
+            if kind == boxes {
+                return Some(bytes);
+            }
+            sorted[usize::from(kind)].push_back(bytes);
+        }
+        None
     }
 
     /// Hands it `terrain`, a map read whole (not streamed: no files to tell it).
     pub(crate) fn whole(&self, terrain: &Terrain) {
-        self.0.whole(terrain);
+        self.remote.whole(terrain);
     }
 }
 
@@ -580,7 +748,7 @@ pub(super) mod native {
             .name("chunk builder".into())
             .spawn(move || run(inbox, outbox, threads))
             .expect("couldn't start the chunks' builder");
-        Builders(Arc::new(Thread {
+        Builders::new(Arc::new(Thread {
             to,
             from: Mutex::new(from),
         }))
@@ -693,7 +861,7 @@ pub mod web {
         listen.forget();
         WORKER.with(|w| *w.borrow_mut() = Some(worker));
         bevy::log::info!("Chunks are built in the Worker");
-        Some(super::Builders(std::sync::Arc::new(Page)))
+        Some(super::Builders::new(std::sync::Arc::new(Page)))
     }
 
     /// The page's side of the Worker.
@@ -780,6 +948,10 @@ mod tests {
                 unload: 600.0,
             },
             ToWorker::Clear { generation: 3 },
+            ToWorker::Boxes {
+                revision: 9,
+                groups: vec![UVec2::new(1, 2), UVec2::new(30, 4)],
+            },
         ];
         for message in &messages {
             let bytes = message.write();
@@ -794,5 +966,38 @@ mod tests {
         let problem = FromWorker::Problem("no".into()).write();
         assert!(matches!(FromWorker::read(&problem), Ok(FromWorker::Problem(p)) if p == "no"));
         assert!(FromWorker::read(&[9]).is_err() && ToWorker::read(&[]).is_err());
+        // Collision boxes: a tile to the bit (a damaged one an error).
+        let upright = |x: f32| crate::physics::collision::Upright {
+            center: Vec2::new(x, -3.5),
+            half: Vec2::new(1.0, 0.25),
+            bottom: -0.5,
+            top: 4.0,
+            angle: 0.3,
+        };
+        let tile = crate::physics::collision::Tile::new(
+            vec![((0, 7, 0), upright(1.0)), ((4, 9, 2), upright(40.0))],
+            8.0,
+        );
+        let boxes = FromWorker::Boxes(BoxesMade {
+            revision: 4,
+            made: vec![(UVec2::new(5, 6), true, tile.parts())],
+            missed: vec![UVec2::new(7, 8)],
+        })
+        .write();
+        let Ok(Some(back)) = BoxesMade::read(&boxes) else {
+            panic!("boxes didn't read back");
+        };
+        assert!(back.revision == 4 && back.missed == [UVec2::new(7, 8)]);
+        let (g, partial, parts) = back.made.into_iter().next().unwrap();
+        assert!(g == UVec2::new(5, 6) && partial);
+        let again = crate::physics::collision::Tile::from_parts(parts).unwrap();
+        let bits = |t: &crate::physics::collision::Tile| format!("{:?}", t.parts());
+        assert_eq!(bits(&again), bits(&tile));
+        for n in 0..boxes.len() {
+            assert!(FromWorker::read(&boxes[..n]).is_err());
+        }
+        let mut damaged = tile.parts();
+        damaged.items[0] = 99;
+        assert!(crate::physics::collision::Tile::from_parts(damaged).is_err());
     }
 }

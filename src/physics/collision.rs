@@ -673,6 +673,76 @@ impl Tile {
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
+
+    /// Its parts as they are (to hand a tile made on another thread over as flat arrays:
+    /// `scenery::worker`; `from_parts` takes them back, to the bit).
+    pub fn parts(&self) -> TileParts {
+        let g = &self.grid;
+        TileParts {
+            keys: self.keys.clone(),
+            boxes: g.boxes.to_vec(),
+            origin: g.origin,
+            cell: g.cell,
+            columns: g.columns as u32,
+            rows: g.rows as u32,
+            starts: g.starts.to_vec(),
+            items: g.items.to_vec(),
+            lo: self.lo,
+            hi: self.hi,
+        }
+    }
+
+    /// The tile `parts` gave (checked: a damaged one is an error, never a panic later).
+    pub fn from_parts(p: TileParts) -> Result<Self, String> {
+        let cells = (p.columns as usize).checked_mul(p.rows as usize);
+        let fine = p.keys.len() == p.boxes.len()
+            && p.keys.windows(2).all(|w| w[0] < w[1])
+            && p.columns > 0
+            && p.rows > 0
+            && p.cell > 0.0
+            && cells.is_some_and(|n| p.starts.len() == n + 1)
+            && p.starts.first() == Some(&0)
+            && p.starts.windows(2).all(|w| w[0] <= w[1])
+            && p.starts
+                .last()
+                .is_some_and(|&n| n as usize == p.items.len())
+            && p.items.iter().all(|&k| (k as usize) < p.boxes.len());
+        if !fine {
+            return Err("a damaged tile of obstacles".into());
+        }
+        Ok(Self {
+            keys: p.keys,
+            grid: Obstacles {
+                boxes: p.boxes.into(),
+                origin: p.origin,
+                cell: p.cell,
+                columns: p.columns as usize,
+                rows: p.rows as usize,
+                starts: p.starts.into(),
+                items: p.items.into(),
+                parked: None,
+                tiles: Default::default(),
+            },
+            lo: p.lo,
+            hi: p.hi,
+        })
+    }
+}
+
+/// A tile's parts (`Tile::parts`, `Tile::from_parts`): its packed keys, its grid's boxes,
+/// cells and lists, its extent.
+#[derive(Clone, Debug)]
+pub struct TileParts {
+    pub keys: Vec<u64>,
+    pub boxes: Vec<Upright>,
+    pub origin: Vec2,
+    pub cell: f32,
+    pub columns: u32,
+    pub rows: u32,
+    pub starts: Vec<u32>,
+    pub items: Vec<u32>,
+    pub lo: Vec2,
+    pub hi: Vec2,
 }
 
 /// What `Obstacles::near` goes through: one grid's boxes by their places, or a tiled

@@ -684,7 +684,7 @@ fn line_up(
         return;
     };
     let LineupRow(start, along, length) = *row;
-    if *done || !terrain.settled(start + along * length / 2.0, length) {
+    if *done || !terrain.ground_settled(start + along * length / 2.0, length) {
         return;
     }
     *done = true;
@@ -1286,7 +1286,8 @@ fn drive(
     let first = *along == 0.0;
     *along += speed * time.delta_secs();
     if *along >= total {
-        warn!("DRIVE: done at frame {}", *frame);
+        let stats = connection.as_ref().and_then(|c| c.stream_stats());
+        warn!("DRIVE: done at frame {}; streaming {stats:?}", *frame);
     }
     if !first && (*frame - from) % DRIVE_EVERY != 0 {
         return;

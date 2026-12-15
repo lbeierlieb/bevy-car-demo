@@ -2,14 +2,16 @@
 //! chunks' builder hands a chunk it built to the main thread (`worker`), one buffer (the
 //! web's Worker transfers it). Every mesh's attributes and indices as they are, to the
 //! bit (the native tests round-trip Gerach's chunks), with a list of indices that only
-//! counts up (`FlatMesh`'s and the others') sent as its length. Reading never panics: a damaged
-//! buffer is an error.
+//! counts up (`FlatMesh`'s and the others') sent as its length; and a group's collision
+//! boxes' tile (`write_tile`, `read_tile`) as its parts are. Reading never panics: a
+//! damaged buffer is an error.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
 use super::{Built, Layer};
+use crate::physics::collision::{TileParts, Upright};
 
 /// The attributes a chunk's meshes have, by their number in the bytes.
 const ATTRIBUTES: [MeshVertexAttribute; 5] = [
@@ -157,6 +159,73 @@ pub(super) fn read_built(r: &mut Reader) -> Result<Built, String> {
         meshes,
         outlines: Default::default(),
         missed,
+    })
+}
+
+/// Writes a group's collision boxes' tile (`Tile::parts`) as it is, to the bit.
+pub(super) fn write_tile(out: &mut Writer, tile: &TileParts) {
+    out.u32(tile.keys.len() as u32);
+    out.0
+        .reserve(tile.keys.len() * (8 + 28) + (tile.starts.len() + tile.items.len()) * 4);
+    for &key in &tile.keys {
+        out.u64(key);
+    }
+    for b in &tile.boxes {
+        for v in [
+            b.center.x, b.center.y, b.half.x, b.half.y, b.bottom, b.top, b.angle,
+        ] {
+            out.f32(v);
+        }
+    }
+    for v in [tile.origin.x, tile.origin.y, tile.cell] {
+        out.f32(v);
+    }
+    out.u32(tile.columns);
+    out.u32(tile.rows);
+    for list in [&tile.starts, &tile.items] {
+        out.u32(list.len() as u32);
+        for &v in list {
+            out.u32(v);
+        }
+    }
+    for v in [tile.lo.x, tile.lo.y, tile.hi.x, tile.hi.y] {
+        out.f32(v);
+    }
+}
+
+/// A tile as `write_tile` wrote it (its parts checked by `Tile::from_parts`).
+pub(super) fn read_tile(r: &mut Reader) -> Result<TileParts, String> {
+    let n = r.count(8 + 28)?;
+    let keys = (0..n).map(|_| r.u64()).collect::<Result<Vec<_>, _>>()?;
+    let boxes = (0..n)
+        .map(|_| {
+            Ok(Upright {
+                center: Vec2::new(r.f32()?, r.f32()?),
+                half: Vec2::new(r.f32()?, r.f32()?),
+                bottom: r.f32()?,
+                top: r.f32()?,
+                angle: r.f32()?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let (origin, cell) = (Vec2::new(r.f32()?, r.f32()?), r.f32()?);
+    let (columns, rows) = (r.u32()?, r.u32()?);
+    let mut list = || -> Result<Vec<u32>, String> {
+        let n = r.count(4)?;
+        (0..n).map(|_| r.u32()).collect()
+    };
+    let (starts, items) = (list()?, list()?);
+    Ok(TileParts {
+        keys,
+        boxes,
+        origin,
+        cell,
+        columns,
+        rows,
+        starts,
+        items,
+        lo: Vec2::new(r.f32()?, r.f32()?),
+        hi: Vec2::new(r.f32()?, r.f32()?),
     })
 }
 

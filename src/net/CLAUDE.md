@@ -377,6 +377,22 @@ server's map").
     map round it or round the server's latest state isn't. Once it is, the server's
     latest state is driven on with our inputs since (as `Prediction::start`). The joining
     panel says "Loading the map around you" meanwhile (`Progress::Ground`).
+  - **Collision boxes only near our car** (user's decision): the map's obstacles on the
+    client are for our car's prediction alone (other cars and traffic are dead
+    reckoned; the rescue, AI drivers, traffic's wrecks and the parked cars' spots are
+    the server's or the layer's), so the fetcher's groups go into the map without them
+    (`stream::Changing::elsewhere`) and `keep_boxes` asks the chunks' builder for the
+    groups' within `BOXES_ROUND` of the focus, those `settled` will want along our
+    car's velocity for `BOXES_AHEAD`, and those it wants round the server's state and
+    the lookouts (`ToWorker::Boxes`, taken before chunk builds, the builder's parts made
+    again only before its next build; the replies sorted apart, `Builders::reply`); it
+    puts what comes in (`put_boxes`, not seen as a change of `Terrain`) and drops a
+    group's beyond `BOXES_KEEP` (the constants' docs say why). `Terrain::settled` asks
+    for the boxes, so the car is placed and driven only where they're here (a join
+    waits for the builder to read the layer too, about a second). Without a builder
+    (the web without a Worker) they're made in the frame. The gizmos (1) show only
+    those here. The server keeps every group's. Tests that stream the map give the
+    player a builder (`Builders::on_thread`).
   - The server warns of no far move (a round's start, the end of a rescue, watching
     another player): the car holds there until its groups come (a rescue's flight is
     followed: our car's body follows the server's copy). Telling the place first would

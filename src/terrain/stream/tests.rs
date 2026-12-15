@@ -200,16 +200,18 @@ fn a_map_read_whole_is_its_groups_all_here() {
     assert!(a.road_bounds == b.road_bounds && a.barricades == b.barricades);
     assert!((a.groups.keys()).eq(b.groups.keys()));
     for ((index, ga), gb) in a.groups.iter().zip(b.groups.values()) {
-        let boxes = |g: &Group| {
-            g.tile
+        let boxes = |b: &Boxed| {
+            b.tile
                 .boxes()
                 .map(|(k, b)| (k, bits(b)))
                 .collect::<Vec<_>>()
         };
-        assert!(boxes(ga) == boxes(gb), "group {index}'s obstacles");
-        assert_eq!(ga.partial, gb.partial);
+        let (ba, bb) = (&a.boxes[index], &b.boxes[index]);
+        assert!(boxes(ba) == boxes(bb), "group {index}'s obstacles");
+        assert_eq!(ba.partial, bb.partial);
         assert_eq!(ga.lakes.len(), gb.lakes.len());
     }
+    assert!((a.boxes.keys()).eq(b.boxes.keys()));
     assert!(*files.road_grid == *groups.road_grid, "the road grid");
     assert_eq!(files.power.supports, groups.power.supports);
     // As the map read whole: its lists' things in the same places, every chunk, the
@@ -388,6 +390,139 @@ fn groups_coming_and_going_in_any_order_are_as_all_at_once() {
             }
         }
         assert!(checked > 0, "round {spot}");
+    }
+}
+
+/// The game's way with collision boxes (`net::map_stream`): groups go into the map
+/// without them (`Changing::elsewhere`), the chunks' builder makes them on its own copy of
+/// the map (told the same files, asked through the same messages, `ToWorker::Boxes`,
+/// handed back as arrays) and they're put in (`Terrain::put_boxes`). Each tile the
+/// builder makes is the one the main thread makes of the same groups (`group_boxes`), to
+/// the bit, its grid too; with every group's put in, the map's boxes are those of the
+/// groups all made here (`Changing::new`, what this replaced), by key and to the bit,
+/// and the boxes near any point come in the same order. Groups come and go in a random
+/// order round a few spots, as in `groups_coming_and_going_in_any_order_are_as_all_at_once`.
+#[test]
+fn the_builders_collision_boxes_are_the_maps_own() {
+    use crate::scenery::worker::{BoxesMade, Builders, ToWorker};
+    let (whole, split) = gerach();
+    let files = files(split);
+    let mut seed = 0x1b87_3593_u32;
+    let mut random = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % n
+    };
+    let spots = [
+        whole.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0,
+        Vec2::new(3489.0, -76.0),
+    ];
+    let parts = |tile: &Tile| {
+        let p = tile.parts();
+        let floats = [
+            p.origin.x, p.origin.y, p.cell, p.lo.x, p.lo.y, p.hi.x, p.hi.y,
+        ];
+        (
+            p.keys,
+            p.boxes.iter().map(bits).collect::<Vec<_>>(),
+            floats.map(f32::to_bits),
+            (p.columns, p.rows, p.starts, p.items),
+        )
+    };
+    let union = |t: &Terrain| {
+        (t.obstacles.keyed().into_iter())
+            .map(|(k, b)| (k, bits(b)))
+            .collect::<Vec<_>>()
+    };
+    for spot in spots {
+        let builders = Builders::in_place();
+        builders.tell(&ToWorker::Layer(split.layer.clone()));
+        let mut wanted: Vec<UVec2> = (whole.groups_near(spot, 500.0).into_iter())
+            .filter(|g| files.contains_key(&(g.x, g.y)))
+            .collect();
+        let mut here = Terrain::from_layer(&split.layer).unwrap();
+        let mut game = Terrain::from_layer(&split.layer).unwrap();
+        let mut batches = 0;
+        while !wanted.is_empty() {
+            let mut batch = Vec::new();
+            for _ in 0..=random(3) {
+                if !wanted.is_empty() {
+                    batch.push(wanted.swap_remove(random(wanted.len())));
+                }
+            }
+            let now = game.groups_here();
+            let evict: Vec<UVec2> = match random(3) {
+                0 if !now.is_empty() => vec![now[random(now.len())]],
+                _ => Vec::new(),
+            };
+            wanted.extend(&evict);
+            let add: Vec<&[u8]> = batch.iter().map(|g| files[&(g.x, g.y)]).collect();
+            here.change_groups(&add, &evict).unwrap();
+            // The game's: a copy changed, the boxes kept of the map as it was.
+            let mut changed = game.clone();
+            let mut changing = Changing::elsewhere(&evict);
+            while changing.step(&mut changed, &add).is_none() {}
+            changed.keep_boxes_of(&game);
+            game = changed;
+            builders.tell(&ToWorker::Groups {
+                revision: game.revision(),
+                files: add.iter().map(|f| f.to_vec()).collect(),
+                evict,
+            });
+            // Asked for every group not current (now and then only some: the rest
+            // stay partial or missing until a later batch).
+            let ask: Vec<UVec2> = (game.groups_here().into_iter())
+                .filter(|&g| !game.boxes_current(g) && random(4) != 0)
+                .collect();
+            builders.tell(&ToWorker::Boxes {
+                revision: game.revision(),
+                groups: ask.clone(),
+            });
+            let Some(Ok(Some(BoxesMade {
+                revision,
+                made,
+                missed,
+            }))) = builders.reply(true).map(|b| BoxesMade::read(&b))
+            else {
+                panic!("no boxes from the builder");
+            };
+            assert!(missed.is_empty() && made.len() == ask.len());
+            assert_eq!(revision, game.revision());
+            for (g, partial, tile) in made {
+                let tile = Tile::from_parts(tile).unwrap();
+                let (own, own_partial) = here.group_boxes(g).unwrap();
+                assert!(parts(&tile) == parts(&own), "group {g}'s tile round {spot}");
+                assert_eq!(partial, own_partial);
+                assert!(game.put_boxes(g, Arc::new(tile), partial, revision));
+            }
+            game.gather_obstacles();
+            batches += 1;
+        }
+        // Every group's made: the boxes are the map's own made here.
+        let ask: Vec<UVec2> = (game.groups_here().into_iter())
+            .filter(|&g| !game.boxes_current(g))
+            .collect();
+        builders.tell(&ToWorker::Boxes {
+            revision: game.revision(),
+            groups: ask,
+        });
+        if let Some(Ok(Some(BoxesMade { revision, made, .. }))) =
+            builders.reply(true).map(|b| BoxesMade::read(&b))
+        {
+            for (g, partial, tile) in made {
+                let tile = Arc::new(Tile::from_parts(tile).unwrap());
+                assert!(game.put_boxes(g, tile, partial, revision));
+            }
+        }
+        game.gather_obstacles();
+        assert!(game.groups_here().iter().all(|&g| game.boxes_current(g)));
+        assert!(union(&game) == union(&here), "the obstacles round {spot}");
+        for k in 0..200 {
+            let p = spot + Vec2::from_angle(k as f32 * 2.4) * (k as f32 * 2.0);
+            assert_eq!(obstacles_near(&game, p, 6.0), obstacles_near(&here, p, 6.0));
+        }
+        assert!(batches > 3, "{batches} batches round {spot}");
     }
 }
 
@@ -648,11 +783,7 @@ fn change_costs() {
     // Along a line away from the spawn: a group comes, the farthest goes.
     let mut times: BTreeMap<String, Vec<f32>> = BTreeMap::new();
     let mut batches = Vec::new();
-    let ring: Vec<UVec2> = (whole.groups_near(spawn, load + 800.0).into_iter())
-        .filter(|g| !near.contains(g) && file(*g).is_some())
-        .take(10)
-        .collect();
-    for g in ring {
+    for g in ring_again(whole, spawn, load, &near, &file) {
         let here = part.groups_here();
         let far = (here.iter())
             .copied()
@@ -694,6 +825,75 @@ fn change_costs() {
         "a batch of one group (and one gone): {:.1} ms together",
         mean * 1e3
     );
+    // The game's (`Changing::elsewhere`): the same batches without the boxes, then each
+    // group's boxes made (the builder's work), handed over (a tile's parts out and back)
+    // and put in (`put_boxes`, `gather_obstacles`: the main thread's).
+    let mut game = Terrain::from_layer(&split.layer).unwrap();
+    game.add_groups(&files).unwrap();
+    let (mut steps, mut batches) = (Vec::new(), Vec::new());
+    let (mut made, mut handed, mut put) = (Vec::new(), Vec::new(), Vec::new());
+    for g in ring_again(whole, spawn, load, &near, &file) {
+        let here = game.groups_here();
+        let far = (here.iter())
+            .copied()
+            .max_by(|a, b| {
+                let d = |h: UVec2| game.group_bounds(h).0.distance(spawn);
+                d(*a).total_cmp(&d(*b))
+            })
+            .unwrap();
+        let mut changing = Changing::elsewhere(&[far]);
+        let files = [file(g).unwrap()];
+        let start = std::time::Instant::now();
+        loop {
+            let t = std::time::Instant::now();
+            let done = changing.step(&mut game, &files);
+            steps.push(t.elapsed().as_secs_f32());
+            if let Some(done) = done {
+                done.unwrap();
+                break;
+            }
+        }
+        batches.push(start.elapsed().as_secs_f32());
+        let t = std::time::Instant::now();
+        let (tile, partial) = game.group_boxes(g).unwrap();
+        made.push(t.elapsed().as_secs_f32());
+        let t = std::time::Instant::now();
+        let tile = Tile::from_parts(tile.parts()).unwrap();
+        handed.push(t.elapsed().as_secs_f32());
+        let t = std::time::Instant::now();
+        let revision = game.revision();
+        game.put_boxes(g, Arc::new(tile), partial, revision);
+        game.gather_obstacles();
+        put.push(t.elapsed().as_secs_f32());
+    }
+    let ms = |t: &[f32]| {
+        let mean = t.iter().sum::<f32>() / t.len() as f32;
+        let most = t.iter().copied().fold(0.0, f32::max);
+        format!("{:.2} ms mean, {:.2} the longest", mean * 1e3, most * 1e3)
+    };
+    println!(
+        "the game's (boxes made elsewhere): a batch of one {}; a step {}; a group's boxes \
+         made {}, handed over {}, put in {}",
+        ms(&batches),
+        ms(&steps),
+        ms(&made),
+        ms(&handed),
+        ms(&put)
+    );
+}
+
+/// The groups `change_costs` brings, one by one: the next ring out from `spawn`.
+fn ring_again<'a>(
+    whole: &Terrain,
+    spawn: Vec2,
+    load: f32,
+    near: &[UVec2],
+    file: &impl Fn(UVec2) -> Option<&'a [u8]>,
+) -> Vec<UVec2> {
+    (whole.groups_near(spawn, load + 800.0).into_iter())
+        .filter(|g| !near.contains(g) && file(*g).is_some())
+        .take(10)
+        .collect()
 }
 
 /// Where a group's obstacles' time goes where guard rails are many (the groups with the

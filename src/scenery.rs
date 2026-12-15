@@ -536,6 +536,8 @@ fn take_in(scenery: &mut Scenery, bytes: &[u8]) {
             }
         }
         Ok(FromWorker::Problem(why)) => warn!("The chunks' builder: {why}"),
+        // (`net::map_stream`'s: never sorted here.)
+        Ok(FromWorker::Boxes(_)) => {}
         Err(why) => warn!("What the chunks' builder handed back: {why}"),
     }
 }
@@ -589,7 +591,7 @@ fn stream(
     // What the builder handed back, within the budget (at least one).
     if let Some(builders) = builders {
         let start = Instant::now();
-        while let Some(bytes) = builders.0.reply() {
+        while let Some(bytes) = builders.reply(false) {
             take_in(scenery, &bytes);
             if start.elapsed().as_secs_f32() >= TAKE_IN_BUDGET {
                 break;
@@ -1387,7 +1389,7 @@ mod tests {
     /// half-way: all built again, with the other houses).
     #[test]
     fn a_streamed_maps_chunks_from_the_worker_are_the_whole_maps() {
-        streamed_chunks_are_the_whole_maps(Some(Builders(Arc::new(worker::InPlace::default()))));
+        streamed_chunks_are_the_whole_maps(Some(Builders::in_place()));
     }
 
     /// The same with the native builder (its thread, building a few side by side).
@@ -1620,7 +1622,7 @@ mod tests {
         let thread = worker::native::start;
         // (The web's tests have no threads: one on this one.)
         #[cfg(target_arch = "wasm32")]
-        let thread = || Builders(Arc::new(worker::InPlace::default()));
+        let thread = || Builders::in_place();
         app.insert_resource(builders.unwrap_or_else(thread));
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()

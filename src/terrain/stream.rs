@@ -107,6 +107,13 @@ pub(super) struct Streamed {
     barricades: Arc<Vec<crate::events::barriers::Barrier>>,
     /// Whether obstacles are made (not for a map only drawn: `Terrain::drawn_only`).
     solid: bool,
+    /// The collision boxes of groups here (some of them: the game keeps only those near
+    /// its car, made by the chunks' builder; every group's on a map read whole and where
+    /// `Changing` makes them itself), by the group's index.
+    boxes: BTreeMap<u32, Boxed>,
+    /// The layer's obstacles on the chunks here (parapets, piers, barricades), and the
+    /// revision they were made at.
+    layer_tile: Option<(u64, Arc<Tile>)>,
     /// A map read whole (`into_groups`): every group here for good, the things only in
     /// the terrain's lists (the groups carry none), so no group comes or goes.
     whole: bool,
@@ -122,11 +129,18 @@ pub(super) struct Group {
     /// into them).
     grid: ribbons::Blocks,
     items: Items,
-    /// Its obstacles (`obstacles::each`) in a tile of their own, and whether some were
-    /// left out for ground that wasn't here (then made again when a group beside it
-    /// comes).
+    /// The map's revision it came at (`Boxed::current`).
+    came: u64,
+}
+
+/// A group's obstacles (`obstacles::each`, `Terrain::group_boxes`) in a tile of their own,
+/// whether some were left out for ground that wasn't here (then made again once a group
+/// beside it comes), and the map's revision they were made at.
+#[derive(Clone)]
+pub(super) struct Boxed {
     tile: Arc<Tile>,
     partial: bool,
+    made: u64,
 }
 
 /// Area things, each with its place in the whole map's list. Cross references (a
@@ -320,11 +334,127 @@ impl Terrain {
     /// Whether everything within `radius` of `p` answers as on the whole map: the ground,
     /// the roads, the water and the obstacles (a car there steps as the server's). Always
     /// on a whole map; on a streamed one when every group within `radius` and the farthest
-    /// any area thing's ground reaches (`reach`) is here.
+    /// any area thing's ground reaches (`reach`) is here, with its collision boxes made
+    /// with those groups here (`boxes_current` among them: a group's boxes left partial
+    /// for one farther off that came since miss nothing within `radius`, as what they
+    /// left out stands on that one's ground).
     pub fn settled(&self, p: Vec2, radius: f32) -> bool {
+        let groups = self.groups_to_settle(p, radius);
+        (groups.iter()).all(|&g| self.group_here(g) && self.boxes_among(g, &groups))
+    }
+
+    /// Whether the ground within `radius` of `p` is here, as `settled` but for the
+    /// collision boxes (what's only drawn there).
+    pub fn ground_settled(&self, p: Vec2, radius: f32) -> bool {
         self.groups_to_settle(p, radius)
             .iter()
             .all(|&g| self.group_here(g))
+    }
+
+    /// Whether group `g`'s collision boxes are here as the groups here would make them:
+    /// made, and not left partial for a group beside it that came since (then they're made
+    /// again). Always on a whole map and on one only drawn.
+    pub fn boxes_current(&self, g: UVec2) -> bool {
+        self.boxes_among(g, &[])
+    }
+
+    /// The same, but for groups beside it that came since its boxes were made outside
+    /// `among` (if not empty).
+    fn boxes_among(&self, g: UVec2, among: &[UVec2]) -> bool {
+        let Some(stream) = &self.stream else {
+            return true;
+        };
+        if !stream.solid {
+            return true;
+        }
+        let gx = stream.groups_x as u32;
+        let Some(boxed) = stream.boxes.get(&(g.y * gx + g.x)) else {
+            return false;
+        };
+        !boxed.partial
+            || !(g.y.saturating_sub(1)..=g.y + 1).any(|z| {
+                (g.x.saturating_sub(1)..=g.x + 1).any(|x| {
+                    (stream.groups.get(&(z * gx + x))).is_some_and(|n| n.came > boxed.made)
+                        && (among.is_empty() || among.contains(&UVec2::new(x, z)))
+                })
+            })
+    }
+
+    /// The groups whose collision boxes are here (current or not).
+    pub fn groups_boxed(&self) -> Vec<UVec2> {
+        match &self.stream {
+            None => self.groups(),
+            Some(stream) => (stream.boxes.keys())
+                .map(|&k| {
+                    let k = k as usize;
+                    UVec2::new((k % stream.groups_x) as u32, (k / stream.groups_x) as u32)
+                })
+                .collect(),
+        }
+    }
+
+    /// Group `g`'s collision boxes as the groups here make them (`obstacles::each`), in a
+    /// tile, and whether some were left out for ground that isn't here: what the chunks'
+    /// builder makes for the game (`scenery::worker`). `None` if it isn't here.
+    pub fn group_boxes(&self, g: UVec2) -> Option<(Tile, bool)> {
+        let stream = self.stream.as_ref()?;
+        let index = g.y * stream.groups_x as u32 + g.x;
+        if !stream.groups.contains_key(&index) {
+            return None;
+        }
+        let mut making = self.making(index);
+        while !making.more(self, f32::INFINITY) {}
+        let (tile, complete) = making.done();
+        Some((tile, !complete))
+    }
+
+    /// Puts group `g`'s collision boxes (`group_boxes`' made at the map's revision `made`)
+    /// in, if it's here (then `gather_obstacles` makes them count): whether they went in.
+    pub fn put_boxes(&mut self, g: UVec2, tile: Arc<Tile>, partial: bool, made: u64) -> bool {
+        let Some(stream) = &mut self.stream else {
+            return false;
+        };
+        let index = g.y * stream.groups_x as u32 + g.x;
+        if stream.whole || !stream.solid || !stream.groups.contains_key(&index) {
+            return false;
+        }
+        let boxed = Boxed {
+            tile,
+            partial,
+            made,
+        };
+        Arc::make_mut(stream).boxes.insert(index, boxed);
+        true
+    }
+
+    /// Takes group `g`'s collision boxes away (then `gather_obstacles`): whether it had
+    /// them. Never on a map read whole.
+    pub fn drop_boxes(&mut self, g: UVec2) -> bool {
+        let Some(stream) = &mut self.stream else {
+            return false;
+        };
+        let index = g.y * stream.groups_x as u32 + g.x;
+        if stream.whole || !stream.boxes.contains_key(&index) {
+            return false;
+        }
+        Arc::make_mut(stream).boxes.remove(&index).is_some()
+    }
+
+    /// The collision boxes `other` (this map before its groups changed elsewhere,
+    /// `net::map_stream`) has of the groups still here, in place of this one's, gathered.
+    pub fn keep_boxes_of(&mut self, other: &Terrain) {
+        let (Some(stream), Some(theirs)) = (&mut self.stream, &other.stream) else {
+            return;
+        };
+        if stream.whole || !stream.solid {
+            return;
+        }
+        let stream = Arc::make_mut(stream);
+        stream.boxes = (theirs.boxes.iter())
+            .filter(|(i, _)| stream.groups.contains_key(i))
+            .map(|(i, b)| (*i, b.clone()))
+            .collect();
+        self.gather_obstacles();
     }
 
     /// The groups `settled(p, radius)` needs here (none on a whole map).
@@ -572,22 +702,36 @@ impl Terrain {
     /// The obstacles of the groups here (their tiles) and the layer's (parapets, piers,
     /// barricades) on the chunks here together: any box there the whole map's, `near`
     /// giving them in the whole map's order, each once.
-    fn gather_obstacles(&mut self) {
-        let stream = self.stream.as_ref().expect("streamed");
+    pub fn gather_obstacles(&mut self) {
+        let Some(stream) = self.stream.as_ref() else {
+            return;
+        };
         if !stream.solid {
             return;
         }
-        let mut tiles: Vec<Arc<Tile>> = stream.groups.values().map(|g| g.tile.clone()).collect();
-        // (The layer's that stand on chunks here: those elsewhere would only stretch the
-        // grid over the whole map.)
-        let mut layer: Vec<(Key, Upright)> = Vec::new();
-        crate::obstacles::each(self, &crate::obstacles::Which::Layer, &mut |key, b| {
-            if self.resident(b.center.x, b.center.y) {
-                layer.push((key, b));
+        let revision = stream.revision;
+        let layer = match &stream.layer_tile {
+            Some((made, tile)) if *made == revision => tile.clone(),
+            _ => {
+                // (The layer's that stand on chunks here: those elsewhere would only
+                // stretch the grid over the whole map. Made again only when the chunks
+                // here change.)
+                let mut layer: Vec<(Key, Upright)> = Vec::new();
+                crate::obstacles::each(self, &crate::obstacles::Which::Layer, &mut |key, b| {
+                    if self.resident(b.center.x, b.center.y) {
+                        layer.push((key, b));
+                    }
+                });
+                layer.sort_by_key(|(key, _)| *key);
+                let tile = Arc::new(crate::obstacles::tile(layer));
+                let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
+                stream.layer_tile = Some((revision, tile.clone()));
+                tile
             }
-        });
-        layer.sort_by_key(|(key, _)| *key);
-        tiles.push(Arc::new(crate::obstacles::tile(layer)));
+        };
+        let stream = self.stream.as_ref().expect("streamed");
+        let mut tiles: Vec<Arc<Tile>> = stream.boxes.values().map(|b| b.tile.clone()).collect();
+        tiles.push(layer);
         // (The parked cars stay: `traffic::parked` takes those away whose ground left.)
         self.obstacles = Obstacles::tiled(tiles).keeping_parked(&self.obstacles);
     }
@@ -603,6 +747,9 @@ impl Terrain {
 /// each step, changed by nothing else meanwhile.
 pub struct Changing {
     evict: Vec<UVec2>,
+    /// Whether it makes the groups' collision boxes (else they're made elsewhere: the
+    /// game's, by the chunks' builder near the car, `elsewhere`).
+    here: bool,
     stage: Stage,
     /// The groups read so far.
     read: Vec<(u32, Group)>,
@@ -751,6 +898,7 @@ impl Changing {
     pub fn new(evict: &[UVec2]) -> Self {
         Self {
             evict: evict.to_vec(),
+            here: true,
             stage: Stage::Inflate(0),
             read: Vec::new(),
             indices: Vec::new(),
@@ -760,6 +908,16 @@ impl Changing {
             inflated: None,
             roads: Vec::new(),
             gathering: Gathering::default(),
+        }
+    }
+
+    /// The same, the groups' collision boxes made elsewhere (the game's: the chunks'
+    /// builder makes those near the car, `net::map_stream`, `Terrain::put_boxes`): those
+    /// of groups gone or come again dropped, the rest kept.
+    pub fn elsewhere(evict: &[UVec2]) -> Self {
+        Self {
+            here: false,
+            ..Self::new(evict)
         }
     }
 
@@ -865,9 +1023,12 @@ impl Changing {
                 stream.revision += 1;
                 for i in &gone {
                     stream.groups.remove(i);
+                    stream.boxes.remove(i);
                 }
-                for (index, group) in self.read.drain(..) {
+                for (index, mut group) in self.read.drain(..) {
+                    group.came = stream.revision;
                     stream.groups.insert(index, Arc::new(group));
+                    stream.boxes.remove(&index);
                 }
                 self.stage = Stage::Chunks;
             }
@@ -891,21 +1052,25 @@ impl Changing {
                 if !solid {
                     return Some(Ok(self.came(gx)));
                 }
+                if !self.here {
+                    self.stage = Stage::Obstacles;
+                    return None;
+                }
                 // Their obstacles, made now that they're here with the rest, and again
                 // those of the groups beside them that left some out. (Only those beside:
                 // what else needs ground farther off is carried by each group it stands
                 // on, and made by the last of them to come.)
                 let stream = terrain.stream.as_ref().expect("streamed");
                 let indices = &self.indices;
-                let beside = |&(&i, g): &(&u32, &Arc<Group>)| {
+                let beside = |&(&i, b): &(&u32, &Boxed)| {
                     let (x, z) = ((i % gx) as i64, (i / gx) as i64);
-                    g.partial
+                    b.partial
                         && indices.iter().any(|&n| {
                             let (nx, nz) = ((n % gx) as i64, (n / gx) as i64);
                             (x - nx).abs() <= 1 && (z - nz).abs() <= 1
                         })
                 };
-                let mut again: Vec<u32> = (stream.groups.iter())
+                let mut again: Vec<u32> = (stream.boxes.iter())
                     .filter(beside)
                     .map(|(&i, _)| i)
                     .collect();
@@ -926,9 +1091,12 @@ impl Changing {
                     let index = making.index;
                     let (tile, complete) = making.done();
                     let stream = Arc::make_mut(terrain.stream.as_mut().expect("streamed"));
-                    let group = Arc::make_mut(stream.groups.get_mut(&index).expect("here"));
-                    group.tile = Arc::new(tile);
-                    group.partial = !complete;
+                    let boxed = Boxed {
+                        tile: Arc::new(tile),
+                        partial: !complete,
+                        made: stream.revision,
+                    };
+                    stream.boxes.insert(index, boxed);
                 }
                 self.stage = if k + 1 < self.again.len() {
                     Stage::Boxes(k + 1)

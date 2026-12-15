@@ -150,6 +150,35 @@ Measure everything in "Measuring" on the current `main` and write it under "Prog
   natively.
 - The car holding until `settled` and the prefetch behaviour stay as they are.
 
+### Step 3b: collision boxes from the builder, only near the car
+
+Added by the user after step 3: a motorway group's collision boxes (`Stage::Boxes`, the
+ground lookups) were the main thread's biggest streaming cost, and at the motorway
+shot's speed it fell behind. The game only predicts its own car (other cars and traffic
+are dead reckoned), so the client's boxes are for that alone; the server keeps every
+group's (it reads the whole map; unchanged). User's decisions:
+
+1. **The builder makes each group's collision boxes**: the same code and messages on the
+   web (the Worker) and natively (its thread), handed back as flat arrays (as meshes);
+   the main thread only puts them into its tiles (`Tile`, `gather_obstacles`). The boxes
+   are bit for bit those the main thread made (the same keys, the same order in tiles,
+   contacts in the same order), groups left partial made again once a group beside them
+   comes, as before.
+2. **The client keeps boxes only near its car, by speed and direction**: always a circle
+   round the car (some 150–200 m), plus a stretch ahead along its way of its speed times
+   a few seconds (the time to get boxes made, with margin), dropped only beyond a larger
+   distance (slack, so weaving or braking doesn't churn); constants chosen by measurement
+   and named with the reason; groups are the unit. Whatever places the car (the join, the
+   rescue, far moves: `settled`, `Rings::hold`) waits for its boxes there too. Other
+   readers of the obstacles on the client get what they need or do fine without far
+   boxes.
+3. **Measured** as every step, plus a Tracy capture of a Baunach drive in a shot (towards
+   Breitengüßbach, traffic) broken down by span: the main thread's longest frames' systems
+   there, whatever their step, written under "Progress" for steps 4 and 5.
+4. Other `Changing` stages still expensive on the main thread afterwards (inflate and
+   read, grid blocks, lists): measured; moved to the builder too if that's clean and
+   keeps the same answers, else noted.
+
 ### Step 4: entities, only what changed
 
 For each consumer that follows `Terrain::revision` (find them all: grep `revision()`
@@ -454,3 +483,4 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
   - Unchanged: the server (`step_cost`, startup), `map_memory`, `chunk_build_costs`,
     `stream_update_costs`, `worker_memory` (the code they measure is untouched but for
     the fence boxes, which `guard_rail_costs` measures).
+

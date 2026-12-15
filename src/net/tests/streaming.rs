@@ -56,7 +56,10 @@ fn streamed_player(
         .init_resource::<crate::input::WheelInput>()
         .insert_resource(Placing::at(at, yaw))
         .insert_resource(files)
-        .insert_resource(connection);
+        .insert_resource(connection)
+        // (The chunks' builder, as the game's scenery starts it: it makes the map's
+        // collision boxes near the car.)
+        .insert_resource(crate::scenery::worker::Builders::on_thread());
     app
 }
 

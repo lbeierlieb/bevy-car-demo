@@ -154,6 +154,8 @@ impl Terrain {
             road_bounds: road_bounds(&roads),
             barricades: Default::default(),
             solid: true,
+            boxes: BTreeMap::new(),
+            layer_tile: None,
             whole: false,
         };
         let mut layout = layout;
@@ -410,8 +412,7 @@ fn read_group(
             lakes,
             grid: Default::default(),
             items,
-            tile: Default::default(),
-            partial: false,
+            came: 0,
         },
         roads,
     ))

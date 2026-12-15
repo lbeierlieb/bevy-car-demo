@@ -65,8 +65,7 @@ impl Terrain {
                         .collect(),
                     grid: self.group_blocks(&roads, g),
                     items: Items::default(),
-                    tile: Default::default(),
-                    partial: false,
+                    came: 0,
                 }
             })
             .collect();
@@ -90,6 +89,8 @@ impl Terrain {
             road_bounds: road_bounds(&self.roads),
             barricades: Arc::new(self.find_barricades()),
             solid: true,
+            boxes: BTreeMap::new(),
+            layer_tile: None,
             whole: true,
         };
         self.obstacles = Default::default();
@@ -123,9 +124,12 @@ impl Terrain {
         drop(carried);
         let stream = Arc::make_mut(self.stream.as_mut().expect("streamed"));
         for (index, (tile, complete)) in indices.iter().zip(tiles) {
-            let group = Arc::make_mut(stream.groups.get_mut(index).expect("here"));
-            group.tile = Arc::new(tile);
-            group.partial = !complete;
+            let boxed = Boxed {
+                tile: Arc::new(tile),
+                partial: !complete,
+                made: 0,
+            };
+            stream.boxes.insert(*index, boxed);
         }
         self.gather_obstacles();
         Ok(self)
@@ -150,11 +154,11 @@ impl Terrain {
 impl Terrain {
     /// What the groups' obstacles' tiles hold (bytes), their boxes and how many tiles.
     pub(in crate::terrain) fn tiles_memory(&self) -> (usize, usize, usize) {
-        let groups = &self.stream.as_ref().expect("streamed").groups;
+        let boxes = &self.stream.as_ref().expect("streamed").boxes;
         (
-            groups.values().map(|g| g.tile.memory()).sum(),
-            groups.values().map(|g| g.tile.len()).sum(),
-            groups.len(),
+            boxes.values().map(|b| b.tile.memory()).sum(),
+            boxes.values().map(|b| b.tile.len()).sum(),
+            boxes.len(),
         )
     }
 
