@@ -71,9 +71,7 @@ let
   # The map's files for streaming: the server's map split (`server [--map …] split`), in a
   # folder named by its fingerprint.
   mapFiles = pkgs.runCommand "car-sim-map-files" { } ''
-    ${lib.getExe cfg.package} ${
-      lib.optionalString (cfg.map != null) "--map ${lib.escapeShellArg "${cfg.map}"}"
-    } split $out
+    ${lib.getExe cfg.package} --map ${lib.escapeShellArg "${cfg.map}"} split $out
   '';
 in
 {
@@ -179,12 +177,13 @@ in
     };
 
     map = mkOption {
-      type = types.nullOr types.path;
-      default = null;
-      example = lib.literalExpression ''"''${car-sim}/assets/gerach.terrain"'';
+      type = types.path;
+      default = ../assets/gerach.terrain;
+      defaultText = lib.literalExpression ''"''${car-sim}/assets/gerach.terrain"'';
+      example = lib.literalExpression "./my-map.terrain";
       description = ''
-        The baked map the server runs (e.g. a re-baked assets/gerach.terrain). Null: the
-        package's map, Gerach. The shops, events and spawn are points on this map; the games
+        The baked map the server runs (e.g. a re-baked assets/gerach.terrain); by default
+        Gerach, the repo's (the server package has no map of its own). The shops, events and spawn are points on this map; the games
         fetch it from {option}`services.car-sim.mapUrl` (made of it at build time:
         {option}`services.car-sim.mapFiles`); without one they can't join.
       '';
@@ -422,7 +421,7 @@ in
               "--day-start"
               cfg.dayStart
             ]
-            ++ lib.optionals (cfg.map != null) [
+            ++ [
               "--map"
               "${cfg.map}"
             ]
