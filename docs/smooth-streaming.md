@@ -678,3 +678,39 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
   meshes (`visuals::add_car_meshes` up to 20 ms, egui's output once 23 ms), the fixed
   steps under the shots' `STEP`, then the scenery's chunks (`scenery::stream`, step 5)
   and a tuft outline (up to some 7 ms under the shots' load).
+
+### Crops' tufts on the builder, their ring by speed (done; added by the user before step 5)
+
+- **What changed**: the tiles of tufts are made by the chunks' builder
+  (`crops::TuftBuilder` in `scenery::worker`'s `Builder`; the same messages natively and
+  on the web: `ToWorker::Tufts`, a tile's mesh back through `arrays`). It keeps the
+  tiles in a queue of their own, a piece (an outline a tile looks into, or the tile) at a
+  time and only when nothing else is asked, so tufts never delay chunks or collision
+  boxes, and its own outlines for them (only the whole map's, as before). The main
+  thread only asks (the tiles wanted nearest first, the list replacing the one before,
+  sent when the wanted set changed) and spawns what comes back within `TUFT_BUDGET`; it
+  never waits (user's decision), and takes a tile only at its map's revision. The ring
+  follows the camera's speed (`TuftRing`): all of `TUFT_FADE` up to about 40 km/h, none
+  from about 85 km/h (`TUFT_SPEEDS`; user's decision: skip them at speed), the shader's
+  fold with it. No network message changed (no `PROTOCOL` bump).
+- **Decisions this made** (within the request): without a builder (the web without a
+  Worker) there are no tufts; the builder's tuft outlines are apart from the chunks'
+  (theirs may be kept from a build that missed a neighbour).
+- **Same answers**: `tufts_follow_the_groups_as_built_all_at_once` now goes through the
+  builder (in place) and also checks every tile against `tufts` on the map read whole,
+  every attribute and index to the bit; `the_tufts_ring_is_empty_at_speed` (new): no
+  tile and nothing asked at 120 km/h, the ring back once stopped.
+- **Figures** (main thread, the same tools; before on 58a810f; results in
+  `tufts-before-*` and `tufts-after-*` of the helpers' folder):
+  - Baunach shot (DRIVE done at frame 1921 both): `crops::stream_tufts` p99 a frame
+    2.22 -> 0.12 ms, worst 6.56 -> 0.30, total 304 -> 29 ms. Streaming work a frame p99
+    4.62 -> 3.35 ms, worst 8.0 -> 6.8, over 2 ms 164 -> 98 frames. `main app` p99 21.9
+    -> 21.7, worst 32.2 -> 32.3 (not streaming). Off the frame the builder: 1430 tiles
+    (183 ms, the longest 1.6 ms) and 76 outlines (78 ms, the longest 5.8); before, on the
+    frame, 1502 tiles (188 ms) and 133 outlines (103 ms, the longest 6.5).
+  - Motorway shot (DRIVE done at frame 1815 both): `crops::stream_tufts` p99 3.69 ->
+    0.02 ms, worst 7.47 -> 0.17, total 343 -> 15 ms. Streaming work a frame p99 4.87 ->
+    3.00 ms, worst 11.0 -> 6.5, over 2 ms 157 -> 86 frames, over 8 ms 1 -> 0. `main app`
+    p99 21.0 -> 19.9, worst 31.4 -> 33.9 (frame 385, 1.9 ms streaming). The builder made
+    205 tiles and 25 outlines (39 ms in all) where the frame made 2233 tiles and 205
+    outlines (326 ms): at speed there are none.
