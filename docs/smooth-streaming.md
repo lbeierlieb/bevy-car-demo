@@ -398,3 +398,52 @@ rebuild them if the folder is gone). Results go in a folder per step there (`ste
   (`worker_memory`: some 57 MiB, 153 at the layer's read beside the main thread's) and no
   `Parts` on the main thread (12 MiB and more). `scenery::stream`'s near-ring wait can
   hold a far move's frame behind a batch's parts in the builder (up to ~35 ms seen; `NEAR_WAIT`, 10 s, only guards against a reply that never comes).
+
+### Step 3: one way to update the map for physics (stopped: needs the user)
+
+- **Stopped** under "a step needs a decision this plan doesn't make". Going to the
+  budgeted steps natively works and is green, every frame's steps within about 2 ms
+  (a few % past it), but the motorway shot's worst frame got much worse (42.8 ->
+  110.9 ms): at the shot's 3 m a frame (`STEP=0.1`) the steps can't keep up (a
+  motorway group's obstacles some 15 ms on the main thread under lavapipe, the guard
+  rails), groups come late, and their chunks land inside `scenery`'s near ring, whose
+  frame waits for the builder (93 ms). A smaller (0.6 ms) or larger budget doesn't fix
+  it; guarding every piece by the longest so far throttled batches to nothing. A car at
+  70 m/s and 60 fps moves 1.2 m a frame, so the game itself likely keeps up, but the
+  plan's yardstick says otherwise. To decide: accept it (and the shot's speed as an
+  outlier), a budget that grows while streaming is behind (past 2 ms), cheaper
+  obstacles (the guard rails sample the ground every 2 m), or keep the native thread.
+- **What's on main** (5569b2e, the part that helps either way): every step of
+  `stream::Changing` under about 1 ms natively (`change_costs`' longest 1.5 -> 0.95 ms):
+  a group's forest made a few roads at a time (`trees::MakingForest`) and its chunks'
+  trees one by one (the trees were one piece of up to 9 ms in Baunach; a forest window
+  per chunk cost +60 % work and much more on a map read whole, so dropped), a group's
+  road grid blocks a step of their own, the lists one by one; in the frame, a piecewise
+  step stops where `STEP_BUDGET` ends and an all-at-once one starts only if the longest
+  of its kind so far ends within `MOST_STEPPED` (2 ms); `Stats::over` counts frames
+  past it. Native still uses the thread.
+- **The one-path change** is on branch `smooth-streaming-step3-one-path` (e327b85, green,
+  `check.sh` full): `InFrame` gone, `put_changed` only after the frame's steps;
+  `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one` folded into
+  `…drives_across_groups_as_one_on_the_whole_map`, the Baunach drive one run. Merge it
+  (with whatever fix is chosen) to finish the step.
+- **Same answers**: every streamed-equals-whole and server-agreement test unchanged and
+  green on both commits (a group's boxes are sorted by key, so pieces' order doesn't
+  matter).
+- **Figures** (results in `step3*/` of the helpers' folder; `step3/motorway` is the
+  branch at 1 ms, `motorway-0.6ms` and `motorway-1.5ms-pieceguard` the tries):
+  - Baunach drive, main (3 runs): native unchanged (longest frame 4.4-4.9 ms, with a
+    batch 2.5-3.0); in the frame `stepped` 3.6-4.9 ms (3.1-3.9 before), 19-26 of ~900
+    frames over 2 ms. Branch: `stepped` 2.8-3.3 ms, the same share over 2 ms, longest
+    frame 4.9-6.3 ms (4.4-4.9 on the thread), with a batch 3.5-3.6.
+  - drives_across_groups: in the frame `stepped` 3.3 -> 2.7 ms (main), placed after
+    346 -> 328 frames; branch 3.0 ms, placed after 322 (310 on the thread).
+  - Motorway shot, branch at 1 ms (step 2 -> step 3): worst frame 42.8 -> 110.9 ms, p99
+    26.2 -> 23.2, mean 13.7 -> 14.3; `stream_map` a frame p99 0.75 -> 3.20 ms, worst
+    1.81 -> 5.12; streaming work a frame p99 5.68 -> 6.74, worst 16.5 -> 101.2, over 2 ms
+    147 -> 490; groups read on the frame 96 against 150 on the thread. At 0.6 ms: worst
+    102 ms, `stream_map` p99 2.38, 83 groups read.
+  - Unchanged on main: `step_cost` 177.7-178.2 µs, `a_full_grid_costs`, `map_memory`
+    (`into_groups` 1.58 s), `chunk_build_costs`, `stream_update_costs`,
+    `worker_memory`, `ground_cost` (same sum). The server binary's startup wasn't run
+    again (`into_groups` unchanged in `map_memory`).
