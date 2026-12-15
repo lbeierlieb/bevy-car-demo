@@ -39,6 +39,7 @@ use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::terrain::format::class::{FARMLAND, FOREST, MEADOW, RESIDENTIAL, SCRUB, WATER};
+use crate::terrain::stream::{Following, List};
 use crate::terrain::{RoadClass, Terrain};
 
 mod bells;
@@ -216,31 +217,41 @@ impl Around {
     }
 }
 
-/// What the map holds that the ambience listens for, gathered anew whenever the map
-/// changes (a streamed map's houses are those here, near enough for `VILLAGE`).
+/// What the map holds that the ambience listens for: per map the churches and the busy
+/// roads, and the houses here as groups come and go (a streamed map's: those here, near
+/// enough for `VILLAGE`), each kept by its building's place in the whole map's list.
 #[derive(Resource, Default)]
 struct Places {
-    /// Every building's middle, and every church's.
+    /// Every building's middle (`house_ids` their places in the whole map's list,
+    /// ascending), and every church's.
     houses: Vec<Vec2>,
+    house_ids: Vec<u32>,
     churches: Vec<Vec2>,
     /// Points along the busy roads, and how loud each road's traffic is.
     busy: Vec<(Vec2, f32)>,
+    following: Following,
 }
 
 impl Places {
+    #[cfg(test)]
     fn of(terrain: &Terrain) -> Self {
+        let mut places = Self::default();
+        places.follow(terrain);
+        places
+    }
+
+    /// Follows the map: whether it's another (then what's heard starts afresh).
+    fn follow(&mut self, terrain: &Terrain) -> bool {
+        let Some(followed) = self.following.follow(terrain) else {
+            return false;
+        };
         let middle =
             |outline: &[Vec2]| outline.iter().copied().sum::<Vec2>() / outline.len().max(1) as f32;
-        Self {
-            houses: terrain
-                .buildings
-                .iter()
-                .map(|b| middle(&b.outline))
-                .collect(),
-            churches: churches(terrain),
-            busy: terrain
-                .roads
-                .iter()
+        if followed.new {
+            self.houses.clear();
+            self.house_ids.clear();
+            self.churches = churches(terrain);
+            self.busy = (terrain.roads.iter())
                 .filter(|road| !road.path)
                 .filter_map(|road| {
                     let loud = match road.class {
@@ -257,8 +268,26 @@ impl Places {
                     )
                 })
                 .flatten()
-                .collect(),
+                .collect();
         }
+        // The houses here: those kept, those new made (both lists ascending by place).
+        let count = terrain.buildings.len();
+        let (mut houses, mut ids) = (Vec::with_capacity(count), Vec::with_capacity(count));
+        let mut old = 0;
+        for k in 0..count {
+            let id = terrain.id(List::Buildings, k) as u32;
+            while old < self.house_ids.len() && self.house_ids[old] < id {
+                old += 1;
+            }
+            let house = match self.house_ids.get(old) {
+                Some(&had) if had == id => self.houses[old],
+                _ => middle(&terrain.buildings[k].outline),
+            };
+            houses.push(house);
+            ids.push(id);
+        }
+        (self.houses, self.house_ids) = (houses, ids);
+        followed.new
     }
 }
 
@@ -473,8 +502,10 @@ fn cue(
         *struck = None;
         return;
     };
-    if terrain.is_changed() {
-        *places = Places::of(&terrain);
+    if terrain.is_added() {
+        places.following.forget();
+    }
+    if places.follow(&terrain) {
         *heard = None;
     }
     let dt = time.delta_secs();
@@ -1364,6 +1395,53 @@ mod tests {
         // The wind where it's open, not in the forest nor between houses.
         let wind = |around: Around| layers(&around, 0.0).wind;
         assert!(wind(fields) > 2.0 * wind(village) && wind(village) > wind(forest));
+    }
+
+    /// A streamed map's groups coming and going in any order give the places that the
+    /// groups here at the end give at once, to the bit.
+    #[test]
+    fn the_places_follow_the_groups_as_found_all_at_once() {
+        use crate::terrain::stream::tests::{comings_and_goings, gerach, group_files, streamed};
+        let (whole, split) = gerach();
+        let pool = whole.groups_near(Vec2::new(IN_A_VILLAGE.x, IN_A_VILLAGE.y), 1200.0);
+        let bits = |places: &Places| {
+            let houses: Vec<_> = (places.houses.iter())
+                .map(|h| h.to_array().map(f32::to_bits))
+                .collect();
+            let busy: Vec<_> = (places.busy.iter())
+                .map(|(p, loud)| (p.to_array().map(f32::to_bits), loud.to_bits()))
+                .collect();
+            (
+                houses,
+                places.house_ids.clone(),
+                places.churches.clone(),
+                busy,
+            )
+        };
+        for seed in 1..=3 {
+            let (batches, here) = comings_and_goings(&pool, 6, seed);
+            let mut terrain = Terrain::from_layer(&split.layer).unwrap();
+            let mut places = Places::default();
+            places.follow(&terrain);
+            let mut longest: f32 = 0.0;
+            for (came, went) in &batches {
+                terrain.change_groups(&group_files(came), went).unwrap();
+                let start = std::time::Instant::now();
+                places.follow(&terrain);
+                longest = longest.max(start.elapsed().as_secs_f32());
+            }
+            let at = streamed(|g| here.contains(&g));
+            let start = std::time::Instant::now();
+            let at_once = Places::of(&at);
+            println!(
+                "seed {seed}: {} houses; followed {:.3} ms a batch at most, at once {:.3} ms",
+                places.houses.len(),
+                longest * 1000.0,
+                start.elapsed().as_secs_f32() * 1000.0
+            );
+            assert!(!places.houses.is_empty());
+            assert!(bits(&places) == bits(&at_once), "seed {seed}");
+        }
     }
 
     /// RMS and peak of stereo frames.
