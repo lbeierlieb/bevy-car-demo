@@ -19,9 +19,8 @@ belongs here.
   into `tools/dev/notes-lint.allow` with the reason.
 - Git author is set repo-locally (Lukas Beierlieb). Commit messages end with a
   `Co-Authored-By:` line.
-- The repo is shared from the user's host at the same path,
-  `/home/lu/git-projects/bevy-car-demo`; the user builds and runs the game there, outside
-  the sandbox (NixOS, Fanatec CSL DD wheel base).
+- The user builds and runs the game on the host from this same checkout (NixOS, Fanatec
+  CSL DD wheel base).
 - Respect "stop"/"wait" messages immediately.
 - Keep the notes up to date when something worth knowing next session comes up: this
   file for what applies everywhere, the topic's note for the rest (see "Where the rest
@@ -254,27 +253,20 @@ nothing, so add them freely in heavy code.
   (`Terrain::baked`, `store::bake_once`, the net tests' `single_threaded` apps): keep
   new fixtures that way, and split a test of several long runs into a test each. Tests
   don't touch the game's own folders (a `storage::Folder` is in a temporary one).
-- Memory: 16 cores, 15 GiB RAM, no swap; the root filesystem (`/tmp`, home) is a tmpfs
-  of half the RAM, emptied at `vm-poweroff`, so big scratch files cost memory. One
-  build, test run or shot at a time.
-  Run `check.sh` and full test runs under `systemd-run --user --scope -q -p
+- Memory: 16 cores, 15 GiB RAM, no swap; `/tmp` and home are in RAM (the sandbox's own
+  notes say what persists), so big scratch files cost memory. One build, test run or
+  shot at a time. Run `check.sh` and full test runs under `systemd-run --user --scope -q -p
   MemoryMax=13G …` (an OOM then kills only them, not the session: exit 143 and
   "oom-kill" in `journalctl --user`), a full test run by hand with
   `RUST_TEST_THREADS=8` as `check.sh` does. Subagents that build go one after another,
   in the repo itself, never side by side in worktrees of their own.
 - Past sessions' scratch folders (`/tmp/claude-1000/<project>/<session>`) stay in that
-  memory until the VM is powered off (Claude Code's transcripts and memory are on disk,
-  in `/var/lib/chbox`). When `df /` passes about 2 GB, ask the user before deleting
-  them; full test runs get OOM-killed otherwise.
-- No GPU: rendering is software (lavapipe). The host's integrated GPU is passed through,
-  but `amdgpu` can't start it ("Unable to locate a BIOS ROM": an APU's VBIOS isn't given
-  to the VM), so there's no `/dev/dri`. It idles in D0 unless put to sleep by hand
-  (`setpci -s 00:0a.0 CAP_PM+4.w=0003:0003`, pciutils from nixpkgs; lost at reboot).
-- Never search the whole filesystem (`find /` and the like): `/nix/store` is shared from
-  the host over virtiofs, and walking it exhausts the host's file descriptors (every
-  program then fails with "cannot open shared object file: Error 23"). To recover, push
-  the inode cache out from bash alone (`s=x; for ((i=0;i<30;i++)); do s=$s$s; done;
-  unset s`), then `sudo sh -c 'echo 2 > /proc/sys/vm/drop_caches'`.
+  memory until the VM is powered off. When `df /` passes about 2 GB, ask the user
+  before deleting them; full test runs get OOM-killed otherwise.
+- No GPU: rendering is software (lavapipe). The passed-through integrated GPU can't be
+  started (`amdgpu`: "Unable to locate a BIOS ROM", an APU's VBIOS isn't given to the
+  VM), so there's no `/dev/dri`. It idles in D0 unless put to sleep by hand (`setpci -s
+  00:0a.0 CAP_PM+4.w=0003:0003`, pciutils from nixpkgs; lost at reboot).
 - Passwordless sudo works. No python or perl outside the dev shell:
   `nix develop -c python3 -I …`.
 - Dependency sources (no `~/.cargo/registry`): tarballs in the store, e.g.
