@@ -1114,8 +1114,7 @@ impl Corner {
         let down = -(n - axle_dir * axle_dir.dot(n)).normalize();
         let outside = axle_dir * self.side;
         let ribs = RIB_AT.map(|u| center + outside * (u * tire.width / 2.0) + down * tire.radius);
-        let depth =
-            ribs.map(|q| ((terrain.ground(q.x, q.z, q.y).height - q.y) * n.y).min(tire.radius));
+        let depth = ribs.map(|q| ((terrain.height_under(q) - q.y) * n.y).min(tire.radius));
 
         // Without ground contact the wheel just spins up under drive torque.
         let inertia = axle.wheel_inertia + self.drive_inertia;

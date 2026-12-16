@@ -18,19 +18,20 @@ const LONGEST: f32 = 20.0;
 /// beside the road never shows through it.
 const EDGE_FADE: f32 = 0.6;
 
-#[derive(Clone, Copy, Debug)]
-struct Wave {
+/// A road's waves, each field by wave (so their sums are worked out four at once).
+#[derive(Clone, Debug)]
+struct Set {
     /// Cycles per metre along the road and across it (rightward).
-    along: f32,
-    across: f32,
-    amplitude: f32,
-    /// Where it starts (turns).
-    phase: f32,
+    along: [f32; WAVES],
+    across: [f32; WAVES],
+    amplitude: [f32; WAVES],
+    /// Where each starts (turns).
+    phase: [f32; WAVES],
 }
 
-/// A road's unevenness.
+/// A road's unevenness (none: a smooth road).
 #[derive(Clone, Debug, Default)]
-pub struct Waves(Vec<Wave>);
+pub struct Waves(Option<Box<Set>>);
 
 impl Waves {
     /// Waves with ISO 8608's displacement spectrum G(n) = G₀ (n / 0.1)⁻², `roughness` being
@@ -43,35 +44,47 @@ impl Waves {
         let g0 = roughness * 1e-6;
         let (low, high) = (1.0 / LONGEST, 1.0 / SHORTEST);
         let ratio = (high / low).ln() / (WAVES - 1) as f32;
-        let waves = (0..WAVES)
-            .map(|k| {
-                let n = low * (ratio * k as f32).exp();
-                // The band it stands for: n·ratio wide.
-                let amplitude = (2.0 * g0 * (n / 0.1).powi(-2) * n * ratio).sqrt();
-                let random = |i: u32| hash(seed.wrapping_mul(31).wrapping_add(k as u32 * 7 + i));
-                let heading = random(1) * PI;
-                Wave {
-                    along: n * heading.cos(),
-                    across: n * heading.sin(),
-                    amplitude,
-                    phase: random(2),
-                }
-            })
-            .collect();
-        Self(waves)
+        let mut set = Set {
+            along: [0.0; WAVES],
+            across: [0.0; WAVES],
+            amplitude: [0.0; WAVES],
+            phase: [0.0; WAVES],
+        };
+        for k in 0..WAVES {
+            let n = low * (ratio * k as f32).exp();
+            // The band it stands for: n·ratio wide.
+            let amplitude = (2.0 * g0 * (n / 0.1).powi(-2) * n * ratio).sqrt();
+            let random = |i: u32| hash(seed.wrapping_mul(31).wrapping_add(k as u32 * 7 + i));
+            let heading = random(1) * PI;
+            set.along[k] = n * heading.cos();
+            set.across[k] = n * heading.sin();
+            set.amplitude[k] = amplitude;
+            set.phase[k] = random(2);
+        }
+        Self(Some(Box::new(set)))
     }
 
     /// Height (m) at `along` metres along the road and `right` of its centreline, `margin`
     /// metres inside its edge, and its slope along and rightward.
+    ///
+    /// The ground's lookups spend much of their time here (a wheel's step looks six
+    /// times, each through a road's waves or two): each wave's sine and cosine are worked
+    /// out first, side by side (the compiler packs them four at once, no branch), then
+    /// summed in the waves' order, so the sums are a plain loop's to the bit.
     pub fn at(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {
-        if self.0.is_empty() {
+        let Some(set) = &self.0 else {
             return (0.0, Vec2::ZERO);
+        };
+        let (mut sines, mut cosines) = ([0.0; WAVES], [0.0; WAVES]);
+        for k in 0..WAVES {
+            let turns = set.along[k] * along + set.across[k] * right + set.phase[k];
+            (sines[k], cosines[k]) = sin_cos_turns(turns);
         }
         let (mut height, mut slope) = (0.0, Vec2::ZERO);
-        for w in &self.0 {
-            let (sin, cos) = sin_cos_turns(w.along * along + w.across * right + w.phase);
-            height += w.amplitude * cos;
-            slope -= Vec2::new(w.along, w.across) * (TAU * w.amplitude * sin);
+        for k in 0..WAVES {
+            let amplitude = set.amplitude[k];
+            height += amplitude * cosines[k];
+            slope -= Vec2::new(set.along[k], set.across[k]) * (TAU * amplitude * sines[k]);
         }
         // Faded towards the edge (smoothstep; its own slope points inward, across).
         let t = (margin / EDGE_FADE).clamp(0.0, 1.0);
@@ -93,7 +106,9 @@ impl Waves {
 /// The sine and cosine of `turns` whole turns (2π each), from plain arithmetic: the
 /// same to the bit on every platform (the C library's `sinf` isn't: glibc picks a version
 /// by the processor), which a server simulating the players' cars needs, and several
-/// times quicker. Within 1e-6 of the true values.
+/// times quicker. Within 1e-6 of the true values. The quarter's swap and signs are
+/// picked without a branch (a jump by quarter was mispredicted half the time).
+#[inline]
 pub fn sin_cos_turns(turns: f32) -> (f32, f32) {
     // Within an eighth of a turn of a quarter, and which quarter (rounded by converting:
     // `round` is a call into the C library on processors without SSE 4.1).
@@ -103,12 +118,19 @@ pub fn sin_cos_turns(turns: f32) -> (f32, f32) {
     let a2 = a * a;
     let sin = a * (1.0 - a2 / 6.0 * (1.0 - a2 / 20.0 * (1.0 - a2 / 42.0 * (1.0 - a2 / 72.0))));
     let cos = 1.0 - a2 / 2.0 * (1.0 - a2 / 12.0 * (1.0 - a2 / 30.0 * (1.0 - a2 / 56.0)));
-    match quarters & 3 {
-        0 => (sin, cos),
-        1 => (cos, -sin),
-        2 => (-sin, -cos),
-        _ => (-cos, sin),
-    }
+    // Quarters 0 to 3: (sin, cos), (cos, -sin), (-sin, -cos), (-cos, sin).
+    let (s, c) = if quarters & 1 == 0 {
+        (sin, cos)
+    } else {
+        (cos, sin)
+    };
+    let s = if quarters & 2 == 0 { s } else { -s };
+    let c = if quarters.wrapping_add(1) & 2 == 0 {
+        c
+    } else {
+        -c
+    };
+    (s, c)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +225,52 @@ impl Feature {
     }
 }
 
+/// `Waves::at` and `sin_cos_turns` as they were, a wave at a time and the quarter picked by
+/// a jump (see `terrain::ground_before`): the tests hold the quicker ones to them.
+#[cfg(test)]
+impl Waves {
+    pub(crate) fn at_before(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {
+        let Some(w) = &self.0 else {
+            return (0.0, Vec2::ZERO);
+        };
+        let (mut height, mut slope) = (0.0, Vec2::ZERO);
+        for k in 0..WAVES {
+            let turns = w.along[k] * along + w.across[k] * right + w.phase[k];
+            let (sin, cos) = sin_cos_turns_before(turns);
+            height += w.amplitude[k] * cos;
+            slope -= Vec2::new(w.along[k], w.across[k]) * (TAU * w.amplitude[k] * sin);
+        }
+        let t = (margin / EDGE_FADE).clamp(0.0, 1.0);
+        let fade = t * t * (3.0 - 2.0 * t);
+        let dfade = if t < 1.0 {
+            6.0 * t * (1.0 - t) / EDGE_FADE
+        } else {
+            0.0
+        };
+        let inward = -right.signum();
+        (
+            height * fade,
+            slope * fade + Vec2::new(0.0, height * dfade * inward),
+        )
+    }
+}
+
+#[cfg(test)]
+fn sin_cos_turns_before(turns: f32) -> (f32, f32) {
+    let x = turns * 4.0;
+    let quarters = (x + 0.5f32.copysign(x)) as i32;
+    let a = (turns - quarters as f32 * 0.25) * TAU;
+    let a2 = a * a;
+    let sin = a * (1.0 - a2 / 6.0 * (1.0 - a2 / 20.0 * (1.0 - a2 / 42.0 * (1.0 - a2 / 72.0))));
+    let cos = 1.0 - a2 / 2.0 * (1.0 - a2 / 12.0 * (1.0 - a2 / 30.0 * (1.0 - a2 / 56.0)));
+    match quarters & 3 {
+        0 => (sin, cos),
+        1 => (cos, -sin),
+        2 => (-sin, -cos),
+        _ => (-cos, sin),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +283,36 @@ mod tests {
             let angle = f64::from(turns) * std::f64::consts::TAU;
             assert!((f64::from(sin) - angle.sin()).abs() < 1e-6, "sin {turns}");
             assert!((f64::from(cos) - angle.cos()).abs() < 1e-6, "cos {turns}");
+        }
+    }
+
+    /// The waves summed side by side are the plain loop's to the bit (`at_before`):
+    /// every quarter, both signs, the edge's fade, along roads up to 30 km.
+    #[test]
+    fn waves_are_what_they_were_to_the_bit() {
+        let bits = |(h, s): (f32, Vec2)| (h.to_bits(), s.x.to_bits(), s.y.to_bits());
+        for i in -200_000..200_000 {
+            let turns = i as f32 * 0.000_917;
+            let (a, b) = (sin_cos_turns(turns), sin_cos_turns_before(turns));
+            assert_eq!(
+                (a.0.to_bits(), a.1.to_bits()),
+                (b.0.to_bits(), b.1.to_bits())
+            );
+        }
+        let random = |i: u32| crate::terrain::hash(i);
+        for seed in 0..40 {
+            let waves = Waves::new(16.0 * (1 + seed % 6) as f32, seed);
+            for i in 0..5_000 {
+                let k = seed * 100_000 + i * 3;
+                let along = random(k) * 30_000.0;
+                let right = (random(k + 1) - 0.5) * 12.0;
+                let margin = random(k + 2) * 1.5 - 0.2;
+                assert_eq!(
+                    bits(waves.at(along, right, margin)),
+                    bits(waves.at_before(along, right, margin)),
+                    "{along} {right} {margin}"
+                );
+            }
         }
     }
 

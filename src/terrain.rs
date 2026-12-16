@@ -23,6 +23,8 @@ mod file;
 mod fixtures;
 pub mod format;
 pub mod grid;
+#[cfg(test)]
+mod ground_before;
 pub mod lots;
 #[cfg(test)]
 mod mask_tests;
@@ -105,6 +107,10 @@ const ROAD_FADE: f32 = 3.0;
 /// edges (m): where two roads leaving a junction at different grades part, their edges
 /// meet at one height instead of a step, and the surface warps between them over this.
 const JOIN_REACH: f32 = 2.0;
+/// What `Terrain::ground` passes a road's segment over by, beyond what its reckoning
+/// would (m): far more than that reckoning's rounding, a few of the coordinates' last
+/// bits (half a millimetre at 4 km), so a segment passed over is one it would pass over.
+const SURE: f32 = 0.05;
 /// How far `Terrain::road_edge` looks (m): the road grid's cell and `JOIN_REACH`.
 const EDGE_REACH: f32 = ROAD_CELL + JOIN_REACH;
 /// A surface carries something at most this far below it (m): a car on a bridge is on the
@@ -1230,10 +1236,16 @@ impl Terrain {
         self.ground(x, z, f32::NEG_INFINITY).surface
     }
 
-    /// Height and normal of the ground under `p` (see `ground`).
+    /// Height and normal of the ground under `p` (see `ground`; the surface isn't looked
+    /// for).
     pub fn ground_under(&self, p: Vec3) -> (f32, Vec3) {
-        let ground = self.ground(p.x, p.z, p.y);
+        let ground = self.ground_and_roads(p.x, p.z, p.y, false).0;
         (ground.height, ground.normal)
+    }
+
+    /// The height of the ground under `p` (as `ground_under`).
+    pub fn height_under(&self, p: Vec3) -> f32 {
+        self.ground_and_roads(p.x, p.z, p.y, false).0.height
     }
 
     /// The ground at (x, z) for something at height `y`: the highest surface at most
@@ -1314,6 +1326,26 @@ impl Terrain {
                 continue;
             };
             let (a, b) = (road.points[i], road.points[i + 1]);
+            // Passed over at once where the segment's box is too far from the point for
+            // the reckoning below to keep it: beyond its road's reach, or (a road on the
+            // ground or a bridge) no further over the point than a segment of its road
+            // found before. That reckoning is most of a lookup's time; it would pass
+            // these over too, so the answers are the same to the bit (`SURE` covers its
+            // rounding).
+            let gap = (a.min(b) - p).max(p - a.max(b)).max(Vec2::ZERO);
+            let gap = gap.length_squared();
+            let most = road.half_width_most() + SURE;
+            if gap > (most + JOIN_REACH) * (most + JOIN_REACH) {
+                continue;
+            }
+            if !road.raised
+                && road.kind != RoadKind::Water
+                && let Some(found) = reach[..count].iter().find(|c| c.0 == r)
+                && most > found.1
+                && gap >= (most - found.1) * (most - found.1)
+            {
+                continue;
+            }
             let length = a.distance(b).max(1e-6);
             let along = (b - a) / length;
             let t = ((p - a).dot(along) / length).clamp(0.0, 1.0);

@@ -711,3 +711,55 @@ fn metres_are_exact() {
         );
     }
 }
+
+/// The ground's lookups give what they gave before they were made quicker
+/// (`ground_before`), to the bit: every lookup a car makes driving 60 s of the Baunach
+/// drive (`sim::handling::baunach_drive`: town streets, junctions, kerbs, sidewalks), so
+/// the drive is the old lookups' too, and points along every road and spread over the
+/// map (as `ground_cost`'s), each with and without the surface.
+#[test]
+fn the_ground_is_what_it_was_to_the_bit() {
+    use crate::sim::handling::{baunach_drive, drive_step};
+    let terrain = Terrain::baked();
+    let (start, steps) = baunach_drive(&terrain, 60.0);
+    let mut lookups = Terrain::lookups_in(|| {
+        let mut car = start.clone();
+        for step in &steps {
+            drive_step(&mut car, &terrain, step);
+        }
+    });
+    assert!(lookups.len() > 1_000_000, "{}", lookups.len());
+    for road in terrain.roads.iter() {
+        for p in road.points.iter().step_by(3) {
+            for (dx, dz) in [(0.7, -0.4), (-2.1, 1.3), (3.9, 0.2)] {
+                let at = Vec3::new(p.x + dx, 1000.0, p.y + dz);
+                lookups.extend([(at, true), (at, false)]);
+            }
+        }
+    }
+    let (lo, hi) = terrain.bounds();
+    for i in 0..200_000u32 {
+        let h = |k: u32| (k.wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32;
+        let p = lo + (hi - lo) * Vec2::new(h(i), h(i ^ 0x5555_5555));
+        lookups.extend([
+            (p.extend(1000.0).xzy(), true),
+            (p.extend(-1000.0).xzy(), false),
+        ]);
+    }
+    let bits = |(g, roads): (Ground, Option<f32>)| {
+        let n = g.normal.to_array().map(f32::to_bits);
+        (g.height.to_bits(), n, g.surface, roads.map(f32::to_bits))
+    };
+    for &(p, surface) in &lookups {
+        let before = bits(terrain.ground_and_roads_before(p.x, p.z, p.y, surface));
+        assert_eq!(
+            bits(terrain.ground_and_roads(p.x, p.z, p.y, surface)),
+            before,
+            "at {p} ({surface})"
+        );
+        // Without the surface (`ground_under`, `height_under`: the ribs and the body's
+        // box) the same height and normal as with it (the wheels' lookups had it).
+        let without = bits(terrain.ground_and_roads(p.x, p.z, p.y, false));
+        assert_eq!((without.0, without.1), (before.0, before.1), "at {p}");
+    }
+}

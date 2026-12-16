@@ -338,6 +338,13 @@ impl Road {
         width
     }
 
+    /// Half the most `width_at` can be anywhere (both ends' tapers added, as on a road
+    /// short enough for them to overlap).
+    pub(super) fn half_width_most(&self) -> f32 {
+        let wider = self.ends.iter().map(|e| (e.0 - self.width).max(0.0));
+        (self.width + wider.sum::<f32>()) / 2.0
+    }
+
     /// A road for cars: not a waterway or a path. Only these carry traffic, AI drivers'
     /// lines, a car put back on the road (R) and the shops' markers.
     pub fn for_cars(&self) -> bool {
@@ -358,6 +365,18 @@ impl Road {
     /// centreline, `margin` inside the edge: height, and slope along and rightward.
     pub(super) fn relief(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {
         let (mut height, mut slope) = self.waves.at(along, right, margin);
+        for feature in &self.features {
+            let (h, s) = feature.at(along, right);
+            height += h;
+            slope += s;
+        }
+        (height, slope)
+    }
+
+    /// `relief` as it was (see `ground_before`).
+    #[cfg(test)]
+    pub(super) fn relief_before(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {
+        let (mut height, mut slope) = self.waves.at_before(along, right, margin);
         for feature in &self.features {
             let (h, s) = feature.at(along, right);
             height += h;
