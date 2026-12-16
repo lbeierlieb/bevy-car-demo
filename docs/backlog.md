@@ -542,6 +542,11 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- The web's car step (`ground_in_a_car_step` under node): never measured as deployed,
+  with `wasm-release`'s `opt-level = "z"` (node ran release-dev); never tried with
+  `simd128` (the waves would sum four at once, same bits; drops browsers before it).
+  The body's box (`ground_contacts`) still searches the road grid per lookup (see "Roads").
+
 On real hardware, by ear, by eye:
 
 - Wheel: "Test: push left" (turn on "Reverse direction" if it pushes right); the
