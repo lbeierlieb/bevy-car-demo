@@ -574,8 +574,9 @@ Traffic, events, the rest:
   S37T): refresh by the long ignored runs, or drop them for the printers.
 - `TURBINE` (shots) puts the turbine into the startup map, which the server's streamed
   map replaces: it shows nothing now.
-- The web build can't be measured in the sandbox as deployed: the fat-LTO opt-level 3
-  build runs out of memory (12 GB); measure with thin LTO, said to differ.
+- The cost tests (`sound_cost`, `ground_in_a_car_step`) under node aren't measured as
+  deployed: cargo's fat-LTO `wasm-release` build runs out of the VM's memory (the
+  package itself builds with `nix build`, on the host).
 - The visuals skill's "The map's chunks" mostly repeats `scenery.rs`'s header: cut to
   the rules and point there.
 - The "Parking lots … (kept since, so `bake retag` would bring them…)" item below is

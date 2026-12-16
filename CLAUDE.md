@@ -291,9 +291,9 @@ nothing, so add them freely in heavy code.
   `nix develop -c python3 -I …`.
 - Dependency sources (no `~/.cargo/registry`): tarballs in the store, e.g.
   `ls -d /nix/store/*cargo-src-egui-0.36*`; unpack into the scratchpad with `tar xzf`.
-- Nix: `nix build .#web` runs out of memory here; to measure the web build, do the
-  flake's `wasm` steps by hand with cargo (`--profile wasm-release`, a
-  `CARGO_TARGET_DIR` of its own under `target/`, deleted after). If a `.#` build
+- Nix builds run on the host's daemon, with the host's memory: build the packages as
+  deployed with `nix build` (e.g. `.#web`). Cargo here builds in the VM's memory: a
+  `wasm-release` build (fat LTO) of the game runs out of it. If a `.#` build
   fails on space, `nix build "git+file://$PWD#…"` (only tracked files) still works. To
   look at nixpkgs, use the pinned rev from `flake.lock`
   (`nix build 'github:NixOS/nixpkgs/<rev>#…'`).
