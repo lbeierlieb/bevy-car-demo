@@ -19,7 +19,8 @@
 //! After a far move (a join, a race's start, a rescue, a shot's `PLACE`) every chunk
 //! missing within `NEAR_RING` of the camera is asked for at once, first, and
 //! the rest as above (without a Worker within `FILL_BUDGET` a frame) until nothing in
-//! reach is missing (it logs "View at … filled"). It runs after the
+//! reach is missing (it logs "View at … filled"). The builder's chunks land
+//! `SPAWNS_A_FRAME` a frame, the nearest first, the near ring's as they come. It runs after the
 //! camera's move is propagated and before the asset events and visibility, so the new
 //! chunks are drawn in the frame they're spawned; meshes placed at a chunk's middle get
 //! their `GlobalTransform` at spawn for that.
@@ -72,6 +73,13 @@ const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 /// besides a far move's near ring. Natively `worker::native::in_flight`.
 #[cfg(target_arch = "wasm32")]
 const REMOTE_IN_FLIGHT: usize = 2;
+/// How many of the builder's finished chunks are spawned a frame, the nearest first,
+/// besides a far move's near ring (all of it as it comes), also while the view fills: a
+/// chunk's meshes made into assets, their bounds, specialisation and upload (about 1.3 MB)
+/// cost about 1 ms on the main thread and 1 on the render thread (on the web the same
+/// thread) in the Baunach shot; frames spawning four or five were some 4.5 ms longer than
+/// those spawning one, and several among the longest of the drive.
+const SPAWNS_A_FRAME: usize = 1;
 /// How long a frame takes in what the Worker handed back (s; copied in and read into
 /// meshes, about a millisecond a chunk natively: `a_chunk_written_as_arrays_reads_back_the_same`),
 /// at least one.
@@ -741,15 +749,20 @@ fn stream(
         scenery.building.insert(index, building);
         started += 1;
     }
-    // Every finished one spawned; the builder's, but while the view fills, one a frame (the
-    // nearest), so the frame's work and the meshes' upload stay small.
+    // Every finished one spawned; the builder's `SPAWNS_A_FRAME` (the nearest first, the
+    // near ring's landed above counting), also while the view fills: the others wait in
+    // `building`, done, for the next frames.
     let mut done: Vec<usize> = (scenery.building.iter())
         .filter(|(_, building)| building.is_done())
         .map(|(&index, _)| index)
         .collect();
-    if scenery.remote && scenery.fill.is_none() {
+    if scenery.remote {
         done.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
-        done.truncate(1);
+        // (The near ring's were all wanted, so not loaded, before this frame.)
+        let ring = (near_ring.iter())
+            .filter(|&&index| scenery.loaded[index].is_some())
+            .count();
+        done.truncate(SPAWNS_A_FRAME.saturating_sub(ring));
     }
     for index in done {
         land(scenery, index);

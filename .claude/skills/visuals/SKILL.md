@@ -31,9 +31,11 @@ game's empty start, the tests) is handed over as it is (`Builders::whole`). The 
 thread keeps no `Parts`: it asks for a chunk (`ToWorker::Build`, with the camera's place
 and the graphics options; `remote_in_flight` at a time) and spawns what comes back (one
 buffer, on the web transferred: `scenery/arrays.rs`, which round-trips every mesh to the
-bit; read within `TAKE_IN_BUDGET` a frame), one finished chunk a frame unless the view
-is filling after a far move. A far move's near ring is asked first and lands when it
-comes, a few frames later; no frame ever waits for the builder (user's decision: a chunk
+bit; read within `TAKE_IN_BUDGET` a frame), `SPAWNS_A_FRAME` finished chunks a frame,
+the nearest first, also while the view fills after a far move (several in one frame
+made it long: each chunk's meshes are made into assets, specialised and uploaded, on the
+web on the same thread). A far move's near ring is asked first and lands, all of it,
+when it comes, a few frames later; no frame ever waits for the builder (user's decision: a chunk
 not drawn for a few frames rather than a long frame; the car holds until its ground is
 `settled` all the same). A graphics
 change or a map switch drops what was asked (`ToWorker::Clear`, a new generation) and
