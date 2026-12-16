@@ -982,8 +982,11 @@ pub(crate) fn baunach_drive(terrain: &Terrain, seconds: f32) -> (Car, Vec<DriveS
 /// Prints what `Terrain::ground` costs of a car step (`car step` in Tracy; the replay
 /// after the server's state is car steps): the Baunach drive (`baunach_drive`,
 /// `GROUND_SECONDS`, the whole route by default) stepped again with the clock running,
-/// its ground lookups recorded and made again alone, the quickest of three each.
-#[test]
+/// its ground lookups recorded and made again alone, the quickest of three each. On the
+/// web as `sim::same_bits` is, with `-- --include-ignored ground_in_a_car_step` (the
+/// whole route there).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[ignore]
 fn ground_in_a_car_step() {
     let seconds = (std::env::var("GROUND_SECONDS").ok())
@@ -1002,7 +1005,7 @@ fn ground_in_a_car_step() {
     let quickest = |f: &dyn Fn()| {
         (0..3)
             .map(|_| {
-                let clock = std::time::Instant::now();
+                let clock = bevy::platform::time::Instant::now();
                 f();
                 clock.elapsed().as_secs_f64()
             })
@@ -1026,7 +1029,7 @@ fn ground_in_a_car_step() {
     // (Each placing looks the ground up too: not a car step's.)
     let n = steps.len() as f64;
     let on = |surface| lookups.iter().filter(|l| l.1 == surface).count() as f64 / n;
-    println!(
+    let out = format!(
         "{n} steps, {:.0} m driven: {:.1} µs a step; {:.1} lookups a step ({:.1} with the \
          surface), {:.0} ns each, {:.1} µs a step: {:.1} % of the step",
         end.fuel.distance - start.fuel.distance,
@@ -1037,6 +1040,10 @@ fn ground_in_a_car_step() {
         looking * 1e6 / n,
         looking / stepping * 100.0
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    println!("{out}");
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_test::console_log!("{out}");
 }
 
 /// Prints every factory car's time from standing to 100 km/h, flat out with traction
