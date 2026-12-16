@@ -839,6 +839,46 @@ result folders are gone; their figures are below.
   the rest (`standard`, `other`: the sky dome, tire marks, spray and so on: some 58 a
   frame).
 
+### Step 4c: traffic cars' small parts only near (done)
+
+- **What changed**: another car's small parts (arms, uprights, coilovers, spokes, the
+  flat tire: `PartKind::small`) and a rig's spokes get an abrupt `VisibilityRange` of
+  `visuals::PARTS_RANGE` (40 m); our own car's have none. A part of another car or rig
+  that no view saw last frame (beyond the range, out of sight, hidden) isn't posed
+  (`Part::stale`, `RigWheel::stale`) until one does: it shows its old pose for that one
+  frame. The shots' `MESHES` also counts the meshes moved and seen a frame, by material,
+  and those moved unseen (its own commit; the before drive measured again for it).
+- **Decisions this step made** (within the plan): 40 m (a 3.5 cm arm is under a pixel
+  there at 1080p, a spoke about one); every close view (chase, driver's seat, the shops'
+  scenes in their rooms, watching) is well within. Our own car is left out all the same.
+  Parked cars get the range too (they're other cars: fewer meshes drawn, nothing posed
+  anyway). Abrupt ranges are fine on the web (`scenery::crossfades`).
+- **Same answers / same look**: no physics touched. Screenshots before and after (our
+  flat tire close, a lined-up car close, a traffic car close and one at 45 m): the parts
+  show close up as before. `a_car_standing_still_touches_none_of_its_meshes` now also
+  checks an unseen car's parts wait and are posed once seen;
+  `another_cars_small_parts_have_a_range` (new).
+- **Figures** (Baunach shot, `baunach.sh` with `MESHES=151,2000`, frames 151–2020, DRIVE
+  done at frame 1921 both; before on e72afa1, the diagnostic's commit, since step 4b's
+  after had no moved count; results in `step4c-before/` and `step4c-after/` of the
+  session's scratchpad (`frames.txt`, `town.txt` with traffic's systems, `spans.txt`,
+  `stats.tsv`, `shot.log`); `step4c-after-loaded/` a first after run on a loaded host,
+  every system slower, the untouched car step's worst 62 ms, not used):
+  - **Meshes moved and seen a frame 579.5 -> 259.8, of them car meshes 465.4 -> 154.7**
+    (moved unseen 431.8 -> 792.2; meshes marked changed 110.6 -> 99.3).
+  - ms a frame: `pose_parts` 0.150 -> 0.053; `prepared_mesh_producer` 0.479 -> 0.295;
+    `extract_meshes_for_gpu_building` 0.242 -> 0.217; `check_visibility_cpu_culling`
+    0.204 -> 0.180; `check_dir_light_mesh_visibility` 0.153 -> 0.150;
+    `propagate_parent_transforms` 0.125 -> 0.141 (hidden parts still propagate: noise);
+    `check_visibility_ranges` 0.048 -> 0.048; `extract_visibility_ranges` 0.018 -> 0.069
+    (every ranged entity extracted). Those together 1.42 -> 1.15 ms.
+  - `main app` median 13.4 -> 13.1 ms, mean 14.3 -> 13.6, p99 28.3 -> 21.0, worst 45.4 ->
+    30.6 (mostly noise). Streaming work a frame p99 3.73 -> 3.43 ms, worst 11.5 -> 5.9
+    (untouched code: noise).
+- **To know**: the moving cars' tires, rims, bodies, undersides and lamps (some 155
+  meshes a frame here) are still extracted and prepared every frame, and hidden parts
+  still have their transforms propagated (bevy does that whatever the visibility).
+
 ## Next
 
-Steps 4c, 4d, 5, 6, in that order, each by a subagent, one after another.
+Steps 4d, 5, 6, in that order, each by a subagent, one after another.
