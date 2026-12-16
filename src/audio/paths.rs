@@ -168,14 +168,23 @@ impl Listener {
     }
 
     pub(super) fn get(&self) -> (f32, CabinShape) {
+        (self.inside(), self.shape())
+    }
+
+    /// From the driver's seat (1) or outside (0).
+    pub(super) fn inside(&self) -> f32 {
+        read(&self.inside)
+    }
+
+    /// The cabin of the car driven.
+    pub(super) fn shape(&self) -> CabinShape {
         let [a, b, c, transmission, leak, enclosed] = self.shape.each_ref().map(read);
-        let shape = CabinShape {
+        CabinShape {
             modes: [a, b, c].map(|m| m.clamp(20.0, 1000.0)),
             transmission: transmission.clamp(50.0, 5000.0),
             leak: leak.clamp(0.0, 1.0),
             enclosed: enclosed.clamp(0.0, 1.0),
-        };
-        (read(&self.inside), shape)
+        }
     }
 }
 
@@ -222,8 +231,9 @@ impl<const N: usize> Line<N> {
     /// What went in `lag` samples before the latest.
     fn read(&self, lag: f32) -> f32 {
         let back = (self.at + N - 1) as f32 - lag.clamp(0.0, (N - 2) as f32);
+        // (Positive: the fraction without a call to `trunc`.)
         let i = back as usize;
-        let share = back.fract();
+        let share = back - i as f32;
         let (a, b) = (self.samples[i % N], self.samples[(i + 1) % N]);
         a + (b - a) * share
     }
@@ -233,9 +243,11 @@ impl<const N: usize> Line<N> {
 #[derive(Clone, Copy)]
 pub(super) struct Ground {
     line: Line<GROUND_LINE>,
-    /// The delay (samples), gliding, and the reflection's low-pass.
+    /// The delay (samples), gliding, and the reflection's low-pass and the share of the
+    /// way that moves a sample.
     lag: f32,
     lowpass: f32,
+    share: f32,
 }
 
 impl Ground {
@@ -244,6 +256,20 @@ impl Ground {
             line: Line::new(),
             lag: 0.0,
             lowpass: 0.0,
+            share: 1.0 - (-TAU * ROAD_LOSS / SAMPLE_RATE as f32).exp(),
+        }
+    }
+
+    /// Another channel's reflection as it would be with nothing but silence through it:
+    /// the same delay, nothing in it.
+    pub(super) fn hushed(&self) -> Self {
+        Self {
+            line: Line {
+                samples: [0.0; GROUND_LINE],
+                at: self.line.at,
+            },
+            lowpass: 0.0,
+            ..*self
         }
     }
 
@@ -256,8 +282,7 @@ impl Ground {
         if delay <= 0.0 {
             return x;
         }
-        let share = 1.0 - (-TAU * ROAD_LOSS / rate).exp();
-        self.lowpass += share * (self.line.read(self.lag) - self.lowpass);
+        self.lowpass += self.share * (self.line.read(self.lag) - self.lowpass);
         // Scaled so the lows, where the two add up, stay as loud as without the road.
         (x + ROAD * self.lowpass) / (1.0 + ROAD)
     }
@@ -276,6 +301,8 @@ pub(super) struct Cabin {
     ears: [Ear; 2],
     /// The resonances the modes are tuned to.
     tuned: [f32; 3],
+    /// The transmission cutoff its share (of the way its low-pass moves a sample) is for.
+    transmission: (f32, f32),
     /// 0 outside, 1 inside, moving steadily over `CROSSFADE`; heard along an S-curve.
     inside: f32,
 }
@@ -290,6 +317,7 @@ impl Cabin {
         let mut cabin = Self {
             ears: [ear; 2],
             tuned: [0.0; 3],
+            transmission: (0.0, 0.0),
             inside: 0.0,
         };
         cabin.tune(CabinShape::DEFAULT.modes);
@@ -325,7 +353,13 @@ impl Cabin {
             return (left, right);
         }
         self.tune(shape.modes);
-        let share = 1.0 - (-TAU * shape.transmission / rate).exp();
+        if shape.transmission != self.transmission.0 {
+            self.transmission = (
+                shape.transmission,
+                1.0 - (-TAU * shape.transmission / rate).exp(),
+            );
+        }
+        let share = self.transmission.1;
         let mut heard = [0.0; 2];
         for ((ear, x), (out, reflections)) in self
             .ears

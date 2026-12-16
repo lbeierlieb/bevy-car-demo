@@ -111,6 +111,16 @@ Rules:
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
   cross-plane V8's half orders (the burble) in the mono sum; it also puts a notch in the
   mono sum (measured in the reference).
+- **Cost per sample** (on the web the browser's main thread synthesises every voice):
+  what changes slowly (the listener's cabin, the exhaust's parts, the coefficients from
+  them: the pipes' loss, a far car's dulling) is read and worked out once a `BLOCK`;
+  timing (rpm, Doppler, firings) and gains glide per sample. No maths call per sample in
+  the pulses, the mix or the panning: `approx` (`quarter_sine`, `tanh`, `decay_step`,
+  within a few 10⁻⁷; the combustion noise and the bangs die by steps). A second bank
+  nothing fires down isn't run (`Sound::two`). Keep big temporaries (new banks) out of
+  the per-sample functions (`EngineVoice::relayout` is cold): a big stack frame is
+  probed every call. Such changes leave renders −85 to −95 dB apart (moving any rounding
+  does that). Measure with `sound_cost` (ignored test; numbers in the reference).
 
 **Inside and outside** (`audio/paths.rs`). Outside, the exhaust gets the road's
 reflection (`ground_delay`). From the driver's view (`ChaseCamera::driver`) every car

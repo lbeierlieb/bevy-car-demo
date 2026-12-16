@@ -48,6 +48,7 @@ use crate::physics::engine::families::{Layout, relative_size};
 use crate::physics::engine::hardware::EngineHardware;
 
 pub(crate) mod ambience;
+mod approx;
 pub mod effects;
 mod flats;
 mod heli;
@@ -61,6 +62,9 @@ mod water;
 use placing::Reach;
 
 const SAMPLE_RATE: u32 = 44_100;
+/// Samples between the engines' reads of what changes slowly (the listener's cabin, the
+/// exhaust's parts), and the coefficients worked out from them, held through the block.
+const BLOCK: u32 = 32;
 /// A cross-plane V8's firing order 1-8-4-3-6-5-7-2, 90° of crank apart, with the odd
 /// cylinders on the left bank (0): each bank fires at 90°, 180°, 270° and 180° intervals.
 const CROSS_PLANE: [u8; 8] = [0, 1, 1, 0, 1, 0, 0, 1];
@@ -84,6 +88,8 @@ struct Sound {
     late: &'static [f32],
     /// The banks have an exhaust each (panned apart), rather than joining into one.
     dual: bool,
+    /// Any firing goes down the second bank (else it's silent, and not run).
+    two: bool,
     /// The exhaust's resonances relative to the big V8's: smaller, shorter pipes ring
     /// higher.
     pipes: f32,
@@ -114,6 +120,7 @@ fn sound(layout: Layout) -> Sound {
         banks,
         late,
         dual,
+        two: banks.contains(&1),
         pipes,
         delay,
     }
@@ -819,8 +826,10 @@ struct Shape {
     /// Share of the way the smeared pulse moves towards the bare one each sample (1 without
     /// a turbine).
     smoothing: f32,
-    /// The engine's time passing in a sample (seconds; shifted by Doppler).
+    /// The engine's time passing in a sample (seconds; shifted by Doppler), and what the
+    /// combustion noise and a bang die by in it.
     dt: f32,
+    steps: (f32, f32),
     /// How long a pulse rises and falls (seconds of the engine's time).
     pulse: (f32, f32),
     /// What comes back from the far end of the header, the front pipe and the tailpipe
@@ -857,8 +866,9 @@ impl Tube {
     /// What went in `lag` samples ago (between samples).
     fn read(&self, lag: f32) -> f32 {
         let back = self.at as f32 + TUBE as f32 - lag.clamp(1.0, (TUBE - 2) as f32);
+        // (Positive: the fraction without a call to `trunc`.)
         let i = back as usize;
-        let share = back.fract();
+        let share = back - i as f32;
         let (a, b) = (self.line[i % TUBE], self.line[(i + 1) % TUBE]);
         a + (b - a) * share
     }
@@ -884,6 +894,11 @@ struct Bank {
     strength: f32,
     /// How hard that firing's exhaust bangs (0 for none; see `BANG_DECAY`).
     bang: f32,
+    /// Since the pulse arrived (`lit`), what's left of its combustion noise and its bang
+    /// (`exp(-since / NOISE_DECAY)`, the same over `BANG_DECAY`), dying step by step.
+    lit: bool,
+    glow: f32,
+    flash: f32,
     /// How long a pulse takes to arrive.
     delay: f32,
     /// Resonances relative to the big V8's: from the layout's pipes, and this bank's side.
@@ -911,6 +926,9 @@ impl Bank {
             since: 1.0,
             strength: 0.0,
             bang: 0.0,
+            lit: false,
+            glow: 0.0,
+            flash: 0.0,
             delay,
             pipes,
             side,
@@ -953,21 +971,31 @@ impl Bank {
         let excitation = if self.since < 0.0 {
             0.0
         } else {
+            if !self.lit {
+                self.lit = true;
+                self.glow = (-self.since / NOISE_DECAY).exp();
+                self.flash = (-self.since / BANG_DECAY).exp();
+            }
             let (rise, fall) = shape.pulse;
-            // The front starts at once (a kink, not easing in), and rounds over at the top.
+            // The front starts at once (a kink, not easing in), and rounds over at the top:
+            // a quarter sine up, a squared quarter cosine down.
             let pulse = if self.since < rise {
-                (0.5 * PI * self.since / rise).sin()
+                approx::quarter_sine(self.since / rise)
             } else if self.since < rise + fall {
-                (0.5 * PI * (self.since - rise) / fall).cos().powi(2)
+                let down = approx::quarter_sine(1.0 - (self.since - rise) / fall);
+                down * down
             } else {
                 0.0
             };
-            let combustion = 0.3 * shape.noise * noise * (-self.since / NOISE_DECAY).exp();
+            let combustion = 0.3 * shape.noise * noise * self.glow;
             let bang = if self.bang > 0.0 {
-                self.bang * (BANG_BODY + noise) * (-self.since / BANG_DECAY).exp()
+                self.bang * (BANG_BODY + noise) * self.flash
             } else {
                 0.0
             };
+            // (Gone, they stay at nothing rather than crawling through the subnormals.)
+            self.glow = approx::flush(self.glow * shape.steps.0);
+            self.flash = approx::flush(self.flash * shape.steps.1);
             self.strength * (pulse + combustion) + bang
         };
         self.since += dt;
@@ -1009,8 +1037,18 @@ struct EngineVoice {
     /// The layout the banks are set up for, and how it sounds.
     layout: Layout,
     sound: Sound,
-    /// The exhaust, gliding towards the target.
+    /// The exhaust, gliding towards the target (read once a `BLOCK`).
     exhaust: ExhaustSound,
+    target: ExhaustSound,
+    /// Where in its `BLOCK` the voice is, and what's worked out once a block: the cabin
+    /// heard from, the pipes' loss (the share of the way their low-pass moves a sample) and
+    /// the far car's low-pass's share.
+    tick: u32,
+    cabin_shape: paths::CabinShape,
+    loss: f32,
+    dulling: f32,
+    /// The share the split below `BRIGHT_SPLIT` moves a sample.
+    split: f32,
     /// Position in the four-stroke cycle, in firings.
     cycle: f32,
     banks: [Bank; 2],
@@ -1086,6 +1124,12 @@ impl EngineVoice {
             banks: banks(&sound, &exhaust),
             sound,
             exhaust,
+            target: exhaust,
+            tick: 0,
+            cabin_shape: paths::CabinShape::DEFAULT,
+            loss: 0.0,
+            dulling: 0.0,
+            split: 1.0 - (-TAU * BRIGHT_SPLIT / SAMPLE_RATE as f32).exp(),
             cycle: 0.0,
             turbo_speed: 0.0,
             turbo_share: 0.0,
@@ -1170,9 +1214,13 @@ impl EngineVoice {
 
     /// Advances by one sample, returning the left and right outputs.
     fn frame(&mut self) -> (f32, f32) {
-        let (inside, shape) = self.targets.listener.get();
+        if self.tick == 0 {
+            self.cabin_shape = self.targets.listener.shape();
+        }
+        let inside = self.targets.listener.inside();
         let outside = self.engine(inside);
-        let (left, right) = self.cabin.process(outside, inside, &shape);
+        let (left, right) = self.cabin.process(outside, inside, &self.cabin_shape);
+        self.tick = (self.tick + 1) % BLOCK;
         (paths::limit(left), paths::limit(right))
     }
 
@@ -1310,6 +1358,23 @@ impl EngineVoice {
         out
     }
 
+    /// Another engine: its exhaust rings differently. (Apart, so the sample's own work
+    /// doesn't make room on the stack for new banks every time.)
+    #[cold]
+    #[inline(never)]
+    fn relayout(&mut self, layout: Layout) {
+        let was_two = self.sound.two;
+        self.layout = layout;
+        self.sound = sound(layout);
+        self.banks = banks(&self.sound, &self.exhaust);
+        self.cycle = 0.0;
+        // A second bank that wasn't run takes up its road reflection as it would be after
+        // silence.
+        if !was_two {
+            self.grounds[1] = self.grounds[0].hushed();
+        }
+    }
+
     /// The engine heard from outside (its valves' whoosh as heard from inside our car to
     /// the share `inside`).
     fn engine(&mut self, inside: f32) -> (f32, f32) {
@@ -1324,29 +1389,42 @@ impl EngineVoice {
         let displacement = read(&self.targets.displacement).clamp(1e-5, 0.02);
         glide(&mut self.displacement, displacement, GLIDE);
         glide(&mut self.volume, volume, GLIDE);
-        let exhaust = self.targets.exhaust();
-        glide(
-            &mut self.exhaust.muffle,
-            exhaust.muffle.clamp(0.0, 1.0),
-            GLIDE,
-        );
-        glide(&mut self.exhaust.bore, exhaust.bore.clamp(0.5, 2.0), GLIDE);
-        glide(
-            &mut self.exhaust.header,
-            exhaust.header.clamp(50.0, 1000.0),
-            GLIDE,
-        );
-        glide(
-            &mut self.exhaust.turbine,
-            exhaust.turbine.clamp(0.0, 1.0),
-            GLIDE,
-        );
-        // A count and a kind: taken as they are.
-        self.exhaust.turbos = exhaust.turbos.round().clamp(0.0, 12.0);
-        self.exhaust.vented = exhaust.vented.round().clamp(0.0, 1.0);
-        self.exhaust.carburetted = exhaust.carburetted.round().clamp(0.0, 1.0);
-        self.exhaust.surges = exhaust.surges.round().clamp(0.0, 1.0);
-        self.exhaust.diesel = exhaust.diesel.round().clamp(0.0, 1.0);
+        // The parts change seldom: read once a block.
+        let block = self.tick == 0;
+        if block {
+            let exhaust = self.targets.exhaust();
+            self.target = ExhaustSound {
+                muffle: exhaust.muffle.clamp(0.0, 1.0),
+                bore: exhaust.bore.clamp(0.5, 2.0),
+                header: exhaust.header.clamp(50.0, 1000.0),
+                turbine: exhaust.turbine.clamp(0.0, 1.0),
+                // A count and kinds: taken as they are.
+                turbos: exhaust.turbos.round().clamp(0.0, 12.0),
+                vented: exhaust.vented.round().clamp(0.0, 1.0),
+                carburetted: exhaust.carburetted.round().clamp(0.0, 1.0),
+                surges: exhaust.surges.round().clamp(0.0, 1.0),
+                diesel: exhaust.diesel.round().clamp(0.0, 1.0),
+            };
+            let ExhaustSound {
+                muffle,
+                bore,
+                header,
+                turbine,
+                ..
+            } = self.exhaust;
+            self.exhaust = ExhaustSound {
+                muffle,
+                bore,
+                header,
+                turbine,
+                ..self.target
+            };
+        }
+        let target = self.target;
+        glide(&mut self.exhaust.muffle, target.muffle, GLIDE);
+        glide(&mut self.exhaust.bore, target.bore, GLIDE);
+        glide(&mut self.exhaust.header, target.header, GLIDE);
+        glide(&mut self.exhaust.turbine, target.turbine, GLIDE);
         let (revolutions, share) = self.targets.turbo();
         glide(&mut self.turbo_speed, revolutions.max(0.0), GLIDE);
         glide(&mut self.turbo_share, share.clamp(0.0, 1.5), GLIDE);
@@ -1360,21 +1438,28 @@ impl EngineVoice {
         let doppler = self.doppler;
 
         // Another engine: its exhaust rings differently.
-        let layout = self.targets.layout();
+        let layout = if block {
+            self.targets.layout()
+        } else {
+            self.layout
+        };
         if layout != self.layout {
-            self.layout = layout;
-            self.sound = sound(layout);
-            self.banks = banks(&self.sound, &self.exhaust);
-            self.cycle = 0.0;
+            self.relayout(layout);
         }
 
         let firings = self.sound.banks.len();
-        let before = self.cycle;
-        // Every cylinder fires once in two revolutions.
-        self.cycle =
-            (self.cycle + doppler * self.rpm / 120.0 * firings as f32 / rate) % firings as f32;
-        if self.cycle.floor() != before.floor() {
-            let firing = self.cycle.floor() as usize % firings;
+        let before = self.cycle as usize;
+        // Every cylinder fires once in two revolutions (far less than a cycle a sample,
+        // and never negative: the cycle wraps round by taking one off, and its firing is
+        // its whole part).
+        let cycles = firings as f32;
+        self.cycle += doppler * self.rpm / 120.0 * cycles / rate;
+        if self.cycle >= cycles {
+            self.cycle -= cycles;
+        }
+        let at = self.cycle as usize;
+        if at != before {
+            let firing = at % firings;
             let (own_strength, own_late) = CYLINDERS[firing % CYLINDERS.len()];
             // A dead cylinder only puffs out the air it took in: its firing is missed, as
             // under an ignition cut.
@@ -1395,6 +1480,7 @@ impl EngineVoice {
             let late = (CYLINDER_LATE * (own_late + 1.0) + self.sound.late[firing]) * interval;
             let bank = &mut self.banks[usize::from(self.sound.banks[firing])];
             bank.since = -bank.delay - late;
+            bank.lit = false;
             bank.strength = strength;
             // (A bang is as hard whatever the load: it's the mixture the cut left.)
             bank.bang = bang * cylinder;
@@ -1416,6 +1502,12 @@ impl EngineVoice {
             ..
         } = self.exhaust;
         let open = 1.0 - muffle;
+        if block {
+            self.loss = 1.0
+                - (-TAU * (PIPE_LOSS.0 + (PIPE_LOSS.1 - PIPE_LOSS.0) * open) * bore / rate).exp();
+            self.dulling = 1.0 - (-TAU * self.cutoff / rate).exp();
+        }
+        let dt = doppler / rate;
         let shape = Shape {
             gains: std::array::from_fn(|i| {
                 let (off, full) = match RESONANCES.get(i) {
@@ -1426,7 +1518,11 @@ impl EngineVoice {
             }),
             noise: 1.0 + (OPEN_NOISE - 1.0) * open,
             smoothing: 1.0 / (1.0 + TURBINE_SMEAR * turbine * rate / doppler),
-            dt: doppler / rate,
+            dt,
+            steps: (
+                approx::decay_step(dt / NOISE_DECAY),
+                approx::decay_step(dt / BANG_DECAY),
+            ),
             pulse: {
                 // Crank degrees a second.
                 let degrees = 6.0 * self.rpm.max(100.0);
@@ -1438,23 +1534,31 @@ impl EngineVoice {
                 -(FRONT_REFLECTION.0 + (FRONT_REFLECTION.1 - FRONT_REFLECTION.0) * muffle),
                 -(TAIL_REFLECTION.0 + (TAIL_REFLECTION.1 - TAIL_REFLECTION.0) * muffle),
             ],
-            loss: 1.0
-                - (-TAU * (PIPE_LOSS.0 + (PIPE_LOSS.1 - PIPE_LOSS.0) * open) * bore / rate).exp(),
+            loss: self.loss,
             bright: (BRIGHT.0 + (BRIGHT.1 - BRIGHT.0) * open)
                 * (BRIGHT_IDLE + (1.0 - BRIGHT_IDLE) * load),
-            split: 1.0 - (-TAU * BRIGHT_SPLIT / rate).exp(),
+            split: self.split,
         };
-        let pitch = bore.powf(-BORE_PITCH) * doppler;
-        for bank in &mut self.banks {
+        // (`bore.powf(-BORE_PITCH)` for a quarter, by square roots.)
+        const _: () = assert!(BORE_PITCH == 0.25);
+        let pitch = bore.sqrt().sqrt().recip() * doppler;
+        let two = self.sound.two;
+        let banks = if two { 2 } else { 1 };
+        for bank in &mut self.banks[..banks] {
             bank.tune(pitch, header * doppler);
         }
         let left = self.noise();
         let right = self.noise();
         let ground = self.targets.ground();
         let left = self.banks[0].next(left, &shape);
-        let right = self.banks[1].next(right, &shape);
         let left = self.grounds[0].process(left, ground);
-        let right = self.grounds[1].process(right, ground);
+        // (A second bank nothing fires down is silent.)
+        let right = if two {
+            let right = self.banks[1].next(right, &shape);
+            self.grounds[1].process(right, ground)
+        } else {
+            0.0
+        };
 
         // The turbo whistles around its shaft speed, louder spooled up and under load: a
         // band of noise, retuned as the shaft speeds up. Twin turbos whistle a little
@@ -1477,7 +1581,12 @@ impl EngineVoice {
                 / band
                 / voices.sqrt();
         let hiss = self.noise();
-        let first = each * self.whistle[0].process(hiss);
+        // (Without a turbo its share stays at nothing: silent.)
+        let first = if self.turbo_share != 0.0 {
+            each * self.whistle[0].process(hiss)
+        } else {
+            0.0
+        };
         let second = if twins {
             let hiss = self.noise();
             each * (1.0 + TWIN_DETUNE).sqrt().recip() * self.whistle[1].process(hiss)
@@ -1486,10 +1595,10 @@ impl EngineVoice {
         };
         // A supercharger whines at a pitch following the crank, louder with the revs.
         let orders = read(&self.targets.whine).clamp(0.0, 100.0);
-        let pitch = (doppler * orders * self.rpm / 60.0).min(WHINE_MAX);
-        self.whine = (self.whine + pitch / rate).fract();
-        let angle = TAU * self.whine;
         let whine = if orders > 0.0 {
+            let pitch = (doppler * orders * self.rpm / 60.0).min(WHINE_MAX);
+            self.whine = (self.whine + pitch / rate).fract();
+            let angle = TAU * self.whine;
             WHINE
                 * (self.rpm / WHINE_RPM).powi(2).min(1.5)
                 * (WHINE_IDLE + (1.0 - WHINE_IDLE) * load)
@@ -1521,19 +1630,23 @@ impl EngineVoice {
         let level = GAIN * self.volume * exhaust_level;
         let whistle = GAIN * self.volume * whistle;
         let sides = sides.map(|side| GAIN * self.volume * side);
-        let mix = |near: f32, far: f32, side: f32| (level * (near + CROSSFEED * far) + side).tanh();
+        let mix =
+            |near: f32, far: f32, side: f32| approx::tanh(level * (near + CROSSFEED * far) + side);
         if self.cutoff > 0.0 {
             // Another car: one source, duller with distance, panned (constant power).
-            let both = (level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle).tanh();
-            let share = 1.0 - (-TAU * self.cutoff / rate).exp();
-            self.lowpass += share * (both - self.lowpass);
-            let angle = (self.pan + 1.0) * PI / 4.0;
-            return (self.lowpass * angle.cos(), self.lowpass * angle.sin());
+            let both = approx::tanh(level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle);
+            self.lowpass += self.dulling * (both - self.lowpass);
+            // At a quarter turn times this: the cosine is the right's sine.
+            let right = 0.5 * (self.pan + 1.0);
+            return (
+                self.lowpass * approx::quarter_sine(1.0 - right),
+                self.lowpass * approx::quarter_sine(right),
+            );
         }
         if self.sound.dual {
             (mix(left, right, sides[0]), mix(right, left, sides[1]))
         } else {
-            let both = (level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle).tanh();
+            let both = approx::tanh(level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle);
             (both, both)
         }
     }
