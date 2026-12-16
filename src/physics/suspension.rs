@@ -1065,15 +1065,13 @@ impl Corner {
         // only cools.
         let own = axle.tire;
         let popped = self.tread.popped();
+        let (tire, tread) = self.rolls_on(&own);
         let flat;
-        let (axle, tread) = if popped {
-            flat = AxleSetup {
-                tire: own.flat(),
-                ..*axle
-            };
-            (&flat, Tread::default())
+        let axle = if popped {
+            flat = AxleSetup { tire, ..*axle };
+            &flat
         } else {
-            (axle, self.tread)
+            axle
         };
         let tire = &axle.tire;
         let (theta, steer, side, z) = (self.theta, self.steer, self.side, self.axle_z);
