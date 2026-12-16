@@ -176,6 +176,8 @@ server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.n
   units, `packageProfile` in `flake.nix`): quicker deploys for a few percent of run
   time; back to `release` once deploys are rare (user's decision). The dev shell's
   `release-dev` and the web's `wasm-release` are apart from it.
+- bevy_pbr is patched (`vendor/bevy_pbr`, `[patch.crates-io]`): on upgrading bevy, see
+  "Bevy patched" in the `visuals` skill.
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `spawn_sun`,

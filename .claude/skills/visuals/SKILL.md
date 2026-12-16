@@ -157,6 +157,34 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
   whole window goes in it or egui. Every post-processing pass runs at the render
   resolution.
 
+## Bevy patched (`vendor/bevy_pbr`)
+
+bevy_pbr is ours with one change (`[patch.crates-io]` in `Cargo.toml`; every change in
+it marked "car-sim's patch", in `src/render/mesh.rs`): `prepare_mesh_bind_groups`
+keeps each mesh slab's bind groups (`model_only`, the `skinned` pair) from frame to
+frame and makes one again only when a buffer it binds was replaced (the mesh uniform
+buffer grows, a slab's metadata buffer, the skin buffers, which swap every frame: the
+pair for the other way round is kept too). Upstream makes them all again every frame.
+
+- Why: without storage buffers (WebGL 2) every mesh with metadata has a metadata slab
+  of its own (`MeshAllocator::metadata_slabs`, a uniform buffer each), and every mesh
+  made with `RenderAssetUsages::RENDER_WORLD` has metadata (bevy keeps its bounds when
+  it drops the main world's copy): all of the chunks' meshes. In a town thousands of
+  bind groups were made and dropped every frame on the browser's one thread
+  (`prepare_mesh_bind_groups` and the drops when the frame's commands are submitted
+  were a large share of its frame).
+- The lightmaps' and the morph targets' bind groups are still made every frame (we
+  have neither).
+- On upgrading bevy: see whether upstream still makes them all every frame
+  (`MeshPhaseBindGroups::reset`); if so, take the new bevy_pbr's source (its crate from
+  the store's `cargo-src-bevy_pbr-<version>` tarball) and apply the patch again (the
+  `wgpu` dependency in its `Cargo.toml` too, the same version as bevy's); if not, drop
+  the vendored copy and the `[patch]`.
+- `bevy::pbr::remake_mesh_bind_groups_every_frame` switches back to upstream's way
+  (for checking the kept ones), `bevy::pbr::mesh_bind_groups_made` counts what's made.
+  Made again: all of them when the mesh uniform buffer grows (a few times while the
+  first chunks come), three for each new slab; none in most frames.
+
 ## Shadows
 
 The sun is the only light that casts (`spawn_sun`; lanterns', lamps' and shops' lights

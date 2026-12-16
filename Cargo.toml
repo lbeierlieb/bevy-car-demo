@@ -163,3 +163,9 @@ incremental = true
 inherits = "release"
 opt-level = "z"
 lto = "fat"
+
+# bevy_pbr 0.20.1 with one change (`vendor/bevy_pbr`, "Bevy patched" in the `visuals`
+# skill): the mesh bind groups are kept while their buffers stay the same, not made
+# again every frame. On upgrading bevy, see whether it's still needed.
+[patch.crates-io]
+bevy_pbr = { path = "vendor/bevy_pbr" }

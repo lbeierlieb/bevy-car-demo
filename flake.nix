@@ -61,6 +61,7 @@
               ./Cargo.lock
               ./assets
               ./src
+              ./vendor
               ./web
               ./build.rs
             ];
