@@ -470,8 +470,10 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   point than one found before) before the exact reckoning (`SURE` covers the rounding),
   which is kept (`Reach`) for the height; ties keep the first in the cell's order. Only
   roads weighing anything get their height and relief, the waves are summed side by side
-  (`Waves::at`), and the ribs and the body's box ask for no surface (`height_under`,
-  `ground_under`). Its answers are
+  (`Waves::at`) and only inside the road's edge, and the ribs and the body's box ask for
+  no surface (`height_under`, `ground_under`). The ribs (most lookups) ask for the height
+  alone: no slope, each wave's cosine alone (`Waves::height`, `relief::cos_turns`), the
+  same bits as the full lookup's height (held by the same test). Its answers are
   held to the bit by `the_ground_is_what_it_was_to_the_bit` against the lookup as it was
   (`ground_and_roads_before` in `src/terrain/ground_before.rs`, tests only): a change
   meant to give other answers changes that copy alike, one meant to be quicker leaves it.

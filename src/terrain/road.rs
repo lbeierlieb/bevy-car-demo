@@ -380,6 +380,20 @@ impl Road {
         (height, slope)
     }
 
+    /// `relief`'s height alone, to the bit (`Waves::height`), for lookups without the
+    /// ground's slope.
+    pub(super) fn relief_height(&self, along: f32, right: f32, margin: f32) -> f32 {
+        let mut height = if margin > 0.0 {
+            self.waves.height(along, right, margin)
+        } else {
+            0.0
+        };
+        for feature in &self.features {
+            height += feature.at(along, right).0;
+        }
+        height
+    }
+
     /// `relief` as it was (see `ground_before`).
     #[cfg(test)]
     pub(super) fn relief_before(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {

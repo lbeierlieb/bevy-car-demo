@@ -149,7 +149,7 @@ struct Reach {
 #[cfg(test)]
 thread_local! {
     /// The ground lookups made on this thread while `Terrain::lookups_in` records them.
-    static LOOKUPS: std::cell::RefCell<Option<Vec<(Vec3, bool)>>> =
+    static LOOKUPS: std::cell::RefCell<Option<Vec<(Vec3, bool, bool)>>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1263,9 +1263,10 @@ impl Terrain {
         (ground.height, ground.normal)
     }
 
-    /// The height of the ground under `p` (as `ground_under`).
+    /// The height of the ground under `p` (as `ground_under`'s, to the bit; the slope
+    /// isn't worked out).
     pub fn height_under(&self, p: Vec3) -> f32 {
-        self.ground_and_roads(p.x, p.z, p.y, false).0.height
+        self.ground_look::<false>(p.x, p.z, p.y, false).0.height
     }
 
     /// The ground at (x, z) for something at height `y`: the highest surface at most
@@ -1277,11 +1278,11 @@ impl Terrain {
         self.ground_and_roads(x, z, y, true).0
     }
 
-    /// The ground lookups `f` makes on this thread (each `ground_and_roads`: the point at
-    /// its height, and whether the surface was asked for), for tests that time them or
-    /// compare their answers.
+    /// The ground lookups `f` makes on this thread (each `ground_look`: the point at its
+    /// height, and whether the surface and the slope were asked for), for tests that time
+    /// them or compare their answers.
     #[cfg(test)]
-    pub(crate) fn lookups_in(f: impl FnOnce()) -> Vec<(Vec3, bool)> {
+    pub(crate) fn lookups_in(f: impl FnOnce()) -> Vec<(Vec3, bool, bool)> {
         LOOKUPS.set(Some(Vec::new()));
         f();
         LOOKUPS.take().unwrap_or_default()
@@ -1289,8 +1290,12 @@ impl Terrain {
 
     /// A lookup `lookups_in` gave, made again.
     #[cfg(test)]
-    pub(crate) fn lookup_again(&self, (p, surface): (Vec3, bool)) -> Ground {
-        self.ground_and_roads(p.x, p.z, p.y, surface).0
+    pub(crate) fn lookup_again(&self, (p, surface, slope): (Vec3, bool, bool)) -> Ground {
+        if slope {
+            self.ground_and_roads(p.x, p.z, p.y, surface).0
+        } else {
+            self.ground_look::<false>(p.x, p.z, p.y, surface).0
+        }
     }
 
     /// Whether `p` is on a road on the ground (not a bridge or waterway), at least
@@ -1316,10 +1321,22 @@ impl Terrain {
     /// it. (Off the roads, the surface is found only if `surface` says: else it's
     /// asphalt.)
     fn ground_and_roads(&self, x: f32, z: f32, y: f32, surface: bool) -> (Ground, Option<f32>) {
+        self.ground_look::<true>(x, z, y, surface)
+    }
+
+    /// `ground_and_roads`, its normal worked out only with `SLOPE` (else straight up): the
+    /// heights are the same to the bit either way.
+    fn ground_look<const SLOPE: bool>(
+        &self,
+        x: f32,
+        z: f32,
+        y: f32,
+        surface: bool,
+    ) -> (Ground, Option<f32>) {
         #[cfg(test)]
         LOOKUPS.with_borrow_mut(|lookups| {
             if let Some(lookups) = lookups {
-                lookups.push((Vec3::new(x, y, z), surface));
+                lookups.push((Vec3::new(x, y, z), surface, SLOPE));
             }
         });
         let p = Vec2::new(x, z);
@@ -1483,9 +1500,18 @@ impl Terrain {
             let side = c.along.perp();
             let right = (p - road.points[i]).dot(side);
             let rise = (road.heights[i + 1] - road.heights[i]) / length;
-            let (bump, tilt) = road.relief(c.s, right, margin.max(0.0));
-            let height = road.heights[i] + rise * t * length - road.crown * c.off + bump;
-            let slope = c.along * (rise + tilt.x) + side * (tilt.y - road.crown * right.signum());
+            let on_road = road.heights[i] + rise * t * length - road.crown * c.off;
+            let (height, slope) = if SLOPE {
+                let (bump, tilt) = road.relief(c.s, right, margin.max(0.0));
+                let side_slope = tilt.y - road.crown * right.signum();
+                (
+                    on_road + bump,
+                    c.along * (rise + tilt.x) + side * side_slope,
+                )
+            } else {
+                let bump = road.relief_height(c.s, right, margin.max(0.0));
+                (on_road + bump, Vec2::ZERO)
+            };
             covering[count] = (c.road, weight, height, slope, margin >= 0.0);
             count += 1;
         }
@@ -1515,10 +1541,15 @@ impl Terrain {
                     }
                 })
                 .or_else(|| layer().max_by(|a, b| a.1.total_cmp(&b.1)))?;
-            let slope = layer().map(|c| c.1 * c.3).sum::<Vec2>() / total;
+            let normal = if SLOPE {
+                let slope = layer().map(|c| c.1 * c.3).sum::<Vec2>() / total;
+                Vec3::new(-slope.x, 1.0, -slope.y).normalize()
+            } else {
+                Vec3::Y
+            };
             Some(Ground {
                 height: layer().map(|c| c.1 * c.2).sum::<f32>() / total,
-                normal: Vec3::new(-slope.x, 1.0, -slope.y).normalize(),
+                normal,
                 surface: self.roads[main.0].kind.surface(),
             })
         };
@@ -1530,7 +1561,11 @@ impl Terrain {
         {
             roads = Some(Ground {
                 height,
-                normal: Vec3::new(-slope.x, 1.0, -slope.y).normalize(),
+                normal: if SLOPE {
+                    Vec3::new(-slope.x, 1.0, -slope.y).normalize()
+                } else {
+                    Vec3::Y
+                },
                 surface: kind.surface(),
             });
         }

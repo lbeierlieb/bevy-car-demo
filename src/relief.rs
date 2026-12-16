@@ -102,6 +102,49 @@ impl Waves {
             slope * fade + Vec2::new(0.0, height * dfade * inward),
         )
     }
+
+    /// `at`'s height alone, to the bit: no slope, and each wave's cosine alone
+    /// (`cos_turns`), about half the work.
+    pub fn height(&self, along: f32, right: f32, margin: f32) -> f32 {
+        let Some(set) = &self.0 else {
+            return 0.0;
+        };
+        let mut cosines = [0.0; WAVES];
+        for k in 0..WAVES {
+            let turns = set.along[k] * along + set.across[k] * right + set.phase[k];
+            cosines[k] = cos_turns(turns);
+        }
+        let mut height = 0.0;
+        for k in 0..WAVES {
+            height += set.amplitude[k] * cosines[k];
+        }
+        let t = (margin / EDGE_FADE).clamp(0.0, 1.0);
+        height * (t * t * (3.0 - 2.0 * t))
+    }
+}
+
+/// The cosine of `turns` whole turns, `sin_cos_turns`'s to the bit, from one of its two
+/// polynomials (the quarter picks which, by their coefficients, without a branch): half
+/// its work, for heights without slopes (`Waves::height`).
+#[inline]
+pub fn cos_turns(turns: f32) -> f32 {
+    let x = turns * 4.0;
+    let quarters = (x + 0.5f32.copysign(x)) as i32;
+    let a = (turns - quarters as f32 * 0.25) * TAU;
+    let a2 = a * a;
+    // `sin_cos_turns`'s sine is a (1 - a²/6 (…)), its cosine 1 (1 - a²/2 (…)): an odd
+    // quarter's cosine is the sine's.
+    let (first, d) = if quarters & 1 == 0 {
+        (1.0, [2.0, 12.0, 30.0, 56.0])
+    } else {
+        (a, [6.0, 20.0, 42.0, 72.0])
+    };
+    let c = first * (1.0 - a2 / d[0] * (1.0 - a2 / d[1] * (1.0 - a2 / d[2] * (1.0 - a2 / d[3]))));
+    if quarters.wrapping_add(1) & 2 == 0 {
+        c
+    } else {
+        -c
+    }
 }
 
 /// The sine and cosine of `turns` whole turns (2π each), from plain arithmetic: the
@@ -276,6 +319,16 @@ fn sin_cos_turns_before(turns: f32) -> (f32, f32) {
 mod tests {
     use super::*;
 
+    /// `cos_turns` is `sin_cos_turns`'s cosine to the bit, every quarter, both signs.
+    #[test]
+    fn cosines_of_turns_are_sin_cos_turns_cosines() {
+        for i in -400_000..400_000 {
+            let turns = i as f32 * 0.000_731;
+            let cos = sin_cos_turns(turns).1;
+            assert_eq!(cos_turns(turns).to_bits(), cos.to_bits(), "{turns}");
+        }
+    }
+
     #[test]
     fn sines_of_turns_are_the_sines() {
         for i in -20000..20000 {
@@ -293,8 +346,9 @@ mod tests {
         }
     }
 
-    /// The waves summed side by side are the plain loop's to the bit (`at_before`):
-    /// every quarter, both signs, the edge's fade, along roads up to 30 km.
+    /// The waves summed side by side are the plain loop's to the bit (`at_before`), and
+    /// the height alone (`height`) is theirs: every quarter, both signs, the edge's
+    /// fade, along roads up to 30 km.
     #[test]
     fn waves_are_what_they_were_to_the_bit() {
         let bits = |(h, s): (f32, Vec2)| (h.to_bits(), s.x.to_bits(), s.y.to_bits());
@@ -318,6 +372,11 @@ mod tests {
                     bits(waves.at(along, right, margin)),
                     bits(waves.at_before(along, right, margin)),
                     "{along} {right} {margin}"
+                );
+                assert_eq!(
+                    waves.height(along, right, margin).to_bits(),
+                    waves.at(along, right, margin).0.to_bits(),
+                    "height alone at {along} {right} {margin}"
                 );
             }
         }
