@@ -162,10 +162,11 @@ lto = false
 codegen-units = 16
 incremental = true
 
-# Used by the Nix wasm package: smaller download at a small runtime cost.
+# Used by the Nix wasm package: for speed (user's decision); `opt-level = "z"` (size)
+# made the car step about 30 % and the sound about 60 % slower.
 [profile.wasm-release]
 inherits = "release"
-opt-level = "z"
+opt-level = 3
 lto = "fat"
 
 # bevy_pbr 0.20.1 with one change (`vendor/bevy_pbr`, "Bevy patched" in the `visuals`

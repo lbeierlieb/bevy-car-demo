@@ -195,7 +195,7 @@
                 wasm-bindgen --target web --no-typescript \
                   --out-dir $out --out-name ${pname} \
                   target/wasm32-unknown-unknown/wasm-release/${pname}.wasm
-                wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int \
+                wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int \
                   -o $out/${pname}_bg.wasm $out/${pname}_bg.wasm
                 cp web/index.html web/worker.js $out/
                 # Panic messages name source files of the toolchain and the crates: as
