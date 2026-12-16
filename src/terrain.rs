@@ -173,6 +173,9 @@ pub struct GroundNear {
     segments: Vec<(usize, Vec2, Vec2, f32, Vec2)>,
     /// The corners (as numbered in the road grid: after the roads; ascending).
     corners: Vec<u32>,
+    /// The grid's entries in the box as `Terrain::ground_near` sorts them (kept for the
+    /// next filling, so a `GroundNear` refilled allocates nothing once grown).
+    entries: Vec<(u32, u32)>,
 }
 
 impl GroundNear {
@@ -1501,17 +1504,19 @@ impl Terrain {
     /// The roads' segments and corners that can be under any point of the box `lo`..`hi`
     /// (x, z), for `ground_in` and `height_under_in` there: every entry of the road
     /// grid's cells the box reaches into, but the segments too far from all of it to count
-    /// anywhere in it (as a lookup passes them over by their boxes).
-    pub fn ground_near(&self, lo: Vec2, hi: Vec2) -> GroundNear {
-        let mut entries: Vec<(u32, u32)> = self.road_grid.in_box(lo, hi).collect();
+    /// anywhere in it (as a lookup passes them over by their boxes): into `near`, refilled
+    /// in place (its buffers kept).
+    pub fn ground_near(&self, lo: Vec2, hi: Vec2, near: &mut GroundNear) {
+        let mut entries = std::mem::take(&mut near.entries);
+        entries.clear();
+        entries.extend(self.road_grid.in_box(lo, hi));
         entries.sort_unstable();
         entries.dedup();
-        let mut near = GroundNear {
-            lo,
-            hi,
-            ..default()
-        };
-        for (r, i) in entries {
+        (near.lo, near.hi) = (lo, hi);
+        near.roads.clear();
+        near.segments.clear();
+        near.corners.clear();
+        for &(r, i) in &entries {
             let Some(road) = self.roads.get(r as usize) else {
                 near.corners.push(r);
                 continue;
@@ -1531,7 +1536,7 @@ impl Terrain {
             let (length, along) = segment_shape(a, b);
             near.segments.push((i as usize, a, b, length, along));
         }
-        near
+        near.entries = entries;
     }
 
     /// `ground` at a point of `near`'s box (see `ground_near`), to the bit.

@@ -469,7 +469,8 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   entries are among them, in the same order (by road, then segment), so the answers are
   the grid's to the bit (`the_wheels_ground_near_is_the_grids`; in the tests every such
   lookup asserts it's in its box). Ties between a road's segments go to the lower
-  segment, never to the order they're met in.
+  segment, never to the order they're met in. The four `GroundNear`s are refilled in place each
+  step (`sim::GROUNDS`, one set a thread): a car step allocates nothing for them.
 - **`Terrain::ground` is the physics' hot path**: six lookups a wheel a substep, most of
   a car step (`ground_in_a_car_step`, ignored, measures its share in the Baunach
   drive, natively or built for the web under node as `sim::same_bits` is). The cell's entries go run by run (`RoadGrid::runs_near`), a

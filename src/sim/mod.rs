@@ -168,20 +168,27 @@ const HUB_REACH: f32 = 0.5;
 /// (see `Terrain::ground_near`), found once for all its lookups: round its hub's
 /// places as each substep begins (the body where `frames` have it, the hub where its
 /// last pose had it) as far as its lookups reach from the hub (the tire's radius and half
-/// its width) and `HUB_REACH`.
+/// its width) and `HUB_REACH`: into `near`, refilled.
 fn wheel_ground(
     terrain: &Terrain,
     frames: &[(Vec3, Quat); SUBSTEPS],
     corner: &Corner,
     tire: &crate::physics::tire::TireParams,
-) -> GroundNear {
+    near: &mut GroundNear,
+) {
     let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
     for &(position, rotation) in frames {
         let hub = (position + rotation * corner.pose.wheel_center).xz();
         (lo, hi) = (lo.min(hub), hi.max(hub));
     }
     let reach = tire.radius + tire.width / 2.0 + HUB_REACH;
-    terrain.ground_near(lo - reach, hi + reach)
+    terrain.ground_near(lo - reach, hi + reach, near);
+}
+
+thread_local! {
+    /// The wheels' `GroundNear`s of the car steps on this thread, refilled each step
+    /// (their buffers kept, so a step allocates none once they've grown).
+    static GROUNDS: std::cell::Cell<[GroundNear; 4]> = std::cell::Cell::default();
 }
 
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
@@ -232,9 +239,10 @@ pub fn step_car_in(
     // Where the body is as each substep begins (moving at constant velocity).
     let frames: [(Vec3, Quat); SUBSTEPS] = std::array::from_fn(|k| body.extrapolate(k as f32 * h));
     // What each wheel can stand on this step: its lookups go through these.
-    let grounds: [GroundNear; 4] = std::array::from_fn(|i| {
-        wheel_ground(terrain, &frames, &corners[i], &setup.corners[i].tire)
-    });
+    let mut grounds = GROUNDS.take();
+    for (i, near) in grounds.iter_mut().enumerate() {
+        wheel_ground(terrain, &frames, &corners[i], &setup.corners[i].tire, near);
+    }
     // The front wheels' steering, set for the step: how their moments reach the rack.
     let gearing = steering::Gearing::of(setup, corners);
     for &(position, rotation) in &frames {
@@ -283,6 +291,7 @@ pub fn step_car_in(
         }
         sum += steering::Rack::of(setup, &gearing, corners, position, rotation);
     }
+    GROUNDS.set(grounds);
     // The brakes heat with what they held the wheels back with, cooled by the air.
     let speed = body.velocity.length() * air.cooling;
     for corner in corners.iter_mut() {
