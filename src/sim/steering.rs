@@ -23,6 +23,7 @@
 //! wheels turn by different amounts for the same rack travel (`wheel_steer`), so each
 //! one's moment reaches the rack by its own ratio.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use crate::car::CarSetup;
@@ -183,8 +184,8 @@ pub fn wheel_steer(setup: &CarSetup, steer: f32, side: f32) -> f32 {
 fn ackermann(steer: f32, side: f32, share: f32, wheelbase: f32, track: f32) -> f32 {
     // The turn's centre is `wheelbase / tan(steer)` to the left of the rear axle's middle;
     // the wheel `side * track / 2` to the right of the front axle's.
-    let tan = steer.tan();
-    let full = (wheelbase * tan).atan2(wheelbase + side * track / 2.0 * tan);
+    let tan = maths::tan(steer);
+    let full = maths::atan2(wheelbase * tan, wheelbase + side * track / 2.0 * tan);
     steer + share * (full - steer)
 }
 
@@ -240,10 +241,10 @@ mod tests {
         let (wheelbase, track) = (2.7, 1.55);
         // Where a front wheel's axis meets the rear axle's line: how far left of the car's
         // middle (m). The wheel sits `side * track / 2` right of it, `wheelbase` ahead.
-        let centre = |steer: f32, side: f32| -side * track / 2.0 + wheelbase / steer.tan();
+        let centre = |steer: f32, side: f32| -side * track / 2.0 + wheelbase / maths::tan(steer);
         for steer in [0.05f32, 0.3, 0.6, -0.4] {
             let at = |share: f32, side: f32| ackermann(steer, side, share, wheelbase, track);
-            let bicycle = wheelbase / steer.tan();
+            let bicycle = wheelbase / maths::tan(steer);
             for side in [-1.0, 1.0] {
                 let full = centre(at(1.0, side), side);
                 assert!(
@@ -347,7 +348,11 @@ mod tests {
                 n += 1.0;
             }
         }
-        let deviation = |i: usize| (squares[i] / n - (sum[i] / n).powi(2)).max(0.0).sqrt();
+        let deviation = |i: usize| {
+            (squares[i] / n - maths::powi(sum[i] / n, 2))
+                .max(0.0)
+                .sqrt()
+        };
         (std::array::from_fn(deviation), sum[0] / n)
     }
 
@@ -391,7 +396,8 @@ mod tests {
             assert!(lower.distance(factory_pose.lower_ball) < 1e-5, "{by}");
             let above = lower.y - (contact.y);
             let wanted = MECHANICAL_TRAIL
-                + above * ((factory_caster + by.to_radians()).tan() - factory_caster.tan());
+                + above
+                    * (maths::tan(factory_caster + by.to_radians()) - maths::tan(factory_caster));
             assert!(
                 (trail - wanted).abs() < 1e-3,
                 "{by}°: {trail} against {wanted}"

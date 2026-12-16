@@ -2,6 +2,7 @@
 //! and its step (`drive`): choosing a speed and moving along its path.
 
 use super::*;
+use crate::maths;
 
 impl Driver {
     /// Where its front axle is on `path` (beside it, passing or in another lane), and the
@@ -90,7 +91,7 @@ impl Driver {
             } else {
                 let weights = ways
                     .iter()
-                    .map(|way| network.edges[way.edge as usize].width.powi(2));
+                    .map(|way| maths::powi(network.edges[way.edge as usize].width, 2));
                 ways[self.rng.pick(weights)]
             };
             ahead += network.lane(next).length();
@@ -122,7 +123,7 @@ pub(super) fn ahead(
     for (j, other) in vehicles.iter().enumerate() {
         if j == me
             || other.realm != mine.realm
-            || other.at.distance_squared(mine.at) > (range + 10.0).powi(2)
+            || other.at.distance_squared(mine.at) > maths::powi(range + 10.0, 2)
         {
             continue;
         }
@@ -469,7 +470,7 @@ pub(super) fn drive(
     } else {
         temper.acceleration
     };
-    let mut acceleration = pull * (1.0 - (v / allowed.max(0.1)).powi(4));
+    let mut acceleration = pull * (1.0 - maths::powi(v / allowed.max(0.1), 4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
@@ -478,12 +479,12 @@ pub(super) fn drive(
     let mut behind = 0.0f32;
     if let Some((gap, speed)) = leader {
         let wanted = temper.wanted_gap(v, speed);
-        behind = temper.acceleration * (wanted / gap.max(0.1)).powi(2);
+        behind = temper.acceleration * maths::powi(wanted / gap.max(0.1), 2);
         driver.blocked = gap < wanted + QUEUED;
     }
     if let Some((gap, speed)) = left_leader {
         let wanted = temper.wanted_gap(v, speed);
-        behind = behind.max(temper.acceleration * (wanted / gap.max(0.1)).powi(2));
+        behind = behind.max(temper.acceleration * maths::powi(wanted / gap.max(0.1), 2));
     }
     acceleration -= behind;
     // No more than the engine gives in the gear it's in.

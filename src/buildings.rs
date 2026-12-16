@@ -13,6 +13,7 @@
 //! lists (`Building::solar`, `House::solar`: laid on the roof's sun side as `House::roof`
 //! builds it; rows tilted south on a flat roof).
 
+use crate::maths;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
@@ -422,7 +423,7 @@ impl Shell {
         };
         let pitch = match roof {
             RoofShape::Skillion => 0.25,
-            _ => (degrees * PI / 180.0).tan(),
+            _ => maths::tan(degrees * PI / 180.0),
         };
         Some(Self {
             footprint,
@@ -856,7 +857,7 @@ impl<'a> House<'a> {
             let ring = |r: f32, y: f32, k: usize| {
                 let t = k as f32 / sides as f32 * std::f32::consts::TAU;
                 at(
-                    c + (f.axis * t.cos() + f.axis.perp() * t.sin()) * r * side,
+                    c + (f.axis * maths::cos(t) + f.axis.perp() * maths::sin(t)) * r * side,
                     top + y * (apex - top) * 0.6,
                 )
             };
@@ -876,7 +877,7 @@ impl<'a> House<'a> {
             let spike = at(c, apex - (apex - top) * 0.25);
             for k in 0..4 {
                 let t = k as f32 / 4.0 * std::f32::consts::TAU;
-                let off = (f.axis * t.cos() + f.axis.perp() * t.sin()) * 0.05;
+                let off = (f.axis * maths::cos(t) + f.axis.perp() * maths::sin(t)) * 0.05;
                 mesh.facing(
                     [
                         tip + off.extend(0.0).xzy(),
@@ -1014,7 +1015,7 @@ impl<'a> House<'a> {
                 return;
             };
             let tilt = 12f32.to_radians();
-            let (depth, rise) = (MODULE.x * tilt.cos(), MODULE.x * tilt.sin());
+            let (depth, rise) = (MODULE.x * maths::cos(tilt), MODULE.x * maths::sin(tilt));
             let pitch = depth + 2.5 * rise + 0.3;
             let east = Vec2::new(-south.y, south.x);
             // The roof less a margin, in (east, south) terms.
@@ -1659,7 +1660,7 @@ fn cuboid(mesh: &mut FlatMesh, c: Vec2, axis: Vec2, half: Vec2, y0: f32, y1: f32
 fn disc(mesh: &mut FlatMesh, c: Vec3, along: Vec3, r: f32, n: usize, color: [f32; 4], out: Vec3) {
     for k in 0..n {
         let t = |k: usize| k as f32 / n as f32 * std::f32::consts::TAU;
-        let p = |k: usize| c + (along * t(k).cos() + Vec3::Y * t(k).sin()) * r;
+        let p = |k: usize| c + (along * maths::cos(t(k)) + Vec3::Y * maths::sin(t(k))) * r;
         mesh.facing([c, p(k), p(k + 1)], color, out);
     }
 }

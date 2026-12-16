@@ -1,6 +1,7 @@
 //! Handling tests on flat ground with a simple driver: how a car slides, and whether the
 //! slide can be caught.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::{CHASSIS_HZ, step_car};
@@ -14,7 +15,10 @@ pub(super) fn slip_and_yaw(car: &Car) -> (f32, f32) {
     let velocity = car.body.velocity;
     let forward = velocity.dot(rotation * Vec3::NEG_Z);
     let left = velocity.dot(rotation * Vec3::NEG_X);
-    (left.atan2(forward.max(0.5)), car.body.angular_velocity.y)
+    (
+        maths::atan2(left, forward.max(0.5)),
+        car.body.angular_velocity.y,
+    )
 }
 
 /// The direction the front axle moves in, relative to where the car points (rad).
@@ -25,7 +29,7 @@ pub(super) fn front_axle_direction(car: &Car) -> f32 {
     let left = velocity.dot(rotation * Vec3::NEG_X);
     // The front axle is ahead of the centre of mass (-z), so turning left moves it left.
     let ahead = -car.setup.front_z;
-    (left + ahead * car.body.angular_velocity.y).atan2(forward.max(0.5))
+    maths::atan2(left + ahead * car.body.angular_velocity.y, forward.max(0.5))
 }
 
 #[derive(Debug)]
@@ -485,7 +489,7 @@ fn a_car_slides_along_a_joined_guard_rail_as_along_its_pieces() {
     let terrain = Terrain::flat();
     for degrees in [5.0f32, 10.0, 20.0, 30.0] {
         // From 2.5 m to the car's right, closing in on its way.
-        let toward = Vec2::new(-degrees.to_radians().tan(), -1.0).normalize();
+        let toward = Vec2::new(-maths::tan(degrees.to_radians()), -1.0).normalize();
         let (from, to) = (Vec2::new(2.5, 0.0), Vec2::new(2.5, 0.0) + toward * 150.0);
         let fence = Fence {
             kind: FenceKind::GuardRail,
@@ -758,7 +762,7 @@ fn steady_roll(setup: CarSetup, lateral: f32) -> (f32, f32) {
             front += f;
             moved += f + r;
             // The body leans out: its right side drops.
-            roll += -(car.body.rotation * Vec3::X).y.asin().to_degrees();
+            roll += -maths::asin((car.body.rotation * Vec3::X).y).to_degrees();
             felt += car.forward_speed() * slip_and_yaw(&car).1 / 9.81;
         }
     }
@@ -826,7 +830,8 @@ fn roll_stiffness() {
             let axle = setup.axle(front);
             let track = 2.0 * axle.geometry.wheel_center.x;
             let ride = made.ride[usize::from(!front)];
-            let wheel_rate = setup.corner_mass(front) * (std::f32::consts::TAU * ride).powi(2);
+            let wheel_rate =
+                setup.corner_mass(front) * maths::powi(std::f32::consts::TAU * ride, 2);
             let springs = wheel_rate * track * track / 2.0 * deg;
             (springs, axle.roll_bar * track * track * deg)
         });
@@ -940,7 +945,7 @@ pub(crate) fn baunach_drive(terrain: &Terrain, seconds: f32) -> (Car, Vec<DriveS
     let path = crate::terrain::stream::tests::baunach_to_breitengussbach(terrain);
     let yaw = |i: usize| {
         let ahead = path[i + 10] - path[i];
-        (-ahead.x).atan2(-ahead.y)
+        maths::atan2(-ahead.x, -ahead.y)
     };
     let start = Car::spawn_at(
         CarSetup::default(),
@@ -1284,12 +1289,12 @@ fn rear_camber_in_a_turn(setup: CarSetup) -> (f32, [f32; 2]) {
         c.throttle = (0.3 + 0.5 * (speed - forward)).clamp(0.0, 1.0);
         step_car(&mut car, &terrain, dt);
         if step >= steps - 3 * CHASSIS_HZ as usize {
-            roll += -(car.body.rotation * Vec3::X).y.asin().to_degrees();
+            roll += -maths::asin((car.body.rotation * Vec3::X).y).to_degrees();
             for (k, i) in [2, 3].into_iter().enumerate() {
                 let corner = &car.corners[i];
                 let axle = car.body.rotation * (corner.pose.upright * Vec3::X);
                 // Its top out: the axle's outer end down.
-                camber[k] += -corner.side * axle.y.asin().to_degrees();
+                camber[k] += -corner.side * maths::asin(axle.y).to_degrees();
             }
             n += 1.0;
         }
@@ -1551,7 +1556,7 @@ fn full_lock(setup: CarSetup, left: bool) -> FullLock {
         if t > 2.0 {
             jolt = jolt.max((total - rack).abs());
             let right = car.body.rotation * Vec3::X;
-            roll = roll.max(right.y.asin().abs().to_degrees());
+            roll = roll.max(maths::asin(right.y).abs().to_degrees());
             lift = lift.max(car.body.position.y - height);
             grounded &= car.corners.iter().all(|corner| corner.contact.is_some());
         }
@@ -1565,7 +1570,7 @@ fn full_lock(setup: CarSetup, left: bool) -> FullLock {
     }
     let setup = &car.setup;
     let wheelbase = setup.rear_z - setup.front_z;
-    let rear = wheelbase / setup.max_steer.tan();
+    let rear = wheelbase / maths::tan(setup.max_steer);
     FullLock {
         radius: speed / yaw.max(1e-6),
         rolling: (rear * rear + setup.rear_z * setup.rear_z).sqrt(),

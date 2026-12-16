@@ -13,6 +13,7 @@
 //! plenum and a collector at constant pressure (the other cylinders' pulses are left out);
 //! how much of the wave the collector sends back follows from how the manifold is made.
 
+use crate::maths;
 use std::f64::consts::PI;
 
 use super::hardware::{CamProfile, Collector, EngineHardware, Made};
@@ -230,7 +231,7 @@ impl Cylinder {
 
     /// Cylinder volume (m³) at crank angle `angle` (degrees).
     fn volume(&self, angle: f64) -> f64 {
-        let (sin, cos) = angle.to_radians().sin_cos();
+        let (sin, cos) = maths::sin_cos(angle.to_radians());
         let (a, l) = (self.crank, self.rod);
         let travel = a + l - a * cos - (l * l - a * a * sin * sin).sqrt();
         self.clearance + self.piston_area * travel
@@ -351,7 +352,10 @@ fn gamma(temperature: f64) -> f64 {
 /// Woschni's heat transfer coefficient (W/(m²·K)) for gas at `pressure` (Pa) and
 /// `temperature`, with the gas moving at `speed` (m/s).
 fn woschni(bore: f64, pressure: f64, temperature: f64, speed: f64) -> f64 {
-    3.26 * bore.powf(-0.2) * (pressure / 1e3).powf(0.8) * temperature.powf(-0.55) * speed.powf(0.8)
+    3.26 * maths::powf(bore, -0.2)
+        * maths::powf(pressure / 1e3, 0.8)
+        * maths::powf(temperature, -0.55)
+        * maths::powf(speed, 0.8)
 }
 
 /// Compressible flow (kg/s) through an orifice of effective `area` from `upstream` to
@@ -360,7 +364,7 @@ fn orifice(area: f64, upstream: f64, downstream: f64, temperature: f64) -> f64 {
     const LINEAR: f64 = 0.99;
     let psi = |ratio: f64| {
         let ratio = ratio.max(0.528);
-        (7.0 * (ratio.powf(2.0 / 1.4) - ratio.powf(2.4 / 1.4))).sqrt()
+        (7.0 * (maths::powf(ratio, 2.0 / 1.4) - maths::powf(ratio, 2.4 / 1.4))).sqrt()
     };
     let ratio = downstream / upstream;
     let psi = if ratio > LINEAR {
@@ -544,21 +548,22 @@ impl Cylinder {
         let (start, _) = self.closed_phase();
         let closing = self.volume(start);
         let compression = closing / self.clearance;
-        let temperature = charge.temperature() * compression.powf(GAMMA_UNBURNT - 1.0);
-        let pressure = charge.pressure(closing) / 101_325.0 * compression.powf(GAMMA_UNBURNT);
+        let temperature = charge.temperature() * maths::powf(compression, GAMMA_UNBURNT - 1.0);
+        let pressure =
+            charge.pressure(closing) / 101_325.0 * maths::powf(compression, GAMMA_UNBURNT);
         let laminar = LAMINAR_SPEED
-            * (temperature / 298.0).powf(LAMINAR_TEMPERATURE)
-            * pressure.powf(LAMINAR_PRESSURE);
+            * maths::powf(temperature / 298.0, LAMINAR_TEMPERATURE)
+            * maths::powf(pressure, LAMINAR_PRESSURE);
         let rpm = conditions.rpm();
         // From the intake closing to the top dead centre of firing (s).
         let compressing = -start / (6.0 * rpm);
-        let turbulent = MOTION * charge.motion * (-compressing / MOTION_DECAY).exp();
+        let turbulent = MOTION * charge.motion * maths::exp(-compressing / MOTION_DECAY);
         let density = charge.mass / closing;
         let residual = charge.burnt / charge.mass;
         let duration = FLAME_TRAVEL * self.bore / (laminar + turbulent)
             * 6.0
             * rpm
-            * (density / 1.18).powf(-0.2)
+            * maths::powf(density / 1.18, -0.2)
             * (1.0 + 2.5 * (residual - 0.05).max(-0.03));
         duration.min(150.0)
     }
@@ -566,7 +571,7 @@ impl Cylinder {
     /// Spark advance that puts the middle of the burn 8° after top dead centre, about
     /// where it gives the most work.
     fn spark_estimate(&self, charge: &Charge, conditions: &Conditions) -> f64 {
-        let half = (2f64.ln() / WIEBE_A).powf(1.0 / (WIEBE_M + 1.0));
+        let half = maths::powf(maths::ln(2f64) / WIEBE_A, 1.0 / (WIEBE_M + 1.0));
         half * self.burn_duration(charge, conditions) - 8.0
     }
 
@@ -585,10 +590,10 @@ impl Cylinder {
             (v, trapped.pressure(v), trapped.temperature())
         };
         // Ignition delay of the end gas at 1 atm and 1 K, without the temperature term.
-        let delay = KNOCK_A * (conditions.octane / 100.0).powf(3.402);
+        let delay = KNOCK_A * maths::powf(conditions.octane / 100.0, 3.402);
         let wiebe = |angle: f64| {
             let y = ((angle + spark) / duration).max(0.0);
-            1.0 - (-WIEBE_A * y.powf(WIEBE_M + 1.0)).exp()
+            1.0 - maths::exp(-WIEBE_A * maths::powf(y, WIEBE_M + 1.0))
         };
 
         let mut charge = *trapped;
@@ -604,7 +609,7 @@ impl Cylinder {
             let burnt1 = wiebe(next);
             // Woschni: the gas moves with the piston, and faster once combustion pushes
             // the pressure above motoring.
-            let motored = p0 * (v0 / v).powf(1.33);
+            let motored = p0 * maths::powf(v0 / v, 1.33);
             let gas_speed =
                 2.28 * speed + 3.24e-3 * self.swept * t0 / (p0 * v0) * (p - motored).max(0.0);
             let loss = woschni(self.bore, p, t, gas_speed) * self.wall_area(v) * (t - wall) * dt;
@@ -621,8 +626,8 @@ impl Cylinder {
             work += dw;
             heat += loss;
             if burnt < END_GAS {
-                let unburnt = t0 * (p / p0).powf((GAMMA_UNBURNT - 1.0) / GAMMA_UNBURNT);
-                let tau = delay * (p / 101_325.0).powf(-1.7) * (KNOCK_B / unburnt).exp();
+                let unburnt = t0 * maths::powf(p / p0, (GAMMA_UNBURNT - 1.0) / GAMMA_UNBURNT);
+                let tau = delay * maths::powf(p / 101_325.0, -1.7) * maths::exp(KNOCK_B / unburnt);
                 knock += dt / tau;
             }
             burnt = burnt1;
@@ -1012,7 +1017,7 @@ mod tests {
         let cylinder = Cylinder::new(hardware, &hardware.cams[profile], 0.0, 0.0);
         let result = cylinder.run(&conditions, None);
         let duration = cylinder.burn_duration(&result.trapped, &conditions);
-        let at = |x: f64| (-(1.0 - x).ln() / WIEBE_A).powf(1.0 / (WIEBE_M + 1.0));
+        let at = |x: f64| maths::powf(-maths::ln(1.0 - x) / WIEBE_A, 1.0 / (WIEBE_M + 1.0));
         let ten_ninety = duration * (at(0.9) - at(0.1));
         let mbt = cylinder.mbt(&result.trapped, &conditions);
         (ten_ninety, mbt, result.trapped.motion)

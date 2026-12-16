@@ -1,5 +1,6 @@
 //! Car setups, spawning and driver input.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use crate::catalogue::{Catalogue, Shared};
@@ -444,7 +445,7 @@ impl CarSetup {
         let size = Vec3::new(0.9 * width, 0.7, 0.95 * body.length);
         let spread: f32 = masses
             .iter()
-            .map(|(mass, at)| mass * (at - centre).powi(2))
+            .map(|(mass, at)| mass * maths::powi(at - centre, 2))
             .sum();
         let inertia = RigidBody::box_inertia(body_mass, size) + Vec3::new(spread, spread, 0.0);
 
@@ -508,7 +509,7 @@ impl CarSetup {
                 let factory = chassis.caster.to_radians();
                 let above_road = geometry.lower_ball.y - (geometry.wheel_center.y - radius);
                 geometry.kingpin_z =
-                    above_road * factory.tan() - crate::sim::steering::MECHANICAL_TRAIL;
+                    above_road * maths::tan(factory) - crate::sim::steering::MECHANICAL_TRAIL;
                 geometry.caster = (chassis.caster + build.caster).to_radians();
             }
             // The upright pitches about the side view's centre, `side_arm` behind the front
@@ -516,7 +517,7 @@ impl CarSetup {
             let (angle, arm) = (chassis.side_angle[i].to_radians(), chassis.side_arm[i]);
             if arm > 0.0 {
                 geometry.side_swing = if i == 0 { 1.0 / arm } else { -1.0 / arm };
-                geometry.side_centre = geometry.wheel_center.y - radius + arm * angle.tan();
+                geometry.side_centre = geometry.wheel_center.y - radius + arm * maths::tan(angle);
             }
             geometry.ride = -build.ride_height[i] / 1000.0;
             geometry.toe_gain = chassis.bump_toe[i].to_radians();
@@ -533,7 +534,9 @@ impl CarSetup {
             // Rolling the body by φ moves one wheel up by track × φ against the other; no
             // bar, nothing.
             let roll_bar = match crate::items::bar_of(catalogue, &car, i) {
-                Some(_) => chassis.bars[i].stiffness(build.bars[i]).to_degrees() / track[i].powi(2),
+                Some(_) => {
+                    chassis.bars[i].stiffness(build.bars[i]).to_degrees() / maths::powi(track[i], 2)
+                }
                 None => 0.0,
             };
             let mut axle = AxleSetup {
@@ -572,8 +575,8 @@ impl CarSetup {
                 rebound: valved.rebound,
                 knee: valved.knee,
                 past_knee: valved.past_knee,
-                bump_click: DAMPER_CLICK.powf(bump),
-                rebound_click: DAMPER_CLICK.powf(rebound),
+                bump_click: maths::powf(DAMPER_CLICK, bump),
+                rebound_click: maths::powf(DAMPER_CLICK, rebound),
             };
             // The bump rubber sits on the damper's shaft: its kit's.
             axle.bumper = valved.bumper;
@@ -1532,7 +1535,7 @@ impl Car {
 /// Yaw angle of an orientation's forward (-z) direction.
 pub fn heading(rotation: Quat) -> f32 {
     let forward = rotation * Vec3::NEG_Z;
-    (-forward.x).atan2(-forward.z)
+    maths::atan2(-forward.x, -forward.z)
 }
 
 /// Settings kept between runs (`~/.config/car-sim/settings/*.cfg`).
@@ -2140,7 +2143,7 @@ pub fn sync_transforms(
     mut correction: ResMut<Correction>,
     mut cars: Query<(&Car, &mut Transform)>,
 ) {
-    let fade = (-time.delta_secs() / CORRECTION_TIME).exp();
+    let fade = maths::exp(-time.delta_secs() / CORRECTION_TIME);
     correction.offset *= fade;
     correction.turn = Quat::IDENTITY.slerp(correction.turn, fade);
     if let Ok((car, mut transform)) = cars.single_mut() {
@@ -2194,7 +2197,7 @@ mod tests {
             }
             // The same bar twists less for the same roll on a wider track.
             let i = usize::from(!axle);
-            let leverage = (stock.track[i] / wide.track[i]).powi(2);
+            let leverage = maths::powi(stock.track[i] / wide.track[i], 2);
             let bar = wide.axle(axle).roll_bar / stock.axle(axle).roll_bar;
             assert!((bar - leverage).abs() < 1e-5, "{bar} for {leverage}");
             assert_eq!(wide.axle(axle).spring_rate, stock.axle(axle).spring_rate);
@@ -2275,9 +2278,9 @@ mod tests {
         for i in 0..steps {
             let t = from + i as f32 * dt;
             let input = DriverInput {
-                steer: 0.4 * (t * 0.7).sin(),
-                throttle: (0.5 + 0.5 * (t * 0.5).sin()).clamp(0.0, 1.0),
-                brake: (2.0 * ((t * 0.9 + 3.0).sin() - 0.7)).max(0.0),
+                steer: 0.4 * maths::sin(t * 0.7),
+                throttle: (0.5 + 0.5 * maths::sin(t * 0.5)).clamp(0.0, 1.0),
+                brake: (2.0 * (maths::sin(t * 0.9 + 3.0) - 0.7)).max(0.0),
                 handbrake_held: (t % 7.0) < 0.3,
                 ..DriverInput::for_car(car)
             }
@@ -2906,7 +2909,7 @@ pub mod tests_with_parts {
                     *load += now / 9.81 / steps as f32;
                 }
             }
-            let lean = (car.body.rotation * Vec3::X).y.asin().to_degrees();
+            let lean = maths::asin((car.body.rotation * Vec3::X).y).to_degrees();
             println!(
                 "{name}: {mass:.0} kg, measured {loads:.1?}, worked out {expected:.1?}, \
                  leaning {lean:.2} degrees towards the driver"

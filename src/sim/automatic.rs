@@ -2,6 +2,7 @@
 //! creep, how quickly D and S pull against the manual, D's calm shift points, S's
 //! kickdown, P on a slope, the lever's refusals, no hunting, a drift in S.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::{CHASSIS_HZ, step_car};
@@ -253,7 +254,7 @@ fn park_holds_and_the_lever_refuses() {
     for _ in 0..(1.0 / DT) as usize {
         step_car(&mut car, &terrain, DT);
     }
-    let slope = (0.15f32).atan().sin() * 9.81 * car.body.mass;
+    let slope = maths::sin(maths::atan(0.15f32)) * 9.81 * car.body.mass;
     for way in [Vec3::NEG_Z, Vec3::Z] {
         let start = car.body.position;
         for _ in 0..(4.0 / DT) as usize {
@@ -301,7 +302,7 @@ fn park_holds_nothing_past_a_broken_prop_shaft() {
     for _ in 0..(1.0 / DT) as usize {
         step_car(&mut car, &terrain, DT);
     }
-    let slope = (0.15f32).atan().sin() * 9.81 * car.body.mass;
+    let slope = maths::sin(maths::atan(0.15f32)) * 9.81 * car.body.mass;
     let start = car.body.position;
     for _ in 0..(4.0 / DT) as usize {
         car.body

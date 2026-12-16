@@ -30,6 +30,7 @@
 //! to its left, it keeps its distance to it as to its own leader (`left_leader`). Players'
 //! cars count by where they are and how fast they go; nobody counts on them braking.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::network::{Across, LaneChoice, Leg, MOST_LEFT, Network};
@@ -246,9 +247,9 @@ pub(super) fn lane_offset(path: &Path, lane: i8, k: usize) -> f32 {
 /// The intelligent driver model's acceleration for a driver of temperament `temper` going
 /// `v` and liking `wanted`, behind `leader` (its gap and speed), if any.
 pub(super) fn idm(temper: &Temperament, v: f32, wanted: f32, leader: Option<(f32, f32)>) -> f32 {
-    let mut a = temper.acceleration * (1.0 - (v / wanted.max(0.1)).powi(4));
+    let mut a = temper.acceleration * (1.0 - maths::powi(v / wanted.max(0.1), 4));
     if let Some((gap, speed)) = leader {
-        a -= temper.acceleration * (temper.wanted_gap(v, speed) / gap.max(0.1)).powi(2);
+        a -= temper.acceleration * maths::powi(temper.wanted_gap(v, speed) / gap.max(0.1), 2);
     }
     a.max(-20.0)
 }

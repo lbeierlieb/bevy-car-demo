@@ -17,6 +17,7 @@
 //! one in front, pulled less, its tail). A few percent of the car's own drag at close
 //! quarters, as wind-tunnel figures of cars side by side have it.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use crate::physics::collision::Obb;
@@ -117,13 +118,13 @@ pub fn air<'a>(
         if let Some(behind) = behind(&other, &own) {
             let size = (other.area() / own.area()).clamp(SIZE.0, SIZE.1);
             let length = 2.0 * other.hull.half.z;
-            let share = R_MOST * size * (-behind.gap / (2.0 * length)).exp();
+            let share = R_MOST * size * maths::exp(-behind.gap / (2.0 * length));
             towed *= 1.0 - (share * behind.reach).min(1.0);
             any = true;
         }
         if let Some(behind) = behind(&own, &other) {
             let length = 2.0 * other.hull.half.z;
-            let share = R_LEAD * (-behind.gap / (0.5 * length)).exp();
+            let share = R_LEAD * maths::exp(-behind.gap / (0.5 * length));
             pushed *= 1.0 - share * behind.reach;
             any = true;
         }
@@ -215,7 +216,7 @@ fn behind(leader: &Mover, follower: &Mover) -> Option<Behind> {
     let width = leader.hull.half.x + SPREAD * gap;
     let over = (up - (leader.hull.half.y - follower.hull.half.y).max(0.0)).max(0.0);
     let height = leader.hull.half.y + SPREAD * gap;
-    let across = (-(side / width).powi(2) - (over / height).powi(2)).exp();
+    let across = maths::exp(-maths::powi(side / width, 2) - maths::powi(over / height, 2));
     Some(Behind {
         gap,
         reach: across * facing * fade,
@@ -264,7 +265,7 @@ fn alongside(own: &Mover, other: &Mover) -> Option<(Vec3, Vec3)> {
     let level = SIDE_LEVEL * (a + b);
     let behind = ((along + level) / (2.0 * level)).clamp(0.0, 1.0);
     let front = SIDE_FRONT + (1.0 - SIDE_FRONT) * behind * behind * (3.0 - 2.0 * behind);
-    let share = SIDE_MOST * overlap * (-gap / SIDE_FADE).exp() * facing * fade * front;
+    let share = SIDE_MOST * overlap * maths::exp(-gap / SIDE_FADE) * facing * fade * front;
     let force = towards * share;
     let torque = (ahead * (from + to) / 2.0).cross(force);
     Some((force, torque))
@@ -494,8 +495,8 @@ pub(super) mod driving {
         for step in 0..(3.0 * CHASSIS_HZ) as usize {
             let t = step as f32 * STEP;
             for car in [&mut a, &mut b] {
-                car.controls.throttle = 0.6 + 0.4 * (t * 1.3).sin();
-                car.controls.steer = 0.2 * (t * 0.7).sin();
+                car.controls.throttle = 0.6 + 0.4 * maths::sin(t * 1.3);
+                car.controls.steer = 0.2 * maths::sin(t * 0.7);
             }
             step_car_among(&mut a, &terrain, None, STEP);
             step_car_in(&mut b, &terrain, None, Air::CLEAR, STEP);

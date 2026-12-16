@@ -23,6 +23,7 @@
 //! its ends fore and aft (roll steer). The forces of the other end's tire and spring that
 //! move this end come into its generalised force.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::GRAVITY;
@@ -239,7 +240,7 @@ impl ArmGeometry {
             wheel_center: Vec2::new(0.84, -0.09),
             spring_top: Vec2::new(0.62, 0.22),
             spring_arm_fraction: 0.75,
-            arm_axis: Vec3::new(sweep.cos(), 0.0, -sweep.sin()),
+            arm_axis: Vec3::new(maths::cos(sweep), 0.0, -maths::sin(sweep)),
             arm_pivot_z: -0.38,
             ..Self::default()
         }
@@ -292,7 +293,7 @@ impl ArmGeometry {
     /// axle), so more caster about the same joint is more trail.
     pub fn trail(&self, radius: f32) -> f32 {
         let above_road = self.lower_ball.y - (self.wheel_center.y - radius);
-        above_road * self.caster.tan() - self.kingpin_z
+        above_road * maths::tan(self.caster) - self.kingpin_z
     }
 
     /// Every point of it moved by `shift` (to a car's track and wheel height).
@@ -461,7 +462,7 @@ pub fn bump_stop(travel: f32, bumper: f32) -> f32 {
     let (a, b) = (BUMPER_LINEAR, 1.0 - BUMPER_LINEAR);
     let x = squashed / bumper;
     if x <= 1.0 {
-        return BUMPER_SOLID * (a * x + b * x.powi(3));
+        return BUMPER_SOLID * (a * x + b * maths::powi(x, 3));
     }
     let rate = BUMPER_SOLID * (a + 3.0 * b) / bumper;
     BUMPER_SOLID + (rate + BUMP_STOP) * (squashed - bumper)
@@ -605,7 +606,7 @@ impl ArmGeometry {
         // The ball joints on the steering axis, leaning back by the caster from the lower
         // one, `kingpin_z` behind the axle.
         let on_axis = |p: Vec2| {
-            let back = g.kingpin_z + (p.y - l.lower_ball.y) * g.caster.tan();
+            let back = g.kingpin_z + (p.y - l.lower_ball.y) * maths::tan(g.caster);
             pitched(Vec3::new(side * p.x, p.y, axle_z + back))
         };
         let (lower_ball, upper_ball) = (on_axis(l.lower_ball), on_axis(l.upper_ball));
@@ -653,7 +654,7 @@ impl ArmGeometry {
         let axle = turn * steer * Quat::from_rotation_z(-side * g.static_camber) * Vec3::X;
         let upright = Quat::from_rotation_arc(Vec3::X, axle.normalize());
         // The camber the turned upright has (its axle's lean).
-        let camber = -side * axle.y.clamp(-1.0, 1.0).asin();
+        let camber = -side * maths::asin(axle.y.clamp(-1.0, 1.0));
         let wheel_center = on_arm(to_3d(g.wheel_center));
         CornerPose {
             lower_pivot: pivot,
@@ -773,8 +774,8 @@ impl AxleSetup {
     pub fn tune(&mut self, frequency: f32, damping_ratio: f32, corner_mass: f32) {
         let d = Derivatives::at(self, self.geometry.design_angle(), 0.0, 1.0, 0.0);
         // Spring travel per wheel travel.
-        let ratio = (d.length / d.contact.y).powi(2);
-        let wheel_rate = corner_mass * (std::f32::consts::TAU * frequency).powi(2);
+        let ratio = maths::powi(d.length / d.contact.y, 2);
+        let wheel_rate = corner_mass * maths::powi(std::f32::consts::TAU * frequency, 2);
         self.spring_rate = wheel_rate / ratio;
         self.damping = 2.0 * damping_ratio * (wheel_rate * corner_mass).sqrt() / ratio;
     }
@@ -783,7 +784,7 @@ impl AxleSetup {
     /// ratio at the design ride height.
     pub fn wheel_rate(&self) -> f32 {
         let d = Derivatives::at(self, self.geometry.design_angle(), 0.0, 1.0, 0.0);
-        self.spring_rate * (d.length / d.contact.y).powi(2)
+        self.spring_rate * maths::powi(d.length / d.contact.y, 2)
     }
 
     /// Coilover free length that holds the design ride height (less `lowered`) under
@@ -1135,7 +1136,7 @@ impl Corner {
         let touching = axle.contact && depth.iter().any(|&d| d > 0.0);
         let patch = touching.then(|| {
             let outward = self.contact.map_or(0.0, |c| c.tire.fy) * self.side;
-            let camber = -axle_dir.dot(n).clamp(-1.0, 1.0).asin();
+            let camber = -maths::asin(axle_dir.dot(n).clamp(-1.0, 1.0));
             let mut patch = tire.patch(depth, -hub_velocity.dot(n), outward, camber, &tread);
             patch.grip = patch.grip.map(|g| g * surface.grip());
             let forward = n.cross(axle_dir).normalize();
@@ -1597,7 +1598,7 @@ mod tests {
         for front in [true, false] {
             let mut g = ArmGeometry::default();
             g.side_swing = if front { 1.0 / arm } else { -1.0 / arm };
-            g.side_centre = g.wheel_center.y - radius + arm * angle.tan();
+            g.side_centre = g.wheel_center.y - radius + arm * maths::tan(angle);
             let theta = g.design_angle();
             let design = g.pose(theta, 0.0, 1.0, 0.0);
             assert!(design.pitch.abs() < 1e-6 && design.wheel_center.z.abs() < 1e-6);
@@ -1611,18 +1612,21 @@ mod tests {
             let hub = back(low.wheel_center, high.wheel_center);
             let ahead = if front { -1.0 } else { 1.0 };
             assert!(
-                (patch - ahead * angle.tan()).abs() < 1e-3,
+                (patch - ahead * maths::tan(angle)).abs() < 1e-3,
                 "{front}: {patch}"
             );
             assert!(
-                (hub - ahead * (angle.tan() - radius / arm)).abs() < 1e-3,
+                (hub - ahead * (maths::tan(angle) - radius / arm)).abs() < 1e-3,
                 "{front}: {hub}"
             );
             let pitch = (high.pitch - low.pitch) / rise;
             assert!((pitch - g.side_swing).abs() < 1e-3, "{front}: {pitch}");
             // The steering axis leans back further in bump at the front.
             let caster = |p: &CornerPose| {
-                (p.upper_ball.z - p.lower_ball.z).atan2(p.upper_ball.y - p.lower_ball.y)
+                maths::atan2(
+                    p.upper_ball.z - p.lower_ball.z,
+                    p.upper_ball.y - p.lower_ball.y,
+                )
             };
             assert!((caster(&high) > caster(&low)) == front);
             // Lowered 2 cm, it stands unpitched 2 cm up.
@@ -1646,7 +1650,7 @@ mod tests {
             // A wheel's toe-in: its heading towards the car's middle.
             let toe = |t: f32| {
                 let forward = g.pose(t, 0.0, side, 0.0).upright * Vec3::NEG_Z;
-                (-side * forward.x).atan2(-forward.z)
+                maths::atan2(-side * forward.x, -forward.z)
             };
             for t in [theta - 0.05, theta, theta + 0.05] {
                 let wanted = g.static_toe + g.toe_gain * (rise(t) - g.ride);
@@ -1705,9 +1709,9 @@ mod tests {
             // outwards.
             let toe = |p: &CornerPose| {
                 let forward = p.upright * Vec3::NEG_Z;
-                (-side * forward.x).atan2(-forward.z)
+                maths::atan2(-side * forward.x, -forward.z)
             };
-            let camber = |p: &CornerPose| -side * (p.upright * Vec3::X).y.asin();
+            let camber = |p: &CornerPose| -side * maths::asin((p.upright * Vec3::X).y);
             let toed = toe(&given) - toe(&rigid);
             let wanted = g.compliance_steer * inward + g.recession_steer * back;
             assert!(

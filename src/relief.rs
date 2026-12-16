@@ -2,6 +2,7 @@
 //! roughness) as a sum of waves, and things built into it (speed bumps, humps, tables,
 //! potholes). Heights and slopes are worked out exactly, so the tires feel what's drawn.
 
+use crate::maths;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -43,7 +44,7 @@ impl Waves {
         }
         let g0 = roughness * 1e-6;
         let (low, high) = (1.0 / LONGEST, 1.0 / SHORTEST);
-        let ratio = (high / low).ln() / (WAVES - 1) as f32;
+        let ratio = maths::ln(high / low) / (WAVES - 1) as f32;
         let mut set = Set {
             along: [0.0; WAVES],
             across: [0.0; WAVES],
@@ -51,13 +52,13 @@ impl Waves {
             phase: [0.0; WAVES],
         };
         for k in 0..WAVES {
-            let n = low * (ratio * k as f32).exp();
+            let n = low * maths::exp(ratio * k as f32);
             // The band it stands for: n·ratio wide.
-            let amplitude = (2.0 * g0 * (n / 0.1).powi(-2) * n * ratio).sqrt();
+            let amplitude = (2.0 * g0 * maths::powi(n / 0.1, -2) * n * ratio).sqrt();
             let random = |i: u32| hash(seed.wrapping_mul(31).wrapping_add(k as u32 * 7 + i));
             let heading = random(1) * PI;
-            set.along[k] = n * heading.cos();
-            set.across[k] = n * heading.sin();
+            set.along[k] = n * maths::cos(heading);
+            set.across[k] = n * maths::sin(heading);
             set.amplitude[k] = amplitude;
             set.phase[k] = random(2);
         }
@@ -188,7 +189,7 @@ impl Feature {
             // cos² over its length.
             FeatureKind::Bump | FeatureKind::Hump => {
                 let k = PI / self.size;
-                let (sin, cos) = (k * ds).sin_cos();
+                let (sin, cos) = maths::sin_cos(k * ds);
                 (
                     self.height * cos * cos,
                     Vec2::new(-2.0 * self.height * k * sin * cos, 0.0),
@@ -211,12 +212,12 @@ impl Feature {
             // A bowl: cos² of the distance from its middle.
             FeatureKind::Pothole => {
                 let radius = self.size / 2.0;
-                let rho = ds.hypot(dc);
+                let rho = maths::hypot(ds, dc);
                 if rho >= radius {
                     return (0.0, Vec2::ZERO);
                 }
                 let k = PI / (2.0 * radius);
-                let (sin, cos) = (k * rho).sin_cos();
+                let (sin, cos) = maths::sin_cos(k * rho);
                 let along_rho = -2.0 * self.height * k * sin * cos;
                 let direction = Vec2::new(ds, dc) / rho.max(1e-6);
                 (self.height * cos * cos, direction * along_rho)
@@ -281,8 +282,14 @@ mod tests {
             let turns = i as f32 * 0.01237;
             let (sin, cos) = sin_cos_turns(turns);
             let angle = f64::from(turns) * std::f64::consts::TAU;
-            assert!((f64::from(sin) - angle.sin()).abs() < 1e-6, "sin {turns}");
-            assert!((f64::from(cos) - angle.cos()).abs() < 1e-6, "cos {turns}");
+            assert!(
+                (f64::from(sin) - maths::sin(angle)).abs() < 1e-6,
+                "sin {turns}"
+            );
+            assert!(
+                (f64::from(cos) - maths::cos(angle)).abs() < 1e-6,
+                "cos {turns}"
+            );
         }
     }
 
@@ -336,7 +343,7 @@ mod tests {
             let waves = Waves::new(roughness, 7);
             let n = 20_000;
             let sum: f32 = (0..n)
-                .map(|i| waves.at(i as f32 * 0.37, 0.5, 5.0).0.powi(2))
+                .map(|i| maths::powi(waves.at(i as f32 * 0.37, 0.5, 5.0).0, 2))
                 .sum();
             (sum / n as f32).sqrt()
         };

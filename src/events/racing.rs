@@ -2,6 +2,7 @@
 //! the race editor's), and a racer's name marked if they're an AI driver. (Everything
 //! else a race shows is the server's view: `race::shown`.)
 
+use crate::maths;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
@@ -58,7 +59,7 @@ pub fn spawn_gate(
     commands
         .spawn((
             Transform::from_xyz(at.x, base, at.y)
-                .with_rotation(Quat::from_rotation_y((-forward.x).atan2(-forward.y))),
+                .with_rotation(Quat::from_rotation_y(maths::atan2(-forward.x, -forward.y))),
             Visibility::default(),
         ))
         .with_children(|parent| {

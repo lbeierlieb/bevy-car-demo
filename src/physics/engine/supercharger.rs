@@ -19,6 +19,7 @@
 use super::hardware::{Compressor, Intercooler, Supercharger};
 use super::turbo::{self, CompressorPoint};
 use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, orifice_flow};
+use crate::maths;
 
 /// Specific heat of air (J/(kg·K)), and its isentropic exponent (γ - 1)/γ.
 const AIR_HEAT: f32 = 1005.0;
@@ -81,7 +82,7 @@ pub fn expected_charge(s: &Supercharger, intercooler: Option<&Intercooler>, boos
         // Pushed against the outlet's pressure: Δp over ρ·c_p.
         t + AIR_EXPONENT * t * (ratio - 1.0) * (1.0 + ROOTS_REHEAT)
     } else {
-        t + t * (ratio.powf(AIR_EXPONENT) - 1.0) / s.compressor.efficiency
+        t + t * (maths::powf(ratio, AIR_EXPONENT) - 1.0) / s.compressor.efficiency
     };
     Intercooler::cooled(intercooler, outlet)
 }

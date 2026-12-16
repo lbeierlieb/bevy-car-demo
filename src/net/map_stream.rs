@@ -24,6 +24,7 @@
 //! browser's `fetch` on the web (a promise), a closure in the tests (`MapFiles` puts one
 //! in). The rest is the same everywhere, so the native tests cover it.
 
+use crate::maths;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -447,7 +448,7 @@ enum Stage {
 
 /// How long to wait after a file failed `tries` times (s).
 fn backoff(tries: u32) -> f64 {
-    (FIRST_RETRY * 2f64.powi(tries.saturating_sub(1).min(16) as i32)).min(MOST_RETRY)
+    (FIRST_RETRY * maths::powi(2f64, tries.saturating_sub(1).min(16) as i32)).min(MOST_RETRY)
 }
 
 impl Stream {

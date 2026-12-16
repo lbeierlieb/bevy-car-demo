@@ -12,6 +12,7 @@
 //! welded rear flares), its vertices "v x y z" (millimetres) and triangles "t a b c tone"
 //! (vertices of the piece, the tone as in `color`).
 
+use crate::maths;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -380,7 +381,7 @@ fn shade(triangles: &[([Vec3; 3], u8)], angle: f32) -> Vec<[Vec3; 3]> {
         }
         i
     }
-    let cos = angle.cos();
+    let cos = maths::cos(angle);
     for group in edges.chunk_by(|e, f| e.0 == f.0) {
         let [(_, first), (_, second)] = *group else {
             continue;

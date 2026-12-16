@@ -10,6 +10,7 @@
 //! - Submenus open and close here (back is instant); back with none open, or the row
 //!   `view::LEAVE`, leaves the event (the game's own leaving, `lobby::leave`).
 
+use crate::maths;
 use std::collections::HashMap;
 
 use bevy::prelude::*;
@@ -382,7 +383,7 @@ fn table(ui: &mut egui::Ui, cells: &[Vec<(String, view::Rgba)>]) {
 fn slider_text(value: f32, step: f32, unit: &str) -> String {
     let decimals = (0..3)
         .find(|&d| {
-            let scaled = step * 10f32.powi(d);
+            let scaled = step * maths::powi(10f32, d);
             (scaled - scaled.round()).abs() < 1e-3
         })
         .unwrap_or(3) as usize;

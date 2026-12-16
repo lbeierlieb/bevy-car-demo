@@ -9,6 +9,7 @@
 //! gearbox bolts to engines of its bellhousing pattern (or through an adapter plate, see
 //! `Catalogue::bolting`).
 
+use crate::maths;
 use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
@@ -248,7 +249,7 @@ pub struct RollBars {
 impl RollBars {
     /// The roll stiffness bar `bar` (in `sizes`) gives the axle (N·m per degree).
     pub fn stiffness(&self, bar: usize) -> f32 {
-        self.rate * (f32::from(self.sizes[bar]) / 20.0).powi(4)
+        self.rate * maths::powi(f32::from(self.sizes[bar]) / 20.0, 4)
     }
 
     /// A bar (in `sizes`) by its diameter and stiffness.

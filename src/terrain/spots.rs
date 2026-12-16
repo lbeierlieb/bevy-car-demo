@@ -4,6 +4,7 @@
 //! `Terrain::road_from`).
 
 use super::*;
+use crate::maths;
 
 /// Where the cars start: they're placed on the nearest paved road, facing along it in the
 /// direction closest to the heading. Not part of the map: the server says where (by
@@ -38,7 +39,7 @@ impl Spawn {
     /// The heading as a direction in the map frame (x east, z south).
     fn direction(&self) -> Option<Vec2> {
         let h = self.heading?.to_radians();
-        Some(Vec2::new(h.sin(), -h.cos()))
+        Some(Vec2::new(maths::sin(h), -maths::cos(h)))
     }
 }
 
@@ -127,7 +128,7 @@ impl Terrain {
             while spawns.len() < count && next <= travelled + length {
                 let along = pair[0].lerp(pair[1], (next - travelled) / length);
                 let facing = (pair[0] - pair[1]) / length;
-                spawns.push((along, (-facing.x).atan2(-facing.y)));
+                spawns.push((along, maths::atan2(-facing.x, -facing.y)));
                 next += spacing;
             }
             travelled += length;
@@ -176,13 +177,13 @@ impl Terrain {
         {
             // (Right of the centreline as seen along the points.)
             let right = Vec2::new(-along.y, along.x);
-            return Some((point + place * right, (-facing.x).atan2(-facing.y)));
+            return Some((point + place * right, maths::atan2(-facing.x, -facing.y)));
         }
         let right = Vec2::new(-facing.y, facing.x);
         let lane = (crate::lanes::oneway_through(road, road.width))
             .or_else(|| crate::traffic::network::lane_offset(road.width))
             .unwrap_or(0.0);
-        Some((point + lane * right, (-facing.x).atan2(-facing.y)))
+        Some((point + lane * right, maths::atan2(-facing.x, -facing.y)))
     }
 
     /// The point on a paved road nearest to `p`, the road's direction there (on a one-way
@@ -440,7 +441,7 @@ mod tests {
         // At the spawn point (Gerach), facing along the spawn heading.
         assert!(spawns[0].0.distance(spawn.at) < 30.0);
         for (p, yaw) in &spawns {
-            let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+            let facing = Vec2::new(-maths::sin(*yaw), -maths::cos(*yaw));
             assert!(
                 facing.dot(spawn.direction().unwrap()) > 0.5,
                 "facing {facing} at {p}"
@@ -466,7 +467,7 @@ mod tests {
                 let (spot, yaw) = terrain.drive_spot(Vec2::new(x, z), heading).unwrap();
                 assert!(on_road(spot), "{spot} isn't on a road");
                 assert!(terrain.inside(spot.x, spot.y));
-                let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+                let facing = Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
                 assert!(
                     facing.dot(heading) >= 0.0,
                     "facing {facing}, heading {heading}"

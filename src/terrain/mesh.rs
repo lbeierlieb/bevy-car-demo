@@ -4,6 +4,7 @@
 
 use super::format::class::*;
 use super::*;
+use crate::maths;
 
 /// Accumulates flat-shaded, vertex-coloured triangles.
 #[derive(Default, Clone)]
@@ -137,7 +138,7 @@ const MOST_GREEN: f32 = 0.05;
 pub(super) fn tinted(color: [f32; 4], [light, green]: [i8; 2]) -> [f32; 4] {
     let stops = (f32::from(light) / super::format::tint::LIGHT as f32 * TINT_LIGHT)
         .clamp(-MOST_LIGHT, MOST_LIGHT);
-    let c = Vec3::from_slice(&color[..3]) * stops.exp2();
+    let c = Vec3::from_slice(&color[..3]) * maths::exp2(stops);
     let shift = (f32::from(green) / super::format::tint::GREEN as f32 * TINT_GREEN)
         .clamp(-MOST_GREEN, MOST_GREEN);
     // (g − r) / sum grows by `shift` when g gains and r loses half of it times the sum.
@@ -229,7 +230,7 @@ mod tests {
             for green in [-128i8, -10, 0, 10, 127] {
                 let t = tinted(color, [light, green]);
                 assert!(t.iter().all(|v| (0.0..=1.0).contains(v)), "{t:?}");
-                assert!((t[2] / color[2]).log2().abs() <= MOST_LIGHT + 1e-5);
+                assert!(maths::log2(t[2] / color[2]).abs() <= MOST_LIGHT + 1e-5);
                 let shift = greenness(t) - greenness(color);
                 assert!(shift.abs() <= MOST_GREEN + 1e-5, "{shift}");
                 assert_eq!(shift > 1e-6, green > 0, "{light} {green}");

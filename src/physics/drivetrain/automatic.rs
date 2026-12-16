@@ -17,6 +17,7 @@
 //! nearest gear that lands above it.
 
 use super::*;
+use crate::maths;
 
 /// The lever's positions, from the front: P, R, N, D, S, and M on a dual-clutch gearbox.
 /// Shift up moves it one towards S (M), shift down one towards P (user's decision: up is
@@ -151,7 +152,7 @@ pub fn converter(a: &Automatic, we: f32, wt: f32) -> (f32, f32) {
     if wt <= we {
         // The turbine standing or turning backwards counts as stalled.
         let ratio = if we > 0.0 { (wt / we).max(0.0) } else { 1.0 };
-        let impeller = (we * RPM / a.capacity).powi(2) * share(ratio);
+        let impeller = maths::powi(we * RPM / a.capacity, 2) * share(ratio);
         let multiplied = if ratio < a.coupling {
             a.stall_ratio - (a.stall_ratio - 1.0) * ratio / a.coupling
         } else {
@@ -160,7 +161,7 @@ pub fn converter(a: &Automatic, we: f32, wt: f32) -> (f32, f32) {
         (impeller, impeller * multiplied)
     } else {
         let ratio = (we / wt).max(0.0);
-        let back = OVERRUN * (wt * RPM / a.capacity).powi(2) * share(ratio);
+        let back = OVERRUN * maths::powi(wt * RPM / a.capacity, 2) * share(ratio);
         (-back, -back)
     }
 }

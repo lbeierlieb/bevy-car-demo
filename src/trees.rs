@@ -7,6 +7,7 @@
 //! per terrain chunk, so a whole forest costs a few draw calls: a mesh of their own
 //! (`TreeMesh`), whose vertices say how they sway in the wind (`wind::SwayMaterial`).
 
+use crate::maths;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
@@ -589,7 +590,7 @@ const SIDES: usize = 5;
 fn ring(centre: Vec3, y: f32, radius: f32, turn: f32) -> [Vec3; SIDES] {
     std::array::from_fn(|k| {
         let a = turn + k as f32 * TAU / SIDES as f32;
-        centre + Vec3::new(radius * a.cos(), y, radius * a.sin())
+        centre + Vec3::new(radius * maths::cos(a), y, radius * maths::sin(a))
     })
 }
 
@@ -597,7 +598,7 @@ fn ring(centre: Vec3, y: f32, radius: f32, turn: f32) -> [Vec3; SIDES] {
 fn trunk(mesh: &mut FlatMesh, ground: Vec3, height: f32, radius: f32, turn: f32) {
     let corner = |k: usize, y: f32| {
         let a = turn + k as f32 * TAU / 3.0;
-        ground + Vec3::new(radius * a.cos(), y, radius * a.sin())
+        ground + Vec3::new(radius * maths::cos(a), y, radius * maths::sin(a))
     };
     for k in 0..3 {
         let (b0, b1) = (corner(k, -0.5), corner(k + 1, -0.5));

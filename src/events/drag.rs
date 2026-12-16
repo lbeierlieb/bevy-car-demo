@@ -12,6 +12,7 @@
 //! to leaving the start beam (negative: a red light), the elapsed times from leaving it.
 //! A red light loses (both: whoever left first); otherwise the first over the line wins.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::race::{AiDriver, Cars, DIFFICULTIES, known_trims};
@@ -103,7 +104,7 @@ impl Strip {
     /// degrees), or what's wrong with it.
     pub fn resolve(terrain: &Terrain, at: Vec2, heading: f32) -> Result<Self, String> {
         let h = heading.to_radians();
-        let forward = Vec2::new(h.sin(), -h.cos());
+        let forward = Vec2::new(maths::sin(h), -maths::cos(h));
         let way = terrain.road_from(at, forward, QUARTER + SHUTDOWN);
         let Some(&(start, _)) = way.first() else {
             return Err("no road for its strip".into());
@@ -213,7 +214,7 @@ impl Strip {
         let (start, way) = self.point(0.0);
         let right = Vec2::new(-way.y, way.x);
         let at = start + right * self.lane_offset(lane) + way * (front_z - ROLLOUT);
-        (at, (-way.x).atan2(-way.y))
+        (at, maths::atan2(-way.x, -way.y))
     }
 
     /// Where `car`'s front axle is along the strip (m from the start beam).

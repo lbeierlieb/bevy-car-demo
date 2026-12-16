@@ -2,6 +2,7 @@
 //! (`ArmGeometry::side_swing`) says against what the springs of a braking and a pulling
 //! car do, measured against the same car with no side view.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::aero::gear_for;
@@ -115,7 +116,7 @@ fn pitched(setup: CarSetup, kmh: f32, brake: f32) -> Pitched {
         let t = |i: usize| (car.corners[i].travel + car.corners[i + 1].travel) / 2.0;
         [t(0), t(2)]
     };
-    let pitch = |car: &Car| (car.body.rotation * Vec3::NEG_Z).y.asin().to_degrees();
+    let pitch = |car: &Car| maths::asin((car.body.rotation * Vec3::NEG_Z).y).to_degrees();
     // Settling from where it was put down (three seconds), the throttle holding the
     // speed.
     for _ in 0..3 * steps {

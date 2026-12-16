@@ -1,6 +1,7 @@
 //! A streamed map against the whole one: Gerach split, every chunk answering as the whole
 //! map with its group and those round it here; damaged files; sizes and memory.
 
+use crate::maths;
 use std::sync::LazyLock;
 
 use super::*;
@@ -146,7 +147,7 @@ fn bits(b: &Upright) -> [u32; 7] {
 fn obstacles_near(terrain: &Terrain, p: Vec2, reach: f32) -> Vec<[u32; 7]> {
     (terrain.obstacles.near(p, reach))
         .filter(|b| {
-            let (sin, cos) = b.angle.sin_cos();
+            let (sin, cos) = maths::sin_cos(b.angle);
             let r = Vec2::new(
                 b.half.x * cos.abs() + b.half.y * sin.abs(),
                 b.half.x * sin.abs() + b.half.y * cos.abs(),

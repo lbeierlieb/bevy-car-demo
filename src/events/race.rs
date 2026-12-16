@@ -15,6 +15,7 @@
 //! `FINISH_GRACE` to finish. A time trial's times go on the server's list of best times
 //! (for the session), per route and traffic, each with the car it was driven in.
 
+use crate::maths;
 use std::cmp::Ordering;
 
 use bevy::prelude::*;
@@ -56,7 +57,7 @@ impl GridSpot {
     /// The way it faces in the map frame (x east, z south).
     pub fn forward(&self) -> Vec2 {
         let h = self.heading.to_radians();
-        Vec2::new(h.sin(), -h.cos())
+        Vec2::new(maths::sin(h), -maths::cos(h))
     }
 
     /// The yaw a car standing on it has.
@@ -66,7 +67,9 @@ impl GridSpot {
 
     /// The heading (compass degrees, 0..360) of a direction in the map frame.
     pub fn heading_of(forward: Vec2) -> f32 {
-        forward.x.atan2(-forward.y).to_degrees().rem_euclid(360.0)
+        maths::atan2(forward.x, -forward.y)
+            .to_degrees()
+            .rem_euclid(360.0)
     }
 }
 
@@ -184,7 +187,7 @@ impl Gate {
 }
 
 fn yaw(forward: Vec2) -> f32 {
-    (-forward.x).atan2(-forward.y)
+    maths::atan2(-forward.x, -forward.y)
 }
 
 /// A gate faces the way the line goes over this far before and after it (m).

@@ -5,6 +5,7 @@
 //! driver a `Shifter` that picks the gear by its own shift points and turns the force the
 //! car needs at the wheels into rpm and load.
 
+use crate::maths;
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::{Arc, Mutex};
@@ -437,8 +438,8 @@ impl Shifter {
         } else {
             (p.engine_torque(self.gear, force) / p.torque_at(self.rpm).max(1.0)).clamp(0.0, 1.0)
         };
-        self.rpm += (target - self.rpm) * (1.0 - (-dt / RPM_LAG).exp());
-        self.load += (load - self.load) * (1.0 - (-dt / LOAD_LAG).exp());
+        self.rpm += (target - self.rpm) * (1.0 - maths::exp(-dt / RPM_LAG));
+        self.load += (load - self.load) * (1.0 - maths::exp(-dt / LOAD_LAG));
         if p.turbo_limit > 0.0 {
             let spin = TURBO_SHARE * p.turbo_limit * (self.rpm / p.redline).min(1.0).sqrt();
             let target = spin * (0.15 + 0.85 * self.load);
@@ -447,7 +448,7 @@ impl Shifter {
             } else {
                 SPOOL_DOWN
             };
-            self.turbo += (target - self.turbo) * (1.0 - (-dt / lag).exp());
+            self.turbo += (target - self.turbo) * (1.0 - maths::exp(-dt / lag));
         }
     }
 
@@ -491,7 +492,7 @@ mod tests {
         let mut speed = 0.0;
         let mut gear = shifter.gear;
         for i in 0..(seconds / dt) as usize {
-            let wanted = 1.4 * (1.0 - (speed / top).powi(4));
+            let wanted = 1.4 * (1.0 - maths::powi(speed / top, 4));
             let a = wanted.min(shifter.most_acceleration(mass, speed, grade));
             let before = speed;
             speed = (speed + a * dt).max(0.0);

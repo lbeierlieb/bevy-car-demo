@@ -7,6 +7,7 @@
 //! village's many streets few.
 
 use super::*;
+use crate::maths;
 use crate::terrain::RoadClass;
 
 /// How busy a kind of road is (`Edge::class`, and whether it's a carriageway).
@@ -77,7 +78,7 @@ pub(super) fn level(hour: f64, busy: Busy) -> f32 {
         .map(|&(peak, width, height)| {
             // Round the clock: the nearest way to the peak.
             let d = (hour - peak + 12.0).rem_euclid(24.0) - 12.0;
-            height * (-0.5 * (d / width).powi(2)).exp()
+            height * maths::exp(-0.5 * maths::powi(d / width, 2))
         })
         .sum();
     day + rush * busy.rush()

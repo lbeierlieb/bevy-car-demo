@@ -2,6 +2,7 @@
 //! placed and held only where the map round it is here, files that don't come or read
 //! asked for again, the files over real HTTP.
 
+use crate::maths;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -116,7 +117,7 @@ fn motorway(terrain: &Terrain) -> Vec<Vec2> {
 /// The yaw facing from `a` to `b` (`car::heading`'s).
 fn yaw(a: Vec2, b: Vec2) -> f32 {
     let d = b - a;
-    (-d.x).atan2(-d.y)
+    maths::atan2(-d.x, -d.y)
 }
 
 /// Where a test driver is along a path, and the gear it last shifted at (and when).

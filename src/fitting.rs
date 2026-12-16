@@ -1610,6 +1610,7 @@ mod tests {
     use crate::car::CarSetup;
     use crate::catalogue::builtin;
     use crate::items::{Panel, Seat};
+    use crate::maths;
     use crate::net::wire::{decode, encode};
     use crate::physics::engine::parts::Fitted;
 
@@ -2022,8 +2023,14 @@ mod tests {
                 new.valving.force(new.damping, speed) / old.valving.force(old.damping, speed);
             let bump =
                 new.valving.force(new.damping, -speed) / old.valving.force(old.damping, -speed);
-            assert!((rebound - DAMPER_CLICK.powi(3)).abs() < 1e-4, "{rebound}");
-            assert!((bump - DAMPER_CLICK.powi(-2)).abs() < 1e-4, "{bump}");
+            assert!(
+                (rebound - maths::powi(DAMPER_CLICK, 3)).abs() < 1e-4,
+                "{rebound}"
+            );
+            assert!(
+                (bump - maths::powi(DAMPER_CLICK, -2)).abs() < 1e-4,
+                "{bump}"
+            );
         }
         assert_eq!(before.rear.valving, after.rear.valving);
         // Not past the clicks.

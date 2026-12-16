@@ -6,6 +6,7 @@
 //! in_lot`, the network). Where cars may be put on one: `Terrain::lot_spots`.
 
 use super::*;
+use crate::maths;
 
 /// Spots for cars on a lot (`Terrain::lot_spots`): this far apart along the lot (rows, m)
 /// and across it (side by side, m), each car's middle this far inside the lot at least,
@@ -181,7 +182,7 @@ impl Terrain {
             }
         }
         spots.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
-        let yaw = (-along.x).atan2(-along.y);
+        let yaw = maths::atan2(-along.x, -along.y);
         spots.into_iter().map(|p| (p, yaw)).collect()
     }
 

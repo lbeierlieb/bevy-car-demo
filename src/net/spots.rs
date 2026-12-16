@@ -2,6 +2,7 @@
 //! event's players' by its marker (`car_spots`, `lane_spots`), in the lanes or on a
 //! parking lot, whichever is nearer.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::protocol::PlayerId;
@@ -110,7 +111,7 @@ fn lane_candidates(network: &Network, start: Vec2, range: f32) -> Vec<(Vec2, f32
                 let p = lane.point(s);
                 if p.distance(start) < range {
                     let d = lane.direction(s);
-                    candidates.push((p, (-d.x).atan2(-d.y)));
+                    candidates.push((p, maths::atan2(-d.x, -d.y)));
                 }
                 s += SPACING;
             }

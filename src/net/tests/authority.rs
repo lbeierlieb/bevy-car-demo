@@ -1,6 +1,7 @@
 //! The server in charge of every car: driving, prediction, meeting other cars, putting cars back, filling up, the rescue.
 
 use super::*;
+use crate::maths;
 
 #[test]
 fn the_server_drives_a_players_car_as_they_do() {
@@ -11,9 +12,9 @@ fn the_server_drives_a_players_car_as_they_do() {
     for frame in 0..900 {
         let t = frame as f32 * FRAME as f32;
         let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
-        wheel.throttle = Some(0.5 + 0.5 * (t * 0.8).sin());
-        wheel.brake = Some((2.0 * ((t * 1.3).sin() - 0.8)).max(0.0));
-        wheel.steer = Some(0.3 * (t * 0.6).sin());
+        wheel.throttle = Some(0.5 + 0.5 * maths::sin(t * 0.8));
+        wheel.brake = Some((2.0 * (maths::sin(t * 1.3) - 0.8)).max(0.0));
+        wheel.steer = Some(0.3 * maths::sin(t * 0.6));
         wheel.shift_up = frame == 200 || frame == 400;
         run(&mut [&mut server, &mut anna], 1);
     }
@@ -634,7 +635,7 @@ fn carried_at(rate: f64) {
     }
     let terrain = Terrain::baked();
     let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
-    let at = spawn + 60.0 * Vec2::new(yaw.cos(), -yaw.sin());
+    let at = spawn + 60.0 * Vec2::new(maths::cos(yaw), -maths::sin(yaw));
     let listener = LoopbackListener::default();
     let mut server = app_on(terrain.clone());
     let mut host = Server::new(listener.clone()).with_spawn(Spawn { at, heading: None });
@@ -937,7 +938,7 @@ fn a_parked_car_stops_a_car_here_and_on_the_server() {
             ServerPlugin,
         ))
         .insert_resource(there);
-    let yaw = (-forward.x).atan2(-forward.y);
+    let yaw = maths::atan2(-forward.x, -forward.y);
     let mut anna = player_facing(listener.connect(), "Anna", (start, yaw), Terrain::baked());
     anna.add_plugins((crate::obstacles::ObstaclesPlugin, ParkedPlugin));
     teleport(&mut anna, |car| {
@@ -1027,7 +1028,7 @@ fn a_car_driven_into_the_train_stops_here_and_on_the_server() {
     server
         .add_plugins((crate::obstacles::ObstaclesPlugin, RailPlugin, ServerPlugin))
         .insert_resource(Server::new(listener.clone()).with_clock(clock));
-    let yaw = (-towards.x).atan2(-towards.y);
+    let yaw = maths::atan2(-towards.x, -towards.y);
     let mut anna = player_facing(listener.connect(), "Anna", (start, yaw), Terrain::baked());
     anna.add_plugins((crate::obstacles::ObstaclesPlugin, RailPlugin));
     teleport(&mut anna, |car| {

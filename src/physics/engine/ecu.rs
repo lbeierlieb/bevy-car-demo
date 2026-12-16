@@ -11,6 +11,7 @@ use super::{
     AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, SLOPE_STEP, STOICHIOMETRIC, SUBSTEPS,
     intake_area, orifice_flow,
 };
+use crate::maths;
 
 /// Opening of the idle air valve with the engine at its idle speed, and the controller's
 /// gains on the speed error (per rpm, and per rpm·s).
@@ -72,7 +73,7 @@ const KNOCK_NOISE: f32 = 3.0;
 const MAP_LEAST: f32 = 1e3;
 /// A narrowband sensor's output (V): about 0.1 lean, 0.8 rich, switching at λ = 1.
 fn narrowband_volts(lambda: f32) -> f32 {
-    0.45 + 0.4 * ((1.0 - lambda) / 0.01).tanh()
+    0.45 + 0.4 * maths::tanh((1.0 - lambda) / 0.01)
 }
 
 /// What an ECU's hardware can do: how many cylinders it fires, whether it switches cams
@@ -229,7 +230,7 @@ impl KnockControl {
 /// The engine's own mechanical noise at the knock sensor, as degrees of knock that would
 /// ring as loud: it grows with the square of the revs.
 fn engine_noise(rpm: f32) -> f32 {
-    KNOCK_NOISE * (rpm / 7000.0).powi(2)
+    KNOCK_NOISE * maths::powi(rpm / 7000.0, 2)
 }
 
 /// An ECU: speed-density fuelling from rpm, manifold pressure and intake air temperature,

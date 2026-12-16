@@ -4,6 +4,7 @@
 //! fingerprint and the `Bytes` reader.
 
 use super::*;
+use crate::maths;
 
 /// What a baked file may hold, so a damaged one (a server's map may be anything) can't
 /// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 155 MB),
@@ -213,7 +214,7 @@ impl Terrain {
             // A colour: whether tagged, then sRGB.
             let mut colour = || -> Result<Option<[f32; 4]>, String> {
                 let [tagged, red, green, blue] = r.array()?;
-                let linear = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+                let linear = |c: u8| maths::powf(f32::from(c) / 255.0, 2.2);
                 Ok((tagged == 1).then(|| [linear(red), linear(green), linear(blue), 1.0]))
             };
             let (roof_colour, wall_colour) = (colour()?, colour()?);

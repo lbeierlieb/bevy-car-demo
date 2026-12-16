@@ -1286,6 +1286,8 @@ mod missing;
 #[cfg(test)]
 mod pops;
 #[cfg(test)]
+mod same_bits;
+#[cfg(test)]
 mod shifting;
 #[cfg(test)]
 mod wheel_loop;
@@ -1420,7 +1422,7 @@ mod all_wheel_drive {
             half: Vec2::new(0.5, 10.0),
             bottom: -5.0,
             top: 10.0,
-            angle: forward.y.atan2(forward.x),
+            angle: crate::maths::atan2(forward.y, forward.x),
         };
         terrain.obstacles = Obstacles::new(vec![wall], 8.0);
         car.warm_tires();

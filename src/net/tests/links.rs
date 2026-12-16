@@ -1,6 +1,7 @@
 //! Bad links (late, flaky, bursty) and other cars watched over them.
 
 use super::*;
+use crate::maths;
 
 /// A link that hands over what came in with the datagrams first (states and traffic
 /// overtaking the stream, as they may on the internet).
@@ -159,8 +160,8 @@ fn over_bad_wifi_the_server_keeps_correcting_our_car() {
     for frame in 0..2400 {
         let t = frame as f32 * FRAME as f32;
         let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
-        wheel.throttle = Some((0.2 + 0.8 * (t * 0.8).sin()).max(0.0));
-        wheel.steer = Some(0.4 * (t * 0.5).sin());
+        wheel.throttle = Some((0.2 + 0.8 * maths::sin(t * 0.8)).max(0.0));
+        wheel.steer = Some(0.4 * maths::sin(t * 0.5));
         run(&mut [&mut server, &mut anna], 1);
         coasted |= car(&mut anna)
             .drivetrain
@@ -323,7 +324,7 @@ fn a_server_that_stalled_catches_up_with_our_inputs() {
         let t = frame as f32 * FRAME as f32;
         let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
         wheel.throttle = Some(0.5);
-        wheel.steer = Some(0.15 * (t * 0.7).sin());
+        wheel.steer = Some(0.15 * maths::sin(t * 0.7));
         // (The server's report is begun afresh every 10 s, at a frame of its own here.)
         frame += match frame {
             60 => {
@@ -440,7 +441,7 @@ fn a_way_getting_quicker_moves_the_offset_without_pulling_our_car_back() {
         let t = frame as f32 * FRAME as f32;
         let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
         wheel.throttle = Some(0.5);
-        wheel.steer = Some(0.15 * (t * 0.7).sin());
+        wheel.steer = Some(0.15 * maths::sin(t * 0.7));
         run(&mut [&mut server, &mut anna], 1);
         let now = timing(&mut server);
         if now.0 < last.0 {
@@ -508,8 +509,8 @@ impl Bounce {
 type Posed = (f64, Vec3, Quat, Motion);
 
 fn pitch_roll(rotation: Quat) -> (f32, f32) {
-    let pitch = (rotation * Vec3::NEG_Z).y.asin().to_degrees();
-    let roll = (rotation * Vec3::X).y.asin().to_degrees();
+    let pitch = maths::asin((rotation * Vec3::NEG_Z).y).to_degrees();
+    let roll = maths::asin((rotation * Vec3::X).y).to_degrees();
     (pitch, roll)
 }
 
@@ -555,7 +556,7 @@ fn watched<L: link::Link + 'static>(
     with.trust_placements = true;
     server.add_plugins(ServerPlugin).insert_resource(with);
     // Anna stands 12 m to the side.
-    let side = start + Vec2::new(yaw.cos(), -yaw.sin()) * 12.0;
+    let side = start + Vec2::new(maths::cos(yaw), -maths::sin(yaw)) * 12.0;
     let mut anna = player_facing(
         link(listener.connect()),
         "Anna",
@@ -594,7 +595,15 @@ fn watched<L: link::Link + 'static>(
             Drive::Straight => (0.0, 1.0, 0.0),
             Drive::Fast if frame < 90 => (0.5, 0.0, 0.0),
             Drive::Fast => (0.0, 1.0, 0.0),
-            Drive::Slalom => (0.6, 0.0, if t < 2.0 { 0.0 } else { 0.25 * (t * 3.0).sin() }),
+            Drive::Slalom => (
+                0.6,
+                0.0,
+                if t < 2.0 {
+                    0.0
+                } else {
+                    0.25 * maths::sin(t * 3.0)
+                },
+            ),
             Drive::Gerach => {
                 // Flat out to 20 m/s, hard on the brake down to 9, and again; aiming
                 // at the road 12 m ahead.

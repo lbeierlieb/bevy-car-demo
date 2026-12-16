@@ -27,12 +27,18 @@ impl Drop for NoSpan {
     fn drop(&mut self) {}
 }
 
+// The standard library's sines, exponentials and powers (`clippy.toml`) are allowed only in
+// the modules that draw, sound, edit or take input, never in what makes a car's state:
+// everywhere else they go through `maths`, the same bits on every platform.
+#[allow(clippy::disallowed_methods)]
 pub mod alignment;
+#[allow(clippy::disallowed_methods)]
 pub mod audio;
 pub mod backdrop;
 pub mod blended;
 pub mod body;
 pub mod buildings;
+#[allow(clippy::disallowed_methods)]
 pub mod camera;
 pub mod car;
 pub mod cargo;
@@ -40,46 +46,62 @@ pub mod catalogue;
 pub mod chassis;
 pub mod chat;
 pub mod cockpit;
+#[allow(clippy::disallowed_methods)]
 pub mod crops;
 #[cfg(server)]
 pub mod db;
 pub mod dealers;
+#[allow(clippy::disallowed_methods)]
 pub mod debug;
+#[allow(clippy::disallowed_methods)]
 pub mod delineators;
+#[allow(clippy::disallowed_methods)]
 pub mod dyno;
 pub mod ecu_ui;
 #[cfg(editors)]
+#[allow(clippy::disallowed_methods)]
 pub mod editor;
 pub mod events;
 pub mod fences;
 pub mod fitting;
+#[allow(clippy::disallowed_methods)]
 pub mod garage;
 pub mod gas;
 pub mod grade;
 pub mod graphics;
 pub mod heli;
 pub mod help;
+#[allow(clippy::disallowed_methods)]
 pub mod hud;
+#[allow(clippy::disallowed_methods)]
 pub mod icon;
+#[allow(clippy::disallowed_methods)]
 pub mod input;
 pub mod items;
 pub mod lanes;
 pub mod lanterns;
 pub mod laptop;
 pub mod local_time;
+#[allow(clippy::disallowed_methods)]
 pub mod logs;
 pub mod looks;
+#[allow(clippy::disallowed_methods)]
 pub mod map;
+#[allow(clippy::disallowed_methods)]
 pub mod markings;
+pub mod maths;
 pub mod mechanicals;
+#[allow(clippy::disallowed_methods)]
 pub mod menu;
 pub mod name_tags;
 pub mod net;
 pub mod night;
 pub mod obstacles;
 pub mod online;
+#[allow(clippy::disallowed_methods)]
 pub mod osm;
 pub mod owned;
+#[allow(clippy::disallowed_methods)]
 pub mod paint;
 pub mod physics;
 #[cfg(editors)]
@@ -88,15 +110,20 @@ pub mod rail;
 pub mod relief;
 pub mod rumble;
 pub mod saved;
+#[allow(clippy::disallowed_methods)]
 pub mod scene;
 pub mod scenery;
+#[allow(clippy::disallowed_methods)]
 pub mod shops;
 #[cfg(all(feature = "shot", not(target_arch = "wasm32")))]
+#[allow(clippy::disallowed_methods)]
 pub mod shot;
 pub mod sim;
+#[allow(clippy::disallowed_methods)]
 pub mod sky;
 pub mod snapshot;
 pub mod spec;
+#[allow(clippy::disallowed_methods)]
 pub mod spray;
 pub mod storage;
 pub mod terrain;
@@ -110,11 +137,13 @@ pub mod tunes;
 pub mod ui;
 pub mod visuals;
 pub mod wading;
+#[allow(clippy::disallowed_methods)]
 pub mod wake;
 pub mod watching;
 pub mod water;
 pub mod wheel_base;
 pub mod wheels;
+#[allow(clippy::disallowed_methods)]
 pub mod wind;
 pub mod workshop;
 

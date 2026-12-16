@@ -1,6 +1,7 @@
 //! Tractors (`tractor.rs`): rare, on country roads among fields and never on the
 //! motorway, slow; the cars pass them.
 
+use crate::maths;
 use std::collections::HashSet;
 
 use super::*;
@@ -255,7 +256,7 @@ fn a_tractors_route(network: &Network, leg: Leg, length: f32, rng: &mut Rng) -> 
         }
         let weights = ways
             .iter()
-            .map(|way| network.edges[way.edge as usize].width.powi(2));
+            .map(|way| maths::powi(network.edges[way.edge as usize].width, 2));
         let next = ways[rng.pick(weights)];
         ahead += network.lane(next).length();
         route.push(next);

@@ -5,6 +5,7 @@
 use super::handling::cornering_heat_with;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
+use crate::maths;
 use crate::physics::tire::{BURST, RACE, STREET};
 use crate::terrain::Terrain;
 
@@ -123,7 +124,7 @@ fn a_flat_grips_between_a_tire_and_a_rim() {
         for _ in 0..(3.0 / STEP) as usize {
             step_car(&mut car, &terrain, STEP);
             if let Some(c) = car.corners[0].contact {
-                grip = grip.max(c.tire.fx.hypot(c.tire.fy) / c.load);
+                grip = grip.max(maths::hypot(c.tire.fx, c.tire.fy) / c.load);
             }
         }
         (car.forward_speed(), grip)

@@ -10,6 +10,7 @@
 //! its lane's middle, and brakes to a stop past the finish. How good it is at each of
 //! those is its difficulty's (`LEVELS`).
 
+use crate::maths;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -247,8 +248,8 @@ impl Driver {
         let (along, right) = self.strip.along(position);
         let (_, way) = self.strip.point(along);
         let off = right - self.strip.lane_offset(self.lane);
-        let facing = way.dot(left).atan2(way.dot(forward));
-        let back = (CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan();
+        let facing = maths::atan2(way.dot(left), way.dot(forward));
+        let back = maths::atan(CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED));
         let wheel = facing + back - YAW_DAMPING * car.body.angular_velocity.y;
         input.steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
 

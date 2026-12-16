@@ -19,6 +19,7 @@
 //! junctions don't use (a crossing's for people on foot: there are none, user's decision)
 //! always show green.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::junctions::Entrance;
@@ -452,7 +453,7 @@ fn draw(
     let housing = meshes.add(Cuboid::new(HEAD.x, HEAD.y, HEAD.z));
     let lamp = meshes.add(Cylinder::new(LAMP, 0.04));
     for head in &signalling.heads {
-        let turn = Quat::from_rotation_y(head.facing.x.atan2(head.facing.y));
+        let turn = Quat::from_rotation_y(maths::atan2(head.facing.x, head.facing.y));
         commands
             .spawn((
                 SignalHead {

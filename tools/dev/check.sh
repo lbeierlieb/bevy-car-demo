@@ -3,7 +3,8 @@
 # usage: check.sh [full|quick|fix]
 #   full (default): quick, then clippy native (with and without the `shot` feature, the
 #          library with `profile`, the game without default features as the Nix packages
-#          build it) and wasm (`-D warnings`), then all tests.
+#          build it) and wasm (`-D warnings`), then all tests, and `sim::same_bits` built
+#          for the web under node (the physics must give the native bits).
 #   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
 #          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
@@ -116,6 +117,13 @@ if [ "$MODE" = full ]; then
     # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.
     RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}" cargo test --profile release-dev ||
         fail "tests" "run one: cargo test --profile release-dev <name>"
+    step "The physics' bits on the web (sim::same_bits under node)"
+    # The native run is in the tests above; this one must end in the same hash.
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+        cargo test --profile release-dev --target wasm32-unknown-unknown --lib same_bits ||
+        fail "the web's physics differs from the native (or the test failed)" \
+            "std's sines, exponentials or powers in a car's step? they go through crate::maths" \
+            "(see \"Server authority\" in src/net/CLAUDE.md)"
 fi
 
 printf '\nAll %s checks passed in %d s.\n' "$MODE" $((SECONDS - START))

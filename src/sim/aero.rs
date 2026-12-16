@@ -8,6 +8,7 @@ use super::{AIR_DENSITY, Air, CHASSIS_HZ, step_car, step_car_in};
 use crate::car::{Car, CarSetup};
 use crate::catalogue::builtin;
 use crate::items::{Kind, Panel};
+use crate::maths;
 use crate::terrain::Terrain;
 
 /// The formula car as it leaves the factory.
@@ -105,7 +106,8 @@ pub(super) fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balan
             // The steering's own angle (the front wheels' differ by the Ackermann).
             let steer = (car.controls.steer * car.setup.max_steer).to_degrees();
             let axle = |i: usize| {
-                (car.corners[i].slips[1].atan() + car.corners[i + 1].slips[1].atan()).to_degrees()
+                (maths::atan(car.corners[i].slips[1]) + maths::atan(car.corners[i + 1].slips[1]))
+                    .to_degrees()
                     / 2.0
             };
             let geometry = (wheelbase * yaw / forward.max(1.0)).to_degrees();

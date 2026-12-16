@@ -14,6 +14,7 @@
 //! and towers from `LIT` up: one mesh for the map, not fogged, lit at night and blinking
 //! all in step as the German "BNK" synchronises them ("Feuer W, rot", `BLINK`).
 
+use crate::maths;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -639,7 +640,7 @@ fn dish(mesh: &mut FlatMesh, f: &Frame, l: f32, w: f32, y: f32, r: f32) {
     let sides = 8;
     let at = |k: usize| {
         let a = k as f32 * std::f32::consts::TAU / sides as f32;
-        c + (u * a.cos() + v * a.sin()) * r
+        c + (u * maths::cos(a) + v * maths::sin(a)) * r
     };
     let back = c - out * r * 0.5;
     for k in 0..sides {
@@ -667,7 +668,7 @@ fn clock(mesh: &mut FlatMesh, f: &Frame, w: f32, up: f32) {
     let sides = 10;
     let at = |k: usize, r: f32| {
         let a = k as f32 * std::f32::consts::TAU / sides as f32;
-        c + (along * a.cos() + Vec3::Y * a.sin()) * r
+        c + (along * maths::cos(a) + Vec3::Y * maths::sin(a)) * r
     };
     for k in 0..sides {
         mesh.facing([c, at(k, 0.5), at(k + 1, 0.5)], WHITE, out);
@@ -932,7 +933,7 @@ pub fn rotor_mesh(radius: f32, marked: bool) -> FlatMesh {
     let sides = 10;
     let at = |k: usize, r: f32, z: f32| {
         let a = k as f32 * std::f32::consts::TAU / sides as f32;
-        Vec3::new(a.cos() * r, a.sin() * r, z)
+        Vec3::new(maths::cos(a) * r, maths::sin(a) * r, z)
     };
     let apex = Vec3::Z * 3.2;
     for k in 0..sides {
@@ -977,8 +978,8 @@ pub fn rotor_mesh(radius: f32, marked: bool) -> FlatMesh {
     for b in 0..3 {
         let a = b as f32 * std::f32::consts::TAU / 3.0;
         let (d, p) = (
-            Vec3::new(a.cos(), a.sin(), 0.0),
-            Vec3::new(-a.sin(), a.cos(), 0.0),
+            Vec3::new(maths::cos(a), maths::sin(a), 0.0),
+            Vec3::new(-maths::sin(a), maths::cos(a), 0.0),
         );
         let section = |r: f32| {
             let c = chord(r);
@@ -1094,7 +1095,7 @@ fn spawn(
                 TallEntity,
                 Rotor {
                     hub,
-                    yaw: front.x.atan2(front.y),
+                    yaw: maths::atan2(front.x, front.y),
                     speed: (RPM.0 + RPM.1 * r) / 60.0 * std::f32::consts::TAU,
                     phase: r * 10.0,
                     material: material.clone(),

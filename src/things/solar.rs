@@ -5,6 +5,7 @@
 //! into its fine layer (drawn only near); the detailed level adds a post pair every two
 //! columns, the rails under the panels and the modules' frames on top.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::Thing;
@@ -42,7 +43,7 @@ pub fn draw(
     let hl = half.x;
     let slope = solar::slope(t.kind) as f32;
     let tilt = solar::tilt(t.kind, f64::from(t.height)) as f32;
-    let (hd, rise) = (slope * tilt.cos() / 2.0, slope * tilt.sin());
+    let (hd, rise) = (slope * maths::cos(tilt) / 2.0, slope * maths::sin(tilt));
     let ground = |l: f32, w: f32| {
         let p = t.at + axis * l + side * w;
         terrain.sample(p.x, p.y).0
@@ -233,7 +234,7 @@ mod tests {
                 variant: solar::COLUMNS - 1,
                 at: Vec2::ZERO,
                 angle: 0.2,
-                height: (solar::LOW + solar::slope(kind) * 22f64.to_radians().sin()) as f32,
+                height: (solar::LOW + solar::slope(kind) * maths::sin(22f64.to_radians())) as f32,
             };
             let mut counts = [(0, 0); 2];
             for (k, detailed) in [false, true].into_iter().enumerate() {

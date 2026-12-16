@@ -6,6 +6,7 @@
 //! frame (see `body`), drawn with it; seen where a body part is missing, through the
 //! glass, or from below.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
@@ -401,7 +402,7 @@ fn engine_bay(
         // over to the right bank's collector, where its one turbo sits.
         let crossover = headers.branches == 1;
         for side in [-1.0f32, 1.0] {
-            let (sin, cos) = (side * std::f32::consts::FRAC_PI_4).sin_cos();
+            let (sin, cos) = maths::sin_cos(side * std::f32::consts::FRAC_PI_4);
             let up = Vec3::Y * cos + axes[2] * sin;
             let bank_axes = [axes[0], up, axes[0].cross(up)];
             let outward = side * axes[0].cross(up);

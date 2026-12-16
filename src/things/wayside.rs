@@ -5,6 +5,7 @@
 //! the small pieces (a cross's Corpus, a shrine's niche, a timetable box, a ladder's
 //! rungs …). Each faces its front (the axis's `perp`, +w here) to the road.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::{BLACK, DARK_WOOD, METAL, Thing, WOOD, beam, cuboid, gable};
@@ -424,8 +425,8 @@ pub fn draw(terrain: &Terrain, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
                 let sides = 10;
                 let at = |k: usize| {
                     let a = k as f32 * std::f32::consts::TAU / sides as f32;
-                    let p = f.side * a.cos() * radius;
-                    centre + Vec3::new(p.x, a.sin() * radius, p.y)
+                    let p = f.side * maths::cos(a) * radius;
+                    centre + Vec3::new(p.x, maths::sin(a) * radius, p.y)
                 };
                 for s in [-1.0f32, 1.0] {
                     let o = Vec3::new(f.axis.x, 0.0, f.axis.y) * s * out;

@@ -3,6 +3,7 @@
 //! of the land's creases.
 
 use super::*;
+use crate::maths;
 
 #[test]
 fn roads_have_their_surface_and_the_land_its_own() {
@@ -252,7 +253,7 @@ fn land_creases() {
     };
     let kinds: Vec<Option<usize>> = (0..nx * nz).map(kind).collect();
     let normal = |p: Vec2| terrain.land(p.x, p.y).1;
-    let angle = |a: Vec3, b: Vec3| a.dot(b).clamp(-1.0, 1.0).acos().to_degrees();
+    let angle = |a: Vec3, b: Vec3| maths::acos(a.dot(b).clamp(-1.0, 1.0)).to_degrees();
     const OVER: [f32; 4] = [5.0, 10.0, 15.0, 20.0];
     let mut creases = [[0u64; 4]; 3];
     let mut cells = [0u64; 3];
@@ -295,7 +296,7 @@ fn land_creases() {
     .iter()
     .enumerate()
     {
-        let km2 = cells[kind] as f64 * (cell as f64).powi(2) / 1e6;
+        let km2 = cells[kind] as f64 * maths::powi(cell as f64, 2) / 1e6;
         let per = creases[kind].map(|c| c as f64 / km2);
         println!(
             "{name:<30} {km2:>9.2} {:>8.0} {:>8.0} {:>8.0} {:>8.0}",
@@ -329,7 +330,7 @@ fn land_creases() {
                     continue;
                 }
                 let h = ps.map(|q| terrain.land(q.x, q.y).0);
-                let slope = |a: f32, b: f32| ((b - a) / 1.25).atan().to_degrees();
+                let slope = |a: f32, b: f32| maths::atan((b - a) / 1.25).to_degrees();
                 let change = (slope(h[1], h[2]) - slope(h[0], h[1])).abs();
                 histograms[w][((change * 10.0) as usize).min(900)] += 1;
             }

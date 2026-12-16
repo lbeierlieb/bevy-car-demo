@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 222;
+pub const PROTOCOL: u32 = 223;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -993,6 +993,7 @@ fields!(RigAxle {
 mod tests {
     use super::*;
     use crate::car::CarSetup;
+    use crate::maths;
     use crate::net::wire::encode;
 
     /// Reads a message with cars of the built-in catalogue.
@@ -1092,7 +1093,7 @@ mod tests {
         // (The angle between the two rotations: glam's `angle_between` is coarser.)
         let turned = |a: Quat, b: Quat| {
             let d = (a - b).length().min((a + b).length());
-            4.0 * (d / 2.0).asin()
+            4.0 * maths::asin(d / 2.0)
         };
         let off = turned(sent.rotation, read.rotation);
         assert!(off < 5e-6, "turned {off} rad");

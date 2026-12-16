@@ -14,10 +14,23 @@ predicts its own car ahead and, when the server's state for a step disagrees, ta
 drives its stored inputs since again (the physics snaps; the drawn car and the force
 feedback smooth). Normal driving must never feel delayed; in collisions drift and snaps
 are fine. Only our own car is predicted; other cars are dead reckoned (the one way:
-simulating the nearest here was tried and removed, user's decision). Small differences
-(native vs wasm, libm by CPU) are tolerated, not eliminated; the `libm` crate is the
-fallback if normal driving diverges. Cosmetics (FFB, sound, camera, smoke, lamps) stay
-local. Goal: the client knows nothing of cars but generic code (the server sends models,
+simulating the nearest here was tried and removed, user's decision). Cosmetics (FFB,
+sound, camera, smoke, lamps) stay local.
+
+- **The same bits everywhere**: the physics gives the same bits natively and on the web,
+  so the web's prediction agrees with the native server and replays only after a real
+  difference (a collision, a late input). The standard library's sines, exponentials,
+  powers and logarithms differ in the last bit between platforms (the C library natively,
+  a musl port on the web), so all such maths outside drawing, sound, editing and input
+  goes through `maths` (the `libm` crate), and glam's and bevy's own through bevy's
+  `libm` feature. Glam is built with `scalar-math` (`Cargo.toml`): its SIMD types
+  (`Quat`, `Vec3A`, `Mat4`) natively summed in SSE2's order, other bits than the web's
+  plain floats. The guard: `clippy.toml` disallows the standard library's (`f32::sin`
+  and the rest), allowed only on the cosmetic modules `lib.rs` marks. The proof:
+  `sim::same_bits` drives the default car over Gerach and checks a hash of every step's
+  saved state against one constant, natively and built for `wasm32-unknown-unknown` under
+  node (`wasm-bindgen-test-runner`; `check.sh` runs both). A change to the physics that
+  moves the hash updates the constant; one where the two platforms disagree is a bug. Goal: the client knows nothing of cars but generic code (the server sends models,
 parameters, purchases).
 
 - **Inputs**: `car::DriverInput`, made by the game's filter (`input::filter`: keys are

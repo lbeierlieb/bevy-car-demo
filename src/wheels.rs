@@ -5,6 +5,7 @@
 //! that high, on a 16" rim. A rim is a diameter and a width (in inches). Each axle of a car
 //! has its own rims and tires, of a compound in the catalogue's `compounds`.
 
+use crate::maths;
 pub use crate::physics::tire::RIM_GRIP;
 use crate::physics::tire::{Compound, GRIP, RELAXATION, RIM_FLANGE, ROLLING, TireParams};
 
@@ -93,7 +94,7 @@ impl Rim {
 
     /// Moment of inertia about the axle (kg·m²).
     pub fn inertia(&self) -> f32 {
-        RIM_INERTIA * self.mass() * self.radius().powi(2)
+        RIM_INERTIA * self.mass() * maths::powi(self.radius(), 2)
     }
 
     /// What it rolls on bare, without a tire (see `RIM_GRIP`): its flange's radius and
@@ -180,7 +181,7 @@ impl TireSize {
         let compound = *compound;
         let wider = self.width_m() / REFERENCE_WIDTH;
         let taller = f32::from(self.aspect) / REFERENCE_ASPECT;
-        let stiffer = wider.sqrt() * taller.powf(-SIDEWALL_STIFFNESS);
+        let stiffer = wider.sqrt() * maths::powf(taller, -SIDEWALL_STIFFNESS);
         TireParams {
             radius: self.radius(),
             width: self.width_m(),
@@ -189,10 +190,10 @@ impl TireSize {
             compound,
             mu: GRIP * compound.grip,
             nominal_load: self.design_load(),
-            sidewall: taller.powf(SIDEWALL_PEAK),
+            sidewall: maths::powf(taller, SIDEWALL_PEAK),
             tread_area: self.areas().0,
             rolling: ROLLING * compound.rolling * wider.sqrt(),
-            relaxation: RELAXATION * taller.powf(SIDEWALL_RELAXATION),
+            relaxation: RELAXATION * maths::powf(taller, SIDEWALL_RELAXATION),
             rim: self.rim_radius(),
             ..TireParams::default()
         }
@@ -202,7 +203,7 @@ impl TireSize {
     fn areas(&self) -> (f32, f32) {
         let (outside, inside) = (self.radius(), self.rim_radius());
         let tread = self.width_m() * std::f32::consts::TAU * outside;
-        let sidewalls = std::f32::consts::TAU * (outside.powi(2) - inside.powi(2));
+        let sidewalls = std::f32::consts::TAU * (maths::powi(outside, 2) - maths::powi(inside, 2));
         (tread, sidewalls)
     }
 
@@ -216,8 +217,8 @@ impl TireSize {
     pub fn inertia(&self) -> f32 {
         let (tread, sidewalls) = self.areas();
         let (outside, inside) = (self.radius(), self.rim_radius());
-        TREAD_MASS * tread * (TREAD_DEPTH * outside).powi(2)
-            + SIDEWALL_MASS * sidewalls * (outside.powi(2) + inside.powi(2)) / 2.0
+        TREAD_MASS * tread * maths::powi(TREAD_DEPTH * outside, 2)
+            + SIDEWALL_MASS * sidewalls * (maths::powi(outside, 2) + maths::powi(inside, 2)) / 2.0
     }
 
     /// Whether it goes on `rim`: of its diameter, and not too narrow or wide for it.

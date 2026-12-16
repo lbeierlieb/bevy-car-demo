@@ -10,6 +10,7 @@
 //! from `tall::FAR` up also as a far copy); one beyond the map's chunks is only in
 //! `Terrain::power` (drawn by `tall::TallPlugin` as a far copy seen near too, not solid).
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::wayside::Frame;
@@ -91,7 +92,7 @@ fn tower_half(t: &Thing, y: f32) -> f32 {
     let waist = arms[0].0 as f32 - 1.5;
     let (foot, neck, top) = (2.5, 0.9, 0.55);
     if y < waist {
-        foot + (neck - foot) * (y / waist).clamp(0.0, 1.0).powf(0.8)
+        foot + (neck - foot) * maths::powf((y / waist).clamp(0.0, 1.0), 0.8)
     } else {
         neck + (top - neck) * ((y - waist) / (t.height - waist).max(1.0)).clamp(0.0, 1.0)
     }

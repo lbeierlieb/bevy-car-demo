@@ -5,6 +5,7 @@
 //! tree's lamps) changes that, the rest stays put. Lamps are lit by the clock their times
 //! are on, every frame; marks go on the map under the key `event`.
 
+use crate::maths;
 use std::collections::HashMap;
 
 use bevy::light::NotShadowCaster;
@@ -430,7 +431,7 @@ fn spawn_tree(
     lamps: &[TreeLamp],
 ) -> (Entity, Vec<Entity>) {
     let ground = terrain.ground(at.x, at.y, f32::INFINITY).height;
-    let yaw = forward.x.atan2(forward.y);
+    let yaw = maths::atan2(forward.x, forward.y);
     let (low, high) = (lamps.iter()).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), l| {
         (lo.min(l.up), hi.max(l.up))
     });

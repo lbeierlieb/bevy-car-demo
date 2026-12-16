@@ -14,6 +14,7 @@
 //! (a driver leans into a steady pull without thinking) and some damping: a compliant
 //! grip, so the wheel's own motion still plays into the loop.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::handling::{front_axle_direction, slip_and_yaw, with_knuckles};
@@ -221,7 +222,10 @@ fn swing(samples: &[Sample]) -> Swing {
     };
     let decay = if first.len() >= 3 {
         let cycles = (first.len() - 1) as f32 / 2.0;
-        (first[first.len() - 1].1.abs() / first[0].1.abs()).powf(1.0 / cycles)
+        maths::powf(
+            first[first.len() - 1].1.abs() / first[0].1.abs(),
+            1.0 / cycles,
+        )
     } else {
         0.0
     };
@@ -332,7 +336,7 @@ fn wheel_drift(setup: CarSetup, config: &WheelConfig, base: Base) -> WheelDrift 
             kicked = (-slip > 0.1).then_some(t);
         }
         let correction = if kicked.is_some_and(|at| t > at + 3.0) {
-            CORRECTION * (std::f32::consts::TAU * t).sin()
+            CORRECTION * maths::sin(std::f32::consts::TAU * t)
         } else {
             0.0
         };
@@ -371,7 +375,12 @@ fn bumps(setup: CarSetup, config: &WheelConfig, base: Base) -> (f32, f32) {
     let deviation = |value: &dyn Fn(&Sample) -> f32| {
         let n = late.len() as f32;
         let mean = late.iter().map(|s| value(s)).sum::<f32>() / n;
-        (late.iter().map(|s| (value(s) - mean).powi(2)).sum::<f32>() / n).sqrt()
+        (late
+            .iter()
+            .map(|s| maths::powi(value(s) - mean, 2))
+            .sum::<f32>()
+            / n)
+            .sqrt()
     };
     (deviation(&|s| s.level), deviation(&|s| s.share))
 }

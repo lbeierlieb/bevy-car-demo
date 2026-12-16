@@ -16,6 +16,7 @@
 //! the engine's own inertia up with the wheels, is within its capacity: `step_pedal`).
 //! Then the engine can be dragged below idle and stall.
 
+use crate::maths;
 use std::f32::consts::PI;
 
 use super::engine::parts::Parts;
@@ -323,7 +324,8 @@ impl Differential {
         handbrake: f32,
     ) -> f32 {
         let behind = (1.0 + (front - rear) / PRELOAD_FADE).clamp(0.0, 1.0);
-        let pressed = self.preload * pedal.clamp(0.0, 1.0).powi(2) * drive.max(0.0) * behind;
+        let pressed =
+            self.preload * maths::powi(pedal.clamp(0.0, 1.0), 2) * drive.max(0.0) * behind;
         let closed = if self.preload > 0.0 {
             (1.0 - handbrake / HANDBRAKE_OPENS).clamp(0.0, 1.0)
         } else {

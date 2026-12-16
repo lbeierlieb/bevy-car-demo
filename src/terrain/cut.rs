@@ -560,6 +560,7 @@ impl RoadRibbons {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maths;
     use std::collections::HashMap;
     use std::time::Instant;
 
@@ -869,7 +870,7 @@ mod tests {
                 let eye = Vec3::new(at.x, terrain.sample(at.x, at.y).0 + 1.2, at.y);
                 for k in 0..16 {
                     let a = k as f32 / 16.0 * std::f32::consts::TAU + 0.1;
-                    let dir = Vec3::new(a.cos(), -0.12, a.sin()).normalize();
+                    let dir = Vec3::new(maths::cos(a), -0.12, maths::sin(a)).normalize();
                     // Whether a ray from `eye` gets under everything drawn.
                     let mut passes = |eye: Vec3| {
                         stamps += 1;

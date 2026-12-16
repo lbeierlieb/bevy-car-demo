@@ -12,6 +12,7 @@
 //! the player's game only shows it where the server says (`car::Spectating`), and draws
 //! the helicopter from its pose (`Rescue::pose`) like everyone else's game does.
 
+use crate::maths;
 use std::f32::consts::FRAC_PI_4;
 
 use bevy::prelude::*;
@@ -104,7 +105,7 @@ impl Rescue {
             ResetRule::Road => {
                 let p = car.body.position.xz();
                 let yaw = heading(car.body.rotation);
-                let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+                let facing = Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
                 let shift = set_down_shift(seed, p);
                 let (p, yaw) = terrain
                     .drive_spot_along(p, facing, shift)
@@ -253,7 +254,7 @@ impl Pose {
         let acceleration = (velocity - self.velocity) / dt;
         self.position = position;
         self.velocity = velocity;
-        self.push = (self.push).lerp(push(velocity, acceleration), 1.0 - (-dt / 0.3).exp());
+        self.push = (self.push).lerp(push(velocity, acceleration), 1.0 - maths::exp(-dt / 0.3));
         if let Some(wanted) = wanted {
             self.yaw = turn(self.yaw, wanted, TURN * dt);
         }
@@ -456,7 +457,7 @@ fn carry(flight: &mut Flight, car: &mut Car, terrain: &Terrain, dt: f32) {
     let (behind, _) = carry.at((s - 0.1).max(0.0), flight.end, flight.yaw);
     let acceleration = (ahead - 2.0 * position + behind) / 0.01;
     let lean = Vec3::new(acceleration.x, 0.0, acceleration.z) * (flight.cable / 9.81);
-    let smoothing = 1.0 - (-dt / 0.4).exp();
+    let smoothing = 1.0 - maths::exp(-dt / 0.4);
     carry.swing = (carry.swing).lerp(lean.clamp_length_max(0.4 * flight.cable), smoothing);
     let cable = flight.heli.cable;
     let hanging = (cable * cable - carry.swing.length_squared())
@@ -483,12 +484,12 @@ mod tests {
         let mut terrain = Terrain::baked();
         terrain.obstacles = Default::default();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
-        let side = Vec2::new(yaw.cos(), -yaw.sin());
+        let side = Vec2::new(maths::cos(yaw), -maths::sin(yaw));
         let p = spawn + off * side;
         let mut car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
         car.body.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(3.0);
         let (to, facing) = terrain
-            .drive_spot(spawn, Vec2::new(-yaw.sin(), -yaw.cos()))
+            .drive_spot(spawn, Vec2::new(-maths::sin(yaw), -maths::cos(yaw)))
             .unwrap();
         let mut rescue = Rescue::default();
         rescue.call(&car, &terrain, to, facing);
@@ -524,7 +525,7 @@ mod tests {
         let terrain = Terrain::baked();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
         let car = Car::spawn_at(CarSetup::default(), &terrain, spawn.x, spawn.y, yaw);
-        let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+        let facing = Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
         let nearest = terrain.drive_spot(spawn, facing).unwrap().0;
         let mut spots = Vec::new();
         for seed in 0..6 {
@@ -582,12 +583,12 @@ mod tests {
             for seed in 0..16 {
                 // Facing the legal way and against it.
                 let against = if seed % 2 == 0 { 1.0 } else { -1.0 };
-                let yaw = (-legal.x * against).atan2(-legal.y * against);
+                let yaw = maths::atan2(-legal.x * against, -legal.y * against);
                 let car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
                 let mut rescue = Rescue::default();
                 rescue.press(ResetRule::Road, &car, &terrain, seed);
                 let flight = rescue.flight.as_ref().unwrap();
-                let facing = Vec2::new(-flight.yaw.sin(), -flight.yaw.cos());
+                let facing = Vec2::new(-maths::sin(flight.yaw), -maths::cos(flight.yaw));
                 // The road's way and where it is across it at the spot.
                 let (j, on) = (road.points.windows(2).enumerate())
                     .map(|(j, pair)| {

@@ -28,6 +28,7 @@ pub mod table;
 pub mod thermal;
 pub mod turbo;
 
+use crate::maths;
 use std::f32::consts::PI;
 
 use damage::{Damage, Strain};
@@ -472,8 +473,9 @@ impl Engine {
     /// Pressures at the compressor's inlet and outlet with the ducts at `pressure`: less
     /// the filter's drop ahead of it, plus the intercooler's after it (if there's one).
     fn compressor_pressures(&self, hardware: &EngineHardware, pressure: f32) -> (f32, f32) {
-        let drop =
-            |area: f32| self.compressor_flow.powi(2) / (2.0 * ambient_density() * area * area);
+        let drop = |area: f32| {
+            maths::powi(self.compressor_flow, 2) / (2.0 * ambient_density() * area * area)
+        };
         let inlet = AMBIENT_PRESSURE - drop(hardware.intake.filter_area);
         let cooler = hardware.intercooler.map_or(0.0, |cooler| drop(cooler.area));
         (inlet, pressure + cooler)
@@ -548,7 +550,7 @@ impl Engine {
     /// needs over what the springs have, less one (0 below the float speed).
     pub fn valve_float(&self, hardware: &EngineHardware, rpm: f32) -> f32 {
         let float = hardware.valves.float_rpm(&self.cam(hardware));
-        ((rpm / float).powi(2) - 1.0).max(0.0)
+        (maths::powi(rpm / float, 2) - 1.0).max(0.0)
     }
 
     /// Volumetric efficiency at `rpm` with the intake manifold at `intake` (Pa), as the
@@ -592,7 +594,7 @@ impl Engine {
         let cylinders = hardware.cylinders as usize;
         let firing = self.damage.firing(cylinders);
         // Compressed without burning, the charge peaks at top dead centre.
-        let motored = p * hardware.compression_ratio.powf(1.3);
+        let motored = p * maths::powf(hardware.compression_ratio, 1.3);
         let (lambda, indicated, exhaust_temperature, knock, peak) = if fuel > 0.0 && firing > 0.0 {
             let lambda = air / (fuel * STOICHIOMETRIC);
             let profile = a.cam_profile;
@@ -613,7 +615,7 @@ impl Engine {
             let mixture = mixture_knock_shift(self.charge_lambda);
             let limit = maps.knock_limit(profile, rpm, load);
             let knock = (a.spark - limit - shift - mixture).max(0.0);
-            let rise = PEAK_MOST * (PEAK_PER_DEGREE * offset / PEAK_MOST).tanh();
+            let rise = PEAK_MOST * maths::tanh(PEAK_PER_DEGREE * offset / PEAK_MOST);
             let peak = maps.peak_pressure(profile, rpm, load) * (1.0 + rise);
             let knocking = (knock, limit + shift + mixture, mixture);
             (lambda, indicated, temperature, knocking, peak.max(motored))
@@ -674,7 +676,7 @@ fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
 /// Effective flow area of a butterfly throttle opened to `throttle` (0..1) of its travel.
 fn throttle_area(diameter: f32, throttle: f32) -> f32 {
     let angle = THROTTLE_CLOSED + throttle.clamp(0.0, 1.0) * (PI / 2.0 - THROTTLE_CLOSED);
-    PI / 4.0 * diameter * diameter * (1.0 - angle.cos() / THROTTLE_CLOSED.cos())
+    PI / 4.0 * diameter * diameter * (1.0 - maths::cos(angle) / maths::cos(THROTTLE_CLOSED))
 }
 
 /// Effective flow area into the manifold past the throttle (opened to `throttle`), the
@@ -683,7 +685,7 @@ fn intake_area(intake: &Intake, throttle: f32, idle_valve: f32) -> f32 {
     THROTTLE_DISCHARGE
         * (throttle_area(intake.throttle_diameter, throttle)
             + intake.idle_valve_area * idle_valve
-            + THROTTLE_LEAK * PI / 4.0 * intake.throttle_diameter.powi(2))
+            + THROTTLE_LEAK * PI / 4.0 * maths::powi(intake.throttle_diameter, 2))
 }
 
 /// Compressible flow (kg/s) through an orifice of effective `area` from `upstream` to
@@ -694,7 +696,8 @@ fn orifice_flow(area: f32, upstream: f32, downstream: f32, temperature: f32) -> 
         let choked = 0.528;
         let ratio = ratio.max(choked);
         let g = GAMMA;
-        (2.0 * g / (g - 1.0) * (ratio.powf(2.0 / g) - ratio.powf((g + 1.0) / g))).sqrt()
+        (2.0 * g / (g - 1.0) * (maths::powf(ratio, 2.0 / g) - maths::powf(ratio, (g + 1.0) / g)))
+            .sqrt()
     };
     let ratio = (downstream / upstream).clamp(0.0, 1.0);
     let psi = if ratio > 0.99 {
@@ -712,7 +715,7 @@ fn restricted(hardware: &EngineHardware, flow: f32, temperature: f32) -> f32 {
     let k =
         flow * flow * R_AIR * temperature * hardware.exhaust.resistance(hardware.turbo.is_some())
             / 2.0;
-    (AMBIENT_PRESSURE + (AMBIENT_PRESSURE.powi(2) + 4.0 * k).sqrt()) / 2.0
+    (AMBIENT_PRESSURE + (maths::powi(AMBIENT_PRESSURE, 2) + 4.0 * k).sqrt()) / 2.0
 }
 
 /// Exhaust manifold pressure (Pa) that pushes `flow` (kg/s) of gas at `temperature` (K)

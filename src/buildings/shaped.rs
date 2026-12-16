@@ -10,6 +10,7 @@
 //! carry their own dormers and towers: none are made here.
 
 use super::*;
+use crate::maths;
 use crate::physics::collision::Upright;
 use crate::terrain::{Shape, ShapePart};
 
@@ -1034,9 +1035,9 @@ fn walls(rings: &[Vec<Vec2>], thick: f32) -> Vec<(Vec2, Vec2, f32)> {
             let cut = |other: Vec2| {
                 let c = along.dot((other).normalize_or_zero()).clamp(-1.0, 1.0);
                 // The corner's angle between this wall and the other (from the corner).
-                let angle = c.acos();
+                let angle = maths::acos(c);
                 if angle < std::f32::consts::FRAC_PI_2 - 0.01 {
-                    (t / angle.tan().max(0.05)).min(length / 2.0)
+                    (t / maths::tan(angle).max(0.05)).min(length / 2.0)
                 } else {
                     0.0
                 }

@@ -3,6 +3,7 @@
 //! (`Terrain::settle_corners`).
 
 use super::*;
+use crate::maths;
 
 /// The inside of a turn between two roads leaving a junction, filled out to an arc: a fan
 /// of triangles around its first point (x, height, z). Its surface is divided along the
@@ -204,7 +205,7 @@ impl Terrain {
             let (mut sum, mut weights) = (0.0, 0.0);
             for (_, beyond, inside) in edges.into_iter().filter(|e| e.1 < nearest + 8.0) {
                 if let Some(h) = roads_at(inside) {
-                    let w = 1.0 / (beyond + 0.05).powi(2);
+                    let w = 1.0 / maths::powi(beyond + 0.05, 2);
                     sum += w * h;
                     weights += w;
                 }

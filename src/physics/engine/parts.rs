@@ -14,6 +14,7 @@ use super::hardware::{
 };
 use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
+use crate::maths;
 
 /// A kind of part, and the parts there are of it (the first is stock).
 #[derive(Clone, Debug, PartialEq)]
@@ -284,7 +285,7 @@ impl TurboKit {
         let wheel = size.sqrt();
         // Bigger wheels are a little more efficient (tip clearances and the blades' edges
         // count less), smaller ones less.
-        let scale = (TURBO_SCALE_EFFICIENCY * size.log2()).clamp(-0.05, 0.05);
+        let scale = (TURBO_SCALE_EFFICIENCY * maths::log2(size)).clamp(-0.05, 0.05);
         hardware.intake.tract_volume *= 3.0;
         hardware.turbos = turbos;
         hardware.turbo = Some(Turbo {
@@ -299,7 +300,7 @@ impl TurboKit {
                 area: self.turbine_area * size,
                 efficiency: 0.7 + scale,
             },
-            inertia: self.inertia * wheel.powi(5),
+            inertia: self.inertia * maths::powi(wheel, 5),
             wastegate: Wastegate {
                 area: self.wastegate * size,
                 spring: 0.6e5,

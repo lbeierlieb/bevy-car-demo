@@ -1,0 +1,102 @@
+//! The physics gives the same bits on every platform: a drive over Gerach, natively and
+//! built for the web (`wasm32-unknown-unknown`, run under node), ends in the same hash of
+//! every step's state. That is what lets the web's prediction agree with the native
+//! server (see "Server authority" in `src/net/CLAUDE.md`). Natively it runs with the
+//! other tests; on the web:
+//! `cargo test --profile release-dev --target wasm32-unknown-unknown --lib same_bits`
+//! with `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner` and node on
+//! the path (`check.sh` runs both).
+
+use bevy::prelude::*;
+
+use super::{STEP, step_car};
+use crate::car::{Button, Car, CarSetup, DriverInput};
+use crate::maths;
+use crate::terrain::{Spawn, Terrain};
+
+/// The hash of every step's state in `drive`, the same on every platform. Any change to
+/// what a car does moves it: take the new one from the native run (it prints it), and the
+/// web's run must then agree.
+const HASH: u64 = 0xc338_3cd9_aa96_6734;
+
+/// Steps driven: 30 s.
+const STEPS: usize = 3600;
+
+/// A drive on Gerach's roads with the default car: starting the engine, pulling away
+/// through the gears, braking hard, weaving, the handbrake in a turn. The inputs follow
+/// the road (`Terrain::drive_spot`), so the road lookups count too. FNV-1a over every
+/// step's `snapshot::save`.
+fn drive() -> (u64, f32) {
+    let terrain = Terrain::baked();
+    let (p, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
+    let mut car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let (mut aim, mut distance, mut shifts) = (p, 0.0, 0);
+    for step in 0..STEPS {
+        let t = step as f32 * STEP;
+        let forward = (car.body.rotation * Vec3::NEG_Z).xz().normalize_or_zero();
+        if step % 12 == 0 {
+            let ahead = car.body.position.xz() + 12.0 * forward;
+            aim = (terrain.drive_spot(ahead, forward)).map_or(ahead, |(spot, _)| spot);
+        }
+        let to = (aim - car.body.position.xz()).normalize_or_zero();
+        let speed = car.forward_speed();
+        // Pulling away and up the gears by the revs; a hard stop at 10 s; a weave.
+        let target = if t < 10.0 { 25.0 } else { 14.0 };
+        let mut input = DriverInput {
+            steer: -(2.0 * forward.perp_dot(to)).clamp(-1.0, 1.0),
+            throttle: (0.4 + 0.3 * (target - speed)).clamp(0.0, 1.0),
+            brake: (0.3 * (speed - target - 2.0)).clamp(0.0, 1.0),
+            ignition_held: !car.drivetrain.running && t < 2.0,
+            traction_control: true,
+            abs: true,
+            ..DriverInput::for_car(&car)
+        };
+        if (10.0..12.0).contains(&t) {
+            (input.throttle, input.brake) = (0.0, 1.0);
+        }
+        if (16.0..22.0).contains(&t) {
+            input.steer = (input.steer + 0.4 * maths::sin(t * 2.5)).clamp(-1.0, 1.0);
+        }
+        if (25.0..25.8).contains(&t) {
+            (input.throttle, input.handbrake_held) = (0.3, true);
+            input.steer = 1.0;
+        }
+        // Up a gear past 5500 rpm, down below 2000 (first from neutral at 1 s).
+        let rpm = car.drivetrain.rpm;
+        let gear = car.drivetrain.selected_gear();
+        let wanted = if t < 1.0 {
+            0
+        } else if gear == 0 || rpm > 5500.0 {
+            1
+        } else if rpm < 2000.0 && gear > 1 {
+            -1
+        } else {
+            0
+        };
+        if wanted != 0 && step % 30 == 0 {
+            input = input.shifting(wanted);
+            shifts += 1;
+        }
+        if t > 26.0 && step % 240 == 0 {
+            input = input.pressing(Button::IndicateLeft, 1);
+        }
+        car.drive(&input, STEP);
+        step_car(&mut car, &terrain, STEP);
+        distance += speed.abs() * STEP;
+        for byte in crate::snapshot::save(&car) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    assert!(shifts > 3, "{shifts} shifts");
+    (hash, distance)
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_drive_has_the_same_bits_everywhere() {
+    let (hash, distance) = drive();
+    println!("drove {distance:.0} m: hash {hash:#018x}");
+    assert!(distance > 200.0, "drove only {distance} m");
+    assert_eq!(hash, HASH, "the drive's state differs: {hash:#018x}");
+}

@@ -37,6 +37,7 @@
 //! on as it was (`pending`), and the player is told the new one once it's built
 //! (`take_switched`); the maps are kept by their fingerprint and given to games that ask.
 
+use crate::maths;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -915,7 +916,7 @@ impl Shadow {
         }
         let (was, yaw) = (car.body.position.xz(), heading(car.body.rotation));
         warn!("A car's simulation blew up at {was}: put back on the road");
-        let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+        let facing = Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
         let (at, yaw) = terrain.drive_spot(was, facing).unwrap_or((was, yaw));
         car.place(terrain, at, yaw);
         car.hold = 0.0;
@@ -1273,7 +1274,7 @@ mod tests {
         let terrain = Terrain::baked();
         let (spawn, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
         // 40 m off the road to the side.
-        let off = spawn + 40.0 * Vec2::new(yaw.cos(), -yaw.sin());
+        let off = spawn + 40.0 * Vec2::new(maths::cos(yaw), -maths::sin(yaw));
         let spec = CarSpec::of(&CarSetup::default());
         let mut car = spec_car(&spec, spec.stock_maps().unwrap());
         car.place(&terrain, off, yaw);

@@ -20,6 +20,7 @@
 //! random in the first half).
 
 use super::*;
+use crate::maths;
 use crate::terrain::format::class;
 
 /// The strips are this far apart (m, the cultivator's width); the headland at each end of
@@ -311,8 +312,8 @@ fn turn(gap: f32) -> Vec<Vec2> {
         arc(Vec2::new(0.0, gap / 2.0), gap / 2.0, -FRAC_PI_2, FRAC_PI_2);
     } else {
         let r = RADIUS;
-        let x = (4.0 * r * r - (gap / 2.0 + r).powi(2)).sqrt();
-        let a = (gap / 2.0 + r).atan2(x);
+        let x = (4.0 * r * r - maths::powi(gap / 2.0 + r, 2)).sqrt();
+        let a = maths::atan2(gap / 2.0 + r, x);
         arc(Vec2::new(0.0, -r), r, FRAC_PI_2, a);
         arc(Vec2::new(x, gap / 2.0), r, a - PI, PI - a);
         arc(Vec2::new(0.0, gap + r), r, -a, -FRAC_PI_2);
@@ -514,7 +515,7 @@ pub(super) fn work(
         if d > 30.0 {
             break;
         }
-        allowed = allowed.min((line.speeds[k].powi(2) + 2.0 * SLOW * d).sqrt());
+        allowed = allowed.min((maths::powi(line.speeds[k], 2) + 2.0 * SLOW * d).sqrt());
     }
     // Holding for what's in its way, and before the road until it's clear.
     let stopping = work.speed * work.speed / (2.0 * SLOW) + 6.0;

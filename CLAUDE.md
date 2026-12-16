@@ -52,6 +52,10 @@ belongs here.
   test.
 - Any new state field in the physics goes into its module's `snapshot!` list, or replays
   and the server drift.
+- New maths beyond `+ - * /`, `sqrt` and the like (sines, exponentials, powers, logs)
+  goes through `maths` (the `libm` crate), never `f32::sin` and the rest, or the web's
+  prediction drifts from the server; clippy's `disallowed-methods` enforces it outside
+  the cosmetic modules `lib.rs` allows (see "Server authority").
 - Bump `PROTOCOL` (`protocol.rs`) whenever a message's content changes; a physics change
   needs client and server updated together.
 - A command on an entity another system may despawn the same frame (cars above all):

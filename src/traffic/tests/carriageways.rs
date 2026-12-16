@@ -1,6 +1,7 @@
 //! The motorway: changing lanes, merging, leaving, a long run.
 
 use super::*;
+use crate::maths;
 
 /// A driver on the carriageway `leg`, `s` along it in lane `lane` (`motorway::Lanes`)
 /// with `temper`, going `speed`.
@@ -1085,7 +1086,7 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
                     // corner into its leg, is gone from it.)
                     if x > 2.0 {
                         c.yaw = c.yaw.max(yaw.abs().to_degrees());
-                        c.sideways = c.sideways.max(set_off * yaw.abs().tan());
+                        c.sideways = c.sideways.max(set_off * maths::tan(yaw.abs()));
                     }
                     if let Some((was, heading_was)) = seen {
                         let slip = heading.angle_to(middle - was).abs().to_degrees();
@@ -1376,8 +1377,9 @@ fn motorway_runs_over_seeds() {
                 .collect();
             let n = v.len() as f32;
             let mean = v.iter().sum::<f32>() / n;
-            let spread =
-                (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0)).sqrt();
+            let spread = (v.iter().map(|x| maths::powi(x - mean, 2)).sum::<f32>()
+                / (n - 1.0).max(1.0))
+            .sqrt();
             let least = v.iter().copied().fold(f32::INFINITY, f32::min);
             let most = v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             println!(

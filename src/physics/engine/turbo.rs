@@ -4,6 +4,7 @@
 
 use super::hardware::{Compressor, Intercooler, Turbine, Turbo, Wastegate};
 use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, orifice_flow};
+use crate::maths;
 
 /// Specific heats (J/(kg·K)) of air and exhaust gas, and their isentropic exponents
 /// (γ - 1)/γ.
@@ -36,7 +37,7 @@ pub fn compressor(
     temperature: f32,
 ) -> CompressorPoint {
     let tip = speed * c.diameter / 2.0;
-    let head = AIR_HEAT * temperature * ((outlet / inlet).powf(AIR_EXPONENT) - 1.0);
+    let head = AIR_HEAT * temperature * (maths::powf(outlet / inlet, AIR_EXPONENT) - 1.0);
     let density = inlet / (R_AIR * temperature);
     let area = density * c.diameter * c.diameter;
     let reserve = c.head * tip * tip - head;
@@ -60,7 +61,7 @@ pub fn compressor(
 /// `speed` (rad/s) between `inlet` and `outlet` pressures (Pa) with gas at `temperature`.
 pub fn turbine(t: &Turbine, speed: f32, inlet: f32, outlet: f32, temperature: f32) -> (f32, f32) {
     let flow = orifice_flow(t.area, inlet, outlet, temperature);
-    let expansion = 1.0 - (outlet / inlet).min(1.0).powf(EXHAUST_EXPONENT);
+    let expansion = 1.0 - maths::powf((outlet / inlet).min(1.0), EXHAUST_EXPONENT);
     let spouting = (2.0 * EXHAUST_HEAT * temperature * expansion).sqrt();
     if spouting < 1.0 {
         return (flow, 0.0);
@@ -83,7 +84,8 @@ pub fn wastegate_opening(w: &Wastegate, boost: f32) -> f32 {
 /// compressor near its best efficiency and through `intercooler`: for tuning.
 pub fn expected_charge(turbo: &Turbo, intercooler: Option<&Intercooler>, boost: f32) -> f32 {
     let ratio = (boost / AMBIENT_PRESSURE).max(1.0);
-    let rise = AMBIENT_TEMPERATURE * (ratio.powf(AIR_EXPONENT) - 1.0) / turbo.compressor.efficiency;
+    let rise = AMBIENT_TEMPERATURE * (maths::powf(ratio, AIR_EXPONENT) - 1.0)
+        / turbo.compressor.efficiency;
     Intercooler::cooled(intercooler, AMBIENT_TEMPERATURE + rise)
 }
 

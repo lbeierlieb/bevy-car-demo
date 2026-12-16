@@ -16,6 +16,7 @@
 //! ground (`y`). Meshes are in the car's design frame: the origin on the ground midway
 //! between the axles, forward along -z.
 
+use crate::maths;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -349,7 +350,7 @@ impl Builder {
         let v = along.cross(u);
         let rim = |k: usize| {
             let angle = std::f32::consts::TAU * k as f32 / sides as f32;
-            (u * angle.cos() + v * angle.sin()) * radius
+            (u * maths::cos(angle) + v * maths::sin(angle)) * radius
         };
         for k in 0..sides {
             let (p, q) = (rim(k), rim(k + 1));
@@ -394,7 +395,7 @@ impl Body {
         if !self.plan.is_empty() {
             return height(&self.plan, x);
         }
-        let ease = |t: f32| (t.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin();
+        let ease = |t: f32| maths::sin(t.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2);
         let nose = self.nose + (1.0 - self.nose) * ease(x / NOSE_TAPER);
         let tail = self.tail + (1.0 - self.tail) * ease((self.length - x) / TAIL_TAPER);
         self.width / 2.0 * nose.min(tail)

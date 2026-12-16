@@ -340,6 +340,8 @@ pub mod solar {
     }
 
     /// A table's tilt (radians) from its height (its high edge's over the ground).
+    /// (The standard library's: this file depends on nothing, and only drawing asks it.)
+    #[allow(clippy::disallowed_methods)]
     pub fn tilt(kind: u8, height: f64) -> f64 {
         ((height - LOW) / slope(kind)).clamp(0.0, 1.0).asin()
     }

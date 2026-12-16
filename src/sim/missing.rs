@@ -11,6 +11,7 @@ use crate::car::tests_with_parts::fit;
 use crate::car::{Car, CarSetup};
 use crate::catalogue::builtin;
 use crate::items::Kind;
+use crate::maths;
 use crate::net::wire::{decode_with, encode};
 use crate::physics::drivetrain::Drive;
 use crate::physics::engine::parts::Fitted;
@@ -389,7 +390,7 @@ fn bare_rims_grip_little() {
         for _ in 0..(3.0 / STEP) as usize {
             step_car(&mut car, &terrain, STEP);
             if let Some(c) = car.corners[0].contact {
-                grip = grip.max(c.tire.fx.hypot(c.tire.fy) / c.load);
+                grip = grip.max(maths::hypot(c.tire.fx, c.tire.fy) / c.load);
             }
         }
         (car.forward_speed(), grip)

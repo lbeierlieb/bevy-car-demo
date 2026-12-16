@@ -15,6 +15,7 @@
 //! carcass and the air inside warm with the sidewalls flexing and from the tread, and set
 //! the pressure. Grip follows the surface temperature.
 
+use crate::maths;
 use std::f32::consts::FRAC_PI_2;
 
 /// Below this speed (m/s) the rubber damps the patch's motion, fading in from nothing, by
@@ -426,12 +427,12 @@ pub fn flat_radius(radius: f32, rim: f32) -> f32 {
 
 /// The pure-slip Magic Formula (with `E = 0`): `D · sin(C · atan(B · s))`.
 fn magic_formula(slip: f32, b: f32, c: f32, d: f32) -> f32 {
-    d * (c * (b * slip).atan()).sin()
+    d * maths::sin(c * maths::atan(b * slip))
 }
 
 /// Magic Formula stiffness `B` that puts the peak at `peak`: `C · atan(B · peak) = π/2`.
 fn stiffness_for_peak(peak: f32, c: f32) -> f32 {
-    (FRAC_PI_2 / c).tan() / peak
+    maths::tan(FRAC_PI_2 / c) / peak
 }
 
 impl TireParams {
@@ -439,7 +440,7 @@ impl TireParams {
     pub fn friction(&self, fz: f32) -> f32 {
         // Light loads (a wheel lifting) don't grip without bound.
         let relative = (fz / self.nominal_load).max(0.25);
-        self.mu * relative.powf(-self.load_sensitivity)
+        self.mu * maths::powf(relative, -self.load_sensitivity)
     }
 
     /// Share of its best grip a rib has, warm or cold and worn as it is.
@@ -472,7 +473,7 @@ impl TireParams {
     /// The pressure (bar) `load` (N) wants, hot: under it, the tire carries on its
     /// shoulders, over it, on its middle.
     fn wanted_pressure(&self, load: f32) -> f32 {
-        DESIGN_PRESSURE * (load / self.nominal_load).max(0.1).powf(PRESSURE_LOAD)
+        DESIGN_PRESSURE * maths::powf((load / self.nominal_load).max(0.1), PRESSURE_LOAD)
     }
 
     /// The cold pressure (bar) that suits the tire under `load` (N) once it's warm.
@@ -493,7 +494,7 @@ impl TireParams {
 
     /// Rolling resistance (share of the load) at `pressure` (bar).
     fn rolling_at(&self, pressure: f32) -> f32 {
-        self.rolling * self.inflated(pressure).powf(-PRESSURE_ROLLING)
+        self.rolling * maths::powf(self.inflated(pressure), -PRESSURE_ROLLING)
     }
 
     /// Torque (N·m) rolling resistance holds the wheel back with under `load` (N), as
@@ -547,7 +548,7 @@ impl TireParams {
             loads,
             grip,
             camber,
-            peak: inflated.powf(-PRESSURE_PEAK),
+            peak: maths::powf(inflated, -PRESSURE_PEAK),
         }
     }
 
@@ -571,8 +572,10 @@ impl TireParams {
     /// Driving or braking hard slides the rear of the patch as well, so the slip ratio
     /// counts too, against its own peak.
     pub fn trail(&self, force: &TireForce) -> f32 {
-        let slip = (force.slip_angle / self.peak_angle())
-            .hypot(force.slip_ratio / self.compound.peak_ratio);
+        let slip = maths::hypot(
+            force.slip_angle / self.peak_angle(),
+            force.slip_ratio / self.compound.peak_ratio,
+        );
         self.pneumatic_trail * (1.0 - slip).max(0.0)
     }
 
@@ -587,10 +590,10 @@ impl TireParams {
         let carcass = [length * ALONG, length];
         let slope = |slip: f32, peak: f32, c: f32| {
             let x = stiffness_for_peak(peak, c) * slip;
-            ((c * x.atan()).cos() / (1.0 + x * x)).max(SLIDING_LAG)
+            (maths::cos(c * maths::atan(x)) / (1.0 + x * x)).max(SLIDING_LAG)
         };
         let compound = &self.compound;
-        let across = slips[1].atan() - CAMBER_SLIP * patch.camber;
+        let across = maths::atan(slips[1]) - CAMBER_SLIP * patch.camber;
         Relaxation {
             lengths: [
                 carcass[0] * slope(slips[0], compound.peak_ratio, compound.c_long),
@@ -622,7 +625,7 @@ impl TireParams {
             let rate = vx.abs() / lengths[i];
             let relaxed = if rate * dt > 1e-5 {
                 let steady = speeds[i] / vx.abs();
-                steady + (slips[i] - steady) * (-rate * dt).exp()
+                steady + (slips[i] - steady) * maths::exp(-rate * dt)
             } else {
                 slips[i] + speeds[i] * dt / lengths[i]
             };
@@ -667,7 +670,7 @@ impl TireParams {
     /// Tire forces at `slips`: the slip ratio, and the slip angle's tangent.
     fn force_at(&self, slips: [f32; 2], patch: &Patch) -> TireForce {
         let slip_ratio = slips[0];
-        let slip_angle = slips[1].atan();
+        let slip_angle = maths::atan(slips[1]);
 
         // Combined slip: normalise both slips by their peak, so that the total force follows
         // the direction of the combined slip vector and saturates along a friction ellipse.
@@ -678,7 +681,7 @@ impl TireParams {
         let (peak_long, peak_lat) = (compound.peak_ratio, self.peak_angle() * patch.peak);
         let sx = slip_ratio / peak_long;
         let sy = (slip_angle - CAMBER_SLIP * patch.camber) / peak_lat;
-        let rho = sx.hypot(sy);
+        let rho = maths::hypot(sx, sy);
         if rho < 1e-6 {
             return TireForce {
                 slip_ratio,
@@ -718,13 +721,13 @@ impl TireParams {
         let size = self.size();
         let rib_size = size / RIBS as f32;
         let speed = speed.abs();
-        let slide = slide_x.hypot(slide_y);
+        let slide = maths::hypot(slide_x, slide_y);
         let (sliding, flex, load, grip) = match contact {
             Some((force, patch)) => {
                 let sliding = (force.fx * slide_x).abs() + (force.fy * slide_y).abs();
                 let share = 1.0 / (1.0 + SLIDING_SHARE * slide.sqrt());
                 let sliding = (sliding, share);
-                let pushed = FLEX_FORCE * force.fx.hypot(force.fy);
+                let pushed = FLEX_FORCE * maths::hypot(force.fx, force.fy);
                 let rolling = self.rolling_at(self.pressure(tread));
                 let flex = rolling * speed * (patch.load() + pushed);
                 (sliding, flex, patch.load(), patch.total_grip())
@@ -856,7 +859,7 @@ mod tests {
         let tire = TireParams::default();
         let f = force(&tire, 20.0, 5.0, 30.0 / tire.radius, 4000.0);
         assert!(f.fx > 0.0 && f.fy < 0.0);
-        assert!(f.fx.hypot(f.fy) <= tire.friction(4000.0) * 4000.0 + 1.0);
+        assert!(maths::hypot(f.fx, f.fy) <= tire.friction(4000.0) * 4000.0 + 1.0);
     }
 
     #[test]
@@ -880,7 +883,7 @@ mod tests {
         };
         let at = |angle: f32| {
             let v = 20.0;
-            -force(&tire, v, v * angle.tan(), v / tire.radius, 4000.0).fy
+            -force(&tire, v, v * maths::tan(angle), v / tire.radius, 4000.0).fy
         };
         at(angle) / at(compound.peak_angle)
     }
@@ -1007,7 +1010,7 @@ mod tests {
         let mut tire = tire;
         for _ in 0..20 {
             let load = tire.patch([0.02; RIBS], 0.0, 0.0, 0.0, &tread).load();
-            tire.inflation = DESIGN_PRESSURE * (load / tire.nominal_load).powf(PRESSURE_LOAD);
+            tire.inflation = DESIGN_PRESSURE * maths::powf(load / tire.nominal_load, PRESSURE_LOAD);
         }
         let wanted = tire.inflation;
         let even = tire.patch([0.02; RIBS], 0.0, 0.0, 0.0, &tread);

@@ -1,5 +1,6 @@
 //! The engine's parts, as a garage would change them.
 
+use crate::maths;
 use std::f32::consts::PI;
 
 use super::AMBIENT_TEMPERATURE;
@@ -559,7 +560,7 @@ impl EngineHardware {
             * r
             * omega
             * omega
-            * (PEAK_ANGLE.cos() + lambda * (2.0 * PEAK_ANGLE).cos());
+            * (maths::cos(PEAK_ANGLE) + lambda * maths::cos(2.0 * PEAK_ANGLE));
         let area = PI / 4.0 * self.bore * self.bore;
         let push = peak * area - at_peak;
         let strength = self.bottom_end.rod_strength;

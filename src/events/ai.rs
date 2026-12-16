@@ -19,6 +19,7 @@
 //! neutral like a player: it puts the car in gear during the countdown (`Car::hold`) and
 //! goes a reaction time after the green light.
 
+use crate::maths;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -1559,7 +1560,7 @@ fn speeds(curvature: &[f32], going: &Going, looped: bool, grip: Grip, power: f32
             continue;
         };
         let braking = grip.braking * going.hold[after] * left_over(speeds[after], after);
-        let most = (speeds[after].powi(2) + 2.0 * braking * going.gaps[i]).sqrt();
+        let most = (maths::powi(speeds[after], 2) + 2.0 * braking * going.gaps[i]).sqrt();
         speeds[i] = speeds[i].min(most);
     }
     // Pulling away no harder than the driven wheels can (a sprint from a standstill).
@@ -1578,7 +1579,7 @@ fn speeds(curvature: &[f32], going: &Going, looped: bool, grip: Grip, power: f32
         let pull = (grip.accel * going.hold[before] * left_over(speeds[before], before))
             .min(power / speeds[before].max(1.0));
         let accel = (pull - going.drag[before]).max(LEAST_PULL);
-        let most = (speeds[before].powi(2) + 2.0 * accel * going.gaps[before]).sqrt();
+        let most = (maths::powi(speeds[before], 2) + 2.0 * accel * going.gaps[before]).sqrt();
         speeds[i] = speeds[i].min(most);
     }
     speeds
@@ -1885,7 +1886,7 @@ impl Brain {
             was_taken: false,
             throttle: 0.0,
             seen: Vec::new(),
-            radius: (setup.rear_z - setup.front_z) / setup.max_steer.tan(),
+            radius: (setup.rear_z - setup.front_z) / maths::tan(setup.max_steer),
             short: 0.0,
             verge: 0.0,
             behind: f32::INFINITY,
@@ -2030,7 +2031,7 @@ impl Brain {
         let rear = position - forward * car.setup.rear_z;
         // A point the car can reach: farther ahead while the arc to it is tighter than the
         // car turns (else it would circle round it, as from a grid spot facing elsewhere).
-        let tightest = car.setup.max_steer.tan() / wheelbase;
+        let tightest = maths::tan(car.setup.max_steer) / wheelbase;
         // Off the road and stuck again and again (below an embankment, say), it makes for
         // a point farther along each time, to find another way up.
         let half = path.width(s) / 2.0;
@@ -2079,10 +2080,11 @@ impl Brain {
         } else {
             let drifting = car.body.velocity.xz().dot(side) - self.offset_rate;
             let off = off_left - offset + DRIFT_LEAD * drifting;
-            (CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan()
+            maths::atan(CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED))
                 * forward.dot(way).max(0.0)
         };
-        let wheel = (wheelbase * curvature).atan() - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;
+        let wheel =
+            maths::atan(wheelbase * curvature) - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;
         let steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
         input.steer = steer;
 
@@ -2118,7 +2120,7 @@ impl Brain {
             if u >= 0.0 {
                 // Easing off while the car slides sideways (the rear stepping out).
                 let sideways = car.body.velocity.xz().dot(left);
-                let slip = (sideways.abs() / speed.abs().max(3.0)).atan();
+                let slip = maths::atan(sideways.abs() / speed.abs().max(3.0));
                 let ease =
                     (1.0 - (slip - SLIDE_EASE.0) / (SLIDE_EASE.1 - SLIDE_EASE.0)).clamp(0.0, 1.0);
                 // And while it turns quicker than it means to (the rear coming round
@@ -2191,7 +2193,7 @@ impl Brain {
             // Turning round on the road, the nose near its edge: back up at opposite lock.
             let reach = car.setup.hull.half.z;
             let nose = off_left + forward.dot(side) * reach;
-            let stopping = speed.max(0.0).powi(2) / (2.0 * self.grip.braking);
+            let stopping = maths::powi(speed.max(0.0), 2) / (2.0 * self.grip.braking);
             let edge = TURN_EDGE + stopping;
             if self.recovery.is_none()
                 && facing_back
@@ -2268,7 +2270,7 @@ impl Brain {
                 // (Turning round: forwards again once the tail nears the road's edge.)
                 let (edge_right, edge_left) = path.edges_at(s);
                 let tail = off_left - forward.dot(side) * car.setup.hull.half.z;
-                let stopping = speed.min(0.0).powi(2) / (2.0 * self.grip.braking);
+                let stopping = maths::powi(speed.min(0.0), 2) / (2.0 * self.grip.braking);
                 let edge = TURN_EDGE + stopping;
                 if turning && t > 0.0 && (tail > edge_left - edge || tail < edge_right + edge) {
                     t = length;
@@ -2276,7 +2278,8 @@ impl Brain {
                 // (Backed off as far as it meant to, or up to a car behind it.)
                 if back_to.is_some_and(|to| path.ahead(to, s) <= 0.0)
                     || (t > 0.0
-                        && self.behind < BEHIND_GAP + speed.powi(2) / (2.0 * self.grip.braking))
+                        && self.behind
+                            < BEHIND_GAP + maths::powi(speed, 2) / (2.0 * self.grip.braking))
                 {
                     t = length;
                 }
@@ -3333,7 +3336,7 @@ mod tests {
             }
             // Near a bend tighter than its lock turns, kept apart.
             let setup = &car.setup;
-            let tightest = setup.max_steer.tan() / (setup.rear_z - setup.front_z);
+            let tightest = maths::tan(setup.max_steer) / (setup.rear_z - setup.front_z);
             let path = &brain.path;
             let s = brain.along().unwrap_or(0.0);
             let hairpin = (-HAIRPIN_NEAR..=HAIRPIN_NEAR).any(|j| {
@@ -3675,7 +3678,7 @@ mod tests {
             from: f32,
         ) -> (Vec2, f32) {
             let gates = &course.gates;
-            let yaw = |facing: Vec2| (-facing.x).atan2(-facing.y);
+            let yaw = |facing: Vec2| maths::atan2(-facing.x, -facing.y);
             let along = |i: usize| course.point(gates[0].s + from + 5.0 * i as f32);
             let clear = |p: Vec2, reach: f32| {
                 (terrain.obstacles.near(p, reach))
@@ -3863,7 +3866,7 @@ mod tests {
         // A hairpin: up, round and down 8 m beside the way up.
         let mut hairpin = vec![north(0.0, 0.0), north(0.0, -100.0)];
         hairpin.extend((1..8).map(|k| {
-            let (sin, cos) = (k as f32 * std::f32::consts::PI / 8.0).sin_cos();
+            let (sin, cos) = maths::sin_cos(k as f32 * std::f32::consts::PI / 8.0);
             north(4.0 - 4.0 * cos, -100.0 - 4.0 * sin)
         }));
         hairpin.extend([north(8.0, -100.0), north(8.0, 0.0)]);

@@ -15,6 +15,7 @@
 //! reads them (`bench`), so both are here, built for every target. Its text is in the
 //! maps' fingerprint like `cycle.rs`'s: any change here needs the stock maps re-baked.
 
+use crate::maths;
 use std::f64::consts::PI;
 
 use super::hardware::EngineHardware;
@@ -113,22 +114,28 @@ impl Port {
         // (the short side's radius plus half the port).
         let turn = f64::from(self.turn);
         let a1 = if turn <= 70.0 {
-            0.9 * turn.to_radians().sin()
+            0.9 * maths::sin(turn.to_radians())
         } else if turn >= 100.0 {
             0.7 + 0.35 * turn / 90.0
         } else {
-            let (low, high) = (0.9 * 70f64.to_radians().sin(), 0.7 + 0.35 * 100.0 / 90.0);
+            let (low, high) = (
+                0.9 * maths::sin(70f64.to_radians()),
+                0.7 + 0.35 * 100.0 / 90.0,
+            );
             low + (high - low) * (turn - 70.0) / 30.0
         };
         let radius = f64::from(self.short_turn) + 0.5;
         let b1 = if radius < 1.0 {
-            0.21 / radius.powf(2.5)
+            0.21 / maths::powf(radius, 2.5)
         } else {
             0.21 / radius.sqrt()
         };
         // Haaland's friction factor, over the port's length in its diameters.
         let roughness = self.finish.roughness();
-        let f = (-1.8 * ((roughness / 3.7).powf(1.11) + 6.9 / REYNOLDS).log10()).powi(-2);
+        let f = maths::powi(
+            -1.8 * maths::log10(maths::powf(roughness / 3.7, 1.11) + 6.9 / REYNOLDS),
+            -2,
+        );
         // The port's length in its own diameters.
         let length = f64::from(self.length) * bore / f64::from(self.area).sqrt();
         a1 * b1 + f * length
@@ -233,7 +240,7 @@ impl ValveFlow {
 
 /// The share of full lift at `x` (−1 to 1 over the valve's opening, 0 at full lift).
 pub fn lift_shape(x: f64) -> f64 {
-    (1.0 - x * x).max(0.0).powf(1.5)
+    maths::powf((1.0 - x * x).max(0.0), 1.5)
 }
 
 /// A valve's diameter (m) on `hardware`'s bore from its share, to a ten-thousandth of the
@@ -256,7 +263,7 @@ pub fn bench(hardware: &EngineHardware, lift: f64) -> f64 {
     let (valve, count) = intake(hardware);
     let area = count * valve.area(lift * valve.diameter);
     let ratio: f64 = (AMBIENT - BENCH_DEPRESSION) / AMBIENT;
-    let psi = (7.0 * (ratio.powf(2.0 / 1.4) - ratio.powf(2.4 / 1.4))).sqrt();
+    let psi = (7.0 * (maths::powf(ratio, 2.0 / 1.4) - maths::powf(ratio, 2.4 / 1.4))).sqrt();
     area * AMBIENT / (R * 293.0).sqrt() * psi
 }
 

@@ -10,6 +10,7 @@
 //! plane is drawn at its edge, shrunk to the size it would look (with a beacon that stays a
 //! few pixels big), so a hunter sees the hunted's from anywhere.
 
+use crate::maths;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::light::NotShadowCaster;
@@ -579,7 +580,7 @@ fn fly_flown(
             let position = match flown.drawn {
                 Some(drawn) if drawn.distance(wanted) < 30.0 => {
                     let moved = drawn + pose.velocity * dt;
-                    moved.lerp(wanted, 1.0 - (-dt / SMOOTHING).exp())
+                    moved.lerp(wanted, 1.0 - maths::exp(-dt / SMOOTHING))
                 }
                 _ => wanted,
             };
@@ -587,7 +588,7 @@ fn fly_flown(
             transform.translation = position;
             transform.rotation = transform
                 .rotation
-                .slerp(pose.rotation, 1.0 - (-dt / SMOOTHING).exp());
+                .slerp(pose.rotation, 1.0 - maths::exp(-dt / SMOOTHING));
         }
         transform.scale = Vec3::ONE;
         heli.cable = pose.cable;
@@ -713,7 +714,7 @@ pub fn turn(yaw: f32, wanted: f32, step: f32) -> f32 {
 
 /// The yaw of a heading in the xz plane (0 facing −z).
 pub fn yaw_of(direction: Vec2) -> f32 {
-    (-direction.x).atan2(-direction.y)
+    maths::atan2(-direction.x, -direction.y)
 }
 
 /// The car hunt's helicopter, flown on the server: it holds `CHASE_HEIGHT` above the
@@ -751,7 +752,8 @@ impl Chase {
         let t = self.time;
         // A slow target: hold over it, drifting about the spot.
         let slow = (1.0 - target_velocity.xz().length() / 8.0).clamp(0.0, 1.0);
-        let wander = CHASE_WANDER * slow * Vec3::new((0.21 * t).sin(), 0.0, (0.13 * t + 1.0).sin());
+        let wander =
+            CHASE_WANDER * slow * Vec3::new(maths::sin(0.21 * t), 0.0, maths::sin(0.13 * t + 1.0));
         let aim = target + wander;
         let off = Vec2::new(aim.x - self.position.x, aim.z - self.position.z);
         let wanted = target_velocity.xz() + off * CHASE_GAIN;
@@ -770,7 +772,7 @@ impl Chase {
         if flat.length() > 4.0 {
             self.yaw = turn(self.yaw, yaw_of(flat), CHASE_TURN * dt);
         }
-        let smoothing = 1.0 - (-dt / 0.3).exp();
+        let smoothing = 1.0 - maths::exp(-dt / 0.3);
         self.push = self.push.lerp(push(self.velocity, acceleration), smoothing);
     }
 

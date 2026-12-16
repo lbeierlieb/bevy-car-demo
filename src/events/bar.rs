@@ -6,6 +6,7 @@
 //! game's own leaving). The bar stays clear of a lamp tree in the world
 //! (`bar_offset`).
 
+use crate::maths;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, text::LayoutJob};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
@@ -196,7 +197,7 @@ fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
                 let angle = (scene.car.zip(scene.target(to))).map(|((ours, forward), at)| {
                     let to = (at - ours).normalize_or(forward);
                     // Clockwise from straight ahead, seen from above (z south).
-                    forward.perp_dot(to).atan2(forward.dot(to))
+                    maths::atan2(forward.perp_dot(to), forward.dot(to))
                 });
                 if let Some(angle) = angle {
                     arrow(ui, rect, angle, color(piece.color));
@@ -251,7 +252,7 @@ fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
 fn arrow(ui: &egui::Ui, rect: egui::Rect, angle: f32, color: Color32) {
     let c = rect.center();
     let r = rect.width() / 2.0;
-    let along = egui::vec2(angle.sin(), -angle.cos());
+    let along = egui::vec2(maths::sin(angle), -maths::cos(angle));
     let across = egui::vec2(-along.y, along.x);
     let points = vec![
         c + along * r,

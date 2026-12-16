@@ -5,6 +5,7 @@
 //! uniform grid so a car only tests the few near it. Boxes collide by the separating axis
 //! test; the same contact works between two cars, each moving by half.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::rigid_body::RigidBody;
@@ -560,7 +561,7 @@ impl Upright {
 
     /// Lower and upper corners of its shadow on the xz plane.
     fn extent(&self) -> (Vec2, Vec2) {
-        let (sin, cos) = self.angle.sin_cos();
+        let (sin, cos) = maths::sin_cos(self.angle);
         let reach = Vec2::new(
             self.half.x * cos.abs() + self.half.y * sin.abs(),
             self.half.x * sin.abs() + self.half.y * cos.abs(),
@@ -943,7 +944,7 @@ impl Obstacles {
         let reach = shape.radius();
         for b in self.near(shape.center.xz(), reach) {
             let (center, radius) = b.sphere();
-            if center.distance_squared(shape.center) > (reach + radius).powi(2) {
+            if center.distance_squared(shape.center) > maths::powi(reach + radius, 2) {
                 continue;
             }
             out.extend(shape.contact(&b.obb()));

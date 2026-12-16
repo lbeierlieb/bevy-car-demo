@@ -5,6 +5,7 @@
 //! few on a pitch for several sports, a running track's lanes. Paint only, as the road
 //! markings: it changes no grip.
 
+use crate::maths;
 use bevy::prelude::*;
 
 use super::wayside::Frame;
@@ -95,7 +96,7 @@ pub fn draw(terrain: &Terrain, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
                 STEEL,
             );
             f.cuboid(mesh, 0.0, 0.8, 0.9, 0.03, h - 1.05, h, WHITE);
-            let ring = |a: f32| f.at(a.cos() * 0.225, 1.175 + a.sin() * 0.225, 3.05);
+            let ring = |a: f32| f.at(maths::cos(a) * 0.225, 1.175 + maths::sin(a) * 0.225, 3.05);
             let sides = if detailed { 10 } else { 6 };
             for k in 0..sides {
                 let (a, b) = (
@@ -312,7 +313,12 @@ impl Painter<'_> {
     /// the patch's axis towards its across).
     fn arc(&mut self, along: f32, across: f32, radius: f32, a0: f32, a1: f32, width: f32) {
         let n = (((a1 - a0).abs() * radius / ARC_STEP).ceil() as usize).max(3);
-        let point = |a: f32| (along + radius * a.cos(), across + radius * a.sin());
+        let point = |a: f32| {
+            (
+                along + radius * maths::cos(a),
+                across + radius * maths::sin(a),
+            )
+        };
         for k in 0..n {
             let (s, t) = (
                 a0 + (a1 - a0) * k as f32 / n as f32,
@@ -398,7 +404,7 @@ impl Painter<'_> {
             let r = 9.15 * s;
             let edge = 16.5 * s - 11.0 * s;
             if edge < r {
-                let a = (edge / r).acos();
+                let a = maths::acos(edge / r);
                 let facing = if inward > 0.0 {
                     0.0
                 } else {
@@ -503,7 +509,7 @@ impl Painter<'_> {
             for side in [-straight, straight] {
                 self.line((base, side), (ring + inward * reach, side), LINE);
             }
-            let a = (straight / r).clamp(-1.0, 1.0).asin();
+            let a = maths::asin((straight / r).clamp(-1.0, 1.0));
             self.arc(ring, 0.0, r, facing - a, facing + a, LINE);
         }
     }

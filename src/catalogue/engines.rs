@@ -1,6 +1,7 @@
 //! The built-in catalogue's engines: the families and their factory versions, each
 //! version's block made from a few numbers (`Block`) and scaled from the 2-litre four.
 
+use crate::maths;
 use std::f32::consts::PI;
 
 use super::parts::{
@@ -310,7 +311,7 @@ fn block(b: Block) -> EngineHardware {
         rod_length: round_to(1.66 * stroke, 1e-3),
         compression_ratio: b.compression,
         bottom_end: BottomEnd {
-            piston_mass: round_to(0.42 * scale.powi(3), 1e-3),
+            piston_mass: round_to(0.42 * maths::powi(scale, 3), 1e-3),
             rod_mass: round_to(0.6 * scale * scale * stroke / reference.stroke, 1e-3),
             rod_strength: 0.0,
             piston_toughness: 1.0,
@@ -332,7 +333,7 @@ fn block(b: Block) -> EngineHardware {
         valves: ValveTrain {
             seat_force: reference.valves.seat_force * scale * scale,
             rate: reference.valves.rate * scale,
-            mass: round_to(reference.valves.mass * scale.powi(3) * valve, 1e-3),
+            mass: round_to(reference.valves.mass * maths::powi(scale, 3) * valve, 1e-3),
             rocker_ratio: head.rocker_ratio,
             cam_side_mass: head.cam_side_mass,
             rollers: head.rollers,
@@ -387,13 +388,13 @@ fn block(b: Block) -> EngineHardware {
 fn made_for(hardware: &mut EngineHardware, redline: f32) {
     let cam = hardware.cams[hardware.cams.len() - 1];
     let float = (redline + 60.0) / FLOAT_MARGIN;
-    let stiffer = (float / hardware.valves.float_rpm(&cam)).powi(2);
+    let stiffer = maths::powi(float / hardware.valves.float_rpm(&cam), 2);
     hardware.valves.seat_force = (hardware.valves.seat_force * stiffer).round();
     hardware.valves.rate = round_to(hardware.valves.rate * stiffer, 100.0);
     let omega = 1.09 * redline * 2.0 * PI / 60.0;
     let pull = hardware.rod_pull(omega) / ROD_MARGIN;
     let reference = EngineHardware::default();
-    let push = reference.bottom_end.rod_strength * (hardware.bore / reference.bore).powi(2);
+    let push = reference.bottom_end.rod_strength * maths::powi(hardware.bore / reference.bore, 2);
     hardware.bottom_end.rod_strength = round_to(pull.max(push), 100.0);
 }
 

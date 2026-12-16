@@ -18,6 +18,7 @@
 //! The other players the server puts on our map are kept apart from all that
 //! (`Connection::on_map`), and so is the chat (`Connection::chat`).
 
+use crate::maths;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
@@ -2063,7 +2064,7 @@ impl Drawn {
             Some((position, rotation)) if position.distance(at.position) < SNAP => {
                 let position = position + at.velocity * dt;
                 let rotation = Quat::from_scaled_axis(at.turning * dt) * rotation;
-                let closing = 1.0 - (-dt / SMOOTHING).exp();
+                let closing = 1.0 - maths::exp(-dt / SMOOTHING);
                 (
                     position.lerp(at.position, closing),
                     rotation.slerp(at.rotation, closing).normalize(),
@@ -2092,7 +2093,7 @@ impl Drawn {
         stance: Option<(&Looks, [f32; 4])>,
         dt: f32,
     ) -> (Vec3, Quat) {
-        let closing = 1.0 - (-dt / STANCE_SMOOTHING).exp();
+        let closing = 1.0 - maths::exp(-dt / STANCE_SMOOTHING);
         let arms = self
             .arms
             .get_or_insert(wheels.each_ref().map(|wheel| wheel.theta));
@@ -2323,7 +2324,7 @@ mod tests {
         let yaw_rate = speed / radius;
         let rotation = Quat::from_rotation_y(angle);
         // Starts at (radius, 0, 0) heading -z, turning left (around +y).
-        let position = Vec3::new(radius * angle.cos(), 0.0, -radius * angle.sin());
+        let position = Vec3::new(radius * maths::cos(angle), 0.0, -radius * maths::sin(angle));
         CarState {
             time,
             position,
@@ -2375,13 +2376,16 @@ mod tests {
             scripted: false,
             heli: None,
         };
-        let pitch = |at: &Kinematics| (at.rotation * Vec3::NEG_Z).y.asin();
+        let pitch = |at: &Kinematics| maths::asin((at.rotation * Vec3::NEG_Z).y);
         let (diving, _) = predict(&VecDeque::from([state(0.4)]), 0.27);
         assert!(diving.position.y.abs() < 1e-4, "{}", diving.position.y);
         assert!(pitch(&diving).abs() < 1e-4, "{}", pitch(&diving));
         // It still turns as it did, and is run into as it moves.
         let turned = (diving.rotation * Vec3::NEG_Z).x;
-        assert!((turned + (0.3f32 * 0.27).sin()).abs() < 1e-3, "{turned}");
+        assert!(
+            (turned + maths::sin(0.3f32 * 0.27)).abs() < 1e-3,
+            "{turned}"
+        );
         assert_eq!(diving.angular_velocity, state(0.4).angular_velocity);
         let (tumbling, _) = predict(&VecDeque::from([state(4.0)]), 0.27);
         assert!(pitch(&tumbling) < -0.9, "{}", pitch(&tumbling));

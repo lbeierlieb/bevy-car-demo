@@ -429,6 +429,8 @@
               toolchain
               wasm-bindgen-cli
               pkgs.binaryen
+              # Runs the web build's same-bits test (`sim/same_bits.rs`, `check.sh`).
+              pkgs.nodejs-slim
               pkgs.pkg-config
               pkgs.python3
               pkgs.nixfmt

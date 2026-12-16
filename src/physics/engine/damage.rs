@@ -6,6 +6,7 @@
 //! stops spinning: no boost, and its wheels are in the way.
 
 use super::hardware::EngineHardware;
+use crate::maths;
 
 /// Most cylinders an engine can have (the per-cylinder state is a fixed array).
 pub const MAX_CYLINDERS: usize = 12;
@@ -119,11 +120,11 @@ impl Damage {
     /// Wears the parts of `hardware` by what it went through in `dt`.
     pub fn step(&mut self, hardware: &EngineHardware, strain: &Strain, dt: f32) {
         let toughness = hardware.bottom_end.piston_toughness;
-        let knock = KNOCK_WEAR * strain.knock.powi(2) * strain.load / toughness;
+        let knock = KNOCK_WEAR * maths::powi(strain.knock, 2) * strain.load / toughness;
         let cycles = strain.rpm / 120.0;
         let contact = VALVE_WEAR * (strain.float - VALVE_CONTACT).max(0.0) * cycles;
         let fatigue = if strain.rod > ROD_ENDURANCE {
-            strain.rod.powi(ROD_FATIGUE) * cycles
+            maths::powi(strain.rod, ROD_FATIGUE) * cycles
         } else {
             0.0
         };
@@ -131,7 +132,7 @@ impl Damage {
         let scuffing = if over >= SCUFF_SEIZE {
             1e9
         } else if over > 0.0 {
-            SCUFF_WEAR * (over / SCUFF_REFERENCE).powi(SCUFF_POWER)
+            SCUFF_WEAR * maths::powi(over / SCUFF_REFERENCE, SCUFF_POWER)
         } else {
             0.0
         };

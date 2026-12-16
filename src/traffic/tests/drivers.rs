@@ -2,6 +2,7 @@
 //! following the roads, temperaments.
 
 use super::*;
+use crate::maths;
 
 /// Players near each other share the traffic around them; one far away has their
 /// own.
@@ -211,7 +212,7 @@ fn traffic_signals_its_turns() {
             if driver.route[0] != leg
                 && let Some((signalled, was, side)) = approach.take()
             {
-                let turned = forward.dot(side).atan2(forward.dot(was));
+                let turned = maths::atan2(forward.dot(side), forward.dot(was));
                 let u_turn = next.is_some_and(|next| next.edge == leg.edge);
                 let choice = network.next(leg).nth(1).is_some();
                 // A short lane between two close junctions (on it, or into it): the turn
