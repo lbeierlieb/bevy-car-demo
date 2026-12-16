@@ -22,7 +22,7 @@ fn main() {
         .add_plugins(CorePlugin);
     // Headless screenshots (`tools/dev/shot.sh`).
     #[cfg(all(feature = "shot", not(target_arch = "wasm32")))]
-    app.add_plugins((shot::ShotPlugin, shot::WheelLogPlugin));
+    app.add_plugins((shot::ShotPlugin, shot::WheelLogPlugin, shot::WebglPlugin));
     app.add_plugins((
         // The controls at the start (H), and hints when the car won't go.
         help::HelpPlugin,

@@ -152,7 +152,7 @@ use bevy::prelude::*;
 /// The engine's own plugins, with the game's window titled `title` (with the icon), and F11 for
 /// fullscreen.
 pub fn default_plugins(title: &str) -> impl PluginGroup {
-    DefaultPlugins
+    let plugins = DefaultPlugins
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: title.into(),
@@ -163,7 +163,11 @@ pub fn default_plugins(title: &str) -> impl PluginGroup {
             ..default()
         })
         .add(FullscreenPlugin)
-        .add(icon::WindowIconPlugin)
+        .add(icon::WindowIconPlugin);
+    // Headless measuring: WebGL 2's limits (`WEBGL=1`, `tools/dev/shot.sh`).
+    #[cfg(all(feature = "shot", not(target_arch = "wasm32")))]
+    let plugins = shot::webgl_limits(plugins);
+    plugins
 }
 
 /// F11 switches the window between windowed and borderless fullscreen. On the web the

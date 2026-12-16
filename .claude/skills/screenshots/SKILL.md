@@ -166,6 +166,22 @@ the strip; recipes in `recipes.md`, "Drag races").
   that some view sees (extracted again too) and those none sees, and logs at `to` the
   means a frame and the most changed in one ("MESHES …", e.g. `MESHES=151,2000` on the
   Baunach drive).
+- `WEBGL=1` cuts the GPU's limits to WebGL 2's (no storage buffers, no compute), so
+  bevy takes the browser's render paths (CPU batching into uniform buffers, a metadata
+  slab per mesh) and logs every frame the metadata slabs and the mesh bind groups made
+  ("WEBGL …"); with `PRESET=lowest` and `tools/dev/tracy/drive.sh` it measures the
+  web's render systems' CPU cost (bevy's `WGPU_SETTINGS_PRIO=webgl2` drops the GPU
+  features the `profile` feature needs). Lavapipe's bind groups cost more than a
+  browser's: compare counts and before/after, not absolute times. `STEP`'s fixed step
+  against the server's real time makes the prediction's replays long once frames take
+  less than the step (main app p99 and worst there are the shot's, not the game's).
+- `MESHBG="every[@frame][;kept@frame…]"` makes the mesh bind groups again every frame
+  as upstream bevy does ("Bevy patched" in the `visuals` skill); `ALSO="frame[;frame…]"`
+  takes shots at those frames too (`out-<frame>.png`). The check: a fixed view
+  (`CAMAT`, `TRAFFIC=0`, `TIME=day`, `STEP=0.1`, `WEBGL=1`) with and without `MESHBG=every`
+  gives the same pixels once the view's chunks are all in (`magick compare -metric AE`,
+  `nix shell nixpkgs#imagemagick`). A drive can't be compared that way: the car and
+  the traffic follow the server's real time.
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up.
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

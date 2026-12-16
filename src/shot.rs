@@ -471,6 +471,18 @@ fn shot(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(std::env::var("SHOT").unwrap()));
     }
+    // ALSO="frame[;frame…]": shots at those frames too, beside the shot's file
+    // (`out.png` -> `out-<frame>.png`).
+    let also = std::env::var("ALSO").unwrap_or_default();
+    if also.split(';').any(|f| f.parse() == Ok(*frame)) {
+        let path = std::env::var("SHOT").unwrap();
+        let path = std::path::Path::new(&path);
+        let stem = path.file_stem().unwrap().to_string_lossy();
+        let named = path.with_file_name(format!("{stem}-{}.png", *frame));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(named));
+    }
     if *frame == at + 20 {
         exit.write(AppExit::Success);
     }
@@ -1811,3 +1823,84 @@ type MeshKind = (
     Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
     Has<MeshMaterial3d<StandardMaterial>>,
 );
+
+/// WEBGL=1: the GPU's limits cut to WebGL 2's (no storage buffers or compute shaders;
+/// the textures keep the GPU's sizes), so bevy takes the browser's paths natively: no
+/// GPU preprocessing, mesh data in uniform buffers. (Bevy's own
+/// `WGPU_SETTINGS_PRIO=webgl2` also drops the GPU's features, which the `profile`
+/// feature's GPU timings need.) Buffers keep the GPU's size limit. Logs every frame the
+/// mesh allocator's metadata slabs and the mesh bind groups made ("WEBGL …", see "Bevy
+/// patched" in the `visuals` skill).
+pub fn webgl_limits(plugins: bevy::app::PluginGroupBuilder) -> bevy::app::PluginGroupBuilder {
+    use bevy::render::settings::{WgpuLimits, WgpuSettings};
+    if std::env::var("WEBGL").is_err() {
+        return plugins;
+    }
+    // (Natively the vertex data shares slabs, the browser's has a buffer each: no
+    // limit on a buffer's size.)
+    let limits = WgpuLimits {
+        max_buffer_size: u64::MAX,
+        ..WgpuLimits::downlevel_webgl2_defaults().using_resolution(WgpuLimits::default())
+    };
+    plugins.set(bevy::render::RenderPlugin {
+        render_creation: WgpuSettings {
+            constrained_limits: Some(limits),
+            ..default()
+        }
+        .into(),
+        ..default()
+    })
+}
+
+/// The render world's part of `WEBGL` (see `webgl_limits`), and `MESHBG`.
+pub struct WebglPlugin;
+impl Plugin for WebglPlugin {
+    fn build(&self, app: &mut App) {
+        if std::env::var("MESHBG").is_ok() {
+            app.add_systems(First, mesh_bind_groups);
+        }
+        if std::env::var("WEBGL").is_err() {
+            return;
+        }
+        if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            render.add_systems(
+                bevy::render::Render,
+                count_slabs
+                    .in_set(bevy::render::RenderSystems::PrepareBindGroups)
+                    .after(bevy::pbr::prepare_mesh_bind_groups),
+            );
+        }
+    }
+}
+
+fn count_slabs(
+    allocator: Res<bevy::render::mesh::allocator::MeshAllocator>,
+    mut frame: Local<u32>,
+    mut made: Local<u64>,
+) {
+    *frame += 1;
+    let total = bevy::pbr::mesh_bind_groups_made();
+    warn!(
+        "WEBGL frame {}: {} metadata slabs, {} mesh bind groups made",
+        *frame,
+        allocator.metadata_slabs().count(),
+        total - *made
+    );
+    *made = total;
+}
+
+/// MESHBG="every[@frame][;kept@frame…]": the mesh bind groups made again every frame, as
+/// upstream bevy does, from the start or from that frame (`kept`: kept again while their
+/// buffers stay, as normal). With `STEP=…,0@frame` (time stopped) and `ALSO`, shots of
+/// the same frame drawn both ways must be the same ("Bevy patched" in the `visuals`
+/// skill).
+fn mesh_bind_groups(mut frame: Local<u32>) {
+    *frame += 1;
+    let spec = std::env::var("MESHBG").unwrap();
+    for one in spec.split(';') {
+        let (how, at) = one.split_once('@').unwrap_or((one, "1"));
+        if at.parse::<u32>().unwrap() == *frame {
+            bevy::pbr::remake_mesh_bind_groups_every_frame(how == "every");
+        }
+    }
+}
