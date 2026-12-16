@@ -879,6 +879,71 @@ result folders are gone; their figures are below.
   meshes a frame here) are still extracted and prepared every frame, and hidden parts
   still have their transforms propagated (bevy does that whatever the visibility).
 
+### Step 4d: the ground under the wheels, and no catch-up spiral (done)
+
+- **What changed**: measured first (a500025 fixes the `replay` span's step count, which
+  wrapped below zero after the history was cleared; f42e7db adds
+  `ground_in_a_car_step`, ignored: the Baunach drive's route, `baunach_drive` in
+  `sim::handling`, the car put on it every second at 20 m/s as `DRIVE` does, its car steps
+  timed and its ground lookups recorded, `Terrain::lookups_in`, and made again alone). A
+  car step makes 267 lookups (six a wheel a substep, the body's box), three quarters of
+  its time. Then (0b1fc19) the lookup: a road's segment whose box is too far from the
+  point is passed over before the exact reckoning (beyond its road's reach, or no further
+  over the point than a segment of its road found before; `SURE` covers the rounding;
+  7.6 of a cell's 22 segments reckoned, from all), the waves' sines summed side by side
+  with the quarter picked without a branch (a jump table mispredicted half the time),
+  stored by field, and the ribs and the body's box ask for no surface
+  (`Terrain::height_under`, `ground_under`). No hint kept: nothing in or beside the
+  physics' state. Then (9fad518) the caps: a frame runs at most `client::MOST_FRAME`
+  (0.1 s, 12 steps; was 1 s) of fixed steps, the time past it dropped (the server drives
+  the steps again and corrects our car); a correction drives at most
+  `predict::MOST_REPLAYED` (216 steps) again, past it the server's state is taken as it
+  is (`Report::snapped`, logged), also for `Prediction::start` and driving on after
+  holding.
+- **Decisions this step made** (within the plan): the replay's cap is 1.8 s, not lower:
+  at half a second `over_bad_wifi_the_server_keeps_correcting_our_car` (1.5 s stalls:
+  some 200 steps to drive again) and `a_way_getting_quicker_moves_the_offset_without_pulling_our_car_back`
+  (250 ms each way: about 90) failed, every correction taken as it was putting the car
+  seconds back. A correction's length follows the round trip, not the frames, so the
+  frame's cap is what ends the spiral; the replay's only bounds a one-off. The frame's at
+  0.1 s: at 10 fps and up nothing is dropped. Not tried: keeping each wheel's road from
+  the step before (the lookup must still see every segment of the cell for the same
+  answer; the box test does the passing over instead), precomputed segment lengths
+  (memory, and what's left of the reckoning is small).
+- **Same answers**: `the_ground_is_what_it_was_to_the_bit` (new) holds every lookup of
+  60 s of the Baunach drive, points along every road and 200 000 over the map, with and
+  without the surface, to the lookup as it was (`ground_and_roads_before`, kept for the
+  tests in `src/terrain/ground_before.rs`), and the surfaceless heights and normals to
+  the old lookup's with it; `waves_are_what_they_were_to_the_bit` (new) the waves and
+  sines. With `SURE` at -0.5 it fails. `ground_cost`'s sum unchanged. Every physics,
+  replay, streamed-equals-whole and net test unchanged and green; new
+  `a_slow_frame_catches_up_a_tenth_of_a_second_and_the_server_corrects_our_car`,
+  `a_correction_too_long_to_drive_again_is_taken_as_it_is`.
+- **Figures** (before: `ground_in_a_car_step` on f42e7db, two runs each, and step 4c's
+  Baunach shot; after: the same, and one Baunach shot (`baunach.sh` with
+  `MESHES=151,2000`, frames 151–2020, DRIVE done at frame 1921 both), results in
+  `step4d-after/` of the session's scratchpad (`frames.txt`, `town.txt` with the car's
+  spans, `spans.txt`, `stats.tsv`, `shot.log`)):
+  - `ground_in_a_car_step` (21 258 steps, 3.5 km): a car step 200.4–201.1 -> 153.8–154.0
+    µs (-23 %); a lookup 574 -> 393–394 ns (-31 %); **the ground's share of a car step
+    76.2–76.4 -> 68.3 %**. The replay is car steps (in step 4c's shot its one long
+    replay, 71 steps, took 290 µs a step against 282 for a car step): the ground about
+    74 -> 66 % of it.
+  - `step_cost` 175.7 -> 138.4 µs a step (the server's too); `ground_cost` 513 ns (step
+    1's 648), the same sum.
+  - Baunach shot: `car step` mean 282.3 -> 213.3 µs (-24 %), worst 2.72 -> 2.01 ms;
+    `sim::simulate` 3.60 -> 2.73 ms a frame; the fixed steps (`run_fixed_main_schedule`)
+    6.71 -> 6.00 ms a frame; `reconcile` worst 20.7 -> 1.0 ms (before: the join's
+    71-step replay, 20.6 ms; this run had only replays of 3–5 steps, 0.7–1.0 ms each).
+    `main app` median 13.1 -> 12.5 ms, mean 13.6 -> 13.1, p99 21.0 -> 22.0, worst 30.6 ->
+    47.7 (frame 436: bevy's `check_visibility_cpu_culling` 30.5 ms, untouched; the other
+    untouched systems as before, egui 847 / 850 µs a frame, so not a loaded host).
+    Streaming work a frame p99 3.43 -> 3.52 ms, worst 5.9 -> 7.5 (untouched: noise).
+    The shot's `STEP` (0.1 s) is exactly `MOST_FRAME`: its frames still run 12 steps.
+- **To know**: the user can repeat the Chromium recording after the deploy. On the web
+  (`opt-level = "z"`, no SIMD) the passing over and the branch-free quarters help as
+  natively; the side-by-side waves only natively.
+
 ## Next
 
-Steps 4d, 5, 6, in that order, each by a subagent, one after another.
+Steps 5, 6, in that order, each by a subagent, one after another.

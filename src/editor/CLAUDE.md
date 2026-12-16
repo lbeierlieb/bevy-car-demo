@@ -462,6 +462,14 @@ bridge, `land` the bare terrain. Curbed corners (`tools/bake/src/corners.rs`) fi
 inside of turns at junctions; the game cuts the ground out under roads and corners
 (`src/terrain/cut.rs`, with the `spade` crate) and draws only the best of overlapping
 ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
+- **`Terrain::ground` is the physics' hot path**: six lookups a wheel a substep, most of
+  a car step (`ground_in_a_car_step`, ignored, measures its share in the Baunach
+  drive). A road's segment is passed over by its box before the exact reckoning (`SURE`
+  covers the rounding), the waves are summed side by side (`Waves::at`), and the ribs
+  and the body's box ask for no surface (`height_under`, `ground_under`). Its answers are
+  held to the bit by `the_ground_is_what_it_was_to_the_bit` against the lookup as it was
+  (`ground_and_roads_before` in `src/terrain/ground_before.rs`, tests only): a change
+  meant to give other answers changes that copy alike, one meant to be quicker leaves it.
 - **Paths** (footways, cycleways, paths, bridleways, pedestrian streets; `Road::path`)
   are roads in everything that builds the ground, but `Road::for_cars` is false:
   anything that looks for a road for cars (traffic, `drive_spot_along`, `road_spawns`,
