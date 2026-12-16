@@ -909,6 +909,131 @@ fn step_cost() {
     );
 }
 
+/// A step of a test drive: the driver's controls, and where the car is put first (on the
+/// road at a point, heading, moving at a speed), if anywhere.
+pub(crate) type DriveStep = (crate::car::Controls, Option<(Vec2, f32, f32)>);
+
+/// A step of a test drive (see `DriveStep`): the car put as the test drives put it
+/// (the shots' `DRIVE`, the streamed drive), coasting out of gear at its speed.
+pub(crate) fn drive_step(car: &mut Car, terrain: &Terrain, (controls, put): &DriveStep) {
+    if let Some((p, yaw, speed)) = *put {
+        car.place(terrain, p, yaw);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+        car.parking_brake = false;
+        let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
+        for corner in &mut car.corners {
+            corner.omega = speed / radii[usize::from(!corner.front)];
+        }
+    }
+    car.controls = *controls;
+    step_car(car, terrain, super::STEP);
+}
+
+/// A car driven through Baunach towards Breitengüßbach (the streamed drive's route,
+/// `baunach_to_breitengussbach`, as the shots' Baunach drive) as the streamed drive does:
+/// put on the route every second at 20 m/s (the town's own traffic is slower: a test's
+/// driver doesn't keep to its streets), coasting between and steering at the route 12 m
+/// ahead, for at most `seconds` or to the route's end. The car at the start and the
+/// drive's steps (`drive_step`).
+pub(crate) fn baunach_drive(terrain: &Terrain, seconds: f32) -> (Car, Vec<DriveStep>) {
+    const SPEED: f32 = 20.0;
+    let path = crate::terrain::stream::tests::baunach_to_breitengussbach(terrain);
+    let yaw = |i: usize| {
+        let ahead = path[i + 10] - path[i];
+        (-ahead.x).atan2(-ahead.y)
+    };
+    let start = Car::spawn_at(
+        CarSetup::default(),
+        terrain,
+        path[30].x,
+        path[30].y,
+        yaw(30),
+    );
+    let mut car = start.clone();
+    let mut steps = Vec::new();
+    for step in 0..(seconds * CHASSIS_HZ as f32) as usize {
+        let along = 30 + (step as f32 * super::STEP * SPEED) as usize;
+        if along + 20 >= path.len() {
+            break;
+        }
+        let put = (step % CHASSIS_HZ as usize == 0).then(|| (path[along], yaw(along), SPEED));
+        let mut controls = car.controls;
+        let mut at = (car.body.position, car.body.rotation);
+        if let Some((p, yaw, _)) = put {
+            let mut placed = car.clone();
+            placed.place(terrain, p, yaw);
+            controls = placed.controls;
+            at = (placed.body.position, placed.body.rotation);
+        }
+        let forward = (at.1 * Vec3::NEG_Z).xz().normalize_or_zero();
+        let to = (path[along + 12] - at.0.xz()).normalize_or_zero();
+        controls.steer = -(2.0 * forward.perp_dot(to)).clamp(-1.0, 1.0);
+        steps.push((controls, put));
+        drive_step(&mut car, terrain, steps.last().unwrap());
+    }
+    (start, steps)
+}
+
+/// Prints what `Terrain::ground` costs of a car step (`car step` in Tracy; the replay
+/// after the server's state is car steps): the Baunach drive (`baunach_drive`,
+/// `GROUND_SECONDS`, the whole route by default) stepped again with the clock running,
+/// its ground lookups recorded and made again alone, the quickest of three each.
+#[test]
+#[ignore]
+fn ground_in_a_car_step() {
+    let seconds = (std::env::var("GROUND_SECONDS").ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1000.0);
+    let terrain = Terrain::baked();
+    let (start, steps) = baunach_drive(&terrain, seconds);
+    let drive = || {
+        let mut car = start.clone();
+        for step in &steps {
+            drive_step(&mut car, &terrain, step);
+        }
+        car
+    };
+    let end = drive();
+    let quickest = |f: &dyn Fn()| {
+        (0..3)
+            .map(|_| {
+                let clock = std::time::Instant::now();
+                f();
+                clock.elapsed().as_secs_f64()
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let stepping = quickest(&|| {
+        let car = drive();
+        assert_eq!(
+            car.body.position, end.body.position,
+            "the drive went elsewhere"
+        );
+    });
+    let lookups = Terrain::lookups_in(|| {
+        drive();
+    });
+    let looking = quickest(&|| {
+        for &lookup in &lookups {
+            std::hint::black_box(terrain.lookup_again(lookup));
+        }
+    });
+    // (Each placing looks the ground up too: not a car step's.)
+    let n = steps.len() as f64;
+    let on = |surface| lookups.iter().filter(|l| l.1 == surface).count() as f64 / n;
+    println!(
+        "{n} steps, {:.0} m driven: {:.1} µs a step; {:.1} lookups a step ({:.1} with the \
+         surface), {:.0} ns each, {:.1} µs a step: {:.1} % of the step",
+        end.fuel.distance - start.fuel.distance,
+        stepping * 1e6 / n,
+        on(true) + on(false),
+        on(true),
+        looking * 1e9 / lookups.len() as f64,
+        looking * 1e6 / n,
+        looking / stepping * 100.0
+    );
+}
+
 /// Prints every factory car's time from standing to 100 km/h, flat out with traction
 /// control and the automatic gearbox, on warm tires:
 /// `cargo test --profile release-dev zero_to_hundred -- --ignored --nocapture`.

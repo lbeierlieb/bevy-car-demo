@@ -120,6 +120,13 @@ const KERB_BEVEL: f32 = 0.03;
 const KERB_FACE: f32 = 0.2;
 const KERB_COLOR: [f32; 4] = [0.58, 0.57, 0.55, 1.0];
 
+#[cfg(test)]
+thread_local! {
+    /// The ground lookups made on this thread while `Terrain::lookups_in` records them.
+    static LOOKUPS: std::cell::RefCell<Option<Vec<(Vec3, bool)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
@@ -1238,8 +1245,22 @@ impl Terrain {
         self.ground_and_roads(x, z, y, true).0
     }
 
-    /// `ground`, and the height of the roads on the ground there (blended), if any cover
-    /// it.
+    /// The ground lookups `f` makes on this thread (each `ground_and_roads`: the point at
+    /// its height, and whether the surface was asked for), for tests that time them or
+    /// compare their answers.
+    #[cfg(test)]
+    pub(crate) fn lookups_in(f: impl FnOnce()) -> Vec<(Vec3, bool)> {
+        LOOKUPS.set(Some(Vec::new()));
+        f();
+        LOOKUPS.take().unwrap_or_default()
+    }
+
+    /// A lookup `lookups_in` gave, made again.
+    #[cfg(test)]
+    pub(crate) fn lookup_again(&self, (p, surface): (Vec3, bool)) -> Ground {
+        self.ground_and_roads(p.x, p.z, p.y, surface).0
+    }
+
     /// Whether `p` is on a road on the ground (not a bridge or waterway), at least
     /// `margin` in from its edge.
     fn under_road(&self, p: Vec2, margin: f32) -> bool {
@@ -1259,8 +1280,16 @@ impl Terrain {
         })
     }
 
-    /// (Off the roads, the surface is found only if `surface` says: else it's asphalt.)
+    /// `ground`, and the height of the roads on the ground there (blended), if any cover
+    /// it. (Off the roads, the surface is found only if `surface` says: else it's
+    /// asphalt.)
     fn ground_and_roads(&self, x: f32, z: f32, y: f32, surface: bool) -> (Ground, Option<f32>) {
+        #[cfg(test)]
+        LOOKUPS.with_borrow_mut(|lookups| {
+            if let Some(lookups) = lookups {
+                lookups.push((Vec3::new(x, y, z), surface));
+            }
+        });
         let p = Vec2::new(x, z);
         // Per road covering it or within `JOIN_REACH` of it, the segment it reaches
         // furthest over the point with: (road, how far inside its edge, segment, how far

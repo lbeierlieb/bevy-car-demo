@@ -16,6 +16,33 @@ pub(crate) fn gerach() -> &'static (Terrain, Split) {
     &GERACH
 }
 
+/// The road for cars from Baunach's middle to Breitengüßbach's (map x, z, each put on the
+/// nearest road for cars), a point a metre or so: the streamed drive's route and the
+/// car step's cost drive's (`sim::handling`).
+pub(crate) fn baunach_to_breitengussbach(terrain: &Terrain) -> Vec<Vec2> {
+    let snap = |p: Vec2| {
+        (terrain.roads.iter())
+            .filter(|road| road.for_cars())
+            .flat_map(|road| road.points.iter().copied())
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap()
+    };
+    let via = [
+        snap(Vec2::new(645.0, 2572.0)),
+        snap(Vec2::new(2600.0, 4360.0)),
+    ];
+    let line = (crate::events::routes::Roads::new(terrain).route(&via, false, &[]))
+        .unwrap()
+        .line;
+    // A point a metre or so, for the test's driver.
+    let mut path = vec![line[0]];
+    for pair in line.windows(2) {
+        let steps = (pair[0].distance(pair[1]).ceil() as usize).max(1);
+        path.extend((1..=steps).map(|k| pair[0].lerp(pair[1], k as f32 / steps as f32)));
+    }
+    path
+}
+
 /// Gerach read whole (`Terrain::parse_whole`) with its obstacles (`obstacles::build`): what
 /// every map was before maps were read into groups, which the map in groups must answer as.
 fn gerach_whole() -> &'static Terrain {

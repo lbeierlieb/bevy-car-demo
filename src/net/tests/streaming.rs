@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::*;
 use crate::net::map_stream::{MapFiles, Rings, Stats};
+use crate::terrain::stream::tests::baunach_to_breitengussbach;
 use crate::terrain::stream::{self, Split};
 
 /// A split map's files by their path under the map's URL (`folder/file`).
@@ -588,31 +589,6 @@ fn a_player_fetches_the_map_over_http() {
         split.fingerprint
     );
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// Baunach's middle and Breitengüßbach's (map x, z), each put on the nearest road for cars.
-fn baunach_to_breitengussbach(terrain: &Terrain) -> Vec<Vec2> {
-    let snap = |p: Vec2| {
-        (terrain.roads.iter())
-            .filter(|road| road.for_cars())
-            .flat_map(|road| road.points.iter().copied())
-            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
-            .unwrap()
-    };
-    let via = [
-        snap(Vec2::new(645.0, 2572.0)),
-        snap(Vec2::new(2600.0, 4360.0)),
-    ];
-    let line = (crate::events::routes::Roads::new(terrain).route(&via, false, &[]))
-        .unwrap()
-        .line;
-    // A point a metre or so, for the test's driver.
-    let mut path = vec![line[0]];
-    for pair in line.windows(2) {
-        let steps = (pair[0].distance(pair[1]).ceil() as usize).max(1);
-        path.extend((1..=steps).map(|k| pair[0].lerp(pair[1], k as f32 / steps as f32)));
-    }
-    path
 }
 
 /// The user's stutter: driving streamed from Baunach towards Breitengüßbach with the

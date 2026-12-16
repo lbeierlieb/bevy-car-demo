@@ -1276,7 +1276,7 @@ mod crashes;
 #[cfg(test)]
 mod dual_clutch;
 #[cfg(test)]
-mod handling;
+pub(crate) mod handling;
 #[cfg(test)]
 mod kerbs;
 #[cfg(test)]
