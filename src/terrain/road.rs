@@ -363,8 +363,15 @@ impl Road {
 
     /// The unevenness and the features at `along` metres along and `right` of the
     /// centreline, `margin` inside the edge: height, and slope along and rightward.
+    /// At the edge and beyond (`margin` at most 0) the unevenness has faded out: its
+    /// waves aren't summed (they'd give zeros, perhaps negative ones, which change
+    /// nothing added to the road's height and slope).
     pub(super) fn relief(&self, along: f32, right: f32, margin: f32) -> (f32, Vec2) {
-        let (mut height, mut slope) = self.waves.at(along, right, margin);
+        let (mut height, mut slope) = if margin > 0.0 {
+            self.waves.at(along, right, margin)
+        } else {
+            (0.0, Vec2::ZERO)
+        };
         for feature in &self.features {
             let (h, s) = feature.at(along, right);
             height += h;
