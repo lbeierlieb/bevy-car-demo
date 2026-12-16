@@ -67,6 +67,9 @@ belongs here.
   takes the time from the shader's `globals.time` and is written rarely (see "Trees in
   the wind" in the `visuals` skill). Frame costs are measured in a town with
   parked cars and traffic, by CPU span (the `screenshots` skill's "Measuring a drive").
+- Predictable costs over fast paths (user's decision): no cache, hint or shortcut that
+  is quick most of the time and falls back to more work sometimes, unless it saves a lot
+  (a few percent isn't enough). An optimisation should make every case cheaper.
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
