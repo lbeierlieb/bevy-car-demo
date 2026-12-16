@@ -3154,6 +3154,134 @@ mod tests {
         assert!(limping.iter().filter(|f| f.0 == 2).count() >= 10);
     }
 
+    /// What the sound costs in a town with traffic, per second of audio: our engine
+    /// cruising from the chase camera, six other cars' (four inline fours, a V8, a diesel
+    /// rig) driving around 10 to 90 m off, the effects with nothing happening and the
+    /// ambience's town. Targets change at 60 Hz as in the game. Prints µs per second of
+    /// audio per voice kind (`--nocapture`); run it alone, three times.
+    #[test]
+    #[ignore]
+    fn sound_cost() {
+        use std::time::Instant;
+        const SECONDS: usize = 15;
+        const TICK: usize = SAMPLE_RATE as usize / 60;
+        let listener = Arc::new(paths::Listener::default());
+        let four = EngineCharacter {
+            layout: Layout::Inline4,
+            exhaust: ExhaustSound::default(),
+            turbo_limit: 0.0,
+            displacement: 0.0016,
+            whine: 0.0,
+        };
+        let v8 = EngineCharacter {
+            layout: Layout::V8,
+            displacement: 0.005,
+            ..four
+        };
+        let rig = EngineCharacter {
+            layout: Layout::Inline6,
+            exhaust: ExhaustSound {
+                diesel: 1.0,
+                ..ExhaustSound::default()
+            },
+            displacement: 0.012,
+            ..four
+        };
+        // (Character, rpm, load, distance (m), how it moves: rad/s round the camera.)
+        let others = [
+            (four, 1800.0, 0.3, 12.0, 0.3),
+            (four, 2400.0, 0.5, 25.0, -0.2),
+            (four, 900.0, 0.1, 40.0, 0.1),
+            (four, 3000.0, 0.6, 70.0, 0.15),
+            (v8, 2000.0, 0.4, 35.0, -0.25),
+            (rig, 1300.0, 0.7, 55.0, 0.12),
+        ];
+        let run = |rpm: f32, load: f32| EngineRun {
+            running: true,
+            rpm,
+            fill: crate::physics::drivetrain::fill_for(load),
+            ..default()
+        };
+        let time = |mut frame: Box<dyn FnMut(usize) -> (f32, f32) + '_>| {
+            for i in 0..SAMPLE_RATE as usize {
+                frame(i);
+            }
+            // The median second's (the machine's hiccups aside).
+            let mut costs = Vec::new();
+            let mut sum = 0.0f64;
+            for second in 1..=SECONDS {
+                let start = Instant::now();
+                for i in 0..SAMPLE_RATE as usize {
+                    let (left, right) = frame(second * SAMPLE_RATE as usize + i);
+                    sum += f64::from(left * left + right * right);
+                }
+                costs.push(start.elapsed().as_secs_f64() * 1e6);
+            }
+            costs.sort_by(f64::total_cmp);
+            let rms = (sum / (2 * SECONDS * SAMPLE_RATE as usize) as f64).sqrt();
+            (costs[SECONDS / 2], rms)
+        };
+
+        let ours = Arc::new(Targets::heard_by(listener.clone()));
+        ours.set_ground(paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0)));
+        let mut voice = EngineVoice::new(ours.clone());
+        let (our_cost, our_rms) = time(Box::new(|i| {
+            if i % TICK == 0 {
+                let t = i as f32 / SAMPLE_RATE as f32;
+                ours.hear(&four, &run(2500.0 + 500.0 * (0.7 * t).sin(), 0.3), 1.0);
+            }
+            voice.frame()
+        }));
+
+        let mut other_costs = Vec::new();
+        for &(character, rpm, load, distance, turning) in &others {
+            let targets = Arc::new(Targets::heard_by(listener.clone()));
+            let mut last = distance;
+            let place = |t: f32, last: &mut f32| {
+                let distance = distance * (1.0 + 0.3 * (0.5 * t).sin());
+                let closing = (*last - distance) * 60.0;
+                *last = distance;
+                let (volume, cutoff, doppler) = placed(distance, closing);
+                targets.hear(
+                    &character,
+                    &run(rpm * (1.0 + 0.1 * (0.9 * t).sin()), load),
+                    volume,
+                );
+                targets.set_place((turning * t).sin(), cutoff, doppler);
+                targets.set_ground(paths::ground_delay(
+                    Vec3::ZERO,
+                    Vec3::new(0.0, 1.5, distance),
+                ));
+            };
+            place(0.0, &mut last);
+            let mut voice = EngineVoice::new(targets.clone());
+            other_costs.push(time(Box::new(|i| {
+                if i % TICK == 0 {
+                    place(i as f32 / SAMPLE_RATE as f32, &mut last);
+                }
+                voice.frame()
+            })));
+        }
+        let mut effects = effects::town_voice(listener.clone());
+        let (effects_cost, effects_rms) = time(Box::new(|_| effects()));
+        let mut ambience = ambience::town_voice();
+        let (ambience_cost, ambience_rms) = time(Box::new(|_| ambience()));
+
+        let others_cost: f64 = other_costs.iter().map(|c| c.0).sum();
+        let total = our_cost + others_cost + effects_cost + ambience_cost;
+        println!("µs per second of audio (RMS):");
+        println!("  our engine   {our_cost:7.0} ({our_rms:.4})");
+        for ((cost, rms), (character, ..)) in other_costs.iter().zip(&others) {
+            println!(
+                "  other {:<7}{cost:7.0} ({rms:.4})",
+                format!("{:?}", character.layout)
+            );
+        }
+        println!("  others       {others_cost:7.0}");
+        println!("  effects      {effects_cost:7.0} ({effects_rms:.4})");
+        println!("  ambience     {ambience_cost:7.0} ({ambience_rms:.4})");
+        println!("  total        {total:7.0}");
+    }
     #[test]
     fn silent_when_off() {
         let targets = Arc::new(Targets::new());

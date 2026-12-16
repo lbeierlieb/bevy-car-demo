@@ -1026,6 +1026,27 @@ impl Source for AmbienceVoice {
     }
 }
 
+/// The ambience in town: the traffic's hum, a little wind, leaves and birds, at the
+/// default volume, heard from outside (for `sound_cost`).
+#[cfg(test)]
+pub(super) fn town_voice() -> impl FnMut() -> (f32, f32) {
+    let cues = Arc::new(Cues::default());
+    cues.set(
+        0.6,
+        &Layers {
+            wind: 0.3,
+            leaves: 0.2,
+            birds: 0.3,
+            larks: 0.0,
+            crickets: 0.0,
+            hum: 0.8,
+        },
+    );
+    cues.set_hum_pan(0.3);
+    let mut voice = AmbienceVoice::new(cues);
+    move || voice.frame()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

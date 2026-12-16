@@ -1299,6 +1299,19 @@ impl Source for EffectsVoice {
     }
 }
 
+/// The effects as driving through town: nothing happening, heard from outside (for
+/// `sound_cost`).
+#[cfg(test)]
+pub(super) fn town_voice(listener: Arc<super::paths::Listener>) -> impl FnMut() -> (f32, f32) {
+    let cues = Arc::new(Cues {
+        listener,
+        ..Cues::default()
+    });
+    store(&cues.volume, 1.0);
+    let mut voice = EffectsVoice::new(cues);
+    move || voice.frame()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
