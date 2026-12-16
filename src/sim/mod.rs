@@ -165,20 +165,18 @@ pub fn push_off<'a>(
 const HUB_REACH: f32 = 0.5;
 
 /// The roads and corners a wheel can stand on during a chassis step of `SUBSTEPS` substeps
-/// of `h` (see `Terrain::ground_near`), found once for all its lookups: round its hub's
-/// places as each substep begins (the body moving at constant velocity, the hub where its
+/// (see `Terrain::ground_near`), found once for all its lookups: round its hub's
+/// places as each substep begins (the body where `frames` have it, the hub where its
 /// last pose had it) as far as its lookups reach from the hub (the tire's radius and half
 /// its width) and `HUB_REACH`.
 fn wheel_ground(
     terrain: &Terrain,
-    body: &RigidBody,
+    frames: &[(Vec3, Quat); SUBSTEPS],
     corner: &Corner,
     tire: &crate::physics::tire::TireParams,
-    h: f32,
 ) -> GroundNear {
     let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
-    for k in 0..SUBSTEPS {
-        let (position, rotation) = body.extrapolate(k as f32 * h);
+    for &(position, rotation) in frames {
         let hub = (position + rotation * corner.pose.wheel_center).xz();
         (lo, hi) = (lo.min(hub), hi.max(hub));
     }
@@ -231,14 +229,15 @@ pub fn step_car_in(
         let axle = setup.axle(front);
         axle.spring_rest_length(setup.corner_mass(front))
     });
+    // Where the body is as each substep begins (moving at constant velocity).
+    let frames: [(Vec3, Quat); SUBSTEPS] = std::array::from_fn(|k| body.extrapolate(k as f32 * h));
     // What each wheel can stand on this step: its lookups go through these.
     let grounds: [GroundNear; 4] = std::array::from_fn(|i| {
-        wheel_ground(terrain, body, &corners[i], &setup.corners[i].tire, h)
+        wheel_ground(terrain, &frames, &corners[i], &setup.corners[i].tire)
     });
     // The front wheels' steering, set for the step: how their moments reach the rack.
     let gearing = steering::Gearing::of(setup, corners);
-    for k in 0..SUBSTEPS {
-        let (position, rotation) = body.extrapolate(k as f32 * h);
+    for &(position, rotation) in &frames {
         let frame = ChassisFrame {
             position,
             rotation,
