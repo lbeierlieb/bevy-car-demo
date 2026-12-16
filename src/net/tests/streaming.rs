@@ -590,7 +590,6 @@ fn a_player_fetches_the_map_over_http() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
 /// The user's stutter: driving streamed from Baunach towards Breitengüßbach with the
 /// repo's shops and events on the map, the game's frames as groups come and go (the map's
 /// rings as the game's). Each batch of groups put in place is a new `Terrain::revision`;
@@ -602,8 +601,36 @@ fn a_player_fetches_the_map_over_http() {
 #[test]
 #[ignore]
 fn a_streamed_drive_through_baunach_has_no_long_frames() {
+    let (gerach, _) = crate::terrain::stream::tests::gerach();
+    drive_without_long_frames(
+        "Baunach to Breitengüßbach",
+        &baunach_to_breitengussbach(gerach),
+        20.0,
+    );
+}
+
+/// The same along the motorway's longest carriageway at motorway speed: groups come
+/// quickest there, and its guard rails make a group's collision boxes the costliest.
+/// Timing: ignored, run on its own.
+#[test]
+#[ignore]
+fn a_streamed_drive_along_the_motorway_has_no_long_frames() {
+    let (gerach, _) = crate::terrain::stream::tests::gerach();
+    drive_without_long_frames("The motorway", &motorway(gerach), 40.0);
+}
+
+/// The longest frame a streamed player may take on these drives (ms): their longest
+/// frames take about 3 ms here (the join's, a batch's), so this leaves room for a loaded
+/// machine while a batch's work landing on one frame again shows (every shop put again
+/// took some 400 ms).
+const LONGEST_FRAME: f32 = 15.0;
+
+/// A streamed player with the repo's shops and events put along `path` at `speed` (m/s)
+/// every few frames, coasting between (as the shots' `DRIVE`: a test's driver doesn't keep
+/// to the town's streets), waiting where the map isn't here yet as a car would. No frame
+/// may take `LONGEST_FRAME` or more.
+fn drive_without_long_frames(name: &str, path: &[Vec2], speed: f32) {
     let (gerach, split) = crate::terrain::stream::tests::gerach();
-    let path = baunach_to_breitengussbach(gerach);
     let start = (path[30], yaw(path[30], path[40]));
     let listener = LoopbackListener::default();
     let mut server = streaming_server(&listener, gerach.clone(), start.0);
@@ -631,9 +658,6 @@ fn a_streamed_drive_through_baunach_has_no_long_frames() {
     run(&mut all, 30);
     let shops = all[1].world().resource::<crate::shops::Shops>().list.len();
     assert!(shops > 10, "the shops weren't put on the map: {shops}");
-    // Put on the path every few frames at the speed, coasting between (as the shots'
-    // `DRIVE`): a test's driver doesn't keep to the town's streets.
-    const SPEED: f32 = 20.0;
     let mut along = 30.0;
     let (mut longest, mut longest_batch) = ((0.0f32, 0), (0.0f32, 0));
     let (mut frame, mut batches) = (0, 0);
@@ -643,17 +667,16 @@ fn a_streamed_drive_through_baunach_has_no_long_frames() {
             let (p, yaw) = (path[i], yaw(path[i], path[i + 10]));
             teleport(all[1], move |car| {
                 car.place(gerach, p, yaw);
-                car.body.velocity = car.body.rotation * Vec3::NEG_Z * SPEED;
+                car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
                 car.parking_brake = false;
                 let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
                 for corner in &mut car.corners {
-                    corner.omega = SPEED / radii[usize::from(!corner.front)];
+                    corner.omega = speed / radii[usize::from(!corner.front)];
                 }
             });
         }
-        // (Waiting where the map isn't here yet, as a car would.)
         if !holding(all[1]) {
-            along += SPEED * FRAME as f32;
+            along += speed * FRAME as f32;
         }
         hand_over(&mut all);
         all[0].update();
@@ -672,12 +695,11 @@ fn a_streamed_drive_through_baunach_has_no_long_frames() {
                 longest_batch = (took, frame);
             }
         }
-        assert!(frame < 20_000, "Ben didn't get there");
+        assert!(frame < 40_000, "Ben didn't get there");
     }
     println!(
-        "Baunach to Breitengüßbach: {frame} frames, {batches} batches put in place; the \
-         longest frame {:.1} ms (frame {}), the longest with a batch {:.1} ms (frame {}); \
-         streaming {:?}",
+        "{name}: {frame} frames, {batches} batches put in place; the longest frame {:.1} ms \
+         (frame {}), the longest with a batch {:.1} ms (frame {}); streaming {:?}",
         longest.0,
         longest.1,
         longest_batch.0,
@@ -686,7 +708,7 @@ fn a_streamed_drive_through_baunach_has_no_long_frames() {
     );
     assert!(batches > 3, "few groups came: {batches}");
     assert!(
-        longest.0 < 50.0,
+        longest.0 < LONGEST_FRAME,
         "frame {} took {:.0} ms",
         longest.1,
         longest.0
