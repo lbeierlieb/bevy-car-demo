@@ -234,18 +234,39 @@ WebGL 2's limits aren't tried.
 
 Baunach towards Breitengüßbach in the normal world, profiled (see "Profiling (Tracy)" in
 the root note): `FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50
-DRIVE="20,150;645,2572;2600,4360"`, 2100 frames (some 3.6 km; half an hour on lavapipe
+DRIVE="20,150;645,2572;2600,4360"`, 2000 frames (some 3.5 km; half an hour on lavapipe
 with the High preset). The shot's server is built with `profile` too and takes Tracy's
 port first: the game listens on the next (`ss -ltnp`, then `tracy-capture -p port -f`).
-The motorway: `DRIVE="30,150;2359,4398;5482,678"` (the sprint "Autobahn Kurz").
+The motorway: `DRIVE="30,150;2359,4398;5482,678"` (the sprint "Autobahn Kurz", 2100
+frames). `tools/dev/tracy/drive.sh OUTDIR [baunach|motorway]` runs either with the
+capture beside it (a fresh config folder, the default preset; `MESHES` and the like pass
+through). Afterwards build the server again with plain features (a shot leaves a
+`shot,profile` one in `target/sandbox`).
+- Summaries (`tools/dev/tracy/`, each script's header says what it prints; in the dev
+  shell, `tracy-csvexport -u -s $'\t' game.tracy | python3 -I <script>`, piped, never
+  written whole to the RAM-backed disk: gigabytes): `spans.py` every main-app system's
+  p99 and worst a frame and the worst frames' longest systems (the render world's left
+  out); `frames.py` the main thread's streaming work a frame (the systems that follow
+  the map's groups, its list `STREAMING`: add a new one there) and the worst frames
+  less the shot's own `shot::drive`; `town.py` ms a frame and worst by span over a range
+  of frames; `spawns.py` frames by the chunks spawned in them, with what new meshes cost
+  and their upload; `inframe.py` the longest spans within one frame. Frames from 151 on:
+  the join and `DRIVE`'s route search at frame 150 are the shot's own. Delete the trace
+  once summarised.
+- Streaming is judged by its worst frames, not averages (user's decision): the worst
+  `main app` frame and the streaming work's p99 and worst a frame. Lavapipe's load
+  stretches everything: a run where untouched systems (egui, the car step) are slower
+  than usual was on a loaded host; run it again.
 - Frame costs in town (the rule in the root note's cross-cutting rules): this drive, with
   its traffic and the parked cars drawn. Frames about 200–700 are Baunach, 1450–1900
   Breitengüßbach, 900–1300 open country between: compare a span's ms a frame over those
-  ranges (`tracy-csvexport -u`, filtered, never written whole to the RAM-backed disk),
-  and the main app's per-frame median. 800 frames cover Baunach; at night with
-  `TIME="night@100"` (the lanterns' lights).
+  ranges (`town.py FROM TO`) and the main app's per-frame median. 800 frames cover
+  Baunach; at night with `TIME="night@100"` (the lanterns' lights).
 - The sandbox's main app is mostly `STEP`'s twelve physics steps a frame and its town
   difference small; real hardware shows more (frames there are the user's traces).
+- Headless, without rendering: `a_streamed_drive_through_baunach_has_no_long_frames` and
+  `a_streamed_drive_along_the_motorway_has_no_long_frames` (ignored, each run alone)
+  print the longest frame of a streamed player along those drives and fail on a long one.
 
 ## Motion blur
 

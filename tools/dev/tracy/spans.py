@@ -1,4 +1,4 @@
-"""Every system's share of the main app's longest frames in a Tracy trace (step 3b).
+"""Every system's share of the main app's longest frames in a Tracy trace.
 
 usage (in the dev shell): tracy-csvexport -u -s $'\\t' game.tracy | python3 -I spans.py [FROM_FRAME] [TOP]
 

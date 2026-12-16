@@ -1,4 +1,4 @@
-"""Frames by the number of chunks spawned in them, and what new meshes cost (step 5).
+"""Frames by the number of chunks spawned in them, and what new meshes cost.
 
 usage (dev shell): tracy-csvexport -u -s $'\\t' game.tracy | python3 -I spawns.py [FROM] [TO]
 

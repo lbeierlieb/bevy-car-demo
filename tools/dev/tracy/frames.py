@@ -1,4 +1,4 @@
-"""The main thread's streaming work per frame in a Tracy trace of the game (smooth-streaming plan).
+"""The main thread's streaming work per frame in a Tracy trace of the game.
 
 usage (in the dev shell): tracy-csvexport -u -s $'\\t' game.tracy | python3 -I frames.py [FROM_FRAME]
 
@@ -8,7 +8,7 @@ sub-app runs on its own thread, so lavapipe isn't in them). The main thread is t
 that start within it, on whichever thread the schedule ran them, outermost only
 (`parked::park` run inside `stream_map` counts once). Custom spans count in the table
 only where they lie inside such a system span (on the frame); "map: …" spans elsewhere
-are the native background change (off the frame), listed apart. Frames before FROM_FRAME (default 151: the shot's join and
+(off the frame: the builder's thread) are listed apart. Frames before FROM_FRAME (default 151: the shot's join and
 DRIVE's route search at frame 150) are left out. Prints: the worst frames (main app, and
 main app less `shot::drive`, the shot's own corrections), the 99th percentile and the
 worst of the streaming work a frame, and each system's and custom span's p99 / worst /
@@ -18,7 +18,7 @@ import sys
 
 STREAMING = [
     "car_sim::net::map_stream::stream_map",  # fetching, put_changed (old map dropped, parked put back)
-    "car_sim::scenery::reload",  # the scenery's parts again after a revision
+    "car_sim::scenery::reload",  # a revision seen: the chunks of groups gone, the old map dropped
     "car_sim::scenery::stream",  # chunk builds asked for, chunks spawned
     "car_sim::terrain::edge::draw_barricades",
     "car_sim::traffic::parked::park",
@@ -104,7 +104,7 @@ print(f"streaming work a frame: p99 {p99(work):.2f} ms, worst {work[ws]:.1f} ms 
 print(f"{'span (main thread)':<44} {'p99/frame':>9} {'worst':>8} {'total':>9} {'frames>0':>8}")
 for label, xs in sorted(per.items(), key=lambda kv: -max(kv[1])):
     print(f"{label[:44]:<44} {p99(xs):9.2f} {max(xs):8.2f} {sum(xs):9.1f} {sum(x > 0 for x in xs):8d}")
-print("off the frame (custom spans outside those systems: the native background change):")
+print("off the frame (custom spans outside those systems: the builder's thread):")
 for label, (c, t, wst) in sorted(off.items(), key=lambda kv: -kv[1][2]):
     print(f"  {label[:42]:<42} count {c:5d} worst {wst:7.2f} ms total {t:8.1f} ms")
 print("the 5 worst frames (main app ms, streaming ms, shot::drive ms):")

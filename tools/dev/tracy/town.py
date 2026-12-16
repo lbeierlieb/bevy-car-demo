@@ -1,4 +1,4 @@
-"""Per-frame cost by span in a Tracy trace (the town-frames work).
+"""Per-frame cost by span in a Tracy trace.
 
 usage (dev shell): tracy-csvexport -u -s $'\\t' game.tracy | python3 -I town.py [FROM] [TO] [TOP] [MATCH...]
 
