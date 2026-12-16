@@ -629,6 +629,10 @@ Never measured:
 
 ## Ideas and wishes
 
+- A WebGPU web build beside the WebGL 2 one (user's idea, for when Firefox and Chrome on
+  Linux ship WebGPU by default): bevy's main path (storage buffers, few mesh slabs), the
+  page picking the build by `navigator.gpu`; two web builds to build, deploy and test.
+
 - Car models more polished and closer to the real cars' shapes (user's wish, not urgent):
   each body one continuous surface in `tools/models/car.py` (no gaps at the pillars, even
   faces), mesh checks in the build, hard points and sections measured from references
