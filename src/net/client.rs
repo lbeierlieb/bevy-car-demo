@@ -126,10 +126,14 @@ const PACE_GONE: f64 = 1.0;
 /// delivering in bursts, the server's word every quarter second is mostly from between
 /// them.
 const PACE_MEMORY: f64 = 2.0;
-/// The most game time a frame may move on by (s). Bevy's own limit (0.25 s) let a game
-/// at a few frames a second fall behind the server's clock for good; a step costs a
-/// fraction of a millisecond, so catching up a second is cheap.
-const MOST_FRAME: f64 = 1.0;
+/// The most game time a frame may move on by (s): a tenth of a second, 12 steps (a cap,
+/// user's decision: a slow frame never makes the next one slower by catching up more). Past
+/// it the time is dropped: our steps fall behind, our inputs come late, the server moves our
+/// offset back (driving the steps again) and its state corrects our car, a snap, as when
+/// a correction is too long to drive again (`predict::MOST_REPLAYED`). (Bevy's own limit
+/// is a quarter second. With a whole second, a slow frame on the web was followed by one
+/// running every step it fell behind and a long correction after: each frame slower.)
+const MOST_FRAME: f64 = 0.1;
 
 pub struct ClientPlugin;
 
@@ -1489,7 +1493,8 @@ fn receive(
 /// Runs our simulation's clock a little faster when our inputs come to the server late,
 /// slower when they come too early, so they come just in time (the server drives our car
 /// on its own clock). Each step simulates `sim::STEP` all the same: only how many there
-/// are a second changes, by a few percent at most. A slow frame catches up to a second.
+/// are a second changes, by a few percent at most. A slow frame catches up at
+/// most `MOST_FRAME`.
 fn pace(
     connection: Res<Connection>,
     time: Res<Time<Real>>,

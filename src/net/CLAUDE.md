@@ -100,6 +100,15 @@ parameters, purchases).
   streamed map the car holds where the map round it isn't here (see "The fetcher"). What
   follows how a car moves rather than where it's drawn (tire smoke) reads
   `looks::Moving`, so a glide doesn't count as sliding.
+  - **No catch-up spiral** (user's decision: caps, never a frame stalled): a frame runs
+    at most `client::MOST_FRAME` of fixed steps (the time past it is dropped; our inputs
+    come late, the server drives the steps again and corrects our car), and a
+    correction drives at most `predict::MOST_REPLAYED` steps again (past it the server's
+    state is taken as it is, the steps since forgotten; also for `Prediction::start` and
+    driving on after holding). The replay's cap stays above what a slow way or a wifi
+    stall needs (their docs say why): the frame's cap is what keeps a slow frame from
+    making the next slower. `a_slow_frame_catches_up_a_tenth_of_a_second_and_the_server_corrects_our_car`,
+    `a_correction_too_long_to_drive_again_is_taken_as_it_is`.
 - **The server alone changes a car** outside the simulation; the game never moves its car
   itself, and a new way to change a car is a request the server checks. What it does
   (each in its topic's note):

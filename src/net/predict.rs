@@ -38,6 +38,17 @@ use crate::terrain::Terrain;
 /// Steps of inputs and states kept (two seconds: the server's word comes within a round
 /// trip and its margin).
 const KEPT: usize = 240;
+/// The most steps taking up the server's state drives again in a frame (1.8 s; a cap,
+/// user's decision). Past it the server's state is taken as it is, our car where the
+/// server had it that many steps back and the steps since forgotten (the server's
+/// states of those aren't compared; its next ones after correct our car as any). Not
+/// lower: a correction a round trip back is driven again whatever the way, and after a
+/// wifi stall of 1.5 s some 200 steps (`over_bad_wifi_the_server_keeps_correcting_our_car`,
+/// `a_way_getting_quicker_moves_the_offset_without_pulling_our_car_back`: 90 at 250 ms
+/// each way); taken as they were, those put our car seconds back. What keeps a slow frame
+/// from making the next one slower is the cap on the frame's own steps
+/// (`client::MOST_FRAME`): a correction's steps follow the round trip, not the frames.
+pub(super) const MOST_REPLAYED: usize = 216;
 /// How often corrections are logged (s).
 const REPORT: f64 = 10.0;
 
@@ -69,6 +80,9 @@ struct Report {
     away: usize,
     unkept: usize,
     unloaded: usize,
+    /// States taken as they were, the steps since too many to drive again
+    /// (`MOST_REPLAYED`).
+    snapped: usize,
     /// Our step and the step of the server's latest state then.
     step: Option<u32>,
     their_step: Option<u32>,
@@ -136,13 +150,11 @@ impl Prediction {
         self.moved = yours.moved;
         self.holding = false;
         self.history.clear();
-        for (step, input) in inputs {
-            if (step.wrapping_sub(yours.step) as i32) > 0 {
-                car.in_scene(input.away);
-                car.drive(&input, STEP);
-                step_car(&mut car, terrain, STEP);
-                self.history.push_back((step, input, snapshot::save(&car)));
-            }
+        for (step, input) in since(inputs, yours.step) {
+            car.in_scene(input.away);
+            car.drive(&input, STEP);
+            step_car(&mut car, terrain, STEP);
+            self.history.push_back((step, input, snapshot::save(&car)));
         }
         car.knocks = default();
         Some(car)
@@ -152,6 +164,13 @@ impl Prediction {
     #[cfg(test)]
     pub fn farthest(&self) -> f32 {
         self.report.farthest
+    }
+
+    /// How many of the server's states were taken as they were since the last log, too
+    /// far back to drive the steps since again (for tests).
+    #[cfg(test)]
+    pub fn snapped(&self) -> usize {
+        self.report.snapped
     }
 
     /// How many of the server's starts and moves of our car we took up.
@@ -270,13 +289,11 @@ pub fn reconcile(
         prediction.moved = yours.moved;
         prediction.history.clear();
         let knocks = car.knocks;
-        for (kept, input) in connection.inputs() {
-            if (kept.wrapping_sub(yours.step) as i32) > 0 {
-                car.in_scene(input.away);
-                car.drive(&input, STEP);
-                step_car(&mut car, &terrain, STEP);
-                (prediction.history).push_back((kept, input, snapshot::save(&*car)));
-            }
+        for (kept, input) in since(connection.inputs(), yours.step) {
+            car.in_scene(input.away);
+            car.drive(&input, STEP);
+            step_car(&mut car, &terrain, STEP);
+            (prediction.history).push_back((kept, input, snapshot::save(&*car)));
         }
         car.knocks = knocks;
         if let Some(correction) = correction.as_deref_mut() {
@@ -330,6 +347,15 @@ pub fn reconcile(
     if later == prediction.history.len() {
         prediction.history.clear();
     }
+    // Too many to drive again this frame: the server's state as it is.
+    if prediction.history.len().saturating_sub(later) > MOST_REPLAYED {
+        prediction.history.clear();
+        prediction.report.snapped += 1;
+        if let Some(correction) = correction.as_deref_mut() {
+            correction.moved(&car, was, turned);
+        }
+        return;
+    }
     // (The crashes were heard as the steps were first driven.)
     let knocks = car.knocks;
     let heard = connection.server_time(super::stamp(&time, &fixed));
@@ -372,6 +398,19 @@ pub fn reconcile(
     }
 }
 
+/// Our `inputs` (by step, as sent) after the server's state's `step`, to drive on from it
+/// with: none if there are more than `MOST_REPLAYED` (the state taken as it is).
+fn since(inputs: impl Iterator<Item = (u32, DriverInput)>, step: u32) -> Vec<(u32, DriverInput)> {
+    let after: Vec<_> = inputs
+        .filter(|(kept, _)| (kept.wrapping_sub(step) as i32) > 0)
+        .collect();
+    if after.len() > MOST_REPLAYED {
+        Vec::new()
+    } else {
+        after
+    }
+}
+
 fn log(report: &mut Report, now: f64) {
     if now - report.since < REPORT {
         return;
@@ -381,6 +420,13 @@ fn log(report: &mut Report, now: f64) {
             "Last {REPORT} s: the server corrected our car {} times (agreed {} times), \
              moving it up to {:.2} m",
             report.corrected, report.agreed, report.farthest
+        );
+    }
+    if report.snapped > 0 {
+        warn!(
+            "Last {REPORT} s: {} of the server's states of our car taken as they were, more \
+             than {MOST_REPLAYED} steps since to drive again",
+            report.snapped
         );
     }
     let ignored = report.away + report.unkept + report.unloaded;

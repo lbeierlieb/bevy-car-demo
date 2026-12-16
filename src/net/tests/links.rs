@@ -1089,3 +1089,84 @@ fn a_game_that_stopped_for_minutes_is_still_there_when_it_comes_back() {
     assert!(after.distance(driven) > 10.0, "{after} to {driven}");
     assert!(farthest < 0.05, "corrected by {farthest} m");
 }
+
+/// Brakes `player`'s car to a stand for 4 s: then where our game has it, and the server.
+fn both_stopped(server: &mut App, player: &mut App) -> (Vec3, Vec3) {
+    for _ in 0..240 {
+        let mut wheel = player
+            .world_mut()
+            .resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.0);
+        wheel.brake = Some(1.0);
+        run(&mut [&mut *server, &mut *player], 1);
+    }
+    let name = connection(player).name.clone();
+    let theirs = on_server(server, &name).expect("the car on the server");
+    (car(player).body.position, theirs)
+}
+
+/// A slow frame catches up at most `MOST_FRAME` of steps (no catch-up spiral, user's
+/// decision): the time past it is dropped, our inputs come late, the server drives the
+/// steps again and corrects our car; standing again, the two agree.
+#[test]
+fn a_slow_frame_catches_up_a_tenth_of_a_second_and_the_server_corrects_our_car() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 120);
+    for _ in 0..90 {
+        anna.world_mut()
+            .resource_mut::<crate::input::WheelInput>()
+            .throttle = Some(0.6);
+        run(&mut [&mut server, &mut anna], 1);
+    }
+    let step = |app: &App| app.world().resource::<crate::car::StepInput>().step;
+    let before = step(&anna);
+    // Half a second in one frame: 60 steps, of which 12 run.
+    stall_player(&mut server, &mut anna, 30);
+    let ran = step(&anna).wrapping_sub(before);
+    assert!((12..=13).contains(&ran), "{ran} steps in the slow frame");
+    let (ours, theirs) = both_stopped(&mut server, &mut anna);
+    assert!(
+        ours.distance(theirs) < 0.05,
+        "ours at {ours}, the server's at {theirs}"
+    );
+}
+
+/// Over a way whose round trip is longer than a correction drives again
+/// (`MOST_REPLAYED`), a move from the server is taken as it is, its steps since not
+/// driven again; our car is where the server put it, and standing, where the server has it.
+#[test]
+fn a_correction_too_long_to_drive_again_is_taken_as_it_is() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    // A second each way: a move from the server comes some 240 steps back.
+    let mut anna = player_over(
+        Slow::new(listener.connect(), 60),
+        "Anna",
+        Vec2::ZERO,
+        Terrain::flat(),
+    );
+    run(&mut [&mut server, &mut anna], 600);
+    let moves = |app: &App| {
+        (app.world())
+            .resource::<crate::net::predict::Prediction>()
+            .moves()
+    };
+    let moved = moves(&anna);
+    assert!(moved > 0, "Anna has no car");
+    teleport(&mut anna, |car| car.body.position.x += 30.0);
+    run(&mut [&mut server, &mut anna], 200);
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    assert!(prediction.moves() > moved, "the move wasn't taken up");
+    assert!(
+        prediction.snapped() > 0,
+        "the move's steps since were driven again"
+    );
+    let (ours, theirs) = both_stopped(&mut server, &mut anna);
+    assert!((ours.x - 30.0).abs() < 1.0, "ours at {ours}");
+    assert!(
+        ours.distance(theirs) < 0.05,
+        "ours at {ours}, the server's at {theirs}"
+    );
+}
