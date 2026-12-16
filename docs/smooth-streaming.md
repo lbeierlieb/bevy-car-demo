@@ -310,6 +310,10 @@ result folders are gone; their figures are below.
   frame, worst and total, and the custom `map: …` spans off the frame (the native
   background change). A step that moves streaming work into a new system adds it to
   `STREAMING` there and says so.
+- **Chunks spawned a frame** (`spawns.py`, step 5): `tracy-csvexport -u -s $'\t'
+  game.tracy | python3 -I spawns.py [FROM] [TO]` on the Baunach shot's trace: frames by
+  the chunks spawned in them, with `scenery::stream`, the systems new meshes make work
+  and the meshes' upload in the render world.
 - **Not measured**: the headless Chromium smoke test. Its page (a `smoke.html` driving
   the Worker by hand) wasn't kept, and a wasm build plus Chromium is too heavy to
   repeat every step here. Stand-ins: `worker_memory` (the Worker's code natively) and the
@@ -944,6 +948,79 @@ result folders are gone; their figures are below.
   (`opt-level = "z"`, no SIMD) the passing over and the branch-free quarters help as
   natively; the side-by-side waves only natively.
 
+### Step 5: mesh uploads (done)
+
+- **Measured first** (a Baunach shot on 3f4e53e, step 4d's code, `baunach.sh` with
+  `MESHES=151,2000`; `spawns.py` added to the helpers: frames by the chunks spawned in
+  them, with `scenery::stream`, the systems new meshes make work in the main world
+  (`check_entities_needing_specialization`, `calculate_bounds`,
+  `mark_3d_meshes_as_changed_if_their_assets_changed`) and the upload in the render world
+  (`allocate_and_free_meshes`, `prepare_assets` / `extract_render_asset` of `RenderMesh`,
+  counted for the frame they extracted)). Outside a fill the builder's chunks already
+  landed one a frame; while the view filled after a far move (the join, and DRIVE's
+  start at frame 150: its car put at the route's start) every finished one landed, 4–5 a
+  frame for some 30 frames. In the drive (frames 151–2020), by chunks spawned a frame
+  (frames; `main app` mean / worst; `scenery::stream` mean / worst; the new meshes'
+  systems mean; the upload mean / worst, ms):
+  - 0: 1432; 12.5 / 35.0; 0.29 / 1.2; 1.12; 0.23 / 1.5
+  - 1: 413; 13.2 / 29.1; 0.70 / 3.0; 1.28; 1.15 / 6.8
+  - 2–3: 8; 16.9–18.0 / 18.6; 1.9–2.1 / 3.0; 1.85; 2.7–3.0 / 4.6
+  - 4–5: 17; 17.6 / 22.1; 3.04 / 7.5; 1.76; 4.68 / 9.1; 3 of them over the drive's
+    `main app` p99 (20.5 ms), against 3 of the 413 with one.
+  So a chunk costs about 1 ms on the main thread (its arrays read, mostly; spawning it,
+  the `chunk spawned` span, 0.03) and about 1 ms of upload, and frames landing several
+  were some 4.5 ms longer: long. Headless (`a_far_move_fills_the_near_ring_first_and_the_rest_over_frames`,
+  no render world, frames well under a millisecond, the fill the builder's pace): 111
+  and 107 chunks in 1713–1808 and 898–912 frames, the longest frame 5.4–11.4 and 4.4–4.9
+  ms (the first frames').
+- **What changed**: the builder's finished chunks land `scenery::SPAWNS_A_FRAME` (1) a
+  frame, the nearest first, also while the view fills; a far move's near ring still
+  lands, all of it, as it comes (it counts against the frame's one). Finished chunks
+  wait in `Scenery::building` meanwhile (at most `remote_in_flight` of them: no more are
+  asked while they wait). The web without a Worker unchanged (its builds in the frame
+  are what's long there, within its budgets).
+- **Decisions this step made** (within the plan): one a frame, the rule outside a fill
+  already, rather than a second cap for fills: a fill after a far move now takes about as
+  many frames as chunks beyond the near ring (DRIVE's start in the shot: 106 frames, was
+  some 32; at 60 fps under two seconds, the nearest first, the near ring at once).
+- **Same answers**: no physics, mesh or protocol change; the chunk tests
+  (`a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps`, `…_from_the_worker_…`,
+  `…_come_and_go_with_its_groups`, `chunks_come_as_the_camera_drives_on`, the far move's)
+  unchanged and green.
+- **Figures** (before -> after; results in `step5-before/` and `step5-after/` of the
+  session's scratchpad: `spawns.txt` (frames 1–2020), `spawns-drive.txt` (151–2020),
+  `farmove.txt`, `stats.tsv`, `shot.log`, and for the after also `frames.txt` and
+  `spans.txt`; no `town.txt`; the before's `frames.py` figures are step 4d's (same
+  code)). DRIVE done at frame 1921 both.
+  - Frames landing several chunks in the drive: 25 -> 1 (frame 151, the near ring's 4:
+    `main app` 21.7 ms, upload 7.6).
+  - The join's frames (1–150): frames with 2–5 chunks 53 -> 1 (frame 2, the near ring).
+  - `scenery::stream` a frame p99 2.42 -> 1.76 ms, worst 5.94 -> 5.73; a frame with one
+    chunk 0.70 -> 0.81 mean (the fill's chunks are among them now).
+    Streaming work a frame p99 3.52 -> 3.25 ms, worst 7.5 -> 6.1, over 2 ms 110 -> 98.
+  - `main app` (untouched systems, noise): p99 22.0 -> 22.8, worst 47.7 -> 38.8 (frame
+    921, the fixed steps 10.3), mean 13.1 -> 13.2; frames with one chunk 13.2 -> 13.9 mean,
+    those with none 12.5 -> 12.9 (this run a little slower throughout).
+  - The upload: a frame with one chunk 1.15 -> 1.27 ms mean (one frame left out: both
+    `allocate_and_free_meshes` and a material's `prepare_erased_assets`, on two threads,
+    stalled the same 345 ms at once at frame 231, the main app's frame 14.5 ms: a wait
+    on lavapipe or the host, not the data; 0.51 ms a frame mean over the run either
+    way); its worst 9.1 -> 7.6 (the near ring's).
+  - Headless far move: 1762–1844 and 877–892 frames, the longest frame 6.8–11.9 and
+    3.8–4.9 ms (the same: the builder's pace).
+- **What this can and can't tell about a real GPU**: lavapipe draws on the CPU (650 ms a
+  render frame here), so the render world's spans are CPU time; the upload's
+  (`allocate_and_free_meshes` writing the meshes with `write_buffer`) is a copy into
+  wgpu's staging memory on a real GPU too, so about as long on the render thread, the
+  transfer itself the GPU's and not measured. The main thread's share (reading the
+  arrays, the new meshes' systems) is the same on any GPU. On the web the render world
+  runs on the main thread (WebGL 2's `bufferData` there), so a chunk's whole cost, some
+  2 ms here, is in the one thread's frame: the cap matters most there.
+- **Not measured again** (code not touched): the motorway shot, the headless Baunach
+  drive and the other tests of "Measuring" (`change_costs`, `stream_update_costs`, the
+  server's, `map_memory`, `chunk_build_costs`, `ground_cost`, `worker_memory`): step
+  4d's and earlier figures stand for step 6.
+
 ## Next
 
-Steps 5, 6, in that order, each by a subagent, one after another.
+Step 6, by a subagent.
