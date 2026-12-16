@@ -66,6 +66,16 @@
               ./build.rs
             ];
           };
+          # The dependencies' builds (`buildDepsOnly`) get crane's dummy sources, but the
+          # vendored crates (`vendor/`, a `[patch]` in `Cargo.toml`) are dependencies:
+          # their real sources.
+          dummySrc = craneLib.mkDummySrc {
+            inherit src;
+            extraDummyScript = ''
+              rm -rf $out/vendor
+              cp -r --no-preserve=mode ${src}/vendor $out/vendor
+            '';
+          };
 
           # Libraries Bevy loads at runtime on Linux (windowing + GPU).
           runtimeLibs = lib.optionals pkgs.stdenv.hostPlatform.isLinux (
@@ -93,7 +103,12 @@
           # what builds with the same (`nativeDeps`, the dev shell's: the clippy checks),
           # so Bevy isn't compiled again for every derivation.
           nativeArgs = {
-            inherit pname version src;
+            inherit
+              pname
+              version
+              src
+              dummySrc
+              ;
             strictDeps = true;
             doCheck = false;
             nativeBuildInputs = [ pkgs.pkg-config ];
@@ -124,7 +139,7 @@
 
           wasmArgs = {
             pname = "${pname}-wasm";
-            inherit version src;
+            inherit version src dummySrc;
             strictDeps = true;
             doCheck = false;
             CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
@@ -203,7 +218,7 @@
           );
           windowsArgs = {
             pname = "${pname}-windows";
-            inherit version src;
+            inherit version src dummySrc;
             strictDeps = true;
             doCheck = false;
             depsBuildBuild = [ mingw.stdenv.cc ];
