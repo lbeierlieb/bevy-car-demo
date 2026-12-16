@@ -787,6 +787,58 @@ result folders are gone; their figures are below.
 - **Found to matter, left for 4b and 4c**: the wind's material rewritten every frame;
   traffic cars' part count. Worst `add_car_meshes` frame 38.5 -> 6.8 ms.
 
+### Step 4b: the wind without rewriting materials (done)
+
+- **What changed**: the trees' and crops' shaders take the time from bevy's
+  `globals.time` (the main pass from the view bindings; the prepass's layout, the
+  shadows' too, has it at binding 1, which the shaders declare themselves). The gust is
+  told every `wind::TOLD_EVERY` (0.5 s; `wind::Told`, `wind::Eased`: from what the
+  shaders showed then to the gust now, linearly, so the shown gust is the wind's half a
+  second late), with the lull and gust amounts as constants in the uniforms. The crops
+  also get the wave trains' phases at the gust's start (`crops::Rolling`; the shader
+  rolls them on by the integral of the easing gust's speed), the tufts' ring share eased
+  on the same beat (`TuftRing::shown`; tiles kept out to the larger of it and the ring's
+  own, so none is dropped while shown), and the camera from the view
+  (`view.world_position`). The water's sky tint and sun are written at most every
+  `TOLD_EVERY` (at once on a change of setting). So the three materials are written
+  only on those beats, not every frame. A shot diagnostic counts the meshes marked
+  changed a frame, by material (`MESHES="from,to"`, its own commit).
+- **Decisions this step made** (within the plan): a linear ease towards the gust now
+  (aimed ahead, extrapolating from the last half second, it strayed further: 0.21 off
+  against 0.18; the gust is too rough to foresee over half a second); the time wraps
+  every hour (bevy's `elapsed_secs_wrapped`, as the water already had): the trees and
+  crops jump once then.
+- **Same answers / same look**: no physics touched. Screenshots before and after (`STEP`,
+  `TIME=day`, the recipes' trees over the forest pond at frames 100 and 120, ripe grain
+  with tufts by a track, the waves from 6 m at 100 and 120, the village stream, the
+  pond): mean pixel difference 0.001–0.52 (0.00–0.44 % of pixels over 16), against 3.8
+  and 1.5 between the same view's frames a second apart; looked at, the same. New test
+  `the_gust_is_told_rarely_and_shown_smoothly` (written 120 times in 60 s at 60 fps,
+  never more than 0.006 a frame, within 0.04 of the wind's gust half a second before);
+  `the_trees_lean_with_the_gust_and_stand_still_when_off` rewritten for the new
+  uniforms (the same assertions).
+- **Figures** (Baunach shot, `baunach.sh` with `MESHES=151,2000`, frames 151–2020; DRIVE
+  done at frame 1921 both; before on 28736e6 with the diagnostic, results in
+  `step4b-before/` and `step4b-after/` of the session's scratchpad, the after one with
+  `frames.py`, `town.py`, `spans.py` and `tracy-csvexport`'s stats (`stats.tsv`; the
+  `-u` export, 1.8 GB, not kept)):
+  - **Meshes marked changed a frame: 246 -> 118** (trees 99.5 -> 20.1, crops 25.8 ->
+    5.3, water 32.9 -> 9.5; the rest unchanged: car parts 30 / 25, standard 27 / 26,
+    other 31 / 32, for 4c). Under `STEP=0.1` a frame is 0.1 s, so the trees are still
+    told every fifth frame; at 60 fps it's every thirtieth.
+  - `prepared_mesh_producer` 0.564 -> 0.496 ms a frame (worst 1.76 -> 2.41);
+    `extract_meshes_for_gpu_building` 0.273 -> 0.249; `collect_meshes_for_gpu_building`
+    0.266 -> 0.227; the trees' and crops' `prepare_erased_assets` 0.107 / 0.077 -> 0.026
+    / 0.018; `specialize_material_meshes` 0.115 -> 0.085 (render world, lavapipe's
+    thread).
+  - `main app` median 14.0 -> 14.1 ms, mean 15.2 -> 14.9, p99 30.3 -> 27.6, worst 58.3
+    -> 45.1 (frame 398: the fixed steps 9.9 ms; mostly noise: the main app's work this
+    step touches was some 0.01 ms a frame). Streaming work a frame p99 4.25 -> 4.03 ms,
+    worst 13.3 -> 8.0, over 2 ms 149 -> 130 (untouched code: noise).
+- **To know**: what's left re-prepared every frame is the moving cars' parts (4c) and
+  the rest (`standard`, `other`: the sky dome, tire marks, spray and so on: some 58 a
+  frame).
+
 ## Next
 
-Steps 4b, 4c, 4d, 5, 6, in that order, each by a subagent, one after another.
+Steps 4c, 4d, 5, 6, in that order, each by a subagent, one after another.
