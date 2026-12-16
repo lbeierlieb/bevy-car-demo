@@ -29,6 +29,12 @@ by ear, and levels are measured from renders (see "Listening offline").
 
 Rules:
 
+- **Sound off costs nothing** (`pause_when_off`): the settings' master volume goes to 0,
+  and once every voice has glided out (`PAUSE_AFTER`) every player is paused (all
+  `AudioSink`s are our voices), so rodio pulls nothing from them; on again they play from
+  where they were and fade in by their volume glides. No skipping of single silent
+  voices while it's on (user's rule on fast paths). Held by
+  `sound_off_stops_stepping_the_voices` (through rodio's own player).
 - **Distance placing is `placing.rs`**, one rule for everything heard from the camera:
   `Reach` (volume and dullness by distance), `doppler`, `keep_slots` (a source keeps its
   slot while heard), `SOUND_SPEED`. Each sound's numbers are its own.

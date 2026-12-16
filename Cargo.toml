@@ -122,6 +122,10 @@ winit = { version = "0.30", default-features = false }
 # builds (`nix run .#tracy`, `nix/tracy.nix`); they must match, or the GUI won't connect.
 tracy-client-sys = { version = "=0.31.0", default-features = false, optional = true }
 
+[dev-dependencies]
+# bevy_audio's, for a player of our own in a test (`audio::sound_off_stops_stepping_the_voices`).
+rodio = { version = "0.22", default-features = false }
+
 # The test that the physics gives the same bits on the web as natively
 # (`sim/same_bits.rs`), run under node by wasm-bindgen-test-runner: its version goes
 # with wasm-bindgen's (the dev shell's wasm-bindgen-cli).

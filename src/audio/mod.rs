@@ -612,7 +612,11 @@ impl Plugin for AudioPlugin {
             .add_systems(Startup, start_engine)
             .add_systems(
                 Update,
-                (update_engine.after(crate::looks::show_cars), save_sound),
+                (
+                    update_engine.after(crate::looks::show_cars),
+                    save_sound,
+                    pause_when_off,
+                ),
             )
             // Where everything ended up this frame, the camera included.
             .add_systems(
@@ -621,6 +625,37 @@ impl Plugin for AudioPlugin {
             );
         effects::build(app);
         ambience::build(app);
+    }
+}
+
+/// How long after the sound is switched off the players pause: every voice's volume has
+/// glided to nothing by then (`GLIDE` and the others' 0.05 s: e⁻¹⁰ of it is left).
+const PAUSE_AFTER: f32 = 0.5;
+
+/// Sound off costs nothing: once the voices have faded out (`PAUSE_AFTER`), every player
+/// (all of them are our voices) is paused, and rodio doesn't pull a paused player's voice
+/// at all. Switched on, they play again from where they were, fading in by their volume
+/// glides and taking up the targets as they are now. Players spawned while it's off are
+/// paused as they come.
+fn pause_when_off(
+    time: Res<Time<Real>>,
+    sound: Res<SoundSettings>,
+    sinks: Query<&bevy::audio::AudioSink>,
+    mut off: Local<f32>,
+) {
+    use bevy::audio::AudioSinkPlayback;
+    if sound.on {
+        *off = 0.0;
+    } else {
+        *off += time.delta_secs();
+    }
+    let pause = *off >= PAUSE_AFTER;
+    for sink in &sinks {
+        if pause && !sink.is_paused() {
+            sink.pause();
+        } else if !pause && sink.is_paused() {
+            sink.play();
+        }
     }
 }
 
@@ -3416,6 +3451,124 @@ mod tests {
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_test::console_log!("{out}");
     }
+    /// Sound switched off pauses the players once the voices have faded, and a paused
+    /// player's voice isn't stepped at all; switched on, it plays again and fades in
+    /// without a click. Through rodio's own player, as the game plays it.
+    #[test]
+    fn sound_off_stops_stepping_the_voices() {
+        use bevy::audio::AudioSink;
+        use bevy::time::TimeUpdateStrategy;
+        use std::sync::atomic::AtomicUsize;
+
+        /// The engine's voice, counting the samples taken from it.
+        struct Counted(EngineVoice, Arc<AtomicUsize>);
+        impl Iterator for Counted {
+            type Item = f32;
+            fn next(&mut self) -> Option<f32> {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                self.0.next()
+            }
+        }
+        impl Source for Counted {
+            fn current_span_len(&self) -> Option<usize> {
+                None
+            }
+            fn channels(&self) -> ChannelCount {
+                self.0.channels()
+            }
+            fn sample_rate(&self) -> SampleRate {
+                self.0.sample_rate()
+            }
+            fn total_duration(&self) -> Option<Duration> {
+                None
+            }
+        }
+
+        const FRAME: f32 = 1.0 / 60.0;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+                FRAME,
+            )))
+            .insert_resource(SoundSettings::default())
+            .add_systems(Update, pause_when_off);
+        let targets = Arc::new(Targets::new());
+        let pulled = Arc::new(AtomicUsize::new(0));
+        let (player, mut output) = rodio::Player::new();
+        player.append(Counted(EngineVoice::new(targets.clone()), pulled.clone()));
+        app.world_mut().spawn(AudioSink::new(player));
+        let character = EngineCharacter {
+            layout: Layout::Inline4,
+            exhaust: ExhaustSound::default(),
+            turbo_limit: 0.0,
+            displacement: 0.0016,
+            whine: 0.0,
+        };
+        let run = EngineRun {
+            rpm: 2500.0,
+            fill: 0.5,
+            running: true,
+            ..default()
+        };
+        // A frame of the game, then that frame's sound out of the player.
+        let mut heard = Vec::new();
+        let mut frame = |app: &mut App, heard: &mut Vec<f32>| {
+            let master = app.world().resource::<SoundSettings>().master();
+            targets.hear(&character, &run, master);
+            app.update();
+            let samples = (FRAME * SAMPLE_RATE as f32) as usize * 2;
+            heard.extend(output.by_ref().take(samples));
+        };
+        for _ in 0..30 {
+            frame(&mut app, &mut heard);
+        }
+        let loud = heard.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(loud > 0.05, "playing at {loud}");
+        assert!(pulled.load(Ordering::Relaxed) >= heard.len() - 2);
+
+        app.world_mut().resource_mut::<SoundSettings>().on = false;
+        let off = heard.len();
+        for _ in 0..90 {
+            frame(&mut app, &mut heard);
+        }
+        // Paused (rodio takes it up within a few ms of the sound): not stepped since.
+        let pause =
+            off + (PAUSE_AFTER / FRAME) as usize * (FRAME * SAMPLE_RATE as f32) as usize * 2;
+        let at_pause = heard[pause - 2000..pause + 2000]
+            .iter()
+            .fold(0f32, |m, x| m.max(x.abs()));
+        assert!(at_pause < 1e-3 * loud, "{at_pause} where it pauses");
+        let stepped = pulled.load(Ordering::Relaxed);
+        for _ in 0..60 {
+            frame(&mut app, &mut heard);
+        }
+        assert_eq!(pulled.load(Ordering::Relaxed), stepped, "stepped while off");
+        assert!(heard[heard.len() - 1000..].iter().all(|&x| x == 0.0));
+
+        app.world_mut().resource_mut::<SoundSettings>().on = true;
+        let on = heard.len();
+        for _ in 0..30 {
+            frame(&mut app, &mut heard);
+        }
+        assert!(
+            pulled.load(Ordering::Relaxed) > stepped,
+            "not playing again"
+        );
+        // Fading in: no step where it starts again, as loud as before by the end.
+        let again = on + heard[on..].iter().position(|&x| x != 0.0).unwrap();
+        let start = heard[again..again + 8]
+            .iter()
+            .fold(0f32, |m, x| m.max(x.abs()));
+        assert!(
+            start < 0.01 * loud,
+            "{start} as it starts again (of {loud})"
+        );
+        let back = heard[heard.len() - 10_000..]
+            .iter()
+            .fold(0f32, |m, x| m.max(x.abs()));
+        assert!(back > 0.5 * loud, "back at {back} of {loud}");
+    }
+
     #[test]
     fn silent_when_off() {
         let targets = Arc::new(Targets::new());
