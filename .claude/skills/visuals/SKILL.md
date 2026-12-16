@@ -258,6 +258,10 @@ chase view. Knobs at the top of the file.
   Every close view (chase, driver's seat, shops' scenes, watching) is well within: keep
   it so for a new one. A part of another car (or rig) that no view saw last frame isn't
   posed (`stale`) until one does, showing its old pose for that one frame.
+- What a moving car still costs every frame: its other meshes (body, underside, lamps,
+  tires, rims) moved, so extracted and prepared again, and its hidden parts' transforms
+  propagated (bevy does that whatever the visibility). Count them with the shots'
+  `MESHES`.
 
 ## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
 
@@ -372,6 +376,7 @@ module's header has the rules (which roads, where not, which reflector faces who
   shader. Count meshes prepared again with the shots' `MESHES`.
   The crops' material is told on the same beat (`crops.md`); the water's at most as
   often (`water.md`).
-- `trees_sway off` zeroes the motion (the same mesh and shader). Works under WebGL 2's
-  limits (`WGPU_SETTINGS_PRIO=webgl2`).
+- `trees_sway off` zeroes the motion (the same mesh and shader). Within WebGL 2's
+  limits (`WGPU_SETTINGS_PRIO=webgl2`), but the prepass's own `globals` was never tried
+  under WebGL 2 (the backlog).
 - Shots: "Trees in the wind" in the `screenshots` skill's `recipes.md`.

@@ -88,7 +88,8 @@ tufts).
   the wave (`SHEEN`), which is what makes the waves show. The camera's place (the
   tufts' fold) is the view's (`view.world_position`; crops cast no shadows, so every
   view drawing them is the camera's).
-- Works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). Costs: `crop_costs`
+- Within WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`; the prepass's own `globals` never tried
+  under WebGL 2, the backlog). Costs: `crop_costs`
   (ignored) prints the triangles and build times of the fullest chunk; on lavapipe every
   triangle counts, so more shoulder rings or denser stems show in the frame time.
 - Shots: "Crops" in the `screenshots` skill's `recipes.md`.

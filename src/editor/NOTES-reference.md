@@ -215,7 +215,7 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
 What Gerach's map takes natively (the ignored `map_memory`, release-dev; wasm32 within
 a few % of it, nearly all of it flat arrays): held after each step, the step's peak over
 where it began, its time on one thread. `ground_cost` (ignored) times `Terrain::ground`
-along the roads and over the map (about 630 ns a call) and sums its answers: a change
+along the roads and over the map (about 520 ns a call) and sums its answers: a change
 that keeps every answer keeps the sum.
 
 | What | Held | Peak | Time |
@@ -223,23 +223,22 @@ that keeps every answer keeps the sum.
 | The file inflated whole (`parse` never holds it so) | 182 MiB | 182 MiB | 0.41 s |
 | `Terrain::parse_whole` (inflating as it reads) | 239 MiB | 317 MiB | 1.82 s |
 | of it: heights 50, classes 22, tint 44, splits 3; lakes 16; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
-| `into_groups` (`Terrain::parse`'s rest: the groups, their obstacles on 4 threads) | 103 MiB | 121 MiB | 1.59 s |
-| of it: the obstacles' tiles 84 (1.95 M boxes in 861 tiles, 1.77 M once each); the road grid 28 as before (the groups' blocks) | | | |
-| (`obstacles::build`, a made-up map's: all in one tile) | 88 MiB | 141 MiB | 1.64 s |
+| `into_groups` (`Terrain::parse`'s rest: the groups, their obstacles on 4 threads) | 102 MiB | 120 MiB | 1.62 s |
+| of it: the obstacles' tiles 82 (1.92 M boxes in 861 tiles, 1.73 M once each); the road grid 28 as before (the groups' blocks) | | | |
+| (`obstacles::build`, a made-up map's: all in one tile) | 87 MiB | 140 MiB | 1.42 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
-| The scenery's `Parts::new` | 25 MiB | 65 MiB | 0.56 s |
+| The scenery's `Parts::new` (the builder's) | 25 MiB | 43 MiB | 0.53 s |
 | of it: the terrain's clone 0.2, `RoadRibbons` 3, `Fences` 1, `Forest` 11, `Buildings` 4, `Markings` 2, the rest 4 | | | |
 | The map view's image (1872 × 1689) | 12 MiB | 12 MiB | 0.20 s |
-| **The map's data in the running game** | **390 MiB** | | |
+| **The map's data in the running game** | **389 MiB** | | |
 | The dedicated server's `Terrain::drop_tint` (it never draws) | −44 MiB | | |
 
-The dedicated server on Gerach, no traffic, after its first frame: 440 MB resident, 467 MB
+The dedicated server on Gerach, no traffic, after its first frame (some 3.4 s): 438 MB resident, 465 MB
 at its peak (reading the map into its groups; with more threads than `THREADS` each kept
 a few MB more).
 
-Building a chunk (`chunk_build_costs`, the 36 chunks' mean): about 8.1 ms, of it the
-ground 4.25 ms; before the memory diet 7.9 and 4.1 (the lookups through the smaller
-structures: the road grid's runs, heights in centimetres).
+Building a chunk (`chunk_build_costs`, the 36 chunks' mean): about 7.1 ms, of it the
+ground 4.1 ms and the roads 1.8, the longest 17 ms.
 
 **Streamed** (`stream_sizes`, ignored, release-dev; see "Streaming the map" in the notes):
 
@@ -265,43 +264,47 @@ compressed alone: chunks' heights and classes 68.4 → 17.6 MiB, tint 44.3 → 1
 
 Per group coming or going, with the 256 chunks round the spawn here
 (`stream_update_costs`, ignored, in `scenery.rs`; natively, the web's about twice):
-`add_group` 8 ms (it was 40 when every change put the road grid, the obstacles' grid
-and the tree mask's roads together over all the groups here); the scenery's
-`Parts::again` 10 ms (the forest's mask window 6 ms, the rest a ms or two; the
-markings, the posts' junctions and the ribbons' runs by chunk kept); the parked cars,
-their grid, the edge barricades and the railway about a ms together. Step by step
-(`change_costs`, ignored, in `terrain/stream/tests.rs`: 49 groups here, one coming and
-one going at a time, `Changing`'s steps, mean / longest): a slice inflated 0.31 / 0.6
-ms, a file read 0.17 / 0.44, its road grid blocks 0.27 / 0.6, the chunks 0.1 / 0.2, a
-list 0.17 / 0.54, a slice of a group's obstacles 0.49 / 0.95, the obstacles together
-0.25 / 0.33; about 4.5 ms a batch of one. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
+`add_group` 7 ms; the builder's `Parts::again` 10 ms (the forest's mask window 6 ms,
+the rest a ms or two; the markings, the posts' junctions and the ribbons' runs by chunk
+kept); following a group coming, the edge barricades 0.3 ms, the parked cars with their
+grid and those drawn 0.2, the level crossings 0.13 (all at once 1.1, 1.2–1.3, 1.8–2.5).
+Step by step (`change_costs`, ignored, in `terrain/stream/tests.rs`: 49 groups here, one
+coming and one going at a time, `Changing`'s steps, mean / longest): a slice inflated
+0.33 / 0.6 ms, a file read 0.16 / 0.43, its road grid blocks 0.27 / 0.58, the chunks
+0.09 / 0.12, a list 0.15 / 0.54, a slice of a group's obstacles 0.48 / 0.74, the
+obstacles together 0.23 / 0.30; about 4.2 ms a batch of one. The game's batches leave
+the obstacles to the builder: a batch of one 2.4–3.6 ms, a step 0.17–0.25 ms mean and
+0.7–1.2 the longest; a group's boxes made in the builder 1.9 ms mean, 5.8 the longest. A streamed map's `Parts::new` holds 12 MiB (43 MiB peak, 0.4 s: the
 markings over every road, once per map). The layer's peak is `find_meetings` and
 `join_ends` over every road point; of what it holds, the roads are 23 MiB, the corners
 6.5.
 
 The fetcher (`net::map_stream`; `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`
 prints its `Stats`, natively, release-dev, its rings smaller than the game's): a join
-on the motorway fetched the layer (7.41 MB) and 4 groups (0.55 MB) before the car was
-placed (`HOLD`, 50 m, after some 300 frames); the 9 batches took some 200 ms of work
+on the motorway fetched the layer (7.5 MB) and 9 groups (1.3 MB) before the car was
+placed (`HOLD`, 50 m, after some 670 frames: the builder reads the layer, about 0.9 s,
+before it makes the first collision boxes); the 9 batches took some 40 ms of work
 together, a few steps a frame on the main thread, and under 1 ms each putting them in
 place (`stream::put_changed`; the scenery's `Parts::again` is the builder's, off the
 frame). The motorway's guard rails find the ground at each post (every 2 m): a group's
 obstacles 3–6 ms there, of it the fences 1.5–3.3 ms, nine tenths of that the ground
 lookups (13–20 road segments near each post; `guard_rail_costs`, ignored, prints it).
-A frame's steps (here and the Baunach drive): 1 ms most frames (`STEP_BUDGET`), 2–3 % of them over 2 ms (`MOST_STEPPED`,
-`Stats::over`), 8 ms while the car waits (`BEHIND_BUDGET`, `Stats::behind`), the longest
-otherwise 2.5–3.2 ms (a frame's first step, or the piece past the
-budget: a big house's or a long fence's boxes, 1–2 ms; these timings jitter by a ms or
-two here). The steps' longest in `change_costs`: under 1 ms each (a group's obstacles a
+A frame's steps (here and the headless drives): 1 ms most frames (`STEP_BUDGET`), hardly
+any over 2 ms (`MOST_STEPPED`, `Stats::over`), 8–9 ms while the car waits
+(`BEHIND_BUDGET`, `Stats::behind`), the longest otherwise 1.5–1.7 ms (a frame's first
+step, or the piece past the budget; these timings jitter by a ms or two here). The
+headless drives' longest frames (Baunach, the motorway at 40 m/s): about 3 ms, the
+join's or a batch's. The steps' longest in `change_costs`: under 1 ms each (a group's obstacles a
 piece at a time, its forest a few roads at a time and its chunks' trees one by one; a
 file inflated a piece at a time, then read, then its blocks of the road grid; the lists
 one by one). The web about 1.5–2.5 times (an estimate).
 
 **The chunks' builder** (`scenery::worker`, the web's Worker, natively a thread; `worker_memory`,
 ignored, release-dev; wasm32 within a few %): the layer and its parts 57 MiB held, 153
-MiB at its peak (`from_layer`'s: the wasm heap keeps it), 0.9 s; the 25 groups within the
-load ring and their parts again 9.5 MiB more (19 at the peak), 38 ms; a village chunk's
-build 18 ms, 4.8 MB handed back. The main thread keeps no `Parts` (some 12 MiB and
+MiB at its peak (`from_layer`'s: the wasm heap keeps it), 1.0 s; the 25 groups within the
+load ring 9.7 MiB more (12 at the peak), 39 ms; their parts are made again before the
+next build, so the first chunk after them takes 37 ms (a village chunk's build alone
+about 18), 4.8 MB handed back. The main thread keeps no `Parts` (some 12 MiB and
 more per group). A chunk as arrays (`a_chunk_written_as_arrays_reads_back_the_same`,
 every 40th group's chunks): 1.3 MB on average, written in 0.5 ms, read in 0.15 ms (on
 the main thread, besides copying it in from the transferred buffer).

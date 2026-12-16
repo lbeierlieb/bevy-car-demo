@@ -677,7 +677,10 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   obstacles are the tiles (`Obstacles::tiled`; a made-up map's all in one,
   `obstacles::build`), `near` giving their boxes in key order,
   each once (a box two groups carry is in both tiles): any box there is the whole map's,
-  in its order, so contacts come in the same order as the server's. The layer's
+  in its order, so contacts come in the same order as the server's. `near` is a set of
+  candidates (the tiles' cells): what filters them exactly (contacts, `any` with a
+  distance test) answers the same on any tiling; what takes them raw (the rescue's cable,
+  the highest top among them) depends on the tiles. The layer's
   (parapets, piers, barricades) only on chunks here, a tile made again with every change
   (`Streamed::layer_tile`). Rebuilding keeps the parked cars' grid
   (`Obstacles::keeping_parked`). A group's tile is `Boxed` (in `Streamed::boxes`, apart
@@ -730,6 +733,10 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   step and piece well under 2 ms (`Changing::next_step` names each kind for the frame's
   guard); `change_groups` takes them one after another, and must stay
   equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
+  Only the collision boxes are the builder's: the other steps need the group itself on
+  the main thread (its chunks, lakes, road blocks and things, for the ground and the
+  physics), so the builder would hand every group back whole to be gathered here all the
+  same.
   Everything else made of the chunks here follows
   `Terrain::revision` (0 on a whole map, up by one with every change), **only what came
   and went** (user's decision): `stream::Following` says which groups came and went since
@@ -754,10 +761,14 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
 - **A revision's work is the frame's** (natively and on the web): what follows it must
   cost about what came, never the whole map or every item again. Putting every shop
   again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
-  about once a second while driving (`a_streamed_drive_through_baunach_has_no_long_frames`,
-  ignored, prints the longest frame along that drive and `Stats::stepped`, the longest
-  frame's steps). `stream_update_costs` (ignored) times the consumers that follow the
-  groups, all at once against a group coming.
+  about once a second while driving. `a_streamed_drive_through_baunach_has_no_long_frames`
+  and `a_streamed_drive_along_the_motorway_has_no_long_frames` (ignored, each run alone)
+  print the longest frame along those drives and `Stats::stepped` (the longest frame's
+  steps), and fail on a frame of `LONGEST_FRAME` or more (a few times what they take: a
+  batch's work landing on one frame shows). `stream_update_costs` (ignored) times the
+  consumers that follow the groups, all at once against a group coming. Streaming is
+  judged by its worst frames, not averages (user's decision); measuring it in a shot:
+  "Measuring a drive" in the `screenshots` skill's `recipes.md`.
 - **Made only with all it needs here**: what's made of ground is made watched
   (`watch_missing`) and kept only if nothing it needed was missing, else made again when
   the revision changes: a chunk's build (`scenery::Built::missed`: a build looks about a

@@ -290,16 +290,23 @@ decided with the user):
   wasm) holds the page up once while joining (the screen says "Loading"); the Worker
   reads it too. Its peak (146 MiB, `find_meetings` and `join_ends` over every road
   point; the layer could carry `meets` and `joins`) stays in both wasm heaps.
-- With the map's steps on the main thread (1 ms a frame, more only while the car waits),
-  a car going much faster than real driving (the motorway shot, 3 m a frame) outruns the
-  groups there: the shot's car waits about 220 frames more than the old thread's did
-  (`docs/smooth-streaming.md`, step 3). Telling the place ahead or prefetching along the
-  road would help.
 - Joining takes about 1 s longer since the groups' collision boxes come from the
-  builder (`docs/smooth-streaming.md`, step 3b); not critical (user's decision).
+  builder, which reads the layer first ("The fetcher"); the builder could make its
+  `Parts::new` after the first boxes (`Parts::again` of no groups isn't `Parts::new`).
+  Not critical (user's decision).
 - After a far move the near ring comes from the builder a few frames later (asked for
   first; no frame waits for it, user's decision): a hole for those frames where the
   groups were already here ("The map's chunks" in the `visuals` skill).
+- After a far move the rest of the view fills one chunk a frame, the nearest first
+  (`scenery::SPAWNS_A_FRAME`, the rule outside a fill too; a slower fill was chosen over
+  a second cap for fills): about as many frames as chunks beyond the near ring, under
+  two seconds at 60 fps. For the user to judge in the game ("The map's chunks" in the
+  `visuals` skill).
+- The catch-up caps (`client::MOST_FRAME`, `predict::MOST_REPLAYED`; "No catch-up
+  spiral" in `src/net/CLAUDE.md`): below 10 fps the server corrects our car every
+  frame; to be felt on the web after a deploy, and the Chromium recording of a drive
+  through Baunach (DevTools, Performance) repeated to see the spiral gone. The replay's
+  cap can't go lower without the bad-network tests failing (its doc says why).
 - Local play for players (user's decision): bundles
   shipping the server binary, a small web server for the map's layer and groups, and a
   launcher script starting both, then the game pointed at localhost; the dev shell has
@@ -591,6 +598,9 @@ In a browser, on other systems:
 - Web: only tried natively under `WGPU_SETTINGS_PRIO=webgl2`, never in a browser: the
   water's and wet cars' materials, Detailed houses (abrupt ranges), render resolution
   below 100 %; frame times in a village not measured there (`visuals` skill).
+- Web: the trees' and crops' shaders declare bevy's `globals` themselves in the prepass
+  and the shadows' pass (`sway.wesl`, `crop.wesl`; "Trees in the wind" in the `visuals`
+  skill): never tried under WebGL 2, natively or in a browser.
 - Races' grid order: until the host moves someone, a player coming after AI drivers
   were added stands ahead of them (the order there always was); the host leaving hands
   the lobby to the earliest-joined, not the next on the grid; with the menu's buttons

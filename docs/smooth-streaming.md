@@ -1021,6 +1021,40 @@ result folders are gone; their figures are below.
   server's, `map_memory`, `chunk_build_costs`, `ground_cost`, `worker_memory`): step
   4d's and earlier figures stand for step 6.
 
-## Next
+### Step 6: the result (done)
 
-Step 6, by a subagent.
+- **Thresholds**: `a_streamed_drive_through_baunach_has_no_long_frames` and the new
+  `a_streamed_drive_along_the_motorway_has_no_long_frames` (the motorway's longest
+  carriageway at 40 m/s) share `LONGEST_FRAME`, 50 -> 15 ms (one loading path now, so one
+  threshold for both of the old ones).
+- **Final figures** (step 0 -> now; results in `step6-tests-1..3/`, `step6-server.txt`,
+  `step6-motorway/` of the session's scratchpad; the Baunach shot is step 5's, no game
+  code changed since):
+  - Headless Baunach drive: longest frame 4.5–5.5 ms (thread) / 5.6–5.8 (in the frame)
+    -> 3.1; with a batch 2.4–4.0 / 2.3–2.6 -> 3.0–3.1 (the join); `stepped` 3.1 ->
+    1.5–1.7 ms. Headless motorway drive (new): 2.7–2.9 ms, with a batch 1.9–2.0.
+  - Across groups: longest put in place 0.62 -> 0.69 ms, `stepped` 2.8 -> 1.7 ms;
+    placed after 670 frames (304 at step 1: the builder reads the layer first).
+  - Motorway shot (DRIVE done at frame 1815 both): `main app` worst 62.8 -> 30.4 ms, p99
+    41.0 -> 21.4, mean 14.2 -> 13.1; streaming work a frame p99 27.5 -> 2.90 ms, worst
+    43.9 -> 11.2 (one frame's `scenery::stream`, 10.8 ms, spawning one chunk; its next
+    worst 3.1), over 2 ms 97 -> 66 frames, over 8 ms 42 -> 1.
+  - Baunach shot (first measured on step 3): `main app` worst 50.5 -> 38.8, p99 25.9 ->
+    22.8; streaming p99 6.25 -> 3.25 ms, worst 15.6 -> 6.1; DRIVE not done by frame 2000
+    -> done at 1921.
+  - `change_costs`: a batch of one 4.7–5.0 -> 4.2–4.4 ms (the game's, boxes made by the
+    builder, 2.4–3.6). `stream_update_costs`: `add_group` 7–8 -> 7 ms, `Parts::again`
+    10–11 ms (now the builder's, off the frame); a group coming: parked cars 1 -> 0.19–0.23
+    ms, barricades under 1 -> 0.26–0.33, railway under 1 -> 0.12–0.14.
+  - Server: `step_cost` 175.5–176.1 -> 136.8–137.2 µs (-22 %); `a_full_grid_costs`
+    3981 -> 3027, 6362 -> 4905, 469 -> 390 µs. The binary: first frame 3.81–3.88 ->
+    3.33–3.54 s, "Listening" 1.91–1.99 -> 2.99–3.20 s (the obstacles made before it),
+    VmHWM 394 -> 464–465 MB (+18 %), VmRSS 394 -> 436–439.
+  - `map_memory`: the map's data in the running game 371.2 -> 388.9 MiB (+4.8 %);
+    `parse` and the obstacles 3.35 -> 3.39 s. `chunk_build_costs` mean 8.23 -> 7.14 ms,
+    longest 18.5 -> 16.6. `ground_cost` 646 -> 519 ns, the same sum. `worker_memory`
+    57.3 -> 57.1 MiB (153 peak), 25 groups 9.5 -> 9.7 MiB, a chunk 17 -> 37 ms (the
+    groups' parts made before it now).
+  - Not measured: the editors (step 2's stand), the Chromium smoke test.
+- No stop condition hit: the server's step cost is better, its memory +18 % and the
+  map's data +5 % (under 25 %).
