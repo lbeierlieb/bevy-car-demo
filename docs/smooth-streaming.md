@@ -266,6 +266,14 @@ with this plan in step 6). Results go in a folder per step in the session's scra
 (big Tracy traces deleted once summarised: the root filesystem is RAM). Earlier steps'
 result folders are gone; their figures are below.
 
+- **A step's "before" is the step before's "after"** (user's decision): the same code,
+  so a step doesn't measure again what the previous one measured last, and starts from
+  its figures and summaries (each step keeps its "after" results as text, the Tracy
+  summaries from `frames.py`, `town.py`, `spans.py` and `tracy-csvexport`, in its result
+  folder, and says where under "Progress"). Measure "before" only what the previous step
+  didn't (a new span, a new test, a figure only this step looks at), or where code in
+  between changed what's measured.
+
 - **Tests** (`tests.sh OUTDIR [test …]`): each test alone, one after another, as
   `systemd-run --user --scope -q -p MemoryMax=13G nix develop -c bash -c
   'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev --lib <name> --
