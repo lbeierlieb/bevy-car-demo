@@ -32,7 +32,7 @@ impl Plugin for ShotPlugin {
                 (preset, buildings_detail, water_detail, settings).chain(),
             );
             app.add_systems(PreUpdate, time_of_day);
-            app.add_systems(Last, (frame_times, census, slow_frames));
+            app.add_systems(Last, (frame_times, census, slow_frames, meshes_changed));
             app.add_systems(First, frame_start);
             app.add_systems(PreUpdate, drive.after(place_car));
             app.add_systems(PreUpdate, rejoin);
@@ -1742,5 +1742,57 @@ fn water_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
     };
     if graphics.water != wanted {
         graphics.water = wanted;
+    }
+}
+
+/// MESHES="from,to": counts the meshes marked changed each frame (`Changed<Mesh3d>`,
+/// what bevy extracts and prepares again, `prepared_mesh_producer`) over those frames,
+/// by material, and logs at `to` the mean a frame and the most in one ("MESHES …").
+#[allow(clippy::type_complexity)]
+fn meshes_changed(
+    changed: Query<
+        (
+            Has<MeshMaterial3d<crate::wind::SwayMaterial>>,
+            Has<MeshMaterial3d<crate::crops::CropMaterial>>,
+            Has<MeshMaterial3d<crate::water::WaterMaterial>>,
+            Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
+            Has<MeshMaterial3d<StandardMaterial>>,
+        ),
+        Changed<Mesh3d>,
+    >,
+    mut frame: Local<u32>,
+    mut sums: Local<([u64; 6], u64, u32)>,
+) {
+    *frame += 1;
+    let Ok(spec) = std::env::var("MESHES") else {
+        return;
+    };
+    let v: Vec<u32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let (from, to) = (v[0], v[1]);
+    if *frame < from || *frame > to {
+        return;
+    }
+    let mut counts = [0u64; 6];
+    for (sway, crop, water, car, standard) in &changed {
+        let kind = [sway, crop, water, car, standard]
+            .iter()
+            .position(|&b| b)
+            .unwrap_or(5);
+        counts[kind] += 1;
+    }
+    let all: u64 = counts.iter().sum();
+    for (s, c) in sums.0.iter_mut().zip(counts) {
+        *s += c;
+    }
+    sums.1 = sums.1.max(all);
+    sums.2 += 1;
+    if *frame == to {
+        let n = sums.2.max(1) as f64;
+        let [sway, crop, water, car, standard, other] = sums.0.map(|s| s as f64 / n);
+        warn!(
+            "MESHES frames {from}..{to}: changed a frame {:.1} (trees {sway:.1}, crops {crop:.1}, water {water:.1}, cars {car:.1}, standard {standard:.1}, other {other:.1}), the most {}",
+            sway + crop + water + car + standard + other,
+            sums.1
+        );
     }
 }
