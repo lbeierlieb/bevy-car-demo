@@ -416,6 +416,12 @@ impl RoadGrid {
         self.at(cx, cz)
     }
 
+    /// The entries of every cell the box `lo`..`hi` reaches into (some several times).
+    pub(super) fn in_box(&self, lo: Vec2, hi: Vec2) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let ((x0, z0), (x1, z1)) = (self.cell(lo), self.cell(hi));
+        (z0..=z1).flat_map(move |z| (x0..=x1).flat_map(move |x| self.at(x, z)))
+    }
+
     /// `near`'s entries as they're kept: per run, the road (or corner) and its segments.
     pub(super) fn runs_near(&self, p: Vec2) -> impl Iterator<Item = (u32, Range<usize>)> + '_ {
         let (cx, cz) = self.cell(p);

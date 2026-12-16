@@ -131,8 +131,6 @@ const KERB_COLOR: [f32; 4] = [0.58, 0.57, 0.55, 1.0];
 #[derive(Clone, Copy, Default)]
 struct Reach {
     road: usize,
-    /// The segment's place among the cell's entries (`RoadGrid::runs_near`).
-    order: usize,
     /// How far inside the road's edge the point is (m).
     margin: f32,
     /// The segment (from point `segment` to the next), its length and direction, and the
@@ -144,6 +142,226 @@ struct Reach {
     along: Vec2,
     off: f32,
     s: f32,
+}
+
+/// What a lookup gathers from the roads and corners near its point: per road covering it
+/// or within `JOIN_REACH` of it, the segment it reaches furthest over the point with
+/// (`Reach`; of two alike, the first), whether a waterway covers it, the highest raised
+/// strip (sidewalk) covering it (height, slope, kind), and the first corner it's in.
+#[derive(Default)]
+struct Gathered {
+    reach: [Reach; 12],
+    count: usize,
+    water: bool,
+    raised: Option<(f32, Vec2, RoadKind)>,
+    corner: Option<Ground>,
+}
+
+/// The roads' segments and the corners that can be under any point of a box, for many
+/// lookups there (`Terrain::ground_near`; a wheel's over a chassis step). A lookup in the
+/// box finds with them what it finds through the road grid's cell of its point, to the
+/// bit: that cell's entries are among them, in the same order (by road, then segment),
+/// and the others reach too short to count there.
+#[derive(Clone, Debug, Default)]
+pub struct GroundNear {
+    lo: Vec2,
+    hi: Vec2,
+    /// Per road (ascending): it, and its segments' run in `segments`.
+    roads: Vec<(u32, std::ops::Range<usize>)>,
+    /// Per segment (ascending by road and point): its first point's number, its ends, and
+    /// its length and direction as a lookup reckons them.
+    segments: Vec<(usize, Vec2, Vec2, f32, Vec2)>,
+    /// The corners (as numbered in the road grid: after the roads; ascending).
+    corners: Vec<u32>,
+}
+
+impl GroundNear {
+    /// Whether (x, z) is in its box.
+    pub fn holds(&self, x: f32, z: f32) -> bool {
+        (self.lo.x..=self.hi.x).contains(&x) && (self.lo.y..=self.hi.y).contains(&z)
+    }
+}
+
+/// A segment's length and direction as a lookup reckons them.
+#[inline]
+fn segment_shape(a: Vec2, b: Vec2) -> (f32, Vec2) {
+    let length = a.distance(b).max(1e-6);
+    (length, (b - a) / length)
+}
+
+impl Gathered {
+    /// Gathers road `r`'s segments `ks` at `p` (`segment`: each one's first point's
+    /// number and its ends; `shape`: its length and direction, wanted only for those not
+    /// passed over).
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn road(
+        &mut self,
+        p: Vec2,
+        r: usize,
+        road: &Road,
+        ks: std::ops::Range<usize>,
+        segment: impl Fn(usize) -> (usize, Vec2, Vec2),
+        shape: impl Fn(usize) -> (f32, Vec2),
+    ) {
+        // A segment is passed over at once where its box is too far from the point for
+        // the reckoning below to keep it: beyond its road's reach (its edge, or
+        // `JOIN_REACH` past it for a road meeting others: only those count from beyond
+        // their edges), or (a road on the ground or a bridge) no further over the point
+        // than a segment of its road found before. That reckoning is most of a lookup's
+        // time; it would pass these over too, so the answers are the same to the bit
+        // (`SURE` covers its rounding).
+        let gap = |k: usize| {
+            let (_, a, b) = segment(k);
+            let gap = (a.min(b) - p).max(p - a.max(b)).max(Vec2::ZERO);
+            gap.length_squared()
+        };
+        let (most, out) = road_reach(road);
+        // A road's segments nearest box first, so the others are passed over against it
+        // (the sidewalks' and waterways' in order: they aren't).
+        let layered = road.raised || road.kind == RoadKind::Water;
+        let nearest = if layered {
+            ks.start
+        } else {
+            let nearest = (ks.clone().map(|k| (k, gap(k))))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap_or((ks.start, f32::INFINITY));
+            if nearest.1 > out * out {
+                return;
+            }
+            nearest.0
+        };
+        let others = ks.clone().filter(move |&k| k != nearest);
+        for k in std::iter::once(nearest).chain(others) {
+            let gap = gap(k);
+            if gap > out * out {
+                continue;
+            }
+            if !layered
+                && let Some(found) = self.reach[..self.count].iter().find(|c| c.road == r)
+                && most > found.margin
+                && gap >= (most - found.margin) * (most - found.margin)
+            {
+                continue;
+            }
+            let (i, a, b) = segment(k);
+            let (length, along) = shape(k);
+            let t = ((p - a).dot(along) / length).clamp(0.0, 1.0);
+            let off = a.lerp(b, t).distance(p);
+            let s = road.along[i] + t * length;
+            let half = road.width_at(s) / 2.0;
+            let margin = half - off;
+            if margin <= -JOIN_REACH || (margin < 0.0 && road.meets.is_empty()) {
+                continue;
+            }
+            if road.kind == RoadKind::Water {
+                self.water |= margin >= 0.0;
+                continue;
+            }
+            if road.raised {
+                // A sidewalk's own ground where it covers the point (the highest of any),
+                // its kerb bevelled.
+                if margin >= 0.0 {
+                    let rise = (road.heights[i + 1] - road.heights[i]) / length;
+                    let mut height = road.heights[i] + rise * t * length;
+                    let right = (p - a).dot(along.perp());
+                    let mut slope = along * rise;
+                    if road.kerbed && right < 0.0 {
+                        let into = half + right;
+                        if into < KERB_BEVEL {
+                            height -= KERB_BEVEL - into;
+                            slope += along.perp();
+                        }
+                    }
+                    if self.raised.is_none_or(|(h, _, _)| height > h) {
+                        self.raised = Some((height, slope, road.kind));
+                    }
+                }
+                continue;
+            }
+            let found = Reach {
+                road: r,
+                margin,
+                segment: i,
+                t,
+                length,
+                along,
+                off,
+                s,
+            };
+            let count = self.count;
+            match self.reach[..count].iter_mut().find(|c| c.road == r) {
+                Some(entry)
+                    if entry.margin > margin || (entry.margin == margin && entry.segment < i) => {}
+                Some(entry) => *entry = found,
+                None if count < 12 => {
+                    self.reach[count] = found;
+                    self.count += 1;
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// Takes corner `c` if the point `p` is in it and none was found before.
+    #[inline]
+    fn corner(&mut self, c: &Corner, p: Vec2) {
+        if self.corner.is_none() {
+            self.corner = c.at(p).map(|(height, normal)| Ground {
+                height,
+                normal,
+                surface: c.kind.surface(),
+            });
+        }
+    }
+}
+
+/// How far a road's segment's box may be from a point and still count there (squared:
+/// `out`²; m): half the road's most width and `SURE` (`most`), and `JOIN_REACH` more for
+/// a road meeting others.
+#[inline]
+fn road_reach(road: &Road) -> (f32, f32) {
+    let most = road.half_width_most() + SURE;
+    let out = if road.meets.is_empty() {
+        most
+    } else {
+        most + JOIN_REACH
+    };
+    (most, out)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether lookups among a `GroundNear`'s are checked against the road grid's.
+    static CHECK_NEAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// In the tests, a lookup among `near`'s is in its box (unless the box or the point isn't
+/// a place at all: a car whose simulation blew up, which the server puts back), and (while
+/// `Terrain::checking_near`) the same to the bit as the road grid's (`full`).
+#[cfg(test)]
+fn check_near<T: PartialEq + std::fmt::Debug>(
+    near: &GroundNear,
+    x: f32,
+    z: f32,
+    got: impl FnOnce() -> T,
+    full: impl FnOnce() -> T,
+) {
+    let place = x.is_finite() && z.is_finite() && near.lo.is_finite() && near.hi.is_finite();
+    assert!(near.holds(x, z) || !place, "({x}, {z}) outside {near:?}");
+    if CHECK_NEAR.get() {
+        assert_eq!(got(), full(), "at ({x}, {z})");
+    }
+}
+
+/// A `Ground`'s bits, for comparing.
+#[cfg(test)]
+fn ground_bits(g: &Ground) -> (u32, [u32; 3], Surface) {
+    (
+        g.height.to_bits(),
+        g.normal.to_array().map(f32::to_bits),
+        g.surface,
+    )
 }
 
 #[cfg(test)]
@@ -1266,7 +1484,9 @@ impl Terrain {
     /// The height of the ground under `p` (as `ground_under`'s, to the bit; the slope
     /// isn't worked out).
     pub fn height_under(&self, p: Vec3) -> f32 {
-        self.ground_look::<false>(p.x, p.z, p.y, false).0.height
+        self.ground_look::<false>(None, p.x, p.z, p.y, false)
+            .0
+            .height
     }
 
     /// The ground at (x, z) for something at height `y`: the highest surface at most
@@ -1276,6 +1496,83 @@ impl Terrain {
     /// terrain (and its land use, or a waterway on it).
     pub fn ground(&self, x: f32, z: f32, y: f32) -> Ground {
         self.ground_and_roads(x, z, y, true).0
+    }
+
+    /// The roads' segments and corners that can be under any point of the box `lo`..`hi`
+    /// (x, z), for `ground_in` and `height_under_in` there: every entry of the road
+    /// grid's cells the box reaches into, but the segments too far from all of it to count
+    /// anywhere in it (as a lookup passes them over by their boxes).
+    pub fn ground_near(&self, lo: Vec2, hi: Vec2) -> GroundNear {
+        let mut entries: Vec<(u32, u32)> = self.road_grid.in_box(lo, hi).collect();
+        entries.sort_unstable();
+        entries.dedup();
+        let mut near = GroundNear {
+            lo,
+            hi,
+            ..default()
+        };
+        for (r, i) in entries {
+            let Some(road) = self.roads.get(r as usize) else {
+                near.corners.push(r);
+                continue;
+            };
+            let (a, b) = (road.points[i as usize], road.points[i as usize + 1]);
+            // Nearer no point of the box than its reach: every lookup there passes it over.
+            let gap = (a.min(b) - hi).max(lo - a.max(b)).max(Vec2::ZERO);
+            let out = road_reach(road).1;
+            if gap.length_squared() > out * out {
+                continue;
+            }
+            let k = near.segments.len();
+            match near.roads.last_mut() {
+                Some((last, ks)) if *last == r => ks.end = k + 1,
+                _ => near.roads.push((r, k..k + 1)),
+            }
+            let (length, along) = segment_shape(a, b);
+            near.segments.push((i as usize, a, b, length, along));
+        }
+        near
+    }
+
+    /// `ground` at a point of `near`'s box (see `ground_near`), to the bit.
+    pub fn ground_in(&self, near: &GroundNear, x: f32, z: f32, y: f32) -> Ground {
+        let ground = self.ground_look::<true>(Some(near), x, z, y, true).0;
+        #[cfg(test)]
+        check_near(
+            near,
+            x,
+            z,
+            || ground_bits(&ground),
+            || ground_bits(&self.ground(x, z, y)),
+        );
+        ground
+    }
+
+    /// `height_under` at a point of `near`'s box (see `ground_near`), to the bit.
+    pub fn height_under_in(&self, near: &GroundNear, p: Vec3) -> f32 {
+        let height = self
+            .ground_look::<false>(Some(near), p.x, p.z, p.y, false)
+            .0
+            .height;
+        #[cfg(test)]
+        check_near(
+            near,
+            p.x,
+            p.z,
+            || height.to_bits(),
+            || self.height_under(p).to_bits(),
+        );
+        height
+    }
+
+    /// Whether the lookups among a `GroundNear`'s on this thread are checked against the
+    /// road grid's (see `check_near`), while `f` runs.
+    #[cfg(test)]
+    pub(crate) fn checking_near<R>(f: impl FnOnce() -> R) -> R {
+        CHECK_NEAR.set(true);
+        let result = f();
+        CHECK_NEAR.set(false);
+        result
     }
 
     /// The ground lookups `f` makes on this thread (each `ground_look`: the point at its
@@ -1294,7 +1591,7 @@ impl Terrain {
         if slope {
             self.ground_and_roads(p.x, p.z, p.y, surface).0
         } else {
-            self.ground_look::<false>(p.x, p.z, p.y, surface).0
+            self.ground_look::<false>(None, p.x, p.z, p.y, surface).0
         }
     }
 
@@ -1321,13 +1618,15 @@ impl Terrain {
     /// it. (Off the roads, the surface is found only if `surface` says: else it's
     /// asphalt.)
     fn ground_and_roads(&self, x: f32, z: f32, y: f32, surface: bool) -> (Ground, Option<f32>) {
-        self.ground_look::<true>(x, z, y, surface)
+        self.ground_look::<true>(None, x, z, y, surface)
     }
 
     /// `ground_and_roads`, its normal worked out only with `SLOPE` (else straight up): the
-    /// heights are the same to the bit either way.
+    /// heights are the same to the bit either way. The roads and corners are looked for
+    /// among `near`'s if given (its box holds the point), else in the road grid.
     fn ground_look<const SLOPE: bool>(
         &self,
+        near: Option<&GroundNear>,
         x: f32,
         z: f32,
         y: f32,
@@ -1340,137 +1639,42 @@ impl Terrain {
             }
         });
         let p = Vec2::new(x, z);
-        // Per road covering it or within `JOIN_REACH` of it, the segment it reaches
-        // furthest over the point with, and the reckoning there.
-        let mut reach = [Reach::default(); 12];
-        let mut count = 0;
-        let mut water = false;
-        // The highest raised strip (sidewalk) covering it: height, slope, kind.
-        let mut raised: Option<(f32, Vec2, RoadKind)> = None;
-        let mut corner = None;
-        // Each entry's place in the cell's order: where a road reaches equally far over
-        // the point with two segments, the first's is kept.
-        let mut order = 0;
-        for (r, segments) in self.road_grid.runs_near(p) {
-            let r = r as usize;
-            let first = order;
-            order += segments.len();
-            let Some(road) = self.roads.get(r) else {
-                let c = &self.corners[r - self.roads.len()];
-                if corner.is_none() {
-                    corner = c.at(p).map(|(height, normal)| Ground {
-                        height,
-                        normal,
-                        surface: c.kind.surface(),
-                    });
+        let mut gathered = Gathered::default();
+        match near {
+            None => {
+                for (r, segments) in self.road_grid.runs_near(p) {
+                    let r = r as usize;
+                    let Some(road) = self.roads.get(r) else {
+                        gathered.corner(&self.corners[r - self.roads.len()], p);
+                        continue;
+                    };
+                    let segment = |i: usize| (i, road.points[i], road.points[i + 1]);
+                    let shape = |i: usize| segment_shape(road.points[i], road.points[i + 1]);
+                    gathered.road(p, r, road, segments, segment, shape);
                 }
-                continue;
-            };
-            // A segment is passed over at once where its box is too far from the point
-            // for the reckoning below to keep it: beyond its road's reach (its edge, or
-            // `JOIN_REACH` past it for a road meeting others: only those count from
-            // beyond their edges), or (a road on the ground or a bridge) no further over
-            // the point than a segment of its road found before. That reckoning is most
-            // of a lookup's time; it would pass these over too, so the answers are the
-            // same to the bit (`SURE` covers its rounding).
-            let gap = |i: usize| {
-                let (a, b) = (road.points[i], road.points[i + 1]);
-                let gap = (a.min(b) - p).max(p - a.max(b)).max(Vec2::ZERO);
-                gap.length_squared()
-            };
-            let most = road.half_width_most() + SURE;
-            let out = if road.meets.is_empty() {
-                most
-            } else {
-                most + JOIN_REACH
-            };
-            // A road's segments nearest box first, so the others are passed over against
-            // it (the sidewalks' and waterways' in order: they aren't).
-            let layered = road.raised || road.kind == RoadKind::Water;
-            let nearest = if layered {
-                segments.start
-            } else {
-                let nearest = (segments.clone().map(|i| (i, gap(i))))
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .unwrap_or((segments.start, f32::INFINITY));
-                if nearest.1 > out * out {
-                    continue;
+            }
+            Some(near) => {
+                for (r, ks) in &near.roads {
+                    let (r, road) = (*r as usize, &self.roads[*r as usize]);
+                    let segment = |k: usize| {
+                        let (i, a, b, _, _) = near.segments[k];
+                        (i, a, b)
+                    };
+                    let shape = |k: usize| (near.segments[k].3, near.segments[k].4);
+                    gathered.road(p, r, road, ks.clone(), segment, shape);
                 }
-                nearest.0
-            };
-            let others = segments.clone().filter(move |&i| i != nearest);
-            for i in std::iter::once(nearest).chain(others) {
-                let gap = gap(i);
-                if gap > out * out {
-                    continue;
-                }
-                if !layered
-                    && let Some(found) = reach[..count].iter().find(|c| c.road == r)
-                    && most > found.margin
-                    && gap >= (most - found.margin) * (most - found.margin)
-                {
-                    continue;
-                }
-                let (a, b) = (road.points[i], road.points[i + 1]);
-                let length = a.distance(b).max(1e-6);
-                let along = (b - a) / length;
-                let t = ((p - a).dot(along) / length).clamp(0.0, 1.0);
-                let off = a.lerp(b, t).distance(p);
-                let s = road.along[i] + t * length;
-                let half = road.width_at(s) / 2.0;
-                let margin = half - off;
-                if margin <= -JOIN_REACH || (margin < 0.0 && road.meets.is_empty()) {
-                    continue;
-                }
-                if road.kind == RoadKind::Water {
-                    water |= margin >= 0.0;
-                    continue;
-                }
-                if road.raised {
-                    // A sidewalk's own ground where it covers the point (the highest of
-                    // any), its kerb bevelled.
-                    if margin >= 0.0 {
-                        let rise = (road.heights[i + 1] - road.heights[i]) / length;
-                        let mut height = road.heights[i] + rise * t * length;
-                        let right = (p - a).dot(along.perp());
-                        let mut slope = along * rise;
-                        if road.kerbed && right < 0.0 {
-                            let into = half + right;
-                            if into < KERB_BEVEL {
-                                height -= KERB_BEVEL - into;
-                                slope += along.perp();
-                            }
-                        }
-                        if raised.is_none_or(|(h, _, _)| height > h) {
-                            raised = Some((height, slope, road.kind));
-                        }
-                    }
-                    continue;
-                }
-                let found = Reach {
-                    road: r,
-                    order: first + (i - segments.start),
-                    margin,
-                    segment: i,
-                    t,
-                    length,
-                    along,
-                    off,
-                    s,
-                };
-                match reach[..count].iter_mut().find(|c| c.road == r) {
-                    Some(entry)
-                        if entry.margin > margin
-                            || (entry.margin == margin && entry.order < found.order) => {}
-                    Some(entry) => *entry = found,
-                    None if count < 12 => {
-                        reach[count] = found;
-                        count += 1;
-                    }
-                    None => {}
+                for &c in &near.corners {
+                    gathered.corner(&self.corners[c as usize - self.roads.len()], p);
                 }
             }
         }
+        let Gathered {
+            reach,
+            count,
+            water,
+            raised,
+            corner,
+        } = gathered;
         let near = &reach[..count];
         // Each road's weight: how far inside its edge; near a road it meets, as if both
         // edges were `JOIN_REACH` further out, each scaled by how near the other's and

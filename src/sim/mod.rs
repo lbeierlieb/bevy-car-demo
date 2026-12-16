@@ -12,7 +12,7 @@ use crate::physics::collision::{self, GROUND, OBSTACLE, Obb};
 use crate::physics::drivetrain::{self, Drive};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
-use crate::terrain::Terrain;
+use crate::terrain::{GroundNear, Terrain};
 
 pub mod slipstream;
 pub use slipstream::Air;
@@ -158,6 +158,34 @@ pub fn push_off<'a>(
     touched
 }
 
+/// How far a wheel's hub moves against the body within a chassis step (m), at most: more
+/// than twice its whole travel between the hard stops (`suspension::TRAVEL_LIMIT` each
+/// way) with the steering's and the bushings' few centimetres; that much in a 120th of a
+/// second would be 60 m/s. (The tests check every lookup is in its box.)
+const HUB_REACH: f32 = 0.5;
+
+/// The roads and corners a wheel can stand on during a chassis step of `SUBSTEPS` substeps
+/// of `h` (see `Terrain::ground_near`), found once for all its lookups: round its hub's
+/// places as each substep begins (the body moving at constant velocity, the hub where its
+/// last pose had it) as far as its lookups reach from the hub (the tire's radius and half
+/// its width) and `HUB_REACH`.
+fn wheel_ground(
+    terrain: &Terrain,
+    body: &RigidBody,
+    corner: &Corner,
+    tire: &crate::physics::tire::TireParams,
+    h: f32,
+) -> GroundNear {
+    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+    for k in 0..SUBSTEPS {
+        let (position, rotation) = body.extrapolate(k as f32 * h);
+        let hub = (position + rotation * corner.pose.wheel_center).xz();
+        (lo, hi) = (lo.min(hub), hi.max(hub));
+    }
+    let reach = tire.radius + tire.width / 2.0 + HUB_REACH;
+    terrain.ground_near(lo - reach, hi + reach)
+}
+
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
     step_car_among(car, terrain, None, dt);
 }
@@ -203,6 +231,10 @@ pub fn step_car_in(
         let axle = setup.axle(front);
         axle.spring_rest_length(setup.corner_mass(front))
     });
+    // What each wheel can stand on this step: its lookups go through these.
+    let grounds: [GroundNear; 4] = std::array::from_fn(|i| {
+        wheel_ground(terrain, body, &corners[i], &setup.corners[i].tire, h)
+    });
     for k in 0..SUBSTEPS {
         let (position, rotation) = body.extrapolate(k as f32 * h);
         let frame = ChassisFrame {
@@ -232,7 +264,9 @@ pub fn step_car_in(
                 valving: setup.corners[i ^ 1].valving,
             })
         });
-        for ((corner, partner), axle) in corners.iter_mut().zip(partners).zip(&setup.corners) {
+        for (((corner, partner), axle), ground) in
+            (corners.iter_mut().zip(partners).zip(&setup.corners)).zip(&grounds)
+        {
             let rest_length = rest_length[usize::from(!corner.front)];
             corner.step(
                 h,
@@ -240,6 +274,7 @@ pub fn step_car_in(
                 rest_length,
                 &frame,
                 terrain,
+                ground,
                 partner,
                 &mut force,
                 &mut torque,

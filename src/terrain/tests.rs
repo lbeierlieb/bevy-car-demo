@@ -764,9 +764,26 @@ fn the_ground_is_what_it_was_to_the_bit() {
         let without = bits(terrain.ground_and_roads(p.x, p.z, p.y, false));
         assert_eq!((without.0, without.1), (before.0, before.1), "at {p}");
         let height = terrain
-            .ground_look::<false>(p.x, p.z, p.y, surface)
+            .ground_look::<false>(None, p.x, p.z, p.y, surface)
             .0
             .height;
         assert_eq!(height.to_bits(), before.0, "at {p}: the height alone");
     }
+}
+
+/// The wheels' lookups among their `GroundNear`s (`Terrain::ground_near`: a box a wheel's
+/// chassis step) are the road grid's to the bit, and every one is in its box: each of the
+/// whole Baunach drive's checked (`Terrain::checking_near`).
+#[test]
+fn the_wheels_ground_near_is_the_grids() {
+    use crate::sim::handling::{baunach_drive, drive_step};
+    let terrain = Terrain::baked();
+    let (start, steps) = baunach_drive(&terrain, 1000.0);
+    assert!(steps.len() > 20_000, "{}", steps.len());
+    Terrain::checking_near(|| {
+        let mut car = start.clone();
+        for step in &steps {
+            drive_step(&mut car, &terrain, step);
+        }
+    });
 }

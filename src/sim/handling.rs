@@ -982,9 +982,9 @@ pub(crate) fn baunach_drive(terrain: &Terrain, seconds: f32) -> (Car, Vec<DriveS
 /// Prints what `Terrain::ground` costs of a car step (`car step` in Tracy; the replay
 /// after the server's state is car steps): the Baunach drive (`baunach_drive`,
 /// `GROUND_SECONDS`, the whole route by default) stepped again with the clock running,
-/// its ground lookups recorded and made again alone, the quickest of three each. On the
-/// web as `sim::same_bits` is, with `-- --include-ignored ground_in_a_car_step` (the
-/// whole route there).
+/// its ground lookups recorded and made again alone (through the road grid, not the
+/// wheels' `GroundNear`s), the quickest of three each. On the web as `sim::same_bits` is,
+/// with `-- --include-ignored ground_in_a_car_step` (the whole route there).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[ignore]

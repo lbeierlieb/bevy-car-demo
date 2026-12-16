@@ -1044,7 +1044,8 @@ impl Corner {
         }
     }
 
-    /// Advances the corner by `dt` against a frozen chassis, adding the force it exerts on the
+    /// Advances the corner by `dt` against a frozen chassis (its ground found among
+    /// `near`'s, whose box holds every point it looks at), adding the force it exerts on the
     /// chassis (and the torque of that force about `chassis.position`) to `force`/`torque`.
     /// A live axle's end takes the other end (`partner`) as it was when the substep began.
     #[allow(clippy::too_many_arguments)]
@@ -1055,6 +1056,7 @@ impl Corner {
         spring_rest_length: f32,
         chassis: &ChassisFrame,
         terrain: &Terrain,
+        near: &crate::terrain::GroundNear,
         partner: Option<Partner>,
         force: &mut Vec3,
         torque: &mut Vec3,
@@ -1110,12 +1112,12 @@ impl Corner {
         // it reaches into the ground below it along the road's normal.
         let up = chassis.rotation * Vec3::Y;
         let below = center - (up - axle_dir * axle_dir.dot(up)).normalize() * tire.radius;
-        let ground = terrain.ground(below.x, below.z, below.y);
+        let ground = terrain.ground_in(near, below.x, below.z, below.y);
         let (n, surface) = (ground.normal, ground.surface);
         let down = -(n - axle_dir * axle_dir.dot(n)).normalize();
         let outside = axle_dir * self.side;
         let ribs = RIB_AT.map(|u| center + outside * (u * tire.width / 2.0) + down * tire.radius);
-        let depth = ribs.map(|q| ((terrain.height_under(q) - q.y) * n.y).min(tire.radius));
+        let depth = ribs.map(|q| ((terrain.height_under_in(near, q) - q.y) * n.y).min(tire.radius));
 
         // Without ground contact the wheel just spins up under drive torque.
         let inertia = axle.wheel_inertia + self.drive_inertia;

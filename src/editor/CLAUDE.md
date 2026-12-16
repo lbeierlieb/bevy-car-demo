@@ -462,6 +462,14 @@ bridge, `land` the bare terrain. Curbed corners (`tools/bake/src/corners.rs`) fi
 inside of turns at junctions; the game cuts the ground out under roads and corners
 (`src/terrain/cut.rs`, with the `spade` crate) and draws only the best of overlapping
 ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
+- **The wheels look among their own roads**: once a chassis step each wheel gathers
+  the segments and corners that can be under it (`Terrain::ground_near`, the box round
+  its hub's places at the substeps, `sim::HUB_REACH` for the suspension's motion), and
+  its lookups (`ground_in`, `height_under_in`) take only those: the road grid cell's
+  entries are among them, in the same order (by road, then segment), so the answers are
+  the grid's to the bit (`the_wheels_ground_near_is_the_grids`; in the tests every such
+  lookup asserts it's in its box). Ties between a road's segments go to the lower
+  segment, never to the order they're met in.
 - **`Terrain::ground` is the physics' hot path**: six lookups a wheel a substep, most of
   a car step (`ground_in_a_car_step`, ignored, measures its share in the Baunach
   drive, natively or built for the web under node as `sim::same_bits` is). The cell's entries go run by run (`RoadGrid::runs_near`), a
