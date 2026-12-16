@@ -333,7 +333,11 @@ pub fn reconcile(
     // (The crashes were heard as the steps were first driven.)
     let knocks = car.knocks;
     let heard = connection.server_time(super::stamp(&time, &fixed));
-    let _span = crate::profile_span!("replay", steps = prediction.history.len() - later);
+    // (None when the history was just cleared: `later` was its length.)
+    let _span = crate::profile_span!(
+        "replay",
+        steps = prediction.history.len().saturating_sub(later)
+    );
     for (step, input, kept) in prediction.history.iter_mut().skip(later) {
         car.in_scene(input.away);
         car.drive(input, STEP);
