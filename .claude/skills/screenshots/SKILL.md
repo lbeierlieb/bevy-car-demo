@@ -162,8 +162,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   frames' lines to see what leaving left (see "Leaving" in `src/net/CLAUDE.md`).
 - `MESHES="from,to"` counts the meshes marked changed each frame over those frames
   (what bevy extracts and prepares again, `prepared_mesh_producer` in a trace: a
-  material written, a moved part), by material, and logs at `to` the mean a frame and
-  the most in one ("MESHES …", e.g. `MESHES=151,2000` on the Baunach drive).
+  material written), by material, and the meshes moved (a part posed, or its car moved)
+  that some view sees (extracted again too) and those none sees, and logs at `to` the
+  means a frame and the most changed in one ("MESHES …", e.g. `MESHES=151,2000` on the
+  Baunach drive).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up.
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

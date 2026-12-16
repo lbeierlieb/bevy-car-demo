@@ -1747,21 +1747,15 @@ fn water_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
 
 /// MESHES="from,to": counts the meshes marked changed each frame (`Changed<Mesh3d>`,
 /// what bevy extracts and prepares again, `prepared_mesh_producer`) over those frames,
-/// by material, and logs at `to` the mean a frame and the most in one ("MESHES …").
+/// by material, and the meshes moved (`Changed<GlobalTransform>`: a moved part, or one
+/// whose car moved) that some view sees (extracted again too) and those none sees, and
+/// logs at `to` the means a frame and the most in one ("MESHES …").
 #[allow(clippy::type_complexity)]
 fn meshes_changed(
-    changed: Query<
-        (
-            Has<MeshMaterial3d<crate::wind::SwayMaterial>>,
-            Has<MeshMaterial3d<crate::crops::CropMaterial>>,
-            Has<MeshMaterial3d<crate::water::WaterMaterial>>,
-            Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
-            Has<MeshMaterial3d<StandardMaterial>>,
-        ),
-        Changed<Mesh3d>,
-    >,
+    changed: Query<MeshKind, Changed<Mesh3d>>,
+    moved: Query<(MeshKind, &ViewVisibility), (Changed<GlobalTransform>, With<Mesh3d>)>,
     mut frame: Local<u32>,
-    mut sums: Local<([u64; 6], u64, u32)>,
+    mut sums: Local<([u64; 6], u64, u32, [u64; 6], u64)>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("MESHES") else {
@@ -1772,13 +1766,22 @@ fn meshes_changed(
     if *frame < from || *frame > to {
         return;
     }
-    let mut counts = [0u64; 6];
-    for (sway, crop, water, car, standard) in &changed {
-        let kind = [sway, crop, water, car, standard]
+    let kind = |(sway, crop, water, car, standard): (bool, bool, bool, bool, bool)| {
+        [sway, crop, water, car, standard]
             .iter()
             .position(|&b| b)
-            .unwrap_or(5);
-        counts[kind] += 1;
+            .unwrap_or(5)
+    };
+    let mut counts = [0u64; 6];
+    for k in &changed {
+        counts[kind(k)] += 1;
+    }
+    for (k, seen) in &moved {
+        if seen.get() {
+            sums.3[kind(k)] += 1;
+        } else {
+            sums.4 += 1;
+        }
     }
     let all: u64 = counts.iter().sum();
     for (s, c) in sums.0.iter_mut().zip(counts) {
@@ -1789,10 +1792,22 @@ fn meshes_changed(
     if *frame == to {
         let n = sums.2.max(1) as f64;
         let [sway, crop, water, car, standard, other] = sums.0.map(|s| s as f64 / n);
+        let [m_sway, m_crop, m_water, m_car, m_standard, m_other] = sums.3.map(|s| s as f64 / n);
         warn!(
-            "MESHES frames {from}..{to}: changed a frame {:.1} (trees {sway:.1}, crops {crop:.1}, water {water:.1}, cars {car:.1}, standard {standard:.1}, other {other:.1}), the most {}",
+            "MESHES frames {from}..{to}: changed a frame {:.1} (trees {sway:.1}, crops {crop:.1}, water {water:.1}, cars {car:.1}, standard {standard:.1}, other {other:.1}), the most {}; moved and seen a frame {:.1} (trees {m_sway:.1}, crops {m_crop:.1}, water {m_water:.1}, cars {m_car:.1}, standard {m_standard:.1}, other {m_other:.1}), moved unseen {:.1}",
             sway + crop + water + car + standard + other,
-            sums.1
+            sums.1,
+            m_sway + m_crop + m_water + m_car + m_standard + m_other,
+            sums.4 as f64 / n,
         );
     }
 }
+
+/// A mesh's material, for `meshes_changed`: trees, crops, water, cars, standard.
+type MeshKind = (
+    Has<MeshMaterial3d<crate::wind::SwayMaterial>>,
+    Has<MeshMaterial3d<crate::crops::CropMaterial>>,
+    Has<MeshMaterial3d<crate::water::WaterMaterial>>,
+    Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
+    Has<MeshMaterial3d<StandardMaterial>>,
+);
