@@ -235,6 +235,8 @@ pub fn step_car_in(
     let grounds: [GroundNear; 4] = std::array::from_fn(|i| {
         wheel_ground(terrain, body, &corners[i], &setup.corners[i].tire, h)
     });
+    // The front wheels' steering, set for the step: how their moments reach the rack.
+    let gearing = steering::Gearing::of(setup, corners);
     for k in 0..SUBSTEPS {
         let (position, rotation) = body.extrapolate(k as f32 * h);
         let frame = ChassisFrame {
@@ -280,7 +282,7 @@ pub fn step_car_in(
                 &mut torque,
             );
         }
-        sum += steering::Rack::of(setup, corners, position, rotation);
+        sum += steering::Rack::of(setup, &gearing, corners, position, rotation);
     }
     // The brakes heat with what they held the wheels back with, cooled by the air.
     let speed = body.velocity.length() * air.cooling;

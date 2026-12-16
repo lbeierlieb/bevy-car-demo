@@ -120,30 +120,38 @@ impl Rack {
         self.vertical += moment(normal * contact.load);
     }
 
-    /// The front corners' moments in a car built as `setup`.
-    pub fn of(setup: &CarSetup, corners: &[Corner], position: Vec3, rotation: Quat) -> Self {
-        let differential = match setup.build.gearbox().kind {
-            GearboxKind::Transverse => TRANSVERSE_DIFFERENTIAL,
-            GearboxKind::Inline | GearboxKind::Transaxle => 0.0,
-        };
+    /// The front corners' moments in a car built as `setup`, `gearing` worked out for
+    /// them this chassis step.
+    pub fn of(
+        setup: &CarSetup,
+        gearing: &Gearing,
+        corners: &[Corner],
+        position: Vec3,
+        rotation: Quat,
+    ) -> Self {
         let mut rack = Self::default();
         let (mut rate, mut fronts) = (0.0, 0.0);
-        for corner in corners.iter().filter(|corner| corner.front) {
+        for (corner, ratio) in corners.iter().zip(gearing.ratios) {
+            if !corner.front {
+                continue;
+            }
             // By virtual work: the wheel's moment times how far it turns per the steering's
             // own angle (the rack's travel).
             let mut own = Self::default();
-            own.add(&setup.front, corner, differential, position, rotation);
-            rack += own.scaled(steer_ratio(
-                setup,
-                steering_angle(setup, corner),
-                corner.side,
-            ));
+            own.add(
+                &setup.front,
+                corner,
+                gearing.differential,
+                position,
+                rotation,
+            );
+            rack += own.scaled(ratio);
             rate += corner.steer_rate;
             fronts += 1.0;
         }
         // The rack's speed: the front wheels' mean sweep.
         let rate = rate / f32::max(fronts, 1.0);
-        rack.damping = -RACK_DAMPING * full_scale(setup) * rate;
+        rack.damping = -RACK_DAMPING * gearing.full_scale * rate;
         rack
     }
 
@@ -154,6 +162,40 @@ impl Rack {
             vertical: self.vertical * by,
             drive: self.drive * by,
             damping: self.damping * by,
+        }
+    }
+}
+
+/// What `Rack::of` takes from the car and its steering, which stay as they are through a
+/// chassis step's substeps (the front wheels are steered once a step): worked out once.
+pub struct Gearing {
+    /// Where the driveshafts' inner joints sit (see `Rack::add`).
+    differential: f32,
+    /// How far each front wheel turns per the steering's own angle (`steer_ratio`; the
+    /// rears' are unused).
+    ratios: [f32; 4],
+    /// The rack's `full_scale`.
+    full_scale: f32,
+}
+
+impl Gearing {
+    /// A car built as `setup` with its `corners` steered as they are.
+    pub fn of(setup: &CarSetup, corners: &[Corner; 4]) -> Self {
+        let differential = match setup.build.gearbox().kind {
+            GearboxKind::Transverse => TRANSVERSE_DIFFERENTIAL,
+            GearboxKind::Inline | GearboxKind::Transaxle => 0.0,
+        };
+        let ratios = corners.each_ref().map(|corner| {
+            if corner.front {
+                steer_ratio(setup, steering_angle(setup, corner), corner.side)
+            } else {
+                0.0
+            }
+        });
+        Self {
+            differential,
+            ratios,
+            full_scale: full_scale(setup),
         }
     }
 }

@@ -80,7 +80,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     to where its axis passes through the bicycle's turning centre on the rear axle's
     line; the inside wheel steers more. Road cars a partial one, the modified knuckles
     none. Each front corner has its own `steer` and `steer_rate`; the rack adds each
-    wheel's moment by its own ratio and damps the wheels' mean sweep (`Rack::of`).
+    wheel's moment by its own ratio and damps the wheels' mean sweep (`Rack::of`). The
+    ratios are worked out once a chassis step (`steering::Gearing`): the wheels are
+    steered once a step (`apply_controls`), never between substeps.
   - **Bump steer** (`Chassis::bump_toe`, per axle; `ArmGeometry::toe_gain`; wishbones
     and struts only): toe-in per metre of travel from the ride height, in the pose's
     steer next to the static toe, no state. Rolling, the outside wheel goes up and the
