@@ -250,6 +250,12 @@ chase view. Knobs at the top of the file.
   …".
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
   writes nothing a frame.
+- Another car's small parts (arms, uprights, coilovers, spokes, the flat tire:
+  `PartKind::small`; a rig's spokes) are drawn only within `PARTS_RANGE` of the camera
+  (an abrupt `VisibilityRange`; popping is fine, user's decision); our own car's always.
+  Every close view (chase, driver's seat, shops' scenes, watching) is well within: keep
+  it so for a new one. A part of another car (or rig) that no view saw last frame isn't
+  posed (`stale`) until one does, showing its old pose for that one frame.
 
 ## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
 

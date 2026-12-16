@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -21,6 +22,12 @@ use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::{HeadLamp, Indicator, RearLamp};
 use crate::wading::Wade;
 
+/// How far from the camera another car's small parts are drawn (m): the arms, uprights,
+/// coilovers, spokes and the flat tire (`PartKind::small`). Beyond, they're a pixel or
+/// two, and a moving car's would all be posed and prepared again every frame; popping in
+/// is fine (user's decision). Our own car's always are; every close view (the chase and
+/// driver's cameras, the shops' scenes, watching) is well within.
+const PARTS_RANGE: f32 = 40.0;
 /// Fore-aft spacing of each A-arm's two inner mounts.
 const ARM_SPREAD: f32 = 0.18;
 /// How far the rim's flange stands out past its bead seat (m).
@@ -95,6 +102,13 @@ enum PartKind {
     },
 }
 
+impl PartKind {
+    /// Whether another car draws it only within `PARTS_RANGE`.
+    fn small(self) -> bool {
+        !matches!(self, PartKind::Tire | PartKind::Rim)
+    }
+}
+
 /// A car's body mesh, or what's under it.
 #[derive(Component)]
 struct Body;
@@ -104,6 +118,8 @@ struct Part {
     corner: usize,
     kind: PartKind,
     wheel: WheelLooks,
+    /// Left unposed while no view saw it (`pose_parts`).
+    stale: bool,
 }
 
 /// How big a corner's wheel is drawn: its rolling radius, its width, and its rim's radius
@@ -503,16 +519,20 @@ fn add_car_meshes(
                             rim: size.rim.radius() + FLANGE,
                         },
                     };
-                    let mut part = |kind, mesh: &Handle<Mesh>| {
-                        parent.spawn((
+                    let mut part = |kind: PartKind, mesh: &Handle<Mesh>| {
+                        let mut part = parent.spawn((
                             Part {
                                 corner,
                                 kind,
                                 wheel: looks_like,
+                                stale: false,
                             },
                             Mesh3d(mesh.clone()),
                             MeshMaterial3d(m.of(Some(kind)).clone()),
                         ));
+                        if other && kind.small() {
+                            part.insert(VisibilityRange::abrupt(0.0, PARTS_RANGE));
+                        }
                     };
                     if tire.is_some() {
                         part(PartKind::Tire, &wheel);
@@ -582,6 +602,8 @@ struct RigWheel {
     axle: usize,
     x: f32,
     kind: PartKind,
+    /// Left unposed while no view saw it (`pose_rig_wheels`).
+    stale: bool,
 }
 
 /// The meshes of every rig that's new or changed (the old ones go): its body model in its
@@ -684,13 +706,21 @@ fn add_rig_meshes(
                     for side in [-1.0, 1.0] {
                         for &tire in tires {
                             let x = side * (a.track / 2.0 + tire * a.width);
-                            let mut part = |kind, mesh: &Handle<Mesh>| {
-                                parent.spawn((
+                            let mut part = |kind: PartKind, mesh: &Handle<Mesh>| {
+                                let mut part = parent.spawn((
                                     RigMesh,
-                                    RigWheel { axle, x, kind },
+                                    RigWheel {
+                                        axle,
+                                        x,
+                                        kind,
+                                        stale: false,
+                                    },
                                     Mesh3d(mesh.clone()),
                                     MeshMaterial3d(m.of(Some(kind)).clone()),
                                 ));
+                                if kind.small() {
+                                    part.insert(VisibilityRange::abrupt(0.0, PARTS_RANGE));
+                                }
                             };
                             part(PartKind::Tire, &wheel);
                             part(PartKind::Rim, &wheel);
@@ -704,16 +734,27 @@ fn add_rig_meshes(
 }
 
 /// A rig's wheels roll as its `Motion` says (the steered axle's as the first front
-/// wheel, the others as the first rear one) and its steered ones steer.
+/// wheel, the others as the first rear one) and its steered ones steer. A wheel no view
+/// saw last frame waits, as a car's parts do (`pose_parts`).
 fn pose_rig_wheels(
     rigs: Query<(&Rig, Ref<Motion>)>,
-    mut wheels: Query<(Ref<RigWheel>, &ChildOf, &mut Transform)>,
+    mut wheels: Query<(
+        &mut RigWheel,
+        &ChildOf,
+        &mut Transform,
+        Option<&ViewVisibility>,
+    )>,
 ) {
-    for (wheel, child_of, mut transform) in &mut wheels {
+    for (mut wheel, child_of, mut transform, seen) in &mut wheels {
         let Ok((rig, motion)) = rigs.get(child_of.parent()) else {
             continue;
         };
-        if !motion.is_changed() && !wheel.is_added() {
+        if !motion.is_changed() && !wheel.is_added() && !wheel.stale {
+            continue;
+        }
+        let unseen = !wheel.is_added() && seen.is_some_and(|seen| !seen.get());
+        wheel.bypass_change_detection().stale = unseen;
+        if unseen {
             continue;
         }
         let Some(a) = rig.axles.get(wheel.axle) else {
@@ -750,29 +791,26 @@ fn pose_rig_wheels(
 /// Parts are children of the car, so they're posed directly in the chassis frame. Only
 /// a part that's new or whose car's `Motion` changed is posed, and only what differs is
 /// written: a car standing still (a parked car above all) costs next to nothing a frame.
+/// Another car's part that no view saw last frame (beyond `PARTS_RANGE`, out of sight,
+/// hidden) isn't posed (`stale`) until one does: it shows its last pose for that frame.
 fn pose_parts(
-    cars: Query<(&Looks, Ref<Motion>)>,
-    mut parts: Query<(Ref<Part>, &ChildOf, &mut Transform, &mut Visibility)>,
+    cars: Query<(&Looks, Ref<Motion>, Has<crate::car::Car>)>,
+    mut parts: Query<(
+        &mut Part,
+        &ChildOf,
+        &mut Transform,
+        &mut Visibility,
+        Option<&ViewVisibility>,
+    )>,
 ) {
-    for (part, child_of, mut transform, mut visibility) in &mut parts {
-        let Ok((looks, motion)) = cars.get(child_of.parent()) else {
+    for (mut part, child_of, mut transform, mut visibility, seen) in &mut parts {
+        let Ok((looks, motion, ours)) = cars.get(child_of.parent()) else {
             continue;
         };
-        if !motion.is_changed() && !part.is_added() {
+        if !motion.is_changed() && !part.is_added() && !part.stale {
             continue;
         }
         let wheel_motion = &motion.wheels[part.corner];
-        let pose = looks.corner_pose(part.corner, &motion.wheels);
-        let WheelLooks { radius, width, rim } = part.wheel;
-        // Spinning about the axle (x); a cylinder's own axis is y.
-        let spinning = pose.upright
-            * Quat::from_rotation_x(-wheel_motion.spin)
-            * Quat::from_rotation_z(FRAC_PI_2);
-        let wheel = |rotation: Quat, scale: Vec3| Transform {
-            translation: pose.wheel_center,
-            rotation,
-            scale,
-        };
         // A tire popped is drawn flat instead.
         let shown = match part.kind {
             PartKind::Tire => !wheel_motion.flat,
@@ -784,6 +822,22 @@ fn pose_parts(
         } else {
             Visibility::Hidden
         });
+        let unseen = !ours && !part.is_added() && seen.is_some_and(|seen| !seen.get());
+        part.bypass_change_detection().stale = unseen;
+        if unseen {
+            continue;
+        }
+        let pose = looks.corner_pose(part.corner, &motion.wheels);
+        let WheelLooks { radius, width, rim } = part.wheel;
+        // Spinning about the axle (x); a cylinder's own axis is y.
+        let spinning = pose.upright
+            * Quat::from_rotation_x(-wheel_motion.spin)
+            * Quat::from_rotation_z(FRAC_PI_2);
+        let wheel = |rotation: Quat, scale: Vec3| Transform {
+            translation: pose.wheel_center,
+            rotation,
+            scale,
+        };
         transform.set_if_neq(match part.kind {
             PartKind::Tire => wheel(spinning, Vec3::new(radius, width, radius)),
             PartKind::FlatTire => wheel(
@@ -1012,7 +1066,39 @@ mod tests {
         assert_eq!(written(&mut world, &mut frame), 0);
         world.increment_change_tick();
         world.get_mut::<Motion>(car).unwrap().wheels[0].spin = 1.0;
+        // No view has seen its parts (bevy's visibility doesn't run here): they wait.
+        assert_eq!(written(&mut world, &mut frame), 0);
+        // Once seen they're posed, though the car hasn't moved since.
+        let mut parts = world.query_filtered::<&mut ViewVisibility, With<Part>>();
+        for mut seen in parts.iter_mut(&mut world) {
+            *seen = ViewVisibility::VISIBLE;
+        }
         assert!(written(&mut world, &mut frame) > 0);
         assert_eq!(written(&mut world, &mut frame), 0);
+        // Seen, its wheels are posed as they turn.
+        world.get_mut::<Motion>(car).unwrap().wheels[0].spin = 2.0;
+        assert!(written(&mut world, &mut frame) > 0);
+        assert_eq!(written(&mut world, &mut frame), 0);
+    }
+
+    /// Another car's small parts are drawn only near the camera, its tires and rims
+    /// everywhere.
+    #[test]
+    fn another_cars_small_parts_have_a_range() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        world.spawn((Looks::of(&setup), Motion::default()));
+        world.run_system_once(add_car_meshes).unwrap();
+        let mut parts = world.query::<(&Part, Has<VisibilityRange>)>();
+        let mut kinds = 0;
+        for (part, ranged) in parts.iter(&world) {
+            assert_eq!(ranged, part.kind.small());
+            kinds |= 1 << u8::from(part.kind.small());
+        }
+        assert_eq!(kinds, 3, "both kinds");
     }
 }
