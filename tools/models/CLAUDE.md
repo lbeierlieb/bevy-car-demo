@@ -1,6 +1,6 @@
 # Notes: Car models (Blender)
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
 working in `tools/models/`; keep it up to date. Open items: `docs/backlog.md`.
 
 ## What they are

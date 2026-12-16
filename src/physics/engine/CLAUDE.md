@@ -1,6 +1,6 @@
 # Notes: Engine model
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/engine/`, with `src/physics/CLAUDE.md`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/physics/engine/`, with `src/physics/CLAUDE.md`; keep it up to date.
 Reference in `src/physics/engine/NOTES-reference.md`: the heads on the flow bench with their burns and the engines' peaks (read it when calibrating `cycle.rs` or `ports.rs`), what wears what in the damage model (read it before changing damage or limits), the factory injector sets, the R-series V10's specs. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
 How each part of the model works is in its module's header and its constants' doc comments (`cycle.rs`, `ports.rs`, `ecu.rs`, `carburettor.rs`, `damage.rs`, `turbo.rs`, `thermal.rs`); this note has the rules and the gotchas.
 
@@ -28,7 +28,7 @@ switching).
   outside their tests (a format change too: their text is in the fingerprint), or to a
   factory engine's cylinder side, needs the stock maps re-baked, or
   `stock_maps_are_current` and the tests expecting baked maps fail:
-  `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'`.
+  `nix develop -c bash -c 'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'`.
   The maps are `baked/<code>.maps`, listed in `store.rs`'s `BAKED`; a new factory version
   needs an (empty) file there first and a line in `BAKED`.
 - **Only the server bakes** (user's design: the client knows nothing of cars). The game's

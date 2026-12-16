@@ -1,6 +1,6 @@
 # Notes: Handling
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/sim/` (the step that runs a car: steering, shifting, aero, kerbs, the automatic); keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/sim/` (the step that runs a car: steering, shifting, aero, kerbs, the automatic); keep it up to date.
 The cars' physics and parts are in `src/physics/CLAUDE.md` ("Cars"); the printers for measuring a car in `src/physics/NOTES-reference.md`. The tire model (ribs, heat, pressure, relaxation, flats) is described in `tire.rs`'s header and constants, the compounds in `tire::COMPOUNDS`.
 
 ## Handling

@@ -1,6 +1,6 @@
 # Notes: Audio
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/audio/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/audio/`; keep it up to date.
 Reference in `src/audio/NOTES-reference.md`: rendering sounds to WAV and measuring them, measured levels, the headless-browser audio check; read it when changing how anything sounds.
 
 ## Audio

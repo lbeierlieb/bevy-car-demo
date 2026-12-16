@@ -1,6 +1,6 @@
 # Notes: ECU logs
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/logs/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/logs/`; keep it up to date.
 Shots of real logs: the `screenshots` skill's `recipes.md` ("ECU logs"). The channels and their ranges are the `Channel` enum (`mod.rs`); the viewer is `view.rs` and `graph.rs`, fetching `fetch.rs`.
 
 ## ECU logs

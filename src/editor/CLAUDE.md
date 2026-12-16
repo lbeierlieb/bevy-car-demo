@@ -1,6 +1,6 @@
 # Notes: Map editing
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
 working in `src/editor/`; keep it up to date.
 Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut
 and the ribbon clipping are built (read it before changing road geometry in the bake or

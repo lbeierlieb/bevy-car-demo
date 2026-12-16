@@ -59,8 +59,8 @@ a subagent; read this whole file and "Read first" before any step.
 - CLAUDE.md applies throughout: `check.sh` full under
   `systemd-run --user --scope -q -p MemoryMax=13G` before every code commit (its own exit
   status), atomic commits with the session's attribution lines, one build/test/shot at a
-  time, `CARGO_TARGET_DIR=/repo/target/sandbox`, no whole-filesystem searches.
-- Deleting: only named files in the scratch folder or `/repo/target/`, never `rm -rf`
+  time, `CARGO_TARGET_DIR=$PWD/target/sandbox`, no whole-filesystem searches.
+- Deleting: only named files in the scratch folder or the repo's `target/`, never `rm -rf`
   with wildcards elsewhere (the user gets prompted, and is asleep).
 - **Same answers**: physics, collisions, contacts' order, server agreement, chunk meshes
   equal to today's whole map's, bit for bit. Every existing streamed-equals-whole test
@@ -268,7 +268,7 @@ result folders are gone; their figures are below.
 
 - **Tests** (`tests.sh OUTDIR [test …]`): each test alone, one after another, as
   `systemd-run --user --scope -q -p MemoryMax=13G nix develop -c bash -c
-  'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev --lib <name> --
+  'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev --lib <name> --
   --include-ignored --nocapture --test-threads 1'`, for
   `a_streamed_drive_through_baunach_has_no_long_frames`,
   `a_streamed_player_stepping_the_map_in_the_frame_drives_as_one`,

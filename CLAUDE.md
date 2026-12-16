@@ -1,7 +1,8 @@
 # Notes for Claude Code
 
-Instructions and background for working on this repo. The sandbox VM only keeps the
-repo, so everything worth knowing between sessions belongs here.
+Instructions and background for working on this repo. Of the sandbox VM, only the
+repo is meant to carry project knowledge between sessions, so everything worth knowing
+belongs here.
 
 ## Working conventions
 
@@ -18,8 +19,9 @@ repo, so everything worth knowing between sessions belongs here.
   into `tools/dev/notes-lint.allow` with the reason.
 - Git author is set repo-locally (Lukas Beierlieb). Commit messages end with a
   `Co-Authored-By:` line.
-- The user builds and runs the game outside the sandbox at
-  `/home/lu/git-projects/bevy-car-demo` (NixOS, Fanatec CSL DD wheel base).
+- The repo is shared from the user's host at the same path,
+  `/home/lu/git-projects/bevy-car-demo`; the user builds and runs the game there, outside
+  the sandbox (NixOS, Fanatec CSL DD wheel base).
 - Respect "stop"/"wait" messages immediately.
 - Keep the notes up to date when something worth knowing next session comes up: this
   file for what applies everywhere, the topic's note for the rest (see "Where the rest
@@ -229,13 +231,13 @@ nothing, so add them freely in heavy code.
 
 ## Sandbox workflow
 
-- Build inside the dev shell with `CARGO_TARGET_DIR=/repo/target/sandbox`, the only
-  target dir in use (never build into plain `target/`). Keep its `debug` and
+- Commands here are run from the repo's root. Build inside the dev shell with
+  `CARGO_TARGET_DIR=$PWD/target/sandbox`, the only target dir in use (never build into plain `target/`). Keep its `debug` and
   `wasm32-unknown-unknown` (clippy's), or the next check rebuilds them. In a git
   worktree, `check.sh`, `notes-lint.sh` and `shot.sh` work on that worktree and build
   into its own `target/sandbox` (a full first build).
 - Tests run with `--profile release-dev` (the physics tests need the optimisation); one
-  test: `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test
+  test: `nix develop -c bash -c 'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test
   --profile release-dev <name>'`. All tests are in the library (the apps have
   `test = false`). `cargo run` in the dev shell is a wrapper for that profile; build it,
   not `dev`, before screenshots.
@@ -252,18 +254,22 @@ nothing, so add them freely in heavy code.
   (`Terrain::baked`, `store::bake_once`, the net tests' `single_threaded` apps): keep
   new fixtures that way, and split a test of several long runs into a test each. Tests
   don't touch the game's own folders (a `storage::Folder` is in a temporary one).
-- Memory: 16 cores, 15 GiB RAM, no swap; the root filesystem (`/tmp`, home) is
-  RAM-backed, so big scratch files cost memory. One build, test run or shot at a time.
+- Memory: 16 cores, 15 GiB RAM, no swap; the root filesystem (`/tmp`, home) is a tmpfs
+  of half the RAM, emptied at `vm-poweroff`, so big scratch files cost memory. One
+  build, test run or shot at a time.
   Run `check.sh` and full test runs under `systemd-run --user --scope -q -p
   MemoryMax=13G …` (an OOM then kills only them, not the session: exit 143 and
   "oom-kill" in `journalctl --user`), a full test run by hand with
   `RUST_TEST_THREADS=8` as `check.sh` does. Subagents that build go one after another,
-  in `/repo`, never side by side in worktrees of their own.
-- The RAM-backed root fills up over days and that memory is never freed: past sessions'
-  scratch and transcripts (`/tmp/claude-1000/-repo/<session>`,
-  `~/.claude/projects/-repo/<session>*`, keeping the memory folder) and a stray
-  `~/.cargo/registry` (unused). When `df /` passes about 2 GB, ask the user before
-  deleting them; full test runs get OOM-killed otherwise.
+  in the repo itself, never side by side in worktrees of their own.
+- Past sessions' scratch folders (`/tmp/claude-1000/<project>/<session>`) stay in that
+  memory until the VM is powered off (Claude Code's transcripts and memory are on disk,
+  in `/var/lib/chbox`). When `df /` passes about 2 GB, ask the user before deleting
+  them; full test runs get OOM-killed otherwise.
+- No GPU: rendering is software (lavapipe). The host's integrated GPU is passed through,
+  but `amdgpu` can't start it ("Unable to locate a BIOS ROM": an APU's VBIOS isn't given
+  to the VM), so there's no `/dev/dri`. It idles in D0 unless put to sleep by hand
+  (`setpci -s 00:0a.0 CAP_PM+4.w=0003:0003`, pciutils from nixpkgs; lost at reboot).
 - Never search the whole filesystem (`find /` and the like): `/nix/store` is shared from
   the host over virtiofs, and walking it exhausts the host's file descriptors (every
   program then fails with "cannot open shared object file: Error 23"). To recover, push
@@ -275,15 +281,15 @@ nothing, so add them freely in heavy code.
   `ls -d /nix/store/*cargo-src-egui-0.36*`; unpack into the scratchpad with `tar xzf`.
 - Nix: `nix build .#web` runs out of memory here; to measure the web build, do the
   flake's `wasm` steps by hand with cargo (`--profile wasm-release`, a
-  `CARGO_TARGET_DIR` of its own under `/repo/target/`, deleted after). If a `.#` build
-  fails on space, `nix build 'git+file:///repo#…'` (only tracked files) still works. To
+  `CARGO_TARGET_DIR` of its own under `target/`, deleted after). If a `.#` build
+  fails on space, `nix build "git+file://$PWD#…"` (only tracked files) still works. To
   look at nixpkgs, use the pinned rev from `flake.lock`
   (`nix build 'github:NixOS/nixpkgs/<rev>#…'`).
 - Gerach is the only map in the repo (user's decision): other maps are baked and kept
   outside it; the repo, its tests and `check.sh` only check Gerach, and the bake code
   isn't guaranteed to keep other maps baking the same way. No backlog items or notes
   about checking other maps (user's decision).
-- Terrain bake tool: `cd tools/bake; nix develop /repo -c cargo build --release;
+- Terrain bake tool: `cd tools/bake; nix develop ../.. -c cargo build --release;
   ./target/release/bake …` (commands in the README, "The map and baking it"; a bake of
   Gerach needs up to 3.4 GB). The native apps load `assets/gerach.terrain` at startup;
   tests use the embedded copy (`Terrain::baked`). Commit the re-baked file.
@@ -292,6 +298,6 @@ nothing, so add them freely in heavy code.
   measure against) and the B16T (`EngineHardware::turbo`), are baked into
   `src/physics/engine/baked/<code>.maps`, listed in `engine/store.rs`'s `BAKED`. Re-bake
   all of them (the rule is in "Cross-cutting rules") with `nix develop -c bash -c
-  'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev
+  'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev
   bake_stock_maps -- --ignored'`, or `stock_maps_are_current` fails. A new factory
   version needs an (empty) file there first, for `include_str!`, and a line in `BAKED`.

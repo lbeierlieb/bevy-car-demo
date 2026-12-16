@@ -1,6 +1,6 @@
 # Notes: Menus
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/menu/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/menu/`; keep it up to date.
 
 ## Menus
 

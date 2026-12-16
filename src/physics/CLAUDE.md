@@ -1,6 +1,6 @@
 # Notes: Cars
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
 Reference in `src/physics/NOTES-reference.md`: the ignored tests that print cars and engines, and a few measured numbers; read it before tuning or measuring a change's effect.
 Elsewhere: "Handling" in `src/sim/CLAUDE.md`, "Traffic" in `src/traffic/CLAUDE.md`, "Engine model" in `src/physics/engine/CLAUDE.md` (loads with this one there).
 How each model works is in its module's header and its constants' doc comments (`drivetrain.rs`, `drivetrain/automatic.rs`, `suspension.rs`, `tire.rs`, `collision.rs`, `fuel.rs`, `wheels.rs`, `sim/mod.rs`); this note has the rules and the gotchas.

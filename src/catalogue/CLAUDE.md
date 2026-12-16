@@ -1,6 +1,6 @@
 # Notes: Catalogue, owned cars and parts
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
 working in `src/catalogue/`; keep it up to date. Screenshot recipes: the `screenshots`
 skill's `recipes.md`.
 

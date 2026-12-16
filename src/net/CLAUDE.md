@@ -1,6 +1,6 @@
 # Notes: Networking
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/net/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/net/`; keep it up to date.
 Reference in `src/net/NOTES-reference.md`: the server's measured load and the tools that
 measure it, the ignored tests and the real-server check, deployment (Nix packages, running
 a server, Telegram); read it when changing what the server steps or when deploying.

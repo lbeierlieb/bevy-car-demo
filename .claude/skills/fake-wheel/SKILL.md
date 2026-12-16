@@ -16,8 +16,8 @@ start the wheel once the game runs, or its script's times have passed before the
 sees it (`S` a scratch folder):
 
 ```sh
-cd tools/dev/fakewheel && nix develop /repo -c cargo build --release && cd /repo
-XDG_CONFIG_HOME=/repo/tools/dev/wheel-config WHEELLOG=1 bash tools/dev/shot.sh $S/wheel.png 600 > $S/wheel.out 2>&1 &
+cd tools/dev/fakewheel && nix develop ../../.. -c cargo build --release && cd ../../..
+XDG_CONFIG_HOME=$PWD/tools/dev/wheel-config WHEELLOG=1 bash tools/dev/shot.sh $S/wheel.png 600 > $S/wheel.out 2>&1 &
 shot=$!
 until pgrep -x car-sim >/dev/null || ! kill -0 $shot 2>/dev/null; do sleep 1; done
 sudo tools/dev/fakewheel/target/release/fakewheel > $S/fakewheel.log &

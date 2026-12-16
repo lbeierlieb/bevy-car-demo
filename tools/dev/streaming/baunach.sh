@@ -2,11 +2,12 @@
 # The Baunach drive (shot, towards Breitengüßbach, traffic) with a Tracy capture of the game beside it.
 # usage: baunach.sh OUTDIR   -> OUTDIR/shot.log, OUTDIR/game.tracy, OUTDIR/capture.log
 # FRAMES (default 2000) and other shot variables (GRAPHICS, CHANGEDIAG) pass through.
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 out=${1:?outdir}; mkdir -p "$out"
 S=$(cd "$(dirname "$0")" && pwd)
-TRACY=$(cd /repo && nix build .#tracy --no-link --print-out-paths)/bin
+TRACY=$(cd "$REPO" && nix build .#tracy --no-link --print-out-paths)/bin
 mkdir -p "$out/cfg"
-cd /repo
+cd "$REPO"
 ( FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50 \
   DRIVE="20,150;645,2572;2600,4360" XDG_CONFIG_HOME="$out/cfg" \
   bash tools/dev/shot.sh "$out/baunach.png" "${FRAMES:-2000}" > "$out/shot.log" 2>&1; echo "shot exit $?" >> "$out/shot.log" ) &

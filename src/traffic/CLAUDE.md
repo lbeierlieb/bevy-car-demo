@@ -1,6 +1,6 @@
 # Notes: Traffic
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/traffic/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/traffic/`; keep it up to date.
 How each part works is in the files' headers (`mod.rs`, `network.rs`, `junctions.rs`, `lights.rs`, `overtaking.rs`, `motorway.rs`, `horns.rs`; the lane layout's in `src/lanes.rs`), and the tuned numbers are named constants there.
 Reference in `src/traffic/NOTES-reference.md`: the reasons behind rules the headers don't give (giving way, lights, waiting lines at narrow parts, overtaking, slip lanes, indicators, MOBIL, engines and gears) and the tests that print measurements. Read the part you're about to change.
 

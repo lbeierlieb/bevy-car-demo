@@ -1,6 +1,6 @@
 # Notes: Events, races, drag races and the race editor
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
 What each file is: the module headers (`mod.rs` lists the game's and the server's files; `view.rs`' doc comments say what each piece of a view is).
 Screenshot recipes: the `screenshots` skill's `recipes.md`.
 Reference in `src/events/NOTES-reference.md`: the ignored long test runs, the AI drivers' reference laps (compare after a change), the drag AI's times, and how a bot drives in detail (read it before changing `ai.rs`'s driving).

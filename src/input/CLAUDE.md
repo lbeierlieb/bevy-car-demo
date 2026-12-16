@@ -1,6 +1,6 @@
 # Notes: Wheel support
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/input/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/input/`; keep it up to date.
 Reference in `src/input/NOTES-reference.md`: troubleshooting the user's wheel base (driver, permissions), read it when the wheel misbehaves on their machine; measured runs of the force feedback loop and of key and stick steering, read them before tuning `wheel_base.rs` or `filter.rs`.
 
 ## Wheel support

@@ -5,7 +5,7 @@ description: Building, packaging and trying the Windows (mingw) build of the gam
 
 # Windows build
 
-`nix build 'git+file:///repo#windows'` (x86_64-linux only; not in `checks`, at the
+`nix build "git+file://$PWD#windows"` (x86_64-linux only; not in `checks`, at the
 user's wish): the game cross-compiled for `x86_64-pc-windows-gnu` with
 `pkgsCross.mingwW64` (a toolchain of its own, `windowsCraneLib`, so the other packages'
 dependencies aren't rebuilt; ~25 min from scratch here). Like the native game package it

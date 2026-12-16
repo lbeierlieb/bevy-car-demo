@@ -1,6 +1,6 @@
 # Notes: Railway
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
 working in `src/rail/`; keep it up to date.
 
 ## Railway

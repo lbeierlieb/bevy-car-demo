@@ -76,7 +76,7 @@ if grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/
     cargo test --profile release-dev --lib physics::engine::store::tests::stock_maps_are_current -- --exact ||
         fail "the baked stock engine maps are out of date" \
             "re-bake them and commit src/physics/engine/baked/:" \
-            "nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'"
+            "nix develop -c bash -c 'CARGO_TARGET_DIR=$REPO/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'"
 else
     echo "cycle.rs, maps.rs, maps/bake.rs, ports.rs and engines.rs unchanged: skipped"
 fi

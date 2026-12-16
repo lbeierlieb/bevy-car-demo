@@ -3,9 +3,10 @@
 # (the "… traffic cars" report line), then VmRSS and VmHWM 20 s later; three runs each
 # without traffic and with the default traffic.
 # Build it first (plain features; shot.sh's builds put a `shot,profile` server there):
-#   nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo build --profile release-dev --bin server'
+#   (from the repo's root) nix develop -c bash -c 'CARGO_TARGET_DIR=$PWD/target/sandbox cargo build --profile release-dev --bin server'
 # usage: server.sh   (prints one line a run)
-cd /repo || exit 1
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+cd "$REPO" || exit 1
 bin=target/sandbox/release-dev/server
 for traffic in 0 default; do
   for run in 1 2 3; do

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The motorway drive (shot) with a Tracy capture of the game beside it.
 # usage: motorway.sh OUTDIR   -> OUTDIR/shot.log, OUTDIR/game.tracy, OUTDIR/capture.log
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 out=${1:?outdir}; mkdir -p "$out"
 S=$(cd "$(dirname "$0")" && pwd)
-TRACY=$(cd /repo && nix build .#tracy --no-link --print-out-paths)/bin
+TRACY=$(cd "$REPO" && nix build .#tracy --no-link --print-out-paths)/bin
 mkdir -p "$out/cfg"
-cd /repo
+cd "$REPO"
 ( FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50 \
   DRIVE="30,150;2359,4398;5482,678" XDG_CONFIG_HOME="$out/cfg" \
   bash tools/dev/shot.sh "$out/motorway.png" 2100 > "$out/shot.log" 2>&1; echo "shot exit $?" >> "$out/shot.log" ) &

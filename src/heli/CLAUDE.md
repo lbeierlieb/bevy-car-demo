@@ -1,6 +1,6 @@
 # Notes: Helicopters
 
-Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/heli/`; keep it up to date.
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/heli/`; keep it up to date.
 Screenshot recipes (the rescue among them): the `screenshots` skill's `recipes.md`.
 
 ## Helicopters
