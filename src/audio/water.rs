@@ -73,7 +73,7 @@ const GURGLE: f32 = 25.0;
 /// How quickly the rush follows (s).
 const RUSH_GLIDE: f32 = 0.12;
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     /// Per slot: the rush's level (0..1.5), the speed (m/s), pan and volume.
@@ -83,6 +83,8 @@ pub(super) struct Cues {
     splash: [AtomicU32; SPLASHES],
     next: AtomicU32,
 }
+
+super::mixer::words!(Cues: rush, splash, next);
 
 impl Cues {
     fn set_rush(&self, slot: usize, level: f32, speed: f32, pan: f32, volume: f32) {

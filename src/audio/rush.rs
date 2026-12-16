@@ -38,12 +38,14 @@ const FLUTTER: (f32, f32) = (0.2, 0.8);
 /// How quickly the level and the airspeed follow (s).
 const GLIDE: f32 = 0.12;
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     /// The rush's level (0..`RUSH_MOST`) and the airspeed (m/s).
     rush: [AtomicU32; 2],
 }
+
+super::mixer::words!(Cues: rush);
 
 impl Cues {
     fn set(&self, level: f32, airspeed: f32) {

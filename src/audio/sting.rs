@@ -49,7 +49,7 @@ const FIZZ_DIE: f32 = 0.12;
 /// A sting is over after this long (s).
 const LENGTH: f32 = 1.5;
 
-/// Stings asked for, shared between the game and the audio thread.
+/// Stings asked for, as the game sets them and the voice reads them (see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     /// Round the slots: a counter (above the lowest 16 bits), the strength (8 bits) and
@@ -57,6 +57,8 @@ pub(super) struct Cues {
     sting: [AtomicU32; STINGS],
     next: AtomicU32,
 }
+
+super::mixer::words!(Cues: sting, next);
 
 impl Cues {
     /// A sting of `strength` (0..1, the distance's volume in it) from `pan` (-1..1).

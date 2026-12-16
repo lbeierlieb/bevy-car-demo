@@ -15,20 +15,6 @@
   <div id="loading">Loading cars…</div>
   <canvas id="bevy" tabindex="0"></canvas>
   <script>
-    // Browsers start an AudioContext suspended unless the page had a click or key press
-    // before it was made, and cpal asks to resume it only once, at startup. Resume every
-    // context on the user's input, or the game stays silent if loading finished first.
-    const audioContexts = [];
-    const NativeAudioContext = window.AudioContext;
-    window.AudioContext = class extends NativeAudioContext {
-      constructor(...args) { super(...args); audioContexts.push(this); }
-    };
-    for (const event of ['pointerdown', 'keydown', 'touchend']) {
-      document.addEventListener(event, () => {
-        for (const ctx of audioContexts) if (ctx.state === 'suspended') ctx.resume();
-      }, { capture: true });
-    }
-
     // The F keys belong to the browser (F5 reloads, F11 goes fullscreen): the game has
     // none, and winit would cancel them in its listeners on the canvas, so they stop
     // here, on the way down, before reaching it.
@@ -40,6 +26,52 @@
   </script>
   <script type="module">
     import init from './car-sim.js';
+
+    // The sound: an AudioWorklet (`audio.js`) running the module too, synthesising off
+    // the main thread; the game (`audio::output`) posts it messages and pauses it here
+    // (`carSimAudio`). Its context runs at the synth's rate (the browser resamples).
+    // Browsers start an AudioContext suspended unless the page had a click or key press
+    // before it was made: it's resumed on the user's input, unless the game paused it
+    // (sound off).
+    function sound(module) {
+      const audio = { early: [], node: null, paused: false };
+      let context;
+      try {
+        context = new AudioContext({ sampleRate: 44100 });
+      } catch (e) {
+        console.warn('No sound:', e);
+        return null;
+      }
+      audio.post = (words) => {
+        if (audio.node) audio.node.port.postMessage(words, [words.buffer]);
+        else if (audio.early) audio.early.push(words);
+      };
+      audio.pause = () => { audio.paused = true; context.suspend(); };
+      audio.play = () => { audio.paused = false; context.resume(); };
+      // (No `audioWorklet` outside a secure context: that rejects too.)
+      Promise.resolve().then(() => context.audioWorklet.addModule('./audio.js')).then(() => {
+        const node = new AudioWorkletNode(context, 'car-sim', {
+          numberOfInputs: 0,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+          processorOptions: { module },
+        });
+        node.onprocessorerror = (e) => console.error('The sound failed:', e);
+        node.connect(context.destination);
+        for (const words of audio.early) node.port.postMessage(words, [words.buffer]);
+        audio.early = null;
+        audio.node = node;
+      }).catch((e) => {
+        audio.early = null;
+        console.warn('No sound:', e);
+      });
+      for (const event of ['pointerdown', 'keydown', 'touchend']) {
+        document.addEventListener(event, () => {
+          if (context.state === 'suspended' && !audio.paused) context.resume();
+        }, { capture: true });
+      }
+      return audio;
+    }
     const canvas = document.getElementById('bevy');
     canvas.focus();
     canvas.addEventListener('click', () => canvas.focus());
@@ -57,6 +89,7 @@
     } catch (e) {
       console.warn('No Worker: the chunks are built on the main thread', e);
     }
+    globalThis.carSimAudio = sound(module);
     init({ module_or_path: module })
       .catch((e) => {
         // winit uses an exception to hand control to the browser event loop.

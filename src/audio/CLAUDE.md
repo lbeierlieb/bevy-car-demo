@@ -29,12 +29,14 @@ by ear, and levels are measured from renders (see "Listening offline").
 
 Rules:
 
-- **Sound off costs nothing** (`pause_when_off`): the settings' master volume goes to 0,
-  and once every voice has glided out (`PAUSE_AFTER`) every player is paused (all
-  `AudioSink`s are our voices), so rodio pulls nothing from them; on again they play from
-  where they were and fade in by their volume glides. No skipping of single silent
-  voices while it's on (user's rule on fast paths). Held by
-  `sound_off_stops_stepping_the_voices` (through rodio's own player).
+- **The game never synthesises** (see "Output"): it sets its synths' cues; every voice
+  runs on the audio side, natively on rodio's thread, on the web in an AudioWorklet.
+- **Sound off costs nothing** (`output::pause_when_off`): the settings' master volume goes
+  to 0, and once every voice has glided out (`PAUSE_AFTER`) the output pauses (the
+  player; on the web the page's AudioContext is suspended) and nothing is sent; on again
+  it plays from where it was, the voices fading in by their volume glides. No skipping of
+  single silent voices while it's on (user's rule on fast paths). Held by
+  `sound_off_stops_stepping_the_voices` (the game's sending, the mixer, rodio's player).
 - **Distance placing is `placing.rs`**, one rule for everything heard from the camera:
   `Reach` (volume and dullness by distance), `doppler`, `keep_slots` (a source keeps its
   slot while heard), `SOUND_SPEED`. Each sound's numbers are its own.
@@ -122,7 +124,7 @@ Rules:
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` later. That keeps a
   cross-plane V8's half orders (the burble) in the mono sum; it also puts a notch in the
   mono sum (measured in the reference).
-- **Cost per sample** (on the web the browser's main thread synthesises every voice):
+- **Cost per sample** (on the web the AudioWorklet's thread synthesises every voice):
   what changes slowly (the listener's cabin, the exhaust's parts, the coefficients from
   them: the pipes' loss, a far car's dulling) is read and worked out once a `BLOCK`;
   timing (rpm, Doppler, firings) and gains glide per sample. No maths call per sample in
@@ -191,11 +193,30 @@ change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
 `traffic/tests/rig_sound.rs`). How to run and measure them, and the
 levels to compare against: the reference.
 
-### Output gotchas
+### Output
 
-- The sound goes through bevy_audio, which can't set the output buffer size. Opening the
-  output with rodio/cpal directly gives no sound at all in the wasm build: keep the
-  bevy_audio path on wasm.
-- Web: the browser creates the `AudioContext` suspended unless the page already had an
-  input, and cpal resumes it only once, at startup. `web/index.html` resumes every
-  context on the first pointer, key or touch event (how it was checked: the reference).
+The game side (`audio/output.rs`) and the audio side (`audio/mixer.rs`) share the synth
+code and nothing else: the game sets each synth's cues (`Targets`, `effects::Cues`,
+`ambience::Cues`, `paths::Listener`: atomics, as `mixer::Words` lists them) and once a
+frame (`output::send`, `Last`) sends every synth whose words changed, all its words, and
+adds and drops synths (our engine, the effects, the ambience, each `Voice`); the mixer
+writes them into its own copies, which the voices read as they always did, and mixes a
+`QUANTUM` at a time. Events are counters in their words, so the latest words carry them.
+
+- A new cue field goes into its struct's `words!` list, or it never reaches the voice.
+- Natively: rodio directly (`rodio::Player` on the default device, which resamples the
+  synth's `SAMPLE_RATE` to the device's), the mixer as its source (`output::Stream`), the
+  messages over a channel taken between blocks. No bevy_audio anywhere (its feature is
+  off: on the web it would keep cpal refilling silence on the main thread).
+- Web: `web/index.html` makes `carSimAudio`: an `AudioContext` at the synth's rate and an
+  `AudioWorkletNode` running `web/audio.js`, handed the page's compiled module in its
+  options; the game posts messages through it (`Uint32Array`s, transferred to the port)
+  and pauses or plays it. The worklet instantiates the module (one more instance and its
+  memory), whose `main` sees no window and returns, and calls the exports
+  `audio_message` and `audio_render` (`main.rs`, `audio::web`), copying the block out of
+  the module's memory. The worklet's scope has no `TextDecoder`/`TextEncoder`, which
+  the glue makes as it loads: `web/audio-text.js` stands in, imported first. The
+  worklet's files are copied by the flake's `wasm` package with the page's.
+- Web: AudioWorklets need a secure context (https or localhost): elsewhere there's no
+  sound. The browser creates the `AudioContext` suspended unless the page already had an
+  input: the page resumes it on a pointer, key or touch event unless the game paused it.

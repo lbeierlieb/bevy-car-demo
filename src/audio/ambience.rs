@@ -29,12 +29,9 @@
 //! towards them every sample.
 
 use std::f32::consts::TAU;
-use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
@@ -108,9 +105,9 @@ const VOLUME_GLIDE: f32 = 0.05;
 /// The synth's slow parts (the gusts, retuning) run every this many samples.
 const BLOCK: u32 = 64;
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
-struct Cues {
+pub(super) struct Cues {
     /// What it's all played at (the master volume times the ambience's; 0 is off).
     volume: AtomicU32,
     /// The layers' levels (0..1): wind, leaves, forest birds, larks, crickets.
@@ -141,7 +138,25 @@ impl Default for Gust {
     }
 }
 
+impl super::mixer::Words for Gust {
+    fn each(&self, f: &mut impl FnMut(&AtomicU32)) {
+        f(&self.0);
+    }
+}
+
+super::mixer::words!(Cues:
+    volume, wind, leaves, birds, larks, crickets, hum, bells, strike, gust
+);
+
 impl Cues {
+    /// Cues heard by `listener`.
+    pub(super) fn heard_by(listener: &Arc<super::paths::Listener>) -> Self {
+        Self {
+            listener: listener.clone(),
+            ..default()
+        }
+    }
+
     fn set(&self, volume: f32, layers: &Layers) {
         store(&self.volume, volume);
         store(&self.wind, layers.wind);
@@ -432,28 +447,14 @@ fn layers(around: &Around, darkness: f32) -> Layers {
     }
 }
 
-/// The ambience: what the game tells the audio thread.
+/// The ambience: what the game tells the audio side.
 #[derive(Resource, Clone)]
-struct Ambience {
-    cues: Arc<Cues>,
-}
-
-#[derive(Asset, TypePath, Clone)]
-struct AmbienceSynth {
-    cues: Arc<Cues>,
-}
-
-impl Decodable for AmbienceSynth {
-    type Decoder = AmbienceVoice;
-
-    fn decoder(&self) -> AmbienceVoice {
-        AmbienceVoice::new(self.cues.clone())
-    }
+pub(super) struct Ambience {
+    pub(super) cues: Arc<Cues>,
 }
 
 pub(super) fn build(app: &mut App) {
-    app.add_audio_source::<AmbienceSynth>()
-        .init_resource::<Places>()
+    app.init_resource::<Places>()
         .add_systems(Startup, start)
         .add_systems(
             PostUpdate,
@@ -461,19 +462,10 @@ pub(super) fn build(app: &mut App) {
         );
 }
 
-fn start(
-    mut commands: Commands,
-    mut synths: ResMut<Assets<AmbienceSynth>>,
-    listening: Res<super::Listening>,
-) {
-    let cues = Arc::new(Cues {
-        listener: listening.0.clone(),
-        ..default()
+pub(super) fn start(mut commands: Commands, listening: Res<super::Listening>) {
+    commands.insert_resource(Ambience {
+        cues: Arc::new(Cues::heard_by(&listening.0)),
     });
-    commands.spawn(AudioPlayer(
-        synths.add(AmbienceSynth { cues: cues.clone() }),
-    ));
-    commands.insert_resource(Ambience { cues });
 }
 
 /// What's heard around the camera: read off the map now and then, followed smoothly.
@@ -733,11 +725,10 @@ pub(super) struct AmbienceVoice {
     /// leaves' filters' shares.
     gains: [f32; 2],
     leaves_shares: (f32, f32),
-    right: Option<f32>,
 }
 
 impl AmbienceVoice {
-    fn new(cues: Arc<Cues>) -> Self {
+    pub(super) fn new(cues: Arc<Cues>) -> Self {
         let mut rng = Rng(0x1d87_2b41);
         let forest_birds = std::array::from_fn(|_| birds::Bird::new(false, &mut rng));
         let sky = std::array::from_fn(|_| birds::Bird::new(true, &mut rng));
@@ -782,7 +773,6 @@ impl AmbienceVoice {
             heard_rustle: 0.0,
             gains: [1.0; 2],
             leaves_shares: (share(LEAVES_BAND.0), share(LEAVES_BAND.1)),
-            right: None,
         };
         voice.tune();
         voice
@@ -879,7 +869,7 @@ impl AmbienceVoice {
     }
 
     /// Advances by one sample, returning the left and right outputs.
-    fn frame(&mut self) -> (f32, f32) {
+    pub(super) fn frame(&mut self) -> (f32, f32) {
         let rate = SAMPLE_RATE as f32;
         let dt = 1.0 / rate;
         if self.tick == 0 {
@@ -992,37 +982,6 @@ impl AmbienceVoice {
             super::paths::limit(volume * left),
             super::paths::limit(volume * right),
         )
-    }
-}
-
-impl Iterator for AmbienceVoice {
-    type Item = f32;
-
-    fn next(&mut self) -> Option<f32> {
-        if let Some(right) = self.right.take() {
-            return Some(right);
-        }
-        let (left, right) = self.frame();
-        self.right = Some(right);
-        Some(left)
-    }
-}
-
-impl Source for AmbienceVoice {
-    fn current_span_len(&self) -> Option<usize> {
-        None
-    }
-
-    fn channels(&self) -> ChannelCount {
-        NonZero::new(2).unwrap()
-    }
-
-    fn sample_rate(&self) -> SampleRate {
-        NonZero::new(SAMPLE_RATE).unwrap()
-    }
-
-    fn total_duration(&self) -> Option<Duration> {
-        None
     }
 }
 

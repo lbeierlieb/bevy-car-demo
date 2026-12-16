@@ -34,12 +34,9 @@
 //! towards them every sample.
 
 use std::f32::consts::{PI, TAU};
-use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use super::{EngineAudio, Resonator, SAMPLE_RATE, pan, read, store};
@@ -214,9 +211,9 @@ pub enum Call {
     Go,
 }
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
-struct Cues {
+pub(super) struct Cues {
     /// Per wheel: the squeal's level (0..1), its pitch (times the wheel's own) and pan.
     squeal: [[AtomicU32; 3]; 4],
     /// Grinding: level (0..1) and the teeth's clash rate (Hz).
@@ -249,6 +246,23 @@ struct Cues {
     stings: super::sting::Cues,
     /// The wind rushing past our car.
     rush: super::rush::Cues,
+}
+
+super::mixer::words!(Cues:
+    squeal, grind, call, crash, scrape, relay, starter, volume, water, heli, flats, horns,
+    stings, rush
+);
+
+impl Cues {
+    /// Cues heard by `listener`, at full volume.
+    pub(super) fn heard_by(listener: &Arc<super::paths::Listener>) -> Self {
+        let cues = Self {
+            listener: listener.clone(),
+            ..default()
+        };
+        store(&cues.volume, 1.0);
+        cues
+    }
 }
 
 impl Cues {
@@ -297,13 +311,18 @@ impl Cues {
     }
 }
 
-/// The sound effects: what the game tells the audio thread to play.
+/// The sound effects: what the game tells the audio side to play.
 #[derive(Resource, Clone)]
 pub struct Effects {
     cues: Arc<Cues>,
 }
 
 impl Effects {
+    /// What's sent to the audio side.
+    pub(super) fn cues(&self) -> &Cues {
+        &self.cues
+    }
+
     /// Plays a trumpet call.
     pub fn call(&self, call: Call) {
         self.cues.ask(call);
@@ -355,50 +374,27 @@ impl Effects {
     }
 }
 
-#[derive(Asset, TypePath, Clone)]
-struct EffectsSynth {
-    cues: Arc<Cues>,
-}
-
-impl Decodable for EffectsSynth {
-    type Decoder = EffectsVoice;
-
-    fn decoder(&self) -> EffectsVoice {
-        EffectsVoice::new(self.cues.clone())
-    }
-}
-
 pub(super) fn build(app: &mut App) {
-    app.add_audio_source::<EffectsSynth>()
-        .add_systems(Startup, start)
-        .add_systems(
-            PostUpdate,
-            (
-                cue,
-                relay,
-                super::water::cue,
-                super::heli::cue,
-                super::flats::cue,
-                super::horns::cue,
-                super::sting::cue,
-                super::rush::cue,
-            )
-                .after(bevy::transform::TransformSystems::Propagate),
-        );
+    app.add_systems(Startup, start).add_systems(
+        PostUpdate,
+        (
+            cue,
+            relay,
+            super::water::cue,
+            super::heli::cue,
+            super::flats::cue,
+            super::horns::cue,
+            super::sting::cue,
+            super::rush::cue,
+        )
+            .after(bevy::transform::TransformSystems::Propagate),
+    );
 }
 
-fn start(
-    mut commands: Commands,
-    mut synths: ResMut<Assets<EffectsSynth>>,
-    listening: Res<super::Listening>,
-) {
-    let cues = Arc::new(Cues {
-        listener: listening.0.clone(),
-        ..default()
+pub(super) fn start(mut commands: Commands, listening: Res<super::Listening>) {
+    commands.insert_resource(Effects {
+        cues: Arc::new(Cues::heard_by(&listening.0)),
     });
-    store(&cues.volume, 1.0);
-    commands.spawn(AudioPlayer(synths.add(EffectsSynth { cues: cues.clone() })));
-    commands.insert_resource(Effects { cues });
 }
 
 /// Smooth step from 0 at `from` to 1 at `to`.
@@ -786,8 +782,8 @@ impl Player {
     }
 }
 
-/// An endless stereo stream (left and right samples interleaved).
-struct EffectsVoice {
+/// The effects' voice: a stereo frame at a time (`frame`).
+pub(super) struct EffectsVoice {
     cues: Arc<Cues>,
     cabin: super::paths::Cabin,
     /// The cabin heard from, read once a `BLOCK`, and where in its block the voice is.
@@ -826,7 +822,6 @@ struct EffectsVoice {
     sting: super::sting::StingVoice,
     rush: super::rush::RushVoice,
     seed: u32,
-    right: Option<f32>,
 }
 
 /// The starter motor's sound.
@@ -916,7 +911,7 @@ impl Starter {
 }
 
 impl EffectsVoice {
-    fn new(cues: Arc<Cues>) -> Self {
+    pub(super) fn new(cues: Arc<Cues>) -> Self {
         let mut grind_rings = [Resonator::default(); 4];
         let mut grind_gains = [0.0; 4];
         for (i, &(frequency, q, gain)) in GRIND_RINGS.iter().enumerate() {
@@ -966,7 +961,6 @@ impl EffectsVoice {
             rough: 0.0,
             starter: Starter::new(),
             seed: 0x9e37_79b9,
-            right: None,
         }
     }
 
@@ -1137,7 +1131,7 @@ impl EffectsVoice {
     }
 
     /// Advances by one sample, returning the left and right outputs.
-    fn frame(&mut self) -> (f32, f32) {
+    pub(super) fn frame(&mut self) -> (f32, f32) {
         let rate = SAMPLE_RATE as f32;
         let glide = |value: &mut f32, target: f32, time: f32| {
             *value += (target - *value) / (time * rate);
@@ -1297,37 +1291,6 @@ impl EffectsVoice {
             (volume * (left + brass + 1.1 * relay)).tanh(),
             (volume * (right + brass + 0.9 * relay)).tanh(),
         )
-    }
-}
-
-impl Iterator for EffectsVoice {
-    type Item = f32;
-
-    fn next(&mut self) -> Option<f32> {
-        if let Some(right) = self.right.take() {
-            return Some(right);
-        }
-        let (left, right) = self.frame();
-        self.right = Some(right);
-        Some(left)
-    }
-}
-
-impl Source for EffectsVoice {
-    fn current_span_len(&self) -> Option<usize> {
-        None
-    }
-
-    fn channels(&self) -> ChannelCount {
-        NonZero::new(2).unwrap()
-    }
-
-    fn sample_rate(&self) -> SampleRate {
-        NonZero::new(SAMPLE_RATE).unwrap()
-    }
-
-    fn total_duration(&self) -> Option<Duration> {
-        None
     }
 }
 

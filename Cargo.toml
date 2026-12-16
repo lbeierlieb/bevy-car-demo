@@ -55,7 +55,7 @@ profile = ["bevy/trace_tracy", "dep:tracy-client-sys"]
 # `libm`: glam's and bevy's sines, exponentials and powers through the `libm` crate, the
 # same bits natively and on the web, as ours (`maths.rs`): the web's prediction must agree
 # with the native server to the bit (see "Server authority" in `src/net/CLAUDE.md`).
-bevy = { version = "0.20", default-features = false, features = ["3d", "keyboard", "mouse", "bevy_audio", "bevy_gilrs", "libm"] }
+bevy = { version = "0.20", default-features = false, features = ["3d", "keyboard", "mouse", "bevy_gilrs", "libm"] }
 # The maths a car's step does beyond the basic operations (`maths.rs`).
 libm = "0.2.16"
 # Glam's SIMD types (`Quat`, `Vec3A`, `Mat4`) on plain floats everywhere, as the web has
@@ -121,10 +121,9 @@ winit = { version = "0.30", default-features = false }
 # Only to pin Tracy's protocol (`profile`): 0.31 is Tracy 0.15.0, the GUI the flake
 # builds (`nix run .#tracy`, `nix/tracy.nix`); they must match, or the GUI won't connect.
 tracy-client-sys = { version = "=0.31.0", default-features = false, optional = true }
-
-[dev-dependencies]
-# bevy_audio's, for a player of our own in a test (`audio::sound_off_stops_stepping_the_voices`).
-rodio = { version = "0.22", default-features = false }
+# The sound's output (`audio::output`): rodio plays the mixer, resampled to the device.
+# (On the web an AudioWorklet does, `web/audio.js`: no bevy_audio anywhere.)
+rodio = { version = "0.22", default-features = false, features = ["playback"] }
 
 # The test that the physics gives the same bits on the web as natively
 # (`sim/same_bits.rs`), run under node by wasm-bindgen-test-runner: its version goes

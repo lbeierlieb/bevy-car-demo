@@ -12,7 +12,8 @@ use bevy::prelude::*;
 use car_sim::*;
 
 fn main() {
-    // The web's Worker runs the same module, but no game (`scenery::worker`).
+    // The web's Worker and AudioWorklet run the same module, but no game (no window there:
+    // `scenery::worker`, `audio::web`).
     #[cfg(target_arch = "wasm32")]
     if scenery::worker::web::in_worker() {
         return;
@@ -70,4 +71,20 @@ pub fn worker_message(message: &[u8]) {
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn worker_work() -> bool {
     scenery::worker::web::work()
+}
+
+/// The web's AudioWorklet (`web/audio.js`, no game in it either): a message from the
+/// game, through the page (`audio::web::message`).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn audio_message(words: &[u32]) {
+    audio::web::message(words);
+}
+
+/// The web's AudioWorklet: the next `frames` mixed, where they are
+/// (`audio::web::render`).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn audio_render(frames: usize) -> *const f32 {
+    audio::web::render(frames)
 }

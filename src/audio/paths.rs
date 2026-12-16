@@ -146,6 +146,8 @@ pub(super) struct Listener {
     shape: [AtomicU32; 6],
 }
 
+super::mixer::words!(Listener: inside, shape);
+
 impl Default for Listener {
     fn default() -> Self {
         let listener = Self {

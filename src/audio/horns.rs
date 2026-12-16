@@ -166,11 +166,14 @@ pub(super) fn voice(kind: Kind) -> &'static Voice {
 }
 
 /// What each slot plays: the horn (its place in `Kind::all` + 1; 0 silent), its gain (the
-/// distance's volume) and pan, and its low-pass (Hz). Shared with the audio thread.
+/// distance's volume) and pan, and its low-pass (Hz). Set by the game, read by the voice
+/// (see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     slots: [[AtomicU32; 4]; SLOTS],
 }
+
+super::mixer::words!(Cues: slots);
 
 impl Cues {
     /// Slot `slot` honking with `horn` (none: silent) at `gain` from `pan` (-1..1), dulled

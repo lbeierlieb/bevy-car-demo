@@ -52,7 +52,7 @@ const CLICK: f32 = 0.004;
 const RUMBLE: (f32, f32) = (160.0, 0.25);
 const FLAP_GLIDE: f32 = 0.08;
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     /// Bangs asked for, round the slots: a counter (above the lowest 16 bits), the
@@ -62,6 +62,8 @@ pub(super) struct Cues {
     /// Our car's flapping: level (0..1), the wheel's turns a second and pan.
     flap: [AtomicU32; 3],
 }
+
+super::mixer::words!(Cues: bang, next, flap);
 
 impl Cues {
     /// A bang of `strength` (0..1, the distance's volume in it) from `pan` (-1..1).

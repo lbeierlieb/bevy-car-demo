@@ -32,12 +32,9 @@
 //! the synth glides towards them every sample, so nothing steps audibly.
 
 use std::f32::consts::{PI, TAU};
-use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use crate::camera::ChaseCamera;
@@ -53,11 +50,15 @@ pub mod effects;
 mod flats;
 mod heli;
 mod horns;
+mod mixer;
+mod output;
 mod paths;
 mod placing;
 mod rush;
 pub(crate) mod sting;
 mod water;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
 use placing::Reach;
 
@@ -607,7 +608,7 @@ fn save_sound(sound: Res<SoundSettings>) {
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Listening(Arc::new(paths::Listener::default())))
-            .add_audio_source::<EngineSynth>()
+            .insert_resource(output::Output::open())
             .insert_resource(SoundSettings::load())
             .add_systems(Startup, start_engine)
             .add_systems(
@@ -615,51 +616,23 @@ impl Plugin for AudioPlugin {
                 (
                     update_engine.after(crate::looks::show_cars),
                     save_sound,
-                    pause_when_off,
+                    output::pause_when_off,
                 ),
             )
             // Where everything ended up this frame, the camera included.
             .add_systems(
                 PostUpdate,
                 hear_others.after(bevy::transform::TransformSystems::Propagate),
-            );
+            )
+            // Once every cue of the frame is set.
+            .add_systems(Last, output::send);
         effects::build(app);
         ambience::build(app);
     }
 }
 
-/// How long after the sound is switched off the players pause: every voice's volume has
-/// glided to nothing by then (`GLIDE` and the others' 0.05 s: e⁻¹⁰ of it is left).
-const PAUSE_AFTER: f32 = 0.5;
-
-/// Sound off costs nothing: once the voices have faded out (`PAUSE_AFTER`), every player
-/// (all of them are our voices) is paused, and rodio doesn't pull a paused player's voice
-/// at all. Switched on, they play again from where they were, fading in by their volume
-/// glides and taking up the targets as they are now. Players spawned while it's off are
-/// paused as they come.
-fn pause_when_off(
-    time: Res<Time<Real>>,
-    sound: Res<SoundSettings>,
-    sinks: Query<&bevy::audio::AudioSink>,
-    mut off: Local<f32>,
-) {
-    use bevy::audio::AudioSinkPlayback;
-    if sound.on {
-        *off = 0.0;
-    } else {
-        *off += time.delta_secs();
-    }
-    let pause = *off >= PAUSE_AFTER;
-    for sink in &sinks {
-        if pause && !sink.is_paused() {
-            sink.pause();
-        } else if !pause && sink.is_paused() {
-            sink.play();
-        }
-    }
-}
-
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the engine's voice reads (f32 bits in atomics): the game's
+/// copy, sent to the audio side, and the audio side's, the voice's (see `mixer`).
 #[derive(Default)]
 struct Targets {
     rpm: AtomicU32,
@@ -685,9 +658,14 @@ struct Targets {
     place: [AtomicU32; 3],
     /// How much later the road's reflection arrives (s; 0 for none).
     ground: AtomicU32,
-    /// Where it's all heard from (shared by every synth in the game).
+    /// Where it's all heard from (shared by every synth on the same side).
     listener: Arc<paths::Listener>,
 }
+
+mixer::words!(Targets:
+    rpm, fill, displacement, volume, layout, exhaust, valve, turbo, whine, dead, cut, place,
+    ground
+);
 
 fn store(atomic: &AtomicU32, value: f32) {
     atomic.store(value.to_bits(), Ordering::Relaxed);
@@ -808,19 +786,6 @@ impl Targets {
 
     fn get(&self) -> (f32, f32, f32) {
         (read(&self.rpm), read(&self.fill), read(&self.volume))
-    }
-}
-
-#[derive(Asset, TypePath, Clone)]
-struct EngineSynth {
-    targets: Arc<Targets>,
-}
-
-impl Decodable for EngineSynth {
-    type Decoder = EngineVoice;
-
-    fn decoder(&self) -> EngineVoice {
-        EngineVoice::new(self.targets.clone())
     }
 }
 
@@ -1072,7 +1037,7 @@ impl Bank {
     }
 }
 
-/// An endless stereo stream (left and right samples interleaved).
+/// An engine's voice: a stereo frame at a time (`frame`).
 struct EngineVoice {
     targets: Arc<Targets>,
     rpm: f32,
@@ -1149,8 +1114,6 @@ struct EngineVoice {
     /// The road's reflection per bank, and the cabin.
     grounds: [paths::Ground; 2],
     cabin: paths::Cabin,
-    /// The right sample, waiting for its turn after the left one.
-    right: Option<f32>,
 }
 
 impl EngineVoice {
@@ -1210,7 +1173,6 @@ impl EngineVoice {
             was_cut: false,
             grounds: [paths::Ground::new(); 2],
             cabin: paths::Cabin::new(),
-            right: None,
         }
     }
 
@@ -1709,38 +1671,7 @@ fn banks(sound: &Sound, exhaust: &ExhaustSound) -> [Bank; 2] {
     ]
 }
 
-impl Iterator for EngineVoice {
-    type Item = f32;
-
-    fn next(&mut self) -> Option<f32> {
-        if let Some(right) = self.right.take() {
-            return Some(right);
-        }
-        let (left, right) = self.frame();
-        self.right = Some(right);
-        Some(left)
-    }
-}
-
-impl Source for EngineVoice {
-    fn current_span_len(&self) -> Option<usize> {
-        None
-    }
-
-    fn channels(&self) -> ChannelCount {
-        NonZero::new(2).unwrap()
-    }
-
-    fn sample_rate(&self) -> SampleRate {
-        NonZero::new(SAMPLE_RATE).unwrap()
-    }
-
-    fn total_duration(&self) -> Option<Duration> {
-        None
-    }
-}
-
-/// The engine sound: what the audio thread plays, and whether the
+/// The engine sound: what the audio side is sent, and whether the
 /// driven car is out of earshot (`hushed`: its driver is in the dyno's room).
 #[derive(Resource)]
 pub struct EngineAudio {
@@ -1769,9 +1700,12 @@ impl Targets {
     }
 }
 
-/// Another car's engine being heard: a sound of its own, on an entity of its own.
+/// Another car's engine being heard: a sound of its own, on an entity of its own (a
+/// voice on the audio side while the entity is there).
 #[derive(Component)]
 struct Voice {
+    /// Its synth's id on the audio side (`output::voice_id`).
+    id: u32,
     targets: Arc<Targets>,
     /// The car it's the engine of, `None` once it's fading out.
     car: Option<Entity>,
@@ -1786,15 +1720,8 @@ struct Voice {
 #[derive(Resource)]
 struct Listening(Arc<paths::Listener>);
 
-fn start_engine(
-    mut commands: Commands,
-    mut synths: ResMut<Assets<EngineSynth>>,
-    listening: Res<Listening>,
-) {
+fn start_engine(mut commands: Commands, listening: Res<Listening>) {
     let targets = Arc::new(Targets::heard_by(listening.0.clone()));
-    commands.spawn(AudioPlayer(synths.add(EngineSynth {
-        targets: targets.clone(),
-    })));
     commands.insert_resource(EngineAudio {
         targets,
         hushed: false,
@@ -1857,7 +1784,6 @@ fn hear_others(
     mut commands: Commands,
     time: Res<Time>,
     sound: Res<SoundSettings>,
-    mut synths: ResMut<Assets<EngineSynth>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     listening: Res<Listening>,
     cars: Query<
@@ -1937,16 +1863,14 @@ fn hear_others(
         targets.hear(engine, &motion.engine, master * volume);
         targets.set_place(pan, cutoff, doppler);
         targets.set_ground(paths::ground_delay(transform.translation(), ear));
-        commands.spawn((
-            Voice {
-                targets: targets.clone(),
-                car: Some(car),
-                distance,
-                closing: 0.0,
-                until: 0.0,
-            },
-            AudioPlayer(synths.add(EngineSynth { targets })),
-        ));
+        commands.spawn(Voice {
+            id: output::voice_id(),
+            targets,
+            car: Some(car),
+            distance,
+            closing: 0.0,
+            until: 0.0,
+        });
     }
 }
 
@@ -3451,17 +3375,20 @@ mod tests {
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_test::console_log!("{out}");
     }
-    /// Sound switched off pauses the players once the voices have faded, and a paused
-    /// player's voice isn't stepped at all; switched on, it plays again and fades in
-    /// without a click. Through rodio's own player, as the game plays it.
+    /// Sound switched off pauses the output once the voices have faded, and the paused
+    /// mixer isn't stepped at all; switched on, it plays again and fades in without a
+    /// click. Through the game's sending, the mixer and rodio's own player, as the game
+    /// plays it natively.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn sound_off_stops_stepping_the_voices() {
-        use bevy::audio::AudioSink;
         use bevy::time::TimeUpdateStrategy;
+        use rodio::{ChannelCount, SampleRate, Source};
         use std::sync::atomic::AtomicUsize;
+        use std::time::Duration;
 
-        /// The engine's voice, counting the samples taken from it.
-        struct Counted(EngineVoice, Arc<AtomicUsize>);
+        /// The mixer, counting the samples taken from it.
+        struct Counted(output::Stream, Arc<AtomicUsize>);
         impl Iterator for Counted {
             type Item = f32;
             fn next(&mut self) -> Option<f32> {
@@ -3485,18 +3412,22 @@ mod tests {
         }
 
         const FRAME: f32 = 1.0 / 60.0;
+        let pulled = Arc::new(AtomicUsize::new(0));
+        let (player, mut output) = rodio::Player::new();
+        let backend = output::Backend::on(player, |stream| Counted(stream, pulled.clone()));
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
                 FRAME,
             )))
             .insert_resource(SoundSettings::default())
-            .add_systems(Update, pause_when_off);
-        let targets = Arc::new(Targets::new());
-        let pulled = Arc::new(AtomicUsize::new(0));
-        let (player, mut output) = rodio::Player::new();
-        player.append(Counted(EngineVoice::new(targets.clone()), pulled.clone()));
-        app.world_mut().spawn(AudioSink::new(player));
+            .insert_resource(Listening(Arc::new(paths::Listener::default())))
+            .insert_resource(output::Output::with(Some(backend)))
+            .add_systems(Startup, (start_engine, effects::start, ambience::start))
+            .add_systems(Update, output::pause_when_off)
+            .add_systems(Last, output::send);
+        app.update();
+        let targets = app.world().resource::<EngineAudio>().targets.clone();
         let character = EngineCharacter {
             layout: Layout::Inline4,
             exhaust: ExhaustSound::default(),
@@ -3532,8 +3463,8 @@ mod tests {
             frame(&mut app, &mut heard);
         }
         // Paused (rodio takes it up within a few ms of the sound): not stepped since.
-        let pause =
-            off + (PAUSE_AFTER / FRAME) as usize * (FRAME * SAMPLE_RATE as f32) as usize * 2;
+        let pause = off
+            + (output::PAUSE_AFTER / FRAME) as usize * (FRAME * SAMPLE_RATE as f32) as usize * 2;
         let at_pause = heard[pause - 2000..pause + 2000]
             .iter()
             .fold(0f32, |m, x| m.max(x.abs()));

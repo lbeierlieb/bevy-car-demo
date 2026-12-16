@@ -84,13 +84,15 @@ const SMOOTH_VELOCITY: f32 = 0.2;
 const SMOOTH_PUSH: f32 = 0.4;
 const SMOOTH_CLOSING: f32 = 0.1;
 
-/// Targets shared between the game and the audio thread (f32 bits in atomics).
+/// Targets the game sets and the voice reads (f32 bits in atomics; see `mixer`).
 #[derive(Default)]
 pub(super) struct Cues {
     /// Per slot: volume (0 silent), pan (-1..1), Doppler (times the pitch), slap (0..1.2)
     /// and the low-pass (Hz).
     slots: [[std::sync::atomic::AtomicU32; 5]; SLOTS],
 }
+
+super::mixer::words!(Cues: slots);
 
 impl Cues {
     fn set(&self, slot: usize, values: [f32; 5]) {

@@ -197,7 +197,7 @@
                   target/wasm32-unknown-unknown/wasm-release/${pname}.wasm
                 wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int \
                   -o $out/${pname}_bg.wasm $out/${pname}_bg.wasm
-                cp web/index.html web/worker.js $out/
+                cp web/index.html web/worker.js web/audio.js web/audio-text.js $out/
                 # Panic messages name source files of the toolchain and the crates: as
                 # store paths they'd make all of those part of the web build's closure
                 # (and of a server serving it).
