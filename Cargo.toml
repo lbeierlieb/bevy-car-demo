@@ -171,5 +171,10 @@ lto = "fat"
 # bevy_pbr 0.20.1 with one change (`vendor/bevy_pbr`, "Bevy patched" in the `visuals`
 # skill): the mesh bind groups are kept while their buffers stay the same, not made
 # again every frame. On upgrading bevy, see whether it's still needed.
+# libm 0.2.16 with one change (`vendor/libm`, see "Server authority" in
+# `src/net/CLAUDE.md`): on the web its square root, floor, ceil, trunc, rint and fabs
+# are the wasm instructions, not soft routines (upstream needs nightly for them). Exact,
+# the same bits. On upgrading libm, see whether stable Rust gets them upstream.
 [patch.crates-io]
 bevy_pbr = { path = "vendor/bevy_pbr" }
+libm = { path = "vendor/libm" }

@@ -30,7 +30,17 @@ sound, camera, smoke, lamps) stay local.
   `sim::same_bits` drives the default car over Gerach and checks a hash of every step's
   saved state against one constant, natively and built for `wasm32-unknown-unknown` under
   node (`wasm-bindgen-test-runner`; `check.sh` runs both). A change to the physics that
-  moves the hash updates the constant; one where the two platforms disagree is a bug. Goal: the client knows nothing of cars but generic code (the server sends models,
+  moves the hash updates the constant; one where the two platforms disagree is a bug.
+- **libm patched** (`vendor/libm`, `[patch.crates-io]`; changes marked "car-sim's
+  patch"): upstream uses the wasm instructions for `sqrtf`, `floorf` and the other exact
+  ones only on nightly, so on the web every glam `length`, `normalize` and the rest was
+  a soft square root (a sixth of a car step in the browser). The patch reaches them
+  through std's methods on stable; exact, so the same bits (natively it was SSE2's
+  already). On upgrading libm, take the new crate's source (the store's
+  `cargo-src-libm-<version>` tarball) and apply it again, or drop it once upstream does
+  this on stable. A change to it redoes every Nix package's dependency build.
+
+Goal: the client knows nothing of cars but generic code (the server sends models,
 parameters, purchases).
 
 - **Inputs**: `car::DriverInput`, made by the game's filter (`input::filter`: keys are
