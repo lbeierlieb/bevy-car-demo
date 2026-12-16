@@ -21,11 +21,13 @@
 //!   camera's speed, to none at speed (`TuftRing`); the shader folds them into the canopy
 //!   towards the ring's edge, so nothing pops.
 //! - `CropMaterial` (`shaders/crop.wesl`): gust waves rolling downwind (two wave trains,
-//!   `WAVELENGTHS`, travelling `SPEED` m/s, faster and deeper in a gust; the phase is
-//!   kept here, so the shader never sees a large time), the tops bending downwind up to
-//!   `BEND`, the normal tipping with them and bent crop showing lighter (sheen). The
-//!   edge's foot and the stems' roots (and tufts' feet below the canopy) don't move. The
-//!   wind is `wind::Wind`'s.
+//!   `WAVELENGTHS`, travelling `SPEED` m/s, faster and deeper in a gust), the tops bending
+//!   downwind up to `BEND`, the normal tipping with them and bent crop showing lighter
+//!   (sheen). The edge's foot and the stems' roots (and tufts' feet below the canopy)
+//!   don't move. The wind is `wind::Wind`'s, the gust as told (`wind::Told`); the shader
+//!   rolls the waves on from their phases at the gust's start (`Rolling`, kept here, so it
+//!   never sees a large phase) by bevy's time, and takes the camera from the view: the
+//!   material is written only when the gust is told anew.
 //!
 //! The graphics setting "Crops" (`graphics::Crops`): off, the canopy, the canopy and the
 //! tufts.
@@ -44,7 +46,7 @@ use crate::graphics::{Crops, Graphics};
 use crate::scenery::worker::{Builders, Reply, ToWorker};
 use crate::terrain::stream::Following;
 use crate::terrain::{FlatMesh, Terrain, hash};
-use crate::wind::Wind;
+use crate::wind::{Eased, Told, Wind};
 use std::sync::Arc;
 
 /// A kind of crop: the land class it grows on, its height (m), the colour of its top, of
@@ -152,12 +154,14 @@ impl Plugin for CropsPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/crop.wesl");
         app.add_plugins(MaterialPlugin::<CropMaterial>::default())
-            .init_resource::<Waves>()
+            .init_resource::<Rolling>()
             .init_resource::<TuftTiles>()
             .init_resource::<TuftRing>()
             .add_systems(Startup, setup)
-            .add_systems(Update, roll)
-            .add_systems(PostUpdate, (follow_camera, (blow, stream_tufts)).chain());
+            .add_systems(
+                PostUpdate,
+                (follow_camera, blow.after(crate::wind::tell), stream_tufts).chain(),
+            );
     }
 }
 
@@ -167,17 +171,24 @@ pub type CropMaterial = ExtendedMaterial<StandardMaterial, CropLook>;
 #[derive(Resource)]
 pub struct CropMaterialHandle(pub Handle<CropMaterial>);
 
-/// What the shader is told (vectors of four: WebGL 2 wants 16 bytes).
+/// What the shader is told (vectors of four: WebGL 2 wants 16 bytes): written only when
+/// the gust is told anew (`wind::Told`); the camera is the view's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct CropUniforms {
-    /// Which way it blows (x, y: the map's x and z), the steady lean and the waves' depth
-    /// (z, w: m at the top).
+    /// Which way it blows (x, y: the map's x and z), the steady lean in a lull and in a
+    /// full gust (z, w: m at the top).
     pub wind: Vec4,
-    /// The wave trains' phases (x, y: cycles), the sheen (z).
+    /// The waves' depth in a lull and in a full gust (x, y: m at the top), the sheen
+    /// likewise (z, w).
+    pub depth: Vec4,
+    /// The gust (0..1) as told (`wind::Eased::to_vec4`).
+    pub gust: Vec4,
+    /// The wave trains' phases at the gust's start (x, y: cycles), how fast they roll in
+    /// a lull and in a full gust (z, w: m/s).
     pub waves: Vec4,
-    /// The camera (x, y: the map's x and z), where tufts start folding and where they're
-    /// gone (z, w: m).
-    pub eye: Vec4,
+    /// The tufts' ring's share eased over the gust's times (x, y: from, to), where tufts
+    /// start folding and where they're gone at a share of 1 (z, w: m from the camera).
+    pub tufts: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
@@ -211,56 +222,93 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<CropMaterial>>) {
     commands.insert_resource(CropMaterialHandle(material));
 }
 
-/// Where the wave trains are (cycles, 0..1), rolled on with the wind.
+/// What the crops' material was last told: the gust as told (`wind::Told`), where the
+/// wave trains were at its start (cycles, 0..1) and the tufts' ring's share
+/// (`TuftRing::share`) eased over the same times. The shader rolls the waves on from
+/// there as the gust eases, so the phase it sees stays small.
 #[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct Waves {
+pub struct Rolling {
+    pub gust: Eased,
     pub phase: Vec2,
+    pub share: Eased,
+    told: bool,
 }
 
-impl Waves {
-    /// Rolls the waves on by `dt` (s) at the gust's speed.
-    pub fn roll(&mut self, gust: f32, dt: f32) {
-        let speed = SPEED.0 + (SPEED.1 - SPEED.0) * gust.clamp(0.0, 1.0);
-        let step = Vec2::new(speed / WAVELENGTHS.0, 0.9 * speed / WAVELENGTHS.1) * dt;
-        self.phase = (self.phase + step).fract();
+impl Rolling {
+    /// How far the waves rolled from `gust`'s start to `now` (m), the speed following the
+    /// gust as it eases (as the shader works it out).
+    pub fn rolled(gust: &Eased, now: f32) -> f32 {
+        let span = gust.end - gust.start;
+        let t = (now - gust.start).max(0.0);
+        let eased = t.min(span);
+        let gusts = gust.from * eased
+            + (gust.to - gust.from) * eased * eased / (2.0 * span)
+            + gust.to * (t - eased);
+        SPEED.0 * t + (SPEED.1 - SPEED.0) * gusts
+    }
+
+    /// Where the wave trains are at `now` (cycles, 0..1).
+    pub fn phase_at(&self, now: f32) -> Vec2 {
+        let rolled = Self::rolled(&self.gust, now);
+        (self.phase + rolled * Vec2::new(1.0 / WAVELENGTHS.0, 0.9 / WAVELENGTHS.1)).fract()
+    }
+
+    /// Told `gust` anew, the ring's share now `share`: the waves on to its start, the
+    /// share eased from what was shown towards it.
+    pub fn tell(&mut self, gust: Eased, share: f32) {
+        let now = gust.start;
+        if self.told {
+            self.phase = self.phase_at(now);
+            self.share = self.share.towards(now, share);
+        } else {
+            self.share = Eased::held(share, now);
+        }
+        (self.share.start, self.share.end) = (gust.start, gust.end);
+        self.gust = gust;
+        self.told = true;
     }
 }
 
-fn roll(time: Res<Time>, wind: Res<Wind>, mut waves: ResMut<Waves>) {
-    waves.roll(wind.gust, time.delta_secs());
-}
-
 impl CropUniforms {
-    /// `fade`: where tufts start folding and where they're gone (`TuftRing::fade`).
-    pub fn of(wind: &Wind, waves: &Waves, eye: Vec2, fade: (f32, f32)) -> Self {
-        let g = wind.gust.clamp(0.0, 1.0);
-        let share = |(lull, gust): (f32, f32)| lull + (gust - lull) * g;
+    pub fn of(rolling: &Rolling) -> Self {
         let to = Wind::toward();
         Self {
-            wind: Vec4::new(to.x, to.y, BEND * share(LEAN), BEND * share(DEPTH)),
-            waves: Vec4::new(waves.phase.x, waves.phase.y, share(SHEEN), 0.0),
-            eye: Vec4::new(eye.x, eye.y, fade.0, fade.1),
+            wind: Vec4::new(to.x, to.y, BEND * LEAN.0, BEND * LEAN.1),
+            depth: Vec4::new(BEND * DEPTH.0, BEND * DEPTH.1, SHEEN.0, SHEEN.1),
+            gust: rolling.gust.to_vec4(),
+            waves: Vec4::new(rolling.phase.x, rolling.phase.y, SPEED.0, SPEED.1),
+            tufts: Vec4::new(
+                rolling.share.from,
+                rolling.share.to,
+                TUFT_FADE.0,
+                TUFT_FADE.1,
+            ),
         }
     }
 }
 
-/// Tells the crops' material the wind and the camera now.
+/// Tells the crops' material the gust and the ring when the gust is told anew (written
+/// only then), and the ring the share the shader shows now.
 fn blow(
-    wind: Res<Wind>,
-    waves: Res<Waves>,
-    ring: Res<TuftRing>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    time: Res<Time>,
+    told: Res<Told>,
+    mut rolling: ResMut<Rolling>,
+    mut ring: ResMut<TuftRing>,
     material: Option<Res<CropMaterialHandle>>,
     mut materials: ResMut<Assets<CropMaterial>>,
 ) {
+    let Some(gust) = told.0 else {
+        return;
+    };
+    if !rolling.told || rolling.gust != gust {
+        let share = ring.share();
+        rolling.tell(gust, share);
+    }
+    ring.shown = rolling.share.at(time.elapsed_secs_wrapped());
     let Some(material) = material else {
         return;
     };
-    let eye = camera
-        .iter()
-        .next()
-        .map_or(Vec2::ZERO, |c| c.translation().xz());
-    let uniforms = CropUniforms::of(&wind, &waves, eye, ring.fade());
+    let uniforms = CropUniforms::of(&rolling);
     if materials
         .get(&material.0)
         .is_some_and(|m| m.extension.uniforms != uniforms)
@@ -1395,6 +1443,9 @@ const JUMP: f32 = 30.0;
 pub struct TuftRing {
     last: Option<Vec2>,
     pub speed: f32,
+    /// The share the crops' shader shows now (`Rolling::share`, eased towards `share`
+    /// over `wind::TOLD_EVERY`, a little behind it).
+    pub shown: f32,
 }
 
 impl TuftRing {
@@ -1419,16 +1470,19 @@ impl TuftRing {
         1.0 - ((self.speed - slow) / (fast - slow)).clamp(0.0, 1.0)
     }
 
-    /// Where tufts start folding and where they're gone (m from the camera); never the
-    /// same (the shader's `smoothstep` wants them apart), however fast.
+    /// Where tufts start folding and where they're gone (m from the camera) as the shader
+    /// shows it (`shown`); never the same (the shader's `smoothstep` wants them apart),
+    /// however fast.
     pub fn fade(&self) -> (f32, f32) {
-        let share = self.share().max(0.01);
+        let share = self.shown.max(0.01);
         (TUFT_FADE.0 * share, TUFT_FADE.1 * share)
     }
 
-    /// How far tiles are built (m from the camera; 0: none).
+    /// How far tiles are built (m from the camera; 0: none): the ring's share or the
+    /// shown one, whichever is larger, so no tile is dropped while the shader still shows
+    /// it.
     pub fn reach(&self) -> f32 {
-        TUFT_FADE.1 * self.share()
+        TUFT_FADE.1 * self.share().max(self.shown)
     }
 }
 

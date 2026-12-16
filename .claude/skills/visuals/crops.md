@@ -54,9 +54,11 @@ tufts).
   - The ring follows the camera's speed (`TuftRing`, smoothed over `SPEED_SETTLES`, a
     move over `JUMP` in a frame a cut, not speed): all of `TUFT_FADE` up to the first of
     `TUFT_SPEEDS`, none from the second (user's decision: at speed nobody looks at the
-    tufts), the shader's fold (`CropUniforms::of`'s `fade`) shrinking with it; never
-    the same two values (the shader's `smoothstep`). Tiles beyond the ring's end and a
-    tile go.
+    tufts), the shader's fold shrinking with it (`TuftRing::fade`); never the same two
+    values (the shader's `smoothstep`). The shader's share is told with the gust and
+    eased as it is (`Rolling::share`, `TuftRing::shown`, a little behind), so tiles are
+    kept out to the larger of the two (`TuftRing::reach`): none is dropped while still
+    shown. Tiles beyond the ring's end and a tile go.
   - Made by the chunks' builder (`TuftBuilder` in `scenery::worker`'s `Builder`, the
     same messages natively and on the web): the main thread only asks
     (`ToWorker::Tufts`, the tiles wanted nearest first, the list replacing the one
@@ -77,11 +79,15 @@ tufts).
 - `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, `Vec4`s at binding
   100, cull none; the same file for the prepass) moves vertices only. UV0 = (bend share,
   crop height): 0 at the edge's foot and a stem's root, 1 on the canopy, more up a tuft.
-  Two wave trains roll downwind (`WAVELENGTHS`); the phases are rolled on the CPU
-  (`crops::Waves`, wrapped to 0..1), so the shader never sees a big time; the world
-  position is fine to feed a wave that long. The colour is shaded by the wave (`SHEEN`),
-  which is what makes the waves show. The camera's place comes in the uniform (the
-  tufts' fold).
+  Two wave trains roll downwind (`WAVELENGTHS`). Never written every frame (see "Trees
+  in the wind" in `SKILL.md`): the gust is told every `wind::TOLD_EVERY` with the trees'
+  (`wind::Told`), and with it the phases where it starts (`crops::Rolling`, wrapped to
+  0..1); the shader rolls them on by bevy's `globals.time` at the speed of the gust as
+  it eases (an integral, `Rolling::rolled` its twin on the CPU), so it never sees a big
+  phase; the world position is fine to feed a wave that long. The colour is shaded by
+  the wave (`SHEEN`), which is what makes the waves show. The camera's place (the
+  tufts' fold) is the view's (`view.world_position`; crops cast no shadows, so every
+  view drawing them is the camera's).
 - Works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). Costs: `crop_costs`
   (ignored) prints the triangles and build times of the fullest chunk; on lavapipe every
   triangle counts, so more shoulder rings or denser stems show in the frame time.

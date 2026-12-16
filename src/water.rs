@@ -113,23 +113,35 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<WaterMaterial>>) {
     commands.insert_resource(Water(material));
 }
 
-/// Follows the sky (the dome's tint for the time of day), the sun and the setting.
+/// Follows the sky (the dome's tint for the time of day), the sun and the setting: the
+/// material written at most every `wind::TOLD_EVERY` (the day's light changes a little
+/// every frame, and a material written makes bevy prepare every chunk's water again),
+/// at once when the setting changed.
+#[allow(clippy::too_many_arguments)]
 fn look(
+    time: Res<Time>,
     water: Option<Res<Water>>,
     graphics: Option<Res<Graphics>>,
     dome: Option<Res<crate::sky::SkyMaterial>>,
     standard: Res<Assets<StandardMaterial>>,
     suns: Query<&DirectionalLight>,
     mut materials: ResMut<Assets<WaterMaterial>>,
+    mut written: Local<Option<(f32, bool)>>,
 ) {
     let Some(water) = water else {
         return;
     };
+    let now = time.elapsed_secs();
+    let detailed = graphics.is_none_or(|g| g.water == Detail::Detailed);
+    if written
+        .is_some_and(|(at, was)| was == detailed && now >= at && now < at + crate::wind::TOLD_EVERY)
+    {
+        return;
+    }
     let tint = dome
         .and_then(|dome| standard.get(&dome.0))
         .map_or(Vec4::ONE, |m| m.base_color.to_linear().to_vec4());
     let sky = |c: Color| (c.to_linear().to_vec4() * tint).with_w(1.0);
-    let detailed = graphics.is_none_or(|g| g.water == Detail::Detailed);
     let (color, strength) = suns.iter().next().map_or((Vec4::ONE, 1.0), |sun| {
         (
             sun.color.to_linear().to_vec4(),
@@ -150,5 +162,6 @@ fn look(
         && let Some(mut material) = materials.get_mut(&water.0)
     {
         material.extension.uniforms = uniforms;
+        *written = Some((now, detailed));
     }
 }

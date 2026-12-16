@@ -350,8 +350,20 @@ module's header has the rules (which roads, where not, which reflector faces who
 - Only per-tree values and the height move a vertex, so a tree's triangles (each with
   its own vertices) stay joined; never feed the shader the vertex's world position
   (precision, as the water's noise).
-- It doesn't use `globals` (the prepass's view layout has it at another binding): the
-  time comes in the uniform.
+- The time is bevy's `globals.time` (`Time::elapsed_secs_wrapped`, wrapping every hour:
+  then the trees jump once). The main pass imports it from bevy's view bindings; the
+  prepass's view layout (the shadows' too) has it at binding 1, which no bevy shader
+  module declares, so `sway.wesl` declares it there itself under
+  `@if(PREPASS_PIPELINE)` (`crop.wesl` too).
+- **Never write the material every frame** (a material asset changed makes bevy prepare
+  every mesh using it again: some hundreds of chunks' trees, see "Cross-cutting rules"
+  in the root note). What changes is the gust, told every `wind::TOLD_EVERY`
+  (`wind::Told`, `wind::Eased`: the shader eases from what it showed to the gust then,
+  so the trees show the wind's gust that late, in straight lines between); the lean,
+  swing and shake in a lull and a full gust are constants in the uniform, mixed by the
+  shader. Count meshes prepared again with the shots' `MESHES`.
+  The crops' material is told on the same beat (`crops.md`); the water's at most as
+  often (`water.md`).
 - `trees_sway off` zeroes the motion (the same mesh and shader). Works under WebGL 2's
   limits (`WGPU_SETTINGS_PRIO=webgl2`).
 - Shots: "Trees in the wind" in the `screenshots` skill's `recipes.md`.

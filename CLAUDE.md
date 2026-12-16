@@ -63,7 +63,9 @@ belongs here.
 - Anything touching many entities a frame changes only what changed (`set_if_neq` or a
   comparison): never rewrite a Transform, Visibility or material handle of something
   that didn't change. A material asset changed (`Assets::get_mut`) marks every mesh using
-  it changed, and bevy prepares them all again. Frame costs are measured in a town with
+  it changed, and bevy prepares them all again: a shared material that moves with time
+  takes the time from the shader's `globals.time` and is written rarely (see "Trees in
+  the wind" in the `visuals` skill). Frame costs are measured in a town with
   parked cars and traffic, by CPU span (the `screenshots` skill's "Measuring a drive").
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
