@@ -4,6 +4,7 @@
 //! (`Terrain::covered_in`, `uncovered`).
 
 use super::*;
+use std::ops::Range;
 
 /// The road segments (road, segment start) whose ribbons reach into each cell of a grid
 /// over the map, and the corners ((road count + corner, 0)), in the order of the roads
@@ -413,6 +414,21 @@ impl RoadGrid {
     pub(super) fn near(&self, p: Vec2) -> impl Iterator<Item = (u32, u32)> + '_ {
         let (cx, cz) = self.cell(p);
         self.at(cx, cz)
+    }
+
+    /// `near`'s entries as they're kept: per run, the road (or corner) and its segments.
+    pub(super) fn runs_near(&self, p: Vec2) -> impl Iterator<Item = (u32, Range<usize>)> + '_ {
+        let (cx, cz) = self.cell(p);
+        let runs = match self.place(cx, cz) {
+            Some((code, local)) => self.runs(code, local),
+            None => &[],
+        };
+        (runs.iter()).map(|run| {
+            (
+                run.road,
+                run.first as usize..(run.first + run.count) as usize,
+            )
+        })
     }
 
     /// The heap it holds (bytes).
