@@ -3284,11 +3284,13 @@ mod tests {
     /// cruising from the chase camera, six other cars' (four inline fours, a V8, a diesel
     /// rig) driving around 10 to 90 m off, the effects with nothing happening and the
     /// ambience's town. Targets change at 60 Hz as in the game. Prints µs per second of
-    /// audio per voice kind (`--nocapture`); run it alone, three times.
-    #[test]
+    /// audio per voice kind (`--nocapture`); run it alone, three times. On the web as
+    /// `sim::same_bits` is, with `-- --include-ignored sound_cost`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[ignore]
     fn sound_cost() {
-        use std::time::Instant;
+        use bevy::platform::time::Instant;
         const SECONDS: usize = 15;
         const TICK: usize = SAMPLE_RATE as usize / 60;
         let listener = Arc::new(paths::Listener::default());
@@ -3395,18 +3397,24 @@ mod tests {
 
         let others_cost: f64 = other_costs.iter().map(|c| c.0).sum();
         let total = our_cost + others_cost + effects_cost + ambience_cost;
-        println!("µs per second of audio (RMS):");
-        println!("  our engine   {our_cost:7.0} ({our_rms:.4})");
+        use std::fmt::Write;
+        let mut out = String::from("µs per second of audio (RMS):\n");
+        let _ = writeln!(out, "  our engine   {our_cost:7.0} ({our_rms:.4})");
         for ((cost, rms), (character, ..)) in other_costs.iter().zip(&others) {
-            println!(
-                "  other {:<7}{cost:7.0} ({rms:.4})",
-                format!("{:?}", character.layout)
-            );
+            let layout = format!("{:?}", character.layout);
+            let _ = writeln!(out, "  other {layout:<7}{cost:7.0} ({rms:.4})");
         }
-        println!("  others       {others_cost:7.0}");
-        println!("  effects      {effects_cost:7.0} ({effects_rms:.4})");
-        println!("  ambience     {ambience_cost:7.0} ({ambience_rms:.4})");
-        println!("  total        {total:7.0}");
+        let _ = writeln!(out, "  others       {others_cost:7.0}");
+        let _ = writeln!(out, "  effects      {effects_cost:7.0} ({effects_rms:.4})");
+        let _ = writeln!(
+            out,
+            "  ambience     {ambience_cost:7.0} ({ambience_rms:.4})"
+        );
+        let _ = write!(out, "  total        {total:7.0}");
+        #[cfg(not(target_arch = "wasm32"))]
+        println!("{out}");
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_test::console_log!("{out}");
     }
     #[test]
     fn silent_when_off() {

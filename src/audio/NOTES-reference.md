@@ -77,6 +77,10 @@ headless browser.
   second in all (77 ms before the engines' per-sample savings). The web's profile put the
   sound at about 190–200 ms a second of the main thread then, rodio's wrappers and
   resampling per voice included.
+  On the web (`sound_cost` built for wasm under node, as `check.sh` runs
+  `sim::same_bits`; noisier, take the lower runs): about 50 ms a second in all (79 ms
+  before), our engine 5100, an inline four 5200–5400, the V8 6900, effects 7100,
+  ambience 4300.
 
 ## Listening offline
 

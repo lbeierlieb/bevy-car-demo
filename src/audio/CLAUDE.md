@@ -125,7 +125,8 @@ Rules:
   nothing fires down isn't run (`Sound::two`). Keep big temporaries (new banks) out of
   the per-sample functions (`EngineVoice::relayout` is cold): a big stack frame is
   probed every call. Such changes leave renders −85 to −95 dB apart (moving any rounding
-  does that). Measure with `sound_cost` (ignored test; numbers in the reference).
+  does that). Measure with `sound_cost` (ignored test, natively or built for the web
+  under node; numbers and how in the reference).
 
 **Inside and outside** (`audio/paths.rs`). Outside, the exhaust gets the road's
 reflection (`ground_delay`). From the driver's view (`ChaseCamera::driver`) every car
