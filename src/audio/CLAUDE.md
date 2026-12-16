@@ -49,6 +49,11 @@ Rules:
   without an engine is silent (`Drivetrain::cranking` false).
 - A car first seen with a flat doesn't bang.
 - The trumpet is `racing::countdown` through `Effects::call`.
+- **Cost** (the effects voice runs all the time, mostly with nothing to play): the
+  cabin is read once a `BLOCK`; what's struck now and then (the relay's and the
+  solenoid's rings, `Resonator::strike`; the glass's pings) rings out to rest and does
+  no work at rest; scraping is panned only while it sounds. The noise generator still
+  draws every sample whatever plays, so the rest sounds the same.
 - **The wind's rush** (`audio/rush.rs`, user's decision): our car's only, from its speed
   and the air it met in its last step (`sim::AirMet`, see "Slipstream" in
   `src/sim/CLAUDE.md`); nothing sent. Steep with the airspeed (`rush::rush`): nothing in

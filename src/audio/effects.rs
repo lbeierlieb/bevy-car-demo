@@ -651,7 +651,7 @@ impl Relay {
         let mut out = 0.0;
         for ((rings, gains), kick) in self.rings.iter_mut().zip(&self.gains).zip(kick) {
             for (ring, gain) in rings.iter_mut().zip(gains) {
-                out += gain * ring.process(kick);
+                out += gain * ring.strike(kick);
             }
         }
         RELAY * out
@@ -700,7 +700,13 @@ impl Ping {
     fn next(&mut self) -> f32 {
         let [a, b] = self.z;
         let [c, d] = self.step;
-        self.z = [a * c - b * d, a * d + b * c];
+        let z = [a * c - b * d, a * d + b * c];
+        // (Rung out, it rests at nothing rather than in the subnormals.)
+        self.z = if z[0].abs().max(z[1].abs()) < 1e-30 {
+            [0.0; 2]
+        } else {
+            z
+        };
         self.z[1]
     }
 }
@@ -784,6 +790,9 @@ impl Player {
 struct EffectsVoice {
     cues: Arc<Cues>,
     cabin: super::paths::Cabin,
+    /// The cabin heard from, read once a `BLOCK`, and where in its block the voice is.
+    cabin_shape: super::paths::CabinShape,
+    tick: u32,
     volume: f32,
     squeals: [Squeal; 4],
     grind: f32,
@@ -799,6 +808,8 @@ struct EffectsVoice {
     /// Crashes sounding, glass ringing, and the last crash counter seen.
     impacts: [Impact; IMPACTS],
     pings: [Ping; RINGING],
+    /// Any of them not at rest.
+    ringing: bool,
     crash: u32,
     /// Scraping: its level and pan (gliding), bands, the bands' gains and roughness.
     scrape: f32,
@@ -864,7 +875,7 @@ impl Starter {
         }
         let mut clunk = 0.0;
         for (resonator, gain) in self.solenoid.iter_mut().zip(self.solenoid_gains) {
-            clunk += gain * resonator.process(kick);
+            clunk += gain * resonator.strike(kick);
         }
         if engaged {
             if self.level == 0.0 {
@@ -933,6 +944,8 @@ impl EffectsVoice {
             rush: super::rush::RushVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
+            cabin_shape: super::paths::CabinShape::DEFAULT,
+            tick: 0,
             volume: 0.0,
             squeals: default(),
             grind: 0.0,
@@ -944,6 +957,7 @@ impl EffectsVoice {
             call,
             impacts: default(),
             pings: [Ping::default(); RINGING],
+            ringing: false,
             crash,
             scrape: 0.0,
             scrape_pan: 0.0,
@@ -1016,6 +1030,7 @@ impl EffectsVoice {
             z: [amplitude, 0.0],
             step: [r * w.cos(), r * w.sin()],
         };
+        self.ringing = true;
     }
 
     /// The crashes, the glass and the scraping in this sample: centred, and the scrape
@@ -1072,8 +1087,15 @@ impl EffectsVoice {
         if glass > 0.0 {
             self.ping(PING * glass.min(1.0));
         }
-        for ping in &mut self.pings {
-            out += ping.next();
+        // (Those at rest are silent.)
+        if self.ringing {
+            self.ringing = false;
+            for ping in &mut self.pings {
+                if ping.z != [0.0; 2] {
+                    out += ping.next();
+                    self.ringing |= ping.z != [0.0; 2];
+                }
+            }
         }
 
         // Scraping: rough noise in a few bands.
@@ -1217,9 +1239,15 @@ impl EffectsVoice {
         let grind = GRIND * self.grind * rattle * ring;
 
         let (crashes, scrape, scrape_pan) = self.crashes();
-        let angle = (scrape_pan + 1.0) * PI / 4.0;
-        left += crashes + scrape * angle.cos() * 2f32.sqrt();
-        right += crashes + scrape * angle.sin() * 2f32.sqrt();
+        // (No scraping, no panning it.)
+        if scrape != 0.0 {
+            let angle = (scrape_pan + 1.0) * PI / 4.0;
+            left += crashes + scrape * angle.cos() * 2f32.sqrt();
+            right += crashes + scrape * angle.sin() * 2f32.sqrt();
+        } else {
+            left += crashes;
+            right += crashes;
+        }
 
         let [engaged, motor, compressions] = self.cues.starter.each_ref().map(read);
         let brush_noise = self.noise();
@@ -1257,8 +1285,12 @@ impl EffectsVoice {
         // the race's, heard as it is, and the relay is in the cabin (it's only heard
         // there), a little left of the middle with the dash.
         let car = (left + grind + starter, right + grind + starter);
-        let (inside, shape) = self.cues.listener.get();
-        let (left, right) = self.cabin.process(car, inside, &shape);
+        if self.tick == 0 {
+            self.cabin_shape = self.cues.listener.shape();
+        }
+        self.tick = (self.tick + 1) % super::BLOCK;
+        let inside = self.cues.listener.inside();
+        let (left, right) = self.cabin.process(car, inside, &self.cabin_shape);
         let relay = self.relay.next(self.cues.relay.load(Ordering::Relaxed));
         let volume = self.volume;
         (

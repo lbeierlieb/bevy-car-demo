@@ -73,9 +73,10 @@ headless browser.
 - Town cost (`sound_cost`, native release-dev, median second, µs per second of audio):
   our engine cruising 3700, each other car's 3900–4100 (an inline four), 4400 (the rig's
   six), 5400 (a V8, two banks), the six others 25 700, the effects with nothing happening
-  6600, the ambience's town 3100; 39 ms a second in all (77 ms before the engines'
-  per-sample savings). The web's profile put the sound at about 190–200 ms a second of
-  the main thread then, rodio's wrappers and resampling per voice included.
+  4600 (6800 before resting what rings now and then), the ambience's town 3100; 37 ms a
+  second in all (77 ms before the engines' per-sample savings). The web's profile put the
+  sound at about 190–200 ms a second of the main thread then, rodio's wrappers and
+  resampling per voice included.
 
 ## Listening offline
 

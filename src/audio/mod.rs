@@ -62,8 +62,9 @@ mod water;
 use placing::Reach;
 
 const SAMPLE_RATE: u32 = 44_100;
-/// Samples between the engines' reads of what changes slowly (the listener's cabin, the
-/// exhaust's parts), and the coefficients worked out from them, held through the block.
+/// Samples between the engines' and the effects' reads of what changes slowly (the
+/// listener's cabin, the exhaust's parts), and the coefficients worked out from them, held
+/// through the block.
 const BLOCK: u32 = 32;
 /// A cross-plane V8's firing order 1-8-4-3-6-5-7-2, 90° of crank apart, with the odd
 /// cylinders on the left bank (0): each bank fires at 90°, 180°, 270° and 180° intervals.
@@ -813,6 +814,18 @@ impl Resonator {
         let y = self.b0 * (x - self.x[1]) - self.a1 * self.y[0] - self.a2 * self.y[1];
         self.x = [x, self.x[0]];
         self.y = [y, self.y[0]];
+        y
+    }
+
+    /// The next sample out for `x` in, for one struck now and then (a click, a kick): at
+    /// rest with nothing coming in it does no work, and it rings out to rest rather than
+    /// lingering in the subnormals.
+    fn strike(&mut self, x: f32) -> f32 {
+        if x == 0.0 && self.x == [0.0; 2] && self.y == [0.0; 2] {
+            return 0.0;
+        }
+        let y = approx::flush(self.process(x));
+        self.y[0] = y;
         y
     }
 }
