@@ -547,6 +547,40 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- Fewer draw calls on the web (WebGL 2: every chunk mesh is a draw; look at the
+  per-layer counts the shots give first): chunk layers sharing a material merged
+  (simple houses into `Objects`; `Objects`, `Small` into one main-pass mesh with a
+  shadow-only copy; `Posts` and `Fine` one range; `Reflectors` into `Windows`; ground,
+  roads and paint lifted instead of `depth_bias`), chunks wholly in the fog hidden, a
+  range on `Paint` (`scenery.rs` `build_meshes`, `spawn_chunk`). Each changes the look:
+  with the user's eyes.
+- The trees', crops' and water's materials all written on the same `wind::TOLD_EVERY`
+  frame: every chunk's trees prepared again at once (a periodic spike?); measure, then
+  maybe stagger them (a frame's shift).
+- The server's shadows stepped in parallel (`net::server` `step_shadows`; same results,
+  less wall time a step): `Send`, logging, the bake threads' priority to check.
+- `Terrain::land` normalises the normal for height-only lookups too (the ribs off roads):
+  a height-only plane solve changes the last bit (a physics change, `PROTOCOL`).
+- Display settings are written to disk on every frame of a slider drag
+  (`menu::save_display`, likewise `graphics.rs`, `online.rs`): save on release or when
+  the menu closes? (the user's call).
+- Rebinding: `src/input/CLAUDE.md` says the menus' arrows and Enter are never bindable,
+  but `input::KEYS` has them (and `map::take_arrows` exists for that): which is meant?
+- Shop and event labels are painted in two passes, so a near shop label can be under a
+  far event label: one sorted pass (changes the look).
+- Stale reference tables: the reference laps and drag times (`src/events/NOTES-reference.md`,
+  8 of 11 cars, before slipstream, skills not the difficulties') and the engines' heads
+  and peaks (`src/physics/engine/NOTES-reference.md`, missing T15, T16T, S36, S40,
+  S37T): refresh by the long ignored runs, or drop them for the printers.
+- `TURBINE` (shots) puts the turbine into the startup map, which the server's streamed
+  map replaces: it shows nothing now.
+- The web build can't be measured in the sandbox as deployed: the fat-LTO opt-level 3
+  build runs out of memory (12 GB); measure with thin LTO, said to differ.
+- The visuals skill's "The map's chunks" mostly repeats `scenery.rs`'s header: cut to
+  the rules and point there.
+- The "Parking lots … (kept since, so `bake retag` would bring them…)" item below is
+  garbled: what was meant?
+
 - The web's car step (`ground_in_a_car_step` under node): never tried with
   `simd128` (the waves would sum four at once, same bits; drops browsers before it).
   The body's box (`ground_contacts`) still searches the road grid per lookup (see "Roads").
