@@ -202,6 +202,10 @@
                 # store paths they'd make all of those part of the web build's closure
                 # (and of a server serving it).
                 remove-references-to -t ${toolchain} -t "$cargoVendorDir" $out/*
+                # The wasm gzipped beside it: the page fetches that and unpacks it itself
+                # (`DecompressionStream`), so any static server will do (user's decision:
+                # gzip only, no brotli for now).
+                gzip -9 -k $out/${pname}_bg.wasm
               '';
               dontFixup = true;
             }

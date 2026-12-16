@@ -78,9 +78,17 @@
     // The module compiled once, for the game and for the Worker that builds the map's
     // chunk meshes (`worker.js`; the game finds it as `carSimWorker`, and builds them
     // itself without it).
-    const wasm = './car-sim_bg.wasm';
-    const module = await WebAssembly.compileStreaming(fetch(wasm))
-      .catch(async () => WebAssembly.compile(await (await fetch(wasm)).arrayBuffer()));
+    // Fetched gzipped (the web package's `.gz`, sent as a plain file: any static server
+    // will do) and unpacked here as it arrives; compiled as it's unpacked.
+    const unpacked = async () => {
+      const response = await fetch('./car-sim_bg.wasm.gz');
+      if (!response.ok) throw new Error(`car-sim_bg.wasm.gz: ${response.status}`);
+      return new Response(response.body.pipeThrough(new DecompressionStream('gzip')), {
+        headers: { 'Content-Type': 'application/wasm' },
+      });
+    };
+    const module = await WebAssembly.compileStreaming(unpacked())
+      .catch(async () => WebAssembly.compile(await (await unpacked()).arrayBuffer()));
     try {
       const worker = new Worker('./worker.js', { type: 'module' });
       worker.onerror = (e) => console.error('The Worker:', e.message);

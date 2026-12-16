@@ -178,7 +178,12 @@ server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.n
 - The packages build with the `deploy` profile (`release` with our crate in 16 codegen
   units, `packageProfile` in `flake.nix`): quicker deploys for a few percent of run
   time; back to `release` once deploys are rare (user's decision). The dev shell's
-  `release-dev` and the web's `wasm-release` are apart from it.
+  `release-dev` and the web's `wasm-release` are apart from it. `wasm-release` is for
+  speed (user's decision); the web package gzips the wasm, and the page
+  (`web/index.html`) fetches the `.gz` and unpacks it itself (`DecompressionStream`), so
+  any static server serves it as a plain file (user's decision: no server-side
+  compression, no brotli for now). A server must not add its own `Content-Encoding` to
+  `.gz` files.
 - bevy_pbr is patched (`vendor/bevy_pbr`, `[patch.crates-io]`): on upgrading bevy, see
   "Bevy patched" in the `visuals` skill. So is libm (`vendor/libm`, the web's square
   roots): see "Server authority" in `src/net/CLAUDE.md`.

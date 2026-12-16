@@ -539,6 +539,11 @@ Traffic, events, the rest:
   ("Wheel support").
 - Builds: switch the packages back to `release` (codegen-units 1) once deploys are rare
   (user's decision) (`packageProfile` in `flake.nix`, "Apps").
+- Web package: brotli instead of gzip for the wasm (8.4 MB at level 6, 7.2 MB at 11,
+  against gzip's 10.2 MB for the size-optimised build) once deploys are rare and
+  players many (user's decision); the page would need a brotli decoder where the
+  browser's `DecompressionStream` has none (the `wasm` package's install step in
+  `flake.nix`, `web/index.html`).
 
 ## To check / never tried
 
