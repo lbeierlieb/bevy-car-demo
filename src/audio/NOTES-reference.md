@@ -122,7 +122,21 @@ d23t-recirculating.wav, d23t-vented.wav and each one's -inside.wav.
 
 ## Web audio, checked headless
 
-Checked in headless Chromium (pinned nixpkgs, `--use-angle=swiftshader
---enable-unsafe-swiftshader`) with a script hooking `AudioContext` and
-`AudioBuffer.copyToChannel` (cpal copies every buffer through it) reporting state and
-RMS, clicks via DevTools `Input.dispatchMouseEvent`.
+The worklet against the native mixer: `write_web_reference` (ignored, `WEB_AUDIO_REF=dir`)
+writes one message as the game sends it (our engine, another car's, the effects, the
+ambience) and the native mixer's first 3 s of it. Build the game for the web as the
+flake's `wasm` steps do but with `--profile release-dev` (a `wasm-release` build runs out
+of memory here) and `wasm-bindgen --target web` into the same folder, copy
+`web/audio.js` and `web/audio-text.js` beside it with a page that compiles the module,
+runs `audio.js` in an `OfflineAudioContext` (44.1 kHz, stereo), posts the message to the
+node's port before `startRendering` and compares the output with the reference. Serve it
+from 127.0.0.1 (`python3 -m http.server`: a worklet needs a secure context) and open it
+in headless Chromium (`nix shell nixpkgs#chromium`, `--headless=new
+--enable-logging=stderr`, the page's `console.log` comes out as `CONSOLE` lines). It
+matched at once (no offset: the messages arrive before the module is up), 3.6·10⁻⁶ RMS
+apart over 0.22 (−96 dB; wasm's float maths isn't the native C library's), max 1.8·10⁻⁵.
+The page as shipped (`web/index.html` with a hook counting `carSimAudio.post`,
+`--use-angle=swiftshader --enable-unsafe-swiftshader
+--autoplay-policy=no-user-gesture-required`) ran the worklet with the game posting a
+message a frame and no errors. A browser with a real output device (Firefox above all)
+was not tried here.

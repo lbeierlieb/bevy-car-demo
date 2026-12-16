@@ -7,3 +7,5 @@ bin/car-sim.exe  # in the Windows package's build output
 map/gerach.conflicts.gpx  # written by the editor's bake, gitignored
 try_despawn  # Bevy's EntityCommands method, unused in the game so far
 tools/bake/cache  # the bake's download cache, gitignored
+OfflineAudioContext  # the browser's, used by the headless worklet check's page (not in the repo)
+startRendering  # OfflineAudioContext's method, in the headless worklet check's page

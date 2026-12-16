@@ -220,3 +220,6 @@ writes them into its own copies, which the voices read as they always did, and m
 - Web: AudioWorklets need a secure context (https or localhost): elsewhere there's no
   sound. The browser creates the `AudioContext` suspended unless the page already had an
   input: the page resumes it on a pointer, key or touch event unless the game paused it.
+- After changing the worklet, the page's sound or the messages, check the worklet
+  against the native mixer in headless Chromium (`write_web_reference`; how: "Web audio,
+  checked headless" in the reference).
