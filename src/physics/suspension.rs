@@ -1144,13 +1144,11 @@ impl Corner {
             let forward = n.cross(axle_dir).normalize();
             let right = forward.cross(n);
             let (vx, vy) = (hub_velocity.dot(forward), hub_velocity.dot(right));
-            // The carcass flexes and the patch takes up the slips as it rolls.
+            // The carcass flexes and the patch takes up the slips as it rolls (all but the
+            // slip ratio's the same at any spin).
             let relaxation = tire.relaxation(&patch, &tread, self.slips);
-            let slips = self.slips;
-            let force = |omega| {
-                let slips = tire.relax(slips, vx, vy, omega, &relaxation, dt);
-                tire.relaxed_force(vx, vy, omega, slips, &relaxation, &patch)
-            };
+            let rolling = tire.rolling(self.slips, vx, vy, &relaxation, &patch, dt);
+            let force = |omega| tire.rolled(&rolling, omega, &patch).1;
 
             // Wheel spin is the stiffest part of the system: update it implicitly by
             // linearising the longitudinal force (through the slip it takes up this step)
@@ -1167,7 +1165,7 @@ impl Corner {
                     + dt * (self.drive_torque - tire.radius * f0.fx)
                         / (inertia + dt * tire.radius * df_domega.max(0.0))
             };
-            (patch, n, forward, right, vx, vy, relaxation)
+            (patch, n, forward, right, vx, vy, rolling)
         });
         let spun = self.omega;
         self.omega = apply_brake(omega, self.brake_torque, inertia, dt);
@@ -1179,7 +1177,7 @@ impl Corner {
 
         let omega = self.omega;
         let speed = hub_velocity.length();
-        let Some((patch, normal, forward, right, vx, vy, relaxation)) =
+        let Some((patch, normal, forward, right, vx, vy, rolling)) =
             patch.filter(|p| p.0.load() > 0.0)
         else {
             // Off the ground, the carcass springs back.
@@ -1198,8 +1196,8 @@ impl Corner {
                 torque,
             );
         };
-        self.slips = tire.relax(self.slips, vx, vy, omega, &relaxation, dt);
-        let tire_force = tire.relaxed_force(vx, vy, omega, self.slips, &relaxation, &patch);
+        let (slips, tire_force) = tire.rolled(&rolling, omega, &patch);
+        self.slips = slips;
         // The rubber slides at the difference between the wheel's rim and the road along,
         // and at the sideways speed across.
         let slide_x = omega * tire.radius - vx;

@@ -317,6 +317,66 @@ pub struct Relaxation {
     pub lengths: [f32; 2],
     /// Along and across (m), the carcass' own.
     pub carcass: [f32; 2],
+    /// The Magic Formula's stiffness `B` along and across with the patch it's for
+    /// (`stiffness_for_peak` at the peaks `force_at` takes).
+    pub stiffness: [f32; 2],
+}
+
+/// What a substep's slips and forces share at whatever spin the wheel is tried at (see
+/// `TireParams::rolling`): all but the slip ratio's, worked out once.
+#[derive(Clone, Copy, Debug)]
+pub struct Rolling {
+    relaxation: Relaxation,
+    /// The slip ratio it relaxes from.
+    slip: f32,
+    /// The patch's speed along (m/s), and the substep (s).
+    vx: f32,
+    dt: f32,
+    /// How much of the slip ratio is left after the substep, rolling (none standing: it
+    /// creeps; see `relaxed`).
+    decay: Option<f32>,
+    /// The low-speed damping's share (see `relaxed_force`).
+    fade: f32,
+    /// The slip angle's tangent relaxed, and as the force takes it.
+    across: f32,
+    angle: Across,
+}
+
+/// The slip angle a force is reckoned at, and it against its peak (with the camber's
+/// push), from the slip angle's tangent (see `TireParams::across`).
+#[derive(Clone, Copy, Debug)]
+struct Across {
+    slip_angle: f32,
+    sy: f32,
+}
+
+/// How much of a slip is left after `dt` rolling at `vx` (m/s) with the relaxation
+/// `length` (m); none at a creep, which `relaxed` takes up as a flex instead.
+fn decay(vx: f32, length: f32, dt: f32) -> Option<f32> {
+    let rate = vx.abs() / length;
+    (rate * dt > 1e-5).then(|| maths::exp(-rate * dt))
+}
+
+/// A slip after `dt` (see `TireParams::relax`): the patch slipping at `speed` (m/s), the
+/// relaxation `length`, `decay` from `decay`, kept to `peak` and the slip it rolls at.
+fn relaxed(
+    slip: f32,
+    speed: f32,
+    vx: f32,
+    length: f32,
+    peak: f32,
+    decay: Option<f32>,
+    dt: f32,
+) -> f32 {
+    let relaxed = match decay {
+        Some(decay) => {
+            let steady = speed / vx.abs();
+            steady + (slip - steady) * decay
+        }
+        None => slip + speed * dt / length,
+    };
+    let reach = (1.5 * peak).max(speed.abs() / vx.abs().max(0.5));
+    relaxed.clamp(-reach, reach)
 }
 
 /// How the tire meets the road: what each rib carries and grips.
@@ -588,19 +648,30 @@ impl TireParams {
         let loaded = (patch.load() / self.nominal_load).clamp(0.25, 2.5).sqrt();
         let length = self.relaxation * loaded / self.inflated(self.pressure(tread));
         let carcass = [length * ALONG, length];
-        let slope = |slip: f32, peak: f32, c: f32| {
-            let x = stiffness_for_peak(peak, c) * slip;
+        let slope = |slip: f32, b: f32, c: f32| {
+            let x = b * slip;
             (maths::cos(c * maths::atan(x)) / (1.0 + x * x)).max(SLIDING_LAG)
         };
         let compound = &self.compound;
+        let stiffness = self.stiffness(patch);
         let across = maths::atan(slips[1]) - CAMBER_SLIP * patch.camber;
         Relaxation {
             lengths: [
-                carcass[0] * slope(slips[0], compound.peak_ratio, compound.c_long),
-                carcass[1] * slope(across, self.peak_angle() * patch.peak, compound.c_lat),
+                carcass[0] * slope(slips[0], stiffness[0], compound.c_long),
+                carcass[1] * slope(across, stiffness[1], compound.c_lat),
             ],
             carcass,
+            stiffness,
         }
+    }
+
+    /// The Magic Formula's stiffness `B` along and across with `patch` under the tire.
+    fn stiffness(&self, patch: &Patch) -> [f32; 2] {
+        let compound = &self.compound;
+        [
+            stiffness_for_peak(compound.peak_ratio, compound.c_long),
+            stiffness_for_peak(self.peak_angle() * patch.peak, compound.c_lat),
+        ]
     }
 
     /// Advances the slips the tire acts on, `slips` (the slip ratio, and the slip angle's
@@ -622,15 +693,8 @@ impl TireParams {
         let speeds = [omega * self.radius - vx, vy];
         let peaks = [self.compound.peak_ratio, self.peak_angle()];
         std::array::from_fn(|i| {
-            let rate = vx.abs() / lengths[i];
-            let relaxed = if rate * dt > 1e-5 {
-                let steady = speeds[i] / vx.abs();
-                steady + (slips[i] - steady) * maths::exp(-rate * dt)
-            } else {
-                slips[i] + speeds[i] * dt / lengths[i]
-            };
-            let reach = (1.5 * peaks[i]).max(speeds[i].abs() / vx.abs().max(0.5));
-            relaxed.clamp(-reach, reach)
+            let decay = decay(vx, lengths[i], dt);
+            relaxed(slips[i], speeds[i], vx, lengths[i], peaks[i], decay, dt)
         })
     }
 
@@ -639,10 +703,9 @@ impl TireParams {
     /// in a steady state (rolling).
     #[cfg(test)]
     pub fn force(&self, vx: f32, vy: f32, omega: f32, patch: &Patch) -> TireForce {
-        self.force_at(
-            [(omega * self.radius - vx) / vx.abs(), vy / vx.abs()],
-            patch,
-        )
+        let across = self.across(vy / vx.abs(), patch);
+        let slip_ratio = (omega * self.radius - vx) / vx.abs();
+        self.force_at(slip_ratio, across, self.stiffness(patch), patch)
     }
 
     /// Tire forces acting on `slips` (see `relax`), the patch moving at (`vx` forward, `vy`
@@ -661,16 +724,88 @@ impl TireParams {
         let lengths = relaxation.carcass;
         let fade = (1.0 - vx.abs() / LOW_DAMPING_SPEED).max(0.0);
         let speeds = [omega * self.radius - vx, vy];
-        self.force_at(
-            std::array::from_fn(|i| slips[i] + fade * LOW_DAMPING[i] * speeds[i] / lengths[i]),
-            patch,
-        )
+        let [slip_ratio, across]: [f32; 2] =
+            std::array::from_fn(|i| slips[i] + fade * LOW_DAMPING[i] * speeds[i] / lengths[i]);
+        let across = self.across(across, patch);
+        self.force_at(slip_ratio, across, relaxation.stiffness, patch)
     }
 
-    /// Tire forces at `slips`: the slip ratio, and the slip angle's tangent.
-    fn force_at(&self, slips: [f32; 2], patch: &Patch) -> TireForce {
-        let slip_ratio = slips[0];
-        let slip_angle = maths::atan(slips[1]);
+    /// `relax` and `relaxed_force` from `slips` with the patch moving at (`vx` forward,
+    /// `vy` right) over `dt`, worked out but for the wheel's spin (`rolled` takes it):
+    /// for a substep that tries several.
+    pub fn rolling(
+        &self,
+        slips: [f32; 2],
+        vx: f32,
+        vy: f32,
+        relaxation: &Relaxation,
+        patch: &Patch,
+        dt: f32,
+    ) -> Rolling {
+        let lengths = relaxation.lengths;
+        let decays = [decay(vx, lengths[0], dt), decay(vx, lengths[1], dt)];
+        let across = relaxed(
+            slips[1],
+            vy,
+            vx,
+            lengths[1],
+            self.peak_angle(),
+            decays[1],
+            dt,
+        );
+        let fade = (1.0 - vx.abs() / LOW_DAMPING_SPEED).max(0.0);
+        let damped = across + fade * LOW_DAMPING[1] * vy / relaxation.carcass[1];
+        Rolling {
+            relaxation: *relaxation,
+            slip: slips[0],
+            vx,
+            dt,
+            decay: decays[0],
+            fade,
+            across,
+            angle: self.across(damped, patch),
+        }
+    }
+
+    /// The slips relaxed (`relax`) and the force at them (`relaxed_force`) with the wheel
+    /// spinning at `omega`, as `rolling` (for `patch`) has the rest, to the bit.
+    pub fn rolled(&self, rolling: &Rolling, omega: f32, patch: &Patch) -> ([f32; 2], TireForce) {
+        let Rolling { relaxation, .. } = rolling;
+        let speed = omega * self.radius - rolling.vx;
+        let along = relaxed(
+            rolling.slip,
+            speed,
+            rolling.vx,
+            relaxation.lengths[0],
+            self.compound.peak_ratio,
+            rolling.decay,
+            rolling.dt,
+        );
+        let slip_ratio = along + rolling.fade * LOW_DAMPING[0] * speed / relaxation.carcass[0];
+        let force = self.force_at(slip_ratio, rolling.angle, relaxation.stiffness, patch);
+        ([along, rolling.across], force)
+    }
+
+    /// The slip angle at its tangent `tan`, and against its peak with `patch`'s camber.
+    fn across(&self, tan: f32, patch: &Patch) -> Across {
+        let slip_angle = maths::atan(tan);
+        let peak_lat = self.peak_angle() * patch.peak;
+        Across {
+            slip_angle,
+            sy: (slip_angle - CAMBER_SLIP * patch.camber) / peak_lat,
+        }
+    }
+
+    /// Tire forces at the slip ratio `slip_ratio` and the slip angle `across` (see
+    /// `across`), `stiffness` the patch's (see `Relaxation::stiffness`).
+    fn force_at(
+        &self,
+        slip_ratio: f32,
+        across: Across,
+        stiffness: [f32; 2],
+        patch: &Patch,
+    ) -> TireForce {
+        let Across { slip_angle, sy } = across;
 
         // Combined slip: normalise both slips by their peak, so that the total force follows
         // the direction of the combined slip vector and saturates along a friction ellipse.
@@ -680,7 +815,6 @@ impl TireParams {
         let compound = &self.compound;
         let (peak_long, peak_lat) = (compound.peak_ratio, self.peak_angle() * patch.peak);
         let sx = slip_ratio / peak_long;
-        let sy = (slip_angle - CAMBER_SLIP * patch.camber) / peak_lat;
         let rho = maths::hypot(sx, sy);
         if rho < 1e-6 {
             return TireForce {
@@ -691,8 +825,7 @@ impl TireParams {
         }
         let d = patch.total_grip();
         let (c_long, c_lat) = (compound.c_long, compound.c_lat);
-        let b_long = stiffness_for_peak(peak_long, c_long);
-        let b_lat = stiffness_for_peak(peak_lat, c_lat);
+        let [b_long, b_lat] = stiffness;
         let fx = sx / rho * magic_formula(rho * peak_long, b_long, c_long, d);
         // Lateral force opposes sideways sliding.
         let fy = -sy / rho * magic_formula(rho * peak_lat, b_lat, c_lat, d);

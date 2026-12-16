@@ -34,6 +34,10 @@ bot that floors it in a circle and catches the slide.
 - Relaxation (`TireParams::relax`, `Corner::slips`): the low-speed damping works against
   the **unshortened** relaxation lengths; against the shortened ones it blows up on
   locked wheels. There is no slip floor (the steady `force` is for tests only).
+  `Corner::step` tries the force at several spins a substep: it goes through
+  `TireParams::rolling` (all but the slip ratio's part, once) and `rolled`, which give
+  `relax` and `relaxed_force`'s bits; all four share their pieces (`relaxed`,
+  `force_at`), so a change to the model goes into those.
 - **Caster** is real geometry (see "Cars" in `src/physics/CLAUDE.md`): it cambers the
   steered wheels and moves the load through the axis. A front-drive car's steering then
   damps itself less on centre; the rack's own damping (`steering::RACK_DAMPING`) keeps the
