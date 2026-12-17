@@ -138,8 +138,10 @@ road-car and platoon figures, to be tuned by driving (user's decision).
 - **Who**: every car in the same realm that isn't a ghost leaves a wake: players' cars
   where they collide (`Rounds::players_collide`), AI racers' shadows, traffic. Players'
   cars and AI racers feel it; traffic doesn't (its powertrain has no real physics). A car
-  whose step's input is away (a shop's scene, held, carried) meets clear air. Computed on
-  both sides alike (see "Server authority" in `src/net/CLAUDE.md`).
+  whose step's input is away (a shop's scene, held, carried) meets clear air. Over the
+  net a player's car meets the others as they were a little before, carried on straight
+  (`net::drafting`), so the server and the game agree to the bit (see "Drafting" in
+  `src/net/CLAUDE.md`).
 - `ai::Grip::of` never counts downforce and `Profile` has no drag, so the AI's reckoning
   ignores the tow; AI drivers don't seek it.
 - Shown: the telemetry (2) from `sim::AirMet` (the air the game's car met in its last

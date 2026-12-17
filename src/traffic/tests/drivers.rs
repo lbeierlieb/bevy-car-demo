@@ -104,6 +104,7 @@ fn traffic_lights_its_brake_lamps_braking_for_a_car_ahead() {
                 motion: follower.motion(&looks),
                 ghost: false,
                 scripted: false,
+                wake: true,
                 heli: None,
             };
             let sent: CarState = decode(&encode(&state)).unwrap();

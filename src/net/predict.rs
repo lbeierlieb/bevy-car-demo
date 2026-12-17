@@ -367,14 +367,13 @@ pub fn reconcile(
     for (step, input, kept) in prediction.history.iter_mut().skip(later) {
         car.in_scene(input.away);
         car.drive(input, STEP);
-        // In the wakes of the remote cars as the step started (as `client::find_wakes`).
-        let air = match heard.filter(|_| !ghost && !input.away) {
-            Some(heard) => {
-                let wakes: Vec<_> = wakes_at(&connection, *step, heard, &remote).collect();
-                let others = wakes.iter().map(|(body, hull)| (body, hull));
-                crate::sim::slipstream::air((&car.body, &car.setup.hull), others)
-            }
-            None => crate::sim::Air::CLEAR,
+        // In the wakes the server has for the step (as `client::find_wakes`).
+        let air = if ghost || input.away {
+            crate::sim::Air::CLEAR
+        } else {
+            let wakes = wakes_at(&connection, *step);
+            let others = wakes.iter().map(|(body, hull)| (body, hull));
+            crate::sim::slipstream::air((&car.body, &car.setup.hull), others)
         };
         crate::sim::step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {

@@ -760,8 +760,7 @@ impl Shadow {
         Some(car.setup.front_z)
     }
 
-    /// The player's step the car was last driven through.
-    #[cfg(test)]
+    /// The player's step the car was last driven through (0 before it's started).
     pub fn done(&self) -> u32 {
         self.done
     }
@@ -787,17 +786,17 @@ impl Shadow {
     }
 
     /// Server step `tick`, ending at `time` (the server's clock): drives the copy through
-    /// the player's step for it, in the wakes of `others` (the other cars' bodies and
-    /// boxes as the step starts, see `slipstream`; none in a shop's scene or on a dyno).
+    /// the player's step for it, each step `step` in the wakes of `wakes(step)` (the other
+    /// cars' bodies and boxes, see `slipstream`; none met in a shop's scene or on a dyno).
     /// Steps the offset moved on past (`SHRINK`) are driven too, `CATCH_UP` more a
     /// server step until it's there, never skipped; moved back (inputs late), the step is
     /// driven again. The rest of the step, after the cars met, is `finish_step`.
-    pub fn step<'a>(
+    pub fn step(
         &mut self,
         tick: u32,
         time: f64,
         terrain: &Terrain,
-        others: impl IntoIterator<Item = (&'a RigidBody, &'a Obb)>,
+        wakes: impl Fn(u32) -> Vec<(RigidBody, Obb)>,
     ) -> bool {
         let (Some(_), Some(offset)) = (&self.car, self.offset) else {
             return false;
@@ -816,16 +815,21 @@ impl Shadow {
         let started = Instant::now();
         self.time = time;
         self.started = Some(started);
-        let others: Vec<(&RigidBody, &Obb)> = others.into_iter().collect();
         let mut stepped = false;
         for k in 0..count {
-            stepped |= self.drive_step(first.wrapping_add(k), terrain, &others);
+            let step = first.wrapping_add(k);
+            stepped |= self.drive_step(step, terrain, &wakes);
         }
         stepped
     }
 
     /// Drives the copy through the player's step `step` (see `step`).
-    fn drive_step(&mut self, step: u32, terrain: &Terrain, others: &[(&RigidBody, &Obb)]) -> bool {
+    fn drive_step(
+        &mut self,
+        step: u32,
+        terrain: &Terrain,
+        wakes: impl Fn(u32) -> Vec<(RigidBody, Obb)>,
+    ) -> bool {
         let input = match self.inputs.get(&step) {
             Some(&input) => {
                 self.scene = input.away;
@@ -884,7 +888,9 @@ impl Shadow {
         let air = if input.away {
             Air::CLEAR
         } else {
-            slipstream::air((&car.body, &car.setup.hull), others.iter().copied())
+            let others = wakes(step);
+            let others = others.iter().map(|(body, hull)| (body, hull));
+            slipstream::air((&car.body, &car.setup.hull), others)
         };
         step_car_in(car, terrain, self.barriers.as_deref(), air, STEP);
         self.recover(terrain);
@@ -1161,14 +1167,14 @@ mod tests {
         // Step 2's input isn't there in time: guessed, without R (the counters of step
         // 1's).
         for tick in 1..=2 {
-            shadow.step(tick, 0.0, &terrain, []);
+            shadow.step(tick, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
         }
         assert!(!shadow.taken());
         // It comes after all, R pressed (counted on in step 3's): pressed in step 3.
         let pressed = DriverInput::default().pressing(Button::Reset, 1);
         shadow.take_inputs(3, &[pressed, pressed], 2, false);
-        shadow.step(3, 0.0, &terrain, []);
+        shadow.step(3, 0.0, &terrain, |_| Vec::new());
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
     }
@@ -1193,7 +1199,7 @@ mod tests {
         let gear = |shadow: &Shadow| shadow.latest().unwrap().drivetrain.selected_gear();
         let first = gear(&shadow);
         for tick in 1..=10 {
-            shadow.step(tick, 0.0, &terrain, []);
+            shadow.step(tick, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
         }
         assert_eq!(gear(&shadow), first + 1);
@@ -1201,7 +1207,7 @@ mod tests {
         shadow.take_inputs(11, &[inputs[9]], 12, false);
         let done = shadow.done();
         for tick in 12..=20 {
-            shadow.step(tick, 0.0, &terrain, []);
+            shadow.step(tick, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
         }
         assert!(
@@ -1287,12 +1293,12 @@ mod tests {
                 ..default()
             };
             shadow.take_inputs(1, &[DriverInput::default()], 0, false);
-            shadow.step(1, 0.0, &terrain, []);
+            shadow.step(1, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
             assert_eq!(shadow.moved, 0);
             shadow.car.as_mut().unwrap().body.velocity.x = f32::NAN;
             shadow.car.as_mut().unwrap().drivetrain.rpm = f32::INFINITY;
-            shadow.step(2, 0.0, &terrain, []);
+            shadow.step(2, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
             let car = shadow.car.as_mut().unwrap();
             assert!(snapshot::sound(car, &mut Vec::new()), "still blown up");
@@ -1332,7 +1338,7 @@ mod tests {
                 ..default()
             };
             shadow.take_inputs(1, &[DriverInput::default()], 0, false);
-            shadow.step(1, 0.0, &terrain, []);
+            shadow.step(1, 0.0, &terrain, |_| Vec::new());
             shadow.finish_step(&terrain);
             assert!(shadow.taken(), "not rescued with {rule:?}");
             let to = shadow.rescue.set_down_at().unwrap();
@@ -1354,7 +1360,7 @@ mod tests {
             ..default()
         };
         shadow.take_inputs(1, &[DriverInput::default()], 0, false);
-        shadow.step(1, 0.0, &terrain, []);
+        shadow.step(1, 0.0, &terrain, |_| Vec::new());
         shadow.finish_step(&terrain);
         assert!(!shadow.taken());
     }

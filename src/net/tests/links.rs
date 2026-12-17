@@ -883,7 +883,10 @@ fn a_car_gone_and_back_in_one_frame_is_made_anew() {
             car,
             tag: Some(crate::net::protocol::NameTag::white("Anna")),
         },
-        ToClient::Cars(vec![(car, state)]),
+        ToClient::Cars {
+            step: 0,
+            cars: vec![(car, state)],
+        },
     ]);
     run(&mut all, 1);
     let seen = remote(all[2]);

@@ -479,6 +479,9 @@ pub struct Connection {
     timeline: Option<(u32, f64)>,
     /// What we've been told of each car (a state may overtake it, or come later).
     known: HashMap<CarId, Known>,
+    /// The cars' states that came lately, as of our steps: the wakes our car meets (see
+    /// `drafting`).
+    wakes: super::drafting::Wakes,
     /// The tints the server says cars have (`ToClient::Tint`), our own car's too.
     pub tints: HashMap<CarId, crate::events::view::Rgba>,
     /// The body models of rigs we've asked the server for (`ToClient::Rig`).
@@ -719,6 +722,7 @@ impl Connection {
             clock: ClockOffset::default(),
             timeline: None,
             known: HashMap::new(),
+            wakes: Default::default(),
             tints: HashMap::new(),
             models_asked: HashSet::new(),
             map: HashMap::new(),
@@ -1149,13 +1153,19 @@ fn receive(
                 known.tag = tag;
                 known.heard = now;
             }
-            ToClient::Cars(states) => {
+            ToClient::Cars { step, cars: states } => {
                 // When they came: read now, not the frame's start, which may be long
                 // before (see `Arrival`): too early a time would make them look as if
                 // they came over quicker than they can, and the clock keeps the quickest
                 // for minutes.
                 let came = arrival.now();
                 for (id, state) in states {
+                    // For our wakes, with the box it was last told to have.
+                    let hull = (connection.known.get(&id)).and_then(|known| {
+                        let looks = known.looks.as_ref().map(|looks| looks.hull);
+                        looks.or(known.rig.as_ref().map(|rig| rig.hull))
+                    });
+                    connection.wakes.keep(step, id, &state, hull);
                     connection.clock.heard(state.time, came);
                     let report = &mut connection.report;
                     report.states += 1;
@@ -1201,6 +1211,7 @@ fn receive(
                         None => fresh.push((id, VecDeque::from([state]))),
                     }
                 }
+                connection.wakes.forget(step);
             }
             ToClient::Tint { car, tint } => match tint {
                 Some(tint) => {
@@ -1804,42 +1815,28 @@ fn place_bodies(
     }
 }
 
-/// In each simulation step, before our car's: the remote cars whose wakes it may meet
-/// (`sim::Wakes`), where they are as the step starts, i.e. as of our step before (the
-/// server drives our step from where every car was after its step before). None while
+/// In each simulation step, before our car's: the cars whose wakes it may meet
+/// (`sim::Wakes`), from the states the server sent a little before (`wakes_at`). None while
 /// our car is a ghost or nobody's at the wheel, as on the server.
 fn find_wakes(
-    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (connection, step): (Res<Connection>, Res<StepInput>),
     mut wakes: ResMut<crate::sim::Wakes>,
     ours: Query<Has<Ghost>, (With<Car>, Without<ServerDriven>)>,
-    remote: SolidCars,
 ) {
     wakes.0.clear();
-    let (Some(last), Some(heard), Ok(false)) = (
-        connection.last_step(),
-        connection.clock.their(super::stamp(&time, &fixed)),
-        ours.single(),
-    ) else {
+    let (Some(last), Ok(false)) = (connection.last_step(), ours.single()) else {
         return;
     };
     if step.input.away {
         return;
     }
-    let others = wakes_at(&connection, last, heard, &remote);
-    wakes.0.extend(others);
+    wakes.0.extend(wakes_at(&connection, last));
 }
 
-/// The remote cars whose wakes our car meets in our step `step` (not ghosts), where they
-/// are as it starts: as of our step before.
-pub(super) fn wakes_at(
-    connection: &Connection,
-    step: u32,
-    heard: f64,
-    remote: &SolidCars,
-) -> impl Iterator<Item = (RigidBody, Obb)> {
-    let before = step.wrapping_sub(1);
-    (others_at(connection, before, heard, remote).into_iter()).map(|(_, body, hull)| (body, hull))
+/// The cars whose wakes our car meets in our step `step`, as the server has them for it
+/// (see `drafting`): the states it sent us `drafting::DELAY` steps before, as they came.
+pub(super) fn wakes_at(connection: &Connection, step: u32) -> Vec<(RigidBody, Obb)> {
+    connection.wakes.at(step, connection.car)
 }
 
 /// How a car moves at some moment.
@@ -2330,6 +2327,7 @@ mod tests {
             motion: Motion::default(),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         }
     }
@@ -2370,6 +2368,7 @@ mod tests {
             motion: Motion::default(),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         };
         let pitch = |at: &Kinematics| maths::asin((at.rotation * Vec3::NEG_Z).y);
@@ -2449,6 +2448,7 @@ mod tests {
             motion: Motion::of(&car),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         };
         // In the air or on its roof, a car doesn't stand on its wheels.
@@ -2504,6 +2504,7 @@ mod tests {
             motion: Motion::default(),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         };
         // 2 m/s, braking at 6 m/s²: stopped after 1/3 s, 0.33 m on.

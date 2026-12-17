@@ -122,6 +122,7 @@ fn state(heli: Option<HeliPose>) -> CarState {
         motion: motion(),
         ghost: true,
         scripted: false,
+        wake: false,
         heli,
     }
 }
@@ -665,7 +666,10 @@ fn samples() -> Vec<Sample> {
     down("Left", ToClient::Left { id: 5 });
     down(
         "Cars",
-        ToClient::Cars(vec![(7, state(None)), (8, state(Some(heli())))]),
+        ToClient::Cars {
+            step: 1234,
+            cars: vec![(7, state(None)), (8, state(Some(heli())))],
+        },
     );
     down(
         "Tag",

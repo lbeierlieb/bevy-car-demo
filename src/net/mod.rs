@@ -8,6 +8,7 @@
 pub mod accounts;
 pub mod client;
 pub mod daytime;
+pub mod drafting;
 #[cfg(any(test, server))]
 pub mod follow;
 pub mod following;

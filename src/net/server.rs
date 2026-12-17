@@ -435,6 +435,9 @@ pub struct Peer {
     /// `follow::run` has looked at it; and whom they watch.
     pub(super) follow_asked: Option<Option<PlayerId>>,
     pub following: Option<(PlayerId, CarId)>,
+    /// The cars' states sent them lately, as their game reads them: the wakes their car
+    /// meets (see `drafting`).
+    pub(super) wakes: super::drafting::Wakes,
 }
 
 /// What a player has been told of a car: its looks' revision, the name it shows and its
@@ -490,6 +493,7 @@ impl Peer {
             trial: None,
             follow_asked: None,
             following: None,
+            wakes: Default::default(),
             bot: Some(bot),
             timed: None,
         }
@@ -732,6 +736,7 @@ fn accept(
             trial: None,
             follow_asked: None,
             following: None,
+            wakes: Default::default(),
             bot: None,
             timed: None,
         });
@@ -1684,9 +1689,10 @@ impl Costs {
 pub struct Contacts(pub Vec<(PlayerId, PlayerId)>);
 
 /// A server step: drives each player's car on the server one step (see `shadow`), in the
-/// wakes of the cars about as the step starts (see `slipstream`: players' and AI drivers'
-/// cars, neither a ghost, the same as they collide, and the traffic, in the same world),
-/// then lets them meet: players' cars push each other (in the same world, neither a
+/// wakes of the cars about (see `slipstream`): a player's in those of the states sent
+/// them a little before (`drafting`, as their game has them), an AI driver's in those of
+/// the cars as the step starts (players' and AI drivers' cars, neither a ghost, the same
+/// as they collide, and the traffic, in the same world); then lets them meet: players' cars push each other (in the same world, neither a
 /// ghost, not in a race without collisions), and push themselves off the traffic, which
 /// moves itself (`traffic::step`) against where the players' cars are (`Visitor`).
 #[allow(clippy::type_complexity)]
@@ -1705,8 +1711,7 @@ fn step_shadows(
     let end = super::stamp(&time, &fixed);
     let (started, mut car_steps) = (Instant::now(), 0);
     let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;
-    // The players' cars as the step starts (as their games have them: see "Server
-    // authority"), each leaving a wake for the others.
+    // The players' cars as the step starts, each leaving a wake for the AI drivers.
     let wakes: Vec<(Entity, Realm, RigidBody, Obb)> = (peers.iter())
         .filter(|(_, peer, ..)| solid(peer))
         .filter_map(|(entity, peer, realm, _)| {
@@ -1722,18 +1727,26 @@ fn step_shadows(
         // The barriers of the race running in its realm, or the fence of the Infected.
         peer.shadow.barriers = rounds.barriers_in(realm, &lines);
         // A ghost meets no wake; players' cars only where they collide.
-        let (ghost, players) = (peer.ghost, rounds.players_collide(realm));
-        let players = (wakes.iter())
-            .filter(|(other, at, ..)| players && *other != entity && *at == realm)
-            .map(|(_, _, body, hull)| (body, hull));
-        let traffic = (traffic.iter())
-            .filter(|(_, at)| Realm::of(*at) == realm)
-            .map(|(car, _)| (&car.body, &car.hull));
-        let others = players.chain(traffic).filter(|_| !ghost);
-        let stepped = peer.shadow.step(tick.0, end, &terrain, others);
-        super::logging::step(&mut peer, stepped);
-        // A drag racer's car is timed at every step.
         let peer = &mut *peer;
+        let stepped = if peer.ghost {
+            peer.shadow.step(tick.0, end, &terrain, |_| Vec::new())
+        } else if peer.bot.is_some() {
+            let players = rounds.players_collide(realm);
+            let players = (wakes.iter())
+                .filter(|(other, at, ..)| players && *other != entity && *at == realm)
+                .map(|(_, _, body, hull)| (body.clone(), *hull));
+            let traffic = (traffic.iter())
+                .filter(|(_, at)| Realm::of(*at) == realm)
+                .map(|(car, _)| (car.body.clone(), car.hull));
+            let others: Vec<_> = players.chain(traffic).collect();
+            peer.shadow.step(tick.0, end, &terrain, |_| others.clone())
+        } else {
+            let wakes = &peer.wakes;
+            peer.shadow
+                .step(tick.0, end, &terrain, |step| wakes.at(step, None))
+        };
+        super::logging::step(peer, stepped);
+        // A drag racer's car is timed at every step.
         if let (true, Some(timed), Some(car)) = (stepped, &mut peer.timed, peer.shadow.latest()) {
             timed.step(car, end);
         }
@@ -1872,6 +1885,8 @@ fn state_of(peer: &Peer, stamp: f64) -> Option<CarState> {
         motion: Motion::of(car),
         ghost: peer.ghost,
         scripted: peer.shadow.taken(),
+        // (Where players collide is `send`'s to say.)
+        wake: !peer.ghost && peer.shadow.car().is_some(),
         heli: peer.shadow.heli(stamp),
     })
 }
@@ -1955,9 +1970,10 @@ fn send(
         .filter(|(peer, _)| now - peer.heard <= FROZEN)
         .filter_map(|(peer, realm)| {
             let state = peer.state?;
+            let wake = state.wake && rounds.players_collide(Realm::of(realm));
             Some(Car {
                 id: peer.car,
-                state,
+                state: CarState { wake, ..state },
                 looks: Ok(peer.looks.clone()?),
                 revision: peer.revision,
                 // In an event's round, everyone shows their name (an AI driver's marked).
@@ -1995,6 +2011,7 @@ fn send(
                 motion: *motion,
                 ghost: false,
                 scripted: false,
+                wake: true,
                 heli: None,
             },
             looks,
@@ -2048,6 +2065,8 @@ fn send(
             MapPlayers::Everyone
         };
         let peer = &mut *peer;
+        // The step of theirs these states are as of (see `drafting`).
+        let step = peer.shadow.done();
         let (cx, cz) = cell(own_position);
         let mut states = Vec::new();
         let mut messages = Vec::new();
@@ -2097,6 +2116,17 @@ fn send(
                     if now >= told.due {
                         states.push((car.id, car.state));
                         told.due = due_after(distance);
+                        // What their game will have of it for their wakes.
+                        let hull = match &car.looks {
+                            Ok(looks) => looks.hull,
+                            Err(rig) => rig.hull,
+                        };
+                        if !ours
+                            && peer.bot.is_none()
+                            && let Some(sent) = car.state.as_sent()
+                        {
+                            peer.wakes.keep(step, car.id, &sent, Some(hull));
+                        }
                     }
                 }
             }
@@ -2121,9 +2151,10 @@ fn send(
         for message in &messages {
             peer.tell(message);
         }
-        for message in ToClient::cars(&states) {
+        for message in ToClient::cars(step, &states) {
             peer.tell(&message);
         }
+        peer.wakes.forget(step);
 
         if map_due {
             let shown: Vec<MapPlayer> = (cars.iter())

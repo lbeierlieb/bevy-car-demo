@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 223;
+pub const PROTOCOL: u32 = 224;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -204,8 +204,12 @@ pub enum ToClient {
         rig: Box<Rig>,
     },
     /// Where cars are and how they move, all as of one time (made by `ToClient::cars`;
-    /// sent as `Stamped`).
-    Cars(Vec<(CarId, CarState)>),
+    /// sent as `Stamped`), and as of which step of the player's (the latest the server
+    /// had driven their car through: what their wakes go by, see `net::drafting`).
+    Cars {
+        step: u32,
+        cars: Vec<(CarId, CarState)>,
+    },
     /// The name a car shows over it from now on, or none.
     Tag {
         car: CarId,
@@ -372,7 +376,7 @@ impl ToClient {
     pub fn reliable(&self) -> bool {
         !matches!(
             self,
-            ToClient::Cars(_)
+            ToClient::Cars { .. }
                 | ToClient::Map(_)
                 | ToClient::Pings(_)
                 | ToClient::Heli(_)
@@ -381,21 +385,27 @@ impl ToClient {
         )
     }
 
-    /// `Cars` messages of `states` (in their order): a message for each run of states of
-    /// one time, each split to fit `CARS_BYTES`.
-    pub fn cars(states: &[(CarId, CarState)]) -> Vec<ToClient> {
+    /// `Cars` messages of `states` (in their order) as of the player's step `step`: a
+    /// message for each run of states of one time, each split to fit `CARS_BYTES`.
+    pub fn cars(step: u32, states: &[(CarId, CarState)]) -> Vec<ToClient> {
         let mut messages = Vec::new();
         let (mut start, mut bytes) = (0, CARS_HEADER);
         for (i, (_, state)) in states.iter().enumerate() {
             let length = state.wire_len();
             if i > start && (bytes + length > CARS_BYTES || state.time != states[start].1.time) {
-                messages.push(ToClient::Cars(states[start..i].to_vec()));
+                messages.push(ToClient::Cars {
+                    step,
+                    cars: states[start..i].to_vec(),
+                });
                 (start, bytes) = (i, CARS_HEADER);
             }
             bytes += length;
         }
         if start < states.len() {
-            messages.push(ToClient::Cars(states[start..].to_vec()));
+            messages.push(ToClient::Cars {
+                step,
+                cars: states[start..].to_vec(),
+            });
         }
         messages
     }
@@ -404,8 +414,8 @@ impl ToClient {
 /// The most bytes of a `Cars` message: what a datagram holds (`MAX_DATAGRAM`, 1200, less
 /// QUIC's and WebTransport's headers), with a margin; a longer one would go on the stream.
 pub const CARS_BYTES: usize = 1100;
-/// A `Cars` message's bytes before its states: the tag, the time, how many.
-const CARS_HEADER: usize = 1 + 8 + 1;
+/// A `Cars` message's bytes before its states: the tag, the step, the time, how many.
+const CARS_HEADER: usize = 1 + 4 + 8 + 1;
 /// A state's bytes in a `Cars` message (`CarState::wire_len`): its car's id and the state
 /// without a helicopter; one adds `HELI_BYTES`.
 const STATE_BYTES: usize = 4 + 12 + 8 + 8 + 8 + 4 * 6 + 10 + 2;
@@ -429,6 +439,9 @@ pub struct CarState {
     /// game does changes where it goes, so games show it as it went, a little late
     /// (between states), rather than guessing ahead.
     pub scripted: bool,
+    /// It leaves a wake for the cars near (see `net::drafting`): not a ghost, and not a
+    /// player's car where players don't collide.
+    pub wake: bool,
     /// The rescue helicopter that's coming for the car, carrying it or flying off (its
     /// time on the same clock as the state's).
     pub heli: Option<HeliPose>,
@@ -508,7 +521,7 @@ tagged!(ToClient {
     2 => Joined { id, name, ai },
     3 => Left { id },
     4 => Looks { car, looks },
-    5 => Cars(cars as Stamped),
+    5 => Cars { step, cars as Stamped },
     6 => Tag { car, tag },
     7 => Map(players),
     8 => Pings(pings),
@@ -628,17 +641,28 @@ const TURBO_STEP: f32 = 1.0;
 const DIVERTED_STEP: f32 = 1.0 / 4096.0;
 
 // A state's flags (`put_packed`): the lamps' and the horn's bits (`Lamps::bits`, five),
-// a flat tire's (a bit each) from bit 8, then whether it's a ghost, scripted, has a
+// whether it leaves a wake, a flat tire's (a bit each) from bit 8, then whether it's a ghost, scripted, has a
 // helicopter and that helicopter has it hooked.
 const LAMP_BITS: u16 = 0b1_1111;
+const WAKE_BIT: u16 = 5;
 const FLAT_BIT: u16 = 8;
 const GHOST_BIT: u16 = 12;
 const SCRIPTED_BIT: u16 = 13;
 const HELI_BIT: u16 = 14;
 const HOOKED_BIT: u16 = 15;
-const UNUSED_BITS: u16 = 0b1110_0000;
+const UNUSED_BITS: u16 = 0b1100_0000;
 
 impl CarState {
+    /// As a game reads it from a `Cars` message (at the resolutions of `put_packed`): what
+    /// the server keeps of what it sent for the wakes (see `net::drafting`); none if the
+    /// game couldn't read it either.
+    #[cfg(any(test, server))]
+    pub fn as_sent(&self) -> Option<Self> {
+        let mut bytes = Vec::with_capacity(self.wire_len());
+        self.put_packed(&mut bytes);
+        Self::get_packed(&mut Reader::new(&bytes), self.time)
+    }
+
     /// Its bytes in a `Cars` message, its car's id's with them.
     pub fn wire_len(&self) -> usize {
         STATE_BYTES + if self.heli.is_some() { HELI_BYTES } else { 0 }
@@ -676,6 +700,7 @@ impl CarState {
         bits.put(out);
         flags |= u16::from(self.ghost) << GHOST_BIT
             | u16::from(self.scripted) << SCRIPTED_BIT
+            | u16::from(self.wake) << WAKE_BIT
             | u16::from(self.heli.is_some()) << HELI_BIT
             | u16::from(self.heli.is_some_and(|heli| heli.hooked)) << HOOKED_BIT;
         flags.put(out);
@@ -747,6 +772,7 @@ impl CarState {
             },
             ghost: flag(GHOST_BIT),
             scripted: flag(SCRIPTED_BIT),
+            wake: flag(WAKE_BIT),
             heli,
         })
     }
@@ -1072,6 +1098,7 @@ mod tests {
             },
             ghost: x(1.0) > 0.0,
             scripted: x(1.0) > 0.0,
+            wake: !n.is_multiple_of(3),
             heli: n.is_multiple_of(3).then(|| HeliPose {
                 time: 1234.567 + f64::from(n),
                 position: Vec3::new(x(6000.0), 50.0 + x(30.0), x(6000.0)),
@@ -1131,7 +1158,10 @@ mod tests {
         near(a.diverted, b.diverted, DIVERTED_STEP, "diverted");
         assert_eq!((a.running, a.dead, a.cut), (b.running, b.dead, b.cut));
         assert_eq!(sent.motion.lamps, read.motion.lamps);
-        assert_eq!((sent.ghost, sent.scripted), (read.ghost, read.scripted));
+        assert_eq!(
+            (sent.ghost, sent.scripted, sent.wake),
+            (read.ghost, read.scripted, read.wake)
+        );
         assert_eq!(sent.heli.is_some(), read.heli.is_some());
         if let (Some(a), Some(b)) = (sent.heli, read.heli) {
             assert_eq!(
@@ -1147,16 +1177,21 @@ mod tests {
     fn a_state_is_small_and_read_within_its_resolutions() {
         for n in 0..200 {
             let state = odd_state(n);
-            let message = ToClient::Cars(vec![(7, state)]);
+            let message = ToClient::Cars {
+                step: n,
+                cars: vec![(7, state)],
+            };
             let bytes = encode(&message);
             assert_eq!(bytes.len(), CARS_HEADER + state.wire_len());
-            let Some(ToClient::Cars(read)) = decode::<ToClient>(&bytes) else {
+            let Some(ToClient::Cars { step, cars: read }) = decode::<ToClient>(&bytes) else {
                 panic!("didn't read back");
             };
-            assert_eq!(read[0].0, 7);
+            assert_eq!((step, read[0].0), (n, 7));
             as_sent(&state, &read[0].1);
+            // As the server keeps it, the same.
+            assert_eq!(state.as_sent(), Some(read[0].1));
             // Read and written again, the same bytes.
-            assert_eq!(encode(&ToClient::Cars(read)), bytes);
+            assert_eq!(encode(&ToClient::Cars { step, cars: read }), bytes);
         }
         assert_eq!(STATE_BYTES, 76);
         assert_eq!(HELI_BYTES, 36);
@@ -1175,6 +1210,7 @@ mod tests {
             motion: Motion::default(),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         };
         assert_eq!(decode::<CarState>(&encode(&state)), Some(state));
@@ -1191,12 +1227,12 @@ mod tests {
                 heli.time = state.time;
             }
         }
-        let messages = ToClient::cars(&states);
+        let messages = ToClient::cars(9, &states);
         let mut read = Vec::new();
         for message in &messages {
             let bytes = encode(message);
             assert!(bytes.len() <= CARS_BYTES, "{} bytes", bytes.len());
-            let Some(ToClient::Cars(cars)) = decode::<ToClient>(&bytes) else {
+            let Some(ToClient::Cars { step: 9, cars }) = decode::<ToClient>(&bytes) else {
                 panic!("didn't read back");
             };
             assert!(cars.iter().all(|(_, state)| state.time == cars[0].1.time));
@@ -1207,7 +1243,7 @@ mod tests {
             assert_eq!(id, read_id);
             as_sent(sent, read);
         }
-        assert!(ToClient::cars(&[]).is_empty());
+        assert!(ToClient::cars(9, &[]).is_empty());
     }
 
     /// A `Cars` message cut short or with bytes changed is refused or read as some state,
@@ -1222,7 +1258,10 @@ mod tests {
                 heli.time = 5.0;
             }
         }
-        let bytes = encode(&ToClient::Cars(states));
+        let bytes = encode(&ToClient::Cars {
+            step: 9,
+            cars: states,
+        });
         for end in 0..bytes.len() {
             assert_eq!(decode::<ToClient>(&bytes[..end]), None, "cut at {end}");
         }
@@ -1234,7 +1273,7 @@ mod tests {
                 let at = (random.unit() * damaged.len() as f32) as usize % damaged.len();
                 damaged[at] = (random.unit() * 256.0) as u8;
             }
-            let Some(ToClient::Cars(cars)) = decode::<ToClient>(&damaged) else {
+            let Some(ToClient::Cars { cars, .. }) = decode::<ToClient>(&damaged) else {
                 continue;
             };
             read += 1;
@@ -1270,12 +1309,14 @@ mod tests {
             motion: Motion::of(&car),
             ghost: false,
             scripted: false,
+            wake: true,
             heli: None,
         };
-        let header = encode(&ToClient::Cars(vec![])).len();
-        let one = encode(&ToClient::Cars(vec![(7, state)])).len() - header;
+        let cars = |cars| encode(&ToClient::Cars { step: 0, cars }).len();
+        let header = cars(vec![]);
+        let one = cars(vec![(7, state)]) - header;
         let states: Vec<_> = (0..16).map(|i| (1000 + i, state)).collect();
-        let messages: Vec<usize> = (ToClient::cars(&states).iter())
+        let messages: Vec<usize> = (ToClient::cars(0, &states).iter())
             .map(|message| encode(message).len())
             .collect();
         let total: usize = messages.iter().sum();

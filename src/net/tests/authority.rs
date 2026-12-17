@@ -776,8 +776,9 @@ fn a_horn_held_is_heard_by_the_server_and_other_players() {
 /// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (`beside`:
 /// level alongside her, half a metre between them; in another realm with `apart`): for
 /// `frames` frames each holding the speed, steering straight. After it: the air Anna's
-/// car met on the server (from where the cars were) and in her game's last step
-/// (`sim::AirMet`, from where the cars were as it started), the distance between their
+/// car meets where the server has the cars now (its wakes come from states a little
+/// before, `net::drafting`, much the same holding the speed) and in her game's last step
+/// (`sim::AirMet`), the distance between their
 /// middles (m), how many of the server's states corrected her car of how many compared
 /// and the farthest correction (m), and her speed on the server and in her game (m/s).
 fn draft(
@@ -861,7 +862,8 @@ fn a_car_in_a_wake_is_towed_on_the_server_and_in_its_game_alike() {
     assert!(drag[0] < 0.92 && drag[1] < 0.92, "{drag:?}");
     assert!((drag[0] - drag[1]).abs() < 0.01, "{drag:?}");
     assert!(compared >= 20, "{compared} compared");
-    assert!(farthest < 0.01, "corrected by up to {farthest} m");
+    // (The wakes come from what both sides have to the bit: see `net::drafting`.)
+    assert_eq!(corrected, 0, "corrected by up to {farthest} m");
     assert!((speeds[0] - speeds[1]).abs() < 1.0, "{speeds:?}");
 }
 
@@ -878,7 +880,8 @@ fn a_car_alongside_pulls_on_the_server_and_in_its_game_alike() {
     assert!(pull[0] > 0.005 && pull[1] > 0.005, "{pull:?}");
     assert!((pull[0] - pull[1]).abs() < 0.2 * pull[0], "{pull:?}");
     assert!(compared >= 20, "{compared} compared");
-    assert!(farthest < 0.01, "corrected by up to {farthest} m");
+    // (The wakes come from what both sides have to the bit: see `net::drafting`.)
+    assert_eq!(corrected, 0, "corrected by up to {farthest} m");
 }
 
 #[test]

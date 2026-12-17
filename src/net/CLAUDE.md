@@ -112,7 +112,7 @@ parameters, purchases).
   server))` (see "Apps" in the root note).
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a
   differing state and drives the kept steps after it again, meeting the remote cars as of
-  each step (`others_at`, `meet_again`), and in their wakes as the step started
+  each step (`others_at`, `meet_again`), and in the wakes the server has for the step
   (`wakes_at`; see "Drafting").
   A move is taken up whatever step it's for and
   isn't a correction. No reconciling while `away` (a shop's scene) unless moved: there
@@ -166,15 +166,25 @@ parameters, purchases).
   `server::Contacts` (the car hunt reads them). The game still pushes its car off remote
   cars, as its prediction.
 - **Drafting** (see "Slipstream" in `src/sim/CLAUDE.md`) is worked out on both sides
-  from the same cars, never sent (a factor from the server would lag a round trip): the
-  server's `step_shadows` collects every car's body and box as the step starts (players'
-  where they collide, AI drivers', traffic; none for a ghost, only the same realm) and
-  `Shadow::step` steps each car in their wakes; the game fills `sim::Wakes` with the solid
-  remote cars as of the step before (`find_wakes`, `wakes_at`; empty while a ghost or
-  away) and `reconcile` does the same for each step it drives again. Keep the two sides'
-  lists alike: a car counted on one side only is a steady correction. The only error left
-  is the remote cars' dead reckoning (corrections of a few mm, `draft` in
-  `net/tests/authority.rs`).
+  from data both have to the bit (`drafting.rs`), never sent as a factor (that would lag
+  a round trip): a player's step `step` meets the wakes of the other cars' states the
+  server sent that player `drafting::DELAY` steps before, carried on straight to the
+  step. Each `ToClient::Cars` says which step of the player's it's as of
+  (`Shadow::done`); the server keeps what it sent each player as the game reads it
+  (`Peer::wakes`, `CarState::as_sent`, with the box of the looks sent), the game what
+  came (`Connection::wakes`, with the box it was told); `step_shadows` and the game
+  (`find_wakes`, `reconcile`'s replays) both ask `Wakes::at`. Whether a car leaves a
+  wake is the server's word in its state (`CarState::wake`: not a ghost, driven, players'
+  cars only where they collide); our own car meets none while a ghost or away, as on the
+  server. Rules:
+  - Never dead reckoning, the remote cars' clock or anything else only one side has in
+    the wakes: any difference is a correction every state while a car is in range.
+  - `DELAY` covers the way there and back, the inputs' margin and a frame (its doc); a
+    state that comes later, or not at all (the last kept within `drafting::STALE`
+    stands in), costs a correction when the server's word for that step comes.
+  - AI drivers' cars (nobody predicts them) meet the other cars as the step starts.
+  - `draft` in `net/tests/authority.rs` holds no correction behind or beside a car over
+    a 100 ms way.
 - **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued, away,
   stopped on a shop's or event's marker until off it (normal world only), in a lobby; a
   ghost stays one while it overlaps a car. The game decides its own `Ghost` for its
