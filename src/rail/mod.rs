@@ -252,9 +252,30 @@ impl Railway {
 
     /// The trains at `time` on the server's clock, its game clock `clock`.
     pub fn trains(&self, terrain: &Terrain, clock: &GameClock, time: f64) -> Vec<Train> {
+        self.each_train(terrain, clock, time).collect()
+    }
+
+    /// The same one by one (nothing gathered).
+    pub fn each_train<'a>(
+        &'a self,
+        terrain: &'a Terrain,
+        clock: &'a GameClock,
+        time: f64,
+    ) -> impl Iterator<Item = Train> + 'a {
         (terrain.rail_lines.iter().zip(&self.timetables).enumerate())
-            .map(|(i, (line, timetable))| Train::at(i, line, timetable, clock, time))
-            .collect()
+            .map(move |(i, (line, timetable))| Train::at(i, line, timetable, clock, time))
+    }
+
+    /// The train on the map's line `index` at `time`, as `trains` has it.
+    pub fn train(
+        &self,
+        terrain: &Terrain,
+        clock: &GameClock,
+        time: f64,
+        index: usize,
+    ) -> Option<Train> {
+        let (line, timetable) = (terrain.rail_lines.get(index)?, self.timetables.get(index)?);
+        Some(Train::at(index, line, timetable, clock, time))
     }
 
     /// The level crossings closed at `time`: the train on or over them, or coming within
@@ -536,7 +557,7 @@ mod tests {
             };
             let body = body(&line, pose);
             step_car(&mut car, &terrain, STEP);
-            push_off(&mut car, [(&body, &hull)], STEP);
+            push_off(&mut car, [(&body, &hull)], STEP, |_, _, _, _| {});
             // (Once a passing train has gone by, the way is clear.)
             if (car.body.position.x - body.position.x).abs() < LENGTH / 2.0 - 3.0 {
                 farthest = farthest.max(-car.body.position.z);

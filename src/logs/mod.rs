@@ -501,13 +501,11 @@ impl Recorder {
         Some(recorder)
     }
 
+    /// A sample (as `Log::push` takes one, read straight into the log).
     fn sample(&mut self, car: &Car, rollers: Option<f32>) {
-        let channels = self.log.channels.clone();
-        (self.log).push(
-            channels
-                .into_iter()
-                .map(|channel| read(car, channel, rollers)),
-        );
+        let Log { channels, values } = &mut self.log;
+        let read = |&channel: &Channel| pack(channel, read(car, channel, rollers));
+        values.extend(channels.iter().map(read));
     }
 
     /// The car was driven a step: a sample when one's due. False once the log is full

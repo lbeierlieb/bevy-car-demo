@@ -2347,6 +2347,9 @@ fn haunt(
 pub(super) type SolidCars<'w, 's> =
     Query<'w, 's, (&'static RemoteCar, &'static Bulk), Without<Ghost>>;
 
+/// What our car meets: remote cars or trains, with their boxes.
+type Met = Vec<(CarId, RigidBody, Obb)>;
+
 /// Our car pushes itself off the remote cars it runs into. Those aren't moved for
 /// good (the other player's game pushes theirs off ours, the server its traffic), but are
 /// taken to move as pushed until the server's word shows how they did (`Kick`). Ghosts,
@@ -2356,28 +2359,32 @@ fn push_off_remote_cars(
     (connection, terrain, railway): (Res<Connection>, Res<Terrain>, Option<Res<Railway>>),
     mut cars: Query<&mut Car, (Without<Ghost>, Without<ServerDriven>)>,
     mut remote: Query<(&mut RemoteCar, &Bulk), Without<Ghost>>,
+    mut met: Local<(Met, Met)>,
 ) {
     let dt = time.delta_secs();
-    let others: Vec<(CarId, RigidBody, Obb)> = (remote.iter())
-        .filter_map(|(car, bulk)| Some((car.id, car.body.clone()?, bulk.hull)))
-        .collect();
+    let (others, trains) = &mut *met;
+    others.clear();
+    others.extend(
+        (remote.iter()).filter_map(|(car, bulk)| Some((car.id, car.body.clone()?, bulk.hull))),
+    );
     // The trains, as the server meets them (a step's length: `pace` stretches ours).
     if let (Some(step), Some(railway), Ok(mut car)) = (
         connection.last_step(),
         railway.as_deref(),
         cars.single_mut(),
     ) {
-        let trains = trains_at(&connection, &terrain, railway, step);
-        for touch in push_off(&mut car, &trains, sim::STEP) {
+        trains.clear();
+        trains_at(&connection, &terrain, railway, step, trains);
+        push_off(&mut car, trains, sim::STEP, |car, touch| {
             car.knocks += touch.impulse / car.body.mass;
-        }
+        });
     }
     if let Ok(mut car) = cars.single_mut() {
-        for touch in push_off(&mut car, &others, dt) {
+        push_off(&mut car, others, dt, |car, touch| {
             car.knocks += touch.impulse / car.body.mass;
             let Some((mut other, _)) = remote.iter_mut().find(|(other, _)| other.id == touch.id)
             else {
-                continue;
+                return;
             };
             let kick = Kick {
                 time: other.met,
@@ -2389,7 +2396,7 @@ fn push_off_remote_cars(
                 body.velocity += kick.velocity;
                 body.angular_velocity += kick.angular_velocity;
             }
-        }
+        });
     }
 }
 
@@ -2403,20 +2410,24 @@ struct Touch {
 }
 
 /// Pushes `car` off the `others` (bodies with their boxes) it runs into, which aren't
-/// moved: which it touched, and how.
-fn push_off(car: &mut Car, others: &[(CarId, RigidBody, Obb)], dt: f32) -> Vec<Touch> {
+/// moved: `touched` is told which it touched, and how, in order.
+fn push_off(
+    car: &mut Car,
+    others: &[(CarId, RigidBody, Obb)],
+    dt: f32,
+    mut touched: impl FnMut(&mut Car, Touch),
+) {
     let bodies = others.iter().map(|(_, body, hull)| (body, hull));
-    (sim::push_off(car, bodies, dt).into_iter())
-        .map(|(i, impulse, body)| {
-            let (id, before, _) = &others[i];
-            Touch {
-                id: *id,
-                impulse,
-                velocity: body.velocity - before.velocity,
-                angular_velocity: body.angular_velocity - before.angular_velocity,
-            }
-        })
-        .collect()
+    sim::push_off(car, bodies, dt, |car, i, impulse, body| {
+        let (id, before, _) = &others[i];
+        let touch = Touch {
+            id: *id,
+            impulse,
+            velocity: body.velocity - before.velocity,
+            angular_velocity: body.angular_velocity - before.angular_velocity,
+        };
+        touched(car, touch);
+    });
 }
 
 /// The remote cars our car runs into in our step `step` (not ghosts), where they are as
@@ -2440,26 +2451,25 @@ pub(super) fn others_at(
 const TRAIN: CarId = CarId::MAX;
 
 /// The trains in our step `step`, where the server has them then (see `crate::rail`):
-/// solid as the remote cars, but never pushed.
+/// solid as the remote cars, but never pushed. Added to `out`.
 pub(super) fn trains_at(
     connection: &Connection,
     terrain: &Terrain,
     railway: &Railway,
     step: u32,
-) -> Vec<(CarId, RigidBody, Obb)> {
+    out: &mut Vec<(CarId, RigidBody, Obb)>,
+) {
     let (Some(clock), Some(time)) = (connection.server_clock, connection.step_time(step)) else {
-        return Vec::new();
+        return;
     };
     let hull = crate::rail::Train::hull();
-    (railway.trains(terrain, &clock, time).into_iter())
-        .map(|train| (TRAIN, train.body, hull))
-        .collect()
+    out.extend((railway.each_train(terrain, &clock, time)).map(|train| (TRAIN, train.body, hull)));
 }
 
 /// The end of a step driven again: `car` meets the remote cars (`others_at` the step).
 /// Nothing's heard of it: the crashes were heard as it was first driven.
 pub(super) fn meet_again(car: &mut Car, others: &[(CarId, RigidBody, Obb)]) {
-    push_off(car, others, sim::STEP);
+    push_off(car, others, sim::STEP, |_, _| {});
 }
 
 #[cfg(test)]

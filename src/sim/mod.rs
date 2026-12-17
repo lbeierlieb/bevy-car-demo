@@ -137,14 +137,15 @@ pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) -> bool {
 }
 
 /// Pushes `car` off the `others` (bodies with their boxes, not placed), which aren't
-/// moved: for each it touched, its place in `others`, the impulse (N·s) and a copy of its
-/// body as the push left it. The car's knocks are the caller's.
+/// moved: `touched` is told of each it touched (in order) with the car, its place in
+/// `others`, the impulse (N·s) and a copy of its body as the push left it. The car's
+/// knocks are the caller's.
 pub fn push_off<'a>(
     car: &mut Car,
     others: impl IntoIterator<Item = (&'a RigidBody, &'a Obb)>,
     dt: f32,
-) -> Vec<(usize, f32, RigidBody)> {
-    let mut touched = Vec::new();
+    mut touched: impl FnMut(&mut Car, usize, f32, RigidBody),
+) {
     let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
     for (i, (body, other)) in others.into_iter().enumerate() {
         let other = other.placed(body.position, body.rotation);
@@ -152,10 +153,9 @@ pub fn push_off<'a>(
             let mut body = body.clone();
             let impulse =
                 collision::resolve(&mut car.body, Some(&mut body), &[contact], OBSTACLE, dt);
-            touched.push((i, impulse, body));
+            touched(car, i, impulse, body);
         }
     }
-    touched
 }
 
 /// How far a wheel's hub moves against the body within a chassis step (m), at most: more
@@ -189,6 +189,8 @@ thread_local! {
     /// The wheels' `GroundNear`s of the car steps on this thread, refilled each step
     /// (their buffers kept, so a step allocates none once they've grown).
     static GROUNDS: std::cell::Cell<[GroundNear; 4]> = std::cell::Cell::default();
+    /// The body's contacts with the ground and the obstacles in a car step, the same way.
+    static CONTACTS: std::cell::Cell<Vec<collision::Contact>> = std::cell::Cell::default();
 }
 
 /// A step of `car` alone in the air, among the map's houses and trees only.
@@ -341,7 +343,8 @@ pub fn step_car_in(
     body.integrate_velocity(dt);
     // The body's box against the ground, then against houses and trees, before it moves.
     let hull = setup.hull.placed(body.position, body.rotation);
-    let mut contacts = Vec::new();
+    let mut contacts = CONTACTS.take();
+    contacts.clear();
     collision::ground_contacts(&hull, |p| terrain.ground_under(p), &mut contacts);
     let mut touched = !contacts.is_empty();
     *knocks += collision::resolve(body, None, &contacts, GROUND, dt) / body.mass;
@@ -352,6 +355,7 @@ pub fn step_car_in(
     }
     touched |= !contacts.is_empty();
     *knocks += collision::resolve(body, None, &contacts, OBSTACLE, dt) / body.mass;
+    CONTACTS.set(contacts);
     // After a hard hit the spin stays held (whatever spins it up in the air) until the car
     // is back on its wheels for a while with its body touching nothing.
     if body.wreck > 0.0 {

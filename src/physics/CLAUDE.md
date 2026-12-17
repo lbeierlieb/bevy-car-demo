@@ -289,6 +289,11 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     steps). The game steps only its own car and pushes it off the others as the server has
     them (`sim::push_off`, `client::push_off_remote_cars`).
   - Impulses go between `RigidBody::integrate_velocity` and `integrate_position`.
+  - A car step (and every replayed one) allocates nothing once its buffers have grown:
+    their lists are kept a thread (`sim::GROUNDS`, the body's contacts, `resolve`'s,
+    `Obstacles::each_near`'s, which the step uses in place of `near`), or the caller's
+    (the trains and remote cars met, `sim::push_off` handing each touch to a closure).
+    Keep new per-step lists that way.
   - **No contact makes energy** (`collision::resolve`, traffic's wrecks too): velocities
     only stop the approach; overlaps are pushed out by moving the bodies, never by leaving
     a parting speed in them. The gyroscopic term is integrated implicitly

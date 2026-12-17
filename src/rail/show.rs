@@ -96,9 +96,8 @@ fn show(
         *made = Some(wanted);
         return;
     }
-    let placed = railway.trains(&terrain, &clock, time);
     for (_, mut shown, mut transform) in &mut trains {
-        if let Some(train) = placed.get(shown.line) {
+        if let Some(train) = railway.train(&terrain, &clock, time, shown.line) {
             let speed = train.pose.speed.abs();
             if shown.speed != speed {
                 shown.speed = speed;

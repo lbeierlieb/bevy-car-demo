@@ -157,16 +157,22 @@ pub fn sound<T: Snapshot>(value: &mut T, out: &mut Vec<u8>) -> bool {
 /// Loads all of `bytes` into `value`; false (and `value` as it was) if they're malformed
 /// or there are bytes left over.
 pub fn load<T: Snapshot>(value: &mut T, bytes: &[u8]) -> bool {
-    let before = save(value);
-    let mut r = Reader::new(bytes);
-    if value.load(&mut r).is_some() && r.done() {
-        return true;
+    thread_local! {
+        /// The value as it was, kept for the next load (its room reused).
+        static BEFORE: std::cell::Cell<Vec<u8>> = std::cell::Cell::default();
     }
-    // (A value's own state always loads.)
-    let mut r = Reader::new(&before);
-    let restored = value.load(&mut r).is_some() && r.done();
-    debug_assert!(restored, "a state saved couldn't be loaded back");
-    false
+    let mut before = BEFORE.take();
+    save_into(value, &mut before);
+    let mut r = Reader::new(bytes);
+    let loaded = value.load(&mut r).is_some() && r.done();
+    if !loaded {
+        // (A value's own state always loads.)
+        let mut r = Reader::new(&before);
+        let restored = value.load(&mut r).is_some() && r.done();
+        debug_assert!(restored, "a state saved couldn't be loaded back");
+    }
+    BEFORE.set(before);
+    loaded
 }
 
 /// `car` saved and loaded into a car of its build elsewhere drives on as it does, to the

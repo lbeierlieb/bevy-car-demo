@@ -1782,9 +1782,9 @@ fn step_shadows(
                 .filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
                 .map(|(other, _)| (&other.body, &other.hull))
                 .chain(trains.iter().map(|train| (&train.body, &train_hull)));
-            for (_, impulse, _) in crate::sim::push_off(car, near, crate::sim::STEP) {
+            crate::sim::push_off(car, near, crate::sim::STEP, |car, _, impulse, _| {
                 car.knocks += impulse / car.body.mass;
-            }
+            });
         }
         let finish = Instant::now();
         peer.shadow.finish_step(&terrain);

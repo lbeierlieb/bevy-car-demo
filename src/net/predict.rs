@@ -389,7 +389,7 @@ pub fn reconcile(
             let others = &mut scratch.others;
             others_at(&connection, (*step, heard), &remote, others);
             if let Some(railway) = railway.as_deref() {
-                others.extend(trains_at(&connection, &terrain, railway, *step));
+                trains_at(&connection, &terrain, railway, *step, others);
             }
             meet_again(&mut car, others);
         }

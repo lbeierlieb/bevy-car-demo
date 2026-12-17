@@ -249,9 +249,9 @@ fn recording(
     let running = (dyno.recorder.as_ref())
         .map(|recorder| recorder.log.seconds())
         .or_else(|| recorded(&connection, now));
-    let server =
-        (connection.logging.said.as_ref()).map(|text| (text.clone(), connection.logging_at));
-    let said = [server, said.0.clone()]
+    let server = (connection.logging.said.as_deref()).map(|text| (text, connection.logging_at));
+    let here = (said.0.as_ref()).map(|(text, at)| (text.as_str(), *at));
+    let said = [server, here]
         .into_iter()
         .flatten()
         .filter(|(_, at)| now - at < SAID_FOR)

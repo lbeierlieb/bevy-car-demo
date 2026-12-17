@@ -273,27 +273,30 @@ pub fn resolve(
     let before = energy(body, &other);
     let was = Motion::of(body);
     let other_was = other.as_deref().map(Motion::of);
-    let mut pending: Vec<Pending> = contacts
-        .iter()
-        .map(|&contact| {
-            let approach = relative(body, &other, contact.point).dot(contact.normal);
-            let bounce = if approach < -BOUNCE_SPEED {
-                -surface.restitution * approach
-            } else {
-                0.0
-            };
-            // Pushing out what overlaps, a share per step.
-            let push = CORRECTION * (contact.depth - SLOP).max(0.0) / dt;
-            Pending {
-                contact,
-                target: bounce,
-                normal_impulse: 0.0,
-                friction_impulse: Vec3::ZERO,
-                push: push.min(2.0),
-                push_impulse: 0.0,
-            }
-        })
-        .collect();
+    thread_local! {
+        /// The contacts being resolved, kept (a step allocates none once grown).
+        static PENDING: std::cell::Cell<Vec<Pending>> = std::cell::Cell::default();
+    }
+    let mut pending = PENDING.take();
+    pending.clear();
+    pending.extend(contacts.iter().map(|&contact| {
+        let approach = relative(body, &other, contact.point).dot(contact.normal);
+        let bounce = if approach < -BOUNCE_SPEED {
+            -surface.restitution * approach
+        } else {
+            0.0
+        };
+        // Pushing out what overlaps, a share per step.
+        let push = CORRECTION * (contact.depth - SLOP).max(0.0) / dt;
+        Pending {
+            contact,
+            target: bounce,
+            normal_impulse: 0.0,
+            friction_impulse: Vec3::ZERO,
+            push: push.min(2.0),
+            push_impulse: 0.0,
+        }
+    }));
     for _ in 0..ITERATIONS {
         for p in &mut pending {
             let Contact { point, normal, .. } = p.contact;
@@ -387,7 +390,9 @@ pub fn resolve(
     }
     #[cfg(test)]
     log::record(before, energy(body, &other), contacts);
-    kept * pending.iter().map(|p| p.normal_impulse).sum::<f32>()
+    let impulse = kept * pending.iter().map(|p| p.normal_impulse).sum::<f32>();
+    PENDING.set(pending);
+    impulse
 }
 
 /// Holds `body`'s spin under `MAX_SPIN` while it's a wreck (see `RigidBody::wreck`).
@@ -866,45 +871,89 @@ impl Obstacles {
         own.chain(parked.into_iter().flatten())
     }
 
+    /// `near`'s obstacles, in the same order, each handed to `each`: gathered in this
+    /// thread's buffers (kept, so a car step allocates none once they've grown).
+    pub fn each_near(&self, center: Vec2, reach: f32, mut each: impl FnMut(&Upright)) {
+        /// A grid's places, and a tiled grid's keys, tiles and places.
+        type Gathered = (Vec<u32>, Vec<(u64, u32, u32)>);
+        thread_local! {
+            static GATHERED: std::cell::Cell<Gathered> = std::cell::Cell::default();
+        }
+        let (mut seen, mut found) = GATHERED.take();
+        if self.tiles.is_empty() {
+            self.own_into(center, reach, &mut seen);
+            seen.iter().for_each(|&k| each(&self.boxes[k as usize]));
+        } else {
+            self.tiles_into(center, reach, &mut seen, &mut found);
+            for &(_, tile, k) in &found {
+                each(&self.tiles[tile as usize].grid.boxes[k as usize]);
+            }
+        }
+        if let Some(parked) = self.parked.as_deref() {
+            parked.own_into(center, reach, &mut seen);
+            seen.iter().for_each(|&k| each(&parked.boxes[k as usize]));
+        }
+        GATHERED.set((seen, found));
+    }
+
     /// Those in this grid's own cells (not the parked cars').
     fn near_own(&self, center: Vec2, reach: f32) -> Near<'_> {
-        let mut seen: Vec<u32> = Vec::new();
+        let mut seen = Vec::new();
+        self.own_into(center, reach, &mut seen);
+        Near::Grid(self, seen.into_iter())
+    }
+
+    /// `near_own`'s places into `seen` (refilled).
+    fn own_into(&self, center: Vec2, reach: f32, seen: &mut Vec<u32>) {
+        seen.clear();
         self.for_cells((center - reach, center + reach), |i| {
             let range = self.starts[i] as usize..self.starts[i + 1] as usize;
             seen.extend_from_slice(&self.items[range]);
         });
         seen.sort_unstable();
         seen.dedup();
-        Near::Grid(self, seen.into_iter())
     }
 
     /// A tiled grid's (`tiled`): those near in each tile reaching there, in the order of
     /// their keys, each once.
     fn near_tiles(&self, center: Vec2, reach: f32) -> Vec<&Upright> {
+        let mut found = Vec::new();
+        self.tiles_into(center, reach, &mut Vec::new(), &mut found);
+        (found.into_iter())
+            .map(|(_, tile, k)| &self.tiles[tile as usize].grid.boxes[k as usize])
+            .collect()
+    }
+
+    /// `near_tiles`' boxes into `found` (refilled) as their keys, tiles and places in the
+    /// tile; `seen` is a tile's places on the way.
+    fn tiles_into(
+        &self,
+        center: Vec2,
+        reach: f32,
+        seen: &mut Vec<u32>,
+        found: &mut Vec<(u64, u32, u32)>,
+    ) {
         let (lo, hi) = (center - reach, center + reach);
-        let mut found: Vec<(u64, &Upright)> = Vec::new();
+        found.clear();
         let mut tiles = 0;
-        for tile in self.tiles.iter() {
+        for (t, tile) in self.tiles.iter().enumerate() {
             if tile.is_empty() || tile.hi.cmplt(lo).any() || tile.lo.cmpgt(hi).any() {
                 continue;
             }
             tiles += 1;
-            let mut seen: Vec<u32> = Vec::new();
+            seen.clear();
             tile.grid.for_cells((lo, hi), |i| {
                 let range = tile.grid.starts[i] as usize..tile.grid.starts[i + 1] as usize;
                 seen.extend_from_slice(&tile.grid.items[range]);
             });
             seen.sort_unstable();
             seen.dedup();
-            found.extend(
-                (seen.into_iter()).map(|k| (tile.keys[k as usize], &tile.grid.boxes[k as usize])),
-            );
+            found.extend(seen.iter().map(|&k| (tile.keys[k as usize], t as u32, k)));
         }
         if tiles > 1 {
-            found.sort_unstable_by_key(|(key, _)| *key);
-            found.dedup_by_key(|(key, _)| *key);
+            found.sort_unstable_by_key(|(key, ..)| *key);
+            found.dedup_by_key(|(key, ..)| *key);
         }
-        found.into_iter().map(|(_, b)| b).collect()
     }
 
     /// A streamed map's obstacles: the tiles `tiles` together (a box in several, by its
@@ -942,13 +991,13 @@ impl Obstacles {
     /// Contacts of `shape` with the obstacles near it (pushing `shape` out).
     pub fn contacts(&self, shape: &Obb, out: &mut Vec<Contact>) {
         let reach = shape.radius();
-        for b in self.near(shape.center.xz(), reach) {
+        self.each_near(shape.center.xz(), reach, |b| {
             let (center, radius) = b.sphere();
             if center.distance_squared(shape.center) > maths::powi(reach + radius, 2) {
-                continue;
+                return;
             }
             out.extend(shape.contact(&b.obb()));
-        }
+        });
     }
 }
 

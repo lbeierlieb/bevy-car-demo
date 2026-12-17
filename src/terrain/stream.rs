@@ -298,9 +298,16 @@ impl Terrain {
     /// The groups with chunks on the map between `lo` and `hi` (the ground drawn there
     /// past the map's edge counts: the nearest chunk's).
     pub fn groups_in(&self, lo: Vec2, hi: Vec2) -> Vec<UVec2> {
+        let mut out = Vec::new();
+        self.groups_in_into(lo, hi, &mut out);
+        out
+    }
+
+    /// `groups_in`'s groups into `out`, in place of what was in it (its room kept).
+    pub fn groups_in_into(&self, lo: Vec2, hi: Vec2, out: &mut Vec<UVec2>) {
         let (a, b) = (self.layout.chunk_of(lo), self.layout.chunk_of(hi));
         let (w, h) = (self.chunks_x() as i32, self.chunks_z() as i32);
-        let mut out = Vec::new();
+        out.clear();
         for cz in a.y.clamp(0, h - 1)..=b.y.clamp(0, h - 1) {
             for cx in a.x.clamp(0, w - 1)..=b.x.clamp(0, w - 1) {
                 let index = cz as usize * w as usize + cx as usize;
@@ -314,7 +321,6 @@ impl Terrain {
         }
         out.sort_unstable_by_key(|g| (g.y, g.x));
         out.dedup();
-        out
     }
 
     /// Whether what lies between `lo` and `hi` reaches within `MARGIN` of group `g`'s
@@ -344,8 +350,15 @@ impl Terrain {
     /// for one farther off that came since miss nothing within `radius`, as what they
     /// left out stands on that one's ground).
     pub fn settled(&self, p: Vec2, radius: f32) -> bool {
-        let groups = self.groups_to_settle(p, radius);
-        (groups.iter()).all(|&g| self.group_here(g) && self.boxes_among(g, &groups))
+        thread_local! {
+            /// The groups to settle, kept for the next ask (their room reused).
+            static GROUPS: std::cell::Cell<Vec<UVec2>> = std::cell::Cell::default();
+        }
+        let mut groups = GROUPS.take();
+        self.groups_to_settle_into(p, radius, &mut groups);
+        let settled = (groups.iter()).all(|&g| self.group_here(g) && self.boxes_among(g, &groups));
+        GROUPS.set(groups);
+        settled
     }
 
     /// Whether the ground within `radius` of `p` is here, as `settled` but for the
@@ -464,9 +477,19 @@ impl Terrain {
 
     /// The groups `settled(p, radius)` needs here (none on a whole map).
     pub fn groups_to_settle(&self, p: Vec2, radius: f32) -> Vec<UVec2> {
+        let mut out = Vec::new();
+        self.groups_to_settle_into(p, radius, &mut out);
+        out
+    }
+
+    /// `groups_to_settle`'s groups into `out`, in place of what was in it.
+    pub fn groups_to_settle_into(&self, p: Vec2, radius: f32, out: &mut Vec<UVec2>) {
         match &self.stream {
-            None => Vec::new(),
-            Some(stream) => self.groups_near(p, radius + stream.reach),
+            None => out.clear(),
+            Some(stream) => {
+                let r = radius + stream.reach;
+                self.groups_in_into(p - r, p + r, out);
+            }
         }
     }
 
