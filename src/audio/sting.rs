@@ -86,11 +86,13 @@ pub(crate) fn cue(
     (engine, sound): (Option<Res<super::EngineAudio>>, Res<super::SoundSettings>),
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     cars: Query<(Entity, Has<Tint>, Has<Car>, &GlobalTransform), With<Looks>>,
-    mut seen: Local<HashMap<Entity, bool>>,
+    mut seen: Local<[HashMap<Entity, bool>; 2]>,
 ) {
     let quiet = sound.master() == 0.0 || engine.is_some_and(|engine| engine.hushed);
     let camera = cameras.single().ok();
-    let mut still = HashMap::with_capacity(seen.len());
+    // This frame's into the other map (both kept: their room reused).
+    let [seen, still] = &mut *seen;
+    still.clear();
     for (entity, tinted, ours, transform) in &cars {
         let before = seen.get(&entity).copied().unwrap_or(tinted);
         still.insert(entity, tinted);
@@ -108,7 +110,7 @@ pub(crate) fn cue(
             effects.stings().sting(strength, pan);
         }
     }
-    *seen = still;
+    std::mem::swap(seen, still);
 }
 
 /// One sting sounding.

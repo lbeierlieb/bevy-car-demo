@@ -1791,6 +1791,7 @@ fn hear_others(
         (Without<Car>, Without<crate::traffic::parked::Parked>),
     >,
     mut voices: Query<(Entity, &mut Voice)>,
+    mut heard: Local<Vec<(f32, Entity)>>,
 ) {
     let now = time.elapsed_secs_f64();
     let dt = time.delta_secs();
@@ -1800,8 +1801,9 @@ fn hear_others(
     let ear = camera.translation();
     let right = camera.right();
 
-    // Who's heard: the nearest within hearing, those already heard a little further.
-    let mut heard = Vec::new();
+    // Who's heard: the nearest within hearing, those already heard a little further
+    // (kept from frame to frame: its room reused).
+    heard.clear();
     for (car, transform, ..) in &cars {
         let distance = transform.translation().distance(ear);
         let voiced = voices.iter().any(|(_, voice)| voice.car == Some(car));
@@ -1833,7 +1835,7 @@ fn hear_others(
     }
 
     let master = sound.master();
-    for (distance, car) in heard {
+    for &(distance, car) in heard.iter() {
         let Ok((_, transform, shown, motion)) = cars.get(car) else {
             continue;
         };

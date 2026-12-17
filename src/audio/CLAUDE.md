@@ -206,7 +206,8 @@ writes them into its own copies, which the voices read as they always did, and m
 - A new cue field goes into its struct's `words!` list, or it never reaches the voice.
 - Natively: rodio directly (`rodio::Player` on the default device, which resamples the
   synth's `SAMPLE_RATE` to the device's), the mixer as its source (`output::Stream`), the
-  messages over a channel taken between blocks. No bevy_audio anywhere (its feature is
+  messages over a channel taken between blocks and handed back over another, to be
+  filled again (a frame's message allocates nothing). No bevy_audio anywhere (its feature is
   off: on the web it would keep cpal refilling silence on the main thread).
 - Web: `web/index.html` makes `carSimAudio`: an `AudioContext` at the synth's rate and an
   `AudioWorkletNode` running `web/audio.js`, handed the page's compiled module in its

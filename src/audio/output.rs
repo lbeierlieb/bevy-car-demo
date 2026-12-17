@@ -28,6 +28,8 @@ pub(super) struct Output {
     sent: HashMap<u32, (Vec<u32>, u32)>,
     frame: u32,
     words: Vec<u32>,
+    /// Room for the next message (what the backend gave back).
+    spare: Vec<u32>,
 }
 
 impl Output {
@@ -42,6 +44,7 @@ impl Output {
             sent: HashMap::new(),
             frame: 0,
             words: Vec::new(),
+            spare: Vec::new(),
         }
     }
 
@@ -97,7 +100,8 @@ pub(super) fn send(
         return;
     }
     output.frame = output.frame.wrapping_add(1);
-    let mut message = Vec::new();
+    let mut message = std::mem::take(&mut output.spare);
+    message.clear();
     output.put(&mut message, mixer::LISTENER, None, &*listening.0);
     output.put(
         &mut message,
@@ -128,11 +132,10 @@ pub(super) fn send(
         }
         kept
     });
-    if !message.is_empty()
-        && let Some(backend) = &output.backend
-    {
-        backend.post(message);
-    }
+    output.spare = match &output.backend {
+        Some(backend) if !message.is_empty() => backend.post(message),
+        _ => message,
+    };
 }
 
 /// How long after the sound is switched off the output pauses: every voice's volume has
@@ -180,6 +183,8 @@ mod native {
     pub(in crate::audio) struct Backend {
         player: Player,
         outbox: mpsc::Sender<Vec<u32>>,
+        /// The messages taken, given back to be filled again (a lock only to share it).
+        taken: std::sync::Mutex<mpsc::Receiver<Vec<u32>>>,
         _device: Option<rodio::MixerDeviceSink>,
     }
 
@@ -208,21 +213,31 @@ mod native {
             play: impl FnOnce(Stream) -> S,
         ) -> Self {
             let (outbox, inbox) = mpsc::channel();
+            let (back, taken) = mpsc::channel();
             player.append(play(Stream {
                 mixer: Mixer::default(),
                 inbox,
+                back,
                 at: 0,
                 frames: 0,
             }));
             Self {
                 player,
                 outbox,
+                taken: taken.into(),
                 _device: None,
             }
         }
 
-        pub(in crate::audio) fn post(&self, message: Vec<u32>) {
+        /// Sends `message`; gives back room for the next (one the mixer took, if any).
+        pub(in crate::audio) fn post(&self, message: Vec<u32>) -> Vec<u32> {
             let _ = self.outbox.send(message);
+            let taken = self
+                .taken
+                .lock()
+                .ok()
+                .and_then(|taken| taken.try_recv().ok());
+            taken.unwrap_or_default()
         }
 
         pub(in crate::audio) fn pause(&self, pause: bool) {
@@ -239,6 +254,8 @@ mod native {
     pub(in crate::audio) struct Stream {
         mixer: Mixer,
         inbox: mpsc::Receiver<Vec<u32>>,
+        /// Where the messages taken go back to the game.
+        back: mpsc::Sender<Vec<u32>>,
         /// The next sample of the block, and the block's frames.
         at: usize,
         frames: usize,
@@ -251,6 +268,7 @@ mod native {
             if self.at >= 2 * self.frames {
                 while let Ok(message) = self.inbox.try_recv() {
                     self.mixer.take(&message);
+                    let _ = self.back.send(message);
                 }
                 self.frames = self.mixer.render(super::super::mixer::QUANTUM);
                 self.at = 0;
@@ -306,9 +324,11 @@ mod web {
             page.map(|_| Self)
         }
 
-        pub(in crate::audio) fn post(&self, message: Vec<u32>) {
+        /// Sends `message`; gives it back as room for the next.
+        pub(in crate::audio) fn post(&self, message: Vec<u32>) -> Vec<u32> {
             let words = js_sys::Uint32Array::from(&message[..]);
             call("post", &words);
+            message
         }
 
         pub(in crate::audio) fn pause(&self, pause: bool) {

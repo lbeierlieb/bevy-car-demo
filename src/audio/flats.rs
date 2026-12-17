@@ -106,12 +106,14 @@ pub(super) fn cue(
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     cars: Query<(Entity, &Motion, &GlobalTransform)>,
     ours: Query<(&Car, &GlobalTransform)>,
-    mut seen: Local<HashMap<Entity, [bool; 4]>>,
+    mut seen: Local<[HashMap<Entity, [bool; 4]>; 2]>,
 ) {
     let cues = effects.flats();
     let quiet = sound.master() == 0.0 || engine.hushed;
     let camera = cameras.single().ok();
-    let mut still = HashMap::with_capacity(seen.len());
+    // This frame's into the other map (both kept: their room reused).
+    let [seen, still] = &mut *seen;
+    still.clear();
     for (entity, motion, transform) in &cars {
         let flat = motion.wheels.each_ref().map(|wheel| wheel.flat);
         let before = seen.get(&entity).copied().unwrap_or(flat);
@@ -127,7 +129,7 @@ pub(super) fn cue(
             cues.bang(volume(distance), pan);
         }
     }
-    *seen = still;
+    std::mem::swap(seen, still);
 
     // Our car on a flat: the loudest of its flats, as fast as that wheel turns.
     let mut flap = (0.0f32, 0.0f32, 0.0f32);
