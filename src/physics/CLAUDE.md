@@ -16,6 +16,13 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **State**: every new state field goes into its module's `snapshot!` list (root note).
   What comes from the setup or from position and terrain needs none (a missing part, a
   dead engine, wading).
+- **The wheels' ground is gathered once a step**: each wheel looks up the ground only
+  among the roads in its `GroundNear`, filled once a chassis step round its hub's places
+  and sized by `HUB_REACH` (`sim/mod.rs`: the suspension's travel to
+  `suspension::TRAVEL_LIMIT`, the steering's and the bushings' motion). Anything that
+  lets a hub travel further against the body within a step (longer travel, more
+  compliance, wilder kinematics) must stay inside it, or grow it. See "Roads" in
+  `src/editor/CLAUDE.md`.
 - **Catalogues**: the server's `catalogue::Catalogue` (see "Server catalogue"); the
   built-in one is `src/catalogue/` (`chassis.rs`, `engines.rs`, `parts.rs`). Tire
   compounds' rubber is `tire::COMPOUNDS`.
