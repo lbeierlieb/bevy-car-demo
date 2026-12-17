@@ -64,6 +64,9 @@ pub struct SprayPlugin;
 
 impl Plugin for SprayPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(feature = "shot")]
+        app.init_resource::<Figures>()
+            .add_systems(PostUpdate, figures.after(draw));
         app.init_resource::<Spray>()
             .add_systems(Startup, setup)
             .add_systems(
@@ -104,6 +107,22 @@ struct Particle {
     lift: f32,
     /// A chunk dies under this height (the ground it left).
     floor: f32,
+}
+
+impl Particle {
+    /// Its size (m) and opacity now, and the texture's half it shows (its left u).
+    fn look(&self) -> (f32, f32, f32) {
+        let t = self.age / self.life;
+        match self.shape {
+            Shape::Puff => {
+                let grown = 1.0 - (-3.0 * t).exp();
+                let size = self.size.0 + (self.size.1 - self.size.0) * grown;
+                let alpha = (self.age / 0.12).min(1.0) * (1.0 - t).powf(1.5);
+                (size, alpha, 0.0)
+            }
+            Shape::Chunk => (self.size.0, 1.0 - smoothstep((0.8, 1.0), t), 0.5),
+        }
+    }
 }
 
 /// A wheel on the ground this frame (see `tread`).
@@ -620,16 +639,7 @@ fn draw(
     let mut indices = Vec::with_capacity(n * 6);
     for (_, i) in order {
         let p = &spray.particles[i];
-        let t = p.age / p.life;
-        let (size, alpha, u) = match p.shape {
-            Shape::Puff => {
-                let grown = 1.0 - (-3.0 * t).exp();
-                let size = p.size.0 + (p.size.1 - p.size.0) * grown;
-                let alpha = (p.age / 0.12).min(1.0) * (1.0 - t).powf(1.5);
-                (size, alpha, 0.0)
-            }
-            Shape::Chunk => (p.size.0, 1.0 - smoothstep((0.8, 1.0), t), 0.5),
-        };
+        let (size, alpha, u) = p.look();
         let (sin, cos) = p.angle.sin_cos();
         let half = size / 2.0;
         let (a, b) = (
@@ -660,6 +670,64 @@ fn draw(
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
+}
+
+/// What the spray drew this frame, for shots (`SMOKE`): its particles, and the screens'
+/// worth of pixels their quads cover (each clipped to the screen: what a GPU blends),
+/// also by the quad's distance from the eye (under `NEAR`, under `MID`, beyond) and
+/// weighted by opacity.
+#[cfg(feature = "shot")]
+#[derive(Resource, Default, Clone, Copy)]
+pub(crate) struct Figures {
+    pub particles: usize,
+    pub coverage: [f32; 3],
+    pub weighted: f32,
+}
+
+#[cfg(feature = "shot")]
+impl Figures {
+    pub const NEAR: f32 = 3.0;
+    pub const MID: f32 = 10.0;
+}
+
+#[cfg(feature = "shot")]
+fn figures(
+    spray: Res<Spray>,
+    cameras: Query<(&GlobalTransform, &Projection), With<Camera3d>>,
+    mut figures: ResMut<Figures>,
+) {
+    *figures = Figures {
+        particles: spray.particles.len(),
+        ..default()
+    };
+    let Ok((eye, Projection::Perspective(lens))) = cameras.single() else {
+        return;
+    };
+    let view = eye.affine().inverse();
+    let tan = (lens.fov / 2.0).tan();
+    let overlap =
+        |middle: f32, half: f32| ((middle + half).min(1.0) - (middle - half).max(-1.0)).max(0.0);
+    for p in &spray.particles {
+        let (size, alpha, _) = p.look();
+        let at = view.transform_point3(p.position);
+        let depth = -at.z;
+        if depth < lens.near {
+            continue;
+        }
+        let (height, width) = (depth * tan, depth * tan * lens.aspect_ratio);
+        let area = overlap(at.x / width, size / 2.0 / width)
+            * overlap(at.y / height, size / 2.0 / height)
+            / 4.0;
+        let band = if depth < Figures::NEAR {
+            0
+        } else if depth < Figures::MID {
+            1
+        } else {
+            2
+        };
+        figures.coverage[band] += area;
+        figures.weighted += area * alpha * p.color[3];
+    }
 }
 
 #[cfg(test)]

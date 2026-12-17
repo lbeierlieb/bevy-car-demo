@@ -144,6 +144,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   `FRAMETIMES=from` logs the frames' average and longest real time from that frame to the
   shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
   `visuals` skill).
+- `SMOKE="from,to"` logs the tire smoke's and dirt's particles, the quads drawn and the
+  screens' worth of pixels the puffs cover over those frames (means a frame and the most;
+  "SMOKE …", `spray::Figures`): what the GPU blends. Recipe: "Measuring tire smoke" in
+  `recipes.md`.
 - `DRIVE="speed,from;x,z;x,z…"` drives the car from that frame along the roads through
   those points (each put on the nearest road for cars; the shortest way, as a race's
   route) at that speed (m/s), in the right-hand half: put there every 10 frames, coasting

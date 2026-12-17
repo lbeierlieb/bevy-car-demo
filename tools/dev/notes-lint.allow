@@ -9,3 +9,4 @@ try_despawn  # Bevy's EntityCommands method, unused in the game so far
 tools/bake/cache  # the bake's download cache, gitignored
 OfflineAudioContext  # the browser's, used by the headless worklet check's page (not in the repo)
 startRendering  # OfflineAudioContext's method, in the headless worklet check's page
+render_system  # bevy_render's render system, a span in Tracy traces

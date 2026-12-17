@@ -268,6 +268,19 @@ through). Afterwards build the server again with plain features (a shot leaves a
   `a_streamed_drive_along_the_motorway_has_no_long_frames` (ignored, each run alone)
   print the longest frame of a streamed player along those drives and fail on a long one.
 
+## Measuring tire smoke
+
+Donuts on REWE Baunach's lot (the tire marks' recipe, chase camera): a fresh config dir
+with `settings/aids.cfg` saying `traction_control false`, `PRESET=high TRIM=1,0 STEP=0.03
+TRAFFIC=0 PLACE_EXACT=1 PLACE="-102,2272,150,0" TAPS="KeyE@240" KEYSHELD="200,460"
+SMOKE=300,450`, keys `iwa`, 460 frames: thick smoke from about frame 300 until the car
+leaves the lot at 450. The run repeats to the pixel (`ALSO` frames compare before and
+after a change). With `FEATURES=shot,profile` and `tracy-capture` beside it (as in
+"Measuring a drive"), `town.py 300 450`: the spray's systems are its CPU cost; on
+lavapipe the blending is CPU work too, in `render_system` (compare with
+`GRAPHICS="particles off@150"` in place of `PRESET`, which would set them again every
+frame).
+
 ## Motion blur
 
 A config dir whose `graphics.cfg` says `motion_blur low` (or `high`, `off` to compare),

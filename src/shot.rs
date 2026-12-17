@@ -36,6 +36,7 @@ impl Plugin for ShotPlugin {
                 Last,
                 (
                     frame_times,
+                    smoke,
                     census,
                     slow_frames,
                     meshes_changed,
@@ -1680,6 +1681,48 @@ fn frame_times(time: Res<Time<Real>>, mut frame: Local<u32>, mut times: Local<Ve
         warn!(
             "FRAMETIMES {} frames: {mean:.1} ms on average, the longest {most:.1} ms",
             times.len()
+        );
+    }
+}
+
+/// SMOKE="from,to": the spray's particles and the screens' worth of pixels their quads
+/// cover (`spray::Figures`) over those frames, logged at `to` as means a frame and the
+/// most in one ("SMOKE …").
+fn smoke(
+    figures: Res<crate::spray::Figures>,
+    mut frame: Local<u32>,
+    mut sums: Local<(u32, f64, [f64; 3], f64, usize, f32)>,
+) {
+    *frame += 1;
+    let Ok(spec) = std::env::var("SMOKE") else {
+        return;
+    };
+    let v: Vec<u32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let (from, to) = (v[0], v[1]);
+    if *frame < from || *frame > to {
+        return;
+    }
+    let covered: f32 = figures.coverage.iter().sum();
+    sums.0 += 1;
+    sums.1 += figures.particles as f64;
+    for (s, c) in sums.2.iter_mut().zip(figures.coverage) {
+        *s += c as f64;
+    }
+    sums.3 += figures.weighted as f64;
+    sums.4 = sums.4.max(figures.particles);
+    sums.5 = sums.5.max(covered);
+    if *frame == to {
+        let n = sums.0.max(1) as f64;
+        let [near, mid, far] = sums.2.map(|s| s / n);
+        warn!(
+            "SMOKE frames {from}..{to}: particles {:.0} a frame (most {}), screens covered {:.1} a frame (under {} m {near:.1}, under {} m {mid:.1}, beyond {far:.1}; most {:.1}), weighted by opacity {:.2}",
+            sums.1 / n,
+            sums.4,
+            near + mid + far,
+            crate::spray::Figures::NEAR,
+            crate::spray::Figures::MID,
+            sums.5,
+            sums.3 / n,
         );
     }
 }
