@@ -66,6 +66,10 @@ const SNAP: f32 = 5.0;
 /// second); after a gap, or from its first state, it's its latest's own turn.
 const TURN_SPAN: f64 = 0.12;
 const TURN_WINDOW: f32 = 0.4;
+/// Two states further from each other than their velocities say (m, see `went_on`) are
+/// apart by a move, not how the car went (a crash between states far away may look so:
+/// then it goes on as its latest state alone).
+const MOST_JUMP: f32 = 1.0;
 /// The most acceleration believed from two states (m/s²): more is a crash, which doesn't
 /// go on.
 const MOST_ACCELERATION: f32 = 15.0;
@@ -1961,30 +1965,62 @@ fn yaw_between(before: &CarState, after: &CarState) -> Option<f32> {
     Some(angle / between)
 }
 
-/// Where a car is at `time` (its clock): its latest state carried on with the
-/// acceleration between its last two, and turning about its upright axis as it did over
-/// its last few states (see `TURN_SPAN`), up to `PREDICT`; and how long after that
-/// state. Traffic is sent turning at one simulation step's turn, which is a pulse at each
-/// corner of its lane's line (`traffic::driver`): carried on with that, it swung from
-/// side to side from state to state, the more the further it's carried on.
+/// Where a car is at `time` (its clock): its latest state carried on up to `PREDICT`, and
+/// how long after that state. How it goes on is how it went over its last few states
+/// (since the earliest within `TURN_SPAN`, else the one before if within `TURN_WINDOW`;
+/// never across a move, `went_on`; its latest's own alone after a gap or from its
+/// first): turning about its upright axis as it turned (`yaw_between`), moving sideways
+/// as it moved (`sideways_between`) and speeding up or slowing down as it did. Traffic
+/// is sent turning at one simulation step's turn, a pulse at each corner of its lane's
+/// line (`traffic::driver`), its centre swinging sideways with it: carried on with
+/// those, it swung from side to side from state to state, the more the further it's
+/// carried on.
 fn predict(states: &VecDeque<CarState>, time: f64) -> (Kinematics, f32) {
     let latest = states.back().unwrap();
-    let before = states.len().checked_sub(2).map(|i| &states[i]);
-    let acceleration = before.map_or(Vec3::ZERO, |before| acceleration(before, latest));
-    let mut at = latest.kinematics();
-    // (The earliest state within `TURN_SPAN`, else the one before.)
-    let since = (states.iter().rev().skip(1))
+    // (Back over states that went on from each other: not across a move.)
+    let mut went_on = (states.iter().rev().zip(states.iter().rev().skip(1)))
+        .take_while(|(after, before)| went_on(before, after))
+        .map(|(_, before)| before);
+    let before = went_on.next();
+    let since = (before.into_iter().chain(went_on))
         .take_while(|state| latest.time - state.time <= TURN_SPAN)
         .last()
         .or(before);
-    if let Some(yaw) = since.and_then(|since| yaw_between(since, latest)) {
-        let up = latest.rotation * Vec3::Y;
-        let change = up * (yaw - latest.angular_velocity.dot(up));
-        at.angular_velocity += change;
-        at.turning += change;
+    let mut at = latest.kinematics();
+    let mut acceleration = Vec3::ZERO;
+    if let Some(since) = since {
+        acceleration = self::acceleration(since, latest);
+        if let Some(yaw) = yaw_between(since, latest) {
+            let up = latest.rotation * Vec3::Y;
+            let change = up * (yaw - latest.angular_velocity.dot(up));
+            at.angular_velocity += change;
+            at.turning += change;
+            let right = latest.rotation * Vec3::X;
+            let sideways = sideways_between(since, latest, yaw);
+            at.velocity += right * (sideways - at.velocity.dot(right));
+        }
     }
     let ahead = (time - latest.time).clamp(0.0, PREDICT) as f32;
     (at.ahead(acceleration, ahead), ahead)
+}
+
+/// Whether a car went on from `before` to `after` as it moved (the way between them
+/// within `MOST_JUMP` of their velocities' mean over the time): not moved by the server
+/// (put somewhere, staged, rescued) in between.
+fn went_on(before: &CarState, after: &CarState) -> bool {
+    let between = (after.time - before.time) as f32;
+    let way = (before.velocity + after.velocity) / 2.0 * between;
+    (after.position - before.position).distance(way) <= MOST_JUMP
+}
+
+/// How fast a car moved sideways from `before` to `after` (m/s, to its right), turning
+/// at `yaw` (rad/s) about `after`'s upright axis meanwhile: the way between them across
+/// how it pointed halfway.
+fn sideways_between(before: &CarState, after: &CarState, yaw: f32) -> f32 {
+    let between = (after.time - before.time) as f32;
+    let up = after.rotation * Vec3::Y;
+    let halfway = Quat::from_axis_angle(up, -yaw * between / 2.0) * after.rotation;
+    (after.position - before.position).dot(halfway * Vec3::X) / between
 }
 
 /// Where a car was at `time` (its clock), before its latest state: on a cubic through the
@@ -2610,12 +2646,11 @@ mod tests {
         })
     }
 
-    /// A car someone drives at `speed` m/s, swerving: its heading swinging smoothly by
-    /// `swing` rad either way every `period` s.
-    fn swerving(speed: f32, swing: f32, period: f32) -> Vec<CarState> {
-        let mut at = Vec2::ZERO;
+    /// A car someone drives at `speed` m/s, turning at `yaw_rate(t)` (rad/s, left).
+    fn steered(speed: f32, yaw_rate: impl Fn(f32) -> f32) -> Vec<CarState> {
+        let (mut at, mut angle) = (Vec2::ZERO, 0.0);
         driven(speed, move |t| {
-            let angle = swing * maths::sin(std::f32::consts::TAU * t / period);
+            angle += yaw_rate(t) * sim::STEP;
             let heading = Vec2::new(-maths::sin(angle), -maths::cos(angle));
             at += heading * speed * sim::STEP;
             (at, heading)
@@ -2645,29 +2680,40 @@ mod tests {
     }
 
     /// Traffic turns at one step's turn (a pulse at each corner of its lane's line, none
-    /// between): carried on with how it turned over its last few states instead, it's
-    /// swung far less from side to side, the less the further it's carried on. A car
-    /// someone drives (turning smoothly, sent as it turns) is carried on about as well.
+    /// between): carried on with how it turned and moved sideways over its last few
+    /// states instead, it's swung far less from side to side, the less the further it's
+    /// carried on. A car someone drives (turning smoothly, sent as it turns) is carried
+    /// on a little worse near (lagging by half of `TURN_SPAN`), worse far (half the time
+    /// between states).
     #[test]
     fn traffic_is_dead_reckoned_along_its_bend() {
-        // 35 m/s round a 600 m bend, its line's points every 4 m, and a car swerving
-        // between lanes; states 30 a second (near) and 3 (far).
+        use std::f32::consts::TAU;
+        // 35 m/s round a 600 m bend, its line's points every 4 m; a car swerving between
+        // lanes, one steered sharply in and out of bends; states 30 a second (near) and 3
+        // (far).
         let traffic = traffic_in_bend(35.0, 600.0, 4.0);
-        let swerving = swerving(35.0, 0.05, 3.0);
-        for every in [4, 40] {
+        let swerving = steered(35.0, |t| 0.1 * maths::cos(TAU * t / 3.0));
+        let sharply = steered(35.0, |t| match t % 3.0 {
+            t if t < 1.0 => 0.0,
+            t if t < 1.15 => 2.0 * (t - 1.0),
+            t if t < 2.0 => 0.3,
+            t if t < 2.15 => 0.3 - 2.0 * (t - 2.0),
+            _ => 0.0,
+        });
+        for (every, most) in [(4, 1.8), (40, 3.0)] {
             for ahead in [0.2, 0.5, 0.8] {
                 let (alone, kept) = sideways(&traffic, every, ahead);
-                let (smooth_alone, smooth_kept) = sideways(&swerving, every, ahead);
-                println!(
+                print!(
                     "every {every} steps, {ahead} s ahead: traffic {alone:.3} m from its \
-                     latest state's turn, {kept:.3} m from its last few; swerving \
-                     {smooth_alone:.3} m, {smooth_kept:.3} m"
+                     latest state, {kept:.3} m from its last few"
                 );
                 assert!(kept < alone / 2.0 + 0.005, "traffic {kept} m");
-                assert!(
-                    smooth_kept < smooth_alone * 1.5 + 0.01,
-                    "swerving {smooth_kept} m"
-                );
+                for (name, states) in [("swerving", &swerving), ("sharply", &sharply)] {
+                    let (alone, kept) = sideways(states, every, ahead);
+                    print!("; {name} {alone:.3} m, {kept:.3} m");
+                    assert!(kept < alone * most + 0.005, "{name} {kept} m");
+                }
+                println!();
             }
         }
     }

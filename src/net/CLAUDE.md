@@ -299,11 +299,13 @@ server's map").
     player who saw no other car (alone without traffic); an event view's times then
     count on our car's timeline (`events::objects::clock_now`).
   - Remote cars are dead reckoned (`predict`, `Drawn` closing on it), drawn as of the
-    last simulation step's end (`net::stamp`). A car turns as it's carried on about its
-    upright axis as it turned over its last few states (`yaw_between`, `TURN_SPAN`), not
-    at its latest's sent rate: traffic sends one step's turn, a pulse at each corner of
-    its lane's line, which carried on swung it from side to side (the further carried on,
-    the more; `traffic_is_dead_reckoned_along_its_bend`). Only the way a car goes is carried on,
+    last simulation step's end (`net::stamp`). A car is carried on turning about its
+    upright axis, moving sideways and speeding up as it did over its last few states
+    (`yaw_between`, `sideways_between`, `TURN_SPAN`), not at its latest's sent rates:
+    traffic sends one step's turn, a pulse at each corner of its lane's line (its centre
+    swinging sideways with it), which carried on swung it from side to side, the more the
+    further it's carried on. The price: a car steered sharply is carried on a little late
+    (`traffic_is_dead_reckoned_along_its_bend` prints both). Only the way a car goes is carried on,
     never how its body moves on its springs (`client::turning`), or a squat or dive would
     go on through the road. What's drawn stands on the ground as the latest state did
     (`Drawn::stand`, `seat`), near our car, while the car is on its wheels and where a
