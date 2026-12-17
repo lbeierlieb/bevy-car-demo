@@ -199,21 +199,28 @@ pub fn connect(url: &str) -> WebLink {
         let reading = async move {
             let reader: ReadableStreamDefaultReader =
                 stream.readable().get_reader().unchecked_into();
+            // (Each chunk copied once, straight in; the messages read out of it taken off
+            // its front once per chunk.)
             let mut bytes: Vec<u8> = Vec::new();
-            while let Some(chunk) = read(&reader).await? {
-                bytes.extend_from_slice(&chunk);
-                while bytes.len() >= 4 {
-                    let length = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+            while let Some(chunk) = read_array(&reader).await? {
+                let at = bytes.len();
+                bytes.resize(at + chunk.length() as usize, 0);
+                chunk.copy_to(&mut bytes[at..]);
+                let mut start = 0;
+                while bytes.len() - start >= 4 {
+                    let head = &bytes[start..start + 4];
+                    let length = u32::from_le_bytes(head.try_into().unwrap()) as usize;
                     if length > MAX_MESSAGE {
                         return Err(JsValue::from_str("a message too long"));
                     }
-                    if bytes.len() < 4 + length {
+                    if bytes.len() - start < 4 + length {
                         break;
                     }
-                    let message = bytes[4..4 + length].to_vec();
-                    bytes.drain(..4 + length);
+                    let message = bytes[start + 4..start + 4 + length].to_vec();
+                    start += 4 + length;
                     into.lock().unwrap().incoming.push_back(message);
                 }
+                bytes.drain(..start);
             }
             Ok(())
         };
@@ -237,12 +244,18 @@ pub fn connect(url: &str) -> WebLink {
 
 /// The next chunk from a stream, or nothing once it's done.
 async fn read(reader: &ReadableStreamDefaultReader) -> Result<Option<Vec<u8>>, JsValue> {
+    Ok(read_array(reader).await?.map(|value| value.to_vec()))
+}
+
+/// The same, as the browser's array (to copy where it's wanted).
+async fn read_array(reader: &ReadableStreamDefaultReader) -> Result<Option<Uint8Array>, JsValue> {
     let result = JsFuture::from(reader.read()).await?;
     if Reflect::get(&result, &"done".into())?.as_bool() == Some(true) {
         return Ok(None);
     }
-    let value: Uint8Array = Reflect::get(&result, &"value".into())?.unchecked_into();
-    Ok(Some(value.to_vec()))
+    Ok(Some(
+        Reflect::get(&result, &"value".into())?.unchecked_into(),
+    ))
 }
 
 fn describe(e: &JsValue) -> String {
