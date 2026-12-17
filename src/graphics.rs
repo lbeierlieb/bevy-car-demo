@@ -3,11 +3,20 @@
 //! is seen, the 3D view's resolution; natively also vsync and a frame rate limit, and
 //! whether the frame rate is shown (these three are on the menu's Display screen).
 //!
-//! The 3D camera draws at the window's size times the render resolution (its target is an
-//! image of that size, never written: `backdrop` scales its picture up to the window
-//! with egui's menus, which egui draws at the window's size on a camera of its own, so
-//! they stay sharp). The image's scale factor keeps the 3D camera's logical size the
-//! window's, so `world_to_viewport` gives window points.
+//! The render resolution (one setting, done the cheapest way on each platform):
+//!
+//! - Natively the 3D camera draws at the window's size times it (its target is an image
+//!   of that size, never written: `backdrop` scales its picture up to the window with
+//!   egui's menus, which egui draws at the window's size on a camera of its own, so they
+//!   stay sharp). The image's scale factor keeps the 3D camera's logical size the
+//!   window's, so `world_to_viewport` gives window points.
+//! - On the web the whole canvas has fewer pixels and the browser scales it up to the
+//!   page (the menus softer too, the same size): the canvas's box is the percentage of the
+//!   page's, scaled up by a CSS transform, and the window's scale factor is overridden to
+//!   its pixels over the page's points, so bevy's and egui's logical sizes stay the
+//!   page's. The browser gives the pointer in the canvas's own (untransformed) box, so it
+//!   lands right. The 3D camera draws straight into the canvas with egui on it: no image
+//!   and no compose pass (`size_canvas`, `egui_on_view`).
 //!
 //! Post-processing (`grade`): a colour grade for the time of day, which can be switched
 //! off (one full-screen pass, for slow GPUs and some browsers).
@@ -22,12 +31,14 @@
 //! driving apps have them; the editors always draw at the nicest.
 
 use bevy::anti_alias::fxaa::Fxaa;
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::prepass::MotionVectorPrepass;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::post_process::motion_blur::MotionBlur;
 use bevy::prelude::*;
 use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{
@@ -40,21 +51,26 @@ pub struct GraphicsPlugin;
 
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(crate::backdrop::BackdropPlugin)
-            .insert_resource(Graphics::load())
+            .add_systems(Startup, setup)
+            .add_systems(Update, size_view);
+        #[cfg(target_arch = "wasm32")]
+        app.add_observer(egui_on_view)
+            .add_systems(Update, size_canvas);
+        app.insert_resource(Graphics::load())
             .insert_resource(RenderErrorHandler(forget_on_render_error))
-            // egui goes on the camera `setup` makes, not on the first one there is.
+            // egui goes on the camera `setup` makes (on the web the 3D camera,
+            // `egui_on_view`), not on the first one there is.
             .insert_resource(EguiGlobalSettings {
                 auto_create_primary_context: false,
                 ..default()
             })
             .add_plugins(crate::grade::GradePlugin)
-            .add_systems(Startup, setup)
             .add_systems(
                 EguiPrimaryContextPass,
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
             )
-            .add_systems(Update, size_view)
             .add_systems(PostUpdate, (apply, save))
             .add_systems(
                 PostUpdate,
@@ -362,14 +378,30 @@ pub fn by_display(scale_factor: f32) -> u32 {
     if scale_factor >= 1.5 { 75 } else { 100 }
 }
 
+/// The render resolution in this window (%): the setting, or by the display's own scale
+/// factor (not an override, which on the web follows the setting).
+fn percent(graphics: &Graphics, window: &Window) -> u32 {
+    (graphics.resolution).unwrap_or_else(|| by_display(window.resolution.base_scale_factor()))
+}
+
+/// The window's size in the display's pixels: its physical size, unless its scale factor
+/// is overridden (on the web, by the render resolution: the canvas has fewer pixels than
+/// the display shows it with).
+pub fn display_pixels(window: &Window) -> Vec2 {
+    match window.resolution.scale_factor_override() {
+        None => window.physical_size().as_vec2(),
+        Some(_) => window.size() * window.resolution.base_scale_factor(),
+    }
+}
+
 /// The graphics settings.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct Graphics {
     pub shadows: Shadows,
     pub antialiasing: Antialiasing,
     pub view: ViewDistance,
-    /// The 3D view's resolution (% of the window's pixels each way); none: by the display
-    /// (`by_display`).
+    /// The render resolution (% of the window's pixels each way: natively the 3D view's,
+    /// on the web the whole canvas's); none: by the display (`by_display`).
     pub resolution: Option<u32>,
     /// Native only (the browser paces the page itself): wait for the display's refresh.
     pub vsync: bool,
@@ -544,6 +576,7 @@ impl Graphics {
 
 /// The 3D camera's target: an image of the 3D view's size (never written, see the
 /// module's header).
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource)]
 struct View {
     image: Handle<Image>,
@@ -552,6 +585,7 @@ struct View {
 /// The camera egui draws with (the window's only one: its menus over a transparent
 /// picture, which `backdrop` puts over the 3D view onto the window, in place of bevy's
 /// copy), and the image for the 3D view.
+#[cfg(not(target_arch = "wasm32"))]
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.spawn((
         Camera2d,
@@ -572,6 +606,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 
 /// Keeps the 3D view's image the window's size times the resolution and the 3D camera
 /// drawing at its size, its picture left for `backdrop`.
+#[cfg(not(target_arch = "wasm32"))]
 fn size_view(
     mut commands: Commands,
     graphics: Res<Graphics>,
@@ -583,8 +618,7 @@ fn size_view(
     let Ok(window) = windows.single() else {
         return Ok(());
     };
-    let percent = (graphics.resolution).unwrap_or_else(|| by_display(window.scale_factor()));
-    let scale = percent as f32 / 100.0;
+    let scale = percent(&graphics, window) as f32 / 100.0;
     let size = UVec2::new(
         window.resolution.physical_width(),
         window.resolution.physical_height(),
@@ -617,6 +651,65 @@ fn size_view(
         }
     }
     Ok(())
+}
+
+/// On the web egui draws on the 3D camera, from the start (as natively on its own).
+#[cfg(target_arch = "wasm32")]
+fn egui_on_view(add: On<Add<crate::camera::ChaseCamera>>, mut commands: Commands) {
+    commands.entity(add.entity).insert(PrimaryEguiContext);
+}
+
+/// The web's render resolution (see the module's header): the canvas's box the percentage of the page's and scaled up to it, and the window's scale
+/// factor its pixels over the page's points. Read from the canvas's box, not worked out,
+/// so the window's logical size stays the page's while the canvas's new size is on its
+/// way (the browser reports it a frame or so later); none where that's the display's own.
+#[cfg(target_arch = "wasm32")]
+fn size_canvas(graphics: Res<Graphics>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    use wasm_bindgen::JsCast;
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let canvas = (window.canvas.as_deref()).and_then(|selector| {
+        web_sys::window()?
+            .document()?
+            .query_selector(selector)
+            .ok()?
+    });
+    let Some(canvas) = canvas else {
+        return;
+    };
+    let canvas: web_sys::HtmlElement = canvas.unchecked_into();
+    let percent = percent(&graphics, &window);
+    // (Checked every frame: bevy sets the canvas to 100 % as it makes the window.)
+    let style = canvas.style();
+    let size = format!("{percent}%");
+    if style.get_property_value("width").ok().as_deref() != Some(size.as_str()) {
+        let scale = match percent {
+            100 => "none".to_string(),
+            _ => format!("scale({})", 100.0 / percent as f64),
+        };
+        for (property, value) in [
+            ("width", size.as_str()),
+            ("height", size.as_str()),
+            ("transform-origin", "0 0"),
+            ("transform", scale.as_str()),
+        ] {
+            if let Err(e) = style.set_property(property, value) {
+                warn!("Couldn't size the canvas ({property}): {e:?}");
+            }
+        }
+    }
+    let shown = canvas.get_bounding_client_rect().width();
+    let pixels = window.resolution.physical_width();
+    if shown < 1.0 || pixels == 0 {
+        return;
+    }
+    let factor = (pixels as f64 / shown) as f32;
+    let own = window.resolution.base_scale_factor();
+    let factor = ((factor - own).abs() > 0.005 * own).then_some(factor);
+    if window.resolution.scale_factor_override() != factor {
+        window.resolution.set_scale_factor_override(factor);
+    }
 }
 
 /// The sun's shadow settings for that quality (the shadow map's size goes in

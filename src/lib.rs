@@ -34,6 +34,8 @@ impl Drop for NoSpan {
 pub mod alignment;
 #[allow(clippy::disallowed_methods)]
 pub mod audio;
+// The web draws the 3D view straight into the canvas (`graphics`, "Render resolution").
+#[cfg(not(target_arch = "wasm32"))]
 pub mod backdrop;
 pub mod blended;
 pub mod body;

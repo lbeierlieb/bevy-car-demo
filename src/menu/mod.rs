@@ -134,14 +134,13 @@ fn scale(
         *styled = true;
         style(ctx);
     }
-    let physical = Vec2::new(
-        window.resolution.physical_width() as f32,
-        window.resolution.physical_height() as f32,
-    );
+    // The display's pixels, not the window's: on the web the render resolution gives the
+    // canvas fewer, and the menus stay the same size on the screen.
+    let physical = crate::graphics::display_pixels(window);
     if physical.min_element() < 1.0 {
         return Ok(());
     }
-    let zoom = pixels_per_point(physical, display.ui_size) / window.scale_factor();
+    let zoom = pixels_per_point(physical, display.ui_size) / window.resolution.base_scale_factor();
     if (ctx.zoom_factor() - zoom).abs() > 1e-4 {
         ctx.set_zoom_factor(zoom);
     }

@@ -10,7 +10,9 @@ Rules (user's decisions):
   plus a menu button, so a gamepad or a wheel alone does everything (except typing:
   chat, name, server address, a run's name); the mouse keeps working. Shops, the dyno
   (ECU grids too) and events follow the same rules.
-- Sizes don't follow the display scaling.
+- Sizes don't follow the display scaling: egui's zoom (`mod.rs`, `scale`) comes from the
+  display's pixels (`graphics::display_pixels`), so on the web, where a render resolution
+  below 100 % gives the canvas fewer, the menus keep their size on the screen (softer).
 - One central menu (Esc, a pad's Start, or a wheel button bound to "Menu") holds what a
   driver needs, so someone who doesn't know the keys or lacks a button finds everything
   there. **No pause and no parking brake** while it's open (not even alone).

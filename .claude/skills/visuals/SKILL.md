@@ -145,17 +145,35 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
   `previous_world_position` to this frame's place: their meshes don't move, so the
   camera's motion is blurred right and their sway isn't blurred. A new material that
   moves vertices must do the same (or move them by last frame's too).
-- Render resolution: the 3D camera (`ChaseCamera`) draws at the window's size × the
-  resolution: its target is an image of that size (`View`; its
-  `ImageRenderTarget::scale_factor` is the window's × the resolution, so
-  `world_to_viewport` still gives window points), never written. egui sits on a
-  `Camera2d` of its own at the window's size, drawing over transparent. One pass writes
-  the window (`src/backdrop.rs`, `shaders/backdrop.wesl`): the 3D camera's picture
-  scaled up bilinearly, egui's over it. Bevy's upscaling copies of both pictures don't
-  run (`backdrop::no_copies`): at 4K they were most of what the game spent outside the
-  3D view. Keep it one pass over the window's pixels; anything more drawn over the
-  whole window goes in it or egui. Every post-processing pass runs at the render
-  resolution.
+- Render resolution (user's decision: one setting, the same name and presets
+  everywhere, done the cheapest way on each platform; the platform split is all in
+  `graphics.rs`, `cfg(target_arch = "wasm32")`):
+  - Natively only the 3D view is drawn smaller: the 3D camera (`ChaseCamera`) draws at
+    the window's size × the resolution: its target is an image of that size (`View`;
+    its `ImageRenderTarget::scale_factor` is the window's × the resolution, so
+    `world_to_viewport` still gives window points), never written. egui sits on a
+    `Camera2d` of its own at the window's size, drawing over transparent. One pass
+    writes the window (`src/backdrop.rs`, `shaders/backdrop.wesl`): the 3D camera's
+    picture scaled up bilinearly, egui's over it. Bevy's upscaling copies of both
+    pictures don't run (`backdrop::no_copies`): at 4K they were most of what the game
+    spent outside the 3D view. Keep it one pass over the window's pixels; anything more
+    drawn over the whole window goes in it or egui.
+  - On the web the whole canvas gets fewer pixels and the browser scales it up (the
+    browser's own per-pixel work, composing the page, shrinks too: in Firefox on an
+    integrated GPU that ran much smoother). `graphics::size_canvas` sets the canvas's
+    inline size to the percentage of the page's with a CSS `transform: scale(…)` back up
+    to it (winit sizes the window from the canvas's untransformed box), and overrides the
+    window's scale factor with its pixels over the canvas's shown width, so bevy's and
+    egui's logical sizes stay the page's (no override at the display's own). Pointer
+    positions come from the events' offsets, in the canvas's untransformed box, so they land
+    right. The menus are softer below 100 % (accepted, user's decision), the same size:
+    egui's zoom comes from `graphics::display_pixels` and the base scale factor. The 3D
+    camera draws straight into the canvas with egui on it (`PrimaryEguiContext` on the
+    `ChaseCamera`, its pass after post-processing): no image, no `backdrop` (the module
+    isn't built for the web).
+  - "By the display" goes by the display's own scale factor (`base_scale_factor`, never
+    the override).
+  - Every post-processing pass runs at the render resolution.
 
 ## Bevy patched (`vendor/bevy_pbr`)
 

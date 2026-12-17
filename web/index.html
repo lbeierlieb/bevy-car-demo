@@ -6,6 +6,8 @@
   <title>Car Sim</title>
   <style>
     html, body { margin: 0; height: 100%; background: #1a1d22; overflow: hidden; }
+    /* The game sets the canvas's size inline: a render resolution below 100 % makes it
+       that much of the page, scaled back up (`graphics::size_canvas`). */
     canvas { width: 100%; height: 100%; display: block; outline: none; }
     #loading { position: absolute; inset: 0; display: grid; place-items: center;
                color: #ddd; font: 24px sans-serif; pointer-events: none; }

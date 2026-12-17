@@ -1,6 +1,7 @@
 //! The window's picture in one pass: the 3D view (drawn at the render resolution into a
 //! texture of its own) scaled up bilinearly to the window's size, with egui's menus
-//! composited over it (`shaders/backdrop.wesl`).
+//! composited over it (`shaders/backdrop.wesl`). Native only: the web draws the 3D view
+//! straight into the canvas (see `graphics`'s header).
 //!
 //! The 3D camera (`ChaseCamera`, `Scene3d`) writes nothing to its target (an image only
 //! there for its size); egui's camera (`Menus`, on the window) draws the menus over a
