@@ -592,6 +592,45 @@ Traffic, events, the rest:
   `simd128` (the waves would sum four at once, same bits; drops browsers before it).
   The body's box (`ground_contacts`) still searches the road grid per lookup (see "Roads").
 
+Performance:
+
+- A soak test: the game run for an hour (idle, and a scripted drive) with memory,
+  entities, cache sizes and frame times logged each minute, for leaks and slow growth.
+- Frame pacing: frame-to-frame variance and the steps a frame takes (one, two, three)
+  rather than averages; whether our car is drawn between steps, and how the web's frames
+  line up with requestAnimationFrame (the 1 % lows the user saw).
+- Power on laptops: little or nothing drawn while the tab is hidden or the window
+  minimised, a lower rate with a menu open, an optional frame cap.
+- Performance regression tests: a fixed benchmark scene and the cost tests against a
+  recorded baseline, warning when something got slower.
+- Threads on the web (SharedArrayBuffer, the COOP/COEP headers on the server): the
+  simulation or the rendering off the main thread; bevy's support is limited.
+- Input latency: frames between the wheel or keys and the picture (pipelining, vsync's
+  buffering).
+- Development speed: `check.sh`'s and the tests' durations, crates rebuilt needlessly,
+  the slowest tests split.
+- Road waves (`relief.rs` `cos_turns`, `sin_cos_turns`) multiplied by reciprocals
+  instead of divided: a good share of the web's car step, but other bits (`PROTOCOL`,
+  `sim::same_bits`, the to-the-bit ground tests).
+- Our car's state (`Yours`), a large share of a player's download: compressed each time
+  (`miniz_oxide`, maybe against the last one), or sent only when the game's predicted
+  state's hash differs from the server's (a fast path, against "predictable costs": the
+  user's call).
+- The server built for a newer CPU level (`target-cpu`): the same bits to confirm with
+  `sim::same_bits`; the VPS must have it.
+- Far cars drawn as one simple mesh past some distance (the wheels stop turning there):
+  changes the look.
+- Remote cars skipped in our car's collisions beyond a conservative distance (the same
+  results; "Server authority" has no spatial cuts there so far).
+- A remote car's dead reckoning: a one-off spare of a player's step offset after a
+  hiccup taken back faster (`shadow.rs` `WINDOW`, `SLACK`, `SHRINK`), against the bursty
+  wifi the slow take-back was tuned for.
+- Bevy's features the game doesn't use left out (the `3d` profile in `Cargo.toml` brings
+  more than the game draws with).
+- The ECU log's compare of the whole `CarSpec` every step while recording
+  (`net/logging.rs`), and the server's per-frame spec compare for looks
+  (`net/server.rs`): a revision number instead, if every place the spec changes bumps it.
+
 On real hardware, by ear, by eye:
 
 - Wheel: "Test: push left" (turn on "Reverse direction" if it pushes right); the
@@ -682,6 +721,8 @@ Never measured:
 - A WebGPU web build beside the WebGL 2 one (user's idea, for when Firefox and Chrome on
   Linux ship WebGPU by default): bevy's main path (storage buffers, few mesh slabs), the
   page picking the build by `navigator.gpu`; two web builds to build, deploy and test.
+  Most of the per-draw overhead would go (Firefox's WebGL thread); check first which
+  browsers and machines have WebGPU without flags.
 
 - Car models more polished and closer to the real cars' shapes (user's wish, not urgent):
   each body one continuous surface in `tools/models/car.py` (no gaps at the pillars, even

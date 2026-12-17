@@ -186,7 +186,8 @@ server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.n
   `.gz` files.
 - bevy_pbr is patched (`vendor/bevy_pbr`, `[patch.crates-io]`): on upgrading bevy, see
   "Bevy patched" in the `visuals` skill. So is libm (`vendor/libm`, the web's square
-  roots): see "Server authority" in `src/net/CLAUDE.md`.
+  roots): see "Server authority" in `src/net/CLAUDE.md`. No further patches of bevy or
+  wgpu (user's decision), e.g. for their allocations a frame; the existing ones stay.
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `spawn_sun`,

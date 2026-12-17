@@ -186,6 +186,11 @@ pair for the other way round is kept too). Upstream makes them all again every f
 The `skinned` pairs are made only while there are skinned meshes (we have none), so a
 new slab costs one bind group, not three.
 
+No further patches of bevy or wgpu (user's decision): not for their allocations a frame
+either (wgpu-hal's zeroed staging copy per `write_buffer` on WebGL, bevy_render's
+visible-entity lists rebuilt each frame, bevy_pbr's light code, the draw bins per mesh).
+This one stays.
+
 - Why: without storage buffers (WebGL 2) every mesh with metadata has a metadata slab
   of its own (`MeshAllocator::metadata_slabs`, a uniform buffer each), and every mesh
   made with `RenderAssetUsages::RENDER_WORLD` has metadata (bevy keeps its bounds when
