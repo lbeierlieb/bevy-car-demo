@@ -1695,6 +1695,7 @@ type RemoteParts = (
     Option<&'static Bulk>,
     Has<Ghost>,
     Has<Tag>,
+    Option<&'static Children>,
 );
 
 /// Shows each remote car where it's predicted to be by the end of the last simulation
@@ -1709,6 +1710,7 @@ fn move_cars(
     mut drawn_at: Local<Option<f64>>,
     mut commands: Commands,
     (mut cars, own): (Query<RemoteParts>, Query<&Car>),
+    sighted: crate::visuals::Sighted,
 ) {
     if let Some(following) = &mut connection.following {
         following.settle(now(&time));
@@ -1724,8 +1726,18 @@ fn move_cars(
     let dt = drawn_at.map_or(0.0, |before| (at - before).max(0.0) as f32);
     *drawn_at = Some(at);
     let step = connection.last_step();
-    for (entity, mut car, mut transform, mut motion, mut moving, looks, bulk, ghost, tagged) in
-        &mut cars
+    for (
+        entity,
+        mut car,
+        mut transform,
+        mut motion,
+        mut moving,
+        looks,
+        bulk,
+        ghost,
+        tagged,
+        children,
+    ) in &mut cars
     {
         let car = &mut *car;
         let latest = car.states.back().unwrap();
@@ -1773,7 +1785,8 @@ fn move_cars(
             rolling,
         };
         // Standing on its wheels (a scripted car hangs from its helicopter), near enough
-        // to see them: on the ground as its latest state stood on it.
+        // to see them: on the ground as its latest state stood on it. Seated only where a
+        // view saw it last frame (see `Drawn::stand`).
         let state = &car.states[from];
         let near = own.is_none_or(|own| own.distance(pose.0) < SEAT_RANGE);
         let stance = looks.filter(|_| near && !state.scripted).and_then(|looks| {
@@ -1784,9 +1797,8 @@ fn move_cars(
             car.stance = Some((state.time, stance));
             Some((looks, stance?))
         });
-        let pose = car
-            .drawn
-            .stand(&terrain, pose, &mut motion.wheels, stance, dt);
+        let seen = sighted.saw(children);
+        let pose = (car.drawn).stand(&terrain, pose, &mut motion.wheels, stance, seen, dt);
         (transform.translation, transform.rotation) = pose;
         car.body = bulk.map(|bulk| body_of(&by_now, bulk));
         car.met = time;
@@ -1986,7 +1998,8 @@ fn clearances(
         let pose = looks.corner_pose(corner, wheels);
         position + rotation * pose.contact_point(looks.axles[corner / 2].radius)
     });
-    let over = points.map(|p| p.y - terrain.ground(p.x, p.z, p.y + STANDING).height);
+    // (The height alone: `ground`'s to the bit, `the_ground_is_what_it_was_to_the_bit`.)
+    let over = points.map(|p| p.y - terrain.height_under(Vec3::new(p.x, p.y + STANDING, p.z)));
     (over, points)
 }
 
@@ -2080,13 +2093,16 @@ impl Drawn {
     /// its `wheels`' travel closes on what they are (the latest state's, which come in
     /// steps), and with `stance` (its looks, and how that state stands on the ground:
     /// none in the air, on its roof, too far off to tell) it's seated so that its tires'
-    /// clearances close on that stance's.
+    /// clearances close on that stance's. Not seated where no view saw it last frame
+    /// (`seen` false: out of sight, hidden; its drawn stance still closes on the latest),
+    /// so a car coming into view is seated from its second frame in sight.
     fn stand(
         &mut self,
         terrain: &Terrain,
         pose: (Vec3, Quat),
         wheels: &mut [WheelMotion; 4],
         stance: Option<(&Looks, [f32; 4])>,
+        seen: bool,
         dt: f32,
     ) -> (Vec3, Quat) {
         let closing = 1.0 - maths::exp(-dt / STANCE_SMOOTHING);
@@ -2102,12 +2118,19 @@ impl Drawn {
             return pose;
         };
         // (Coming down on its wheels: from how it's drawn now.)
-        let drawn = self.stance.get_or_insert_with(|| {
-            let (over, _) = clearances(terrain, looks, pose, wheels);
-            over.map(|over| over.clamp(-STANDING, 2.0 * STANDING))
-        });
+        let drawn = match (&mut self.stance, seen) {
+            (Some(drawn), _) => drawn,
+            (None, true) => self.stance.insert({
+                let (over, _) = clearances(terrain, looks, pose, wheels);
+                over.map(|over| over.clamp(-STANDING, 2.0 * STANDING))
+            }),
+            (None, false) => return pose,
+        };
         for (drawn, stance) in drawn.iter_mut().zip(stance) {
             *drawn += (stance - *drawn) * closing;
+        }
+        if !seen {
+            return pose;
         }
         let pose = seat(terrain, looks, pose, wheels, drawn).unwrap_or(pose);
         self.pose = Some(pose);

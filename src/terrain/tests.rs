@@ -768,6 +768,9 @@ fn the_ground_is_what_it_was_to_the_bit() {
             .0
             .height;
         assert_eq!(height.to_bits(), before.0, "at {p}: the height alone");
+        // (What the remote cars' seats look up: `client::clearances`.)
+        let under = terrain.height_under(p);
+        assert_eq!(under.to_bits(), before.0, "at {p}: `height_under`");
     }
 }
 

@@ -302,9 +302,10 @@ server's map").
     last simulation step's end (`net::stamp`). Only the way a car goes is carried on,
     never how its body moves on its springs (`client::turning`), or a squat or dive would
     go on through the road. What's drawn stands on the ground as the latest state did
-    (`Drawn::stand`, `seat`), near our car and while the car is on its wheels: the body
-    leans late, the tires stay on the road. `RemoteCar::body` (what our car runs into)
-    isn't seated.
+    (`Drawn::stand`, `seat`), near our car, while the car is on its wheels and where a
+    view saw it last frame (`visuals::Sighted`; a car coming into view is seated from its
+    second frame): the body leans late, the tires stay on the road. `RemoteCar::body`
+    (what our car runs into) isn't seated.
   - `ClientPlugin`'s `Update` chain is in `car::Placed`: anything in `Update` that
     follows a car's `Transform` (the camera) goes after that set, not just after
     `sync_transforms`.

@@ -158,6 +158,26 @@ fn flat_tire_mesh(bottom: f32) -> Mesh {
     mesh
 }
 
+/// Whether any view saw a car last frame, by its body's meshes (`Body`): a camera's, or
+/// a light's for its shadow.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Sighted<'w, 's> {
+    bodies: Query<'w, 's, &'static ViewVisibility, With<Body>>,
+}
+
+impl Sighted<'_, '_> {
+    /// Whether a view saw the car with these `children` last frame: also a car with no
+    /// body meshes (not drawn yet, or no visuals at all), where there's nothing to tell.
+    pub fn saw(&self, children: Option<&Children>) -> bool {
+        let mut bodies = children
+            .into_iter()
+            .flatten()
+            .filter_map(|&child| self.bodies.get(child).ok())
+            .peekable();
+        bodies.peek().is_none() || bodies.any(|seen| seen.get())
+    }
+}
+
 /// A car's meshes (its body and parts), which go when its looks change.
 type CarMeshes = Or<(With<Body>, With<Part>)>;
 
