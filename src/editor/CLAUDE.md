@@ -68,6 +68,11 @@ what grows where; it is only seen: every field drives as `Surface::Field`
   shaded cells near something tall or the forest; masked cells filled from neighbours of
   the same kind of land. `BAKE_FIELDS=<out.png>,<x>,<z>,<cells>` (map metres) makes the
   bake draw the photo as it has it beside the classes, for tuning.
+- **Villages' ground** (an experiment, off by default: `tools/bake/src/surfaces.rs`, its
+  header has the rules): `BAKE_SURFACES=<out>,<x>,<z>,<metres>` makes the bake class a
+  window's village cells as paved, gravel or lawn from the photo's 40 cm pixels and draw
+  them over the photo; `BAKE_SURFACES_APPLY=1` writes them into that bake's map (for a
+  map outside `assets/`, never the shipped one until the user decides).
 - **Strips** (`tools/bake/src/strips.rs`, its header has the rules): each farmland
   polygon is split by the photo's colours into strips (Felzenszwalb, small and thin
   pieces merged, borders straightened; a crooked border joins its pieces) and each strip

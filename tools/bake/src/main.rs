@@ -52,6 +52,7 @@ mod sparse;
 mod split;
 mod sport;
 mod strips;
+mod surfaces;
 mod survey;
 mod tall;
 mod terrain;
@@ -2397,6 +2398,32 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 *cell = class;
             }
         }
+    }
+    // The villages' ground from the photo, an experiment (`surfaces.rs`).
+    if let (Ok(spec), true) = (std::env::var("BAKE_SURFACES"), ground.is_some()) {
+        let map = surfaces::Map {
+            centre: (frame.east, frame.north),
+            lo,
+            cells: (cells_x, cells_z),
+            houses: (outlines.iter().copied())
+                .chain(
+                    (shapes.iter().flat_map(|s| &s.parts))
+                        .flat_map(|p| p.footprint.iter().take(1))
+                        .chain(unmatched.iter())
+                        .map(Vec::as_slice),
+                )
+                .collect(),
+            crowns: (crowns.iter())
+                .map(|c| (c.at, f64::from(c.radius)))
+                .collect(),
+            hedges: (hedges.iter())
+                .map(|h| (h.points.as_slice(), f64::from(h.width) / 2.0))
+                .collect(),
+            roads: &roads,
+            drives: plots.drives.iter().chain(&plots.paths).collect(),
+            plots: &plots.plots,
+        };
+        surfaces::experiment(&map, &mut classes, &spec)?;
     }
     eprintln!(
         "{} plots ({} farms), {} borders, {} drives ({} plots keep a mapped driveway), {} small buildings made garages; {} front gardens, {} plants, {} paths to doors; {} fences and hedges in all",

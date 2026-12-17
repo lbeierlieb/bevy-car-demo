@@ -102,7 +102,7 @@ pub fn boil(rgb: &[u8]) -> Photo {
 }
 
 /// The photo's tile, its pixels as RGB, rows from north to south.
-fn pixels(tile: (i64, i64)) -> Result<Vec<u8>, Error> {
+pub(crate) fn pixels(tile: (i64, i64)) -> Result<Vec<u8>, Error> {
     let what = format!("dop40 {}_{}", tile.0, tile.1);
     let bytes = Product::Dop40.tile(tile)?;
     let mut decoder = tiff::decoder::Decoder::new(Cursor::new(&bytes[..]))?;
