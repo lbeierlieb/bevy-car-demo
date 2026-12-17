@@ -142,6 +142,45 @@ fn rows(ui: &mut bevy_egui::egui::Ui, catalogue: &Catalogue, item: &Item, depth:
     }
 }
 
+/// A dealer's window (`kind`'s): `rows` (given what we know, and where to go if one is
+/// chosen) under the latest refusal. Asks the server what's there on coming in and, while
+/// it's `missing`, every `ASK_AGAIN`; then goes where `rows` said.
+#[allow(clippy::too_many_arguments)]
+fn dealer_window(
+    ctx: &bevy_egui::egui::Context,
+    shops: &Shops,
+    at: &mut AtShop,
+    connection: &mut ResMut<Connection>,
+    (time, asked): (&Time<Real>, &mut f64),
+    (kind, missing): (ShopKind, bool),
+    rows: impl FnOnce(&mut bevy_egui::egui::Ui, &Connection, &mut Option<Screen>),
+) {
+    let refused = refusal(connection, time);
+    let (mut look, mut go) = (false, None);
+    let view: &Connection = connection;
+    shop_window(ctx, shops, at, kind, |ui, came_in| {
+        // Asked again while nothing came (the server may not have seen us stop yet).
+        look = came_in || (missing && time.elapsed_secs_f64() - *asked > ASK_AGAIN);
+        if let Some(why) = &refused {
+            kit::warning(ui, why);
+        }
+        rows(ui, view, &mut go);
+    });
+    if look {
+        *asked = time.elapsed_secs_f64();
+        connection.refused = None;
+        connection.say(&ToServer::Trade(Trade::Look));
+    }
+    if let Some(screen) = go {
+        at.stash.push(crate::trunk::Screen::Deal(screen));
+    }
+}
+
+/// What the shop `here` has, if the server told us.
+fn stock_at(connection: &Connection, here: Option<usize>) -> Option<&trade::Stock> {
+    (connection.stock.as_ref()).filter(|stock| Some(usize::from(stock.shop)) == here)
+}
+
 /// The used car dealer's window: its cars.
 fn used_cars(
     mut contexts: EguiContexts,
@@ -156,50 +195,42 @@ fn used_cars(
     };
     let catalogue = &catalogue.0;
     let here = at.shop;
-    let stock = (connection.stock.as_ref())
-        .filter(|stock| Some(usize::from(stock.shop)) == here)
-        .cloned();
-    let refused = refusal(&connection, &time);
-    let missing = stock.is_none();
-    let (mut look, mut go) = (false, None);
+    let missing = stock_at(&connection, here).is_none();
     let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::UsedCars, |ui, came_in| {
-        // Asked again while nothing came (the server may not have seen us stop yet).
-        look = came_in || (missing && time.elapsed_secs_f64() - *asked > ASK_AGAIN);
-        if let Some(why) = &refused {
-            kit::warning(ui, why);
-        }
-        kit::section(ui, "Used cars");
-        match &stock {
-            None => kit::note(ui, "Looking what's there…"),
-            Some(stock) if stock.cars.is_empty() => kit::note(ui, "No cars just now."),
-            Some(stock) => {
-                for ware in &stock.cars {
-                    let label = format!(
-                        "{}, {} km",
-                        crate::trunk::car_name(catalogue, &ware.car),
-                        trade::grouped(ware.km.into())
-                    );
-                    if kit::submenu_with(ui, &label, &euros(ware.price)).clicked() {
-                        go = Some(Screen::Car(ware.id));
+    let wait = (&*time, &mut *asked);
+    let shop = (ShopKind::UsedCars, missing);
+    dealer_window(
+        ctx,
+        &shops,
+        &mut at,
+        &mut connection,
+        wait,
+        shop,
+        |ui, connection, go| {
+            kit::section(ui, "Used cars");
+            match stock_at(connection, here) {
+                None => kit::note(ui, "Looking what's there…"),
+                Some(stock) if stock.cars.is_empty() => kit::note(ui, "No cars just now."),
+                Some(stock) => {
+                    for ware in &stock.cars {
+                        let label = format!(
+                            "{}, {} km",
+                            crate::trunk::car_name(catalogue, &ware.car),
+                            trade::grouped(ware.km.into())
+                        );
+                        if kit::submenu_with(ui, &label, &euros(ware.price)).clicked() {
+                            *go = Some(Screen::Car(ware.id));
+                        }
                     }
                 }
             }
-        }
-        kit::note(
-            ui,
-            "Other cars come in every half hour. The car you drive goes into your garage, or \
+            kit::note(
+                ui,
+                "Other cars come in every half hour. The car you drive goes into your garage, or \
              the dealer takes it in part exchange.",
-        );
-    });
-    if look {
-        *asked = time.elapsed_secs_f64();
-        connection.refused = None;
-        connection.say(&ToServer::Trade(Trade::Look));
-    }
-    if let Some(screen) = go {
-        at.stash.push(crate::trunk::Screen::Deal(screen));
-    }
+            );
+        },
+    );
     Ok(())
 }
 
@@ -224,60 +255,54 @@ fn market(
         return Ok(());
     };
     let catalogue = &catalogue.0;
-    let market = connection.market.clone();
-    let refused = refusal(&connection, &time);
-    let missing = market.is_none();
-    let (mut look, mut go) = (false, None);
+    let missing = connection.market.is_none();
     let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Market, |ui, came_in| {
-        // Asked again while nothing came (the server may not have seen us stop yet).
-        look = came_in || (missing && time.elapsed_secs_f64() - *asked > ASK_AGAIN);
-        if let Some(why) = &refused {
-            kit::warning(ui, why);
-        }
-        if kit::submenu(ui, Screen::Offering.title()).clicked() {
-            go = Some(Screen::Offering);
-        }
-        let Some(market) = &market else {
-            kit::note(ui, "Looking what's offered…");
-            return;
-        };
-        for (mine, title) in [(false, "Offers"), (true, "Your offers")] {
-            kit::section(ui, title);
-            let offers: Vec<_> = market.offers.iter().filter(|o| o.mine == mine).collect();
-            if offers.is_empty() {
-                kit::note(ui, "None.");
+    let wait = (&*time, &mut *asked);
+    let shop = (ShopKind::Market, missing);
+    dealer_window(
+        ctx,
+        &shops,
+        &mut at,
+        &mut connection,
+        wait,
+        shop,
+        |ui, connection, go| {
+            if kit::submenu(ui, Screen::Offering.title()).clicked() {
+                *go = Some(Screen::Offering);
             }
-            for offer in offers {
-                let label = format!(
-                    "{} ({})",
-                    offer_name(catalogue, &offer.what),
-                    trade::condition(catalogue, offer.what.item())
-                );
-                let label = if mine {
-                    label
-                } else {
-                    format!("{label}, from {}", offer.seller)
-                };
-                if kit::submenu_with(ui, &label, &euros(offer.price)).clicked() {
-                    go = Some(Screen::Offer(offer.id));
+            let Some(market) = &connection.market else {
+                kit::note(ui, "Looking what's offered…");
+                return;
+            };
+            for (mine, title) in [(false, "Offers"), (true, "Your offers")] {
+                kit::section(ui, title);
+                let offers: Vec<_> = market.offers.iter().filter(|o| o.mine == mine).collect();
+                if offers.is_empty() {
+                    kit::note(ui, "None.");
+                }
+                for offer in offers {
+                    let label = format!(
+                        "{} ({})",
+                        offer_name(catalogue, &offer.what),
+                        trade::condition(catalogue, offer.what.item())
+                    );
+                    let label = if mine {
+                        label
+                    } else {
+                        format!("{label}, from {}", offer.seller)
+                    };
+                    if kit::submenu_with(ui, &label, &euros(offer.price)).clicked() {
+                        *go = Some(Screen::Offer(offer.id));
+                    }
                 }
             }
-        }
-        kit::note(
-            ui,
-            "Players offer parts and cars here at their own prices. What's bought is shipped \
+            kit::note(
+                ui,
+                "Players offer parts and cars here at their own prices. What's bought is shipped \
              to the buyer's garage; the seller is paid even when away.",
-        );
-    });
-    if look {
-        *asked = time.elapsed_secs_f64();
-        connection.refused = None;
-        connection.say(&ToServer::Trade(Trade::Look));
-    }
-    if let Some(screen) = go {
-        at.stash.push(crate::trunk::Screen::Deal(screen));
-    }
+            );
+        },
+    );
     Ok(())
 }
 
@@ -295,49 +320,41 @@ fn used_parts(
     };
     let catalogue = &catalogue.0;
     let here = at.shop;
-    let stock = (connection.stock.as_ref())
-        .filter(|stock| Some(usize::from(stock.shop)) == here)
-        .cloned();
-    let refused = refusal(&connection, &time);
-    let missing = stock.is_none();
-    let (mut look, mut go) = (false, None);
+    let missing = stock_at(&connection, here).is_none();
     let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Used, |ui, came_in| {
-        // Asked again while nothing came (the server may not have seen us stop yet).
-        look = came_in || (missing && time.elapsed_secs_f64() - *asked > ASK_AGAIN);
-        if let Some(why) = &refused {
-            kit::warning(ui, why);
-        }
-        kit::section(ui, "For sale, used");
-        match &stock {
-            None => kit::note(ui, "Looking what's there…"),
-            Some(stock) if stock.parts.is_empty() => kit::note(ui, "Nothing just now."),
-            Some(stock) => {
-                for ware in &stock.parts {
-                    let label = worn_name(catalogue, &ware.item);
-                    if kit::submenu_with(ui, &label, &euros(ware.price)).clicked() {
-                        go = Some(Screen::Ware(ware.id));
+    let wait = (&*time, &mut *asked);
+    let shop = (ShopKind::Used, missing);
+    dealer_window(
+        ctx,
+        &shops,
+        &mut at,
+        &mut connection,
+        wait,
+        shop,
+        |ui, connection, go| {
+            kit::section(ui, "For sale, used");
+            match stock_at(connection, here) {
+                None => kit::note(ui, "Looking what's there…"),
+                Some(stock) if stock.parts.is_empty() => kit::note(ui, "Nothing just now."),
+                Some(stock) => {
+                    for ware in &stock.parts {
+                        let label = worn_name(catalogue, &ware.item);
+                        if kit::submenu_with(ui, &label, &euros(ware.price)).clicked() {
+                            *go = Some(Screen::Ware(ware.id));
+                        }
                     }
                 }
             }
-        }
-        if kit::submenu(ui, Screen::Sell.title()).clicked() {
-            go = Some(Screen::Sell);
-        }
-        kit::note(
-            ui,
-            "New things come in every half hour. The shop buys anything you bring, in the \
+            if kit::submenu(ui, Screen::Sell.title()).clicked() {
+                *go = Some(Screen::Sell);
+            }
+            kit::note(
+                ui,
+                "New things come in every half hour. The shop buys anything you bring, in the \
              trunk or left here, for a little.",
-        );
-    });
-    if look {
-        *asked = time.elapsed_secs_f64();
-        connection.refused = None;
-        connection.say(&ToServer::Trade(Trade::Look));
-    }
-    if let Some(screen) = go {
-        at.stash.push(crate::trunk::Screen::Deal(screen));
-    }
+            );
+        },
+    );
     Ok(())
 }
 
