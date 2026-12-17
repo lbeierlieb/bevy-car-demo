@@ -1069,16 +1069,26 @@ fn step(
         horns::answer(&honks, &mut listeners);
     }
 
-    // Knocks between traffic cars.
-    let mut pairs = traffic.iter_combinations_mut();
-    while let Some([(_, mut a, ra), (_, mut b, rb)]) = pairs.fetch_next() {
-        if Realm::of(ra) != Realm::of(rb) || a.gone || b.gone {
-            continue;
-        }
-        if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
-            crash(&mut a);
-            crash(&mut b);
-            collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+    // Knocks between traffic cars: each car's box placed once, and again only where a
+    // knock moved it. (In the query's order, pairs as `iter_combinations_mut` gives them.)
+    let mut cars: Vec<(Mut<TrafficCar>, Realm)> = (traffic.iter_mut())
+        .map(|(_, car, realm)| (car, Realm::of(realm)))
+        .collect();
+    let mut hulls: Vec<Obb> = cars.iter().map(|(car, _)| car.placed_hull()).collect();
+    for i in 0..cars.len() {
+        let (before, after) = cars.split_at_mut(i + 1);
+        let (a, ra) = &mut before[i];
+        for (j, (b, rb)) in (i + 1..).zip(after) {
+            if ra != rb || a.gone || b.gone {
+                continue;
+            }
+            if let Some(contact) = hulls[i].contact(&hulls[j]) {
+                crash(a);
+                crash(b);
+                collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+                hulls[i] = a.placed_hull();
+                hulls[j] = b.placed_hull();
+            }
         }
     }
     // Players' cars: only the traffic car is moved (the player's is pushed off on its own
@@ -1087,14 +1097,16 @@ fn step(
         let hull = visitor
             .hull
             .placed(visitor.body.position, visitor.body.rotation);
-        for (_, mut car, _) in (traffic.iter_mut())
-            .filter(|(_, car, r)| Realm::of(*r) == Realm::of(realm) && !car.gone)
-        {
-            if let Some(contact) = car.placed_hull().contact(&hull) {
+        for ((car, r), placed) in cars.iter_mut().zip(&mut hulls) {
+            if *r != Realm::of(realm) || car.gone {
+                continue;
+            }
+            if let Some(contact) = placed.contact(&hull) {
                 // (Any knock crashes a traffic car.)
                 let mut other = visitor.body.clone();
                 collision::resolve(&mut car.body, Some(&mut other), &[contact], OBSTACLE, dt);
-                crash(&mut car);
+                crash(car);
+                *placed = car.placed_hull();
             }
         }
     }
@@ -1102,14 +1114,19 @@ fn step(
     let train_hull = crate::rail::Train::hull();
     for train in &trains {
         let hull = train_hull.placed(train.body.position, train.body.rotation);
-        for (_, mut car, _) in traffic.iter_mut().filter(|(_, car, _)| !car.gone) {
-            if let Some(contact) = car.placed_hull().contact(&hull) {
+        for ((car, _), placed) in cars.iter_mut().zip(&mut hulls) {
+            if car.gone {
+                continue;
+            }
+            if let Some(contact) = placed.contact(&hull) {
                 let mut other = train.body.clone();
                 collision::resolve(&mut car.body, Some(&mut other), &[contact], OBSTACLE, dt);
-                crash(&mut car);
+                crash(car);
+                *placed = car.placed_hull();
             }
         }
     }
+    drop(cars);
     #[cfg(any(test, server))]
     if let Some(mut load) = load {
         let (spent, cars) = (started.elapsed(), traffic.iter().count() as u32);
