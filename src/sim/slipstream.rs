@@ -39,6 +39,10 @@ const R_CAP: f32 = 0.6;
 /// centres.
 const REACH: f32 = 5.0;
 pub const RANGE: f32 = 60.0;
+/// What a car's box is placed with (a rotation of its centre's offset, a sum) may round
+/// its distance from another's by at most this (m), anywhere on a map: a car farther than
+/// `RANGE` and both offsets and this from it by their bodies is passed over unplaced.
+const ROUNDING: f32 = 1.0;
 /// The wake's half width: the leader's half width and this share of the gap.
 const SPREAD: f32 = 0.1;
 /// The follower's heading against the wake's: none at or below this cosine, all of it
@@ -105,12 +109,20 @@ pub fn air<'a>(
     own: (&RigidBody, &Obb),
     others: impl IntoIterator<Item = (&'a RigidBody, &'a Obb)>,
 ) -> Air {
+    let (at, offset) = (own.0.position, own.1.center.length());
     let own = Mover::of(own);
     // What's left of the drag behind each car ahead, and in front of each behind.
     let (mut towed, mut pushed) = (1.0, 1.0);
     let (mut pull, mut twist) = (Vec3::ZERO, Vec3::ZERO);
     let mut any = false;
     for other in others {
+        // Clearly out of `RANGE` (below): the placed boxes' centres are each within its
+        // offset of its body's position (a rotation keeps lengths), so their distance is
+        // at least the bodies' less both offsets.
+        let far = RANGE + offset + other.1.center.length() + ROUNDING;
+        if at.distance_squared(other.0.position) > far * far {
+            continue;
+        }
         let other = Mover::of(other);
         if own.hull.center.distance(other.hull.center) > RANGE {
             continue;
