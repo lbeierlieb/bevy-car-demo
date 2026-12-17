@@ -198,8 +198,8 @@ in
         Where the games fetch the map's split files from over HTTP (the server's
         `--map-url`): a path on this domain (the web version's nginx serves
         {option}`services.car-sim.mapFiles` under `/map/`), or a whole URL serving that
-        folder elsewhere. Null: players on another map get the whole file over the
-        game's connection instead.
+        folder elsewhere. Null: no game can join (every game starts without a map and is
+        refused).
       '';
     };
 
