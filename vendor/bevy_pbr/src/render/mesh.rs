@@ -3851,8 +3851,9 @@ struct MeshSlabBindings {
 /// A slab's kept bind groups' buffers (car-sim's patch).
 struct KeptMeshSlab {
     bindings: MeshSlabBindings,
-    /// The skin buffers (current, previous) the `skinned` pair binds.
-    skins: (BufferId, BufferId),
+    /// The skin buffers (current, previous) the `skinned` pair binds (none while there
+    /// are no skinned meshes: no pair made).
+    skins: Option<(BufferId, BufferId)>,
     /// The pair made for the other skin buffers: they swap every frame.
     spare_skinned: Option<((BufferId, BufferId), MeshBindGroupPair)>,
 }
@@ -4174,6 +4175,9 @@ fn prepare_mesh_bind_groups_for_phase(
         groups.kept.clear();
     }
     groups.live.clear();
+    // The skinned pairs only while there are skinned meshes (car-sim's patch): a mesh is
+    // drawn skinned only with a skin this frame (`SkinUniforms::skin_byte_offset`).
+    let any_skins = skins_uniform.all_skins().next().is_some();
     for metadata_slab_id in mesh_allocator.metadata_slabs() {
         let metadata_buffer = mesh_allocator
             .buffer_for_slab(metadata_slab_id)
@@ -4221,19 +4225,28 @@ fn prepare_mesh_bind_groups_for_phase(
                 ),
             }
         };
+        let skins = any_skins.then_some(skins);
         match groups.kept.get_mut(&metadata_slab_id) {
             Some(kept) if kept.skins == skins => {}
             Some(kept) => {
-                let pair = match kept.spare_skinned.take() {
-                    Some((spare_skins, pair)) if spare_skins == skins => pair,
-                    _ => make_skinned(),
+                let pair = match (skins, kept.spare_skinned.take()) {
+                    (None, _) => None,
+                    (Some(skins), Some((spare_skins, pair))) if spare_skins == skins => Some(pair),
+                    (Some(_), _) => Some(make_skinned()),
                 };
-                let old = groups.skinned.insert(metadata_slab_id, pair);
-                kept.spare_skinned = old.map(|old| (kept.skins, old));
+                let old = match pair {
+                    Some(pair) => groups.skinned.insert(metadata_slab_id, pair),
+                    None => groups.skinned.remove(&metadata_slab_id),
+                };
+                kept.spare_skinned = old.zip(kept.skins).map(|(old, was)| (was, old));
                 kept.skins = skins;
             }
             None => {
-                groups.skinned.insert(metadata_slab_id, make_skinned());
+                if skins.is_some() {
+                    groups.skinned.insert(metadata_slab_id, make_skinned());
+                } else {
+                    groups.skinned.remove(&metadata_slab_id);
+                }
                 if let Some(bindings) = bindings {
                     groups.kept.insert(
                         metadata_slab_id,

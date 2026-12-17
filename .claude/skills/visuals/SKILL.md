@@ -165,6 +165,8 @@ keeps each mesh slab's bind groups (`model_only`, the `skinned` pair) from frame
 frame and makes one again only when a buffer it binds was replaced (the mesh uniform
 buffer grows, a slab's metadata buffer, the skin buffers, which swap every frame: the
 pair for the other way round is kept too). Upstream makes them all again every frame.
+The `skinned` pairs are made only while there are skinned meshes (we have none), so a
+new slab costs one bind group, not three.
 
 - Why: without storage buffers (WebGL 2) every mesh with metadata has a metadata slab
   of its own (`MeshAllocator::metadata_slabs`, a uniform buffer each), and every mesh
@@ -183,7 +185,7 @@ pair for the other way round is kept too). Upstream makes them all again every f
 - `bevy::pbr::remake_mesh_bind_groups_every_frame` switches back to upstream's way
   (for checking the kept ones), `bevy::pbr::mesh_bind_groups_made` counts what's made.
   Made again: all of them when the mesh uniform buffer grows (a few times while the
-  first chunks come), three for each new slab; none in most frames. Measure and check
+  first chunks come), one for each new slab; none in most frames. Measure and check
   on the browser's path with shots' `WEBGL=1` and `MESHBG` (the `screenshots` skill).
 
 ## Shadows
