@@ -16,7 +16,8 @@ use super::protocol::ToClient;
 use super::server::{Peer, Server};
 use super::wire::Blob;
 use crate::logs::{
-    Log, LogAsk, LogInfo, LogJob, LogReply, LogStatus, MOST_BYTES, MOST_LOGS, Recorder, piece,
+    Log, LogAsk, LogInfo, LogJob, LogReply, LogStatus, MOST_BYTES, MOST_LOGS, MOST_SECONDS,
+    Recorder, piece,
 };
 use crate::spec::CarSpec;
 
@@ -289,17 +290,20 @@ pub fn step(peer: &mut Peer, stepped: bool) {
         return;
     };
     let why = match (peer.shadow.spec(), peer.shadow.latest()) {
-        (Some(now), Some(_)) if now != spec => Some("The car changed: the log stopped"),
-        _ if peer.shadow.away() => Some("Out of the car: the log stopped"),
+        (Some(now), Some(_)) if now != spec => Some("The car changed: the log stopped".into()),
+        _ if peer.shadow.away() => Some("Out of the car: the log stopped".into()),
         (Some(_), Some(car)) => match stepped && !recorder.step(car) {
-            true => Some("The log reached 10 minutes and stopped"),
+            true => Some(format!(
+                "The log reached {} minutes and stopped",
+                MOST_SECONDS / 60
+            )),
             false => None,
         },
-        _ => Some("No car: the log stopped"),
+        _ => Some("No car: the log stopped".into()),
     };
     if let Some(why) = why {
         peer.logging.stop();
-        tell(peer, Some(why.to_string()));
+        tell(peer, Some(why));
     }
 }
 
