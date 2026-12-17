@@ -7,7 +7,8 @@ Screenshot recipes (the rescue among them): the `screenshots` skill's `recipes.m
 
 `src/heli/`: `mod.rs` (`HeliPlugin` in `CorePlugin`) draws them, `rescue.rs` is the
 rescue's flight. A `Heli` with a `Transform` is one on screen. `Flown` ones (another
-player's rescue, the hunt's) are dead reckoned from their latest `HeliPose`. They're
+player's rescue, the hunt's) are dead reckoned from their latest `HeliPose`, but for one
+carrying a scripted car, drawn between its poses (see "Scripted cars" below). They're
 never fogged, and a far one is drawn nearer and shrunk to look as big
 (`keep_in_view`), so the hunt's is seen from anywhere. Their sound is `audio/heli.rs`.
 
