@@ -4,8 +4,9 @@
 # file server serving that, on free ports of 127.0.0.1.
 #
 # Sourced (by shot.sh, run-local.sh), inside the dev shell (python3 serves the files):
-#   local_up SERVER_BIN [server options…]   splits the map into target/local-map (once per
-#       map: the folder is the map's fingerprint, `server split` keeps one already there),
+#   local_up SERVER_BIN [server options…]   splits the map (the options' `--map`, else
+#       Gerach's) into target/local-map (once per map: the folder is the map's
+#       fingerprint, `server split` keeps one already there; other maps' folders go),
 #       starts both, waits until the server listens and sets LOCAL_JOIN (host:port, for
 #       the game's JOIN or CAR_SIM_JOIN; the game needs CAR_SIM_INSECURE=1 for the
 #       server's throwaway certificate) and LOCAL_LOGS (the folder with server.log and
@@ -36,8 +37,13 @@ local_up() {
     mkdir -p "$maps/map" "$LOCAL_LOGS"
     # The map split once per fingerprint (and layout version: the folder's name); folders
     # of maps before go.
-    local said fp
-    said=$(cd "$LOCAL_REPO" && "$bin" split "$maps/map") || {
+    # (The server's own `--map`, relative to the repo as the server's.)
+    local said fp map=() arg prev=""
+    for arg in "$@"; do
+        [ "$prev" = --map ] && map=(--map "$arg")
+        prev=$arg
+    done
+    said=$(cd "$LOCAL_REPO" && "$bin" "${map[@]}" split "$maps/map") || {
         echo "local-server: splitting the map failed: $said" >&2
         return 1
     }

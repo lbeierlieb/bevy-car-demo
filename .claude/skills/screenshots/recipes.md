@@ -647,8 +647,9 @@ Other maps live outside the repo (user's decision). The shot's server plays the 
 `assets/gerach.terrain`: copy the other map's baked file over it, shoot (the first shot
 splits it, and the split of Gerach goes: it's made again after), then `git checkout
 assets/gerach.terrain`. Higher than ~100 m the haze hides most of a map. Or a server on
-it: `bash tools/dev/local-server.sh --map <file>.terrain` in the background, then a shot
-with its `JOIN` and `CAR_SIM_INSECURE=1` (see "Two players" in `SKILL.md`).
+it: `bash tools/dev/local-server.sh --map <file>.terrain` (a path from the repo's root;
+it splits and serves that map) in the background, then a shot with its `JOIN` and
+`CAR_SIM_INSECURE=1` (see "Two players" in `SKILL.md`).
 
 ## Editors
 

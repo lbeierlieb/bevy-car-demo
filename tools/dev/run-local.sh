@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# usage: run-local.sh [server options…]   (e.g. --traffic 0, --day-start 21:00)
+# usage: run-local.sh [server options…]   (e.g. --traffic 0, --day-start 21:00, --map
+#   other.terrain: a path from the repo's root)
 # Plays on a server of one's own, the way the game plays on any (it has no server or map
 # of its own): builds the game and the server (`cargo run`'s profile, release-dev) if
 # needed, splits the map for streaming (once per map, into target/local-map), starts the
