@@ -20,6 +20,7 @@ use bevy::shader::ShaderRef;
 
 use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::{HeadLamp, Indicator, RearLamp};
+use crate::physics::suspension::CornerPose;
 use crate::wading::Wade;
 
 /// How far from the camera another car's small parts are drawn (m): the arms, uprights,
@@ -793,6 +794,7 @@ fn pose_rig_wheels(
 /// written: a car standing still (a parked car above all) costs next to nothing a frame.
 /// Another car's part that no view saw last frame (beyond `PARTS_RANGE`, out of sight,
 /// hidden) isn't posed (`stale`) until one does: it shows its last pose for that frame.
+/// A car's corner is posed once a run for all its parts (`poses`, emptied every run).
 fn pose_parts(
     cars: Query<(&Looks, Ref<Motion>, Has<crate::car::Car>)>,
     mut parts: Query<(
@@ -802,9 +804,12 @@ fn pose_parts(
         &mut Visibility,
         Option<&ViewVisibility>,
     )>,
+    mut poses: Local<HashMap<Entity, [Option<CornerPose>; 4]>>,
 ) {
+    poses.clear();
     for (mut part, child_of, mut transform, mut visibility, seen) in &mut parts {
-        let Ok((looks, motion, ours)) = cars.get(child_of.parent()) else {
+        let car = child_of.parent();
+        let Ok((looks, motion, ours)) = cars.get(car) else {
             continue;
         };
         if !motion.is_changed() && !part.is_added() && !part.stale {
@@ -827,7 +832,9 @@ fn pose_parts(
         if unseen {
             continue;
         }
-        let pose = looks.corner_pose(part.corner, &motion.wheels);
+        let corner = part.corner;
+        let pose = *poses.entry(car).or_default()[corner]
+            .get_or_insert_with(|| looks.corner_pose(corner, &motion.wheels));
         let WheelLooks { radius, width, rim } = part.wheel;
         // Spinning about the axle (x); a cylinder's own axis is y.
         let spinning = pose.upright
