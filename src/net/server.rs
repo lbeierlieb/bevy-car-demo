@@ -19,7 +19,9 @@
 //! (`link::Nowhere`): their cars are driven, collided, judged and sent like anyone's, but
 //! they're never timed out, saved, told anything or listed, and never host.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -389,7 +391,7 @@ pub struct Peer {
     /// (with a revision counting the changes), and what it was built of when the looks
     /// were worked out.
     pub state: Option<CarState>,
-    pub looks: Option<Looks>,
+    pub looks: Option<Arc<Looks>>,
     looks_of: Option<CarSpec>,
     revision: u32,
     /// What they've been told of each car near them, and of their own car's tint.
@@ -788,7 +790,7 @@ fn receive(
             .filter(|&spec| peer.looks_of.as_ref() != Some(spec))
         {
             let spec = spec.clone();
-            peer.looks = Some(Looks::of(&spec.setup_with(EngineMaps::blank())));
+            peer.looks = Some(Arc::new(Looks::of(&spec.setup_with(EngineMaps::blank()))));
             peer.revision += 1;
             peer.looks_of = Some(spec);
         }
@@ -1951,12 +1953,29 @@ fn send(
     }
 
     // The cars there are to see: the players' heard from lately, with looks, and the
-    // traffic, all on our clock.
-    struct Car {
+    // traffic, all on our clock. (Looks are copied only into the messages telling them.)
+    enum Shown<'a> {
+        Player(Arc<Looks>),
+        Traffic(&'a Looks),
+        /// A rig's (a lorry's) in their place.
+        Rig(&'a Rig),
+    }
+    impl Shown<'_> {
+        fn get(&self) -> Result<&Looks, &Rig> {
+            match self {
+                Shown::Player(looks) => Ok(looks),
+                Shown::Traffic(looks) => Ok(looks),
+                Shown::Rig(rig) => Err(rig),
+            }
+        }
+    }
+    struct Car<'a> {
         id: CarId,
         state: CarState,
-        /// Its looks, or a rig's (a lorry's) in their place.
-        looks: Result<Looks, Rig>,
+        looks: Shown<'a>,
+        /// Its state as the games read it (`CarState::as_sent`), worked out for the first
+        /// player it's sent to.
+        sent: OnceCell<Option<CarState>>,
         revision: u32,
         tag: Option<NameTag>,
         /// The colour a round mixes into its paint, if any.
@@ -1974,7 +1993,8 @@ fn send(
             Some(Car {
                 id: peer.car,
                 state: CarState { wake, ..state },
-                looks: Ok(peer.looks.clone()?),
+                looks: Shown::Player(peer.looks.clone()?),
+                sent: OnceCell::new(),
                 revision: peer.revision,
                 // In an event's round, everyone shows their name (an AI driver's marked).
                 // (Coloured as the round says.)
@@ -1991,11 +2011,11 @@ fn send(
         });
     let traffic = traffic.iter().map(|(car, (looks, rig), motion, realm)| {
         let looks = match (looks, rig) {
-            (Some(looks), _) => Ok(looks.clone()),
-            (None, Some(rig)) => Err(rig.clone()),
+            (Some(looks), _) => Shown::Traffic(looks),
+            (None, Some(rig)) => Shown::Rig(rig),
             (None, None) => unreachable!("`AnyOf` has one"),
         };
-        let body_offset = match &looks {
+        let body_offset = match looks.get() {
             Ok(looks) => looks.body_offset,
             Err(rig) => rig.body_offset,
         };
@@ -2015,6 +2035,7 @@ fn send(
                 heli: None,
             },
             looks,
+            sent: OnceCell::new(),
             revision: 1,
             tag: None,
             tint: None,
@@ -2089,7 +2110,7 @@ fn send(
                     });
                     if told.revision != car.revision {
                         told.revision = car.revision;
-                        messages.push(match &car.looks {
+                        messages.push(match car.looks.get() {
                             Ok(looks) => ToClient::Looks {
                                 car: car.id,
                                 looks: Box::new(looks.clone()),
@@ -2117,15 +2138,15 @@ fn send(
                         states.push((car.id, car.state));
                         told.due = due_after(distance);
                         // What their game will have of it for their wakes.
-                        let hull = match &car.looks {
+                        let hull = match car.looks.get() {
                             Ok(looks) => looks.hull,
                             Err(rig) => rig.hull,
                         };
                         if !ours
                             && peer.bot.is_none()
-                            && let Some(sent) = car.state.as_sent()
+                            && let Some(sent) = car.sent.get_or_init(|| car.state.as_sent())
                         {
-                            peer.wakes.keep(step, car.id, &sent, Some(hull));
+                            peer.wakes.keep(step, car.id, sent, Some(hull));
                         }
                     }
                 }
@@ -2158,7 +2179,7 @@ fn send(
 
         if map_due {
             let shown: Vec<MapPlayer> = (cars.iter())
-                .filter_map(|car| Some((car, car.player?, car.looks.as_ref().ok()?)))
+                .filter_map(|car| Some((car, car.player?, car.looks.get().ok()?)))
                 .filter(|&(car, player, _)| player != peer.id && car.realm == realm)
                 .filter(|(car, ..)| match map {
                     MapPlayers::Nobody => false,
