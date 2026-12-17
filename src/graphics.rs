@@ -31,6 +31,7 @@
 //! driving apps have them; the editors always draw at the nicest.
 
 use bevy::anti_alias::fxaa::Fxaa;
+use bevy::camera::visibility::VisibilityRange;
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::prepass::MotionVectorPrepass;
@@ -71,7 +72,7 @@ impl Plugin for GraphicsPlugin {
                 EguiPrimaryContextPass,
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
             )
-            .add_systems(PostUpdate, (apply, save))
+            .add_systems(PostUpdate, (apply, save, refog))
             .add_systems(
                 PostUpdate,
                 skip_cuts.after(bevy::transform::TransformSystems::Propagate),
@@ -128,6 +129,43 @@ impl ViewDistance {
     }
 }
 
+/// How far past the fog's end something `EndsInFog` is still drawn (m, from the middle
+/// of its bounds): beyond, every pixel of it would be the fog's colour.
+const PAST_FOG: f32 = 10.0;
+
+/// Something drawn only to a little past the fog's end (`PAST_FOG`): every mesh of a car,
+/// the traffic lights. Its `VisibilityRange` follows the view distance (`refog`), so
+/// what's all fog costs nothing: not drawn, not in the shadows (a range is the camera's,
+/// the shadows' too), not posed.
+#[derive(Component)]
+pub struct EndsInFog;
+
+impl EndsInFog {
+    /// The range for the view distance in `graphics` (the far one without settings).
+    pub fn range(graphics: Option<&Graphics>) -> VisibilityRange {
+        let end = graphics.map_or(ViewDistance::Far, |g| g.view).fog().1 + PAST_FOG;
+        VisibilityRange {
+            use_aabb: true,
+            ..VisibilityRange::abrupt(0.0, end)
+        }
+    }
+
+    /// The marker with its range, to spawn with.
+    pub fn with(graphics: Option<&Graphics>) -> (Self, VisibilityRange) {
+        (Self, Self::range(graphics))
+    }
+}
+
+/// Everything `EndsInFog` takes the view distance's range when it changes.
+fn refog(graphics: Res<Graphics>, mut ranges: Query<&mut VisibilityRange, With<EndsInFog>>) {
+    if !graphics.is_changed() {
+        return;
+    }
+    let range = EndsInFog::range(Some(&graphics));
+    for mut had in &mut ranges {
+        had.set_if_neq(range.clone());
+    }
+}
 /// How much the tires throw up: smoke, dust, mud (`spray`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Particles {

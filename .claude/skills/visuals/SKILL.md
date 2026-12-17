@@ -305,6 +305,12 @@ chase view. Knobs at the top of the file.
   …".
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
   writes nothing a frame.
+- Every mesh of a car (a rig's too) and of the traffic lights is drawn only to a little
+  past the fog's end (`graphics::EndsInFog`, an abrupt range following the view
+  distance): beyond, each of its pixels would be the fog's colour, so it's the same
+  picture, and such a car isn't posed, drawn or in the shadows (bevy judges a range
+  from the camera for the sun's cascades too, which end well short of the fog). The
+  server sends cars much further out. Something new drawn per car takes it too.
 - Another car's small parts (arms, uprights, coilovers, spokes, the flat tire:
   `PartKind::small`; a rig's spokes) are drawn only within `PARTS_RANGE` of the camera
   (an abrupt `VisibilityRange`; popping is fine, user's decision); our own car's always.

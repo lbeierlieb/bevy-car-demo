@@ -412,7 +412,7 @@ fn draw(
     old: Query<Entity, With<SignalHead>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut streamed: Local<Option<u64>>,
+    (mut streamed, graphics): (Local<Option<u64>>, Option<Res<crate::graphics::Graphics>>),
 ) {
     let signalling = match (terrain.overview(), network) {
         (Some(overview), _) if *streamed != Some(terrain.fingerprint) => overview.signals.clone(),
@@ -452,6 +452,8 @@ fn draw(
     let pole = meshes.add(Cylinder::new(0.06, HEAD_HEIGHT + HEAD.y / 2.0));
     let housing = meshes.add(Cuboid::new(HEAD.x, HEAD.y, HEAD.z));
     let lamp = meshes.add(Cylinder::new(LAMP, 0.04));
+    // The whole map's heads are here: each drawn only to the fog's end.
+    let fogged = || crate::graphics::EndsInFog::with(graphics.as_deref());
     for head in &signalling.heads {
         let turn = Quat::from_rotation_y(maths::atan2(head.facing.x, head.facing.y));
         commands
@@ -469,11 +471,13 @@ fn draw(
                     Mesh3d(pole.clone()),
                     MeshMaterial3d(grey.clone()),
                     Transform::from_xyz(0.0, top / 2.0, -HEAD.z / 2.0 - 0.06),
+                    fogged(),
                 ));
                 parent.spawn((
                     Mesh3d(housing.clone()),
                     MeshMaterial3d(black.clone()),
                     Transform::from_xyz(0.0, HEAD_HEIGHT, 0.0),
+                    fogged(),
                 ));
                 for (k, material) in lamp_materials.dark.iter().enumerate() {
                     parent.spawn((
@@ -486,6 +490,7 @@ fn draw(
                             HEAD.z / 2.0,
                         )
                         .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                        fogged(),
                     ));
                 }
             });

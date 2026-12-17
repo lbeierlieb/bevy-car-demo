@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use crate::graphics::{EndsInFog, Graphics};
 use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::{HeadLamp, Indicator, RearLamp};
 use crate::physics::suspension::CornerPose;
@@ -373,13 +374,14 @@ fn add_car_meshes(
     old: Query<(), CarMeshes>,
     mut shared: ResMut<Shared>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<CarMaterial>>),
-    glow: Option<Res<crate::night::Glow>>,
+    (glow, graphics): (Option<Res<crate::night::Glow>>, Option<Res<Graphics>>),
 ) {
     let shared = &mut *shared;
     if shared.wheel == Handle::default() {
         shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
+    let fogged = || EndsInFog::with(graphics.as_deref());
     // Ours first, then the others nearest the camera first.
     let eye = cameras.iter().next().map(GlobalTransform::translation);
     let mut due: Vec<_> = (cars.iter())
@@ -494,6 +496,7 @@ fn add_car_meshes(
                     Body,
                     MeshMaterial3d(m.of(None).clone()),
                     Transform::from_translation(looks.body_offset),
+                    fogged(),
                 ));
                 if let Some(body) = body {
                     shell.insert(Mesh3d(body));
@@ -505,6 +508,7 @@ fn add_car_meshes(
                             MeshMaterial3d(material),
                             NotShadowCaster,
                             crate::night::lamp_shown(ghost),
+                            fogged(),
                         ));
                         let car = entity;
                         match kind {
@@ -519,6 +523,7 @@ fn add_car_meshes(
                     Mesh3d(under),
                     MeshMaterial3d(m.of(None).clone()),
                     Transform::from_translation(looks.body_offset),
+                    fogged(),
                 ));
                 // Each corner as it is: no wheel where there's none (the upright and the
                 // arms stay), a rim without a tire bare, no coilover without a spring or
@@ -553,6 +558,8 @@ fn add_car_meshes(
                         ));
                         if other && kind.small() {
                             part.insert(VisibilityRange::abrupt(0.0, PARTS_RANGE));
+                        } else {
+                            part.insert(fogged());
                         }
                     };
                     if tire.is_some() {
@@ -637,13 +644,14 @@ fn add_rig_meshes(
     mut shared: ResMut<Shared>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<CarMaterial>>,
-    glow: Option<Res<crate::night::Glow>>,
+    (glow, graphics): (Option<Res<crate::night::Glow>>, Option<Res<Graphics>>),
 ) {
     let shared = &mut *shared;
     if shared.wheel == Handle::default() {
         shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
+    let fogged = || EndsInFog::with(graphics.as_deref());
     for (entity, rig, children) in &rigs {
         for &child in children.into_iter().flatten() {
             if old.contains(child) {
@@ -696,6 +704,7 @@ fn add_rig_meshes(
                     RigMesh,
                     MeshMaterial3d(m.paint.clone()),
                     Transform::from_translation(rig.body_offset),
+                    fogged(),
                 ));
                 if let Some(body) = body {
                     shell.insert(Mesh3d(body));
@@ -708,6 +717,7 @@ fn add_rig_meshes(
                             MeshMaterial3d(material),
                             NotShadowCaster,
                             crate::night::lamp_shown(false),
+                            fogged(),
                         ));
                         let car = entity;
                         match kind {
@@ -741,6 +751,8 @@ fn add_rig_meshes(
                                 ));
                                 if kind.small() {
                                     part.insert(VisibilityRange::abrupt(0.0, PARTS_RANGE));
+                                } else {
+                                    part.insert(fogged());
                                 }
                             };
                             part(PartKind::Tire, &wheel);
@@ -1108,8 +1120,8 @@ mod tests {
         assert_eq!(written(&mut world, &mut frame), 0);
     }
 
-    /// Another car's small parts are drawn only near the camera, its tires and rims
-    /// everywhere.
+    /// Another car's small parts are drawn only near the camera, its tires and rims to the
+    /// fog's end.
     #[test]
     fn another_cars_small_parts_have_a_range() {
         let catalogue = crate::catalogue::builtin();
@@ -1120,10 +1132,11 @@ mod tests {
         world.init_resource::<Assets<CarMaterial>>();
         world.spawn((Looks::of(&setup), Motion::default()));
         world.run_system_once(add_car_meshes).unwrap();
-        let mut parts = world.query::<(&Part, Has<VisibilityRange>)>();
+        let mut parts = world.query::<(&Part, &VisibilityRange, Has<EndsInFog>)>();
         let mut kinds = 0;
-        for (part, ranged) in parts.iter(&world) {
-            assert_eq!(ranged, part.kind.small());
+        for (part, range, fogged) in parts.iter(&world) {
+            assert_eq!(range.end_margin.end == PARTS_RANGE, part.kind.small());
+            assert_eq!(fogged, !part.kind.small());
             kinds |= 1 << u8::from(part.kind.small());
         }
         assert_eq!(kinds, 3, "both kinds");
