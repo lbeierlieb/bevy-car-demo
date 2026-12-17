@@ -23,8 +23,8 @@ settled with the user.
   (`SIDE_MOST`), so held straight two cars side by side drift only centimetres
   together; the car in front pulled at its tail, half as much.
 - Tire smoke's bound on the GPU: `COVERAGE` screens a frame on each setting, picked from
-  shots on lavapipe, not measured on a real GPU; heavier smoke is thinned past it, a
-  little coarser ("Tire smoke and dirt" in the `visuals` skill).
+  shots on lavapipe and judged loosely by eye, not measured on a real GPU; heavier smoke
+  is thinned past it, a little coarser ("Tire smoke and dirt" in the `visuals` skill).
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean

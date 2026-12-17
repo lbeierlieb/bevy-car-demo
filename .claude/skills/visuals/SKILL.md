@@ -371,6 +371,8 @@ players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` a
   cloud as dense on average, a little coarser. That compensation must stay in the
   shader: raising the vertex colour's alpha instead saturates at the puffs' soft edges
   and the cloud looks thinner. Chunks are never thinned.
+- The smoke needn't look exactly the same after a change, only roughly authentic (user's
+  decision): a change to it is judged by eye on shots, not by comparing pixels.
 - Shots: a burnout, in the `screenshots` skill's `recipes.md`; the smoke's cost by
   `SMOKE` ("Measuring tire smoke" there).
 
