@@ -61,11 +61,8 @@ What wears each part (`damage.rs`; rates and thresholds are its constants):
 
 ## Factory injectors
 
-`catalogue::parts::FACTORY_INJECTORS`: each version gets the set of `INJECTOR_SETS`
-nearest to holding them open about 80 % flat out where it burns the most fuel: B16 140,
-B20 170, B16R 260, R80 290, K20 240, K20R 310, K24 260, D23T 630, H50 350, K20S 550,
-N16 190 cc/min (the carburetted F47 has none). Dead times grow with the size
-(`INJECTOR_SETS`).
+Each version's set and the rule it was picked by are `catalogue::parts::FACTORY_INJECTORS`
+(the sets there are, with their dead times: `INJECTOR_SETS`).
 
 ## The R-series V10
 
