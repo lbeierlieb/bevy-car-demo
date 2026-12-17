@@ -1,11 +1,11 @@
 //! Counting the heap's allocations (the `allocs` feature, which `profile` brings; never
 //! in a packaged build): a global allocator over the system's that counts allocations,
 //! frees and bytes, and `AllocsPlugin` (the game only), which takes the counts a frame
-//! and logs every `WINDOW` frames the allocations and bytes a frame (mean, p99, most) and
-//! the bytes held ("ALLOCS …" info lines; on the web in the browser's console). With
-//! `profile` they're also Tracy plots a frame, and `CAR_SIM_TRACY_ALLOCS=depth` hands
-//! every allocation with its call stack (that many frames deep) to Tracy (its Memory
-//! window: where they come from; slow). Every thread counts (the render world's, the
+//! and logs every `WINDOW` frames the allocations and bytes a frame (mean, median, p99,
+//! most) and the bytes held ("ALLOCS …" warning lines; on the web in the browser's
+//! console). With `profile` they're also Tracy plots a frame, and
+//! `CAR_SIM_TRACY_ALLOCS=depth` hands every allocation with its call stack (that many
+//! frames deep) to Tracy (its Memory window: where they come from; slow). Every thread counts (the render world's, the
 //! tasks'), in the frame it falls in; a `realloc` counts as a free and an allocation.
 //!
 //! Recipe: "Measuring a drive" in the `screenshots` skill's `recipes.md`.
@@ -189,13 +189,16 @@ fn count_frame(mut window: Local<Window>, frames: Res<bevy::diagnostic::FrameCou
     }
     let first = window.first;
     let Window { allocs, bytes, .. } = &mut *window;
-    let (a_mean, a_p99, a_most) = spread(allocs);
-    let (b_mean, b_p99, b_most) = spread(bytes);
-    info!(
-        "ALLOCS frames {first}-{}: allocations a frame mean {a_mean:.0} p99 {a_p99} most \
-         {a_most}; KiB a frame mean {:.1} p99 {:.1} most {:.1}; held {:.1} MiB",
+    let (a_mean, a_median, a_p99, a_most) = spread(allocs);
+    let (b_mean, b_median, b_p99, b_most) = spread(bytes);
+    // (A warning: the screenshots pass on only those.)
+    warn!(
+        "ALLOCS frames {first}-{}: allocations a frame mean {a_mean:.0} median {a_median} p99 \
+         {a_p99} most {a_most}; KiB a frame mean {:.1} median {:.1} p99 {:.1} most {:.1}; \
+         held {:.1} MiB",
         frames.0,
         b_mean / 1024.0,
+        b_median as f64 / 1024.0,
         b_p99 as f64 / 1024.0,
         b_most as f64 / 1024.0,
         live as f64 / (1 << 20) as f64,
@@ -205,12 +208,12 @@ fn count_frame(mut window: Local<Window>, frames: Res<bevy::diagnostic::FrameCou
     window.first = frames.0 + 1;
 }
 
-/// The mean, p99 and most of a window's values (sorts them).
-fn spread(values: &mut [u64]) -> (f64, u64, u64) {
+/// The mean, median, p99 and most of a window's values (sorts them).
+fn spread(values: &mut [u64]) -> (f64, u64, u64, u64) {
     let mean = values.iter().sum::<u64>() as f64 / values.len() as f64;
     values.sort_unstable();
-    let p99 = values[(values.len() * 99 / 100).min(values.len() - 1)];
-    (mean, p99, values[values.len() - 1])
+    let at = |share: usize| values[(values.len() * share / 100).min(values.len() - 1)];
+    (mean, at(50), at(99), values[values.len() - 1])
 }
 
 /// Tracy's plots of a frame's counts.
