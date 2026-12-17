@@ -60,6 +60,12 @@ const AHEAD: std::ops::RangeInclusive<f64> = -0.1..=1.0;
 const SMOOTHING: f32 = 0.1;
 /// Further than this from where it's predicted to be, a car is drawn there at once (m).
 const SNAP: f32 = 5.0;
+/// How a car turns as it's carried on is how it turned (`yaw_between`) since its earliest
+/// state at most `TURN_SPAN` before its latest (s: a few states near), else since the one
+/// before if that's at most `TURN_WINDOW` before (more than between states far away, 3 a
+/// second); after a gap, or from its first state, it's its latest's own turn.
+const TURN_SPAN: f64 = 0.12;
+const TURN_WINDOW: f32 = 0.4;
 /// The most acceleration believed from two states (m/s²): more is a crash, which doesn't
 /// go on.
 const MOST_ACCELERATION: f32 = 15.0;
@@ -1931,16 +1937,54 @@ fn acceleration(before: &CarState, after: &CarState) -> Vec3 {
     Vec3::new(change.x, 0.0, change.z).clamp_length_max(MOST_ACCELERATION)
 }
 
+/// How fast a car turned about its upright axis from `before` to `after` (rad/s, about
+/// `after`'s upright axis), if they're `TURN_WINDOW` apart at most: the turn as each was
+/// sent, unwound by the turning rates they were sent with (a car spinning more than half
+/// a turn between them).
+fn yaw_between(before: &CarState, after: &CarState) -> Option<f32> {
+    let between = (after.time - before.time) as f32;
+    if !(0.001..=TURN_WINDOW).contains(&between) {
+        return None;
+    }
+    let up = after.rotation * Vec3::Y;
+    let mut turn = after.rotation * before.rotation.inverse();
+    if turn.w < 0.0 {
+        turn = -turn;
+    }
+    // (The turn's twist about the upright axis.)
+    let mut angle = 2.0 * maths::atan2(turn.xyz().dot(up), turn.w);
+    let sent = (before.angular_velocity.dot(before.rotation * Vec3::Y)
+        + after.angular_velocity.dot(up))
+        / 2.0
+        * between;
+    angle += std::f32::consts::TAU * ((sent - angle) / std::f32::consts::TAU).round();
+    Some(angle / between)
+}
+
 /// Where a car is at `time` (its clock): its latest state carried on with the
-/// acceleration between its last two (up to `PREDICT`), and how long after that state.
+/// acceleration between its last two, and turning about its upright axis as it did over
+/// its last few states (see `TURN_SPAN`), up to `PREDICT`; and how long after that
+/// state. Traffic is sent turning at one simulation step's turn, which is a pulse at each
+/// corner of its lane's line (`traffic::driver`): carried on with that, it swung from
+/// side to side from state to state, the more the further it's carried on.
 fn predict(states: &VecDeque<CarState>, time: f64) -> (Kinematics, f32) {
     let latest = states.back().unwrap();
-    let acceleration = match states.len() {
-        n if n >= 2 => acceleration(&states[n - 2], latest),
-        _ => Vec3::ZERO,
-    };
+    let before = states.len().checked_sub(2).map(|i| &states[i]);
+    let acceleration = before.map_or(Vec3::ZERO, |before| acceleration(before, latest));
+    let mut at = latest.kinematics();
+    // (The earliest state within `TURN_SPAN`, else the one before.)
+    let since = (states.iter().rev().skip(1))
+        .take_while(|state| latest.time - state.time <= TURN_SPAN)
+        .last()
+        .or(before);
+    if let Some(yaw) = since.and_then(|since| yaw_between(since, latest)) {
+        let up = latest.rotation * Vec3::Y;
+        let change = up * (yaw - latest.angular_velocity.dot(up));
+        at.angular_velocity += change;
+        at.turning += change;
+    }
     let ahead = (time - latest.time).clamp(0.0, PREDICT) as f32;
-    (latest.kinematics().ahead(acceleration, ahead), ahead)
+    (at.ahead(acceleration, ahead), ahead)
 }
 
 /// Where a car was at `time` (its clock), before its latest state: on a cubic through the
@@ -2517,6 +2561,115 @@ mod tests {
         let (held, ..) = car.at(latest + 1.0);
         let (ahead, ..) = car.at(latest + SCRIPTED_AHEAD);
         assert_eq!(held.position, ahead.position);
+    }
+
+    /// A car's state each simulation step for 10 s, `speed` m/s, heading as `heading`
+    /// says at each step (a unit vector in x, z), at `position` (its middle): sent turning
+    /// at that step's turn, as traffic is (`traffic::driver`).
+    fn driven(speed: f32, mut place: impl FnMut(f32) -> (Vec2, Vec2)) -> Vec<CarState> {
+        let dt = sim::STEP;
+        let mut was = None;
+        (0..1200)
+            .map(|n| {
+                let (middle, heading) = place(n as f32 * dt);
+                let old = was.replace(heading).unwrap_or(heading);
+                let rotation = Quat::from_rotation_y(maths::atan2(-heading.x, -heading.y));
+                CarState {
+                    time: f64::from(n) * f64::from(dt),
+                    position: Vec3::new(middle.x, 0.0, middle.y),
+                    rotation,
+                    velocity: rotation * Vec3::new(0.0, 0.0, -speed),
+                    angular_velocity: Vec3::new(0.0, -old.angle_to(heading) / dt, 0.0),
+                    motion: Motion::default(),
+                    ghost: false,
+                    scripted: false,
+                    wake: true,
+                    heli: None,
+                }
+            })
+            .collect()
+    }
+
+    /// Traffic at `speed` m/s round a bend of `radius` m, its lane's line a polyline with
+    /// points every `spacing` m: its front axle on the line, the rear dragged after it.
+    fn traffic_in_bend(speed: f32, radius: f32, spacing: f32) -> Vec<CarState> {
+        let wheelbase = 2.6;
+        let point = |s: f32| {
+            let angle = s / radius;
+            Vec2::new(radius * maths::cos(angle), -radius * maths::sin(angle))
+        };
+        let on_line = move |s: f32| {
+            let i = (s / spacing).floor();
+            point(i * spacing).lerp(point((i + 1.0) * spacing), s / spacing - i)
+        };
+        let mut rear = on_line(0.0);
+        driven(speed, move |t| {
+            let front = on_line(wheelbase + speed * t);
+            rear = front - (front - rear).normalize() * wheelbase;
+            ((front + rear) / 2.0, (front - rear).normalize())
+        })
+    }
+
+    /// A car someone drives at `speed` m/s, swerving: its heading swinging smoothly by
+    /// `swing` rad either way every `period` s.
+    fn swerving(speed: f32, swing: f32, period: f32) -> Vec<CarState> {
+        let mut at = Vec2::ZERO;
+        driven(speed, move |t| {
+            let angle = swing * maths::sin(std::f32::consts::TAU * t / period);
+            let heading = Vec2::new(-maths::sin(angle), -maths::cos(angle));
+            at += heading * speed * sim::STEP;
+            (at, heading)
+        })
+    }
+
+    /// How far to the side a car is dead reckoned `ahead` s past each of its states sent
+    /// every `every` steps (rms, m): from its latest state alone (turning as it's sent) and
+    /// from those kept (as the game keeps them).
+    fn sideways(states: &[CarState], every: usize, ahead: f32) -> (f32, f32) {
+        let steps = (ahead / sim::STEP).round() as usize;
+        let (mut alone, mut kept, mut n) = (0.0, 0.0, 0);
+        for i in (every * KEPT..states.len() - steps).step_by(every) {
+            let truth = &states[i + steps];
+            let side = truth.rotation * Vec3::X;
+            let off = |kept: VecDeque<CarState>| {
+                let (at, _) = predict(&kept, truth.time);
+                (at.position - truth.position).dot(side)
+            };
+            let all = (0..KEPT).rev().map(|k| states[i - k * every]).collect();
+            let (a, b) = (off(VecDeque::from([states[i]])), off(all));
+            alone += a * a;
+            kept += b * b;
+            n += 1;
+        }
+        ((alone / n as f32).sqrt(), (kept / n as f32).sqrt())
+    }
+
+    /// Traffic turns at one step's turn (a pulse at each corner of its lane's line, none
+    /// between): carried on with how it turned over its last few states instead, it's
+    /// swung far less from side to side, the less the further it's carried on. A car
+    /// someone drives (turning smoothly, sent as it turns) is carried on about as well.
+    #[test]
+    fn traffic_is_dead_reckoned_along_its_bend() {
+        // 35 m/s round a 600 m bend, its line's points every 4 m, and a car swerving
+        // between lanes; states 30 a second (near) and 3 (far).
+        let traffic = traffic_in_bend(35.0, 600.0, 4.0);
+        let swerving = swerving(35.0, 0.05, 3.0);
+        for every in [4, 40] {
+            for ahead in [0.2, 0.5, 0.8] {
+                let (alone, kept) = sideways(&traffic, every, ahead);
+                let (smooth_alone, smooth_kept) = sideways(&swerving, every, ahead);
+                println!(
+                    "every {every} steps, {ahead} s ahead: traffic {alone:.3} m from its \
+                     latest state's turn, {kept:.3} m from its last few; swerving \
+                     {smooth_alone:.3} m, {smooth_kept:.3} m"
+                );
+                assert!(kept < alone / 2.0 + 0.005, "traffic {kept} m");
+                assert!(
+                    smooth_kept < smooth_alone * 1.5 + 0.01,
+                    "swerving {smooth_kept} m"
+                );
+            }
+        }
     }
 
     #[test]
