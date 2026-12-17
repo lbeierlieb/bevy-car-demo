@@ -787,3 +787,35 @@ fn the_wheels_ground_near_is_the_grids() {
         }
     });
 }
+
+#[test]
+fn chunks_near_has_every_chunk_whose_middle_is_within_reach() {
+    let terrain = Terrain::baked();
+    let (lo, hi) = terrain.bounds();
+    let side = terrain.chunk_side();
+    // Inside, on a chunk's corner, at the rectangle's edges and off it.
+    let points = [
+        Vec2::new(120.0, -300.0),
+        lo + Vec2::splat(side * 3.0),
+        lo + Vec2::new(5.0, 7.0),
+        hi - Vec2::new(3.0, 11.0),
+        lo - Vec2::splat(500.0),
+        hi + Vec2::new(700.0, -900.0),
+        lo - Vec2::splat(5000.0),
+    ];
+    for p in points {
+        for reach in [0.0, 300.0, 1550.0, 2400.0] {
+            let near: Vec<usize> = terrain.chunks_near(p, reach).collect();
+            assert!(near.windows(2).all(|w| w[0] < w[1]), "{p} {reach}");
+            for index in 0..terrain.chunk_count() {
+                let (a, b) = terrain.chunk_bounds(index);
+                if ((a + b) / 2.0).distance(p) < reach {
+                    assert!(near.contains(&index), "{p} {reach}: chunk {index}");
+                }
+            }
+            // No more than the square's chunks (and a row and column round it).
+            let most = ((2.0 * reach / side).floor() as usize + 2).pow(2);
+            assert!(near.len() <= most, "{p} {reach}: {}", near.len());
+        }
+    }
+}

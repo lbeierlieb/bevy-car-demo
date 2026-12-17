@@ -252,9 +252,10 @@ pub(crate) fn parts_memory(terrain: &Terrain) -> isize {
 
 #[derive(Resource)]
 struct Scenery {
-    /// The map the chunks are of (a cheap clone of it), and what they're built from here
+    /// The map the chunks are of (a clone of it, shared: a frame's streaming reads it
+    /// beside the rest of `Scenery` without copying it), and what they're built from here
     /// (none where the builder builds them: always natively).
-    terrain: Terrain,
+    terrain: Arc<Terrain>,
     parts: Option<Arc<Parts>>,
     /// Whether the builder builds them (`Builders`), and the generation of what's asked of
     /// it (up by one whenever the chunks are built anew: what comes of an older one is
@@ -352,7 +353,7 @@ fn setup(
     commands.insert_resource(ReflectorGlow(reflector.clone()));
     commands.insert_resource(Scenery {
         parts: (!remote).then(|| Arc::new(Parts::new(&terrain))),
-        terrain: clone,
+        terrain: Arc::new(clone),
         remote,
         generation: 0,
         ground_material: materials.add(StandardMaterial {
@@ -451,7 +452,7 @@ fn reload(
         }
         scenery.parts = None;
         scenery.parts = scenery.parts_of(&terrain);
-        scenery.terrain = clone();
+        scenery.terrain = Arc::new(clone());
         scenery.loaded = vec![None; terrain.chunk_count()];
         return;
     }
@@ -465,7 +466,7 @@ fn reload(
     let _span = crate::profile_span!("scenery: a revision");
     let scenery = &mut *scenery;
     scenery.parts = scenery.parts_of(&terrain);
-    scenery.terrain = clone();
+    scenery.terrain = Arc::new(clone());
     for (index, loaded) in scenery.loaded.iter_mut().enumerate() {
         if loaded.is_some() && !terrain.chunk_resident(index) {
             for entity in loaded.take().unwrap() {
@@ -592,7 +593,9 @@ fn stream(
         crops: materials.crops.is_some(),
     };
     let parts = scenery.parts.clone();
-    let terrain = &scenery.terrain.clone();
+    // (Shared, not copied: `land` borrows the rest of `scenery`.)
+    let terrain = Arc::clone(&scenery.terrain);
+    let terrain = &*terrain;
     let revision = terrain.revision();
     let eye = camera.translation().xz();
     let builders = builders.as_deref().filter(|_| scenery.remote);
@@ -655,7 +658,8 @@ fn stream(
         };
         terrain.has_chunk(index) && ready && !waiting.contains(&index)
     };
-    let mut wanted: Vec<(usize, bool, f32)> = (0..scenery.loaded.len())
+    let mut wanted: Vec<(usize, bool, f32)> = terrain
+        .chunks_near(eye, load)
         .filter(|&index| scenery.loaded[index].is_none() && ready(&scenery.waiting, index))
         .map(|index| (index, near(index), distance(index)))
         .filter(|&(_, _, d)| d < load)
@@ -771,7 +775,7 @@ fn stream(
         fill.frames += 1;
         fill.chunks += spawned;
         fill.worst = fill.worst.max(start_time.elapsed().as_secs_f32());
-        let missing = (0..scenery.loaded.len()).any(|index| {
+        let missing = terrain.chunks_near(eye, load).any(|index| {
             scenery.loaded[index].is_none()
                 && ready(&scenery.waiting, index)
                 && distance(index) < load

@@ -1826,6 +1826,26 @@ impl Terrain {
         index(p.y - lo.y, chunks_z) * chunks_x + index(p.x - lo.x, chunks_x)
     }
 
+    /// The chunks of the rectangle that reach into the square `reach` m round `p` either
+    /// way (every chunk whose middle is within `reach` of `p`, and some more), in index
+    /// order.
+    pub fn chunks_near(&self, p: Vec2, reach: f32) -> impl Iterator<Item = usize> + use<> {
+        let size = self.chunk_cells as f32 * self.cell;
+        let (chunks_x, chunks_z) = (self.chunks_x(), self.chunks_z());
+        // The rows (or columns) a span `from..=to` (m from the rectangle's corner) meets.
+        let span = |from: f32, to: f32, count: usize| {
+            let (first, last) = ((from / size).floor(), (to / size).floor());
+            if last < 0.0 || first >= count as f32 {
+                return 0..0;
+            }
+            (first.max(0.0) as usize)..(last as usize).min(count - 1) + 1
+        };
+        let lo = self.layout.lo;
+        let xs = span(p.x - reach - lo.x, p.x + reach - lo.x, chunks_x);
+        let zs = span(p.y - reach - lo.y, p.y + reach - lo.y, chunks_z);
+        zs.flat_map(move |z| xs.clone().map(move |x| z * chunks_x + x))
+    }
+
     /// Lower and upper corners of a chunk in the xz plane.
     pub fn chunk_bounds(&self, index: usize) -> (Vec2, Vec2) {
         let chunks_x = self.chunks_x();
