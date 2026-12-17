@@ -930,11 +930,17 @@ impl Item {
 
     /// Every item in the tree, this one first.
     pub fn all(&self) -> Vec<&Item> {
-        let mut all = vec![self];
-        for item in self.slots.iter().flatten() {
-            all.extend(item.all());
-        }
+        let mut all = Vec::new();
+        self.all_into(&mut all);
         all
+    }
+
+    /// `all`'s items added to `all`, in the same order (one list for the whole tree).
+    fn all_into<'a>(&'a self, all: &mut Vec<&'a Item>) {
+        all.push(self);
+        for item in self.slots.iter().flatten() {
+            item.all_into(all);
+        }
     }
 
     /// What a car's tree comes to: the `CarBuild` and the engine's `Parts` (as installed)

@@ -364,9 +364,15 @@ impl<T: Wire, const N: usize> Wire for [T; N] {
             x.put(out);
         }
     }
+    /// (Read in place, none after the first that fails, as a list collected would.)
     fn get(r: &mut Reader) -> Option<Self> {
-        let items: Option<Vec<T>> = (0..N).map(|_| r.get()).collect();
-        items?.try_into().ok()
+        let mut read = true;
+        let items: [Option<T>; N] = std::array::from_fn(|_| {
+            let item = if read { r.get() } else { None };
+            read = item.is_some();
+            item
+        });
+        read.then(|| items.map(|item| item.expect("all read")))
     }
 }
 
