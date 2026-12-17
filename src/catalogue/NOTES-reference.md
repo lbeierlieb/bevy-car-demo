@@ -7,21 +7,14 @@ ignored printers below measure them afresh.
 
 ## Tests per area
 
-Tests are found by name; these are the ignored ones that print or measure, run with
-`-- --ignored --nocapture`:
+Tests are found by name. The ignored printers of cars and engines (curves, manifolds,
+turbos, superchargers, shafts, the cars' numbers) are listed in
+`src/physics/NOTES-reference.md`, "Measuring tools"; these ignored ones are only here
+(run with `-- --ignored --nocapture`):
 
-- Engines' curves against their targets: `pony_engine_curves` (D23T, H50),
-  `triple_engine_curves` (T15, T16T), `classic_engine_curves` (F47), `roadster_engine_curves` (N16); built engines'
-  peaks: `built_k20r_peaks`, `built_n16_peaks`.
-- Manifolds and turbos: `factory_engines_on_their_manifolds` (every factory engine on
-  each of its family's manifolds), `turbo_layouts`.
-- Superchargers: `supercharged_cars_through_the_gears`,
-  `a_supercharged_k20r_by_compression`.
-- Shafts, for setting `Car::shafts`: `shaft_torques_of_the_stock_cars`,
-  `shaft_torques_of_a_power_build`.
-- Cars: `zero_to_hundred`, `roll_stiffness`, `power_slides` and `trace_power_slide`
-  (reads `SLIDE_GEAR`, `SLIDE_TC`), `formula_car_numbers` (the Skerry's aero),
-  `formula_car_balance` (its balance in turns and on the throttle).
+- `a_supercharged_k20r_by_compression` (`sim/blown.rs`: for choosing the factory
+  supercharged version's compression), `shaft_torques_of_a_power_build` (for setting
+  `Car::shafts`).
 - The database's other dialects: `on_another_database` with
   `CAR_SIM_TEST_DB=postgres://…` or `mysql://…` (a server started by hand from nixpkgs
   in the scratchpad); every other test uses `sqlite::memory:`.

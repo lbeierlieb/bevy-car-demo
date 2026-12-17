@@ -24,7 +24,8 @@ workflow"); each one's doc comment lists its environment variables.
 - Drivetrain: `automatic_numbers` (stall, creep, 0–100, shift points),
   `shaft_torques_of_the_stock_cars` (each car's shafts' most torque against what they
   take), `supercharged_cars_through_the_gears` (`sim::blown`: every manual trim stock and
-  with each supercharger, clutch slip and times), `axle_tramp` (the Corwin's launches).
+  with each supercharger, clutch slip and times), `axle_tramp` (the Corwin's launches),
+  `dual_clutch_launch` (the Shrike 3.6's dual-clutch pulling away flat out, every 0.1 s).
 - Steering and input: `steering_feel` and `wheel_in_the_loop` (see "Wheel support"),
   `key_runs`, `stick_runs`, `knuckle_drifts`, `keys_and_pads_with_knuckles`.
 - Others: `kerb_hits` (`sim/kerbs.rs`: a few cars over the kerb, the body's jolt, the
@@ -32,14 +33,16 @@ workflow"); each one's doc comment lists its environment variables.
   hard bump stop at `TRAVEL_LIMIT` (the Corwin at 50 km/h hangs its wheels on the droop
   stop in the air), the worst jolt about 65 m/s² (the Harlow 5.0 Drift at 30 km/h, 20°,
   barely on its rubber: not a stop's)), `hard_crashes_report` (`sim/crashes.rs`), `formula_car_numbers` (the formula
-  car's aero), `formula_car_balance` (its balance in turns and on the throttle).
+  car's aero), `formula_car_balance` (its balance in turns and on the throttle),
+  `ground_in_a_car_step` (`sim/handling.rs`: the ground lookups' share of a car step in
+  the Baunach drive; see "Roads" in `src/editor/CLAUDE.md`).
 - Engines (`engine/mod.rs` unless said): `factory_engines_on_their_manifolds` (every
   factory engine's peaks on each of its family's manifolds; `MEASURE=B16,K20R`),
   `factory_power_and_knock` (peaks and settled knock), `factory_tip_in_knock` and
   `trace_tip_in` (knock and λ in tip-ins; `TIP_ENGINE`, `TIP_RPM`, …), `built_k20r_peaks`,
   `built_n16_peaks` (the shops' builds), `pony_engine_curves`, `triple_engine_curves`,
   `roadster_engine_curves`,
-  `classic_engine_curves`, `turbo_layouts`; `full_load_ve_by_cam` (`maps/bake.rs`:
+  `classic_engine_curves`, `flat_six_engine_curves` (the S series on 98 RON), `turbo_layouts`; `full_load_ve_by_cam` (`maps/bake.rs`:
   full-load VE per cam profile; `VE_ENGINE`, `VE_CAMS`, …); `head_flow_bench`
   (`cycle.rs`: every head's flow coefficient, bench flow and burn).
 
