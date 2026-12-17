@@ -33,7 +33,7 @@ use super::protocol::{
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
 use super::spots::join_spot;
 use super::wire::{decode_with, encode};
-use super::{NEAR, RATES, SEND_RATE};
+use super::{NEAR, RATES, SEND_RATE, now};
 use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
@@ -541,10 +541,6 @@ impl Peer {
             said,
         });
     }
-}
-
-fn now(time: &Time<Real>) -> f64 {
-    time.elapsed_secs_f64()
 }
 
 /// Keeps the game clock's time of day (`Daytime`) as the frame starts, on the server's
@@ -1830,7 +1826,9 @@ fn run_shadows(
             let at =
                 Transform::from_translation(car.body.position).with_rotation(car.body.rotation);
             match transform {
-                Some(mut transform) => *transform = at,
+                Some(mut transform) => {
+                    transform.set_if_neq(at);
+                }
                 None => {
                     commands.entity(entity).insert(at);
                 }

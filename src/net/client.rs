@@ -29,7 +29,7 @@ use super::protocol::{
     CarId, CarState, MapPlayer, NameTag, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
 use super::wire::{decode_with, encode};
-use super::{Arrival, ClockOffset};
+use super::{Arrival, ClockOffset, now};
 use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
 use crate::events::Listed;
@@ -843,7 +843,7 @@ impl Connection {
     /// step it told us of (none without word lately).
     pub fn step_time(&self, step: u32) -> Option<f64> {
         let (told, time) = self.timeline?;
-        let since = step.wrapping_sub(told) as i32;
+        let since = super::steps_after(step, told);
         (since.abs() <= TIMELINE_REACH).then(|| time + f64::from(since) * f64::from(sim::STEP))
     }
 
@@ -869,7 +869,7 @@ impl Connection {
     /// before as the step is).
     fn meet_time(&self, step: u32, heard: f64, car: CarId, latest: &CarState) -> f64 {
         let back = self.last_step().map_or(0.0, |last| {
-            f64::from(last.wrapping_sub(step) as i32) * f64::from(sim::STEP)
+            f64::from(super::steps_after(last, step)) * f64::from(sim::STEP)
         });
         let heard = heard - back;
         // Watching another: everything as it was a little before (see `following`).
@@ -1042,10 +1042,6 @@ fn body_of(at: &Kinematics, bulk: &Bulk) -> RigidBody {
 /// The name a remote car shows over it, in its colour.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Tag(pub NameTag);
-
-fn now(time: &Time<Real>) -> f64 {
-    time.elapsed_secs_f64()
-}
 
 fn receive(
     mut commands: Commands,
@@ -1384,7 +1380,7 @@ fn receive(
             }
             ToClient::Yours(yours) => {
                 let newer = (connection.timeline)
-                    .is_none_or(|(step, _)| (yours.step.wrapping_sub(step) as i32) >= 0);
+                    .is_none_or(|(step, _)| super::steps_after(yours.step, step) >= 0);
                 if newer {
                     connection.timeline = Some((yours.step, yours.time));
                 }

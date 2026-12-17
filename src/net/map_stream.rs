@@ -111,7 +111,7 @@ const MOST_RETRY: f64 = 30.0;
 /// How often the layer is tried before the join gives up (with why).
 const LAYER_TRIES: u32 = 5;
 /// The largest file taken (bytes): Gerach's layer is 7.1 MiB, its largest group 324 KB.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 const MOST_FILE: u64 = 256 << 20;
 
 /// The rings round the focus (m; see `LOAD`, `EVICT`, `HOLD`): the game's own unless an

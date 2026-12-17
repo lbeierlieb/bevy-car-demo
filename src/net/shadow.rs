@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use super::protocol::Yours;
+use super::steps_after;
 use crate::car::{Button, Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
@@ -142,11 +143,6 @@ impl BakedMaps {
     fn maps(&self, fingerprint: u64) -> Option<EngineMaps> {
         self.0.get(&fingerprint).map(|(maps, _)| maps.clone())
     }
-}
-
-/// How far step `a` is after step `b` (negative: before), the counters wrapping.
-fn after(a: u32, b: u32) -> i32 {
-    a.wrapping_sub(b) as i32
 }
 
 /// A player's car as the server drives it.
@@ -398,8 +394,10 @@ impl Shadow {
         }
         // The first step new in this message (none: nothing new).
         let new = match self.latest {
-            Some(latest) if after(last, latest) <= 0 => return,
-            Some(latest) if after(last, latest) <= inputs.len() as i32 => latest.wrapping_add(1),
+            Some(latest) if steps_after(last, latest) <= 0 => return,
+            Some(latest) if steps_after(last, latest) <= inputs.len() as i32 => {
+                latest.wrapping_add(1)
+            }
             _ => last,
         };
         self.latest = Some(last);
@@ -407,7 +405,7 @@ impl Shadow {
         // frames are long sends many at once, and the server mustn't run out between).
         let early = self
             .offset
-            .map(|offset| after(new.wrapping_sub(offset), tick));
+            .map(|offset| steps_after(new.wrapping_sub(offset), tick));
         match early {
             Some(_) if stalled => {}
             Some(early) if (-TOO_LATE..=TOO_EARLY).contains(&early) => {
@@ -420,7 +418,7 @@ impl Shadow {
                     self.offset = Some(offset.wrapping_add_signed(early - MARGIN));
                     self.report.anchored += 1;
                     self.window = None;
-                } else if after(tick, *start) >= WINDOW {
+                } else if steps_after(tick, *start) >= WINDOW {
                     let spare = *least - MARGIN;
                     if spare > SLACK {
                         let shrink = (spare / SHRINK).max(1);
@@ -785,7 +783,7 @@ impl Shadow {
         let latest = self.latest?;
         self.car
             .as_ref()
-            .filter(|_| after(self.done, latest) <= SILENT as i32)
+            .filter(|_| steps_after(self.done, latest) <= SILENT as i32)
     }
 
     /// Server step `tick`, ending at `time` (the server's clock): drives the copy through
@@ -807,7 +805,7 @@ impl Shadow {
         let target = tick.wrapping_add(offset);
         // (Not from the step after the last when the offset was set afresh: the car goes
         // on, and the player's game takes up the server's numbering of its state.)
-        let behind = after(target, self.done);
+        let behind = steps_after(target, self.done);
         let (first, count) = if self.renumbered || behind <= 1 {
             (target, 1)
         } else {
@@ -949,7 +947,7 @@ impl Shadow {
         report.steps += 1;
         report.time += started.elapsed();
         self.inputs
-            .retain(|&kept, _| after(step, kept) < KEPT as i32);
+            .retain(|&kept, _| steps_after(step, kept) < KEPT as i32);
     }
 
     /// Between server frames, `tick` the last server step (ending at `time`): finishes
@@ -1066,7 +1064,7 @@ impl Shadow {
         let done = self.done;
         self.car
             .as_mut()
-            .filter(|_| after(done, latest) <= SILENT as i32)
+            .filter(|_| steps_after(done, latest) <= SILENT as i32)
     }
 
     /// The steps driven since the last log, how many with a guessed input, and how often
@@ -1082,7 +1080,7 @@ impl Shadow {
 /// press counters too, so nothing's pressed anew); nobody at the wheel if the player's
 /// been silent.
 fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) -> DriverInput {
-    let silent = latest.is_none_or(|latest| after(step, latest) > HOLD as i32);
+    let silent = latest.is_none_or(|latest| steps_after(step, latest) > HOLD as i32);
     let before = inputs.range(..step).next_back().map(|(_, &input)| input);
     match before {
         Some(input) if !silent => input,

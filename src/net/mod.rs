@@ -151,6 +151,16 @@ pub fn stamp(real: &Time<Real>, fixed: &Time<Fixed>) -> f64 {
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct FrameAge(pub f64);
 
+/// How far step `a` is after step `b` (negative: before), the counters wrapping.
+pub fn steps_after(a: u32, b: u32) -> i32 {
+    a.wrapping_sub(b) as i32
+}
+
+/// Now on `Time<Real>`'s timeline (s): the frame's start (for timing arrivals, `Arrival`).
+fn now(time: &Time<Real>) -> f64 {
+    time.elapsed_secs_f64()
+}
+
 /// Our clock as it is at the moment of asking (s on `Time<Real>`'s timeline), not the
 /// frame's start: what anything arriving is timed by when that feeds a clock offset.
 /// `Time<Real>` can be far behind the moment: it's when the frame began, and with

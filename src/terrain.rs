@@ -164,7 +164,9 @@ struct Gathered {
 /// and the others reach too short to count there.
 #[derive(Clone, Debug, Default)]
 pub struct GroundNear {
+    #[cfg(test)]
     lo: Vec2,
+    #[cfg(test)]
     hi: Vec2,
     /// Per road (ascending): it, and its segments' run in `segments`.
     roads: Vec<(u32, std::ops::Range<usize>)>,
@@ -178,9 +180,10 @@ pub struct GroundNear {
     entries: Vec<(u32, u32)>,
 }
 
+#[cfg(test)]
 impl GroundNear {
     /// Whether (x, z) is in its box.
-    pub fn holds(&self, x: f32, z: f32) -> bool {
+    fn holds(&self, x: f32, z: f32) -> bool {
         (self.lo.x..=self.hi.x).contains(&x) && (self.lo.y..=self.hi.y).contains(&z)
     }
 }
@@ -1505,7 +1508,10 @@ impl Terrain {
         entries.extend(self.road_grid.in_box(lo, hi));
         entries.sort_unstable();
         entries.dedup();
-        (near.lo, near.hi) = (lo, hi);
+        #[cfg(test)]
+        {
+            (near.lo, near.hi) = (lo, hi);
+        }
         near.roads.clear();
         near.segments.clear();
         near.corners.clear();

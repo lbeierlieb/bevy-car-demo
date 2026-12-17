@@ -338,7 +338,7 @@ pub fn reconcile(
             i + 1
         }
         None => {
-            let after = |kept: u32| (kept.wrapping_sub(yours.step) as i32) > 0;
+            let after = |kept: u32| super::steps_after(kept, yours.step) > 0;
             (prediction.history.iter())
                 .position(|(kept, ..)| after(*kept))
                 .unwrap_or(prediction.history.len())
@@ -402,7 +402,7 @@ pub fn reconcile(
 /// with: none if there are more than `MOST_REPLAYED` (the state taken as it is).
 fn since(inputs: impl Iterator<Item = (u32, DriverInput)>, step: u32) -> Vec<(u32, DriverInput)> {
     let after: Vec<_> = inputs
-        .filter(|(kept, _)| (kept.wrapping_sub(step) as i32) > 0)
+        .filter(|(kept, _)| super::steps_after(*kept, step) > 0)
         .collect();
     if after.len() > MOST_REPLAYED {
         Vec::new()
