@@ -984,6 +984,13 @@ impl PlantKind {
 }
 
 impl Terrain {
+    /// A copy of the map without its collision boxes (`obstacles`): for what's only drawn.
+    pub fn without_obstacles(&self) -> Terrain {
+        let mut clone = self.clone();
+        clone.obstacles = Default::default();
+        clone
+    }
+
     /// The size in metres as the bake takes it ("9600x8448"): with the frame's centre, what
     /// it was baked with.
     pub fn bake_size(&self) -> String {

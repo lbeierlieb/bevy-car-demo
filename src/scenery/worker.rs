@@ -927,9 +927,7 @@ pub(super) mod native {
         }
 
         fn whole(&self, terrain: &Terrain) {
-            let mut terrain = terrain.clone();
-            terrain.obstacles = Default::default();
-            self.send(In::Whole(Box::new(terrain)));
+            self.send(In::Whole(Box::new(terrain.without_obstacles())));
         }
 
         fn reply(&self) -> Option<Vec<u8>> {

@@ -176,8 +176,7 @@ impl Parts {
     /// junctions the posts keep off, the ribbons' runs by chunk) from `old` if it's of the
     /// same map.
     fn again(old: Option<&Parts>, terrain: &Terrain) -> Self {
-        let mut clone = terrain.clone();
-        clone.obstacles = Default::default();
+        let clone = terrain.without_obstacles();
         let old = old.filter(|o| o.terrain.fingerprint == terrain.fingerprint);
         let markings = old.map_or_else(|| Arc::new(Markings::new(terrain)), |o| o.markings.clone());
         let junctions = old.map_or_else(
@@ -233,11 +232,7 @@ pub(crate) fn parts_memory(terrain: &Terrain) -> isize {
             drop(part);
         };
     }
-    part!("the terrain's clone", {
-        let mut clone = terrain.clone();
-        clone.obstacles = Default::default();
-        clone
-    });
+    part!("the terrain's clone", terrain.without_obstacles());
     part!("RoadRibbons", RoadRibbons::new(terrain));
     part!("Markings", Markings::new(terrain));
     part!("Buildings", Buildings::new(terrain));
@@ -339,8 +334,7 @@ fn setup(
     {
         builders.whole(&terrain);
     }
-    let mut clone = terrain.clone();
-    clone.obstacles = Default::default();
+    let clone = terrain.without_obstacles();
     let window = materials.add(StandardMaterial {
         perceptual_roughness: 0.2,
         ..default()
@@ -437,11 +431,7 @@ fn reload(
     mut scenery: ResMut<Scenery>,
     builders: Option<Res<Builders>>,
 ) {
-    let clone = || {
-        let mut clone = terrain.clone();
-        clone.obstacles = Default::default();
-        clone
-    };
+    let clone = || terrain.without_obstacles();
     if reloads.read().count() > 0 {
         scenery.clear(&mut commands, builders.as_deref());
         // (A streamed map's layer and groups are told the builder as they come.)
