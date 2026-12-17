@@ -60,8 +60,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     trail is the same on every factory car. Caster set on camber and caster plates
     (`CarBuild::caster`, within `chassis::CASTERS` of the chassis'; see "Camber and caster
     plates") turns the axis about its lower ball joint (`kingpin_z` stays the factory
-    caster's), so more caster is more trail (`ArmGeometry::trail`, about 4 mm a degree on
-    the Harlow): heavier steering, harder centring. The rack (`steering::Rack`) takes its
+    caster's), so more caster is more trail (`ArmGeometry::trail`): heavier steering, harder centring. The rack (`steering::Rack`) takes its
     moments from the linkage as it stands, never from `MECHANICAL_TRAIL`. Steered, the outside wheel of the turn leans in and the
     inside one out, and they rise and fall: at opposite lock in a drift the loaded
     outside front leans out. The patch's sweep as the wheel turns about the axis is in
@@ -70,8 +69,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `side_arm`, per axle; `ArmGeometry::side_swing`, `side_centre`; wishbones and struts
     only, the trailing arm and the live axle have their own): the upright pitches about a
     side-view centre as the wheel travels (sheared, so heights stay the front view's), so
-    the hub and patch move fore and aft and the caster changes with travel. No new force
-    code: the tire's force works through the patch's path as before (braking: the brakes
+    the hub and patch move fore and aft and the caster changes with travel. No force
+    code of its own: the tire's force works through the patch's path (braking: the brakes
     are on the upright), and the drive shaft's torque through the upright's pitch
     (`CornerPose::pitch`), which together put the drive's share along the hub's path.
     The body still takes the whole tire force at the patch: that is right wherever the
@@ -106,8 +105,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     tire's relaxation has a gain well under one. The offset's own rate isn't in the
     hub's velocity (a recession moving the patch back isn't a slip), so impacts aren't
     harsher for it. Toe-out at the outside front and toe-in at the outside rear under
-    cornering are compliance understeer, **the biggest balance lever after the tires**
-    (it roughly doubled every road car's understeer gradient); the Corwin's leaves and
+    cornering are compliance understeer, **the biggest balance lever after the tires**;
+    the Corwin's leaves and
     the Bothy's trailing arms toe out at the rear (compliance oversteer, small). Linear
     in the force, so toe with braking at a driven rear would be toe-out under power:
     the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`). The
@@ -130,18 +129,17 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     hard stop's `BUMP_STOP` on top. The lowered kits' rubbers are shorter (stiffer), and a
     kit's lowering already eats into the travel before it (the stops count from the design
     height): lowering springs on stock dampers ride near the stock rubber. Droop: a hard
-    linear stop at `TRAVEL_LIMIT`, as before. Without the rubber a kerb's strike ran into
-    the hard stop and the jolt jumped (the Vireo launched over the kerb at 50 km/h, 45°:
-    `kerb_hits`). In steady cornering no road car's wheel reaches its rubber (the Harlow
-    5.0's outside ones stand about 55 mm up at 1.1 g, its rubber at 60), so the steady
-    balance doesn't see it. Springs are linear on every kit.
+    linear stop at `TRAVEL_LIMIT`. Without the rubber a kerb's strike runs into the hard
+    stop and the jolt jumps (`kerb_hits`). In steady cornering no road car's wheel reaches
+    its rubber (the Harlow 5.0's outside ones come nearest), so the steady balance doesn't
+    see it. Springs are linear on every kit.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.
   - No wheel, no rim, or a front one without its knuckle (`items::Rolls::Nothing`):
     `AxleSetup::contact` false; the corner never touches the ground and the body rests
     there on the hull's collision. A bare rim (`Rolls::Rim`) rolls on `Rim::params`.
-  - No spring: its bump rubber holds it (the stock kit's: some 85 mm up). No damper:
+  - No spring: its bump rubber holds it. No damper:
     `BUMP_DAMPING` on the rubber and past the stops (only for such corners), or a hub hanging on its droop stop rings for ever. No bar, no brake
     (`AxleSetup::braked`): none there.
   - A car with a corner that touches nothing is `Car::stranded`; one with none is put down

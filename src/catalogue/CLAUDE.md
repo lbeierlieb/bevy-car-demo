@@ -397,7 +397,7 @@ numbers are assumptions.
   cars from before it) but may be empty: then the button does nothing. Any horn fits.
 - `Horn::of` reads the shell's slot, for the own car and for every other from its
   `Looks`; traffic honks with its chassis' stock horn.
-- `Chassis::mass` is less the stock horn's, so factory cars weigh what they did.
+- `Chassis::mass` is less the stock horn's: the fitted horn carries its mass.
 
 ## Sound deadening
 
@@ -410,8 +410,8 @@ Its numbers are assumptions.
   in a required slot after the horn, so trims and cars saved before it have it (the
   chassis' first trim's); taken out, a car is saved with it empty and stays so.
 - The full one's mass is `deadening_mass` (bigger and quieter shells carry more), the
-  light one's its share of it; `Chassis::mass` is without it, so factory cars weigh
-  what they did. It hangs at the shell's centre.
+  light one's its share of it; `Chassis::mass` is without it: the fitted one carries its
+  mass. It hangs at the shell's centre.
 - `CarBuild::deadening` (on the wire) is the share fitted: the cabin keeps `BARE` of the
   shell's `Chassis::insulation` without any, and that share of the rest (see "Inside
   and outside" in `src/audio/CLAUDE.md`).
@@ -427,8 +427,7 @@ A part chosen by Claude: one set per road car, any car's
   grip). `CarSetup` scales the chassis' figures by `items::bushing_give` (1 without
   any: an empty slot gives as rubber).
 - In a required slot on the shell after the sound deadening, so trims and cars saved
-  before it get rubber (`fill_new_slots`). Weighs nothing (in the arms' mass), so
-  factory cars weigh what they did.
+  before it get rubber (`fill_new_slots`). Weighs nothing (in the arms' mass).
 - A slot of its own rather than a factor on the suspension kits: the kits are springs,
   dampers and camber, and bushings are bought and fitted on their own.
 - Car workshops sell both, tuning shops the polyurethane ones (the shops file).
@@ -446,7 +445,7 @@ pair, for any road car (not the Skerry). Its numbers are assumptions.
 - A slot of its own rather than a property of the suspension kits: the kits are springs,
   dampers and camber per corner, the plates are bought and fitted on their own for any
   kit, and the caster wants a knob of its own.
-- Weighs nothing (in place of the rubber top mounts), so the Drift weighs what it did.
+- Weighs nothing (in place of the rubber top mounts).
 - Taken off at a workshop, the alignment comes back within the kit's (`Bench::finish`
   clamps it for any shop but the alignment shop, which refuses what's out of range).
 - Car workshops and tuning shops sell them (the shops file).
@@ -591,8 +590,8 @@ their numbers are there and in the tests that hold them, not here.
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;
   a quick rack, `wheel_range`; a supercharged trim; the dog box sold at car workshops
   and tuning shops; no horn):
-  - Its close-ratio gearbox was renamed from "sequential" (user's decision) but keeps
-    the id `gearbox.k-6-speed-sequential-transaxle`, as saved cars have it.
+  - Its close-ratio gearbox isn't called sequential (user's decision), but its id stays
+    `gearbox.k-6-speed-sequential-transaxle`, as saved cars have it.
   - `Layout::formula` and `Body::open_wheels` (on the wire): tests that want the body
     over the wheels, doors, a lid or a driver on the left take them into account.
   - **`Body::floor` must not go lower**: the collision box, which reaches out to the

@@ -526,8 +526,8 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
 - The ribbon segment is shared code (`Strip`), so outline and ribbon agree exactly.
 - Not cut: bridges, waterways. The physics' `land` is still the grid's triangles, so
   right beside a road the drawn ground differs from it by the edge's mismatch.
-- Tried and dropped: ties at road tips in the profile (too stiff to fix a Y's edges), a
-  2 m shoulder in `conform` (the terrain rose under bridge ends).
+- Ties at road tips in the profile are too stiff to fix a Y's edges, and a shoulder in
+  `conform` raises the terrain under bridge ends: neither is used.
 
 ### Road markings
 
@@ -779,8 +779,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   cars) would make it all again every frame.
 - **A revision's work is the frame's** (natively and on the web): what follows it must
   cost about what came, never the whole map or every item again. Putting every shop
-  again on every batch (each a scan of all the map's roads) took some 400 ms a batch,
-  about once a second while driving. `a_streamed_drive_through_baunach_has_no_long_frames`
+  again on every batch (each a scan of all the map's roads) is a long frame about once a
+  second while driving. `a_streamed_drive_through_baunach_has_no_long_frames`
   and `a_streamed_drive_along_the_motorway_has_no_long_frames` (ignored, each run alone)
   print the longest frame along those drives and `Stats::stepped` (the longest frame's
   steps), and fail on a frame of `LONGEST_FRAME` or more (a few times what they take: a

@@ -52,8 +52,6 @@ workflow"); each one's doc comment lists its environment variables.
 - Tires: a 3 s spin flashes the surface over 100 °C and back within seconds; near the
   limit on a 40 m circle the outside cores reach about 50 °C in 30 s and 80 °C in 2 min
   on street tires.
-- Bakes: a whole build takes about 5 s on one core, longer with phasers and switching
-  cams.
 - Crashes: a body's roll inertia is the sprung box's alone, far smaller than about the
   other axes, so a hit at a roof or floor edge spins a car fast. Tumbling, the
   suspension's arms trade a few per cent of energy with the body back and forth, with no

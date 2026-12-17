@@ -51,8 +51,8 @@ file needs of them is `pub(super)`.
 - A driver's random rolls that aren't its way through the map (`blind`, honking) are
   **hashes, never numbers taken from its `Rng`**: the `Rng` picks its ways, and tests
   rely on the ways seeded drivers take.
-- Each driver keeps its path, rebuilt only when the route changes (rebuilding every step
-  cost 4× and a small server couldn't keep up). Offsets (passing, the motorway's lanes)
+- Each driver keeps its path, rebuilt only when the route changes (rebuilding it every step
+  costs several times the step: a small server can't keep up). Offsets (passing, the motorway's lanes)
   go on top of the path (`Driver::front`); the path isn't rebuilt for them.
 - Any box contact with another car crashes a traffic car (a loose `RigidBody` from then
   on).
@@ -305,7 +305,7 @@ reasonable behaviour; German lights, the numbers first guesses.
   (`Path::across`), not to its segments (it jumped at each kink). The yaw rate a traffic
   car tells (its body's angular velocity) is all it turned in the step, from its body's
   heading before (players' games carry it on with that between states; taken after the
-  sideways move, it was some 50°/s the wrong way while changing lanes). Test:
+  sideways move, it points the wrong way while changing lanes). Test:
   `MotorwayRun::check_lane_changes` (in the busy motorway runs). A pass's offset
   (`overtaking::Swerve`) moves on with the distance driven too: nothing moves a traffic car
   sideways while it stands, but squeezing out from closer than `ROUND_GAP` behind
@@ -315,12 +315,8 @@ reasonable behaviour; German lights, the numbers first guesses.
   doesn't react to players' indicators (user's decision: not wanted, not a backlog
   item).
 - Hazard lights (both indicators, `Lamps::HAZARDS`; nothing new on the wire): a wreck's
-  until it goes, a broken-down car's (see "Broken-down cars"), and a driver's at the tail of a slowdown on the motorway (`hazards.rs`'
-  header: braking harder than its comfortable braking from over `hazards::FROM` for a slow car
-  in its lane, off once settled). They win over any indicator in `motion_with`. A car
-  merging or moving over in front doesn't count (cars just merged from a ramp come in
-  faster than `hazards::SLOW`), so a free-flowing motorway shows them seldom: the busy
-  motorway runs count them and hold them to motorway speed and a few seconds.
+  until it goes, a broken-down car's (see "Broken-down cars"), and a driver's at the tail of a slowdown on the motorway (when, and the tests: the
+  header of `hazards.rs`). They win over any indicator in `motion_with`.
 - Honking (`horns.rs`; user's decisions: by temperament, the aggressive the most,
   sometimes when made to stop or slow down; answering honks nearby, a player's too, but
   no loop). The no-loop rules (keep all three): an answer is never answered; a driver
@@ -395,19 +391,17 @@ back right. MOBIL and the rest are assumptions.
   over `Temperament::change` at the speed it sets off at (`Lanes::span`, moved on by
   `Lanes::advance` with the distance driven; squeezing out while standing, `SQUEEZE`).
   While changing a driver keeps its distance along the line the change takes it
-  (`Lanes::ahead`) and in the lane it leaves until `CLEAR` of it; followers count a car
-  moving over into their way by where it moves to too (`Vehicle::changing`), as it
-  takes seconds. Others are
-  placed in lanes by where they are: behind, against the carriageway's lanes as far
-  back as it looks (an arc guessed from the path ahead misplaced them by metres). A car
-  changing lanes counts in the one it's moving to too (`Vehicle::changing`).
+  (`Lanes::ahead`) and in the lane it leaves until `CLEAR` of it, and others count it
+  in that lane until then too (counted out sooner, at `BAND`, one merging in just ahead had its
+  follower brake hard). Followers count a car moving over into their way by where it
+  moves to too (`Vehicle::changing`), as it takes seconds. Others are placed in lanes by
+  where they are: behind, against the carriageway's lanes as far back as it looks (an
+  arc guessed from the path ahead misplaces them by metres).
 - No passing on the right above `V_CRIT` (`left_leader` in `drive`).
 - Fast drivers look farther: deciding a change, as far as they go in `SEE_TIME`
   (`SEE_AHEAD` at least), and following, in `FOLLOW_TIME` (`FOLLOW_RANGE` at least; on
-  carriageways only). One moving back right at 170 km/h saw nothing of a car going 40
-  beyond, then closed on it and braked hard. A car leaving a lane counts in it for
-  others until it's `CLEAR` of it, as it keeps its distance there itself (counted out
-  at `BAND`, one merging in 8 m ahead of it had it brake at 17 m/s²).
+  carriageways only): looking a fixed way, one moving back right at motorway speed sees
+  nothing of a slow car beyond, then closes on it and brakes hard.
 - Merging: it floors it (`MERGE_ACCELERATION`, `Shifter::floored`), moves over once
   safe, and stops before the merge lane narrows if no gap comes. Its path stays in the
   merge lane only while that runs on into the next leg (`choices`): a right-hand lane
@@ -422,7 +416,7 @@ back right. MOBIL and the rest are assumptions.
   (`Driver::merging_from`: `drive` rebuilds it there, where both lanes run side by side,
   and at every leg after): left on the merge lane's path, its offset turned with the
   path's kink where the lane closes, and over a short taper (a mapped bridge's end
-  cutting it to some 14 m) that threw it sideways and turned it in jumps. Where a taper
+  cutting it short) that throws it sideways and turns it in jumps. Where a taper
   shorter than `SHORT_TAPER` closes the lane, the change ends `MERGE_ROOM` before it
   (shortened down to `MERGE_CHANGE`, else it slows for the lane's end; one stood
   waiting squeezes out whatever).

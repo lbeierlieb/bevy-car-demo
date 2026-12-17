@@ -19,7 +19,7 @@ level crossings without barriers, the rails flush with the road.
   is always a bridge, with piers as a foot bridge's). A road outranks it where they
   overlap, so a level crossing is the road's surface. Each train route's member tracks
   are chained into a `terrain::RailLine` (points, the bed's heights, stops as distances
-  along; terrain v34) for the trains.
+  along) for the trains.
 - **The track** (`track.rs`): sleepers and two rails drawn on each bed's centreline on
   the ground as drawn (`Terrain::ground` from above: a bridge's deck, a road over it),
   in the scenery's objects mesh by chunk. Inside a road for cars

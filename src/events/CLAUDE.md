@@ -145,7 +145,7 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   only mixes the colour into the paint, `looks::Tint`), gone when the round ends. The
   tint coming plays a sting (user's decision; `audio/sting.rs`): in the infected's car,
   and placed for the players near it.
-- A fence of a few hundred barriers makes the view some 16 KB, resent on every
+- A fence of a few hundred barriers makes the view big, and it's resent on every
   infection: `gerachs_area_is_fenced_clear_of_the_houses` caps it (and checks the fence
   is clear of every house and near the ground).
 

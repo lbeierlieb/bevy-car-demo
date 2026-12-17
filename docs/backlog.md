@@ -141,14 +141,14 @@ settled with the user.
   church bells follow it (not the wall clock), so near a church the quarters ring every
   75 s ("Ambience"); birds and crickets go by the sky's darkness.
 - Traffic density: the cars per km by kind of road (`traffic::DENSITY`), the day's
-  curve and rush hours (`DAY_LEVELS`, `RUSH`), and `DEFAULT_CARS` raised to 30 as the
-  most round a player so the motorway can be busier ("How busy the roads are").
+  curve and rush hours (`DAY_LEVELS`, `RUSH`), and `DEFAULT_CARS` as the most round a
+  player, high enough for a busy motorway ("How busy the roads are").
 - Traffic overtaking's view (`overtaking::RoadAhead`, "Overtaking" in
   `src/traffic/NOTES-reference.md`): eyes and what's seen 1.2 m over the road; seen
   across bends only over fields, meadows, water and paved land; anyone unseen counted on
   as coming at 110% of the road ahead's highest limit, plus the driver's care; the view
   ends at a junction with no way on within 45° of straight; a pass needs bends allowing
-  18 km/h more than what it passes. Behind tractors most cars now get past within a
+  18 km/h more than what it passes. Behind tractors most cars get past within a
   minute or two; hills, woods and villages hold them longer.
 - Traffic passing: up to 10% over the limit while out (`overtaking::PASS_SHARE`), and
   stopping `ROUND_GAP` back behind a player's car or wreck standing where it might go
