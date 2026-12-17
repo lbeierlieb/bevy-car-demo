@@ -1080,6 +1080,12 @@ impl Shadow {
         let report = &self.report;
         (report.steps, report.guessed, report.anchored)
     }
+
+    /// The player's step driven at server step 0 (for tests).
+    #[cfg(test)]
+    pub fn offset(&self) -> Option<u32> {
+        self.offset
+    }
 }
 
 /// A stand-in for the input of `step`, which didn't come in time: the one before (its

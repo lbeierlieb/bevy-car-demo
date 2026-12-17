@@ -973,14 +973,16 @@ fn slips_over_gaps(gap: usize) -> Slips {
 /// our corrected car and another car gliding to where the server has it don't smoke
 /// (from where they were drawn, they slid at up to 24 and 24 m/s after gaps of 0.3 s;
 /// after 0.6 s the other car at 64 m/s, ours is corrected too far to glide, it snaps;
-/// found by the user, every car puffing smoke on a hiccup).
+/// found by the user, every car puffing smoke on a hiccup). (After a gap of 0.3 s the
+/// other car is no longer drawn far off: the time it's shown as of follows the server's
+/// moving our steps' offset gently, `Connection::slew_lead`.)
 #[test]
 fn a_gap_in_the_link_makes_no_tire_smoke() {
     for (name, gap) in [("0.3 s", 18), ("0.6 s", 36)] {
         let slips = slips_over_gaps(gap);
         slips.print(&format!("gaps of {name}"));
         assert!(
-            (slips.ours[0] > 5.0 || gap > 18) && slips.theirs[0] > 5.0,
+            (slips.ours[0] > 5.0 || gap > 18) && (slips.theirs[0] > 5.0 || gap <= 18),
             "{name}: the gaps no longer move what's drawn (nothing tested)"
         );
         assert!(
@@ -1181,4 +1183,288 @@ fn a_correction_too_long_to_drive_again_is_taken_as_it_is() {
         ours.distance(theirs) < 0.05,
         "ours at {ours}, the server's at {theirs}"
     );
+}
+
+/// A way to the server `delay` frames each way that holds everything, both ways (the
+/// datagrams too), while the test says (`held`), then hands it all over in order: a
+/// network hiccup.
+struct Hiccup {
+    link: link::Loopback,
+    delay: usize,
+    frame: usize,
+    held: Arc<std::sync::atomic::AtomicBool>,
+    incoming: std::collections::VecDeque<(usize, Vec<u8>)>,
+    outgoing: std::collections::VecDeque<(usize, bool, Vec<u8>)>,
+}
+
+impl link::Link for Hiccup {
+    fn send(&mut self, reliable: bool, message: Vec<u8>) {
+        self.outgoing.push_back((self.frame, reliable, message));
+    }
+
+    fn receive(&mut self) -> Option<Vec<u8>> {
+        let held = self.held.load(std::sync::atomic::Ordering::Relaxed);
+        let due = |sent: usize| sent + self.delay <= self.frame;
+        while !held && self.outgoing.front().is_some_and(|(sent, ..)| due(*sent)) {
+            let (_, reliable, message) = self.outgoing.pop_front().unwrap();
+            self.link.send(reliable, message);
+        }
+        while let Some(message) = self.link.receive() {
+            self.incoming.push_back((self.frame, message));
+        }
+        if !held && self.incoming.front().is_some_and(|(came, _)| due(*came)) {
+            return self.incoming.pop_front().map(|(_, message)| message);
+        }
+        self.frame += 1;
+        None
+    }
+
+    fn is_open(&self) -> bool {
+        self.link.is_open()
+    }
+
+    fn close(&mut self) {
+        self.link.close();
+    }
+}
+
+/// How the traffic near a player was drawn over a stretch of time (see
+/// `traffic_drawn_after_a_hiccup`): how far to the side of where the server had each car
+/// at the time it was shown as of (m), how much that changed from frame to frame beyond
+/// a steady drift (its second difference, m: the wobble), and how far past its latest
+/// state each was carried on (s).
+#[derive(Clone, Copy, Debug, Default)]
+struct Wobble {
+    frames: usize,
+    sideways: f64,
+    jitter: f64,
+    most_jitter: f64,
+    horizon: f64,
+    most_horizon: f64,
+    /// The most the time cars are shown as of moved from one frame to the next beyond
+    /// what's heard (s: a step of the timeline they're shown on).
+    lurch: f64,
+    /// How far the server's offset of the player's steps was from before the hiccups
+    /// (steps, the least and the most).
+    offset: (i32, i32),
+}
+
+impl Wobble {
+    fn add(&mut self, sideways: f64, jitter: f64, horizon: f64) {
+        self.frames += 1;
+        self.sideways += sideways * sideways;
+        self.jitter += jitter * jitter;
+        self.most_jitter = self.most_jitter.max(jitter.abs());
+        self.horizon += horizon;
+        self.most_horizon = self.most_horizon.max(horizon);
+    }
+
+    fn print(&self, name: &str) {
+        let n = self.frames.max(1) as f64;
+        println!(
+            "{name:>15}: {:5} car frames, sideways {:.3} m rms, wobble {:.4} m rms (most \
+             {:.3}), carried on {:.0} ms (most {:.0}), timeline lurched {:.1} ms at most, \
+             offset {:+}..{:+} steps",
+            self.frames,
+            (self.sideways / n).sqrt(),
+            self.rms_jitter(),
+            self.most_jitter,
+            self.horizon / n * 1000.0,
+            self.most_horizon * 1000.0,
+            self.lurch * 1000.0,
+            self.offset.0,
+            self.offset.1,
+        );
+    }
+
+    fn rms_jitter(&self) -> f64 {
+        (self.jitter / self.frames.max(1) as f64).sqrt()
+    }
+}
+
+/// After a hiccup of the network (everything held for 0.6 s, then 1.5 s, then handed
+/// over in order) over a 100 ms way, the traffic on the motorway past a player is drawn
+/// as smoothly as before it: it may jump once, but doesn't wobble from side to side
+/// for seconds after (the user saw that: carried on for longer while the server took its
+/// spare margin back, a traffic car's turn of one step carried on over all of it).
+#[test]
+fn traffic_drawn_after_a_hiccup() {
+    use crate::terrain::RoadClass;
+    use crate::traffic::{TrafficCar, TrafficPlugin};
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let listener = LoopbackListener::default();
+    let terrain = Terrain::baked();
+    let mut server = app_on(terrain.clone());
+    let mut with = Server::new(listener.clone());
+    with.trust_placements = true;
+    server
+        .add_plugins((ServerPlugin, TrafficPlugin))
+        .insert_resource(with);
+    // Anna stands 40 m off the motorway where it bends the most.
+    let (mut bend, mut spot) = (0.0f32, (Vec2::ZERO, 0.0));
+    for road in (terrain.roads.iter()).filter(|r| r.class == RoadClass::Motorway && !r.bridge) {
+        let p = &road.points;
+        for i in 8..p.len().saturating_sub(8) {
+            let (a, b) = ((p[i] - p[i - 8]).normalize(), (p[i + 8] - p[i]).normalize());
+            let turn = a.angle_to(b).abs() / p[i - 8].distance(p[i + 8]).max(1.0);
+            if turn > bend {
+                bend = turn;
+                let side = Vec2::new(-a.y, a.x) * 40.0;
+                spot = (p[i] + side, maths::atan2(-a.x, -a.y));
+            }
+        }
+    }
+    let held = Arc::new(AtomicBool::new(false));
+    let link = Hiccup {
+        link: listener.connect(),
+        delay: 6,
+        frame: 0,
+        held: held.clone(),
+        incoming: default(),
+        outgoing: default(),
+    };
+    let mut anna = player_facing(link, "Anna", spot, terrain.clone());
+    run(&mut [&mut server, &mut anna], 600);
+    // Before, the hiccups' starts and lengths, and how long after (frames).
+    let (before, first, second, after) = (300, (300, 36), (1536, 90), 1200);
+    let end = second.0 + second.1 + after;
+    let offset = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let peer = peers.single(server.world()).unwrap();
+        peer.shadow.offset().map_or(0, |offset| offset as i32)
+    };
+    let start_offset = offset(&mut server);
+    // Where the server had each traffic car, when (its clock).
+    let mut truth: HashMap<u32, Vec<(f64, Vec3, Quat)>> = HashMap::new();
+    // Each frame, each car near: the frame, where it's drawn, as of when, how far past
+    // its latest state; and the server's offset.
+    let mut drawn: HashMap<u32, Vec<(usize, Vec3, f64, f64)>> = HashMap::new();
+    let (mut offsets, mut leads) = (Vec::new(), Vec::new());
+    for frame in 0..end {
+        let hiccup = [first, second]
+            .iter()
+            .any(|&(start, length)| (start..start + length).contains(&frame));
+        held.store(hiccup, Ordering::Relaxed);
+        run(&mut [&mut server, &mut anna], 1);
+        let stamp = {
+            let world = server.world();
+            stamp(
+                world.resource::<Time<Real>>(),
+                world.resource::<Time<Fixed>>(),
+            )
+        };
+        let mut cars = server
+            .world_mut()
+            .query::<(&TrafficCar, AnyOf<(&Looks, &crate::looks::Rig)>)>();
+        for (car, (looks, rig)) in cars.iter(server.world()) {
+            let offset = looks.map_or_else(|| rig.unwrap().body_offset, |l| l.body_offset);
+            let at = car.transform(offset);
+            (truth.entry(car.id).or_default()).push((stamp, at.translation, at.rotation));
+        }
+        offsets.push(offset(&mut server) - start_offset);
+        // How far past what's heard the cars are shown as of (any car's: they all are).
+        let heard = {
+            let world = anna.world();
+            let at = crate::net::stamp(
+                world.resource::<Time<Real>>(),
+                world.resource::<Time<Fixed>>(),
+            );
+            connection(&anna).server_time(at)
+        };
+        let ours = car(&mut anna).body.position;
+        let mut remote = anna.world_mut().query::<(&RemoteCar, &Transform)>();
+        let shown = remote
+            .iter(anna.world())
+            .next()
+            .map(|(car, _)| car.shown_at());
+        leads.push(shown.zip(heard).map(|(shown, heard)| shown - heard));
+        for (car, at) in remote.iter(anna.world()) {
+            if at.translation.distance(ours) < 150.0 {
+                let horizon = car.shown_at() - car.latest().unwrap().time;
+                let seen = (frame, at.translation, car.shown_at(), horizon);
+                drawn.entry(car.id).or_default().push(seen);
+            }
+        }
+    }
+    // The stretches: before the first hiccup, and after each ends.
+    let stretches = |from: usize| {
+        [
+            ("0-2 s", from, from + 120),
+            ("2-5 s", from + 120, from + 300),
+            ("5-10 s", from + 300, from + 600),
+            ("10-20 s", from + 600, from + 1200),
+        ]
+    };
+    let mut windows = vec![("before", first.0 - before, first.0)];
+    windows.extend(stretches(first.0 + first.1));
+    windows.extend(stretches(second.0 + second.1));
+    let mut wobbles = vec![Wobble::default(); windows.len()];
+    for (id, seen) in &drawn {
+        let Some(truth) = truth.get(id) else { continue };
+        // The sideways error each frame (none where the truth doesn't reach).
+        let errors: Vec<(usize, f64, f64)> = (seen.iter())
+            .filter_map(|&(frame, at, shown, horizon)| {
+                let w = (truth.windows(2)).find(|w| w[0].0 <= shown && shown <= w[1].0)?;
+                let u = ((shown - w[0].0) / (w[1].0 - w[0].0)) as f32;
+                let (there, turned) = (w[0].1.lerp(w[1].1, u), w[0].2.slerp(w[1].2, u));
+                let side = (turned * Vec3::X).with_y(0.0).normalize();
+                Some((frame, f64::from((at - there).dot(side)), horizon))
+            })
+            .collect();
+        for e in errors.windows(3) {
+            let ((f0, e0, _), (f1, e1, _), (f2, e2, horizon)) = (e[0], e[1], e[2]);
+            if f1 != f0 + 1 || f2 != f1 + 1 {
+                continue;
+            }
+            let jitter = e2 - 2.0 * e1 + e0;
+            for (wobble, (_, from, to)) in wobbles.iter_mut().zip(&windows) {
+                if (*from..*to).contains(&f2) {
+                    wobble.add(e2, jitter, horizon);
+                }
+            }
+        }
+    }
+    for (wobble, (name, from, to)) in wobbles.iter_mut().zip(&windows) {
+        let range = &offsets[*from..*to];
+        wobble.offset = (*range.iter().min().unwrap(), *range.iter().max().unwrap());
+        wobble.lurch = (leads[*from..*to].windows(2))
+            .filter_map(|w| Some((w[1]? - w[0]?).abs()))
+            .fold(0.0, f64::max);
+        let name = match from {
+            from if *from < first.0 => (*name).to_string(),
+            from if *from < second.0 => format!("0.6 s, {name}"),
+            _ => format!("1.5 s, {name}"),
+        };
+        wobble.print(&name);
+    }
+    let calm = wobbles[0];
+    assert!(calm.frames > 500, "{} car frames before", calm.frames);
+    // (Not the 2 s right after a hiccup: a jump is fine there. After the longer one the
+    // traffic near is gone for a while: the server's traffic leaves a player silent for
+    // over `server::FROZEN`, and comes back.) The time they're shown as of runs on
+    // smoothly while the server takes its spare margin back: a little faster or slower
+    // than what's heard (`SLEW`), never a step.
+    let mut compared = 0;
+    for (wobble, (name, from, _)) in wobbles.iter().zip(&windows).skip(1) {
+        if *from == first.0 + first.1 || *from == second.0 + second.1 {
+            continue;
+        }
+        assert!(
+            wobble.lurch < 0.01,
+            "{name}: the timeline lurched {:.1} ms",
+            wobble.lurch * 1000.0
+        );
+        if wobble.frames < 100 {
+            continue;
+        }
+        compared += 1;
+        assert!(
+            wobble.rms_jitter() < 4.0 * calm.rms_jitter(),
+            "{name}: wobble {:.4} m rms, {:.4} before",
+            wobble.rms_jitter(),
+            calm.rms_jitter()
+        );
+    }
+    assert!(compared >= 4, "{compared} stretches compared");
 }

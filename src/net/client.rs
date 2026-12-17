@@ -55,6 +55,11 @@ const TIMELINE_REACH: i32 = 240;
 /// How far ahead of the latest the server's word could have come by our steps run, by the
 /// server's clock (s): a round trip and a margin, give or take the clocks' jitter.
 const AHEAD: std::ops::RangeInclusive<f64> = -0.1..=1.0;
+/// How much faster or slower than real time the time remote cars are shown as of runs
+/// while it follows the server's timeline of our steps (see `Connection::slew_lead`),
+/// and how far off that it's taken up at once (s).
+const SLEW: f64 = 0.15;
+const LEAD_SNAP: f64 = 0.25;
 /// How quickly what's drawn of a car closes on where it's predicted to be (s, the time
 /// constant).
 const SMOOTHING: f32 = 0.1;
@@ -154,6 +159,7 @@ impl Plugin for ClientPlugin {
             Update,
             (
                 receive,
+                follow_timeline,
                 super::map_stream::stream_map,
                 take_your_car,
                 take_retune,
@@ -487,6 +493,10 @@ pub struct Connection {
     /// Our latest step the server's word came for, and when the server drove it (its
     /// clock, s).
     timeline: Option<(u32, f64)>,
+    /// How far past what's heard remote cars are shown as of (s, see `meet_time`), and
+    /// when that was worked out (what was heard then): it follows the timeline's at a
+    /// bounded rate (`slew_lead`).
+    lead: Option<(f64, f64)>,
     /// What we've been told of each car (a state may overtake it, or come later).
     known: HashMap<CarId, Known>,
     /// The cars' states that came lately, as of our steps: the wakes our car meets (see
@@ -731,6 +741,7 @@ impl Connection {
             chat: VecDeque::new(),
             clock: ClockOffset::default(),
             timeline: None,
+            lead: None,
             known: HashMap::new(),
             wakes: Default::default(),
             tints: HashMap::new(),
@@ -876,11 +887,11 @@ impl Connection {
 
     /// When (the server's clock) a remote car is met and shown as of in our step `step`,
     /// `heard` being the latest the server's word could have come by now: when the server
-    /// drives that step of ours. Not so a scripted car (`CarState::scripted`, nothing we do
-    /// changes where it goes): that's shown as it went, `SCRIPTED_DELAY` before what's
-    /// heard. Our own car shown as the server drives it, and any while our steps don't run
-    /// ahead of what's heard as they should (no `last_step` yet), as heard (as long
-    /// before as the step is).
+    /// drives that step of ours, as near as `lead` follows that (see `slew_lead`). Not so
+    /// a scripted car (`CarState::scripted`, nothing we do changes where it goes): that's
+    /// shown as it went, `SCRIPTED_DELAY` before what's heard. Our own car shown as the
+    /// server drives it, and any while our steps don't run ahead of what's heard as they
+    /// should (no `last_step` yet), as heard (as long before as the step is).
     fn meet_time(&self, step: u32, heard: f64, car: CarId, latest: &CarState) -> f64 {
         let back = self.last_step().map_or(0.0, |last| {
             f64::from(super::steps_after(last, step)) * f64::from(sim::STEP)
@@ -893,10 +904,40 @@ impl Connection {
         if latest.scripted {
             return heard - SCRIPTED_DELAY;
         }
-        match self.step_time(step) {
-            Some(time) if AHEAD.contains(&(time - heard)) && Some(car) != self.car => time,
+        match self.lead {
+            Some((lead, _)) if Some(car) != self.car => heard + lead,
             _ => heard,
         }
+    }
+
+    /// How far past what's heard the server drives our latest step (s): our steps run
+    /// ahead of what's heard by the way there and the inputs' margin, within `AHEAD`
+    /// (further after a hiccup of the network, till the server takes the spare margin
+    /// back: as far as `AHEAD` goes). None (shown as heard) without word on our steps
+    /// lately.
+    fn timeline_lead(&self, heard: f64) -> Option<f64> {
+        let lead = self.step_time(self.last_step()?)? - heard;
+        Some(lead.clamp(*AHEAD.start(), *AHEAD.end()))
+    }
+
+    /// Moves how far past what's heard remote cars are shown (`lead`, see `meet_time`)
+    /// towards how far the server drives our steps (`timeline_lead`), `heard` being the
+    /// latest the server's word could have come by now: by at most `SLEW` of the time
+    /// since, so the remote cars' time runs a little faster or slower, never stands
+    /// still or jumps, while the server moves our steps' offset or catches up with them
+    /// (two of our steps driven in one of its ticks: its word on our latest step's time
+    /// stands still a while, then jumps). Taken up at once when it's `LEAD_SNAP` off (a
+    /// hiccup of the network: the cars jump once) or new.
+    fn slew_lead(&mut self, heard: f64) {
+        let target = self.timeline_lead(heard);
+        self.lead = match (target, self.lead) {
+            (Some(target), Some((lead, at))) if (target - lead).abs() <= LEAD_SNAP => {
+                let most = SLEW * (heard - at).max(0.0);
+                Some((lead + (target - lead).clamp(-most, most), heard))
+            }
+            (Some(target), _) => Some((target, heard)),
+            (None, _) => None,
+        };
     }
 
     /// The time on the server's clock that it is `now` (on `Time<Real>`), as near as the
@@ -1707,6 +1748,18 @@ type RemoteParts = (
     Has<Tag>,
     Option<&'static Children>,
 );
+
+/// Once a frame, after what came is read: the time remote cars are shown as of follows
+/// the server's timeline of our steps (`Connection::slew_lead`), for the rest of the frame
+/// and the next frame's steps (`place_bodies`, `reconcile`'s replays and `move_cars` alike).
+fn follow_timeline(
+    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
+    mut connection: ResMut<Connection>,
+) {
+    if let Some(heard) = connection.clock.their(super::stamp(&time, &fixed)) {
+        connection.slew_lead(heard);
+    }
+}
 
 /// Shows each remote car where it's predicted to be by the end of the last simulation
 /// step (as the server has it when it drives that step of ours: `Connection::meet_time`),

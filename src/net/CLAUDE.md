@@ -157,8 +157,15 @@ parameters, purchases).
   tests only (the tests never send `Put`); the game itself never sends `Put` or `PutSpec`.
 - **Remote cars on our car's timeline**: our car runs ahead of the server's states, so
   remote cars are carried to the server's time of our step (`Connection::step_time`,
-  `meet_time`), not to `now`. Bodies are placed per step (`place_bodies`, before
-  `push_off_remote_cars`). A push our car gives a remote car is a `Kick`, carried on
+  `meet_time`), not to `now`. How far that is past what's heard (`Connection::lead`)
+  follows the server's word at most `SLEW` faster or slower than real time, once a frame
+  (`follow_timeline`, `slew_lead`; within `AHEAD`), and jumps only when `LEAD_SNAP` off
+  (a hiccup of the network): the server moves our offset in steps and takes spare
+  margin back over seconds, which drawn as told made the cars stand still and lurch.
+  `place_bodies`, the replays (`others_at`) and `move_cars` all read it through
+  `meet_time`. `traffic_drawn_after_a_hiccup` holds the link 0.6 s and 1.5 s and
+  prints how the traffic is drawn after. Bodies are placed per step (`place_bodies`,
+  before `push_off_remote_cars`). A push our car gives a remote car is a `Kick`, carried on
   until a state from then on comes.
 - **Collisions** (`server::step_shadows`, after the cars' steps): players' cars push each
   other (same realm, neither a ghost, `Rounds::players_collide`) and push themselves off
