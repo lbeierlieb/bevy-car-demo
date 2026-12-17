@@ -178,7 +178,7 @@ fn used_cars(
                     let label = format!(
                         "{}, {} km",
                         crate::trunk::car_name(catalogue, &ware.car),
-                        thousands(ware.km)
+                        trade::grouped(ware.km.into())
                     );
                     if kit::submenu_with(ui, &label, &euros(ware.price)).clicked() {
                         go = Some(Screen::Car(ware.id));
@@ -279,19 +279,6 @@ fn market(
         at.stash.push(crate::trunk::Screen::Deal(screen));
     }
     Ok(())
-}
-
-/// A whole number with its thousands apart: "123 000".
-fn thousands(n: u32) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(' ');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// The used parts shop's window: its wares, and selling to it.
@@ -477,7 +464,11 @@ fn screens(
                     if let Some(paint) = paint {
                         kit::info(ui, "Paint", &paint.name);
                     }
-                    kit::info(ui, "Mileage", &format!("{} km", thousands(ware.km)));
+                    kit::info(
+                        ui,
+                        "Mileage",
+                        &format!("{} km", trade::grouped(ware.km.into())),
+                    );
                     kit::info(ui, "Condition", &trade::condition(catalogue, &ware.car));
                     kit::info(ui, "Price", &euros(ware.price));
                     if kit::submenu(ui, Screen::Inspect(Look::CarWare(id)).title()).clicked() {

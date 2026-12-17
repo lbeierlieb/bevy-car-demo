@@ -56,18 +56,24 @@ const MILEAGE_LOSS: f64 = 0.45;
 pub fn euros(cents: i64) -> String {
     let sign = if cents < 0 { "−" } else { "" };
     let cents = cents.unsigned_abs();
-    let whole = (cents / 100).to_string();
-    let mut grouped = String::new();
-    for (i, digit) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i).is_multiple_of(3) {
-            grouped.push(' ');
-        }
-        grouped.push(digit);
-    }
+    let grouped = grouped(cents / 100);
     match cents % 100 {
         0 => format!("{sign}{grouped} €"),
         rest => format!("{sign}{grouped}.{rest:02} €"),
     }
+}
+
+/// A whole number with its thousands apart: "123 000".
+pub fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// `cents` rounded to whole euros.
