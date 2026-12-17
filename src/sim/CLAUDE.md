@@ -115,8 +115,7 @@ road-car and platoon figures, to be tuned by driving (user's decision).
 - **No state**: `slipstream::air(own, others) -> Air` works it out from the cars' bodies
   and boxes as the step starts, so nothing goes into `snapshot!`. `Air` holds factors on
   the drag, the downforce over each axle and the cooling airflow; `Air::CLEAR` (all 1)
-  steps bit-identically to `step_car_among` (`clear_air_steps_bit_identically`): keep it
-  so when changing `step_car_in`.
+  is a car alone (`step_car`): keep it changing nothing when changing `step_car_in`.
 - **From the box alone**: a wake's size is the leader's frontal area (its `Obb`) against
   the follower's, never its Cd: the game knows no remote car's. Its axis runs back
   against the leader's velocity; it fades with the gap along it, sideways and by the

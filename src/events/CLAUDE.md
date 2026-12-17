@@ -203,7 +203,7 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
   heading width` places one by hand and `open x z` takes found ones near it away
   (`Route::placed`, `Route::open`).
   - Solid for racers only (user's decision; traffic drives through):
-    `sim::step_car_among` runs a car into `race::barrier_obstacles` besides
+    `sim::step_car_in` runs a car into `race::barrier_obstacles` besides
     `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the race (or
     Infected's fence) in the car's realm (`Rounds::barriers_in`); the game sets
     `sim::Barriers`. Remote cars' extrapolation and `Prediction::start` don't use them.

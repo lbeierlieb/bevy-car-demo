@@ -3629,11 +3629,11 @@ mod tests {
     /// The map with its houses, trees and fences to hit, as the server has it.
     /// (Built once for all the tests, each getting a copy.)
     /// `terrain` with `course`'s barriers among its obstacles: what racers' cars meet
-    /// (`sim::step_car_among`), and touching them counts as touching a house.
+    /// (`sim::step_car_in`), and touching them counts as touching a house.
     fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
         use crate::physics::collision::Obstacles;
         let mut among = terrain.clone();
-        // (The map's boxes, then the barriers': as `sim::step_car_among` meets them.)
+        // (The map's boxes, then the barriers': as `sim::step_car_in` meets them.)
         let mut boxes: Vec<_> = (terrain.obstacles.keyed().into_iter())
             .map(|(key, b)| (key, *b))
             .collect();

@@ -191,24 +191,15 @@ thread_local! {
     static GROUNDS: std::cell::Cell<[GroundNear; 4]> = std::cell::Cell::default();
 }
 
+/// A step of `car` alone in the air, among the map's houses and trees only.
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
-    step_car_among(car, terrain, None, dt);
+    step_car_in(car, terrain, None, Air::CLEAR, dt);
 }
 
 /// A step of `car` that also runs into `barriers` (a race's, besides the map's houses and
-/// trees), alone in the air.
-pub fn step_car_among(
-    car: &mut Car,
-    terrain: &Terrain,
-    barriers: Option<&collision::Obstacles>,
-    dt: f32,
-) {
-    step_car_in(car, terrain, barriers, Air::CLEAR, dt);
-}
-
-/// A step of `car` that also runs into `barriers`, meeting `air` (other cars' wakes, see
-/// `slipstream`): on its drag, its downforce over each axle and the air cooling its
-/// radiator and brakes, and the pull of cars alongside.
+/// trees; none: alone), meeting `air` (other cars' wakes, see `slipstream`): on its drag,
+/// its downforce over each axle and the air cooling its radiator and brakes, and the pull
+/// of cars alongside.
 pub fn step_car_in(
     car: &mut Car,
     terrain: &Terrain,
@@ -1289,7 +1280,7 @@ mod tests {
             let mut car = start.clone();
             car.knocks = 0.0;
             for _ in 0..(3.0 / STEP) as usize {
-                step_car_among(&mut car, &terrain, barriers, STEP);
+                step_car_in(&mut car, &terrain, barriers, Air::CLEAR, STEP);
             }
             ((car.body.position.xz() - from).dot(forward), car.knocks)
         };

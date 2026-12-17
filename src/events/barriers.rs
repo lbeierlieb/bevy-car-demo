@@ -28,7 +28,7 @@ pub struct Barrier {
 pub const BARRIER_HEIGHT: f32 = 1.1;
 pub const BARRIER_DEPTH: f32 = 0.6;
 
-/// A route's barriers as obstacles for its racers' cars (`sim::step_car_among`): each a
+/// A route's barriers as obstacles for its racers' cars (`sim::step_car_in`): each a
 /// box across its road, from under the ground to `BARRIER_HEIGHT` above it.
 pub fn barrier_obstacles(barriers: &[Barrier], terrain: &Terrain) -> Obstacles {
     let boxes = (barriers.iter())

@@ -273,7 +273,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   rail stays in pieces. Never much longer than a car: a car glancing off a rail of long
   boxes stopped dead or bounced off. Parked cars are boxes at its end (see "Parked
   cars" in `src/traffic/CLAUDE.md`). A race's barriers are more, for its racers only
-  (`sim::step_car_among`).
+  (`sim::step_car_in`).
   - Car against car is the server's (`sim::collide_cars`, after the players' cars'
     steps). The game steps only its own car and pushes it off the others as the server has
     them (`sim::push_off`, `client::push_off_remote_cars`).
