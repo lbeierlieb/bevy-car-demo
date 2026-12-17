@@ -23,7 +23,7 @@ pub const CHASSIS_HZ: f64 = 120.0;
 /// fixed clock's own step, a whole number of nanoseconds, is a hair off), so the server's
 /// copy of a car steps exactly as the player's.
 pub const STEP: f32 = (1.0 / CHASSIS_HZ) as f32;
-pub const SUBSTEPS: usize = 10;
+pub const SUBSTEPS: usize = 5;
 /// Density of the air (kg/m³).
 pub(crate) const AIR_DENSITY: f32 = 1.2;
 /// Wading: the water holds the car back with the square of its speed, by how deep its
