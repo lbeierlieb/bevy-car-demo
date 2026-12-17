@@ -271,7 +271,7 @@ pub fn follow(
             (terrain.fingerprint, view)
         });
         for (_, mut transform) in &mut cameras {
-            *transform = *view;
+            transform.set_if_neq(*view);
         }
         return;
     };
