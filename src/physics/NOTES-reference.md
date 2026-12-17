@@ -28,6 +28,9 @@ workflow"); each one's doc comment lists its environment variables.
   `dual_clutch_launch` (the Shrike 3.6's dual-clutch pulling away flat out, every 0.1 s).
 - Steering and input: `steering_feel` and `wheel_in_the_loop` (see "Wheel support"),
   `key_runs`, `stick_runs`, `knuckle_drifts`, `keys_and_pads_with_knuckles`.
+- The corners' substep rate (`sim/rates.rs`, `rates::` with `--test-threads 1`): standing
+  still, dropped, kerbs, rough roads, braking, a burnout, creeping at full lock; run at each
+  `SUBSTEPS` and compare.
 - Others: `kerb_hits` (`sim/kerbs.rs`: a few cars over the kerb, the body's jolt, the
   most a tire carried and a wheel travelled; with the bump rubbers no car reaches the
   hard bump stop at `TRAVEL_LIMIT` (the Corwin at 50 km/h hangs its wheels on the droop

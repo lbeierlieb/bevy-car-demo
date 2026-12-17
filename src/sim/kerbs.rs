@@ -37,7 +37,7 @@ pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds:
 }
 
 /// `drive_at_kerb` in the car `setup` makes.
-fn drive_at_kerb_in(
+pub(super) fn drive_at_kerb_in(
     setup: CarSetup,
     off: f32,
     angle: f32,

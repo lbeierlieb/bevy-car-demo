@@ -1331,6 +1331,8 @@ mod missing;
 #[cfg(test)]
 mod pops;
 #[cfg(test)]
+mod rates;
+#[cfg(test)]
 mod same_bits;
 #[cfg(test)]
 mod shifting;
