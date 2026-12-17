@@ -216,6 +216,11 @@ The sun is the only light that casts (`spawn_sun`; lanterns', lamps' and shops' 
 never do). Bevy's shadow pass (per_view_shadow_pass) shows twice a frame in a trace:
 its early and late halves (occlusion culling), the late one empty.
 
+- The 3D camera carries `ShadowLodOrigin`: natively it draws into an image, and bevy
+  would otherwise judge a caster's `VisibilityRange` in the sun's cascades (on the GPU)
+  from the camera on the window (egui's), so ranged casters (houses' stand-ins, cars)
+  lost their shadows. Keep it on any new 3D camera that draws the world.
+
 - Each cascade draws every caster whose box it touches, and a chunk's casters are one
   mesh per layer (`scenery::Layer`), so a cascade draws whole chunks: the shadow pass
   costs about the casters' triangles near the camera times the cascades.

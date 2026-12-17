@@ -263,7 +263,14 @@ impl Plugin for CorePlugin {
 
 fn setup(mut commands: Commands) {
     spawn_sun(&mut commands);
-    commands.spawn((Camera3d::default(), camera::ChaseCamera::default(), fog()));
+    // Natively it draws into an image, not the window: without the mark bevy would judge
+    // ranges (`VisibilityRange`) in the sun's cascades from the window's camera (egui's).
+    commands.spawn((
+        Camera3d::default(),
+        camera::ChaseCamera::default(),
+        fog(),
+        bevy::camera::ShadowLodOrigin,
+    ));
 }
 
 /// The sun, with shadows near the camera (the high setting's, until the graphics
