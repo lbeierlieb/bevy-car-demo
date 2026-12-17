@@ -310,6 +310,27 @@ pub struct Stream {
     /// Groups whose collision boxes were asked of the builder, and when.
     boxes_asked: HashMap<UVec2, Instant>,
     pub(super) stats: Stats,
+    /// What `groups` and `keep_boxes` work with every frame, kept (their room reused).
+    scratch: Scratch,
+    /// Finding our car (kept: a query made each frame allocates).
+    cars: Option<QueryState<&'static Car>>,
+}
+
+/// The lists `Stream::groups` and `Stream::keep_boxes` fill every frame, kept from frame
+/// to frame.
+#[derive(Default)]
+struct Scratch {
+    lookouts: Vec<Vec2>,
+    wanted: Vec<UVec2>,
+    near: Vec<UVec2>,
+    needed: Vec<UVec2>,
+    keep: Vec<UVec2>,
+    missing: Vec<UVec2>,
+    evict: Vec<UVec2>,
+    want: Vec<UVec2>,
+    settle: Vec<UVec2>,
+    ask: Vec<UVec2>,
+    drop: Vec<UVec2>,
 }
 
 /// What streaming cost so far (for the log and the tests).
@@ -474,6 +495,8 @@ impl Stream {
             waiting: None,
             boxes_asked: HashMap::new(),
             stats: Stats::default(),
+            scratch: Scratch::default(),
+            cars: None,
         }
     }
 
@@ -682,7 +705,24 @@ impl Stream {
         if !terrain.is_streamed() || terrain.fingerprint != self.fingerprint {
             return;
         }
-        let car = (world.query::<&Car>().iter(world).next()).map(|car| car.body.position.xz());
+        let mut scratch = std::mem::take(&mut self.scratch);
+        self.around(world, now, rings, &source, &mut scratch);
+        self.scratch = scratch;
+    }
+
+    /// `groups`' part round the focus, with the lists in `s`.
+    fn around(
+        &mut self,
+        world: &mut World,
+        now: f64,
+        rings: Rings,
+        source: &Arc<dyn Source>,
+        s: &mut Scratch,
+    ) {
+        let cars = self.cars.get_or_insert_with(|| world.query::<&Car>());
+        let ours =
+            (cars.iter(world).next()).map(|car| (car.body.position.xz(), car.body.velocity.xz()));
+        let car = ours.map(|(position, _)| position);
         if self.stats.placed.is_none() && car.is_some() {
             self.stats.placed = Some((self.stats.handed, self.stats.groups));
         }
@@ -691,55 +731,65 @@ impl Stream {
             self.waiting = Some((0, 0));
             return;
         };
-        let lookouts = (world.get_resource::<Lookouts>()).map_or(Vec::new(), |l| l.0.clone());
-        let velocity = car.map_or(Vec2::ZERO, |_| {
-            let mut cars = world.query::<&Car>();
-            (cars.iter(world).next()).map_or(Vec2::ZERO, |car| car.body.velocity.xz())
-        });
-        self.keep_boxes(world, (focus, velocity), &lookouts, rings);
+        s.lookouts.clear();
+        if let Some(lookouts) = world.get_resource::<Lookouts>() {
+            s.lookouts.extend_from_slice(&lookouts.0);
+        }
+        let velocity = ours.map_or(Vec2::ZERO, |(_, velocity)| velocity);
+        self.keep_boxes(world, (focus, velocity), rings, s);
+        let Scratch {
+            lookouts,
+            wanted,
+            near,
+            needed,
+            keep,
+            missing,
+            evict,
+            ..
+        } = s;
         let terrain = world.resource::<Terrain>();
         // Nearest first.
         let distance = |g: UVec2| {
             let (lo, hi) = terrain.group_bounds(g);
             focus.clamp(lo, hi).distance(focus)
         };
-        let mut wanted = terrain.groups_near(focus, rings.load);
+        terrain.groups_near_into(focus, rings.load, wanted);
         wanted.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
         // Then round the lookouts, each nearest first.
-        for &at in &lookouts {
-            let mut near = terrain.groups_near(at, rings.load);
+        for &at in lookouts.iter() {
+            terrain.groups_near_into(at, rings.load, near);
             let from = |g: UVec2| {
                 let (lo, hi) = terrain.group_bounds(g);
                 at.clamp(lo, hi).distance(at)
             };
             near.sort_by(|a, b| from(*a).total_cmp(&from(*b)));
-            for g in near {
+            for &g in near.iter() {
                 if !wanted.contains(&g) {
                     wanted.push(g);
                 }
             }
         }
-        let needed = terrain.groups_to_settle(focus, rings.hold);
+        terrain.groups_to_settle_into(focus, rings.hold, needed);
         let here = needed.iter().filter(|&&g| terrain.group_here(g)).count() as u32;
         let waiting = car.is_none() || holding;
         self.waiting = waiting.then_some((here, needed.len() as u32));
         // Late ones no longer wanted go (they'd only be evicted again).
-        let mut keep = terrain.groups_near(focus, rings.evict);
-        for &at in &lookouts {
-            keep.extend(terrain.groups_near(at, rings.evict));
+        terrain.groups_near_into(focus, rings.evict, keep);
+        for &at in lookouts.iter() {
+            terrain.groups_near_into(at, rings.evict, near);
+            keep.extend_from_slice(near);
         }
         self.came.retain(|(g, ..)| keep.contains(g));
         // Asked for: the nearest not here, nor coming, nor waiting to be asked again.
-        let missing: Vec<UVec2> = (wanted.iter().copied())
-            .filter(|&g| {
-                !terrain.group_here(g)
-                    && !self.asked.contains_key(&g)
-                    && !self.came.iter().any(|(c, ..)| *c == g)
-                    && !(self.changing.as_ref()).is_some_and(|c| c.groups.contains(&g))
-                    && self.failed.get(&g).is_none_or(|&(_, retry)| now >= retry)
-            })
-            .collect();
-        for g in missing {
+        missing.clear();
+        missing.extend((wanted.iter().copied()).filter(|&g| {
+            !terrain.group_here(g)
+                && !self.asked.contains_key(&g)
+                && !self.came.iter().any(|(c, ..)| *c == g)
+                && !(self.changing.as_ref()).is_some_and(|c| c.groups.contains(&g))
+                && self.failed.get(&g).is_none_or(|&(_, retry)| now >= retry)
+        }));
+        for &g in missing.iter() {
             if self.asked.len() >= IN_FLIGHT {
                 break;
             }
@@ -749,9 +799,8 @@ impl Stream {
         // Handed over: at once while our car waits (if what came is what it needs, or
         // nothing more is coming), else every so often; those far off go with them, or on
         // their own every so often.
-        let evict: Vec<UVec2> = (terrain.groups_here().into_iter())
-            .filter(|g| !keep.contains(g))
-            .collect();
+        evict.clear();
+        evict.extend(terrain.each_group_here().filter(|g| !keep.contains(g)));
         let quiet = self.asked.is_empty();
         let needed_came = needed
             .iter()
@@ -784,9 +833,9 @@ impl Stream {
         let groups = batch.iter().map(|(g, ..)| *g).collect();
         let work = Box::new(Stepping {
             copy: Some(copy),
-            changing: stream::Changing::elsewhere(&evict),
+            changing: stream::Changing::elsewhere(evict),
             batch,
-            evict,
+            evict: evict.clone(),
             took: 0.0,
             done: None,
         });
@@ -816,16 +865,10 @@ impl Stream {
                     warn!("The map's parked cars: {why}");
                 }
                 // The Worker's map the same (it builds the chunk meshes).
-                if world.contains_resource::<Builders>() {
+                if let Some(builders) = world.get_resource::<Builders>() {
                     let revision = world.resource::<Terrain>().revision();
-                    let files = batch.iter().map(|(_, bytes, _)| bytes.clone()).collect();
-                    let evict = evict.clone();
-                    let message = ToWorker::Groups {
-                        revision,
-                        files,
-                        evict,
-                    };
-                    crate::scenery::worker::tell(world, &message);
+                    let files = batch.iter().map(|(_, bytes, _)| bytes.as_slice());
+                    builders.tell_written(ToWorker::write_groups(revision, files, &evict));
                 }
                 let hitch = start.elapsed().as_secs_f32();
                 let stats = &mut self.stats;
@@ -868,9 +911,17 @@ impl Stream {
         &mut self,
         world: &mut World,
         (focus, velocity): (Vec2, Vec2),
-        lookouts: &[Vec2],
         rings: Rings,
+        s: &mut Scratch,
     ) {
+        let Scratch {
+            lookouts,
+            want,
+            settle,
+            ask,
+            drop,
+            ..
+        } = s;
         let start = Instant::now();
         let builders = world.get_resource::<Builders>().cloned();
         let mut changed = false;
@@ -913,19 +964,21 @@ impl Stream {
         }
         // Those wanted: near our car and ahead, and where it's to be placed or held.
         let terrain = world.resource::<Terrain>();
-        let mut want = terrain.groups_near(focus, BOXES_ROUND);
+        terrain.groups_near_into(focus, BOXES_ROUND, want);
         let ahead = velocity * BOXES_AHEAD;
         let steps = (ahead.length() / BOXES_STEP).ceil() as usize;
         for k in 1..=steps {
             let at = focus + ahead * k as f32 / steps as f32;
-            want.extend(terrain.groups_to_settle(at, rings.hold));
+            terrain.groups_to_settle_into(at, rings.hold, settle);
+            want.extend_from_slice(settle);
         }
         let told = world.resource::<Prediction>().told_at().map(|p| p.xz());
         for at in std::iter::once(focus)
             .chain(told)
             .chain(lookouts.iter().copied())
         {
-            want.extend(terrain.groups_to_settle(at, rings.hold));
+            terrain.groups_to_settle_into(at, rings.hold, settle);
+            want.extend_from_slice(settle);
         }
         let distance = |g: UVec2| {
             let (lo, hi) = terrain.group_bounds(g);
@@ -933,43 +986,39 @@ impl Stream {
         };
         want.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
         want.dedup();
-        let ask: Vec<UVec2> = (want.iter().copied())
-            .filter(|&g| {
-                terrain.group_here(g)
-                    && !terrain.boxes_current(g)
-                    && !self.boxes_asked.contains_key(&g)
-            })
-            .collect();
+        ask.clear();
+        ask.extend((want.iter().copied()).filter(|&g| {
+            terrain.group_here(g) && !terrain.boxes_current(g) && !self.boxes_asked.contains_key(&g)
+        }));
         // Those far off and not wanted.
         let far = |g: UVec2, from: Vec2| {
             let (lo, hi) = terrain.group_bounds(g);
             from.clamp(lo, hi).distance(from) > BOXES_KEEP
         };
-        let drop: Vec<UVec2> = (terrain.groups_boxed().into_iter())
-            .filter(|&g| {
-                !want.contains(&g) && far(g, focus) && lookouts.iter().all(|&at| far(g, at))
-            })
-            .collect();
+        drop.clear();
+        drop.extend(terrain.each_group_boxed().filter(|&g| {
+            !want.contains(&g) && far(g, focus) && lookouts.iter().all(|&at| far(g, at))
+        }));
         let revision = terrain.revision();
         let mut terrain = world.resource_mut::<Terrain>();
         let terrain = terrain.bypass_change_detection();
-        for g in drop {
+        for &g in drop.iter() {
             changed |= terrain.drop_boxes(g);
             self.stats.boxes_dropped += 1;
         }
         if !ask.is_empty() {
             match &builders {
                 Some(builders) => {
-                    for &g in &ask {
+                    for &g in ask.iter() {
                         self.boxes_asked.insert(g, start);
                     }
                     builders.tell(&ToWorker::Boxes {
                         revision,
-                        groups: ask,
+                        groups: ask.clone(),
                     });
                 }
                 None => {
-                    for g in ask {
+                    for &g in ask.iter() {
                         if let Some((tile, partial)) = terrain.group_boxes(g) {
                             terrain.put_boxes(g, Arc::new(tile), partial, revision);
                             self.stats.boxes_made += 1;
@@ -982,7 +1031,7 @@ impl Stream {
         if changed {
             terrain.gather_obstacles();
         }
-        self.stats.boxed = self.stats.boxed.max(terrain.groups_boxed().len());
+        self.stats.boxed = self.stats.boxed.max(terrain.each_group_boxed().count());
         self.stats.boxes_put = self.stats.boxes_put.max(start.elapsed().as_secs_f32());
     }
 

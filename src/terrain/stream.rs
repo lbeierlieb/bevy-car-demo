@@ -278,21 +278,30 @@ impl Terrain {
 
     /// The groups here (all of them on a whole map).
     pub fn groups_here(&self) -> Vec<UVec2> {
-        match &self.stream {
-            None => self.groups(),
-            Some(stream) => (stream.groups.keys())
-                .map(|&k| {
-                    let k = k as usize;
-                    UVec2::new((k % stream.groups_x) as u32, (k / stream.groups_x) as u32)
-                })
-                .collect(),
-        }
+        self.each_group_here().collect()
+    }
+
+    /// The same one by one (gathered only on a whole map).
+    pub fn each_group_here(&self) -> impl Iterator<Item = UVec2> + '_ {
+        let whole = self.stream.is_none().then(|| self.groups());
+        let streamed = (self.stream.iter()).flat_map(|stream| {
+            (stream.groups.keys()).map(|&k| {
+                let k = k as usize;
+                UVec2::new((k % stream.groups_x) as u32, (k / stream.groups_x) as u32)
+            })
+        });
+        whole.into_iter().flatten().chain(streamed)
     }
 
     /// The groups with chunks on the map within `radius` of `p` (the ground drawn there
     /// past the map's edge counts: the nearest chunk's).
     pub fn groups_near(&self, p: Vec2, radius: f32) -> Vec<UVec2> {
         self.groups_in(p - radius, p + radius)
+    }
+
+    /// `groups_near`'s groups into `out`, in place of what was in it (its room kept).
+    pub fn groups_near_into(&self, p: Vec2, radius: f32, out: &mut Vec<UVec2>) {
+        self.groups_in_into(p - radius, p + radius, out);
     }
 
     /// The groups with chunks on the map between `lo` and `hi` (the ground drawn there
@@ -400,15 +409,19 @@ impl Terrain {
 
     /// The groups whose collision boxes are here (current or not).
     pub fn groups_boxed(&self) -> Vec<UVec2> {
-        match &self.stream {
-            None => self.groups(),
-            Some(stream) => (stream.boxes.keys())
-                .map(|&k| {
-                    let k = k as usize;
-                    UVec2::new((k % stream.groups_x) as u32, (k / stream.groups_x) as u32)
-                })
-                .collect(),
-        }
+        self.each_group_boxed().collect()
+    }
+
+    /// The same one by one (gathered only on a whole map).
+    pub fn each_group_boxed(&self) -> impl Iterator<Item = UVec2> + '_ {
+        let whole = self.stream.is_none().then(|| self.groups());
+        let streamed = (self.stream.iter()).flat_map(|stream| {
+            (stream.boxes.keys()).map(|&k| {
+                let k = k as usize;
+                UVec2::new((k % stream.groups_x) as u32, (k / stream.groups_x) as u32)
+            })
+        });
+        whole.into_iter().flatten().chain(streamed)
     }
 
     /// Group `g`'s collision boxes as the groups here make them (`obstacles::each`), in a

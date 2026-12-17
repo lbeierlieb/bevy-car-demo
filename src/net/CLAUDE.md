@@ -453,6 +453,11 @@ server's map").
     (the web without a Worker) they're made in the frame. The gizmos (1) show only
     those here. The server keeps every group's. Tests that stream the map give the
     player a builder (`Builders::on_thread`).
+  - What follows the groups every frame (`Stream::groups`, `keep_boxes`) fills lists kept
+    in the `Stream` (its `Scratch`, the lookups of `Terrain` that fill a list, such as
+    `groups_near_into`) and a kept query for our car: a frame allocates none of them.
+    A batch's message to the builder is written straight from the files
+    (`ToWorker::write_groups`), none copied first.
   - The server warns of no far move (a round's start, the end of a rescue, watching
     another player): the car holds there until its groups come (a rescue's flight is
     followed: our car's body follows the server's copy). Telling the place first would

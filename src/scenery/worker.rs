@@ -165,6 +165,29 @@ impl Reply {
 }
 
 impl ToWorker {
+    /// A `ToWorker::Groups` written straight from the files (borrowed: none copied into a
+    /// message first), its room made at once.
+    pub(crate) fn write_groups<'a>(
+        revision: u64,
+        files: impl Iterator<Item = &'a [u8]> + Clone,
+        evict: &[UVec2],
+    ) -> Vec<u8> {
+        let size = 1 + 8 + 4 + files.clone().map(|f| 4 + f.len()).sum::<usize>() + 4;
+        let mut out = Writer(Vec::with_capacity(size + 8 * evict.len()));
+        out.u8(2);
+        out.u64(revision);
+        out.u32(files.clone().count() as u32);
+        for file in files {
+            out.bytes(file);
+        }
+        out.u32(evict.len() as u32);
+        for g in evict {
+            out.u32(g.x);
+            out.u32(g.y);
+        }
+        out.0
+    }
+
     pub(crate) fn write(&self) -> Vec<u8> {
         let mut out = Writer::default();
         match self {
@@ -177,17 +200,8 @@ impl ToWorker {
                 files,
                 evict,
             } => {
-                out.u8(2);
-                out.u64(*revision);
-                out.u32(files.len() as u32);
-                for file in files {
-                    out.bytes(file);
-                }
-                out.u32(evict.len() as u32);
-                for g in evict {
-                    out.u32(g.x);
-                    out.u32(g.y);
-                }
+                let files = files.iter().map(Vec::as_slice);
+                return Self::write_groups(*revision, files, evict);
             }
             ToWorker::Build {
                 generation,
@@ -757,6 +771,11 @@ impl Builders {
 
     pub(crate) fn tell(&self, message: &ToWorker) {
         self.remote.post(message.write());
+    }
+
+    /// Tells it a message already written (`ToWorker::write_groups`).
+    pub(crate) fn tell_written(&self, message: Vec<u8>) {
+        self.remote.post(message);
     }
 
     /// The next thing it handed back (`FromWorker`, written) for `whose`.
