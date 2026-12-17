@@ -165,7 +165,11 @@ the strip; recipes in `recipes.md`, "Drag races").
   material written), by material, and the meshes moved (a part posed, or its car moved)
   that some view sees (extracted again too) and those none sees, and logs at `to` the
   means a frame and the most changed in one ("MESHES …", e.g. `MESHES=151,2000` on the
-  Baunach drive).
+  Baunach drive); also the meshes some view sees a frame by the chunks' layer
+  (`scenery::Layer`, a component on the chunks' meshes in shots), car parts (the cars'
+  material) and the rest ("VISIBLE …"), and the draws a frame of the opaque, alpha-mask,
+  blended and shadow phases ("DRAWS …": a binned phase's bins and unbatchable entities,
+  each at least a draw; with `WEBGL=1` a bin splits where its uniforms cross a batch).
 - `WEBGL=1` cuts the GPU's limits to WebGL 2's (no storage buffers, no compute), so
   bevy takes the browser's render paths (CPU batching into uniform buffers, a metadata
   slab per mesh) and logs every frame the metadata slabs and the mesh bind groups made

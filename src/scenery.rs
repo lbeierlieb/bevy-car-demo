@@ -811,9 +811,10 @@ struct Options {
     crops: bool,
 }
 
-/// What a chunk's mesh is, for its material, shadows and range.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Layer {
+/// What a chunk's mesh is, for its material, shadows and range (in shots a component on
+/// the mesh too, for `MESHES`).
+#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Layer {
     Ground,
     Roads,
     Paint,
@@ -845,7 +846,7 @@ enum Layer {
 
 impl Layer {
     /// Every layer, in the order of their numbers (`as u8`).
-    const ALL: [Layer; 16] = [
+    pub(crate) const ALL: [Layer; 16] = [
         Layer::Ground,
         Layer::Roads,
         Layer::Paint,
@@ -1138,7 +1139,11 @@ fn spawn_chunk(
                 None => continue,
             },
         };
-        entities.push(entity.id());
+        let entity = entity.id();
+        // (For the shots' counts of what's seen, `MESHES`.)
+        #[cfg(feature = "shot")]
+        commands.entity(entity).insert(layer);
+        entities.push(entity);
     }
     entities
 }

@@ -32,7 +32,16 @@ impl Plugin for ShotPlugin {
                 (preset, buildings_detail, water_detail, settings).chain(),
             );
             app.add_systems(PreUpdate, time_of_day);
-            app.add_systems(Last, (frame_times, census, slow_frames, meshes_changed));
+            app.add_systems(
+                Last,
+                (
+                    frame_times,
+                    census,
+                    slow_frames,
+                    meshes_changed,
+                    meshes_visible,
+                ),
+            );
             app.add_systems(First, frame_start);
             app.add_systems(PreUpdate, drive.after(place_car));
             app.add_systems(PreUpdate, rejoin);
@@ -1824,6 +1833,147 @@ type MeshKind = (
     Has<MeshMaterial3d<StandardMaterial>>,
 );
 
+/// The `MESHES` frames' range, if it's set.
+fn meshes_frames() -> Option<(u32, u32)> {
+    let spec = std::env::var("MESHES").ok()?;
+    let v: Vec<u32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    Some((v[0], v[1]))
+}
+
+/// MESHES (as `meshes_changed`): the meshes some view sees a frame, by the chunks' layer
+/// (`scenery::Layer`), car parts (the cars' material) and the others, logged at `to`
+/// ("VISIBLE …").
+#[allow(clippy::type_complexity)]
+fn meshes_visible(
+    meshes: Query<
+        (
+            &ViewVisibility,
+            Option<&crate::scenery::Layer>,
+            Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
+        ),
+        With<Mesh3d>,
+    >,
+    mut frame: Local<u32>,
+    mut sums: Local<(Vec<u64>, u32)>,
+) {
+    *frame += 1;
+    let Some((from, to)) = meshes_frames() else {
+        return;
+    };
+    if *frame < from || *frame > to {
+        return;
+    }
+    let layers = crate::scenery::Layer::ALL.len();
+    // The layers, then car parts, then the others.
+    sums.0.resize(layers + 2, 0);
+    for (seen, layer, car) in &meshes {
+        if !seen.get() {
+            continue;
+        }
+        let k = match (layer, car) {
+            (Some(&layer), _) => layer as usize,
+            (None, true) => layers,
+            (None, false) => layers + 1,
+        };
+        sums.0[k] += 1;
+    }
+    sums.1 += 1;
+    if *frame == to {
+        let n = f64::from(sums.1.max(1));
+        let mean = |k: usize| sums.0[k] as f64 / n;
+        let mut line = String::new();
+        for layer in crate::scenery::Layer::ALL {
+            line += &format!("{layer:?} {:.1}, ", mean(layer as usize));
+        }
+        warn!(
+            "VISIBLE frames {from}..{to}: meshes seen a frame {:.1}: {line}car parts {:.1}, \
+             other {:.1}",
+            sums.0.iter().sum::<u64>() as f64 / n,
+            mean(layers),
+            mean(layers + 1),
+        );
+    }
+}
+
+/// MESHES, in the render world: the draws a frame of the main pass's opaque phase, its
+/// alpha-masked one, the blended (sorted) one and the shadow maps' (all views, every
+/// cascade), and the meshes they draw, logged at `to` with the most draws in a frame
+/// ("DRAWS …"). A binned phase's
+/// draws are its bins (each at least one draw: without storage buffers a bin of several
+/// entities splits where their uniforms cross a buffer's batch) and unbatchable
+/// entities (one each).
+#[allow(clippy::type_complexity)]
+fn draws(
+    opaque: Res<
+        bevy::render::render_phase::ViewBinnedRenderPhases<bevy::core_pipeline::core_3d::Opaque3d>,
+    >,
+    masked: Res<
+        bevy::render::render_phase::ViewBinnedRenderPhases<
+            bevy::core_pipeline::core_3d::AlphaMask3d,
+        >,
+    >,
+    blended: Res<
+        bevy::render::render_phase::ViewSortedRenderPhases<
+            bevy::core_pipeline::core_3d::Transparent3d,
+        >,
+    >,
+    shadows: Res<bevy::render::render_phase::ViewBinnedRenderPhases<bevy::pbr::Shadow>>,
+    mut frame: Local<u32>,
+    mut sums: Local<([u64; 4], [u64; 4], [u64; 4], u32)>,
+) {
+    /// A binned phase's draws and the entities drawn, over all its views.
+    fn binned<P: bevy::render::render_phase::BinnedPhaseItem>(
+        phases: &bevy::render::render_phase::ViewBinnedRenderPhases<P>,
+    ) -> (u64, u64) {
+        let (mut draws, mut entities) = (0, 0);
+        for phase in phases.values() {
+            let bins = (phase.batchable_meshes.values()).map(|bin| bin.entities().len());
+            let single = (phase.unbatchable_meshes.values()).map(|u| u.entities.len());
+            let others = phase.multidrawable_meshes.len() + phase.non_mesh_items.len();
+            draws += bins.clone().filter(|&n| n > 0).count() + single.clone().sum::<usize>();
+            draws += others;
+            entities += bins.sum::<usize>() + single.sum::<usize>() + others;
+        }
+        (draws as u64, entities as u64)
+    }
+    *frame += 1;
+    let Some((from, to)) = meshes_frames() else {
+        return;
+    };
+    if *frame < from || *frame > to {
+        return;
+    }
+    let blended_items: u64 = blended.values().map(|p| p.items.len() as u64).sum();
+    let now = [
+        binned(&opaque),
+        binned(&masked),
+        (blended_items, blended_items),
+        binned(&shadows),
+    ];
+    for (k, (draws, entities)) in now.into_iter().enumerate() {
+        sums.0[k] += draws;
+        sums.1[k] = sums.1[k].max(draws);
+        sums.2[k] += entities;
+    }
+    sums.3 += 1;
+    if *frame == to {
+        let n = f64::from(sums.3.max(1));
+        let line = ["opaque", "alpha mask", "blended", "shadows"]
+            .iter()
+            .enumerate()
+            .map(|(k, name)| {
+                format!(
+                    "{name} {:.1} ({}) of {:.1} meshes",
+                    sums.0[k] as f64 / n,
+                    sums.1[k],
+                    sums.2[k] as f64 / n
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        warn!("DRAWS frames {from}..{to} a frame (the most): {line}");
+    }
+}
 /// WEBGL=1: the GPU's limits cut to WebGL 2's (no storage buffers or compute shaders;
 /// the textures keep the GPU's sizes), so bevy takes the browser's paths natively: no
 /// GPU preprocessing, mesh data in uniform buffers. (Bevy's own
@@ -1852,12 +2002,20 @@ pub fn webgl_limits(plugins: bevy::app::PluginGroupBuilder) -> bevy::app::Plugin
     })
 }
 
-/// The render world's part of `WEBGL` (see `webgl_limits`), and `MESHBG`.
+/// The render world's part of `WEBGL` (see `webgl_limits`), `MESHBG`, and `MESHES`' draws.
 pub struct WebglPlugin;
 impl Plugin for WebglPlugin {
     fn build(&self, app: &mut App) {
         if std::env::var("MESHBG").is_ok() {
             app.add_systems(First, mesh_bind_groups);
+        }
+        if std::env::var("MESHES").is_ok()
+            && let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp)
+        {
+            render.add_systems(
+                bevy::render::Render,
+                draws.in_set(bevy::render::RenderSystems::PrepareBindGroups),
+            );
         }
         if std::env::var("WEBGL").is_err() {
             return;
