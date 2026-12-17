@@ -1,11 +1,22 @@
 //! Text files kept between runs, by name: in a folder under the config or cache directory
 //! (`~/.config/car-sim/…`, `~/.cache/car-sim/…`; on Windows `%APPDATA%\car-sim\…` and
-//! `%LOCALAPPDATA%\car-sim\…`), or the browser's local storage on the web.
+//! `%LOCALAPPDATA%\car-sim\…`); on the web the settings in the browser's local storage, the
+//! cache in its IndexedDB (`web`: local storage is too small for it).
 
-/// A folder of text files with one extension, or on the web the local storage keys with
-/// one prefix.
+#[cfg(any(test, target_arch = "wasm32"))]
+mod kept;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
+/// Opens the web's cache and reads it in (at the start, so it's there when needed; see
+/// `web`).
+#[cfg(target_arch = "wasm32")]
+pub use web::open as open_cache;
+
+/// A folder of text files with one extension, or on the web the keys with one prefix.
 pub struct Folder {
-    /// Kept in the cache directory (can be deleted), rather than with the settings.
+    /// Kept in the cache directory (can be deleted), rather than with the settings; on
+    /// the web in IndexedDB, at most `kept::CAP` of it, the least recently used dropped.
     pub cache: bool,
     pub name: &'static str,
     pub extension: &'static str,
@@ -114,21 +125,30 @@ impl Folder {
     }
 
     pub fn load(&self, name: &str) -> Option<String> {
-        Self::storage()?
-            .get_item(&format!("{}{name}", self.web_prefix))
-            .ok()?
+        let key = format!("{}{name}", self.web_prefix);
+        if self.cache {
+            return web::load(&key);
+        }
+        Self::storage()?.get_item(&key).ok()?
     }
 
+    /// The cache's writes finish later: a failure is logged there.
     pub fn save(&self, name: &str, text: &str) -> Result<(), String> {
+        let key = format!("{}{name}", self.web_prefix);
+        if self.cache {
+            web::save(&key, text);
+            return Ok(());
+        }
         let storage = Self::storage().ok_or("no local storage")?;
-        storage
-            .set_item(&format!("{}{name}", self.web_prefix), text)
-            .map_err(|_| "the browser refused to store it".to_string())
+        (storage.set_item(&key, text)).map_err(|err| format!("the browser refused it: {err:?}"))
     }
 
     pub fn delete(&self, name: &str) {
-        if let Some(storage) = Self::storage() {
-            let _ = storage.remove_item(&format!("{}{name}", self.web_prefix));
+        let key = format!("{}{name}", self.web_prefix);
+        if self.cache {
+            web::delete(&key);
+        } else if let Some(storage) = Self::storage() {
+            let _ = storage.remove_item(&key);
         }
     }
 }

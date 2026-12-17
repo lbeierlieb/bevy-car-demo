@@ -444,6 +444,19 @@ server's map").
     `the_car_holds_where_the_map_isnt_here_and_drives_on_once_it_is`,
     `files_that_dont_come_or_read_are_fetched_again`, `a_player_fetches_the_map_over_http`
     (a little HTTP server in the test).
+- **Web storage** (`storage.rs`): the settings (`Folder` without `cache`, the wheel's
+  too) in the browser's local storage, which holds only about 5 MB an origin; the cache
+  (models, engine maps: what the server sent, `cache`) in IndexedDB (`storage/web.rs`),
+  packed, under a fixed size with the least recently used dropped (`storage/kept.rs`),
+  read whole into memory at the start (`storage::open_cache`, from `main`). Never put
+  the cache back in local storage: the models alone half fill it and the settings stop
+  saving. A cache file asked for before that read is done is missing and asked of the
+  server again. Failed cache writes are logged once. The bookkeeping is tested natively;
+  the IndexedDB part by `files_kept_across_starts_beside_the_settings` in headless
+  Chromium, by hand (under node it passes at once): `WASM_BINDGEN_USE_BROWSER=1`,
+  `CHROMEDRIVER` (nixpkgs' `chromedriver`) and `WASM_BINDGEN_TEST_WEBDRIVER_JSON` (a file
+  giving chromium's `binary` and the args `--no-sandbox --headless=new`) with the runner
+  as for `sim::same_bits` and the test's name.
 - **Server settings for gameplay** (user's decision): a command-line option plus a NixOS
   option each. The options are in `src/bin/server.rs` (its header and `USAGE`) and
   `nix/module.nix`; running and deploying a server is in the reference.

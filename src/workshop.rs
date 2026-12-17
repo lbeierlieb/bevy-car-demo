@@ -1,5 +1,5 @@
 //! Engine maps the game keeps: those the server sent (for our car, or for a build tried
-//! at the dyno) are cached (`~/.cache/car-sim/engines`, local storage on the web), so
+//! at the dyno) are cached (`~/.cache/car-sim/engines`, IndexedDB on the web), so
 //! going back to a build is quick. The game never bakes maps: the server does.
 
 use crate::physics::engine::hardware::EngineHardware;
@@ -33,7 +33,9 @@ pub fn maps_for(parts: &crate::physics::engine::parts::Parts) -> Option<EngineMa
 /// Caches maps' text (`EngineMaps::to_text`) for the hardware with `fingerprint` (as the
 /// server sent them).
 pub fn keep_text(fingerprint: u64, text: &str) {
-    let _ = MAPS.save(&format!("{fingerprint:016x}"), text);
+    if let Err(e) = MAPS.save(&format!("{fingerprint:016x}"), text) {
+        bevy::log::warn!("Couldn't cache engine maps: {e}");
+    }
 }
 
 /// Drops the cached maps for `hardware` (tests that need them not to be here).

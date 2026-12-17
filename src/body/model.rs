@@ -252,7 +252,9 @@ impl Model {
         }
         let model = Self::parse(text)?;
         #[cfg(not(test))]
-        let _ = CACHE.save(&format!("{fingerprint:016x}"), text);
+        if let Err(e) = CACHE.save(&format!("{fingerprint:016x}"), text) {
+            warn!("Couldn't cache body model {fingerprint:016x}: {e}");
+        }
         let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
         (models.get_or_insert_with(HashMap::new)).insert(fingerprint, Some(Arc::new(model)));
         CAME.fetch_add(1, Ordering::Relaxed);

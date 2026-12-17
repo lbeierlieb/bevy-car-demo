@@ -18,6 +18,9 @@ fn main() {
     if scenery::worker::web::in_worker() {
         return;
     }
+    // The cache (models, engine maps) read in while the game starts.
+    #[cfg(target_arch = "wasm32")]
+    storage::open_cache();
     let mut app = App::new();
     app.add_plugins(default_plugins("Car Sim"))
         .add_plugins(CorePlugin);

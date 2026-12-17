@@ -860,8 +860,9 @@ impl WheelConfig {
 
     #[cfg(target_arch = "wasm32")]
     pub fn save(&self) {
-        if let Some(storage) = Self::storage() {
-            let _ = storage.set_item(STORAGE_KEY, &self.to_text());
+        let saved = Self::storage().map(|s| s.set_item(STORAGE_KEY, &self.to_text()));
+        if let Some(Err(err)) = saved {
+            warn!("Couldn't save wheel settings: {err:?}");
         }
     }
 }
