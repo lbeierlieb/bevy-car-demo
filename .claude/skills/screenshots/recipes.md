@@ -442,10 +442,11 @@ BUILDINGS=detailed`; `EYE`'s seventh value aims up at them:
 - A telecom tower over a wood: `EYE="-2071,-6080,25,-2071,-6189.6,0,40"`.
 - An old transformer tower in Reckendorf: `EYE="-1051,-834,1.7,-1065,-842.5,0,4"`; a
   kiosk by the railway: `EYE="-733,133,1.6,-736.6,142.1,0,1.5"`.
-- The wind turbine (none on the map: `TURBINE` puts one in the field beside the lattice
-  mast): `TURBINE="-600,330" EYE="-420,120,1.7,-600,330,0,110"`; far off, its far
-  copy fading: `EYE="-600,-320,1.7,-600,330,0,80"`. Its lights at night: `TIME=night`
-  and `STEP=0.05`, 124 frames lit, 136 dark (the blink).
+- The wind turbine (none on the map; `TURBINE` doesn't work now, see "Where the shot
+  plays" in `SKILL.md`; the views for when it does): `TURBINE="-600,330"
+  EYE="-420,120,1.7,-600,330,0,110"`; far off, its far copy fading:
+  `EYE="-600,-320,1.7,-600,330,0,80"`. Its lights at night: `TIME=night` and
+  `STEP=0.05`, 124 frames lit, 136 dark (the blink).
 - More: list the things of kinds from `format::thing::TALL` on as in "Objects by the
   way".
 

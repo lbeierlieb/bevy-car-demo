@@ -53,7 +53,7 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   from those (`TRAINCAM`'s train) may stand on ground that isn't here. `TURBINE` puts its
   turbine into the empty map the game starts on, so it's gone once the game is on the
   server's: it doesn't work now.
-- `TRAFFIC=n`: the shot's server runs that many traffic cars (`--traffic`; default 20).
+- `TRAFFIC=n`: the shot's server runs that many traffic cars (`--traffic`; without it the server's `traffic::DEFAULT_CARS`).
   `BREAKDOWNS`, `TRACTORS` reach the server (built with `shot` too) as they are.
 - `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`; `LINEUP` likewise), and the car stands
   on the spawn point in the middle of the village street, its left side sunlit (put
@@ -136,8 +136,8 @@ the strip; recipes in `recipes.md`, "Drag races").
   (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
   lane (a view down a street; recipes in `recipes.md`, "Villages"); a seventh value
   looks at (tx, tz) that high up instead (tall things; the sixth `0` then).
-- `TURBINE="x,z[,hub,rotor,bearing]"` stands a wind turbine there in the game's map
-  (drawn, not solid; the map has none): recipes in `recipes.md`, "Tall things".
+- `TURBINE="x,z[,hub,rotor,bearing]"` was to stand a wind turbine there in the game's
+  map: it doesn't work now (see "Where the shot plays").
 - `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
   which is saved: pass it in every village shot).
 - `PRESET="lowest|low|medium|high"` sets the graphics preset (before `BUILDINGS`, `WATER`).
