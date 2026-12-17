@@ -1023,36 +1023,25 @@ fn force_feedback(ui: &mut egui::Ui, wheel: &mut Wheel) {
 
 fn sound(ui: &mut egui::Ui, settings: &mut Settings) {
     let sound = &mut settings.sound;
-    let mut on = sound.on;
-    if kit::toggle(ui, "Sound", &mut on).changed() {
+    let percent = |v: f32| format!("{:.0} %", v * 100.0);
+    if let Some(on) = kit::edited(sound.on, |on| kit::toggle(ui, "Sound", on)) {
         sound.on = on;
     }
-    let mut volume = sound.volume;
-    if kit::slider(ui, "Volume", &mut volume, 0.0..=1.0, 0.05, |v| {
-        format!("{:.0} %", v * 100.0)
-    })
-    .changed()
-    {
+    let edit = |v: &mut f32| kit::slider(ui, "Volume", v, 0.0..=1.0, 0.05, percent);
+    if let Some(volume) = kit::edited(sound.volume, edit) {
         sound.volume = volume;
     }
-    let mut ambience = sound.ambience;
-    if kit::slider(ui, "Ambience", &mut ambience, 0.0..=1.0, 0.05, |v| {
-        format!("{:.0} %", v * 100.0)
-    })
-    .changed()
-    {
+    let edit = |v: &mut f32| kit::slider(ui, "Ambience", v, 0.0..=1.0, 0.05, percent);
+    if let Some(ambience) = kit::edited(sound.ambience, edit) {
         sound.ambience = ambience;
     }
     kit::note(ui, "The sounds of the world around you, under the volume.");
 }
 
 fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut Window>) {
-    let mut size = settings.display.ui_size;
-    if kit::slider(ui, "Size of menus and text", &mut size, SIZES, 0.05, |v| {
-        format!("{:.0} %", v * 100.0)
-    })
-    .changed()
-    {
+    let percent = |v: f32| format!("{:.0} %", v * 100.0);
+    let edit = |v: &mut f32| kit::slider(ui, "Size of menus and text", v, SIZES, 0.05, percent);
+    if let Some(size) = kit::edited(settings.display.ui_size, edit) {
         settings.display.ui_size = size;
     }
     kit::note(
@@ -1061,49 +1050,24 @@ fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut 
          sets 100 %).",
     );
     let degrees = |v: f32| format!("{v:.0}°");
-    let mut fov = settings.display.driver_fov;
-    if kit::slider(
-        ui,
-        "Field of view (driver)",
-        &mut fov,
-        DRIVER_FOVS,
-        1.0,
-        degrees,
-    )
-    .changed()
-    {
+    let edit =
+        |v: &mut f32| kit::slider(ui, "Field of view (driver)", v, DRIVER_FOVS, 1.0, degrees);
+    if let Some(fov) = kit::edited(settings.display.driver_fov, edit) {
         settings.display.driver_fov = fov;
     }
-    let mut fov = settings.display.chase_fov;
-    if kit::slider(
-        ui,
-        "Field of view (chase)",
-        &mut fov,
-        CHASE_FOVS,
-        1.0,
-        degrees,
-    )
-    .changed()
-    {
+    let edit = |v: &mut f32| kit::slider(ui, "Field of view (chase)", v, CHASE_FOVS, 1.0, degrees);
+    if let Some(fov) = kit::edited(settings.display.chase_fov, edit) {
         settings.display.chase_fov = fov;
     }
-    let mut wider = settings.display.speed_fov;
-    if kit::slider(
-        ui,
-        "Wider with speed (chase)",
-        &mut wider,
-        SPEED_FOVS,
-        1.0,
-        |v| {
-            if v > 0.0 {
-                format!("+{v:.0}°")
-            } else {
-                "Off".into()
-            }
-        },
-    )
-    .changed()
-    {
+    let wider = |v: f32| {
+        if v > 0.0 {
+            format!("+{v:.0}°")
+        } else {
+            "Off".into()
+        }
+    };
+    let edit = |v: &mut f32| kit::slider(ui, "Wider with speed (chase)", v, SPEED_FOVS, 1.0, wider);
+    if let Some(wider) = kit::edited(settings.display.speed_fov, edit) {
         settings.display.speed_fov = wider;
     }
     kit::note(

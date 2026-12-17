@@ -556,6 +556,13 @@ pub fn choice_by(
     response
 }
 
+/// `edit` (a row) on a copy of `value`: the new value if it changed, so a setting kept
+/// where writing it counts as a change (a resource's field) is written only then.
+pub fn edited<T: Copy>(value: T, edit: impl FnOnce(&mut T) -> Response) -> Option<T> {
+    let mut copy = value;
+    edit(&mut copy).changed().then_some(copy)
+}
+
 /// `choice` over any values: `options` in order, each named by `name`. Returns whether
 /// the value changed.
 pub fn pick<T: Copy + PartialEq>(

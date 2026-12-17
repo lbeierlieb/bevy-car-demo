@@ -1194,16 +1194,13 @@ fn cams(ui: &mut egui::Ui, view: &mut DynoView) {
     };
     let fitted = &car.setup.engine.parts;
     let draft = view.draft.get_or_insert_with(|| fitted.clone());
+    // A cam gear's slider (degrees).
+    let gear = |ui: &mut egui::Ui, label: &str, timing: &mut f32| {
+        kit::slider(ui, label, timing, -10.0..=10.0, 1.0, |v| format!("{v:.0}°"));
+    };
     if draft.one_cam() {
         // One cam works both rows of valves: its gear moves them together.
-        kit::slider(
-            ui,
-            "Cam advance",
-            &mut draft.intake_timing,
-            -10.0..=10.0,
-            1.0,
-            |v| format!("{v:.0}°"),
-        );
+        gear(ui, "Cam advance", &mut draft.intake_timing);
         kit::note(
             ui,
             "An adjustable cam gear: one cam works all the valves, so advancing it opens and \
@@ -1211,22 +1208,8 @@ fn cams(ui: &mut egui::Ui, view: &mut DynoView) {
              down; retarded, it breathes better high up.",
         );
     } else {
-        kit::slider(
-            ui,
-            "Intake cam advance",
-            &mut draft.intake_timing,
-            -10.0..=10.0,
-            1.0,
-            |v| format!("{v:.0}°"),
-        );
-        kit::slider(
-            ui,
-            "Exhaust cam retard",
-            &mut draft.exhaust_timing,
-            -10.0..=10.0,
-            1.0,
-            |v| format!("{v:.0}°"),
-        );
+        gear(ui, "Intake cam advance", &mut draft.intake_timing);
+        gear(ui, "Exhaust cam retard", &mut draft.exhaust_timing);
         kit::note(
             ui,
             "Adjustable cam gears: advancing the intake cam fills better low down, retarding \
