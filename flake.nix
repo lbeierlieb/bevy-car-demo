@@ -179,37 +179,47 @@
             }
           );
 
-          wasm = craneLib.mkCargoDerivation (
-            wasmArgs
-            // {
-              cargoArtifacts = wasmDeps;
-              doInstallCargoArtifacts = false;
-              nativeBuildInputs = [
-                wasm-bindgen-cli
-                pkgs.binaryen
-                pkgs.removeReferencesTo
-              ];
-              buildPhaseCargoCommand = "cargoWithProfile build --locked";
-              installPhaseCommand = ''
-                mkdir -p $out
-                wasm-bindgen --target web --no-typescript \
-                  --out-dir $out --out-name ${pname} \
-                  target/wasm32-unknown-unknown/wasm-release/${pname}.wasm
-                wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int \
-                  -o $out/${pname}_bg.wasm $out/${pname}_bg.wasm
-                cp web/index.html web/worker.js web/audio.js web/audio-text.js $out/
-                # Panic messages name source files of the toolchain and the crates: as
-                # store paths they'd make all of those part of the web build's closure
-                # (and of a server serving it).
-                remove-references-to -t ${toolchain} -t "$cargoVendorDir" $out/*
-                # The wasm gzipped beside it: the page fetches that and unpacks it itself
-                # (`DecompressionStream`), so any static server will do (user's decision:
-                # gzip only, no brotli for now).
-                gzip -9 -k $out/${pname}_bg.wasm
-              '';
-              dontFixup = true;
-            }
-          );
+          # The web package; `named` keeps the functions' names (`web-named`: the same
+          # functions in the same order, so a profile of the deployed build reads with it).
+          wasmBuild =
+            named:
+            let
+              keep = if named then " --keep-debug" else "";
+              g = if named then " -g" else "";
+            in
+            craneLib.mkCargoDerivation (
+              wasmArgs
+              // lib.optionalAttrs named { pname = "${pname}-wasm-named"; }
+              // {
+                cargoArtifacts = wasmDeps;
+                doInstallCargoArtifacts = false;
+                nativeBuildInputs = [
+                  wasm-bindgen-cli
+                  pkgs.binaryen
+                  pkgs.removeReferencesTo
+                ];
+                buildPhaseCargoCommand = "cargoWithProfile build --locked";
+                installPhaseCommand = ''
+                  mkdir -p $out
+                  wasm-bindgen --target web --no-typescript${keep} \
+                    --out-dir $out --out-name ${pname} \
+                    target/wasm32-unknown-unknown/wasm-release/${pname}.wasm
+                  wasm-opt -O3${g} --enable-bulk-memory --enable-nontrapping-float-to-int \
+                    -o $out/${pname}_bg.wasm $out/${pname}_bg.wasm
+                  cp web/index.html web/worker.js web/audio.js web/audio-text.js $out/
+                  # Panic messages name source files of the toolchain and the crates: as
+                  # store paths they'd make all of those part of the web build's closure
+                  # (and of a server serving it).
+                  remove-references-to -t ${toolchain} -t "$cargoVendorDir" $out/*
+                  # The wasm gzipped beside it: the page fetches that and unpacks it itself
+                  # (`DecompressionStream`), so any static server will do (user's decision:
+                  # gzip only, no brotli for now).
+                  gzip -9 -k $out/${pname}_bg.wasm
+                '';
+                dontFixup = true;
+              }
+            );
+          wasm = wasmBuild false;
 
           # The game for Windows (x86_64), cross-compiled with mingw: `car-sim.exe` stands
           # alone (the map, fonts, shops and events are compiled in; no DLLs), and
@@ -395,6 +405,7 @@
           packages = {
             default = native;
             web = wasm;
+            web-named = wasmBuild true;
             inherit
               native
               wasm
