@@ -77,11 +77,9 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
 - `STEP="seconds"`: every frame moves the game on by exactly that (e.g. `STEP=0.05`);
   without it lavapipe's few frames a second make the game run on in jumps of up to
   0.25 s. The server runs on real time either way (rescues, races).
-  Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames). A later
-  step takes hold at its frame or one later: the shot's systems in `First` aren't ordered
-  against bevy's time update, and another shot variable that adds one there (`MESHBG`)
-  can change which comes first. So time held still (`STEP="0.1,0@300"`) stops at 29.8 s
-  in one shot and 29.9 s in another: the trees' sway, their shadows and the water differ.
+  Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames); each
+  takes hold at its frame (applied before bevy's time update), so time held still
+  (`STEP="0.1,0@300"`) stops at the same moment in every shot.
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
 - `GHOST=1`: the driven car is a ghost (as stopped at a shop: half transparent).
@@ -194,10 +192,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   fixed view with time held still, kept then `every` then kept again, e.g.
   `WEBGL=1 TRAFFIC=0 TIME=day STEP="0.1,0@300" CAMAT="600,2580,80,60"
   MESHBG="kept@1;every@420;kept@460" ALSO="400;440;480"`, 500 frames: all the same to
-  the pixel (`magick compare -metric AE`, `nix shell nixpkgs#imagemagick`). Two shots,
-  one with `MESHBG` and one without, aren't the same scene: time stops a step apart (see
-  `STEP`), and the coolant gauge follows the server's real time. A drive can't be
-  compared at all: the car and the traffic follow the server's real time.
+  the pixel (`magick compare -metric AE`, `nix shell nixpkgs#imagemagick`). Across two
+  shots the coolant gauge differs (it follows the server's real time); a drive can't
+  be compared at all: the car and the traffic follow the server's real time.
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up.
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

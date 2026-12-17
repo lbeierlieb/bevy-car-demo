@@ -62,7 +62,9 @@ impl Plugin for ShotPlugin {
                 app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     std::time::Duration::from_secs_f64(step),
                 ))
-                .add_systems(First, steps);
+                // Before bevy's time update, so a later step takes hold at its frame
+                // whatever else the shot adds to `First`.
+                .add_systems(First, steps.before(bevy::time::TimeSystems));
             }
             app.add_systems(
                 PostUpdate,

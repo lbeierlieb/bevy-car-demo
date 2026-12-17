@@ -207,8 +207,8 @@ new slab costs one bind group, not three.
   on the browser's path with shots' `WEBGL=1` and `MESHBG` (the `screenshots` skill):
   within one shot with time held still, frames drawn with kept groups (made while the
   chunks streamed in and the buffers grew) and with groups made anew are the same to
-  the pixel. Compare within one shot, not two: `MESHBG` itself shifts when held time
-  stops (see `STEP` there).
+  the pixel. Compare within one shot (across two, the HUD's coolant gauge follows the
+  server's real time).
 
 ## Shadows
 
