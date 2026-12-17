@@ -642,10 +642,8 @@ fn show(
         return;
     };
     let (looks, motion) = scene::still(car);
-    for (mut shown, mut moved, mut transform) in &mut models {
-        *transform = model_at(&bay, &looks);
-        shown.set_if_neq(looks.clone());
-        moved.set_if_neq(motion);
+    for model in &mut models {
+        scene::show_model(model, model_at(&bay, &looks), &looks, motion);
     }
 }
 
@@ -664,14 +662,14 @@ fn rig(
     let heads = rigs.map(|[_, head]| head);
     let arms = std::array::from_fn(|corner| arm_length(looks, corner));
     for (rig, mut transform) in &mut parts {
-        *transform = match *rig {
+        transform.set_if_neq(match *rig {
             Rig::Clamp(corner) => rigs[corner][0],
             Rig::Head(corner) => rigs[corner][1],
             Rig::Beam(a, b) => beam(
                 port_at(a, &heads, &arms, bay.scene.origin),
                 port_at(b, &heads, &arms, bay.scene.origin),
             ),
-        };
+        });
     }
 }
 

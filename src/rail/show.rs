@@ -99,9 +99,13 @@ fn show(
     let placed = railway.trains(&terrain, &clock, time);
     for (_, mut shown, mut transform) in &mut trains {
         if let Some(train) = placed.get(shown.line) {
-            shown.speed = train.pose.speed.abs();
-            *transform =
-                Transform::from_translation(train.body.position).with_rotation(train.body.rotation);
+            let speed = train.pose.speed.abs();
+            if shown.speed != speed {
+                shown.speed = speed;
+            }
+            transform.set_if_neq(
+                Transform::from_translation(train.body.position).with_rotation(train.body.rotation),
+            );
         }
     }
 }

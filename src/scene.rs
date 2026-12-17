@@ -327,6 +327,21 @@ pub fn still(car: &Car) -> (Looks, Motion) {
     (Looks::of(&car.setup), motion)
 }
 
+/// A scene's model of a car drawn as `looks` and `motion`, placed `at`: only what
+/// changed is written.
+pub fn show_model(
+    (mut shown, mut moved, mut transform): (Mut<Looks>, Mut<Motion>, Mut<Transform>),
+    at: Transform,
+    looks: &Looks,
+    motion: Motion,
+) {
+    transform.set_if_neq(at);
+    if *shown != *looks {
+        *shown = looks.clone();
+    }
+    moved.set_if_neq(motion);
+}
+
 /// A car that isn't the driven one, standing still: its wheels at their design height,
 /// straight and not turning, the engine off.
 pub fn at_rest(looks: &Looks) -> Motion {

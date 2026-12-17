@@ -976,10 +976,8 @@ fn show(
         return;
     };
     let (looks, motion) = looks_on_lift(car);
-    for (mut shown, mut moved, mut transform) in &mut models {
-        *transform = model_at(&bay, &looks);
-        shown.set_if_neq(looks.clone());
-        moved.set_if_neq(motion);
+    for model in &mut models {
+        scene::show_model(model, model_at(&bay, &looks), &looks, motion);
     }
 }
 

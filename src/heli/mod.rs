@@ -483,7 +483,10 @@ fn flash(
         let shrunk = heli.scale().x.max(1e-6);
         let distance = eye.map_or(0.0, |eye| eye.distance(heli.translation())) / shrunk;
         let size = beacon.0.max(distance * BEACON_ANGLE / 2.0);
-        transform.scale = Vec3::splat(size);
+        let scale = Vec3::splat(size);
+        if transform.scale != scale {
+            transform.scale = scale;
+        }
     }
 }
 
@@ -505,17 +508,23 @@ fn hang_cables(
         let length = end.distance(HOOK);
         for &child in children {
             if let Ok((mut transform, mut visibility)) = cables.get_mut(child) {
-                *transform = rod(HOOK, end, 0.02);
-                *visibility = if length > 0.05 {
+                transform.set_if_neq(rod(HOOK, end, 0.02));
+                visibility.set_if_neq(if length > 0.05 {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
-                };
+                });
             }
             if let Ok(mut transform) = blocks.get_mut(child) {
-                transform.translation = end + (end - HOOK).normalize_or(Vec3::NEG_Y) * -0.15;
-                transform.rotation =
-                    Quat::from_rotation_arc(Vec3::NEG_Y, (end - HOOK).normalize_or(Vec3::NEG_Y));
+                let hung = Transform {
+                    translation: end + (end - HOOK).normalize_or(Vec3::NEG_Y) * -0.15,
+                    rotation: Quat::from_rotation_arc(
+                        Vec3::NEG_Y,
+                        (end - HOOK).normalize_or(Vec3::NEG_Y),
+                    ),
+                    ..*transform
+                };
+                transform.set_if_neq(hung);
             }
         }
     }
