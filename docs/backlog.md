@@ -177,10 +177,9 @@ settled with the user.
   bonnet is a body part, not a pose); to tune by eye.
 - Parked cars (`traffic/parked.rs`, "Parked cars" in the traffic notes): static, like a
   house (nothing pushes them, no damage), chosen as the safe way with server authority;
-  35% of houses with room (`HOUSE_SHARE`, any building the map calls a house, untagged
-  ones too) and 50% of farm buildings with room in their yard (`FARM_SHARE`); beside the
-  house nose to the street or in front of it, 70% nose in; factory paints only, lamps
-  dark at night.
+  `HOUSE_SHARE` of the houses with a drive, the car on the drive, and `FARM_SHARE` of
+  the farm buildings with room in their yard, beside or in front of the building;
+  `NOSE_IN` of them nose in; factory paints only, lamps dark at night.
 - Railway ("Railway" in `src/rail/CLAUDE.md`): only the Ebern–Bamberg line's tracks
   are on the map (OSM's route Ebern to Bamberg, one track through Breitengüßbach); the
   main lines beside it there and elsewhere are left out; the bed 4.4 m of grey ballast.
