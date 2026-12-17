@@ -7,8 +7,9 @@
 //! Only on asphalt (cobbles fainter): elsewhere the spray shows what the wheel does. A
 //! wheel lays a strip, a point every `STEP` along its way (a wheel spinning on the spot a
 //! patch every `DWELL`), as dark as it slides (`strength`). Each point is when it was
-//! laid; the shader fades the marks out with their age (`FADE`), so the meshes change
-//! only where a mark is laid.
+//! laid (bevy's time wrapped, `Time::elapsed_secs_wrapped`); the shader fades the marks
+//! out with their age (`FADE`) from `globals.time`, so nothing changes a frame but where
+//! a mark is laid (the material is written once).
 //!
 //! The marks are a ring of `BLOCK`-segment meshes (`Graphics::particles` sets how many:
 //! off none, `BLOCKS`), the oldest segment overwritten by the newest: only the block
@@ -91,11 +92,12 @@ impl Plugin for TireMarksPlugin {
     }
 }
 
-/// What the shader is told (a vector of four: WebGL 2 wants 16 bytes).
+/// What the shader is told, once (a vector of four: WebGL 2 wants 16 bytes).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct Uniforms {
-    /// The marks' clock now (s), and `FADE`.
-    pub clock: Vec4,
+    /// The period bevy's time wraps at (s: a mark laid before the wrap is that much
+    /// older), and `FADE`.
+    pub ages: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
@@ -137,6 +139,13 @@ impl MaterialExtension for MarkLook {
 pub fn fade(age: f32) -> f32 {
     let t = ((age - FADE.0) / (FADE.1 - FADE.0)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// How old a mark laid at `birth` is at `now` (both bevy's time wrapped at `wrap`), as the
+/// shader works it out.
+fn age(now: f32, birth: f32, wrap: f32) -> f32 {
+    let age = now - birth;
+    if age < 0.0 { age + wrap } else { age }
 }
 
 fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
@@ -211,8 +220,10 @@ impl Block {
 /// Every mark laid, and the wheels laying them.
 #[derive(Resource, Default)]
 pub struct Marks {
-    /// The marks' own clock (s).
+    /// Bevy's time wrapped (s, `Time::elapsed_secs_wrapped`: the shader's `globals.time`),
+    /// and the period it wraps at.
     clock: f32,
+    wrap: f32,
     blocks: Vec<Block>,
     /// The next segment's slot, counting on round the ring.
     next: usize,
@@ -336,15 +347,15 @@ impl Marks {
     }
 }
 
-/// The marks' material and meshes, one per block.
+/// The marks' meshes, one per block (their material written once, in `setup`).
 #[derive(Resource)]
 struct Drawn {
-    material: Handle<MarkMaterial>,
     meshes: Vec<(Entity, Handle<Mesh>)>,
 }
 
 fn setup(
     mut commands: Commands,
+    time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MarkMaterial>>,
 ) {
@@ -357,7 +368,11 @@ fn setup(
             depth_bias: DRAWN,
             ..default()
         },
-        extension: MarkLook::default(),
+        extension: MarkLook {
+            uniforms: Uniforms {
+                ages: Vec4::new(time.wrap_period().as_secs_f32(), FADE.0, FADE.1, 0.0),
+            },
+        },
     });
     let indices: Vec<u32> = (0..BLOCK as u32)
         .flat_map(|i| [0, 1, 2, 0, 2, 3].map(|k| i * 4 + k))
@@ -389,10 +404,7 @@ fn setup(
             (entity, mesh)
         })
         .collect();
-    commands.insert_resource(Drawn {
-        material,
-        meshes: blocks,
-    });
+    commands.insert_resource(Drawn { meshes: blocks });
 }
 
 /// Every car drawn near the camera lays marks where its wheels slide.
@@ -417,7 +429,8 @@ fn lay(
 ) {
     let dt = time.delta_secs();
     let marks = &mut *marks;
-    marks.clock += dt;
+    marks.clock = time.elapsed_secs_wrapped();
+    marks.wrap = time.wrap_period().as_secs_f32();
     marks.resize(match graphics.particles {
         Particles::Off => 0,
         Particles::Low => BLOCKS[0],
@@ -461,27 +474,23 @@ fn lay(
     marks.wheels.retain(|_, wheels| wheels.2);
 }
 
-/// Copies changed blocks into their meshes, shows those with marks left and tells the
-/// shader the time.
+/// Copies changed blocks into their meshes and shows those with marks left.
 fn draw(
     mut marks: ResMut<Marks>,
     drawn: Option<Res<Drawn>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<MarkMaterial>>,
     mut visibilities: Query<&mut Visibility>,
 ) {
     let Some(drawn) = drawn else {
         return;
     };
-    let clock = marks.clock;
-    let mut any = false;
+    let (clock, wrap) = (marks.clock, marks.wrap);
     for (i, (entity, handle)) in drawn.meshes.iter().enumerate() {
         let block = marks.blocks.get_mut(i);
         let shown = block
             .as_ref()
             .and_then(|b| b.newest)
-            .is_some_and(|newest| fade(clock - newest) > 0.0);
-        any |= shown;
+            .is_some_and(|newest| fade(age(clock, newest, wrap)) > 0.0);
         if let Ok(mut visibility) = visibilities.get_mut(*entity) {
             visibility.set_if_neq(if shown {
                 Visibility::Inherited
@@ -500,9 +509,6 @@ fn draw(
             mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, block.uvs.clone());
             mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, block.colors.clone());
         }
-    }
-    if any && let Some(mut material) = materials.get_mut(&drawn.material) {
-        material.extension.uniforms.clock = Vec4::new(clock, FADE.0, FADE.1, 0.0);
     }
 }
 
@@ -617,5 +623,8 @@ mod tests {
         assert_eq!(fade(FADE.0), 1.0);
         assert!((0.0..1.0).contains(&fade((FADE.0 + FADE.1) / 2.0)));
         assert_eq!(fade(FADE.1), 0.0);
+        // Laid just before bevy's time wrapped: as old as it is.
+        assert_eq!(age(2.0, 3598.0, 3600.0), 4.0);
+        assert_eq!(age(10.0, 4.0, 3600.0), 6.0);
     }
 }

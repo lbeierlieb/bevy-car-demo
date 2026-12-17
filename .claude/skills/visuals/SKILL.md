@@ -341,8 +341,11 @@ same slip (`spray::tread`, so remote cars and traffic by their `Moving`). The mo
 header has the rules.
 - A ring of meshes of `BLOCK` segments each; the newest segment overwrites the oldest.
   Only the block written to is uploaded again: the fade is the shader's
-  (`shaders/tire_marks.wesl`, from each end's time laid in the first UV and the clock
-  in the uniform), so a mark's look never needs the mesh changed.
+  (`shaders/tire_marks.wesl`, from each end's time laid in the first UV and bevy's
+  `globals.time`), so a mark's look never needs the mesh changed, nor the material
+  (written once: the time's wrap period and `FADE`). Times laid are bevy's wrapped
+  (`Time::elapsed_secs_wrapped`); an age below zero is a wrap (`tire_marks::age`,
+  the shader likewise).
 - `Graphics::particles` sets how many blocks (off: none, all marks gone); changing it
   clears them (`Marks::resize`).
 - Lie `LIFT` over the physics' ground (over the asphalt's ribbon and its paint) with a
