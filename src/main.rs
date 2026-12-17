@@ -24,6 +24,9 @@ fn main() {
     let mut app = App::new();
     app.add_plugins(default_plugins("Car Sim"))
         .add_plugins(CorePlugin);
+    // The heap's allocations a frame (`--features allocs`, which `profile` brings).
+    #[cfg(feature = "allocs")]
+    app.add_plugins(allocs::AllocsPlugin);
     // Headless screenshots (`tools/dev/shot.sh`).
     #[cfg(all(feature = "shot", not(target_arch = "wasm32")))]
     app.add_plugins((shot::ShotPlugin, shot::WheelLogPlugin, shot::WebglPlugin));

@@ -248,6 +248,10 @@ nothing, so add them freely in heavy code.
   frames take hundreds of ms, so only the CPU spans mean anything.
 - Never ship `profile`: it costs a little every frame and streams to whoever connects
   on Tracy's port.
+- Allocations: `profile` brings `allocs` (`src/allocs.rs`, also alone and on the web): a
+  counting global allocator, Tracy plots a frame, and "ALLOCS" info lines (allocations
+  and bytes a frame: mean, p99, most); `CAR_SIM_TRACY_ALLOCS=depth` gives Tracy every
+  allocation with its call stack (slow).
 
 ## Sandbox workflow
 

@@ -37,7 +37,9 @@ required-features = ["server"]
 
 # `shot`: the headless screenshot hook (`src/shot.rs`, native only) for `tools/dev/shot.sh`.
 # `profile`: spans for the Tracy profiler, bevy's (every system, the GPU's passes) and
-# ours (`profile_span!`), native only (see "Profiling" in CLAUDE.md).
+# ours (`profile_span!`), native only (see "Profiling" in CLAUDE.md); it brings `allocs`.
+# `allocs`: the heap's allocations counted and logged a frame (`src/allocs.rs`), also on
+# the web.
 # `server`: the server's side (`net::server` and the rest it runs, the accounts' database,
 # the built-in catalogue, the events' games, baking engine maps), for the `server` app.
 # `editors`: the map and race editors (`editor`, `race_editor`).
@@ -49,7 +51,8 @@ default = ["server", "editors"]
 server = ["dep:sqlx", "dep:argon2", "dep:rpassword"]
 editors = ["server"]
 shot = []
-profile = ["bevy/trace_tracy", "dep:tracy-client-sys"]
+profile = ["bevy/trace_tracy", "dep:tracy-client-sys", "allocs"]
+allocs = []
 
 [dependencies]
 # `libm`: glam's and bevy's sines, exponentials and powers through the `libm` crate, the

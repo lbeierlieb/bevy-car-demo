@@ -32,6 +32,9 @@ impl Drop for NoSpan {
 // everywhere else they go through `maths`, the same bits on every platform.
 #[allow(clippy::disallowed_methods)]
 pub mod alignment;
+// The heap's allocations counted (`--features allocs`; tests count their own way).
+#[cfg(all(feature = "allocs", not(test)))]
+pub mod allocs;
 #[allow(clippy::disallowed_methods)]
 pub mod audio;
 // The web draws the 3D view straight into the canvas (`graphics`, "Render resolution").

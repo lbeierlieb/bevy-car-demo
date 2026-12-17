@@ -264,6 +264,8 @@ through). Afterwards build the server again with plain features (a shot leaves a
   Baunach; at night with `TIME="night@100"` (the lanterns' lights).
 - The sandbox's main app is mostly `STEP`'s twelve physics steps a frame and its town
   difference small; real hardware shows more (frames there are the user's traces).
+- Allocations a frame: `FEATURES=shot,allocs` (no Tracy needed), the same drive, 800
+  frames: the "ALLOCS" lines in the shot's log, each over `allocs::WINDOW` frames.
 - Headless, without rendering: `a_streamed_drive_through_baunach_has_no_long_frames` and
   `a_streamed_drive_along_the_motorway_has_no_long_frames` (ignored, each run alone)
   print the longest frame of a streamed player along those drives and fail on a long one.
