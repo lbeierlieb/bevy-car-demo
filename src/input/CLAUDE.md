@@ -88,8 +88,8 @@ How the drivetrain takes these is in "Cars"; here is what the input side must kn
   `drivetrain::ENGAGEMENT`. Paddles shift with the automatic clutch even with a pedal.
 - H-shifter: each gate is a button held while the lever is in it; neutral is "no gate
   held". With a pedal bound a gear goes in only with the clutch pressed or the speeds
-  within `SYNC_RPM`, else it grinds; out of gear never needs the clutch (`select_gate`,
-  `sim/shifting.rs`).
+  within `SYNC_RPM`, else it grinds; out of gear never needs the clutch (`select_gate`
+  in `src/physics/drivetrain.rs`).
 - **The lever counts as neutral**: put in neutral by the game (`Drivetrain::neutral`: a
   reset, the rescue, a round's start or end, a car built anew), the gate the lever is
   still in counts as neutral until the lever moves (`Drivetrain::parked`, `lever`), or
