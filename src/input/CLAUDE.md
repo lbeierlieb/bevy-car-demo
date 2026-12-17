@@ -62,6 +62,13 @@ check on the real wheel is in `docs/backlog.md`.
 - Steering, the looks and pedals bind only on a clear push (`CLEAR_PUSH`, and
   `CLEAR_RATIO` times as far as any other axis of that device). Otherwise a stick's
   drift binds the wrong axis. A whole axis binds only to an axis, never a button.
+- An input's rest is its value when the capture began, or, for one that hadn't reported
+  yet (a device reports only changes, so an untouched trigger is silent until pressed),
+  the first value it ever reported (`Reported`), not where it was by the end of that
+  frame: the pedal read full at rest otherwise.
+- A pedal binds the most analogue input clearly pushed (`pedal_rank`: an axis, then an
+  analogue trigger button, then a button), once that one's let go. Pads in DirectInput
+  mode (8BitDo) send a trigger as an axis and as a button that switches on part way.
 - Keys and buttons bind when let go, and only one pressed during the binding. Bound on
   the press, it would count at once as what it was bound to.
 - The capture reads keys from the window's `KeyboardInput` messages, not

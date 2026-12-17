@@ -12,7 +12,7 @@ use bevy::input::gamepad::{
     RawGamepadButtonChangedEvent,
 };
 use bevy::input::keyboard::KeyboardInput;
-use bevy::platform::collections::HashSet;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::wheel_base::WheelBase;
@@ -1109,11 +1109,14 @@ fn unfilter_gamepads(mut gamepads: Query<&mut GamepadSettings, Added<GamepadSett
     }
 }
 
-/// Inputs each gamepad has sent a value for since it connected. Bevy starts every axis at 0,
-/// which for a pedal resting at -1 reads as half pressed, so an input only counts once it
-/// has reported a value of its own.
+/// Inputs each gamepad has sent a value for since it connected, with the first value each
+/// sent. Bevy starts every axis at 0, which for a pedal resting at -1 reads as half
+/// pressed, so an input only counts once it has reported a value of its own. A device
+/// reports only changes, so an untouched pedal first reports when it's pressed: that first
+/// value is the nearest to its rest there is (by the end of the frame it may be fully
+/// pressed).
 #[derive(Resource, Default)]
-pub struct Reported(HashSet<(Entity, GamepadInput)>);
+pub struct Reported(HashMap<(Entity, GamepadInput), f32>);
 
 fn track_reported(
     mut reported: ResMut<Reported>,
@@ -1121,14 +1124,14 @@ fn track_reported(
     mut buttons: MessageReader<RawGamepadButtonChangedEvent>,
 ) {
     for event in axes.read() {
-        reported
-            .0
-            .insert((event.gamepad, GamepadInput::Axis(event.axis)));
+        (reported.0)
+            .entry((event.gamepad, GamepadInput::Axis(event.axis)))
+            .or_insert(event.value);
     }
     for event in buttons.read() {
-        reported
-            .0
-            .insert((event.gamepad, GamepadInput::Button(event.button)));
+        (reported.0)
+            .entry((event.gamepad, GamepadInput::Button(event.button)))
+            .or_insert(event.value);
     }
 }
 
@@ -1160,7 +1163,7 @@ impl Gamepads<'_, '_> {
                 gamepad
                     .analog()
                     .all_axes_and_values()
-                    .filter(move |(input, _)| self.reported.0.contains(&(entity, **input)))
+                    .filter(move |(input, _)| self.reported.0.contains_key(&(entity, **input)))
                     .map(move |(input, value)| (entity, name, *input, value))
             })
     }
@@ -1183,7 +1186,7 @@ impl Gamepads<'_, '_> {
         self.gamepads
             .iter()
             .filter(|(entity, name, _)| {
-                binding.is_on(name) && self.reported.0.contains(&(*entity, input))
+                binding.is_on(name) && self.reported.0.contains_key(&(*entity, input))
             })
             .find_map(|(_, _, gamepad)| gamepad.get_unclamped(input))
     }
@@ -1437,10 +1440,15 @@ pub struct Taken(pub Option<(Action, String, Vec<Action>)>);
 
 pub struct Capturing {
     pub action: Action,
-    /// Each input's value when it was first reported during the capture: where it rests.
+    /// Each input's value where it rests: its value when the capture began, or for one
+    /// first reported since, the first value it reported.
     start: Vec<(Entity, GamepadInput, f32)>,
-    /// The pedal found so far, and its value farthest from rest.
-    pedal: Option<(Entity, GamepadInput, f32, f32)>,
+    /// Whether the capture has seen a frame (and taken the starting values of every input
+    /// reported before it began).
+    began: bool,
+    /// The inputs clearly pushed so far, for a pedal: each with its rest and its value
+    /// farthest from rest.
+    pedals: Vec<(Entity, GamepadInput, f32, f32)>,
     /// Keys (no entity) and buttons pressed since the capture began: one binds when it's
     /// let go, so it does nothing as what it was just bound to. A key or button already
     /// down when the capture began (the Enter that began it) isn't among them.
@@ -1452,7 +1460,8 @@ impl Capturing {
         Self {
             action,
             start: Vec::new(),
-            pedal: None,
+            began: false,
+            pedals: Vec::new(),
             pressed: Vec::new(),
         }
     }
@@ -1466,8 +1475,10 @@ const CLEAR_RATIO: f32 = 2.0;
 /// Steering binds to the first axis clearly pushed (`CLEAR_PUSH`, `CLEAR_RATIO`) from its
 /// starting value, buttons and shifter gates to the first button (or key) pressed, once
 /// it's let go (bound while held, the press would count as one of what it was bound to:
-/// "Menu back" left the bindings at once), and pedals to the first axis clearly pushed,
-/// once it's been pushed through and released again.
+/// "Menu back" left the bindings at once), and pedals to an axis clearly pushed, once it's
+/// been pushed through and released again. Of the inputs clearly pushed meanwhile, a pedal
+/// takes the most analogue (`pedal_rank`): some pads send a trigger as an axis and also as
+/// a button that switches on part way, which the axis must win though it comes later.
 ///
 /// Keys are read from the window's key messages, not `ButtonInput<KeyCode>`: while the
 /// menu row has egui's focus (always, while binding) `ui::ShieldPlugin` resets the keys
@@ -1477,6 +1488,7 @@ fn capture(
     mut capture: ResMut<Capture>,
     mut config: ResMut<WheelConfig>,
     gamepads: Gamepads,
+    reported: Res<Reported>,
     mut keyboard: MessageReader<KeyboardInput>,
     (mut just, mut taken): (ResMut<JustBound>, ResMut<Taken>),
 ) {
@@ -1549,12 +1561,15 @@ fn capture(
             {
                 Some(&(_, _, start)) => start,
                 None => {
-                    capturing.start.push((entity, input, value));
-                    value
+                    let first = reported.0.get(&(entity, input)).copied();
+                    let start = first.filter(|_| capturing.began).unwrap_or(value);
+                    capturing.start.push((entity, input, start));
+                    start
                 }
             };
             moves.push((entity, name, input, value, start));
         }
+        capturing.began = true;
         let moved = |m: &(Entity, &Name, GamepadInput, f32, f32)| (m.3 - m.4).abs();
         // A clear push: well away from rest, and at least twice as far as any other axis
         // of the device (a stick pushed left drifts up or down a little, and a pedal's
@@ -1578,21 +1593,32 @@ fn capture(
                 found = Some(binding(name, input, 0.0, value));
             }
         } else {
-            if capturing.pedal.is_none() {
-                capturing.pedal = (moves.iter().filter(|m| clear(m)))
-                    .max_by(|a, b| moved(a).total_cmp(&moved(b)))
-                    .map(|&(entity, _, input, value, start)| (entity, input, start, value));
+            for m in &moves {
+                let known = (capturing.pedals.iter()).any(|p| (p.0, p.1) == (m.0, m.2));
+                if !known && clear(m) {
+                    capturing.pedals.push((m.0, m.2, m.4, m.3));
+                }
             }
-            if let Some((e, i, rest, full)) = &mut capturing.pedal
+            for (e, i, rest, full) in &mut capturing.pedals {
+                if let Some(m) = moves.iter().find(|m| (m.0, m.2) == (*e, *i))
+                    && (m.3 - *rest).abs() > (*full - *rest).abs()
+                {
+                    *full = m.3;
+                }
+            }
+            // The most analogue so far (the first of those), bound once it's let go.
+            let mut best: Option<&(Entity, GamepadInput, f32, f32)> = None;
+            for p in &capturing.pedals {
+                if best.is_none_or(|b| pedal_rank(p.1) > pedal_rank(b.1)) {
+                    best = Some(p);
+                }
+            }
+            if let Some(&(e, i, rest, full)) = best
                 && let Some(&(_, name, input, value, _)) =
-                    moves.iter().find(|m| (m.0, m.2) == (*e, *i))
+                    moves.iter().find(|m| (m.0, m.2) == (e, i))
+                && (value - rest).abs() < 0.15 * (full - rest).abs()
             {
-                if (value - *rest).abs() > (*full - *rest).abs() {
-                    *full = value;
-                }
-                if (value - *rest).abs() < 0.15 * (*full - *rest).abs() {
-                    found = Some(binding(name, input, *rest, *full));
-                }
+                found = Some(binding(name, input, rest, full));
             }
         }
     }
@@ -1602,6 +1628,15 @@ fn capture(
         taken.0 = (!from.is_empty()).then_some((action, label, from));
         capture.0 = None;
         just.0 = true;
+    }
+}
+
+/// How analogue an input is, for a pedal: an axis 2, a pad's analogue trigger button 1, any
+/// other button 0.
+fn pedal_rank(input: GamepadInput) -> u8 {
+    match input {
+        GamepadInput::Axis(_) => 2,
+        input => u8::from(!Input::Pad(input).is_digital()),
     }
 }
 
@@ -1929,14 +1964,18 @@ mod tests {
         let value = f32::from(u8::from(down));
         (gamepad.analog_mut()).set(GamepadInput::Button(button), value);
         let mut reported = world.resource_mut::<Reported>();
-        reported.0.insert((pad, GamepadInput::Button(button)));
+        (reported.0)
+            .entry((pad, GamepadInput::Button(button)))
+            .or_insert(value);
     }
 
     fn set_axis(world: &mut World, pad: Entity, axis: GamepadAxis, value: f32) {
         let mut gamepad = world.get_mut::<Gamepad>(pad).unwrap();
         gamepad.analog_mut().set(GamepadInput::Axis(axis), value);
         let mut reported = world.resource_mut::<Reported>();
-        reported.0.insert((pad, GamepadInput::Axis(axis)));
+        (reported.0)
+            .entry((pad, GamepadInput::Axis(axis)))
+            .or_insert(value);
     }
 
     /// Binds an action on one stick moved through these (x, y), from the centre.
@@ -2022,6 +2061,77 @@ mod tests {
             assert!(wheel.steer.is_some_and(|s| s > 0.0), "{:?}", wheel.steer);
             assert!(wheel.throttle.is_some_and(|t| t > 0.0));
             assert_eq!(wheel.brake, Some(0.0));
+        }
+    }
+
+    /// A pad in DirectInput mode (an 8BitDo's) sends each trigger as an axis and as a button
+    /// that switches on part way, and an untouched trigger reports nothing until pressed.
+    /// Pressed in the capture, the pedal is the analogue one, at rest when let go, though the
+    /// button came first and the trigger was half in by the end of its first frame. (The
+    /// button bound, or the pedal read full at rest.) Either way round: the trigger an axis
+    /// and the button `RightTrigger2`, or the trigger the pad's analogue `LeftTrigger2` and
+    /// the button another.
+    #[test]
+    fn a_pedal_binds_the_analogue_trigger_at_rest_when_let_go() {
+        let cases = [
+            (
+                GamepadInput::Axis(GamepadAxis::Other(9)),
+                GamepadButton::RightTrigger2,
+                -1.0,
+            ),
+            (
+                GamepadInput::Button(GamepadButton::LeftTrigger2),
+                GamepadButton::Other(8),
+                0.0,
+            ),
+        ];
+        for (trigger, button, rest) in cases {
+            let mut world = World::new();
+            world.insert_resource(WheelConfig {
+                active: 2,
+                ..default()
+            });
+            world.init_resource::<WheelBase>();
+            world.init_resource::<Reported>();
+            world.init_resource::<WheelInput>();
+            world.init_resource::<JustBound>();
+            world.init_resource::<Taken>();
+            world.init_resource::<ButtonInput<KeyCode>>();
+            world.init_resource::<Messages<KeyboardInput>>();
+            let pad = world.spawn((Name::new("Pad"), Gamepad::default())).id();
+            let set_trigger = |world: &mut World, value: f32| {
+                let mut gamepad = world.get_mut::<Gamepad>(pad).unwrap();
+                gamepad.analog_mut().set(trigger, value);
+                let mut reported = world.resource_mut::<Reported>();
+                // The first event of the press, just off rest.
+                (reported.0).entry((pad, trigger)).or_insert(rest + 0.02);
+            };
+            world.insert_resource(Capture(Some(Capturing::new(Action::Throttle))));
+            bind_frame(&mut world);
+            // Pressed: the button and half the trigger in the first frame, then all of it.
+            set_trigger(&mut world, (rest + 1.0) / 2.0);
+            set_button(&mut world, pad, button, true);
+            bind_frame(&mut world);
+            set_trigger(&mut world, 1.0);
+            bind_frame(&mut world);
+            // Let go: the button first.
+            set_trigger(&mut world, (rest + 1.0) / 2.0);
+            set_button(&mut world, pad, button, false);
+            bind_frame(&mut world);
+            assert!(world.resource::<Capture>().0.is_some(), "{trigger:?}");
+            set_trigger(&mut world, rest);
+            bind_frame(&mut world);
+            assert!(world.resource::<Capture>().0.is_none(), "{trigger:?}");
+            let profile = world.resource::<WheelConfig>().profile();
+            let bound: Vec<_> = profile.bindings_of(Action::Throttle).collect();
+            assert_eq!(bound.len(), 1);
+            assert_eq!(bound[0].input, Input::Pad(trigger));
+            assert_eq!(bound[0].full, 1.0);
+            // No gas at rest, full gas pressed.
+            assert_eq!(world.resource::<WheelInput>().throttle, Some(0.0));
+            set_trigger(&mut world, 1.0);
+            bind_frame(&mut world);
+            assert_eq!(world.resource::<WheelInput>().throttle, Some(1.0));
         }
     }
 
