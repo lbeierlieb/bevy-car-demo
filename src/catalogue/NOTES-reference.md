@@ -65,7 +65,7 @@ terminal, else a line of stdin). NixOS (`nix/module.nix`): `database` (SQLite un
 
 - `items::dress` makes the `Dress` from the tree: the first of a pair of slots is the
   left one. `Looks::car` is the tree, so other players' cars are drawn the same way;
-  `visuals` caches bodies by `Dress::key`, mechanicals by `mechanicals::key`.
+  `visuals` caches each body with its mechanicals by `Dress::key` and `mechanicals::key`.
 - The model's pieces are hollow (inner faces in the bay's or the cabin's colours, glass
   single-sided), so a missing piece shows what's under it.
 - **`mechanicals.rs` draws parts by what they do, never by name** (`mechanicals::Engine`:

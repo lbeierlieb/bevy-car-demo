@@ -305,7 +305,9 @@ chase view. Knobs at the top of the file.
   the camera first (our own car always); the others wait (`Undrawn`) and keep what
   they had. A batch of cars coming at once (parked cars as their ground lands, traffic)
   made and uploaded all their meshes in one frame.
-- Bodies are cached by `Dress::key`, so each new paint of a model is a new mesh;
+- A car's body and what's under it (`mechanicals`) are one mesh (`Shared::shells`, the
+  same material and place), cached by `Dress::key` and `mechanicals::key`, so each new
+  paint of a model is a new mesh (the undersides are kept on the CPU to go with them);
   `Model::mesh` makes its tones' colours linear once per piece and reserves its room once
   (`a_models_mesh_is_its_triangles_one_by_one` holds it to the bit). Spans: "car meshes:
   …".
@@ -323,8 +325,8 @@ chase view. Knobs at the top of the file.
   Every close view (chase, driver's seat, shops' scenes, watching) is well within: keep
   it so for a new one. A part of another car (or rig) that no view saw last frame isn't
   posed (`stale`) until one does, showing its old pose for that one frame.
-- What a moving car still costs every frame: its other meshes (body, underside, lamps,
-  tires, rims) moved, so extracted and prepared again, and its hidden parts' transforms
+- What a moving car still costs every frame: its other meshes (body, lamps, tires,
+  rims) moved, so extracted and prepared again, and its hidden parts' transforms
   propagated (bevy does that whatever the visibility). Count them with the shots'
   `MESHES`.
 

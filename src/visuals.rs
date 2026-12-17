@@ -111,7 +111,7 @@ impl PartKind {
     }
 }
 
-/// A car's body mesh, or what's under it.
+/// A car's body mesh, with what's under it.
 #[derive(Component)]
 struct Body;
 
@@ -221,10 +221,13 @@ struct Shared {
     bar: Handle<Mesh>,
     /// Flat tires' meshes by how far down they reach (hundredths of the radius).
     flats: HashMap<u32, Handle<Mesh>>,
-    /// By catalogue, chassis and `Dress::key` (only once the game has the model).
-    bodies: HashMap<(u64, usize, u64), Handle<Mesh>>,
-    /// What's under each body (see `mechanicals`), made once per chassis and tree.
-    unders: HashMap<(u64, usize, u64), Handle<Mesh>>,
+    /// Each body with what's under it, one mesh (they share the material and the place):
+    /// by catalogue, chassis, `Dress::key` (none before the game has the model) and the
+    /// underside's `mechanicals::key`.
+    shells: HashMap<(u64, usize, Option<u64>, u64), Handle<Mesh>>,
+    /// What's under each body (see `mechanicals`), made once per chassis and tree, kept
+    /// to go with each body.
+    unders: HashMap<(u64, usize, u64), Mesh>,
     /// Each chassis' lamp lenses: head, tail, reverse and the four indicators (lit by
     /// `night`).
     lamps: HashMap<(u64, usize), [Handle<Mesh>; 7]>,
@@ -413,39 +416,49 @@ fn add_car_meshes(
         if let Some(tint) = tint {
             dress = dress.tinted(tint.0);
         }
-        // No body until its model comes.
+        // The body with what's under it; no body until its model comes.
         let key = (build.catalogue.fingerprint(), build.chassis);
-        let body = match shared.bodies.get(&(key.0, key.1, dress.key())) {
-            Some(body) => Some(body.clone()),
+        let under_key = (key.0, key.1, crate::mechanicals::key(&looks.car));
+        let shell_key = (key.0, key.1, Some(dress.key()), under_key.2);
+        let (shell, body) = match shared.shells.get(&shell_key) {
+            Some(shell) => (shell.clone(), true),
             None => {
-                let _span = crate::profile_span!("car meshes: a body");
-                (build.chassis().body.mesh(&dress)).map(|mesh| {
-                    let body = meshes.add(mesh);
-                    (shared.bodies).insert((key.0, key.1, dress.key()), body.clone());
-                    body
-                })
+                let under = shared.unders.entry(under_key).or_insert_with(|| {
+                    let _span = crate::profile_span!("car meshes: an underside");
+                    crate::mechanicals::mesh(&build.catalogue, build.chassis(), &looks.car)
+                });
+                let body = {
+                    let _span = crate::profile_span!("car meshes: a body");
+                    build.chassis().body.mesh(&dress)
+                };
+                let drawn = body.is_some();
+                let key = (
+                    shell_key.0,
+                    shell_key.1,
+                    shell_key.2.filter(|_| drawn),
+                    shell_key.3,
+                );
+                let shell = (shared.shells.entry(key))
+                    .or_insert_with(|| {
+                        let shell = match body {
+                            Some(mut body) => {
+                                (body.merge(under))
+                                    .expect("a body's attributes are its underside's");
+                                body
+                            }
+                            None => under.clone(),
+                        };
+                        meshes.add(shell)
+                    })
+                    .clone();
+                (shell, drawn)
             }
         };
-        let under = (shared.unders)
-            .entry((
-                build.catalogue.fingerprint(),
-                build.chassis,
-                crate::mechanicals::key(&looks.car),
-            ))
-            .or_insert_with(|| {
-                let _span = crate::profile_span!("car meshes: an underside");
-                meshes.add(crate::mechanicals::mesh(
-                    &build.catalogue,
-                    build.chassis(),
-                    &looks.car,
-                ))
-            })
-            .clone();
         // The lamps' lenses: the head lamps', the tail lamps' middle parts and their
         // inner ones, and the indicators. A ghost has them too, hidden (`night`), or a car
         // drawn while it was one (bought, or changed in a shop) would have none once it's
         // solid.
-        let lamps = glow.as_ref().filter(|_| body.is_some()).and_then(|glow| {
+        let lamps = glow.as_ref().filter(|_| body).and_then(|glow| {
             let [head, tail, reverse, indicators @ ..] = match shared.lamps.get(&key) {
                 Some(lamps) => lamps.clone(),
                 None => {
@@ -494,13 +507,11 @@ fn add_car_meshes(
             .with_children(|parent| {
                 let mut shell = parent.spawn((
                     Body,
+                    Mesh3d(shell),
                     MeshMaterial3d(m.of(None).clone()),
                     Transform::from_translation(looks.body_offset),
                     fogged(),
                 ));
-                if let Some(body) = body {
-                    shell.insert(Mesh3d(body));
-                }
                 shell.with_children(|body| {
                     for (mesh, material, kind) in lamps.into_iter().flatten() {
                         let mut lamp = body.spawn((
@@ -518,13 +529,6 @@ fn add_car_meshes(
                         };
                     }
                 });
-                parent.spawn((
-                    Body,
-                    Mesh3d(under),
-                    MeshMaterial3d(m.of(None).clone()),
-                    Transform::from_translation(looks.body_offset),
-                    fogged(),
-                ));
                 // Each corner as it is: no wheel where there's none (the upright and the
                 // arms stay), a rim without a tire bare, no coilover without a spring or
                 // a damper.
