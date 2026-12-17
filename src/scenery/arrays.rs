@@ -1,10 +1,10 @@
 //! A chunk's built meshes as plain bytes and back (`write_built`, `read_built`): how the
 //! chunks' builder hands a chunk it built to the main thread (`worker`), one buffer (the
 //! web's Worker transfers it). Every mesh's attributes and indices as they are, to the
-//! bit (the native tests round-trip Gerach's chunks), with a list of indices that only
-//! counts up (`FlatMesh`'s and the others') sent as its length; and a group's collision
-//! boxes' tile (`write_tile`, `read_tile`) as its parts are. Reading never panics: a
-//! damaged buffer is an error.
+//! bit (the native tests round-trip Gerach's chunks; but the water's, their meshes have
+//! no indices, drawn as listed: `FlatMesh::build`), and a group's collision boxes' tile
+//! (`write_tile`, `read_tile`) as its parts are. Reading never panics: a damaged buffer
+//! is an error.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
@@ -260,20 +260,14 @@ pub(super) fn write_mesh(out: &mut Writer, mesh: &Mesh) {
     match mesh.indices() {
         None => out.u8(0),
         Some(Indices::U32(indices)) => {
-            if indices.iter().enumerate().all(|(k, &i)| i as usize == k) {
-                // Counting up: its length.
-                out.u8(1);
-                out.u32(indices.len() as u32);
-            } else {
-                out.u8(2);
-                out.u32(indices.len() as u32);
-                for i in indices {
-                    out.u32(*i);
-                }
+            out.u8(1);
+            out.u32(indices.len() as u32);
+            for i in indices {
+                out.u32(*i);
             }
         }
         Some(Indices::U16(indices)) => {
-            out.u8(3);
+            out.u8(2);
             out.u32(indices.len() as u32);
             for i in indices {
                 out.0.extend_from_slice(&i.to_le_bytes());
@@ -310,13 +304,6 @@ pub(super) fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
     let indices = match r.u8()? {
         0 => None,
         1 => {
-            let n = r.u32()?;
-            if n > vertices {
-                return Err(format!("{n} indices of {vertices} vertices"));
-            }
-            Some(Indices::U32((0..n).collect()))
-        }
-        2 => {
             let n = r.count(4)?;
             let indices: Vec<u32> = (r.take(4 * n)?.as_chunks::<4>().0.iter())
                 .map(|b| u32::from_le_bytes(*b))
@@ -326,7 +313,7 @@ pub(super) fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
             }
             Some(Indices::U32(indices))
         }
-        3 => {
+        2 => {
             let n = r.count(2)?;
             let indices: Vec<u16> = (r.take(2 * n)?.as_chunks::<2>().0.iter())
                 .map(|b| u16::from_le_bytes(*b))
@@ -383,7 +370,9 @@ mod tests {
                 reading += start.elapsed().as_secs_f64();
                 same(&built, &back, index);
                 assert_eq!(built.missed, back.missed);
-                for ((_, a), (_, b)) in built.meshes.iter().zip(&back.meshes) {
+                for ((layer, a), (_, b)) in built.meshes.iter().zip(&back.meshes) {
+                    // (Drawn as listed, no index buffer to upload, but the water's.)
+                    assert_eq!(a.indices().is_some(), *layer == Layer::Water, "{layer:?}");
                     assert_eq!(a.primitive_topology(), b.primitive_topology());
                     assert_eq!(a.asset_usage, b.asset_usage);
                 }

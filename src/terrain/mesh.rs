@@ -49,8 +49,9 @@ impl FlatMesh {
         self.colors.extend(other.colors);
     }
 
+    /// The mesh, without indices: every triangle has vertices of its own, drawn as listed
+    /// (no index buffer to make, send from the chunks' builder or upload).
     pub fn build(self) -> Mesh {
-        let indices = (0..self.positions.len() as u32).collect();
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
@@ -58,7 +59,6 @@ impl FlatMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(indices))
     }
 
     /// The mesh with its vertices relative to `origin` (for an entity placed there).

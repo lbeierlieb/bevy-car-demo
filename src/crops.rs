@@ -34,7 +34,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::PrimitiveTopology;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
@@ -397,8 +397,8 @@ impl CropMesh {
         }
     }
 
+    /// The mesh, without indices (as `FlatMesh::build`).
     pub fn build(self) -> Mesh {
-        let indices = (0..self.positions.len() as u32).collect();
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
@@ -408,7 +408,6 @@ impl CropMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.bend)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.fold)
-        .with_inserted_indices(Indices::U32(indices))
     }
 }
 
@@ -2230,9 +2229,9 @@ mod tests {
         }
     }
 
-    /// A mesh's attributes and indices as bits.
+    /// A mesh's attributes as bits (a crop's mesh has no indices: drawn as listed).
     fn mesh_bits(mesh: &Mesh) -> Vec<Vec<u32>> {
-        let mut bits: Vec<Vec<u32>> = (mesh.attributes())
+        let bits: Vec<Vec<u32>> = (mesh.attributes())
             .map(|(_, values)| {
                 let floats: Vec<f32> = match values {
                     VertexAttributeValues::Float32x2(v) => v.as_flattened().to_vec(),
@@ -2243,7 +2242,7 @@ mod tests {
                 floats.into_iter().map(f32::to_bits).collect()
             })
             .collect();
-        bits.push(mesh.indices().unwrap().iter().map(|i| i as u32).collect());
+        assert!(mesh.indices().is_none());
         bits
     }
 

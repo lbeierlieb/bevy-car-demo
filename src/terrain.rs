@@ -5,7 +5,7 @@
 //! are built per chunk, on demand (see `scenery`).
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
 use crate::buildings::{BuildingKind, RoofShape};

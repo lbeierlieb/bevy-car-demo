@@ -13,7 +13,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::PrimitiveTopology;
 
 use crate::terrain::format::class::{FOREST, SCRUB};
 use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
@@ -374,8 +374,8 @@ impl TreeMesh {
         }
     }
 
+    /// The mesh, without indices (as `FlatMesh::build`).
     pub fn build(self) -> Mesh {
-        let indices = (0..self.mesh.positions.len() as u32).collect();
         let FlatMesh {
             positions,
             normals,
@@ -390,7 +390,6 @@ impl TreeMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.sway)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.reach)
-        .with_inserted_indices(Indices::U32(indices))
     }
 }
 
