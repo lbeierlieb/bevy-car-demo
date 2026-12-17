@@ -204,7 +204,11 @@ new slab costs one bind group, not three.
   (for checking the kept ones), `bevy::pbr::mesh_bind_groups_made` counts what's made.
   Made again: all of them when the mesh uniform buffer grows (a few times while the
   first chunks come), one for each new slab; none in most frames. Measure and check
-  on the browser's path with shots' `WEBGL=1` and `MESHBG` (the `screenshots` skill).
+  on the browser's path with shots' `WEBGL=1` and `MESHBG` (the `screenshots` skill):
+  within one shot with time held still, frames drawn with kept groups (made while the
+  chunks streamed in and the buffers grew) and with groups made anew are the same to
+  the pixel. Compare within one shot, not two: `MESHBG` itself shifts when held time
+  stops (see `STEP` there).
 
 ## Shadows
 
