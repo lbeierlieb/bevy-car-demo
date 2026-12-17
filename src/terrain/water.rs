@@ -286,14 +286,8 @@ impl Terrain {
         // The waterways whose surface (or foam lookups) may reach into the chunk.
         let margin = Vec2::splat(self.cell + INTO_BANKS + FOAM_ABOVE);
         let ways: Vec<Way> = {
-            let grid = &self.road_grid;
-            let ((x0, z0), (x1, z1)) = (grid.cell(lo - margin), grid.cell(hi + margin));
-            let mut found: Vec<(u32, u32)> = Vec::new();
-            for cz in z0..=z1 {
-                for cx in x0..=x1 {
-                    found.extend(grid.at(cx, cz));
-                }
-            }
+            let mut found: Vec<(u32, u32)> =
+                self.road_grid.in_box(lo - margin, hi + margin).collect();
             found.sort_unstable();
             found.dedup();
             (found.into_iter())

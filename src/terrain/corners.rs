@@ -156,22 +156,12 @@ impl Terrain {
             .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
                 (lo.min(p.xz()), hi.max(p.xz()))
             });
-        let mut near: Vec<(usize, usize)> = Vec::new();
-        let (c0, c1) = (self.road_grid.cell(lo - 4.0), self.road_grid.cell(hi + 4.0));
-        for cz in c0.1..=c1.1 {
-            for cx in c0.0..=c1.0 {
-                for (r, i) in self.road_grid.at(cx, cz) {
-                    let (r, i) = (r as usize, i as usize);
-                    let keep = self
-                        .roads
-                        .get(r)
-                        .is_some_and(|road| road.for_cars() && !road.bridge);
-                    if keep {
-                        near.push((r, i));
-                    }
-                }
-            }
-        }
+        let mut near: Vec<(usize, usize)> = (self.road_grid.in_box(lo - 4.0, hi + 4.0))
+            .map(|(r, i)| (r as usize, i as usize))
+            .filter(|&(r, _)| {
+                (self.roads.get(r)).is_some_and(|road| road.for_cars() && !road.bridge)
+            })
+            .collect();
         near.sort_unstable();
         near.dedup();
         let roads_at = |p: Vec2| self.ground_and_roads(p.x, p.y, f32::NEG_INFINITY, false).1;

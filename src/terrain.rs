@@ -1424,15 +1424,12 @@ impl Terrain {
                 if road.bridge {
                     return None;
                 }
-                let i = i as usize;
-                let (a, b) = (road.points[i], road.points[i + 1]);
-                let length = a.distance(b).max(1e-6);
-                let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-                let off = a.lerp(b, t).distance(p);
+                let (on, along) = road.nearest_on(i as usize, p);
+                let off = on.distance(p);
                 Some(if road.kind == RoadKind::Water {
                     off - water::reach(road.width)
                 } else {
-                    off - road.width_at(road.along[i] + t * length) / 2.0
+                    off - road.width_at(along) / 2.0
                 })
             })
             .fold(max, f32::min)
@@ -1446,16 +1443,12 @@ impl Terrain {
             let Some(road) = self.roads.get(r as usize).filter(|r| !r.bridge) else {
                 continue;
             };
-            let i = i as usize;
-            let (a, b) = (road.points[i], road.points[i + 1]);
-            let length = a.distance(b).max(1e-6);
-            let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-            let on = a.lerp(b, t);
+            let (on, along) = road.nearest_on(i as usize, p);
             let off = on.distance(p);
             let clear = if road.kind == RoadKind::Water {
                 off - water::reach(road.width)
             } else {
-                off - road.width_at(road.along[i] + t * length) / 2.0
+                off - road.width_at(along) / 2.0
             };
             if clear < nearest.0 {
                 nearest = (clear, (p - on).normalize_or_zero());
@@ -1611,11 +1604,8 @@ impl Terrain {
             if road.bridge || road.kind == RoadKind::Water {
                 return false;
             }
-            let (a, b) = (road.points[i], road.points[i + 1]);
-            let length = a.distance(b).max(1e-6);
-            let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-            let off = a.lerp(b, t).distance(p);
-            off + margin <= road.width_at(road.along[i] + t * length) / 2.0
+            let (on, along) = road.nearest_on(i, p);
+            on.distance(p) + margin <= road.width_at(along) / 2.0
         })
     }
 

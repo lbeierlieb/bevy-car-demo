@@ -338,6 +338,16 @@ impl Road {
         width
     }
 
+    /// The point of segment `i` nearest `p`, and how far along the road it is (m from the
+    /// first point; `width_at` takes it). Reckoned on the segment's length squared, as the
+    /// clearances have always had it (`Gathered::road` reckons otherwise: keep them apart).
+    pub(super) fn nearest_on(&self, i: usize, p: Vec2) -> (Vec2, f32) {
+        let (a, b) = (self.points[i], self.points[i + 1]);
+        let length = a.distance(b).max(1e-6);
+        let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
+        (a.lerp(b, t), self.along[i] + t * length)
+    }
+
     /// Half the most `width_at` can be anywhere (both ends' tapers added, as on a road
     /// short enough for them to overlap).
     pub(super) fn half_width_most(&self) -> f32 {

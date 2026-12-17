@@ -795,19 +795,10 @@ impl Terrain {
         hi: Vec2,
         over: impl Fn(usize) -> bool,
     ) -> Vec<Vec<Vec2>> {
-        let grid = &self.road_grid;
-        let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
-        let mut found: Vec<(usize, usize)> = Vec::new();
-        for cz in z0..=z1 {
-            for cx in x0..=x1 {
-                for (b, j) in grid.at(cx, cz) {
-                    let b = b as usize;
-                    if self.roads.get(b).is_some_and(level) && over(b) {
-                        found.push((b, j as usize));
-                    }
-                }
-            }
-        }
+        let mut found: Vec<(usize, usize)> = (self.road_grid.in_box(lo, hi))
+            .map(|(b, j)| (b as usize, j as usize))
+            .filter(|&(b, _)| self.roads.get(b).is_some_and(level) && over(b))
+            .collect();
         found.sort_unstable();
         found.dedup();
         found
