@@ -303,8 +303,10 @@ nothing, so add them freely in heavy code.
   about checking other maps (user's decision).
 - Terrain bake tool: `cd tools/bake; nix develop ../.. -c cargo build --release;
   ./target/release/bake …` (commands in the README, "The map and baking it"; a bake of
-  Gerach needs up to 3.4 GB). The native apps load `assets/gerach.terrain` at startup;
-  tests use the embedded copy (`Terrain::baked`). Commit the re-baked file.
+  Gerach needs up to 3.4 GB). The server and the editors read `assets/gerach.terrain` at
+  startup (the game streams the server's map, see "Apps"), so a re-bake needs a restarted
+  server, no recompile; tests use the embedded copy (`Terrain::baked`). Commit the
+  re-baked file.
 - Stock engine maps: every factory engine of the built-in catalogue
   (`catalogue/engines.rs`), plus the W20 (`EngineHardware::default`, which tests
   measure against) and the B16T (`EngineHardware::turbo`), are baked into

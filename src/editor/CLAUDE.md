@@ -357,10 +357,12 @@ the map file, inflated as it's read: never whole), `fixtures.rs` (the made-up te
 the tests'), `road.rs` (`Road` and its types), `ribbons.rs` (`RoadGrid`, `RoadRibbons`,
 `Strip`, the clipping), `bridges.rs`, `corners.rs`, `cut.rs`, `water.rs`, `edge.rs`,
 `grid.rs`, `mesh.rs` (the ground's mesh, the land use classes' colours), `lots.rs`,
-`drives.rs`, `spots.rs`
+`drives.rs`, `patches.rs` (sport pitches, tracks, cemeteries' paths), `rails.rs` (the
+railway lines as baked), `spots.rs`
 (`Spawn` and where to put a car), `format.rs` (shared with the bake, see "Map
 editing"), `stream.rs` and `stream/` (the map split for streaming, and every map read into its
-groups, see "Streaming the map"), `tests.rs`, `mask_tests.rs` and `memory.rs` (tests only: a counting
+groups, see "Streaming the map"), `tests.rs`, `mask_tests.rs`, `ground_before.rs` (the ground lookup the tests hold
+`Terrain::ground` to, see "Roads") and `memory.rs` (tests only: a counting
 allocator and the ignored `map_memory`, what the map and what's built from it take in
 memory and time, and `ground_cost`; re-run it after changing any of them and update the reference's "The map in
 memory").
@@ -591,18 +593,18 @@ Keys are in the reference. User's decisions:
   list, so a new map is baked by hand once (README). Other maps live outside the repo
   (user's decision): only Gerach is checked.
 - **Re-bake on F5**: save, run the full bake with a progress bar, reload the map in
-  place. The native driving apps load `assets/gerach.terrain` at startup, so they see a
-  bake without recompiling.
+  place. The game has no map of its own (it streams the server's): a bake reaches it
+  through a restarted server (`tools/dev/run-local.sh` splits the new map), no recompile.
 - An inspector (what's under the cursor) and the bake's conflict markers in 3D.
 
 Code in `src/editor/` (see the module docs). To know:
 - Undo is `Change`-based, through `Doc::edit`; keys and panel share `tools.rs`'s
   `Command`.
 - The app inserts `Terrain`, `MapFiles` and `Spawn::for_map` before the plugins
-  (`TerrainPlugin` only loads Gerach when no `Terrain` is there yet).
+  (`TerrainPlugin` puts `Terrain::empty` in only when no `Terrain` is there yet).
 - `bake.rs` runs `cargo build --release` in `tools/bake` without `CARGO_TARGET_DIR`
   (the dev shell's `cargo run` adds `--profile`), then the binary; on success
-  `Terrain::parse`, `scenery::Reload` and `MapView::rebuild`.
+  `Terrain::read`, `scenery::Reload` and `MapView::rebuild`.
 - `BasePlugin` is what the map editor and the race editor share;
   `MapFiles::load_or_exit` is their apps' start.
 - egui input is not absorbed in the editor (bevy_egui would reset the mouse buttons
