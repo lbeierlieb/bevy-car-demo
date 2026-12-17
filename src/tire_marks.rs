@@ -497,11 +497,28 @@ fn draw(
             && let Some(mut mesh) = meshes.get_mut(handle)
         {
             block.changed = false;
-            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, block.positions.clone());
-            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, block.uvs.clone());
-            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, block.colors.clone());
+            use bevy::mesh::VertexAttributeValues::{Float32x2, Float32x3, Float32x4};
+            // Copied into the mesh's own (their room kept), else put in.
+            match mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+                Some(Float32x3(to)) => refill(to, &block.positions),
+                _ => mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, block.positions.clone()),
+            }
+            match mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
+                Some(Float32x2(to)) => refill(to, &block.uvs),
+                _ => mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, block.uvs.clone()),
+            }
+            match mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+                Some(Float32x4(to)) => refill(to, &block.colors),
+                _ => mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, block.colors.clone()),
+            }
         }
     }
+}
+
+/// `to` made `from`, in its own room.
+fn refill<T: Copy>(to: &mut Vec<T>, from: &[T]) {
+    to.clear();
+    to.extend_from_slice(from);
 }
 
 #[cfg(test)]

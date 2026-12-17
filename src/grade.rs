@@ -229,6 +229,7 @@ fn graded(
     images: Res<RenderAssets<GpuImage>>,
     luts: Res<TonemappingLuts>,
     fallback: Res<FallbackImage>,
+    mut kept: Local<KeptBindGroups<GradeBinds>>,
     mut ctx: RenderContext,
 ) {
     let (target, id, index) = view.into_inner();
@@ -241,17 +242,25 @@ fn graded(
     let (lut, lut_sampler) =
         get_lut_bindings(&images, &luts, &Tonemapping::TonyMcMapface, &fallback);
     let post_process = target.post_process_write();
-    let bind_group = ctx.render_device().create_bind_group(
-        "grade",
-        &cache.get_bind_group_layout(&pipeline.layout),
-        &BindGroupEntries::sequential((
-            post_process.source,
-            &pipeline.sampler,
-            grade,
-            lut,
-            lut_sampler,
-        )),
+    let binds = (
+        post_process.source.id(),
+        (uniforms.uniforms().buffer()).map(|buffer| buffer.id()),
+        lut.id(),
+        lut_sampler.id(),
     );
+    let bind_group = kept.get_or_make(binds, || {
+        ctx.render_device().create_bind_group(
+            "grade",
+            &cache.get_bind_group_layout(&pipeline.layout),
+            &BindGroupEntries::sequential((
+                post_process.source,
+                &pipeline.sampler,
+                grade,
+                lut,
+                lut_sampler,
+            )),
+        )
+    });
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let time_span = diagnostics.time_span(ctx.command_encoder(), "tonemapping and grade");
@@ -272,10 +281,48 @@ fn graded(
                 multiview_mask: None,
             });
         pass.set_pipeline(render_pipeline);
-        pass.set_bind_group(0, &bind_group, &[index.index()]);
+        pass.set_bind_group(0, bind_group, &[index.index()]);
         pass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());
+}
+
+/// What the grade's bind group binds that can change: the picture read (one of the
+/// view's two, in turn), the uniforms' buffer, the look-up table and its sampler.
+type GradeBinds = (TextureViewId, Option<BufferId>, TextureViewId, SamplerId);
+
+/// Bind groups kept from frame to frame by what they bind (`K`, ids): one is made only for
+/// something new (a picture made again at another size, a buffer grown), the oldest of
+/// more than `KEPT` dropped. A pass's bind groups were made anew every frame.
+pub(crate) struct KeptBindGroups<K> {
+    kept: Vec<(K, BindGroup)>,
+}
+
+impl<K> Default for KeptBindGroups<K> {
+    fn default() -> Self {
+        Self { kept: Vec::new() }
+    }
+}
+
+/// How many `KeptBindGroups` keeps: a view's post-processing reads its two pictures in
+/// turn.
+const KEPT: usize = 2;
+
+impl<K: PartialEq> KeptBindGroups<K> {
+    /// The bind group of `binds`, made with `make` if it isn't kept.
+    pub(crate) fn get_or_make(&mut self, binds: K, make: impl FnOnce() -> BindGroup) -> &BindGroup {
+        let i = match self.kept.iter().position(|(k, _)| *k == binds) {
+            Some(i) => i,
+            None => {
+                if self.kept.len() >= KEPT {
+                    self.kept.remove(0);
+                }
+                self.kept.push((binds, make()));
+                self.kept.len() - 1
+            }
+        };
+        &self.kept[i].1
+    }
 }
 
 /// A time of day: the grade and the lights.

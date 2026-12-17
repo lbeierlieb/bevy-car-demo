@@ -1652,6 +1652,7 @@ fn stream_tufts(
     builders: Option<Res<Builders>>,
     ring: Res<TuftRing>,
     mut reloads: MessageReader<crate::scenery::Reload>,
+    mut wanted: Local<Vec<(IVec2, f32)>>,
 ) {
     let on = graphics.is_none_or(|g| g.crops == Crops::Tufts);
     let reloaded = reloads.read().count() > 0;
@@ -1764,12 +1765,15 @@ fn stream_tufts(
     // Those wanted, nearest first; the builder told when they aren't those it was.
     let at = ((eye - terrain.grid_origin()) / TILE).floor().as_ivec2();
     let around = (reach / TILE).ceil() as i32 + 1;
-    let mut wanted: Vec<(IVec2, f32)> = (-around..=around)
-        .flat_map(|b| (-around..=around).map(move |a| at + IVec2::new(a, b)))
-        .filter(|tile| !tiles.tiles.contains_key(tile) && !tiles.waiting.contains(tile))
-        .map(|tile| (tile, from_eye(tile)))
-        .filter(|&(_, d)| d < reach)
-        .collect();
+    // (Kept from frame to frame: its room reused.)
+    wanted.clear();
+    wanted.extend(
+        (-around..=around)
+            .flat_map(|b| (-around..=around).map(move |a| at + IVec2::new(a, b)))
+            .filter(|tile| !tiles.tiles.contains_key(tile) && !tiles.waiting.contains(tile))
+            .map(|tile| (tile, from_eye(tile)))
+            .filter(|&(_, d)| d < reach),
+    );
     if wanted.len() == tiles.asked.len() && wanted.iter().all(|(t, _)| tiles.asked.contains(t)) {
         return;
     }
@@ -1778,7 +1782,7 @@ fn stream_tufts(
     builders.tell(&ToWorker::Tufts {
         generation: tiles.generation,
         eye,
-        tiles: wanted.into_iter().map(|(tile, _)| tile).collect(),
+        tiles: wanted.iter().map(|&(tile, _)| tile).collect(),
     });
 }
 

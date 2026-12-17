@@ -143,23 +143,49 @@ const BEAM: (f32, f32) = (0.9, 1.35);
 /// (`BEHIND`), each with how bright (1 near, fading to 0 at the distance of the next one
 /// not lit, so a light moving from one lantern to another is dark when it moves).
 pub fn nearest(lanterns: &[Lantern], eye: Vec2, ahead: Vec2) -> Vec<(usize, f32)> {
-    let mut near: Vec<(f32, usize)> = (lanterns.iter().enumerate())
-        .map(|(i, l)| {
-            let to = l.at - eye;
-            let back = (-to.normalize_or_zero().dot(ahead)).max(0.0);
-            (to.length() * (1.0 + BEHIND * back), i)
-        })
-        .filter(|&(d, _)| d < REACH)
-        .collect();
+    let mut lit = Vec::new();
+    nearest_into(lanterns, eye, ahead, &mut Vec::new(), &mut lit);
+    lit
+}
+
+/// `nearest`'s into `lit`, in place of what was in it; `near` is room for the way there
+/// (both kept by the caller).
+fn nearest_into(
+    lanterns: &[Lantern],
+    eye: Vec2,
+    ahead: Vec2,
+    near: &mut Vec<(f32, usize)>,
+    lit: &mut Vec<(usize, f32)>,
+) {
+    near.clear();
+    near.extend(
+        (lanterns.iter().enumerate())
+            .map(|(i, l)| {
+                let to = l.at - eye;
+                let back = (-to.normalize_or_zero().dot(ahead)).max(0.0);
+                (to.length() * (1.0 + BEHIND * back), i)
+            })
+            .filter(|&(d, _)| d < REACH),
+    );
     if near.len() > POOL + 1 {
         near.select_nth_unstable_by(POOL, |a, b| a.0.total_cmp(&b.0));
         near.truncate(POOL + 1);
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let cut = near.get(POOL).map_or(REACH, |n| n.0);
-    (near.iter().take(POOL))
-        .map(|&(d, i)| (i, ((cut - d) / (cut * FADE)).clamp(0.0, 1.0)))
-        .collect()
+    lit.clear();
+    lit.extend(
+        (near.iter().take(POOL)).map(|&(d, i)| (i, ((cut - d) / (cut * FADE)).clamp(0.0, 1.0))),
+    );
+}
+
+/// `light_nearest`'s lists, kept from frame to frame (their room reused).
+#[derive(Default)]
+struct Lighting {
+    near: Vec<(f32, usize)>,
+    lit: Vec<(usize, f32)>,
+    wanted: Vec<usize>,
+    free: Vec<usize>,
 }
 
 /// The pool of lights over the lanterns nearest the camera, at night only.
@@ -226,6 +252,7 @@ fn light_nearest(
         &mut Transform,
         &mut Visibility,
     )>,
+    mut lists: Local<Lighting>,
 ) {
     let (dark, eye, ahead, frustum) = match cameras.iter().next() {
         Some((camera, frustum)) if darkness.0 > 0.02 => (
@@ -243,15 +270,25 @@ fn light_nearest(
         }
     };
     let id = |i: usize| terrain.id(List::Lanterns, i);
-    let lit: Vec<(usize, f32)> = (nearest(&terrain.lanterns, eye.xz(), ahead).into_iter())
-        .map(|(i, fade)| (id(i), fade))
-        .collect();
-    let wanted: Vec<usize> = lit.iter().map(|&(i, _)| i).collect();
+    let Lighting {
+        near,
+        lit,
+        wanted,
+        free,
+    } = &mut *lists;
+    nearest_into(&terrain.lanterns, eye.xz(), ahead, near, lit);
+    for (i, _) in lit.iter_mut() {
+        *i = id(*i);
+    }
+    wanted.clear();
+    wanted.extend(lit.iter().map(|&(i, _)| i));
     // Lights keep their lanterns while wanted; the others take the lanterns left.
-    let mut free: Vec<usize> = (wanted.iter())
-        .filter(|&&i| !lights.iter().any(|(l, ..)| l.0 == Some(i)))
-        .copied()
-        .collect();
+    free.clear();
+    free.extend(
+        (wanted.iter())
+            .filter(|&&i| !lights.iter().any(|(l, ..)| l.0 == Some(i)))
+            .copied(),
+    );
     for (mut light, mut spot, mut transform, mut visibility) in &mut lights {
         if light.0.is_some_and(|i| !wanted.contains(&i)) {
             light.0 = None;

@@ -65,13 +65,21 @@ pub struct Menus;
 
 /// Takes bevy's upscaling pipeline off both cameras' views (set in `Prepare`), so their
 /// pictures aren't copied to their targets: `compose` writes the window.
-fn no_copies(world: &mut World) {
-    let mut views = world.query_filtered::<Entity, (
-        With<ViewUpscalingPipeline>,
-        Or<(With<Scene3d>, With<Menus>)>,
-    )>();
-    let views: Vec<Entity> = views.iter(world).collect();
-    for view in views {
+#[allow(clippy::type_complexity)]
+fn no_copies(
+    world: &mut World,
+    views: &mut QueryState<
+        Entity,
+        (
+            With<ViewUpscalingPipeline>,
+            Or<(With<Scene3d>, With<Menus>)>,
+        ),
+    >,
+    mut found: Local<Vec<Entity>>,
+) {
+    found.clear();
+    found.extend(views.iter(world));
+    for &view in found.iter() {
         world.entity_mut(view).remove::<ViewUpscalingPipeline>();
     }
 }
@@ -142,6 +150,7 @@ impl SpecializedRenderPipeline for ComposePipeline {
 }
 
 /// Writes the window: the menus over the 3D view.
+#[allow(clippy::too_many_arguments)]
 fn compose(
     view: ViewQuery<&ViewTarget, With<Menus>>,
     scenes: Query<&ViewTarget, With<Scene3d>>,
@@ -149,6 +158,7 @@ fn compose(
     mut pipelines: ResMut<SpecializedRenderPipelines<ComposePipeline>>,
     cache: Res<PipelineCache>,
     black: Res<FallbackImageZero>,
+    mut kept: Local<crate::grade::KeptBindGroups<(TextureViewId, TextureViewId)>>,
     mut ctx: RenderContext,
 ) {
     let target = view.into_inner();
@@ -166,11 +176,14 @@ fn compose(
         Some(scene) => scene.main_texture_view(),
         None => &black.texture_view,
     };
-    let bind_group = ctx.render_device().create_bind_group(
-        "backdrop",
-        &cache.get_bind_group_layout(&pipeline.layout),
-        &BindGroupEntries::sequential((scene, &pipeline.sampler, target.main_texture_view())),
-    );
+    let binds = (scene.id(), target.main_texture_view().id());
+    let bind_group = kept.get_or_make(binds, || {
+        ctx.render_device().create_bind_group(
+            "backdrop",
+            &cache.get_bind_group_layout(&pipeline.layout),
+            &BindGroupEntries::sequential((scene, &pipeline.sampler, target.main_texture_view())),
+        )
+    });
     // (Cleared, not loaded: every pixel is written.)
     let Some(out) = target.out_texture_color_attachment(Some(LinearRgba::BLACK)) else {
         return;
@@ -190,7 +203,7 @@ fn compose(
                 multiview_mask: None,
             });
         pass.set_pipeline(render_pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
+        pass.set_bind_group(0, bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());

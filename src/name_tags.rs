@@ -7,7 +7,7 @@
 //! trees, the ground, other cars), like anything else. Whether players' cars have names
 //! is the server's choice (`--name-tags`).
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use bevy::asset::RenderAssetUsages;
@@ -59,6 +59,7 @@ struct Label {
 
 /// A label for each car with a name (a new one when the name or its colour changes); the
 /// labels of cars that are gone or lost their name go too.
+#[allow(clippy::too_many_arguments)]
 fn spawn(
     mut commands: Commands,
     named: Query<(Entity, &Tag), With<RemoteCar>>,
@@ -67,18 +68,22 @@ fn spawn(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut quad: Local<Option<Handle<Mesh>>>,
+    mut labelled: Local<HashSet<Entity>>,
 ) {
-    let tags: HashMap<Entity, &NameTag> = named.iter().map(|(car, tag)| (car, &tag.0)).collect();
-    let mut labelled = HashMap::new();
+    // The cars with a label that still fits (kept from frame to frame: its room reused).
+    labelled.clear();
     for (entity, label) in &labels {
-        if tags.get(&label.car) == Some(&&label.tag) {
-            labelled.insert(label.car, entity);
+        if named
+            .get(label.car)
+            .is_ok_and(|(_, tag)| tag.0 == label.tag)
+        {
+            labelled.insert(label.car);
         } else {
             commands.entity(entity).despawn();
         }
     }
-    for (car, tag) in tags {
-        if labelled.contains_key(&car) {
+    for (car, Tag(tag)) in &named {
+        if labelled.contains(&car) {
             continue;
         }
         let (image, aspect) = draw(&tag.name);

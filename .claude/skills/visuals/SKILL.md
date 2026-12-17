@@ -291,6 +291,10 @@ decision): `Look::ungraded`.
   a render pass must ask for the camera's component (`graded`'s `With<Grade>`), or it
   runs on with a pipeline for the HDR picture that is gone, which wgpu refuses (a
   rendering error: the game quits). Any new pass on the view does the same.
+- Our passes keep their bind groups (`grade::KeptBindGroups`, also the backdrop's
+  `compose`): one is made only when something it binds is new (by the ids of the
+  pictures, buffers and samplers it binds, the view's two pictures in turn), not every
+  frame. A new pass binding something that changes puts its id into the key.
 - The bloom's finest level is about a quarter of the 3D view's height (`bloom_mip`), not
   bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
   barely softer. Much below a quarter its first pass skips texels and small lights

@@ -1269,6 +1269,7 @@ fn read_wheel(
     gamepads: Gamepads,
     menu: Option<Res<crate::menu::nav::MenuFocus>>,
     mut wheel: ResMut<WheelInput>,
+    mut spare: Local<Vec<Action>>,
 ) {
     // While a menu has the focus, keys and buttons only work the menu: nothing of theirs
     // reaches the driving, not even a pedal bound to a key. Axes go on (a held brake
@@ -1315,11 +1316,16 @@ fn read_wheel(
     // when driving); to an axis, it's a lever.
     let button =
         |a: Action, b: &Binding| !a.analog() || (a == Action::Handbrake && !b.input.is_axis());
-    let held: Vec<Action> = Action::ALL
-        .into_iter()
-        .filter(|&a| value_of(&config, &gamepads, a, |b| button(a, b)).is_some_and(|v| v > 0.5))
-        .collect();
-    let pressed = |action| !in_menu && held.contains(&action) && !wheel.held.contains(&action);
+    // (Into the list of the frame before last: the two kept, their room reused.)
+    let mut held = std::mem::take(&mut *spare);
+    held.clear();
+    held.extend(
+        Action::ALL.into_iter().filter(|&a| {
+            value_of(&config, &gamepads, a, |b| button(a, b)).is_some_and(|v| v > 0.5)
+        }),
+    );
+    let was = std::mem::take(&mut wheel.held);
+    let pressed = |action| !in_menu && held.contains(&action) && !was.contains(&action);
     let down = |action| !in_menu && held.contains(&action);
     // Each gate is a button held while the lever is in it: the gear is whichever is held.
     // A shifter that isn't connected doesn't count, so the shift buttons work instead.
@@ -1378,6 +1384,7 @@ fn read_wheel(
         shifter,
         held,
     };
+    *spare = was;
 }
 
 /// Buttons the central menu presses for the driver (reset, the map, the camera, the ECU
