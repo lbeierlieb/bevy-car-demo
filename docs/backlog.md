@@ -618,6 +618,10 @@ Performance:
   user's call).
 - The server built for a newer CPU level (`target-cpu`): the same bits to confirm with
   `sim::same_bits`; the VPS must have it.
+- A car coming into range builds its meshes anew (`visuals::add_car_meshes`:
+  `mechanicals::mesh`'s lists, then bevy's `Mesh::merge` copies them again, up to
+  ~0.8 MB each): built straight into one mesh, or kept a while for a car briefly out of
+  range. The largest allocations of ours left, in the worst frames.
 - Far cars drawn as one simple mesh past some distance (the wheels stop turning there):
   changes the look.
 - Remote cars skipped in our car's collisions beyond a conservative distance (the same
