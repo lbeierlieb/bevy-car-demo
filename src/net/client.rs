@@ -1872,6 +1872,8 @@ impl Kinematics {
         let mut local = self.rotation.inverse() * self.velocity;
         let steps = (dt / sim::STEP).ceil().max(1.0);
         let h = dt / steps;
+        // (A step's turn, worked out again only where the turning changes.)
+        let mut turn = Quat::from_scaled_axis(self.turning * h);
         for _ in 0..steps as usize {
             let next = local + acceleration * h;
             if next.dot(local) < 0.0 {
@@ -1880,10 +1882,11 @@ impl Kinematics {
                 acceleration = Vec3::ZERO;
                 self.angular_velocity = Vec3::ZERO;
                 self.turning = Vec3::ZERO;
+                turn = Quat::from_scaled_axis(self.turning * h);
             } else {
                 local = next;
             }
-            self.rotation = (Quat::from_scaled_axis(self.turning * h) * self.rotation).normalize();
+            self.rotation = (turn * self.rotation).normalize();
             self.position += self.rotation * local * h;
         }
         self.velocity = self.rotation * local;
