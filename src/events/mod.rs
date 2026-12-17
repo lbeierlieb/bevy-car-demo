@@ -48,13 +48,13 @@ pub use list::{
 };
 
 use bevy::prelude::*;
-use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
 use crate::map::{MapLegend, MapMark, MapMarks};
 use crate::net::wire::fields;
 use crate::net::{Connection, Status};
-use crate::shops::float_label;
+use crate::shops::float_labels;
 use crate::terrain::Terrain;
 
 /// The repo's list (`assets/events.cfg`), for tests: the server has none of its own.
@@ -162,25 +162,13 @@ pub(crate) fn place(
         });
         return;
     }
-    for marker in &markers {
-        commands.entity(marker).despawn();
-    }
-    missed.clear(terrain.revision());
-    events.list = (wanted.iter().enumerate())
-        .map(|(i, event)| {
-            let marker = event.at;
-            let entity = missed.spawn(
-                &mut commands,
-                &terrain,
-                (&mut meshes, &mut materials),
-                i,
-                (marker, event.look.rgb()),
-            );
-            commands.entity(entity).insert(Marker);
-            Placed {
-                event: event.clone(),
-                marker,
-            }
+    let assets = (&mut *meshes, &mut *materials);
+    let points = wanted.iter().map(|event| (event.at, event.look.rgb()));
+    missed.respawn(&mut commands, &markers, &terrain, assets, points);
+    events.list = (wanted.iter())
+        .map(|event| Placed {
+            event: event.clone(),
+            marker: event.at,
         })
         .collect();
     let event_marks = (events.list.iter())
@@ -214,23 +202,11 @@ fn labels(
     if events.list.is_empty() {
         return Ok(());
     }
-    let Ok(camera) = cameras.single() else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?;
-    let painter = ctx.layer_painter(egui::LayerId::background());
-    let eye = camera.1.translation().xz();
-    let mut list: Vec<_> = events.list.iter().collect();
-    list.sort_by(|a, b| {
-        let away = |p: &&Placed| p.marker.distance_squared(eye);
-        away(b).total_cmp(&away(a))
-    });
-    for placed in list {
+    let labels = (events.list.iter()).map(|placed| {
         let look = &placed.event.look;
-        let label = (placed.marker, &*placed.event.name, &*look.title, look.rgb());
-        float_label(&painter, camera, &terrain, label);
-    }
-    Ok(())
+        (placed.marker, &*placed.event.name, &*look.title, look.rgb())
+    });
+    float_labels(&mut contexts, &cameras, &terrain, labels)
 }
 
 #[cfg(test)]

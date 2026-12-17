@@ -691,25 +691,13 @@ pub(crate) fn place(
         return;
     }
     *at = AtShop::default();
-    for marker in &markers {
-        commands.entity(marker).despawn();
-    }
-    missed.clear(terrain.revision());
-    shops.list = (wanted.iter().enumerate())
-        .map(|(i, shop)| {
-            let marker = shop.at;
-            let entity = missed.spawn(
-                &mut commands,
-                &terrain,
-                (&mut meshes, &mut materials),
-                i,
-                (marker, shop.kind.color()),
-            );
-            commands.entity(entity).insert(Marker);
-            Placed {
-                shop: shop.clone(),
-                marker,
-            }
+    let assets = (&mut *meshes, &mut *materials);
+    let points = wanted.iter().map(|shop| (shop.at, shop.kind.color()));
+    missed.respawn(&mut commands, &markers, &terrain, assets, points);
+    shops.list = (wanted.iter())
+        .map(|shop| Placed {
+            shop: shop.clone(),
+            marker: shop.at,
         })
         .collect();
     // On the map: each shop in its kind's colour, and a legend of the kinds there are; the
@@ -765,6 +753,27 @@ impl Missed {
             self.markers.push((i, entity));
         }
         entity
+    }
+
+    /// Every marker set down anew: the old ones (`markers`) despawned, then one with
+    /// `Marker` (`T`) per entry of `list` (its point and colour), noted as at the map's
+    /// revision.
+    pub fn respawn<T: Component + Default>(
+        &mut self,
+        commands: &mut Commands,
+        markers: &Query<Entity, With<T>>,
+        terrain: &Terrain,
+        (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+        list: impl Iterator<Item = (Vec2, [u8; 3])>,
+    ) {
+        for marker in markers {
+            commands.entity(marker).despawn();
+        }
+        self.clear(terrain.revision());
+        for (i, entry) in list.enumerate() {
+            let entity = self.spawn(commands, terrain, (meshes, materials), i, entry);
+            commands.entity(entity).insert(T::default());
+        }
     }
 
     /// When groups came or went since they were last tried: the markers whose ground is
@@ -846,26 +855,39 @@ fn labels(
     if shops.list.is_empty() {
         return Ok(());
     }
+    let labels = (shops.list.iter()).map(|placed| {
+        let kind = placed.shop.kind;
+        (
+            placed.marker,
+            &*placed.shop.name,
+            kind.title(),
+            kind.color(),
+        )
+    });
+    float_labels(&mut contexts, &cameras, &terrain, labels)
+}
+
+/// The `labels` (each as `float_label` takes it) floating over their markers, painted
+/// the farthest first.
+pub fn float_labels<'a>(
+    contexts: &mut EguiContexts,
+    cameras: &Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+    terrain: &Terrain,
+    labels: impl Iterator<Item = (Vec2, &'a str, &'a str, [u8; 3])>,
+) -> Result {
     let Ok((camera, view)) = cameras.single() else {
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::background());
     let eye = view.translation().xz();
-    let mut list: Vec<_> = shops.list.iter().collect();
+    let mut list: Vec<_> = labels.collect();
     list.sort_by(|a, b| {
-        let away = |p: &&Placed| p.marker.distance_squared(eye);
+        let away = |label: &(Vec2, &str, &str, [u8; 3])| label.0.distance_squared(eye);
         away(b).total_cmp(&away(a))
     });
-    for placed in list {
-        let kind = placed.shop.kind;
-        let label = (
-            placed.marker,
-            &*placed.shop.name,
-            kind.title(),
-            kind.color(),
-        );
-        float_label(&painter, (camera, view), &terrain, label);
+    for label in list {
+        float_label(&painter, (camera, view), terrain, label);
     }
     Ok(())
 }
@@ -880,12 +902,16 @@ pub fn float_label(
     terrain: &Terrain,
     (at, name, title, [r, g, b]): (Vec2, &str, &str, [u8; 3]),
 ) {
+    // (Farther than that across already: no need to sample the ground.)
+    if view.translation().xz().distance(at) > LABEL_RANGE {
+        return;
+    }
     let ground = terrain.sample(at.x, at.y).0;
     let distance = view.translation().distance(Vec3::new(at.x, ground, at.y));
-    let top = Vec3::new(at.x, ground + label_height(distance), at.y);
     if distance > LABEL_RANGE {
         return;
     }
+    let top = Vec3::new(at.x, ground + label_height(distance), at.y);
     let Ok(screen) = camera.world_to_viewport(view, top) else {
         return;
     };
