@@ -7,7 +7,10 @@ the part you're about to change.
 
 ## Tests that print measurements
 
-One traffic test is ignored: `motorway_runs_over_seeds` (below). The tests of `tests/`
+Three traffic tests are ignored: `motorway_runs_over_seeds` (below),
+`finding_plots_costs` (what finding field plots costs, see "Tractors" in the notes) and
+`write_rig_wavs` (the lorry's and the tractor's engines written as WAV files, for
+listening). The tests of `tests/`
 and of `network.rs`, `junctions.rs`,
 `lights.rs` and `horns.rs` print what they measure (run one with `-- --nocapture`), so
 counts and times for Gerach come from them, not from the notes:

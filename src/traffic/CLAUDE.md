@@ -36,7 +36,8 @@ file needs of them is `pub(super)`.
   hazard lights).
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
-  `carriageways.rs` the motorway, `breakdowns.rs`, `lorries.rs`, `tractors.rs`); helpers more than one of them uses
+  `carriageways.rs` the motorway, `breakdowns.rs`, `lorries.rs`, `tractors.rs`,
+  `density.rs` how busy the roads are, `rig_sound.rs` the rigs' diesel sound); helpers more than one of them uses
   are in `tests/mod.rs`. The files aren't named after the modules they test: a
   `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
 
