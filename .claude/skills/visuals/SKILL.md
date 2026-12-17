@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -330,10 +330,23 @@ players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` a
 - Asphalt and cobbles smoke from sliding only; off the road rolling and sliding throw up
   puffs and chunks per surface (`rates`, `particle`). A wheel standing in water
   (`Terrain::wading` over `WET`) throws up water whatever the ground; going in, a burst.
-- One blended unlit mesh of camera-facing quads rebuilt back to front every frame
+- One blended unlit mesh of camera-facing octagons (the texture's circle: a quad's
+  corners are clear) rebuilt back to front every frame into the same buffers
   (`PostUpdate` in `PlaceTags`), dimmed by `grade::Darkness`; its entity sits at the
-  camera (vertices relative to it). `Graphics::particles` sets how many.
-- Shots: a burnout, in the `screenshots` skill's `recipes.md`.
+  camera (vertices relative to it). `Graphics::particles` sets how many (`MOST`) and how
+  much they may cover (`COVERAGE`).
+- Heavy smoke's cost is the GPU's blending (big soft puffs, many layers deep where the
+  camera looks through the cloud; the CPU's part, the spray's systems, is a small
+  fraction of a millisecond). It's bounded: the puffs cover at most `COVERAGE` screens a
+  frame (each's area on the screen, clipped to it). Past it those largest on the screen
+  are thinned (`thinned_share`; by each puff's fixed `rank`, fading over `THIN_BAND`, so
+  none pops), and each kept stands for as many layers of itself as went (the second
+  UV's x; `shaders/puffs.wesl` makes its opacity `1 - (1 - a)^n` texel by texel): the
+  cloud as dense on average, a little coarser. That compensation must stay in the
+  shader: raising the vertex colour's alpha instead saturates at the puffs' soft edges
+  and the cloud looks thinner. Chunks are never thinned.
+- Shots: a burnout, in the `screenshots` skill's `recipes.md`; the smoke's cost by
+  `SMOKE` ("Measuring tire smoke" there).
 
 ## Tire marks (`src/tire_marks.rs`)
 

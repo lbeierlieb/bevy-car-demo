@@ -23,9 +23,11 @@ use std::f32::consts::TAU;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
+use bevy::shader::ShaderRef;
 
 use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving, WheelMotion};
@@ -37,6 +39,12 @@ use crate::wading::{RANGE, WET, Wade};
 
 /// The most particles alive at once, for each setting.
 const MOST: [usize; 2] = [600, 2000];
+/// The most screens' worth of pixels the puffs may cover a frame, for each setting (each
+/// quad's on the screen, clipped to it: what a GPU blends). Beyond it the largest on the
+/// screen are thinned, those left drawn denser (`draw`).
+const COVERAGE: [f32; 2] = [3.0, 8.0];
+/// A thinned puff fades out over this share of its kind's kept share above it.
+const THIN_BAND: f32 = 0.25;
 /// Emission rates are scaled by this on the low setting.
 const LOW_RATE: f32 = 0.4;
 /// How far over the ground a tire's bottom may be and still touch it (m).
@@ -65,9 +73,10 @@ pub struct SprayPlugin;
 impl Plugin for SprayPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "shot")]
-        app.init_resource::<Figures>()
-            .add_systems(PostUpdate, figures.after(draw));
-        app.init_resource::<Spray>()
+        app.init_resource::<Figures>();
+        bevy::asset::embedded_asset!(app, "shaders/puffs.wesl");
+        app.add_plugins(MaterialPlugin::<PuffMaterial>::default())
+            .init_resource::<Spray>()
             .add_systems(Startup, setup)
             .add_systems(
                 PostUpdate,
@@ -107,6 +116,8 @@ struct Particle {
     lift: f32,
     /// A chunk dies under this height (the ground it left).
     floor: f32,
+    /// Its place among puffs thinned (`thinned`): 0..1 at random, the lowest kept.
+    rank: f32,
 }
 
 impl Particle {
@@ -189,6 +200,27 @@ impl Spray {
     }
 }
 
+/// The particles' material: the standard one, unlit, each puff as many layers of itself
+/// as `draw` says (`shaders/puffs.wesl`).
+type PuffMaterial = ExtendedMaterial<StandardMaterial, PuffLook>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+struct PuffLook {}
+
+impl MaterialExtension for PuffLook {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/puffs.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
 /// The particle mesh's entity.
 #[derive(Component)]
 struct Cloud;
@@ -200,15 +232,18 @@ fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<PuffMaterial>>,
 ) {
-    let material = StandardMaterial {
-        base_color_texture: Some(images.add(texture())),
-        unlit: true,
-        alpha_mode: AlphaMode::Blend,
-        cull_mode: None,
-        double_sided: true,
-        ..default()
+    let material = ExtendedMaterial {
+        base: StandardMaterial {
+            base_color_texture: Some(images.add(texture())),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        },
+        extension: PuffLook {},
     };
     commands.spawn((
         Cloud,
@@ -349,6 +384,7 @@ fn particle(
                 drag,
                 lift,
                 floor: f32::NEG_INFINITY,
+                rank: spray.dice.random(),
             }
         }
         Shape::Chunk => {
@@ -387,6 +423,7 @@ fn particle(
                 drag: 0.3,
                 lift: 0.0,
                 floor: at.y - 0.05,
+                rank: 0.0,
             }
         }
     }
@@ -595,15 +632,22 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>) {
     });
 }
 
-/// The particles as quads facing the camera, back to front.
+/// The particles as octagons facing the camera, back to front, the puffs thinned to
+/// `COVERAGE`.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw(
     spray: Res<Spray>,
+    graphics: Res<Graphics>,
     darkness: Option<Res<crate::grade::Darkness>>,
-    cameras: Query<&Transform, (With<Camera3d>, Without<Cloud>)>,
+    cameras: Query<(&Transform, &Projection), (With<Camera3d>, Without<Cloud>)>,
     mut clouds: Query<(&Mesh3d, &mut Visibility, &mut Transform), With<Cloud>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: Local<Vec<Drawn>>,
+    mut areas: Local<Vec<f32>>,
+    #[cfg(feature = "shot")] mut figures: ResMut<Figures>,
 ) {
-    let (Ok(eye), Ok((cloud, mut visibility, mut place))) = (cameras.single(), clouds.single_mut())
+    let (Ok((eye, projection)), Ok((cloud, mut visibility, mut place))) =
+        (cameras.single(), clouds.single_mut())
     else {
         return;
     };
@@ -613,6 +657,13 @@ fn draw(
     } else {
         Visibility::Hidden
     });
+    #[cfg(feature = "shot")]
+    {
+        *figures = Figures {
+            particles: spray.particles.len(),
+            ..default()
+        };
+    }
     if !shown {
         return;
     }
@@ -625,61 +676,233 @@ fn draw(
     // Unlit, so dimmed at night by hand.
     let light = 1.0 - 0.85 * darkness.map_or(0.0, |d| d.0);
     let (right, up, back) = (eye.right(), eye.up(), eye.back());
-    let mut order: Vec<(f32, usize)> = spray
-        .particles
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.position.distance_squared(eye.translation), i))
-        .collect();
-    order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-    let n = order.len();
-    let mut positions = Vec::with_capacity(n * 4);
-    let mut colors = Vec::with_capacity(n * 4);
-    let mut uvs = Vec::with_capacity(n * 4);
-    let mut indices = Vec::with_capacity(n * 6);
-    for (_, i) in order {
-        let p = &spray.particles[i];
+    let lens = match projection {
+        Projection::Perspective(lens) => Some(lens),
+        _ => None,
+    };
+    let view = eye.compute_affine().inverse();
+    drawn.clear();
+    areas.clear();
+    for (i, p) in spray.particles.iter().enumerate() {
         let (size, alpha, u) = p.look();
+        let area = match (p.shape, lens) {
+            (Shape::Puff, Some(lens)) => screens(view.transform_point3(p.position), size, lens),
+            _ => 0.0,
+        };
+        if area > 0.0 {
+            areas.push(area);
+        }
+        drawn.push(Drawn {
+            distance: p.position.distance_squared(eye.translation),
+            index: i,
+            size,
+            alpha,
+            u,
+            area,
+        });
+    }
+    let most = match graphics.particles {
+        Particles::Low => COVERAGE[0],
+        _ => COVERAGE[1],
+    };
+    let share = thinned_share(&areas, most);
+    drawn.sort_unstable_by(|a, b| b.distance.total_cmp(&a.distance));
+    #[cfg(feature = "shot")]
+    let mut covered = [0.0f32; 3];
+    let mut positions = take_vec3(&mut mesh, Mesh::ATTRIBUTE_POSITION);
+    let mut normals = take_vec3(&mut mesh, Mesh::ATTRIBUTE_NORMAL);
+    let mut uvs = match mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0) {
+        Some(VertexAttributeValues::Float32x2(v)) => v,
+        _ => Vec::new(),
+    };
+    let mut thick = match mesh.remove_attribute(Mesh::ATTRIBUTE_UV_1) {
+        Some(VertexAttributeValues::Float32x2(v)) => v,
+        _ => Vec::new(),
+    };
+    let mut colors = match mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(v)) => v,
+        _ => Vec::new(),
+    };
+    let mut indices = match mesh.remove_indices() {
+        Some(Indices::U32(v)) => v,
+        _ => Vec::new(),
+    };
+    for v in [&mut positions, &mut normals] {
+        v.clear();
+    }
+    uvs.clear();
+    thick.clear();
+    colors.clear();
+    indices.clear();
+    for d in drawn.iter() {
+        let p = &spray.particles[d.index];
+        let alpha = d.alpha;
+        // As many layers of it as would have been drawn, on average.
+        let mut layers = 1.0;
+        if d.area > share {
+            let (kept, weight) = thinned(share / d.area, p.rank);
+            if weight <= 0.0 {
+                continue;
+            }
+            layers = weight / kept;
+        }
+        #[cfg(feature = "shot")]
+        {
+            let depth = d.distance.sqrt();
+            let band = if depth < Figures::NEAR {
+                0
+            } else if depth < Figures::MID {
+                1
+            } else {
+                2
+            };
+            covered[band] += d.area;
+            figures.weighted += d.area * alpha * p.color[3] * layers;
+        }
         let (sin, cos) = p.angle.sin_cos();
-        let half = size / 2.0;
+        let half = d.size / 2.0;
         let (a, b) = (
             (right * cos + up * sin) * half,
             (up * cos - right * sin) * half,
         );
         let base = positions.len() as u32;
-        for (corner, uv) in [
-            (-a - b, [0.0, 1.0]),
-            (a - b, [0.5, 1.0]),
-            (a + b, [0.5, 0.0]),
-            (-a + b, [0.0, 0.0]),
-        ] {
-            positions.push((p.position + corner - eye.translation).to_array());
-            uvs.push([uv[0] + u, uv[1]]);
-            colors.push([
-                p.color[0] * light,
-                p.color[1] * light,
-                p.color[2] * light,
-                p.color[3] * alpha,
-            ]);
+        let color = [
+            p.color[0] * light,
+            p.color[1] * light,
+            p.color[2] * light,
+            p.color[3] * alpha,
+        ];
+        for (x, y) in OCTAGON {
+            positions.push((p.position + a * x + b * y - eye.translation).to_array());
+            uvs.push([0.25 + 0.25 * x + d.u, 0.5 - 0.5 * y]);
+            thick.push([layers, 0.0]);
+            colors.push(color);
+            normals.push(back.to_array());
         }
-        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        for k in 1..7 {
+            indices.extend([base, base + k, base + k + 1]);
+        }
     }
-    let normals = vec![back.to_array(); positions.len()];
+    #[cfg(feature = "shot")]
+    {
+        figures.quads = positions.len() / OCTAGON.len();
+        figures.coverage = covered;
+    }
+    if positions.is_empty() {
+        visibility.set_if_neq(Visibility::Hidden);
+        // (A mesh without vertices is warned about.)
+        *mesh = empty_mesh();
+        return;
+    }
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, thick);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
 }
 
-/// What the spray drew this frame, for shots (`SMOKE`): its particles, and the screens'
-/// worth of pixels their quads cover (each clipped to the screen: what a GPU blends),
-/// also by the quad's distance from the eye (under `NEAR`, under `MID`, beyond) and
-/// weighted by opacity.
+/// A particle as `draw` sees it this frame.
+struct Drawn {
+    /// From the eye, squared.
+    distance: f32,
+    index: usize,
+    size: f32,
+    alpha: f32,
+    u: f32,
+    /// The screens it covers (a puff; 0 for a chunk).
+    area: f32,
+}
+
+/// The corners of a quad's octagon, in its halves (-1..1 each way): its edges touch the
+/// texture's circle, outside which it's clear, so a puff covers a sixth less.
+const OCTAGON: [(f32, f32); 8] = {
+    // tan(22.5°)
+    const T: f32 = 0.414_213_57;
+    [
+        (1.0, T),
+        (T, 1.0),
+        (-T, 1.0),
+        (-1.0, T),
+        (-1.0, -T),
+        (-T, -1.0),
+        (T, -1.0),
+        (1.0, -T),
+    ]
+};
+
+/// An attribute's vertices taken out of `mesh` to be written again (its memory kept).
+fn take_vec3(mesh: &mut Mesh, attribute: bevy::mesh::MeshVertexAttribute) -> Vec<[f32; 3]> {
+    match mesh.remove_attribute(attribute) {
+        Some(VertexAttributeValues::Float32x3(v)) => v,
+        _ => Vec::new(),
+    }
+}
+
+/// The screens a quad of `size` (m) at `at` (in the view's space) covers, clipped to the
+/// screen (its bounding square's, turned with the view).
+fn screens(at: Vec3, size: f32, lens: &PerspectiveProjection) -> f32 {
+    let depth = -at.z;
+    if depth < lens.near {
+        return 0.0;
+    }
+    let height = depth * (lens.fov / 2.0).tan();
+    let width = height * lens.aspect_ratio;
+    let overlap =
+        |middle: f32, half: f32| ((middle + half).min(1.0) - (middle - half).max(-1.0)).max(0.0);
+    overlap(at.x / width, size / 2.0 / width) * overlap(at.y / height, size / 2.0 / height) / 4.0
+}
+
+/// The screens a puff may cover on average so that all of them (`areas`, each's screens)
+/// cover `most`: a puff covering more is kept as `share / area` of such puffs
+/// (`thinned`), so the largest on the screen (the nearest, where layers of them are a
+/// haze) are thinned first; the others are drawn whole. Infinite when all of them fit.
+fn thinned_share(areas: &[f32], most: f32) -> f32 {
+    let covered = |share: f32| -> f32 { areas.iter().map(|&area| area.min(share)).sum() };
+    let largest = areas.iter().copied().fold(0.0, f32::max);
+    if covered(largest) <= most {
+        return f32::INFINITY;
+    }
+    // Halving the interval a fixed number of times: the same work every frame.
+    let (mut low, mut high) = (0.0, largest);
+    for _ in 0..24 {
+        let middle = (low + high) / 2.0;
+        if covered(middle) > most {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    low
+}
+
+/// A puff thinned to the share `keep` (0..1) of its kind: whether it's drawn, by its
+/// `rank`, as a weight (1 below `keep`, fading out over `THIN_BAND` of it above, so none
+/// pops as `keep` changes), and the weight such puffs have on average (`kept`, from
+/// `keep` to 1 as `keep` goes to 1: no jump there).
+fn thinned(keep: f32, rank: f32) -> (f32, f32) {
+    let keep = keep.clamp(1e-3, 1.0);
+    let band = THIN_BAND * keep;
+    let weight = ((keep + band - rank) / band).clamp(0.0, 1.0);
+    let kept = if keep + band <= 1.0 {
+        keep + band / 2.0
+    } else {
+        // The fade cut off at 1.
+        let top = (keep + band - 1.0) / band;
+        keep + (1.0 - keep) * (1.0 + top) / 2.0
+    };
+    (kept, weight)
+}
+
+/// What the spray drew this frame, for shots (`SMOKE`): its particles, the quads drawn,
+/// and the screens' worth of pixels the puffs' quads cover (each's bounding square
+/// clipped to the screen: what a GPU blends, a sixth less for the octagons), by the
+/// distance from the eye (under `NEAR`, under `MID`, beyond), and weighted by opacity.
 #[cfg(feature = "shot")]
 #[derive(Resource, Default, Clone, Copy)]
 pub(crate) struct Figures {
     pub particles: usize,
+    pub quads: usize,
     pub coverage: [f32; 3],
     pub weighted: f32,
 }
@@ -688,46 +911,6 @@ pub(crate) struct Figures {
 impl Figures {
     pub const NEAR: f32 = 3.0;
     pub const MID: f32 = 10.0;
-}
-
-#[cfg(feature = "shot")]
-fn figures(
-    spray: Res<Spray>,
-    cameras: Query<(&GlobalTransform, &Projection), With<Camera3d>>,
-    mut figures: ResMut<Figures>,
-) {
-    *figures = Figures {
-        particles: spray.particles.len(),
-        ..default()
-    };
-    let Ok((eye, Projection::Perspective(lens))) = cameras.single() else {
-        return;
-    };
-    let view = eye.affine().inverse();
-    let tan = (lens.fov / 2.0).tan();
-    let overlap =
-        |middle: f32, half: f32| ((middle + half).min(1.0) - (middle - half).max(-1.0)).max(0.0);
-    for p in &spray.particles {
-        let (size, alpha, _) = p.look();
-        let at = view.transform_point3(p.position);
-        let depth = -at.z;
-        if depth < lens.near {
-            continue;
-        }
-        let (height, width) = (depth * tan, depth * tan * lens.aspect_ratio);
-        let area = overlap(at.x / width, size / 2.0 / width)
-            * overlap(at.y / height, size / 2.0 / height)
-            / 4.0;
-        let band = if depth < Figures::NEAR {
-            0
-        } else if depth < Figures::MID {
-            1
-        } else {
-            2
-        };
-        figures.coverage[band] += area;
-        figures.weighted += area * alpha * p.color[3];
-    }
 }
 
 #[cfg(test)]
@@ -742,6 +925,29 @@ mod tests {
         assert!(rates(Surface::Field, 15.0, 0.0)[1] > 5.0);
         assert!(rates(Surface::Field, 5.0, 8.0)[1] > rates(Surface::Field, 5.0, 0.0)[1]);
         assert_eq!(rates(Surface::Dirt, 0.0, 0.0), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn thinned_puffs_cover_the_most_allowed_and_keep_their_opacity() {
+        let areas = [0.01, 0.05, 0.2, 0.5, 1.0, 1.0, 0.8];
+        assert_eq!(thinned_share(&areas, 10.0), f32::INFINITY);
+        let share = thinned_share(&areas, 2.0);
+        let covered: f32 = areas.iter().map(|a| a.min(share)).sum();
+        assert!((covered - 2.0).abs() < 1e-3, "{covered}");
+        assert!(share > 0.2 && share < 0.5, "{share}");
+        // On average over their ranks the weights kept are `kept`: as many layers drawn.
+        for keep in [0.05, 0.3, 0.7, 0.85, 0.99, 1.0] {
+            let n = 10_000;
+            let (mut kept, mut sum) = (0.0, 0.0);
+            for i in 0..n {
+                let (k, weight) = thinned(keep, (i as f32 + 0.5) / n as f32);
+                kept = k;
+                sum += weight / n as f32;
+            }
+            assert!((sum - kept).abs() < 1e-3, "{keep}: {sum} {kept}");
+        }
+        // Not thinned at all: every one whole.
+        assert_eq!(thinned(1.0, 0.999), (1.0, 1.0));
     }
 
     #[test]

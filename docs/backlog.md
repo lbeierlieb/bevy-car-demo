@@ -22,6 +22,9 @@ settled with the user.
 - Side-draft ("Slipstream"): a few percent of the drag at close quarters
   (`SIDE_MOST`), so held straight two cars side by side drift only centimetres
   together; the car in front pulled at its tail, half as much.
+- Tire smoke's bound on the GPU: `COVERAGE` screens a frame on each setting, picked from
+  shots on lavapipe, not measured on a real GPU; heavier smoke is thinned past it, a
+  little coarser ("Tire smoke and dirt" in the `visuals` skill).
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
@@ -377,7 +380,11 @@ Map, water, scenery:
   stream; a car's body doesn't push water (visuals skill, "Wading: wake, wet cars").
 - Wading: the wet look is one line per car, the windows and lamps never get wet, no
   drips while drying.
-- Tire smoke and dirt: soft particles, dirt left on the cars (`visuals` skill).
+- Tire smoke and dirt: soft particles (a puff is cut off hard where it meets the ground),
+  dirt left on the cars (`visuals` skill).
+- Tire smoke: drawn at the full render resolution with the scene's MSAA; a
+  lower-resolution pass for blended particles never tried (`visuals` skill, "Tire smoke
+  and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
 - Widebody fenders and rear flares have model pieces only on the Pipit and the Shrike; the other

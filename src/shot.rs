@@ -1685,13 +1685,14 @@ fn frame_times(time: Res<Time<Real>>, mut frame: Local<u32>, mut times: Local<Ve
     }
 }
 
-/// SMOKE="from,to": the spray's particles and the screens' worth of pixels their quads
-/// cover (`spray::Figures`) over those frames, logged at `to` as means a frame and the
-/// most in one ("SMOKE …").
+/// SMOKE="from,to": the spray's particles, the quads drawn and the screens' worth of
+/// pixels the puffs' quads cover (`spray::Figures`) over those frames, logged at `to` as
+/// means a frame and the most in one ("SMOKE …").
+#[allow(clippy::type_complexity)]
 fn smoke(
     figures: Res<crate::spray::Figures>,
     mut frame: Local<u32>,
-    mut sums: Local<(u32, f64, [f64; 3], f64, usize, f32)>,
+    mut sums: Local<(u32, f64, [f64; 3], f64, usize, f32, f64)>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("SMOKE") else {
@@ -1705,6 +1706,7 @@ fn smoke(
     let covered: f32 = figures.coverage.iter().sum();
     sums.0 += 1;
     sums.1 += figures.particles as f64;
+    sums.6 += figures.quads as f64;
     for (s, c) in sums.2.iter_mut().zip(figures.coverage) {
         *s += c as f64;
     }
@@ -1715,9 +1717,10 @@ fn smoke(
         let n = sums.0.max(1) as f64;
         let [near, mid, far] = sums.2.map(|s| s / n);
         warn!(
-            "SMOKE frames {from}..{to}: particles {:.0} a frame (most {}), screens covered {:.1} a frame (under {} m {near:.1}, under {} m {mid:.1}, beyond {far:.1}; most {:.1}), weighted by opacity {:.2}",
+            "SMOKE frames {from}..{to}: particles {:.0} a frame (most {}), drawn {:.0}, screens covered {:.1} a frame (under {} m {near:.1}, under {} m {mid:.1}, beyond {far:.1}; most {:.1}), weighted by opacity {:.2}",
             sums.1 / n,
             sums.4,
+            sums.6 / n,
             near + mid + far,
             crate::spray::Figures::NEAR,
             crate::spray::Figures::MID,
