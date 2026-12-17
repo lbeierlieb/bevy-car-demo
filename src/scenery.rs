@@ -1,8 +1,10 @@
 //! Streams the map's meshes: only chunks near the camera are built and kept on the GPU,
-//! so memory stays the same however big the map is. Each loaded chunk has a few meshes:
-//! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
-//! `wind::SwayMaterial`), the crops' canopy (`crops`), water, and the delineator posts
-//! along the roads (`delineators`, near the camera only).
+//! so memory stays the same however big the map is. Each loaded chunk has a mesh per
+//! `Layer` it has anything of: ground, road ribbons and their paint, objects (bridges,
+//! fences, things in the gardens), small and fine things, windows, solar panels, houses
+//! (simple and detailed, and the detailed ones' shadow casters), the delineator posts
+//! along the roads and their reflectors (`delineators`), trees (swaying in the wind,
+//! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
 //!
 //! Streaming (`stream`): chunks whose middle is within the view distance's reach
 //! (`ViewDistance::reach`) are built nearest first. A chunk's build (its meshes, several
@@ -11,14 +13,14 @@
 //! the web the page's Worker; the same code and messages), which keeps its own copy of
 //! the map and its own `Parts` (made again there as groups come and go) and hands each
 //! chunk's meshes back as arrays, `remote_in_flight` asked at a time; the main thread
-//! only spawns them, so driving never waits for one, and keeps no `Parts`. On the web
-//! without a Worker a chunk is built in the frame, within `BUILD_BUDGET` a frame (at
-//! least one). What a build reads is `Parts` (the map's clone: cheap, see
+//! only spawns them, so driving never waits for one, and keeps no `Parts`. Without a
+//! builder (the web without a Worker) a chunk is built in the frame, within
+//! `BUILD_BUDGET` a frame (at least one). What a build reads is `Parts` (the map's clone: cheap, see
 //! `Terrain::chunks_mut`).
 //!
 //! After a far move (a join, a race's start, a rescue, a shot's `PLACE`) every chunk
 //! missing within `NEAR_RING` of the camera is asked for at once, first, and
-//! the rest as above (without a Worker within `FILL_BUDGET` a frame) until nothing in
+//! the rest as above (without a builder within `FILL_BUDGET` a frame) until nothing in
 //! reach is missing (it logs "View at … filled"). The builder's chunks land
 //! `SPAWNS_A_FRAME` a frame, the nearest first, the near ring's as they come. It runs after the
 //! camera's move is propagated and before the asset events and visibility, so the new
@@ -51,19 +53,20 @@ pub mod worker;
 
 use worker::{Builders, FromWorker, Reply, ToWorker};
 
-/// On the web (chunks built in the frame), chunks are built nearest first each frame until
-/// this much time has gone (s), at least one: a chunk (about 100 m square) takes some 8 ms
-/// on average in the sandbox VM (`chunk_build_costs`), a village's up to about 15 ms, one
-/// in the fields less.
+/// Without a builder (chunks built in the frame: the web without a Worker), chunks are
+/// built nearest first each frame until this much time has gone (s), at least one: a
+/// chunk (about 100 m square) takes some 8 ms on average in the sandbox VM
+/// (`chunk_build_costs`), a village's up to about 15 ms, one in the fields less.
 const BUILD_BUDGET: f32 = 0.004;
 /// A chunk missing this near the camera (m, to the chunk's nearest point) means a far
 /// move (a join, a race's start, a rescue across the map): every chunk missing within it
-/// is built at once, whatever the budget, so there's never a hole near the car. Up to 4
-/// chunks (the camera near a corner), about 50 ms one after another; at 80 m it was 7
-/// chunks, 76 ms, and 150 m about 16, 100–180 ms.
+/// is asked of the builder at once, before the others, whatever `remote_in_flight` or the
+/// budget; no frame waits for them, they land as the builder hands them back (without a
+/// builder they're built in the frame). Up to 4 chunks (the camera near a corner); at
+/// 80 m it was 7, and at 150 m about 16.
 const NEAR_RING: f32 = 50.0;
-/// On the web, the budget while the view fills after a far move (s), until nothing within
-/// the load distance is missing.
+/// Without a builder, the budget while the view fills after a far move (s), until nothing
+/// within the load distance is missing.
 const FILL_BUDGET: f32 = 0.012;
 /// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
 /// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
@@ -719,8 +722,8 @@ fn stream(
             land(scenery, index);
         }
     }
-    // Then the others, nearest first, as many at a time as `in_flight` (on the web: within
-    // the budget, at least one a frame).
+    // Then the others, nearest first, as many at a time as `remote_in_flight` (without a
+    // builder: within the budget, at least one a frame).
     let mut started = 0;
     for &(index, _, _) in &wanted {
         if scenery.loaded[index].is_some() || scenery.building.contains_key(&index) {
