@@ -585,6 +585,15 @@ their numbers are there and in the tests that hold them, not here.
     `every_swap_drives`).
   - The R leaves the factory with the light sound deadening (user's decision), the
     rear wing, without a splitter (`TrimSpec::wing`: it spun the car lifting off at speed).
+  - **The R and the TT forgive as the 3.6 does** (the user's wish; their setup Claude's,
+    from `sim/spins.rs`): on the wide trims the tires are staggered further than the
+    3.6's (a narrower front, the widest rear there is), the large brakes put no more of
+    the braking on the rears than the small ones, and the TT's centre coupling is the
+    controlled one (`TrimSpec::centre`), pressed by the pedal but not pulled by the axles'
+    speeds. Less stagger, more of the braking on the rears or the reactive coupling (which
+    brakes the rears with the fronts) spin them turning in off the gas and lifting or
+    braking in fast bends, though their steady balance is the 3.6's.
+    Held by `the_wide_shrikes_forgive_a_person_as_the_3_6_does` (see "Handling").
 - **The N gearbox takes a K-series four** through `adapter-plate.k-to-n` (user's
   decision). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;

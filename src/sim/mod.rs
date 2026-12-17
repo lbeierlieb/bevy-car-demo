@@ -1335,6 +1335,8 @@ mod same_bits;
 #[cfg(test)]
 mod shifting;
 #[cfg(test)]
+mod spins;
+#[cfg(test)]
 mod wheel_loop;
 
 /// All-wheel drive as the factory builds it: the box with its reactive centre coupling.

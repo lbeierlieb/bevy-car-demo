@@ -31,6 +31,20 @@ bot that floors it in a circle and catches the slide.
   (the Shrike, rear-engined, spun at a third on the front and is stable at 39 %), and a
   splitter's ground effect, growing as the nose dips lifting off, takes grip from the
   rear's share at speed.
+- **Spins as a person meets them** (`sim/spins.rs`): drivers on keys, a stick and the
+  wheel through the real filter (`input::filter`), cold tires as well as warm, the
+  automatic in D, no traction control: turning in off the gas (`coast_turn_ins`),
+  lifting and braking in a steady bend with the wheel held (`pedal_steps`), and roads
+  followed with a reaction delay (`roads`: the motorway's fast bends and lane changes, a
+  time trial's slower bends). The steady balance and the bot above miss what these find:
+  a tail-heavy car whose rears run out before its fronts spins there though its
+  understeer gradient is fine. **Check a rear-engined car or a new trim of one with them.**
+  `the_wide_shrikes_forgive_a_person_as_the_3_6_does` holds the Shrike R and TT against
+  the 3.6. What moved it: the tires' stagger most; the brakes' balance and an all-wheel
+  drive's centre coupling braking in a bend (a coupling that pulls the axles together
+  brakes the driven rears with the fronts); not the engine braking (the dual-clutch in D
+  coasts in a high gear), the anti-roll bars nor the camber. A softer front bar or a
+  lower centre of mass made it worse.
 - Relaxation (`TireParams::relax`, `Corner::slips`): the low-speed damping works against
   the **unshortened** relaxation lengths; against the shortened ones it blows up on
   locked wheels. There is no slip floor (the steady `force` is for tests only).

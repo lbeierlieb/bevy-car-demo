@@ -2636,11 +2636,15 @@ fn shrike() -> Car {
         )
     };
     // The wide trims: widebody fenders, welded rear flares and the wide-track subframes,
-    // 20s on sport tires, the large brakes, a limited slip, the sport suspension.
+    // 20s on sport tires, the large brakes, a limited slip, the sport suspension. The
+    // tires staggered further than the 3.6's, the rears the widest there are: on 255/325s
+    // (less stagger than the 3.6's 235/305) the tail-heavy car's rears ran out of grip
+    // before the fronts, so turning in off the gas, or lifting or braking in a fast bend,
+    // spun it (`sim/spins.rs`).
     let wide = TrimSpec {
         wheels: [
-            wheel(20, 90, 255, 35, SPORT),
-            wheel(20, 110, 325, 30, SPORT),
+            wheel(20, 85, 245, 35, SPORT),
+            wheel(20, 110, 345, 30, SPORT),
         ],
         brakes: ["front-vented-large", "rear-vented-large"],
         limited_slip: true,
@@ -2660,13 +2664,16 @@ fn shrike() -> Car {
         ..wide.clone()
     };
     // The TT: the twin-turbo 3.7 driving all four wheels, the transaxle's output through
-    // the reactive coupling and a prop shaft forward to an open front differential.
+    // the controlled coupling (the reactive one, pulling the axles together braking, braked
+    // the rears with the fronts and spun it braking in a fast bend) and a prop shaft
+    // forward to an open front differential.
     let tt = TrimSpec {
         engine: "S37T".into(),
         name: "3.7 TT".into(),
         gearbox: Some(SHRIKE_AWD_DCT),
         final_drive: Some(3.15),
         awd: true,
+        centre: Some("centre.controlled"),
         spoiler: true,
         ..wide.clone()
     };
@@ -2694,9 +2701,11 @@ fn shrike() -> Car {
             track: [0.02, 0.05],
             rear: Linkage::Wishbone,
             mass: [34.0, 52.0],
-            arches: 60,
+            arches: 80,
         }),
-        // Rear-engined: the rears carry more of the braking than a front-engined car's.
+        // Rear-engined: the rears carry more of the braking than a front-engined car's, but
+        // the large ones (the wide trims') no more than the small: with more on the rears the
+        // wide cars spun braking in a fast bend near the grip.
         brakes: vec![
             (
                 "front-vented",
@@ -2720,7 +2729,7 @@ fn shrike() -> Car {
                 "rear-vented-large",
                 "Large vented rear disc brake, four-piston",
                 10.0,
-                brake(1300.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
+                brake(1100.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
             ),
         ],
         trims: vec![base, r, tt, manual],

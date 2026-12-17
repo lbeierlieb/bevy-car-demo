@@ -682,8 +682,12 @@ fn panel_slots(car: &Car, panel: Panel) -> Vec<SlotDef> {
 /// presses it with the pedal (floored, 40 % of the drive goes to the rear; cruising,
 /// little), and it sends torque back the more the fronts spin faster than the rears; the
 /// open centre splits evenly whatever the grip; the viscous one splits evenly and
-/// stiffens as one axle spins away.
-pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
+/// stiffens as one axle spins away. The controlled coupling (the Shrike 3.7 TT's) is
+/// pressed by the pedal as the reactive one but not by the axles' speeds, so lifting
+/// off and braking it lets the axles go their own ways: the reactive one's pull between
+/// them there braked a rear transaxle's driven rears with the fronts and spun the car
+/// braking in a fast bend.
+pub const CENTRES: [(&str, &str, f32, Differential); 4] = [
     (
         "centre.reactive",
         "Reactive centre coupling",
@@ -708,6 +712,16 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
             coupling: 60.0,
             limit: 600.0,
             preload: 0.0,
+        },
+    ),
+    (
+        "centre.controlled",
+        "Controlled centre coupling",
+        1.0,
+        Differential {
+            coupling: 0.0,
+            limit: 2500.0,
+            preload: 0.4,
         },
     ),
 ];
@@ -2145,6 +2159,9 @@ pub(super) struct TrimSpec {
     /// differential), a prop shaft (along the floor tunnel, welded in where the shell
     /// takes one as a kit), and the gearbox's stock centre coupling.
     pub(super) awd: bool,
+    /// The centre coupling its all-wheel-drive gearbox leaves the factory with (a
+    /// `CENTRES` id), where it isn't the gearbox's stock one.
+    pub(super) centre: Option<&'static str>,
     /// Wide from the factory: the wide-track subframes front and rear (`Car::wide`; the
     /// rear one's mount with an open differential and the drive shafts), widebody
     /// fenders, and the rear flares welded on.
@@ -2196,6 +2213,7 @@ impl TrimSpec {
             gearbox: None,
             final_drive: None,
             awd: false,
+            centre: None,
             wide: false,
             id: None,
             suspension: 0,
@@ -2447,13 +2465,17 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 block.slots[place] = Some(Item::new(catalogue, def, chassis.paint));
                 car = assemble(catalogue, Some(&car), &build, &parts).expect("a stock car");
             }
-            // The gearbox's own differential (the one `assemble` put in is open).
+            // The gearbox's own differential (the one `assemble` put in is open), and its
+            // centre coupling where the trim has another than the stock one.
             let gearbox =
                 crate::items::find_mut(catalogue, &mut car, Kind::Gearbox).expect("a gearbox");
             let holes = catalogue.defs[gearbox.def].slots.clone();
             for (slot, item) in holes.iter().zip(&mut gearbox.slots) {
                 if slot.kind == Kind::Differential {
                     *item = Some(differential.clone());
+                }
+                if let (Kind::Centre, Some(centre)) = (slot.kind, spec.centre) {
+                    *item = Some(made(centre));
                 }
             }
             trims.push(Trim {
