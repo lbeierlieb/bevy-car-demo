@@ -490,9 +490,10 @@ fn magic_formula(slip: f32, b: f32, c: f32, d: f32) -> f32 {
     d * maths::sin(c * maths::atan(b * slip))
 }
 
-/// Magic Formula stiffness `B` that puts the peak at `peak`: `C · atan(B · peak) = π/2`.
-fn stiffness_for_peak(peak: f32, c: f32) -> f32 {
-    maths::tan(FRAC_PI_2 / c) / peak
+/// Magic Formula stiffness `B` that puts the peak at `peak`: `C · atan(B · peak) = π/2`,
+/// from `C`'s `shape`, `tan(π/2 / C)` (`TireParams::shapes`).
+fn stiffness_for_peak(peak: f32, shape: f32) -> f32 {
+    shape / peak
 }
 
 impl TireParams {
@@ -644,7 +645,14 @@ impl TireParams {
     /// harder it's pumped up, and shorter as the tire saturates (the carcass carries the
     /// force, and past the peak the force no longer grows with the slip, so there's
     /// nothing more to build up: a sliding tire answers at once).
-    pub fn relaxation(&self, patch: &Patch, tread: &Tread, slips: [f32; 2]) -> Relaxation {
+    /// `shapes` is `self.shapes()`.
+    pub fn relaxation(
+        &self,
+        patch: &Patch,
+        tread: &Tread,
+        slips: [f32; 2],
+        shapes: [f32; 2],
+    ) -> Relaxation {
         let loaded = (patch.load() / self.nominal_load).clamp(0.25, 2.5).sqrt();
         let length = self.relaxation * loaded / self.inflated(self.pressure(tread));
         let carcass = [length * ALONG, length];
@@ -653,7 +661,7 @@ impl TireParams {
             (maths::cos(c * maths::atan(x)) / (1.0 + x * x)).max(SLIDING_LAG)
         };
         let compound = &self.compound;
-        let stiffness = self.stiffness(patch);
+        let stiffness = self.stiffness(patch, shapes);
         let across = maths::atan(slips[1]) - CAMBER_SLIP * patch.camber;
         Relaxation {
             lengths: [
@@ -665,13 +673,20 @@ impl TireParams {
         }
     }
 
-    /// The Magic Formula's stiffness `B` along and across with `patch` under the tire.
-    fn stiffness(&self, patch: &Patch) -> [f32; 2] {
-        let compound = &self.compound;
+    /// The Magic Formula's stiffness `B` along and across with `patch` under the tire, its
+    /// `shapes` given (`stiffness_for_peak`).
+    fn stiffness(&self, patch: &Patch, [long, lat]: [f32; 2]) -> [f32; 2] {
         [
-            stiffness_for_peak(compound.peak_ratio, compound.c_long),
-            stiffness_for_peak(self.peak_angle() * patch.peak, compound.c_lat),
+            stiffness_for_peak(self.compound.peak_ratio, long),
+            stiffness_for_peak(self.peak_angle() * patch.peak, lat),
         ]
+    }
+
+    /// The shapes along and across `stiffness_for_peak` takes: the compound's alone, so
+    /// worked out once for many steps.
+    pub fn shapes(&self) -> [f32; 2] {
+        let compound = &self.compound;
+        [compound.c_long, compound.c_lat].map(|c| maths::tan(FRAC_PI_2 / c))
     }
 
     /// Advances the slips the tire acts on, `slips` (the slip ratio, and the slip angle's
@@ -705,7 +720,12 @@ impl TireParams {
     pub fn force(&self, vx: f32, vy: f32, omega: f32, patch: &Patch) -> TireForce {
         let across = self.across(vy / vx.abs(), patch);
         let slip_ratio = (omega * self.radius - vx) / vx.abs();
-        self.force_at(slip_ratio, across, self.stiffness(patch), patch)
+        self.force_at(
+            slip_ratio,
+            across,
+            self.stiffness(patch, self.shapes()),
+            patch,
+        )
     }
 
     /// Tire forces acting on `slips` (see `relax`), the patch moving at (`vx` forward, `vy`
@@ -1194,7 +1214,7 @@ mod tests {
         let tread = Tread::default();
         let patch = tire.even_patch(tire.nominal_load, 1.0);
         let (vx, vy) = (20.0, 20.0 * 0.02);
-        let lengths = |slip: f32| tire.relaxation(&patch, &tread, [0.0, slip]);
+        let lengths = |slip: f32| tire.relaxation(&patch, &tread, [0.0, slip], tire.shapes());
         let length = lengths(0.0).lengths[1];
         assert!((length - RELAXATION).abs() < 1e-4, "{length}");
         // Rolled one relaxation length, it's taken up about two thirds of the slip.

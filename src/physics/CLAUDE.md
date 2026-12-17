@@ -52,6 +52,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `SEMI_TRAILING_SWEEP` is small on purpose: with much more the Bothy's inside rear
     locked braking hard in a turn. Springs stay tuned through each linkage's motion
     ratio.
+    A pose is split in two: the travel (`ArmGeometry::at`, the front view solved) and
+    the steer and placing (`placed`), so a substep's pose and its steering sweep share
+    one solve. What no pose changes (the arms' lengths, the caster's tangent: `Fixed`;
+    the tire's `TireParams::shapes`) is worked out once a chassis step (`Kept`), the
+    bushings' turn once a substep (`Give`'s `Turned`). Anything new a pose needs that
+    doesn't change with the travel or the steer goes there, never into `placed`.
   - **Caster** (`Chassis::caster`, the front only; `ArmGeometry::caster`, `kingpin_z`):
     the steering axis through the ball joints leans back, seen from the side only (the
     front-view linkage, its springs and roll centre are as without). Its foot sits where

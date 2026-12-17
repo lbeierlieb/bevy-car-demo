@@ -313,6 +313,7 @@ impl ArmGeometry {
 }
 
 /// Solved linkage in the 2D front-view plane.
+#[derive(Clone, Copy)]
 struct Solved {
     lower_ball: Vec2,
     upper_ball: Vec2,
@@ -331,24 +332,45 @@ impl ArmGeometry {
         (self.lower_ball - self.lower_pivot).to_angle()
     }
 
+    /// What its poses share at any travel and steer (`Fixed`).
+    fn fixed(&self) -> Fixed {
+        match self.linkage {
+            Linkage::Wishbone => Fixed {
+                lower_len: self.lower_pivot.distance(self.lower_ball),
+                upper_len: self.upper_pivot.distance(self.upper_ball),
+                upright_len: self.lower_ball.distance(self.upper_ball),
+                seat: 0.0,
+                lean: maths::tan(self.caster),
+            },
+            Linkage::Strut => Fixed {
+                lower_len: self.lower_pivot.distance(self.lower_ball),
+                upper_len: 0.0,
+                upright_len: 0.0,
+                seat: (self.upper_ball - self.lower_ball).length() * self.spring_arm_fraction,
+                lean: maths::tan(self.caster),
+            },
+            Linkage::Arm | Linkage::LiveAxle => Fixed::default(),
+        }
+    }
+
     /// The front-view linkage with the lower arm at `theta` (a wishbone's or a strut's).
-    fn solve(&self, theta: f32) -> Solved {
-        let lower_len = self.lower_pivot.distance(self.lower_ball);
-        let lower_ball = self.lower_pivot + Vec2::from_angle(theta) * lower_len;
+    fn solve(&self, theta: f32, f: &Fixed) -> Solved {
+        let lower_ball = self.lower_pivot + Vec2::from_angle(theta) * f.lower_len;
         let (upper_ball, upright_angle, spring_bottom) = match self.linkage {
             Linkage::Strut => {
                 // The strut runs from the ball joint through the fixed top mount.
                 let design = self.upper_ball - self.lower_ball;
                 let now = self.upper_ball - lower_ball;
-                let seat = design.length() * self.spring_arm_fraction;
                 let angle = design.angle_to(now);
-                (self.upper_ball, angle, lower_ball + now.normalize() * seat)
+                (
+                    self.upper_ball,
+                    angle,
+                    lower_ball + now.normalize() * f.seat,
+                )
             }
             _ => {
-                let upper_len = self.upper_pivot.distance(self.upper_ball);
-                let upright_len = self.lower_ball.distance(self.upper_ball);
                 let upper_ball =
-                    circle_intersection(lower_ball, upright_len, self.upper_pivot, upper_len);
+                    circle_intersection(lower_ball, f.upright_len, self.upper_pivot, f.upper_len);
                 let angle = (self.upper_ball - self.lower_ball).angle_to(upper_ball - lower_ball);
                 let bottom = self.lower_pivot.lerp(lower_ball, self.spring_arm_fraction);
                 (upper_ball, angle, bottom)
@@ -373,6 +395,28 @@ fn circle_intersection(a: Vec2, ra: f32, b: Vec2, rb: f32) -> Vec2 {
     let along = (ra * ra - rb * rb + d * d) / (2.0 * d);
     let across = (ra * ra - along * along).max(0.0).sqrt();
     a + dir * along - dir.perp() * across
+}
+
+/// What a linkage's poses share at any travel and steer, worked out once (a corner's
+/// substeps take it from `Kept`): a wishbone's arms' and upright's lengths, a strut's
+/// spring seat's distance from the ball joint, and the steering axis' lean (the caster's
+/// tangent). Nothing for an arm or a live axle.
+#[derive(Clone, Copy, Debug, Default)]
+struct Fixed {
+    lower_len: f32,
+    upper_len: f32,
+    upright_len: f32,
+    seat: f32,
+    lean: f32,
+}
+
+/// A corner's linkage at one travel, as poses at any steer share it (`ArmGeometry::at`):
+/// a wishbone's or a strut's front view solved; an arm's travel, a live axle's ends'.
+#[derive(Clone, Copy)]
+enum Travel {
+    Solved(Solved),
+    Arm(f32),
+    Axle(f32, f32),
 }
 
 /// The linkage placed in the chassis frame for one corner.
@@ -415,22 +459,45 @@ impl ArmGeometry {
     }
 }
 
+/// What a `Give` does to a pose on one side, worked out once for all the poses it's put
+/// on: the upright's turn, how far back it moves, and the camber it adds.
+#[derive(Clone, Copy)]
+struct Turned {
+    turn: Quat,
+    back: Vec3,
+    camber: f32,
+}
+
+impl Give {
+    /// What it does on the `side` (+1 right, -1 left): none when nothing gives.
+    fn on(&self, side: f32) -> Option<Turned> {
+        (*self != Give::default()).then(|| Turned {
+            turn: Quat::from_rotation_y(side * self.toe)
+                * Quat::from_rotation_z(-side * self.camber),
+            back: Vec3::Z * self.back,
+            camber: self.camber,
+        })
+    }
+}
+
 impl CornerPose {
     /// The pose with the upright where the bushings' `give` puts it, on the `side` (+1
     /// right, -1 left): turned about the hub (toe about the chassis' vertical, camber about
     /// its length) and moved back with its ball joints. The arms' inner ends stay.
-    pub fn given(mut self, give: Give, side: f32) -> Self {
-        if give == Give::default() {
+    pub fn given(self, give: Give, side: f32) -> Self {
+        self.turned(give.on(side))
+    }
+
+    /// `given` with the give's `Turned` worked out.
+    fn turned(mut self, turned: Option<Turned>) -> Self {
+        let Some(Turned { turn, back, camber }) = turned else {
             return self;
-        }
-        let turn =
-            Quat::from_rotation_y(side * give.toe) * Quat::from_rotation_z(-side * give.camber);
-        let back = Vec3::Z * give.back;
+        };
         self.upright = turn * self.upright;
         self.wheel_center += back;
         self.lower_ball += back;
         self.upper_ball += back;
-        self.camber += give.camber;
+        self.camber += camber;
         self
     }
 
@@ -587,14 +654,28 @@ impl ArmGeometry {
         side: f32,
         axle_z: f32,
     ) -> CornerPose {
+        let f = self.fixed();
+        self.placed(&self.at(theta, other, &f), steer, side, axle_z, &f)
+    }
+
+    /// The linkage at the travel `theta` (a live axle's other end at `other`), for poses
+    /// at any steer (`placed`).
+    fn at(&self, theta: f32, other: f32, f: &Fixed) -> Travel {
+        match self.linkage {
+            Linkage::Arm => Travel::Arm(theta),
+            Linkage::LiveAxle => Travel::Axle(theta, other),
+            Linkage::Wishbone | Linkage::Strut => Travel::Solved(self.solve(theta, f)),
+        }
+    }
+
+    /// The corner's pose at `travel`, steered by `steer` (see `pose_with`).
+    fn placed(&self, travel: &Travel, steer: f32, side: f32, axle_z: f32, f: &Fixed) -> CornerPose {
         let g = self;
-        if g.linkage == Linkage::Arm {
-            return g.arm_pose(theta, steer, side, axle_z);
-        }
-        if g.linkage == Linkage::LiveAxle {
-            return g.axle_pose(theta, other, steer, side, axle_z);
-        }
-        let l = g.solve(theta);
+        let l = match *travel {
+            Travel::Arm(theta) => return g.arm_pose(theta, steer, side, axle_z),
+            Travel::Axle(theta, other) => return g.axle_pose(theta, other, steer, side, axle_z),
+            Travel::Solved(l) => l,
+        };
         let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
         let camber = g.static_camber - l.upright_angle;
         // The upright pitches about the side view's centre as the wheel travels from the
@@ -606,7 +687,7 @@ impl ArmGeometry {
         // The ball joints on the steering axis, leaning back by the caster from the lower
         // one, `kingpin_z` behind the axle.
         let on_axis = |p: Vec2| {
-            let back = g.kingpin_z + (p.y - l.lower_ball.y) * maths::tan(g.caster);
+            let back = g.kingpin_z + (p.y - l.lower_ball.y) * f.lean;
             pitched(Vec3::new(side * p.x, p.y, axle_z + back))
         };
         let (lower_ball, upper_ball) = (on_axis(l.lower_ball), on_axis(l.upper_ball));
@@ -808,6 +889,8 @@ impl AxleSetup {
 /// The pose plus derivatives of the key points with respect to θ (by central differences).
 struct Derivatives {
     pose: CornerPose,
+    /// The linkage at the pose's travel (a live axle's other end where it is).
+    travel: Travel,
     center: Vec3,
     contact: Vec3,
     length: f32,
@@ -820,44 +903,52 @@ const EPS: f32 = 1e-4;
 
 impl Derivatives {
     fn at(axle: &AxleSetup, theta: f32, steer: f32, side: f32, axle_z: f32) -> Self {
-        Self::given(axle, theta, steer, side, axle_z, Give::default())
+        let f = axle.geometry.fixed();
+        Self::with(axle, theta, None, steer, side, axle_z, Give::default(), &f)
     }
 
-    /// With the bushings' `give`.
-    fn given(axle: &AxleSetup, theta: f32, steer: f32, side: f32, axle_z: f32, give: Give) -> Self {
-        let r = axle.tire.radius;
-        let pose = |t: f32| axle.geometry.pose(t, steer, side, axle_z).given(give, side);
-        let (pose, plus, minus) = (pose(theta), pose(theta + EPS), pose(theta - EPS));
-        Self {
-            center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
-            contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
-            length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
-            pitch: (plus.pitch - minus.pitch) / (2.0 * EPS),
-            pose,
-        }
-    }
-
-    /// A live axle's end's, its other end held at `other`, with the bushings' `give`.
+    /// With the bushings' `give`; a live axle's end's with its other end held at `other`,
+    /// or with none moving with it (the beam level, as `ArmGeometry::pose` has it).
     #[allow(clippy::too_many_arguments)]
     fn with(
         axle: &AxleSetup,
         theta: f32,
-        other: f32,
+        other: Option<f32>,
         steer: f32,
         side: f32,
         axle_z: f32,
         give: Give,
+        f: &Fixed,
     ) -> Self {
-        let r = axle.tire.radius;
-        let pose =
-            |t: f32| (axle.geometry.pose_with(t, other, steer, side, axle_z)).given(give, side);
+        let (g, r, turned) = (&axle.geometry, axle.tire.radius, give.on(side));
+        let at = |t: f32| g.at(t, other.unwrap_or(t), f);
+        let travel = at(theta);
+        let pose = |t: f32| g.placed(&at(t), steer, side, axle_z, f).turned(turned);
         let (plus, minus) = (pose(theta + EPS), pose(theta - EPS));
         Self {
             center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
             contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
             length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
             pitch: (plus.pitch - minus.pitch) / (2.0 * EPS),
-            pose: pose(theta),
+            pose: g.placed(&travel, steer, side, axle_z, f).turned(turned),
+            travel,
+        }
+    }
+}
+
+/// What a corner's substeps share, worked out once a chassis step from its `AxleSetup`:
+/// its linkage's `Fixed` and its tire's `TireParams::shapes` (a popped tire's are its
+/// own: `TireParams::flat` keeps the compound's shapes).
+pub struct Kept {
+    fixed: Fixed,
+    shapes: [f32; 2],
+}
+
+impl Kept {
+    pub fn of(axle: &AxleSetup) -> Self {
+        Self {
+            fixed: axle.geometry.fixed(),
+            shapes: axle.tire.shapes(),
         }
     }
 }
@@ -1048,11 +1139,13 @@ impl Corner {
     /// `near`'s, whose box holds every point it looks at), adding the force it exerts on the
     /// chassis (and the torque of that force about `chassis.position`) to `force`/`torque`.
     /// A live axle's end takes the other end (`partner`) as it was when the substep began.
+    /// `kept` is `Kept::of(axle)`.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         dt: f32,
         axle: &AxleSetup,
+        kept: &Kept,
         spring_rest_length: f32,
         chassis: &ChassisFrame,
         terrain: &Terrain,
@@ -1077,13 +1170,19 @@ impl Corner {
         let (theta, steer, side, z) = (self.theta, self.steer, self.side, self.axle_z);
         // The upright where the bushings have it under the tire's force so far.
         let give = axle.geometry.give(self.bushed);
-        let (d, coupling) = match partner {
-            Some(p) => (
-                Derivatives::with(axle, theta, p.theta, steer, side, z, give),
-                Some(Coupling::of(axle, theta, self.theta_dot, p, steer, side, z)),
-            ),
-            None => (Derivatives::given(axle, theta, steer, side, z, give), None),
-        };
+        let (g, f) = (&axle.geometry, &kept.fixed);
+        let d = Derivatives::with(
+            axle,
+            theta,
+            partner.map(|p| p.theta),
+            steer,
+            side,
+            z,
+            give,
+            f,
+        );
+        let coupling =
+            partner.map(|p| Coupling::of(axle, theta, self.theta_dot, p, steer, side, z));
         let pose = d.pose;
         let to_world = |p: Vec3| chassis.position + chassis.rotation * p;
 
@@ -1097,9 +1196,14 @@ impl Corner {
         }
         // A steered wheel's patch sweeps as it turns about the steering axis (its trail
         // behind where the axis meets the road).
+        // (The linkage at this travel as the pose has it; a live axle's beam level.)
         if self.steer_rate != 0.0 {
+            let travel = match d.travel {
+                Travel::Axle(theta, _) => Travel::Axle(theta, theta),
+                travel => travel,
+            };
             let at = |steer: f32| {
-                let pose = axle.geometry.pose(theta, steer, side, z);
+                let pose = g.placed(&travel, steer, side, z, f);
                 pose.contact_point(tire.radius)
             };
             let swept = (at(steer + EPS) - at(steer - EPS)) / (2.0 * EPS);
@@ -1144,7 +1248,7 @@ impl Corner {
             let (vx, vy) = (hub_velocity.dot(forward), hub_velocity.dot(right));
             // The carcass flexes and the patch takes up the slips as it rolls (all but the
             // slip ratio's the same at any spin).
-            let relaxation = tire.relaxation(&patch, &tread, self.slips);
+            let relaxation = tire.relaxation(&patch, &tread, self.slips, kept.shapes);
             let rolling = tire.rolling(self.slips, vx, vy, &relaxation, &patch, dt);
             let force = |omega| tire.rolled(&rolling, omega, &patch).1;
 
@@ -1413,7 +1517,7 @@ mod tests {
     #[test]
     fn solve_reproduces_design_pose() {
         let g = ArmGeometry::default();
-        let l = g.solve(g.design_angle());
+        let l = g.solve(g.design_angle(), &g.fixed());
         assert!(l.upper_ball.distance(g.upper_ball) < 1e-5);
         assert!(l.wheel_center.distance(g.wheel_center) < 1e-5);
         assert!(l.upright_angle.abs() < 1e-5);

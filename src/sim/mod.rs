@@ -11,7 +11,7 @@ use crate::physics::GRAVITY;
 use crate::physics::collision::{self, GROUND, OBSTACLE, Obb};
 use crate::physics::drivetrain::{self, Drive};
 use crate::physics::rigid_body::RigidBody;
-use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
+use crate::physics::suspension::{ChassisFrame, Corner, Kept, Linkage, Partner};
 use crate::terrain::{GroundNear, Terrain};
 
 pub mod slipstream;
@@ -227,6 +227,8 @@ pub fn step_car_in(
         let axle = setup.axle(front);
         axle.spring_rest_length(setup.corner_mass(front))
     });
+    // What each corner's substeps share.
+    let kept = setup.corners.each_ref().map(Kept::of);
     // Where the body is as each substep begins (moving at constant velocity).
     let frames: [(Vec3, Quat); SUBSTEPS] = std::array::from_fn(|k| body.extrapolate(k as f32 * h));
     // What each wheel can stand on this step: its lookups go through these.
@@ -264,13 +266,16 @@ pub fn step_car_in(
                 valving: setup.corners[i ^ 1].valving,
             })
         });
-        for (((corner, partner), axle), ground) in
-            (corners.iter_mut().zip(partners).zip(&setup.corners)).zip(&grounds)
+        for ((((corner, partner), axle), ground), kept) in
+            (corners.iter_mut().zip(partners).zip(&setup.corners))
+                .zip(&grounds)
+                .zip(&kept)
         {
             let rest_length = rest_length[usize::from(!corner.front)];
             corner.step(
                 h,
                 axle,
+                kept,
                 rest_length,
                 &frame,
                 terrain,
