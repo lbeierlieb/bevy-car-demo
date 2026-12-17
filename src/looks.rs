@@ -12,6 +12,8 @@ use crate::car::{Car, CarSetup, sync_transforms};
 use crate::chassis::CarBuild;
 use crate::items::Item;
 use crate::physics::collision::Obb;
+use crate::physics::engine::families::Layout;
+use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::suspension::{ArmGeometry, CornerPose};
 
 pub struct LooksPlugin;
@@ -66,21 +68,29 @@ pub struct AxleLooks {
 
 impl Looks {
     pub fn of(setup: &CarSetup) -> Self {
+        Self {
+            build: setup.build.clone(),
+            car: setup.car.clone(),
+            body_offset: setup.body_offset,
+            axles: Self::axles_of(setup),
+            engine: EngineCharacter::of(&setup.engine),
+            hull: setup.hull,
+            mass: Self::mass_of(setup),
+            inertia: setup.inertia,
+        }
+    }
+
+    fn axles_of(setup: &CarSetup) -> [AxleLooks; 2] {
         let axle = |front: bool| AxleLooks {
             geometry: setup.axle(front).geometry,
             z: if front { setup.front_z } else { setup.rear_z },
             radius: setup.axle(front).tire.radius,
         };
-        Self {
-            build: setup.build.clone(),
-            car: setup.car.clone(),
-            body_offset: setup.body_offset,
-            axles: [axle(true), axle(false)],
-            engine: EngineCharacter::of(&setup.engine),
-            hull: setup.hull,
-            mass: setup.mass_with(setup.tank.litres / 2.0),
-            inertia: setup.inertia,
-        }
+        [axle(true), axle(false)]
+    }
+
+    fn mass_of(setup: &CarSetup) -> f32 {
+        setup.mass_with(setup.tank.litres / 2.0)
     }
 
     /// The pose of `corner` (front left, front right, rear left, rear right) as `wheels`
@@ -291,7 +301,41 @@ impl Moving {
     }
 }
 
-/// Every simulated car shows what it's like and how it moves.
+/// What a simulated car's `Looks` were made of that they don't hold themselves: its
+/// engine's hardware and layout (the sound's `EngineCharacter` is worked out from them).
+#[derive(Component)]
+pub struct LooksMadeOf {
+    hardware: EngineHardware,
+    layout: Layout,
+}
+
+impl LooksMadeOf {
+    fn of(setup: &CarSetup) -> Self {
+        Self {
+            hardware: setup.engine.build.hardware.clone(),
+            layout: setup.engine.parts.family().layout,
+        }
+    }
+
+    /// Whether `looks`, made with these, are still what `Looks::of(setup)` makes: every
+    /// field it reads compared, nothing made (a retune, a swap, wear or a part fitted
+    /// that changes any of it shows).
+    fn still(&self, looks: &Looks, setup: &CarSetup) -> bool {
+        let engine = &setup.engine;
+        self.hardware == engine.build.hardware
+            && self.layout == engine.parts.family().layout
+            && looks.build == setup.build
+            && looks.car == setup.car
+            && looks.body_offset == setup.body_offset
+            && looks.axles == Looks::axles_of(setup)
+            && looks.hull == setup.hull
+            && looks.mass == Looks::mass_of(setup)
+            && looks.inertia == setup.inertia
+    }
+}
+
+/// Every simulated car shows what it's like and how it moves. Its `Looks` are made again
+/// only when what they're made of changed (`LooksMadeOf::still`).
 #[allow(clippy::type_complexity)]
 pub fn show_cars(
     mut commands: Commands,
@@ -301,12 +345,25 @@ pub fn show_cars(
         Option<&mut Looks>,
         Option<&mut Motion>,
         Option<&mut Moving>,
+        Option<&mut LooksMadeOf>,
     )>,
 ) {
-    for (entity, car, looks, motion, moving) in &mut cars {
+    for (entity, car, looks, motion, moving, made) in &mut cars {
         match (looks, motion, moving) {
             (Some(mut looks), Some(mut motion), Some(mut moving)) => {
-                looks.set_if_neq(Looks::of(&car.setup));
+                match made {
+                    Some(made) if made.still(&looks, &car.setup) => {}
+                    Some(mut made) => {
+                        looks.set_if_neq(Looks::of(&car.setup));
+                        *made = LooksMadeOf::of(&car.setup);
+                    }
+                    None => {
+                        looks.set_if_neq(Looks::of(&car.setup));
+                        commands
+                            .entity(entity)
+                            .try_insert(LooksMadeOf::of(&car.setup));
+                    }
+                }
                 *motion = Motion::of(car);
                 *moving = Moving::of(car);
             }
@@ -315,6 +372,7 @@ pub fn show_cars(
                     Looks::of(&car.setup),
                     Motion::of(car),
                     Moving::of(car),
+                    LooksMadeOf::of(&car.setup),
                 ));
             }
         }
@@ -345,6 +403,31 @@ mod tests {
 
     fn shift(car: &Car, shift: i8) -> DriverInput {
         DriverInput::for_car(car).shifting(shift)
+    }
+
+    /// A car's looks are made again when anything they're made of changes, and only then.
+    #[test]
+    fn looks_are_made_again_when_what_they_are_made_of_changes() {
+        let setup = standing("harlow.5-0").setup;
+        let (looks, made) = (Looks::of(&setup), LooksMadeOf::of(&setup));
+        assert!(made.still(&looks, &setup));
+        type Change = fn(&mut CarSetup);
+        let changes: [(&str, Change); 6] = [
+            ("paint", |s| s.build.paint += 1),
+            ("exhaust", |s| {
+                s.engine.build.hardware.exhaust.pipe_area *= 1.2;
+            }),
+            ("turbo", |s| s.engine.build.hardware.turbo = None),
+            ("tank", |s| s.tank.litres += 10.0),
+            ("tires", |s| s.front.tire.radius += 0.01),
+            ("hull", |s| s.hull.half.x += 0.01),
+        ];
+        for (what, change) in changes {
+            let mut changed = setup.clone();
+            change(&mut changed);
+            let differs = Looks::of(&changed) != looks;
+            assert_eq!(made.still(&looks, &changed), !differs, "{what}");
+        }
     }
 
     #[test]
