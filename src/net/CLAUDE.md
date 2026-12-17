@@ -113,8 +113,7 @@ parameters, purchases).
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a
   differing state and drives the kept steps after it again, meeting the remote cars as of
   each step (`others_at`, `meet_again`), and in their wakes as the step started
-  (`wakes_at`: as of the step before, as `find_wakes` fills `sim::Wakes` for `simulate`
-  and the server's `step_shadows` collects them; drafting makes small corrections, mm).
+  (`wakes_at`; see "Drafting").
   A move is taken up whatever step it's for and
   isn't a correction. No reconciling while `away` (a shop's scene) unless moved: there
   the game's car may differ from the server's on purpose (the dyno's rollers, a shop's
@@ -235,14 +234,12 @@ joins the server its page came from. Joining streams the server's map (see "The
 server's map").
 
 - **Local play is a server on this machine** (user's decision; bundles shipping the
-  server, a small web server and a launcher are in the backlog): `tools/dev/run-local.sh`
-  (see "Sandbox workflow" in the root note) and the screenshots start one with
-  `tools/dev/local-server.sh` (the map split once per fingerprint into
-  `target/local-map`, python's `http.server` over it, the server with `--map-url
-  http://127.0.0.1:<port>/map` and `--alone`: one player, kept as the SQLite file's
-  default user). `CAR_SIM_JOIN=host:port` makes the game join at once (`online.rs`);
-  the throwaway certificate needs `CAR_SIM_INSECURE=1`. The scripts stop both by PID,
-  after letting the server save a player who just left.
+  server, a small web server and a launcher are in the backlog): see "Playing locally"
+  in the root note's "Sandbox workflow". The net side of it: `tools/dev/local-server.sh`
+  runs the server with `--map-url http://127.0.0.1:<port>/map` and `--alone` (one
+  player, the SQLite file's default user); `CAR_SIM_JOIN=host:port` makes the game join
+  at once (`online.rs`), the throwaway certificate needing `CAR_SIM_INSECURE=1`; the
+  scripts stop both by PID, after letting the server save a player who just left.
 - **Leaving** (user's decision: the central menu's Quit goes back to the start menu with
   the server selection, natively and on the web; natively the start menu's "Quit game"
   closes the game). Every way off a server is `client::leave`, which runs the
