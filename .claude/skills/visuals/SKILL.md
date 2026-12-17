@@ -319,16 +319,22 @@ chase view. Knobs at the top of the file.
   picture, and such a car isn't posed, drawn or in the shadows (bevy judges a range
   from the camera for the sun's cascades too, which end well short of the fog). The
   server sends cars much further out. Something new drawn per car takes it too.
-- Another car's small parts (arms, uprights, coilovers, spokes, the flat tire:
-  `PartKind::small`; a rig's spokes) are drawn only within `PARTS_RANGE` of the camera
-  (an abrupt `VisibilityRange`; popping is fine, user's decision); our own car's always.
-  Every close view (chase, driver's seat, shops' scenes, watching) is well within: keep
-  it so for a new one. A part of another car (or rig) that no view saw last frame isn't
-  posed (`stale`) until one does, showing its old pose for that one frame.
+- Another car's small parts (arms, uprights, coilovers, spokes: `PartKind::small`; a
+  rig's spokes) are drawn only within `PARTS_RANGE` of the camera (an abrupt
+  `VisibilityRange`; popping is fine, user's decision); our own car's always. Every
+  close view (chase, driver's seat, shops' scenes, watching) is well within: keep it so
+  for a new one. A part of another car (or rig) that no view saw last frame isn't posed
+  (`stale`) until one does, showing its old pose for that one frame.
+- A car's small parts exist only near (`near_parts`, from what `SmallParts` keeps of
+  its corners): spawned within `PARTS_RANGE` and `PARTS_AHEAD`, despawned beyond it and
+  `PARTS_GONE` (so a car at the edge isn't spawned anew every frame); our own car's
+  always. Bevy propagates a hidden entity's transform all the same, so far cars' parts
+  cost every frame while they existed. A rig's spokes are always there (few rigs).
+- A popped tire is the tire's own entity with the flat mesh (`Part::flat`, swapped by
+  `pose_parts`), unspun.
 - What a moving car still costs every frame: its other meshes (body, lamps, tires,
-  rims) moved, so extracted and prepared again, and its hidden parts' transforms
-  propagated (bevy does that whatever the visibility). Count them with the shots'
-  `MESHES`.
+  rims) moved, so extracted and prepared again, and near, its small parts. Count them
+  with the shots' `MESHES`.
 
 ## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
 
