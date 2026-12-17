@@ -127,6 +127,12 @@ pub fn save<T: Snapshot>(value: &T) -> Vec<u8> {
     out
 }
 
+/// Saves `value` into `out`, in place of what was in it (its room kept): `save`'s bytes.
+pub fn save_into<T: Snapshot>(value: &T, out: &mut Vec<u8>) {
+    out.clear();
+    value.save(out);
+}
+
 /// An `f32` that may be infinite, exactly as it is.
 pub fn save_unbounded(x: f32, out: &mut Vec<u8>) {
     out.extend_from_slice(&x.to_le_bytes());

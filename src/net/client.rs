@@ -1842,13 +1842,14 @@ fn find_wakes(
     if step.input.away {
         return;
     }
-    wakes.0.extend(wakes_at(&connection, last));
+    wakes_at(&connection, last, &mut wakes.0);
 }
 
 /// The cars whose wakes our car meets in our step `step`, as the server has them for it
 /// (see `drafting`): the states it sent us `drafting::DELAY` steps before, as they came.
-pub(super) fn wakes_at(connection: &Connection, step: u32) -> Vec<(RigidBody, Obb)> {
-    connection.wakes.at(step, connection.car)
+/// Into `out`, in place of what was in it.
+pub(super) fn wakes_at(connection: &Connection, step: u32, out: &mut Vec<(RigidBody, Obb)>) {
+    connection.wakes.at_into(step, connection.car, out);
 }
 
 /// How a car moves at some moment.
@@ -2287,19 +2288,18 @@ fn push_off(car: &mut Car, others: &[(CarId, RigidBody, Obb)], dt: f32) -> Vec<T
 
 /// The remote cars our car runs into in our step `step` (not ghosts), where they are as
 /// of it: for driving steps again (`predict::reconcile`), as they were driven the first
-/// time.
+/// time. Into `out`, in place of what was in it.
 pub(super) fn others_at(
     connection: &Connection,
-    step: u32,
-    heard: f64,
+    (step, heard): (u32, f64),
     remote: &SolidCars,
-) -> Vec<(CarId, RigidBody, Obb)> {
-    (remote.iter())
-        .filter_map(|(car, bulk)| {
-            let body = car.body_at(connection, bulk, step, heard)?;
-            Some((car.id, body, bulk.hull))
-        })
-        .collect()
+    out: &mut Vec<(CarId, RigidBody, Obb)>,
+) {
+    out.clear();
+    out.extend(remote.iter().filter_map(|(car, bulk)| {
+        let body = car.body_at(connection, bulk, step, heard)?;
+        Some((car.id, body, bulk.hull))
+    }));
 }
 
 /// What stands for a train among the remote cars (`push_off`): no car has it, so no

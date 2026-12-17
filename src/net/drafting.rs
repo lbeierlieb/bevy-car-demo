@@ -85,8 +85,16 @@ impl Wakes {
     /// state last kept `DELAY` to `DELAY + STALE` steps before, carried on straight to the
     /// step's start (the end of the step before).
     pub fn at(&self, step: u32, own: Option<CarId>) -> Vec<(RigidBody, Obb)> {
+        let mut out = Vec::new();
+        self.at_into(step, own, &mut out);
+        out
+    }
+
+    /// `at` into `out`, in place of what was in it (its room kept).
+    pub fn at_into(&self, step: u32, own: Option<CarId>, out: &mut Vec<(RigidBody, Obb)>) {
+        out.clear();
         let window = DELAY as i32..(DELAY + STALE) as i32;
-        (self.cars.iter())
+        let wakes = (self.cars.iter())
             .filter(|&(&car, _)| Some(car) != own)
             .filter_map(|(_, kept)| {
                 let (back, wake) = (kept.iter().rev())
@@ -102,8 +110,8 @@ impl Wakes {
                 );
                 body.velocity = wake.velocity;
                 Some((body, wake.hull))
-            })
-            .collect()
+            });
+        out.extend(wakes);
     }
 
     pub fn clear(&mut self) {

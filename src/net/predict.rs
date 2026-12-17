@@ -200,8 +200,15 @@ pub fn note_step(
     let Ok(car) = cars.single_mut() else {
         return;
     };
-    let state = snapshot::save(&*car);
     let prediction = &mut *prediction;
+    // (Into the oldest's bytes, once there are as many as are kept.)
+    let mut state = Vec::new();
+    if prediction.history.len() >= KEPT
+        && let Some((.., oldest)) = prediction.history.pop_front()
+    {
+        state = oldest;
+    }
+    snapshot::save_into(&*car, &mut state);
     prediction.history.push_back((step.step, step.input, state));
     while prediction.history.len() > KEPT {
         prediction.history.pop_front();
@@ -224,9 +231,10 @@ pub fn reconcile(
     (terrain, time, fixed): (Res<Terrain>, Res<Time<Real>>, Res<Time<Fixed>>),
     (mut correction, barriers): (Option<ResMut<Correction>>, Res<crate::sim::Barriers>),
     (mut cars, remote): (Query<(&mut Car, Has<Ghost>)>, SolidCars),
-    (railway, rings): (
+    (railway, rings, mut scratch): (
         Option<Res<crate::rail::Railway>>,
         Option<Res<super::map_stream::Rings>>,
+        Local<Replaying>,
     ),
 ) {
     let prediction = &mut *prediction;
@@ -371,19 +379,21 @@ pub fn reconcile(
         let air = if ghost || input.away {
             crate::sim::Air::CLEAR
         } else {
-            let wakes = wakes_at(&connection, *step);
+            let wakes = &mut scratch.wakes;
+            wakes_at(&connection, *step, wakes);
             let others = wakes.iter().map(|(body, hull)| (body, hull));
             crate::sim::slipstream::air((&car.body, &car.setup.hull), others)
         };
         crate::sim::step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {
-            let mut others = others_at(&connection, *step, heard, &remote);
+            let others = &mut scratch.others;
+            others_at(&connection, (*step, heard), &remote, others);
             if let Some(railway) = railway.as_deref() {
                 others.extend(trains_at(&connection, &terrain, railway, *step));
             }
-            meet_again(&mut car, &others);
+            meet_again(&mut car, others);
         }
-        *kept = snapshot::save(&*car);
+        snapshot::save_into(&*car, kept);
     }
     car.knocks = knocks;
     if let Some(correction) = correction.as_deref_mut() {
@@ -395,6 +405,20 @@ pub fn reconcile(
         report.corrected += 1;
         report.farthest = report.farthest.max(was.distance(car.body.position));
     }
+}
+
+/// What the steps driven again meet, kept from one to the next (their room reused).
+#[derive(Default)]
+pub struct Replaying {
+    wakes: Vec<(
+        crate::physics::rigid_body::RigidBody,
+        crate::physics::collision::Obb,
+    )>,
+    others: Vec<(
+        super::protocol::CarId,
+        crate::physics::rigid_body::RigidBody,
+        crate::physics::collision::Obb,
+    )>,
 }
 
 /// Our `inputs` (by step, as sent) after the server's state's `step`, to drive on from it
