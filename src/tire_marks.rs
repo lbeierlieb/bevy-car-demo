@@ -35,6 +35,7 @@ use bevy::shader::ShaderRef;
 
 use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving};
+use crate::maths::smoothstep;
 use crate::physics::surface::Surface;
 use crate::spray::{WheelTrack, tread};
 use crate::terrain::{Ground, Terrain};
@@ -146,11 +147,6 @@ pub fn fade(age: f32) -> f32 {
 fn age(now: f32, birth: f32, wrap: f32) -> f32 {
     let age = now - birth;
     if age < 0.0 { age + wrap } else { age }
-}
-
-fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// How opaque a wheel sliding at `slip` (m/s) over `surface` lays its mark (0: none).

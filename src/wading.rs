@@ -11,6 +11,7 @@
 use bevy::prelude::*;
 
 use crate::looks::{Looks, Motion};
+use crate::maths::smoothstep;
 use crate::terrain::Terrain;
 
 /// Cars farther from the camera (m) aren't looked at: they only dry, and throw nothing
@@ -91,11 +92,6 @@ pub struct Wade {
     pub line: f32,
     /// Where it was drawn the frame before (none: not looked at).
     last: Option<Vec3>,
-}
-
-fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// How hard a wheel going in at `speed` (m/s) into water `depth` deep (m) splashes

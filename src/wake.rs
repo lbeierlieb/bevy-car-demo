@@ -28,6 +28,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::graphics::{Buildings as Detail, Graphics, Particles};
 use crate::looks::Looks;
+use crate::maths::smoothstep;
+use crate::spray::{Xorshift, noise};
 use crate::wading::{WET, Wade, wake};
 
 /// The most churn patches at once, for each particle setting (low, high).
@@ -136,24 +138,10 @@ struct Wakes {
     bows: Vec<Bow>,
     /// Per car and wheel, patches owed but not yet left (fractions carry over).
     owed: HashMap<Entity, [f32; 4]>,
-    seed: u32,
+    dice: Xorshift,
 }
 
 impl Wakes {
-    /// A number in 0..1 (xorshift).
-    fn random(&mut self) -> f32 {
-        let mut x = self.seed.max(1);
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.seed = x;
-        (x >> 8) as f32 / (1 << 24) as f32
-    }
-
-    fn signed(&mut self) -> f32 {
-        self.random() * 2.0 - 1.0
-    }
-
     /// The ribbon `owner` is leaving, a new one if it has none.
     fn ribbon(&mut self, owner: (Entity, usize)) -> &mut Ribbon {
         let found = self.ribbons.iter().position(|r| r.owner == Some(owner));
@@ -207,22 +195,12 @@ fn setup(
     ));
 }
 
-/// Value noise on a lattice of `cells`, wrapping.
-fn noise(x: f32, y: f32, cells: u32) -> f32 {
-    crate::spray::noise(x, y, cells)
-}
-
-fn smooth(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Lace: thin bright strands of foam with holes between, in 0..1 (tiles over 0..1).
 fn lace(u: f32, v: f32) -> f32 {
     let n = 0.5 * noise(u, v, 4) + 0.3 * noise(u + 0.37, v + 0.71, 8) + 0.2 * noise(u, v, 16);
     // Where the noise is near its middle: strands round the cells.
     let strands = 1.0 - ((n - 0.5).abs() / 0.12).min(1.0);
-    let flecks = smooth(0.62, 0.75, noise(u + 0.13, v + 0.29, 16));
+    let flecks = smoothstep((0.62, 0.75), noise(u + 0.13, v + 0.29, 16));
     (0.35 + 0.65 * strands.max(flecks)).clamp(0.0, 1.0)
 }
 
@@ -240,7 +218,8 @@ fn texture() -> Image {
                 let r = ((u - 0.5).hypot(v - 0.5) * 2.0).min(1.0);
                 // A ragged edge: the lace eats into it.
                 let falloff = (1.0 - r).max(0.0).powf(0.8);
-                (lace(u, v) * smooth(0.0, 0.5, falloff - 0.25 * noise(u, v, 8))).clamp(0.0, 1.0)
+                (lace(u, v) * smoothstep((0.0, 0.5), falloff - 0.25 * noise(u, v, 8)))
+                    .clamp(0.0, 1.0)
             };
             data.extend_from_slice(&[255, 255, 255, (alpha * 255.0).round() as u8]);
         }
@@ -352,17 +331,17 @@ fn emit(
                     if wakes.patches.len() >= most {
                         break;
                     }
-                    let angle = TAU * (i as f32 + wakes.random()) / ring as f32;
+                    let angle = TAU * (i as f32 + wakes.dice.random()) / ring as f32;
                     let out = Vec3::new(angle.cos(), 0.0, angle.sin());
                     let patch = Patch {
                         position: wheel.at + out * 0.3,
                         velocity: out * (1.0 + 2.5 * wheel.splash)
                             + wade.velocity.with_y(0.0) * 0.3,
                         age: 0.0,
-                        life: 1.2 + 0.8 * wakes.random(),
+                        life: 1.2 + 0.8 * wakes.dice.random(),
                         size: (0.3, 0.8 + 0.6 * wheel.splash),
-                        angle: wakes.random() * TAU,
-                        turn: wakes.signed() * 0.3,
+                        angle: wakes.dice.random() * TAU,
+                        turn: wakes.dice.signed() * 0.3,
                         alpha: 0.4 + 0.4 * wheel.splash,
                     };
                     wakes.patches.push(patch);
@@ -378,17 +357,21 @@ fn emit(
                     continue;
                 }
                 // Spread along the way it went this frame.
-                let back = ahead * (speed * dt * wakes.random() + 0.15);
-                let aside = side * (half * wakes.signed() + 0.2 * wakes.random());
-                let jitter = Vec3::new(wakes.signed(), 0.0, wakes.signed()) * 0.1;
+                let back = ahead * (speed * dt * wakes.dice.random() + 0.15);
+                let aside = side * (half * wakes.dice.signed() + 0.2 * wakes.dice.random());
+                let jitter = Vec3::new(wakes.dice.signed(), 0.0, wakes.dice.signed()) * 0.1;
                 let patch = Patch {
                     position: wheel.at + aside - back,
-                    velocity: ahead * speed * 0.15 + side * out * 0.3 * wakes.random() + jitter,
+                    velocity: ahead * speed * 0.15
+                        + side * out * 0.3 * wakes.dice.random()
+                        + jitter,
                     age: 0.0,
-                    life: LIFE * (0.75 + 0.5 * wakes.random()) * if simple { 0.7 } else { 1.0 },
+                    life: LIFE
+                        * (0.75 + 0.5 * wakes.dice.random())
+                        * if simple { 0.7 } else { 1.0 },
                     size: (0.3, 0.6 + 0.5 * strength),
-                    angle: wakes.random() * TAU,
-                    turn: wakes.signed() * 0.1,
+                    angle: wakes.dice.random() * TAU,
+                    turn: wakes.dice.signed() * 0.1,
                     alpha: (0.15 + 0.4 * strength).min(0.6),
                 };
                 wakes.patches.push(patch);

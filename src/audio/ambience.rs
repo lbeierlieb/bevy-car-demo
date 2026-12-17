@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
+use crate::maths::smoothstep;
 use crate::terrain::format::class::{FARMLAND, FOREST, MEADOW, RESIDENTIAL, SCRUB, WATER};
 use crate::terrain::stream::{Following, List};
 use crate::terrain::{RoadClass, Terrain};
@@ -415,12 +416,6 @@ pub(super) struct Layers {
     pub hum: f32,
 }
 
-/// Smooth step from 0 at `from` to 1 at `to`.
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// The layers for what's around, as dark as it is (`grade::Darkness`: 0 day, 1 night).
 fn layers(around: &Around, darkness: f32) -> Layers {
     let woods = (around.forest + 0.5 * around.scrub).min(1.0);
@@ -431,8 +426,8 @@ fn layers(around: &Around, darkness: f32) -> Layers {
         * (1.0 + 0.6 * high);
     // Birds in the woods and in the gardens; larks over open fields and meadows.
     // By day; crickets at night, in the grass but not in the woods nor in villages.
-    let day = 1.0 - smoothstep(DUSK.0, DUSK.1, darkness);
-    let night = smoothstep(NIGHT.0, NIGHT.1, darkness);
+    let day = 1.0 - smoothstep(DUSK, darkness);
+    let night = smoothstep(NIGHT, darkness);
     let birds = (woods + 0.4 * around.built).min(1.0) * day;
     let open = (1.0 - woods) * (1.0 - around.village);
     let larks = (around.field + around.meadow) * open * day;

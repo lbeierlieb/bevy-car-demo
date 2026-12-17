@@ -135,3 +135,10 @@ pub fn hypot<T: Float>(x: T, y: T) -> T {
 pub fn sin_cos<T: Float>(x: T) -> (T, T) {
     x.sin_cos()
 }
+
+/// Hermite's smooth step: 0 at `from`, 1 at `to`, eased between (plain arithmetic, the
+/// same everywhere).
+pub fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}

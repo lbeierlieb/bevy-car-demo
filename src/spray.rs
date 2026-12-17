@@ -29,6 +29,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving, WheelMotion};
+use crate::maths::smoothstep;
 use crate::physics::G;
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
@@ -139,27 +140,33 @@ struct Track {
 struct Spray {
     particles: Vec<Particle>,
     tracks: HashMap<Entity, Track>,
-    seed: u32,
+    dice: Xorshift,
 }
 
-impl Spray {
-    /// A number in 0..1 (xorshift).
-    fn random(&mut self) -> f32 {
-        let mut x = self.seed.max(1);
+/// Numbers at random for the look of things (xorshift; also the wakes').
+#[derive(Default)]
+pub(crate) struct Xorshift(u32);
+
+impl Xorshift {
+    /// A number in 0..1.
+    pub(crate) fn random(&mut self) -> f32 {
+        let mut x = self.0.max(1);
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
-        self.seed = x;
+        self.0 = x;
         (x >> 8) as f32 / (1 << 24) as f32
     }
 
     /// A number in -1..1.
-    fn signed(&mut self) -> f32 {
+    pub(crate) fn signed(&mut self) -> f32 {
         self.random() * 2.0 - 1.0
     }
+}
 
+impl Spray {
     fn around(&mut self, spread: f32) -> Vec3 {
-        Vec3::new(self.signed(), self.signed(), self.signed()) * spread
+        Vec3::new(self.dice.signed(), self.dice.signed(), self.dice.signed()) * spread
     }
 }
 
@@ -258,11 +265,6 @@ fn texture() -> Image {
     )
 }
 
-fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Linear colour from sRGB bytes.
 fn rgb(r: u8, g: u8, b: u8, alpha: f32) -> [f32; 4] {
     let c = Color::srgb_u8(r, g, b).to_linear();
@@ -299,10 +301,10 @@ fn particle(
     slip: Vec3,
     up: Vec3,
 ) -> Particle {
-    let shade = 0.85 + 0.3 * spray.random();
+    let shade = 0.85 + 0.3 * spray.dice.random();
     let tint = |c: [f32; 4]| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]];
-    let angle = spray.random() * TAU;
-    let turn = spray.signed() * 0.6;
+    let angle = spray.dice.random() * TAU;
+    let turn = spray.dice.signed() * 0.6;
     let speed = velocity.length();
     match shape {
         Shape::Puff => {
@@ -321,8 +323,8 @@ fn particle(
                 velocity: velocity * 0.35 + slip * 0.25 + up * rise + spray.around(0.6),
                 color: tint(color),
                 age: 0.0,
-                life: life * (0.75 + 0.5 * spray.random()),
-                size: (size.0, size.1 * (0.8 + 0.4 * spray.random())),
+                life: life * (0.75 + 0.5 * spray.dice.random()),
+                size: (size.0, size.1 * (0.8 + 0.4 * spray.dice.random())),
                 angle,
                 turn,
                 drag,
@@ -334,7 +336,7 @@ fn particle(
             let (color, size, life) = match surface {
                 Surface::Gravel => (rgb(140, 134, 124, 1.0), 0.03, 1.5),
                 Surface::Grass => {
-                    if spray.random() < 0.6 {
+                    if spray.dice.random() < 0.6 {
                         (rgb(92, 120, 52, 1.0), 0.045, 1.5)
                     } else {
                         (rgb(105, 82, 55, 1.0), 0.04, 1.5)
@@ -352,13 +354,13 @@ fn particle(
                 shape,
                 position: at + up * 0.05 + spray.around(0.1),
                 velocity: velocity * 0.55
-                    + throw * (0.6 + 0.6 * spray.random())
+                    + throw * (0.6 + 0.6 * spray.dice.random())
                     + spray.around(1.0 + 0.1 * speed),
                 color: tint(color),
                 age: 0.0,
-                life: life * (0.7 + 0.6 * spray.random()),
+                life: life * (0.7 + 0.6 * spray.dice.random()),
                 size: {
-                    let s = size * (0.5 + spray.random());
+                    let s = size * (0.5 + spray.dice.random());
                     (s, s)
                 },
                 angle,
@@ -513,7 +515,7 @@ fn emit(
                         continue;
                     }
                     // Spread over the frame along the way the wheel went.
-                    let back = tread.moved * dt * spray.random();
+                    let back = tread.moved * dt * spray.dice.random();
                     let p = particle(spray, surface, shape, bottom - back, velocity, now.slip, up);
                     spray.particles.push(p);
                 }

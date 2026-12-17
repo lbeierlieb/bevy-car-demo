@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::transform::TransformSystems;
 
+use crate::maths::smoothstep;
 use crate::terrain::hash;
 
 /// Towards the sun (not normalised): where the sunlight comes from.
@@ -189,25 +190,20 @@ fn sky(d: Vec3, sun: Vec3) -> Vec3 {
         // are left out instead of turning to noise.
         let footprint = CLOUD_SCALE * (FRAC_PI_2 / HEIGHT as f32) / (up * up);
         let n = fbm(p, footprint);
-        let density = smooth(CLOUD_COVER, CLOUD_COVER + 0.16, n);
+        let density = smoothstep((CLOUD_COVER, CLOUD_COVER + 0.16), n);
         if density > 0.0 {
             // Thick parts are shaded underneath; the side facing the sun is lit, with a
             // silver edge where the cloud is thin.
-            let thick = smooth(CLOUD_COVER + 0.06, CLOUD_COVER + 0.32, n);
+            let thick = smoothstep((CLOUD_COVER + 0.06, CLOUD_COVER + 0.32), n);
             let mut cloud = linear(CLOUD_LIT).lerp(linear(CLOUD_SHADE), thick * 0.8);
             cloud += glow * (1.0 - thick) * 0.5 * toward.powi(10);
             // Far clouds take on the haze.
-            let distance = smooth(0.0, 0.35, up);
+            let distance = smoothstep((0.0, 0.35), up);
             let cloud = linear(HAZE).lerp(cloud, distance);
-            color = color.lerp(cloud, density * 0.95 * smooth(0.02, 0.12, up));
+            color = color.lerp(cloud, density * 0.95 * smoothstep((0.02, 0.12), up));
         }
     }
     color
-}
-
-fn smooth(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Fractal value noise, 0..1, leaving out octaves finer than `footprint`.
@@ -218,7 +214,7 @@ fn fbm(p: Vec2, footprint: f32) -> f32 {
     let mut frequency = 1.0;
     for octave in 0..6 {
         // Fade an octave out as its cells shrink towards a texel.
-        let keep = smooth(0.5, 0.15, footprint * frequency);
+        let keep = smoothstep((0.5, 0.15), footprint * frequency);
         if keep <= 0.0 {
             break;
         }
