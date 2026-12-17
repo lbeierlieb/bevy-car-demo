@@ -72,6 +72,10 @@ struct Writers {
 
 thread_local! {
     static WRITERS: RefCell<HashMap<u32, Writers>> = RefCell::new(HashMap::new());
+    /// Every write's rejection handler: made once (a closure handed to JavaScript per
+    /// message would never be freed), and never dropped, as a write may still fail after
+    /// its link is gone.
+    static IGNORE: Closure<dyn FnMut(JsValue)> = Closure::new(|_| {});
 }
 
 /// The game's end of a connection.
@@ -130,7 +134,6 @@ impl Drop for WebLink {
 
 /// Writes a message (the promise is left to itself; writes queue up in order).
 fn write(w: &Writers, reliable: bool, message: &[u8]) {
-    let ignore = Closure::<dyn FnMut(JsValue)>::new(|_| {});
     let promise = if reliable || message.len() > w.largest {
         let mut framed = (message.len() as u32).to_le_bytes().to_vec();
         framed.extend_from_slice(message);
@@ -138,8 +141,9 @@ fn write(w: &Writers, reliable: bool, message: &[u8]) {
     } else {
         w.datagrams.write_with_chunk(&Uint8Array::from(message))
     };
-    let _ = promise.catch(&ignore);
-    ignore.forget();
+    IGNORE.with(|ignore| {
+        let _ = promise.catch(ignore);
+    });
 }
 
 /// Joins the server at `url` (`https://host:port`). The link is there at once; messages

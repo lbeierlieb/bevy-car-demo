@@ -336,6 +336,10 @@ server's map").
     without dropping anyone.
   - Closing waits for the send stream to be acknowledged (`FINISH_TIMEOUT`), so a
     refusal arrives.
+  - Web code (here and anywhere): a wasm-bindgen `Closure` handed to JavaScript per call
+    (per message, per write) is made once and kept (a `thread_local`, as `web.rs`'s
+    `IGNORE`), never made and `forget()`-ed or `once_into_js`-ed each time: those are
+    never freed (a `once_into_js` one only if called).
 - **Updates**: the server checks only `PROTOCOL` (bump it as the root note says) and
   says where its map is. What drives a car (physics, engine, tires, aids) needs client and server
   updated together; catalogue changes only the server (it sends its catalogue); UI-only

@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use js_sys::{Array, Promise, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{IdbDatabase, IdbFactory, IdbRequest, IdbTransactionMode};
+use web_sys::{IdbDatabase, IdbFactory, IdbRequest, IdbTransaction, IdbTransactionMode};
 
 use super::kept::{self, Kept};
 
@@ -49,6 +49,16 @@ struct Cache {
 thread_local! {
     static CACHE: RefCell<Option<Cache>> = const { RefCell::new(None) };
     static SAID: Cell<bool> = const { Cell::new(false) };
+    /// Every write transaction's abort handler: made once, as a closure handed to
+    /// JavaScript per transaction would never be freed (most never abort).
+    static ABORTED: Closure<dyn FnMut(JsValue)> = Closure::new(|event: JsValue| {
+        let err = js_sys::Reflect::get(&event, &"target".into())
+            .ok()
+            .and_then(|target| target.dyn_into::<IdbTransaction>().ok())
+            .and_then(|transaction| transaction.error())
+            .map_or(JsValue::NULL, JsValue::from);
+        said("couldn't be written", &err);
+    });
 }
 
 /// Logs the cache's first failure (only).
@@ -147,12 +157,7 @@ fn write(mut writes: Vec<Write>) {
 fn write_now(database: &IdbDatabase, writes: Vec<Write>) -> Result<(), JsValue> {
     let transaction =
         database.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
-    let aborted = transaction.clone();
-    let failed = Closure::once_into_js(move |_: JsValue| {
-        let err = aborted.error().map_or(JsValue::NULL, JsValue::from);
-        said("couldn't be written", &err);
-    });
-    transaction.set_onabort(Some(failed.unchecked_ref()));
+    ABORTED.with(|aborted| transaction.set_onabort(Some(aborted.as_ref().unchecked_ref())));
     let store = transaction.object_store(STORE)?;
     for write in writes {
         match write {
