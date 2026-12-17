@@ -37,13 +37,15 @@ switching).
   `client::take_your_car`), a build tried at the dyno by `ToServer::BakeFor`. The server
   bakes on threads of its own at the lowest priority (`shadow::bake`).
   - The bake (`maps::Bake`, `EngineMaps::bake`, `EngineMaps::for_hardware`,
-    `EngineBuild::new`/`of_parts`, `CarSetup::factory_in`/`of_trim`) isn't built for
-    `wasm32` outside tests, nor are the server's modules: anything that would bake doesn't
-    compile on the web. The game builds engines on maps it has (`EngineBuild::on_maps`;
+    `EngineBuild::new`/`of_parts`, `CarSetup::factory_in`/`of_trim`) is built only with
+    the server's side (`cfg(any(test, server))`, see "Apps" in the root `CLAUDE.md`), as
+    are the server's modules: anything that would bake doesn't compile in the packaged
+    game (native or web). The game builds engines on maps it has (`EngineBuild::on_maps`;
     `CarSetup::shipped` takes shipped maps only: the traffic's drivetrains).
-  - Natively the game links the server, so there it is a rule with a guard: a bake on a
-    thread that isn't one of the server's baking threads (`maps::bakes_here`) logs an
-    error and counts (a panic in debug builds). Tests may bake on their own threads
+  - Builds with the `server` feature (the dev shell's game among them) have the bake
+    beside the game, so there it is a rule with a guard: a bake on a thread that isn't
+    one of the server's baking threads (`maps::bakes_here`) logs an error and counts (a
+    panic in debug builds). Tests may bake on their own threads
     (`bake_once` shares each build) unless the test says its thread is the game's
     (`maps::game_side_here`, `stray_bakes`).
   - `cycle.rs` is in the game crate, not `tools/bake`: parts are swapped in the game, so

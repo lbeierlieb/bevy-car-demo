@@ -17,8 +17,9 @@ on joining, like shops and events (user's decisions: car changes are requests to
 server; the server sends engine maps; the catalogue is Rust data in the server).
 
 - `src/catalogue.rs`: `Catalogue`, compared by a fingerprint; the resource
-  `catalogue::Current`. `builtin()` is the server's default. It and the baked maps
-  (`engine/store.rs`) **aren't compiled for wasm outside tests**.
+  `catalogue::Current`. `builtin()` is the server's default, **built only with the
+  server's side** (`cfg(any(test, server))`: not in the packaged game, native or web).
+  The baked maps (`engine/store.rs`) ship with the native game, not the web's.
 - `CarSetup::factory`, `CarBuild::factory`, `Parts::factory`/`stock` are the built-in
   catalogue's (tests, server, dev tools); game code uses the `_in` versions with a
   catalogue. The `Default` impls of `CarSetup`, `EngineSetup` and `EngineBuild` exist
