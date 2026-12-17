@@ -850,15 +850,15 @@ fn window(
         .width(440.0)
         .back(Some("Leave"));
     let drawn = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
-        let names: Vec<String> = catalogue.chassis.iter().map(|c| c.name.clone()).collect();
+        let all = &catalogue.chassis;
         let mut chassis = shown.chassis;
-        if kit::choice(ui, "Car", &mut chassis, &names).changed() {
+        if kit::choice_by(ui, "Car", &mut chassis, all.len(), |i| all[i].name.clone()).changed() {
             shown = Showroom { chassis, trim: 0 };
         }
-        let names: Vec<String> = (crate::items::trims_of(&catalogue, shown.chassis).iter())
-            .map(|trim| trim.name.clone())
-            .collect();
-        kit::choice(ui, "Trim", &mut shown.trim, &names);
+        let trims = crate::items::trims_of(&catalogue, shown.chassis);
+        kit::choice_by(ui, "Trim", &mut shown.trim, trims.len(), |i| {
+            trims[i].name.clone()
+        });
         let for_sale = sold(&shown).is_some();
         drive = ui
             .add_enabled_ui(hall.buying.is_none() && for_sale, |ui| {

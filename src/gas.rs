@@ -860,8 +860,8 @@ fn window(
     let panel = Panel::new("pump", "Pump").width(400.0).back(Some("Leave"));
     let shown = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
         let pumping = station.pumping;
-        let names: Vec<String> = GRADES.iter().map(|(name, ..)| name.to_string()).collect();
         ui.add_enabled_ui(!pumping, |ui| {
+            let names = GRADES.map(|(name, ..)| name);
             kit::choice(ui, "Grade", &mut station.grade, &names);
         });
         let label = if pumping {

@@ -492,9 +492,29 @@ pub fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
 
 /// A row choosing one of `options`: left and right step through them, choose (or a
 /// click) goes to the next.
-pub fn choice(ui: &mut Ui, label: &str, index: &mut usize, options: &[String]) -> Response {
+pub fn choice(
+    ui: &mut Ui,
+    label: &str,
+    index: &mut usize,
+    options: &[impl AsRef<str>],
+) -> Response {
+    choice_by(ui, label, index, options.len(), |i| {
+        options[i].as_ref().to_string()
+    })
+}
+
+/// `choice` among `count` options, only the one shown named (`name`, given its place
+/// among them).
+pub fn choice_by(
+    ui: &mut Ui,
+    label: &str,
+    index: &mut usize,
+    count: usize,
+    name: impl FnOnce(usize) -> String,
+) -> Response {
     let (rect, mut response) = row(ui, ROW, Sense::click());
-    let count = options.len().max(1);
+    let named = count;
+    let count = count.max(1);
     let old = *index;
     let step = sideways(ui, &response);
     if step < 0 {
@@ -517,16 +537,16 @@ pub fn choice(ui: &mut Ui, label: &str, index: &mut usize, options: &[String]) -
         row_font(),
         text_color(ui),
     );
-    let value = options.get(*index).map_or("", String::as_str);
+    let value = if *index < named {
+        name(*index)
+    } else {
+        String::new()
+    };
     let right = rect.right() - 14.0;
     let text_right = right - 16.0;
     // A long value is cut short (…) before it reaches the label and the left arrow.
     let room = (text_right - label.right() - 32.0).max(0.0);
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        value.to_string(),
-        FontId::proportional(16.0),
-        TEXT,
-    );
+    let mut job = egui::text::LayoutJob::simple_singleline(value, FontId::proportional(16.0), TEXT);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let galley = painter.layout_job(job);
     let text_left = text_right - galley.size().x;
@@ -545,9 +565,8 @@ pub fn pick<T: Copy + PartialEq>(
     options: &[T],
     name: impl Fn(T) -> String,
 ) -> bool {
-    let names: Vec<String> = options.iter().map(|&o| name(o)).collect();
     let mut index = options.iter().position(|o| o == value).unwrap_or(0);
-    let changed = choice(ui, label, &mut index, &names).changed();
+    let changed = choice_by(ui, label, &mut index, options.len(), |i| name(options[i])).changed();
     if changed && let Some(&new) = options.get(index) {
         *value = new;
     }
@@ -993,7 +1012,7 @@ mod tests {
         let (page, holding) = (Cell::new(0), Cell::new(false));
         let draw = |ui: &mut Ui| {
             let mut p = page.get();
-            choice(ui, "Page", &mut p, &["A".into(), "B".into()]);
+            choice(ui, "Page", &mut p, &["A", "B"]);
             page.set(p);
             let _ = ui.add_enabled_ui(!holding.get(), |ui| button(ui, "Run"));
             if holding.get() {
