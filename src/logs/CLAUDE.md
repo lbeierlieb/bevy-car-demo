@@ -8,8 +8,8 @@ Shots of real logs: the `screenshots` skill's `recipes.md` ("ECU logs"). The cha
 A programmable ECU (`logs::can_log`: any `EcuModel` neither locked nor a carburettor)
 records every sensor and output `RATE` times a second.
 
-- **Limits** (user's decision): a log is at most `MOST_SECONDS` long (10 minutes; it
-  stops there by itself and is kept), and an account keeps at most `MOST_LOGS` (20). Over
+- **Limits** (user's decision): a log is at most `MOST_SECONDS` long (it stops there
+  by itself and is kept), and an account keeps at most `MOST_LOGS`. Over
   that, saving says so and keeps the unsaved log.
 - **The recorder only reads the car** (`Recorder`, `read`): nothing of it is in the
   physics or a `snapshot!` list, and `recording_doesnt_change_a_replay` checks a recorded

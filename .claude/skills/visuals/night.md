@@ -68,7 +68,7 @@ counting lanterns behind as near, lights only some 50 m ahead in a village: driv
 through, the lights are seen to come on ahead. Hidden by day, and any faded out or whose
 reach (`RANGE` and `VIEW_MARGIN`, the frustum being last frame's) is out of view: a light
 at no intensity is still clustered. With our car's four
-that's 20 spot lights at most. Bright
+that's `POOL` + 4 spot lights at most. Bright
 and wide enough for a clear pool on road and sidewalk, not so bright that the grade
 washes out close by (`LIGHT`, `RANGE`, `BEAM`: check a night street with a lantern near
 the camera when changing them).

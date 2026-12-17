@@ -64,9 +64,9 @@ car's ECU.
   window.
 - The map (M) moves with the arrow keys: `map::take_arrows` takes them before
   `read_wheel`, so they don't steer while it's open.
-- The map's ground is an image of the land use colours at 10 m a pixel (`map::PIXEL`;
-  roads, water and houses are drawn over it as lines): Gerach's within WebGL 2's 2048
-  texture, 12 MiB. At 5 m it was 48 MiB and past 2048 wide, barely sharper zoomed in.
+- The map's ground is an image of the land use colours at `map::PIXEL` metres a pixel
+  (roads, water and houses are drawn over it as lines), so Gerach's fits WebGL 2's 2048
+  texture: a finer pixel passes it and four times the memory, barely sharper zoomed in.
 - Each pixel is a byte first (`map::image_byte`: its land class, whether steep; 0 off
   the map), coloured by `pixel_color`: a streamed map's layer carries the whole map's
   bytes (`Overview::image`), and its houses (`map::houses`), so the map shows all of
@@ -76,8 +76,8 @@ car's ECU.
   level off by at most half a screen point drawn (`OFF_BY`; closer in, the road's own
   points), and only the pieces on screen, points under `MIN_STEP` apart skipped
   (`clipped_line`, also the apps' `MapLines`). Never draw every point of every road on
-  screen: zoomed out that was over a million points and some 140 ms of egui's
-  tessellation a frame (`map_view_cost`, ignored, times it on the streamed layer).
+  screen: zoomed out that is over a million points, far too much of egui's
+  tessellation for a frame (`map_view_cost`, ignored, times it on the streamed layer).
 
 ### The kit (`kit.rs`)
 

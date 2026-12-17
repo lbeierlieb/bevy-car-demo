@@ -211,14 +211,15 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   survey's trees and each other (`format::thing::REACH`). Drawn in code into the objects mesh; costs: `things_cost` (ignored).
 - **Street lanterns** (`tools/bake/src/lanterns.rs`, its header has the rules; the
   game's `src/lanterns.rs`, lights in the `visuals` skill's night.md): along village
-  streets (ways running on into each other are one) every 30–40 m, one side or the
+  streets (ways running on into each other are one) every `SPACING` plus up to
+  `SPACING_MORE` by hash, one side or the
   other, on the verge `OFF_ROAD` off the road's edge or just behind the sidewalk; where
   the bake's front fence or a border lines the verge it stands in its line with a gap
   cut round the pole (`lanterns::cut_gaps`), where a house stands at the verge on its
   wall (no pole, nothing solid). Kept clear of drives' mouths, gates and paths (`CLEAR`), junctions
   (`JUNCTION`), races' grids and checkpoints (`RACE`, the `events.cfg` beside the output,
   as the open country), the map's barriers, houses, things, trees and water.
-  A second pass fills any stretch still without one within 30 m (the roads are taken
+  A second pass fills any stretch still without one within `SPACING` (the roads are taken
   one by one, so a street's middle piece could find its ends lit and no room while
   due). `village_streets_are_lit_every_fifty_metres` checks the gaps. The pole is solid (a
   box in `obstacles::build`): a lantern by the ring's grid once held AI racers up (if an

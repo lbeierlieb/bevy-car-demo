@@ -63,7 +63,7 @@ parameters, purchases).
   - Effects outside the car's state that follow a press are made only where a step is
     first driven: `ReverseRefused` by the game's `drive` system, not by `reconcile` or the
     remote copies. The server's per-step work (logs, drag clocks, contacts) runs once a
-    tick, after that tick's steps of the car (one; two while catching up, `CATCH_UP`), so
+    tick, after that tick's steps of the car (one; `CATCH_UP` more while catching up), so
     it never runs twice for a step driven again.
 - `snapshot.rs`: the `snapshot!` macro lists a struct's state fields in its own module.
   Every saved state must load (an infinite value needs an `unbounded` field);
@@ -390,7 +390,7 @@ server's map").
   `stream::Changing`'s steps a frame, on the main thread on every platform (user's
   decision: one path, so every native run and test takes the web's; no thread):
   `STEP_BUDGET` a frame, an all-at-once step after the first only if the longest of its
-  kind so far ends within `MOST_STEPPED` (about 2 ms a frame natively;
+  kind so far ends within `MOST_STEPPED` (natively;
   `a_streamed_player_drives_across_groups_as_one_on_the_whole_map` prints the longest
   frame's, `Stats::stepped`, `Stats::over`). While our car waits for the map (held, or
   not placed yet) the budget grows each frame up to `BEHIND_BUDGET` (`GROWS`;

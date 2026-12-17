@@ -316,7 +316,7 @@ reasonable behaviour; German lights, the numbers first guesses.
   item).
 - Hazard lights (both indicators, `Lamps::HAZARDS`; nothing new on the wire): a wreck's
   until it goes, a broken-down car's (see "Broken-down cars"), and a driver's at the tail of a slowdown on the motorway (`hazards.rs`'
-  header: braking harder than its comfortable braking from over 100 km/h for a slow car
+  header: braking harder than its comfortable braking from over `hazards::FROM` for a slow car
   in its lane, off once settled). They win over any indicator in `motion_with`. A car
   merging or moving over in front doesn't count (cars just merged from a ramp come in
   faster than `hazards::SLOW`), so a free-flowing motorway shows them seldom: the busy

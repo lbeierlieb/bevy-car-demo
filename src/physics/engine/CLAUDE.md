@@ -55,7 +55,8 @@ switching).
   are abstract (shorter than real ones): a real mild cam makes far too much torque low
   down, which is why the pushrod engines have long cams on wide lobe separations (the
   R80, the F47). Header tuning is a small effect on mild cams. The dyno's curves are
-  piecewise linear between the maps' 500 rpm grid points.
+  piecewise linear between the maps' rpm grid points
+  (`rpm_axis` in `maps/bake.rs`).
 - **Heads** (`ports.rs`; no flow multiplier: a head flows what its shape lets through).
   `ports.rs` is built for every target (the shop's flow bench, `ports::bench`).
   `no_head_flows_more_than_real_heads` caps what a head may flow. The burn follows the

@@ -51,7 +51,7 @@ bot that floors it in a circle and catches the slide.
   corner's `steer`. The modified knuckles steer parallel, so the fronts scrub in tight
   circles (`modified_knuckles_turn_tighter`).
 - **Drifts** (`handling.rs`'s `drift`, a driver holding a set body slip angle round a
-  15 m circle): `modified_knuckles_hold_a_deeper_drift`,
+  circle, its `RADIUS`): `modified_knuckles_hold_a_deeper_drift`,
   `the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road`, the ignored
   `knuckle_drifts` and `drift_setups` (the 5.0 on modified knuckles with other tires,
   kits, camber plates, caster and toe: depth, steadiness, the kick, the outside front's

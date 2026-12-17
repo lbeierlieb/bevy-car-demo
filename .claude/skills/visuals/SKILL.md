@@ -213,9 +213,9 @@ its early and late halves (occlusion culling), the late one empty.
   The stand-ins' range is abrupt (to the end of the houses' crossfade, so the shadows
   stay whole while the simple houses fade in): a crossfading range gives the shadow pass
   a dithering variant that discards.
-- Cascades (`graphics::cascades`): Low one of 1024² to 60 m, Medium two of 2048² to
-  80 m (the first to 15 m), High three to 120 m (the first to 12 m). The first holds the
-  car and the street round it at about a centimetre a texel; more cascades bought no
+- Cascades (`graphics::cascades`, the map's size `shadow_map_size`): one on Low, more
+  on Medium and High, the first small. The first holds the car and the street round it
+  at about a centimetre a texel; more cascades bought no
   sharper shadows, only another pass over the casters. WebGL 2 has one cascade, to the
   whole distance.
 
