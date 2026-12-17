@@ -16,6 +16,9 @@
 //! is, `water::DRAWN_FIRST`): soft
 //! puffs (smoke, dust, mist) that grow and fade, and small chunks (mud, stones, turf,
 //! drops) that fly and fall until they reach the ground they left.
+//!
+//! Each car's wheels are followed once a frame (`follow_wheels`, into `Wheels`) for all
+//! that read them: the smoke, the tire marks and wading.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -77,7 +80,15 @@ impl Plugin for SprayPlugin {
         bevy::asset::embedded_asset!(app, "shaders/puffs.wesl");
         app.add_plugins(MaterialPlugin::<PuffMaterial>::default())
             .init_resource::<Spray>()
+            .init_resource::<Wheels>()
             .add_systems(Startup, setup)
+            .add_systems(
+                PostUpdate,
+                follow_wheels
+                    .before(crate::wading::Wading)
+                    .in_set(crate::name_tags::PlaceTags)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            )
             .add_systems(
                 PostUpdate,
                 (emit, fly, draw)
@@ -137,6 +148,7 @@ impl Particle {
 }
 
 /// A wheel on the ground this frame (see `tread`).
+#[derive(Clone, Copy)]
 pub(crate) struct Tread {
     pub center: Vec3,
     /// How far it moved since the frame before, as drawn (m/s, world).
@@ -147,6 +159,8 @@ pub(crate) struct Tread {
     /// Where it points, flattened on the ground (a unit vector, or zero).
     pub forward: Vec3,
     pub ground: crate::terrain::Ground,
+    /// How deep it stands in water (m, `Terrain::wading`).
+    pub wading: f32,
 }
 
 /// What a wheel was doing the frame before.
@@ -156,13 +170,32 @@ pub(crate) struct WheelTrack {
     spin: f32,
     /// Its tread's speed over the ground (m/s, world), smoothed.
     pub slip: Vec3,
-    /// Particles owed but not yet emitted (fractions carry over).
-    owed: [f32; 2],
+}
+
+/// Each car's wheels this frame (`follow_wheels`): every car drawn within `RANGE` of the
+/// camera, the same for the smoke, the tire marks and wading.
+#[derive(Resource, Default)]
+pub(crate) struct Wheels {
+    pub cars: HashMap<Entity, CarWheels>,
 }
 
 #[derive(Clone, Copy, Default)]
+pub(crate) struct CarWheels {
+    /// Each wheel's centre (world).
+    pub centers: [Vec3; 4],
+    /// Each wheel's tread, where it touches the ground (none at all while the particles
+    /// are off: then nothing smokes or marks).
+    pub treads: [Option<Tread>; 4],
+    /// Each wheel's track, as of this frame.
+    pub tracks: [WheelTrack; 4],
+    seen: bool,
+}
+
+/// What a car's wheels owe the spray.
+#[derive(Clone, Copy, Default)]
 struct Track {
-    wheels: [WheelTrack; 4],
+    /// Particles owed but not yet emitted (fractions carry over), each wheel's.
+    owed: [[f32; 2]; 4],
     seen: bool,
 }
 
@@ -433,6 +466,7 @@ fn particle(
 /// `track`, and how its tread moves over the ground, if it touches it; `track` follows
 /// (its slip smoothed, reset where the car was put somewhere or the wheel is off the
 /// ground).
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tread(
     track: &mut WheelTrack,
@@ -445,10 +479,26 @@ pub(crate) fn tread(
     transform: &Transform,
     corner: usize,
 ) -> Option<Tread> {
-    let wheel = &motion.wheels[corner];
     let pose = looks.corner_pose(corner, &motion.wheels);
-    let radius = looks.axles[corner / 2].radius;
     let center = transform.transform_point(pose.wheel_center);
+    let car = (looks, motion, moving, transform);
+    tread_at(track, fresh, dt, terrain, car, corner, &pose, center)
+}
+
+/// `tread` with the corner's `pose` and its wheel's `center` (world) worked out.
+#[allow(clippy::too_many_arguments)]
+fn tread_at(
+    track: &mut WheelTrack,
+    fresh: bool,
+    dt: f32,
+    terrain: &Terrain,
+    (looks, motion, moving, transform): (&Looks, &Motion, Option<&Moving>, &Transform),
+    corner: usize,
+    pose: &crate::physics::suspension::CornerPose,
+    center: Vec3,
+) -> Option<Tread> {
+    let wheel = &motion.wheels[corner];
+    let radius = looks.axles[corner / 2].radius;
     let was = *track;
     *track = WheelTrack {
         center,
@@ -460,7 +510,6 @@ pub(crate) fn tread(
     let touching = center.y - radius - ground.height < TOUCH;
     if fresh || dt <= 0.0 || moved.length() > JUMP || !touching {
         track.slip = Vec3::ZERO;
-        track.owed = [0.0; 2];
         return None;
     }
     let up = ground.normal;
@@ -486,17 +535,81 @@ pub(crate) fn tread(
         rolling,
         forward,
         ground,
+        wading: terrain.wading(center.x, center.z, ground.height),
     })
 }
 
-/// Every car drawn near the camera throws up what its wheels do.
+/// Every car drawn near the camera: its wheels this frame, for the smoke, the tire marks
+/// and wading (`Wheels`; the treads only while the particles are on).
+#[allow(clippy::type_complexity)]
+pub(crate) fn follow_wheels(
+    time: Res<Time>,
+    graphics: Res<Graphics>,
+    terrain: Option<Res<Terrain>>,
+    mut wheels: ResMut<Wheels>,
+    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cars: Query<
+        (
+            Entity,
+            &Looks,
+            &Motion,
+            Option<&Moving>,
+            &Transform,
+            &InheritedVisibility,
+        ),
+        Without<crate::traffic::parked::Parked>,
+    >,
+) {
+    let dt = time.delta_secs();
+    let wheels = &mut *wheels;
+    // (With the particles off, every car's tracks start afresh once they're on.)
+    let treads = graphics.particles != Particles::Off;
+    if !treads {
+        wheels.cars.clear();
+    }
+    for car in wheels.cars.values_mut() {
+        car.seen = false;
+    }
+    let (Some(terrain), Ok(camera)) = (terrain, cameras.single()) else {
+        wheels.cars.clear();
+        return;
+    };
+    let eye = camera.translation();
+    for (entity, looks, motion, moving, transform, visible) in &cars {
+        if !visible.get() || transform.translation.distance(eye) > RANGE {
+            continue;
+        }
+        let known = wheels.cars.get(&entity).copied();
+        let fresh = known.is_none();
+        let mut car = known.unwrap_or_default();
+        car.seen = true;
+        for corner in 0..4 {
+            let pose = looks.corner_pose(corner, &motion.wheels);
+            let center = transform.transform_point(pose.wheel_center);
+            car.centers[corner] = center;
+            car.treads[corner] = treads
+                .then(|| {
+                    let track = &mut car.tracks[corner];
+                    let seen = (looks, motion, moving, transform);
+                    tread_at(track, fresh, dt, &terrain, seen, corner, &pose, center)
+                })
+                .flatten();
+        }
+        wheels.cars.insert(entity, car);
+    }
+    wheels.cars.retain(|_, car| car.seen);
+}
+
+/// Every car drawn near the camera throws up what its wheels do (`Wheels`).
 #[allow(clippy::type_complexity)]
 fn emit(
     time: Res<Time>,
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut spray: ResMut<Spray>,
+    wheels: Res<Wheels>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
+    // (Taken in the query's order, as the particles' dice are thrown.)
     cars: Query<
         (
             Entity,
@@ -515,7 +628,7 @@ fn emit(
     for track in spray.tracks.values_mut() {
         track.seen = false;
     }
-    let (Some(terrain), Ok(camera)) = (terrain, cameras.single()) else {
+    let (Some(_), Ok(_)) = (terrain, cameras.single()) else {
         spray.tracks.clear();
         return;
     };
@@ -528,29 +641,26 @@ fn emit(
         Particles::Low => (MOST[0], LOW_RATE),
         Particles::High => (MOST[1], 1.0),
     };
-    let eye = camera.translation();
-    for (entity, looks, motion, moving, transform, visible, wade) in &cars {
-        if !visible.get() || transform.translation.distance(eye) > RANGE {
+    for (entity, .., wade) in &cars {
+        let Some(wheels) = wheels.cars.get(&entity) else {
             continue;
-        }
-        let fresh = !spray.tracks.contains_key(&entity);
+        };
         let mut track = spray.tracks.get(&entity).copied().unwrap_or_default();
         track.seen = true;
         for corner in 0..4 {
-            let mut now = track.wheels[corner];
-            let tread = tread(
-                &mut now, fresh, dt, &terrain, looks, motion, moving, transform, corner,
-            );
-            track.wheels[corner] = now;
-            let Some(tread) = tread else {
+            let owed = &mut track.owed[corner];
+            let Some(tread) = wheels.treads[corner] else {
+                // (Off the ground or put somewhere: what was owed is forgotten.)
+                *owed = [0.0; 2];
                 continue;
             };
             let (center, ground, velocity) = (tread.center, tread.ground, tread.velocity);
             let up = ground.normal;
-            let sliding = now.slip.length();
+            let slip = wheels.tracks[corner].slip;
+            let sliding = slip.length();
             let speed = velocity.length().max(tread.rolling.abs());
             // Wading, it throws up water from the surface, more the deeper it stands.
-            let depth = terrain.wading(center.x, center.z, ground.height);
+            let depth = tread.wading;
             let surface = if depth > WET {
                 Surface::Water
             } else {
@@ -559,24 +669,23 @@ fn emit(
             let rate = rates(surface, speed, sliding).map(|r| r * (1.0 + WADE_SPRAY * depth));
             // Going in, a burst.
             let splash = wade.map_or(0.0, |wade| wade.wheels[corner].splash);
-            for (owed, burst) in now.owed.iter_mut().zip(SPLASH_BURST) {
+            for (owed, burst) in owed.iter_mut().zip(SPLASH_BURST) {
                 *owed += burst * splash * scale;
             }
             let bottom = Vec3::new(center.x, ground.height + depth, center.z);
             for (kind, shape) in [Shape::Puff, Shape::Chunk].into_iter().enumerate() {
-                now.owed[kind] += rate[kind] * scale * dt;
-                while now.owed[kind] >= 1.0 {
-                    now.owed[kind] -= 1.0;
+                owed[kind] += rate[kind] * scale * dt;
+                while owed[kind] >= 1.0 {
+                    owed[kind] -= 1.0;
                     if spray.particles.len() >= most {
                         continue;
                     }
                     // Spread over the frame along the way the wheel went.
                     let back = tread.moved * dt * spray.dice.random();
-                    let p = particle(spray, surface, shape, bottom - back, velocity, now.slip, up);
+                    let p = particle(spray, surface, shape, bottom - back, velocity, slip, up);
                     spray.particles.push(p);
                 }
             }
-            track.wheels[corner] = now;
         }
         spray.tracks.insert(entity, track);
     }
@@ -589,7 +698,7 @@ fn emit(
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct SlipMeter {
-    tracks: HashMap<Entity, Track>,
+    tracks: HashMap<Entity, [WheelTrack; 4]>,
     pub drawn: bool,
 }
 
@@ -604,7 +713,7 @@ impl SlipMeter {
             let fresh = !self.tracks.contains_key(&entity);
             let track = self.tracks.entry(entity).or_default();
             let slip = std::array::from_fn(|corner| {
-                let wheel = &mut track.wheels[corner];
+                let wheel = &mut track[corner];
                 tread(
                     wheel, fresh, dt, &terrain, looks, motion, moving, transform, corner,
                 )

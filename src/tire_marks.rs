@@ -1,8 +1,8 @@
 //! Tire marks: dark streaks left on the road where a tire slides or spins (a drift's
 //! arcs, a locked wheel's straight streak, a burnout's patch). Local and cosmetic like the
 //! spray: for every car drawn near the camera (ours, other players', traffic), from its
-//! wheels' slip as the smoke takes it (`spray::tread`: how the car really moves, not how
-//! it's drawn), with nothing sent.
+//! wheels' slip as the smoke takes it (`spray::Wheels`, `spray::tread`: how the car really
+//! moves, not how it's drawn), with nothing sent.
 //!
 //! Only on asphalt (cobbles fainter): elsewhere the spray shows what the wheel does. A
 //! wheel lays a strip, a point every `STEP` along its way (a wheel spinning on the spot a
@@ -37,9 +37,9 @@ use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving};
 use crate::maths::smoothstep;
 use crate::physics::surface::Surface;
-use crate::spray::{WheelTrack, tread};
+use crate::spray::Wheels;
 use crate::terrain::{Ground, Terrain};
-use crate::wading::{RANGE, WET};
+use crate::wading::WET;
 
 pub type MarkMaterial = ExtendedMaterial<StandardMaterial, MarkLook>;
 
@@ -87,6 +87,7 @@ impl Plugin for TireMarksPlugin {
                 PostUpdate,
                 (lay, draw)
                     .chain()
+                    .after(crate::spray::follow_wheels)
                     .in_set(crate::name_tags::PlaceTags)
                     .before(bevy::transform::TransformSystems::Propagate),
             );
@@ -223,7 +224,7 @@ pub struct Marks {
     blocks: Vec<Block>,
     /// The next segment's slot, counting on round the ring.
     next: usize,
-    wheels: HashMap<Entity, ([WheelMark; 4], [WheelTrack; 4], bool)>,
+    wheels: HashMap<Entity, ([WheelMark; 4], bool)>,
 }
 
 impl Marks {
@@ -410,6 +411,7 @@ fn lay(
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut marks: ResMut<Marks>,
+    wheels: Res<Wheels>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     cars: Query<
         (
@@ -433,26 +435,20 @@ fn lay(
         Particles::High => BLOCKS[1],
     });
     for wheels in marks.wheels.values_mut() {
-        wheels.2 = false;
+        wheels.1 = false;
     }
-    let (Some(terrain), Ok(camera), true) = (terrain, cameras.single(), marks.capacity() > 0)
-    else {
+    let (Some(terrain), Ok(_), true) = (terrain, cameras.single(), marks.capacity() > 0) else {
         marks.wheels.clear();
         return;
     };
-    let eye = camera.translation();
-    for (entity, looks, motion, moving, transform, visible) in &cars {
-        if !visible.get() || transform.translation.distance(eye) > RANGE {
+    for (entity, looks, ..) in &cars {
+        let Some(car) = wheels.cars.get(&entity) else {
             continue;
-        }
-        let fresh = !marks.wheels.contains_key(&entity);
-        let (mut laying, mut tracks, _) = marks.wheels.get(&entity).copied().unwrap_or_default();
+        };
+        let (mut laying, _) = marks.wheels.get(&entity).copied().unwrap_or_default();
         for corner in 0..4 {
-            let track = &mut tracks[corner];
-            let tread = tread(
-                track, fresh, dt, &terrain, looks, motion, moving, transform, corner,
-            )
-            .filter(|t| terrain.wading(t.center.x, t.center.z, t.ground.height) <= WET);
+            let track = &car.tracks[corner];
+            let tread = car.treads[corner].filter(|t| t.wading <= WET);
             // The ground at the level the wheel is on (a bridge's deck, not under it).
             let level = tread.as_ref().map_or(0.0, |t| t.center.y);
             let contact = tread.map(|t| Contact {
@@ -465,9 +461,9 @@ fn lay(
             let height = |p: Vec2| terrain.ground(p.x, p.y, level).height;
             marks.lay(&mut laying[corner], contact, dt, height);
         }
-        marks.wheels.insert(entity, (laying, tracks, true));
+        marks.wheels.insert(entity, (laying, true));
     }
-    marks.wheels.retain(|_, wheels| wheels.2);
+    marks.wheels.retain(|_, wheels| wheels.1);
 }
 
 /// Copies changed blocks into their meshes and shows those with marks left.

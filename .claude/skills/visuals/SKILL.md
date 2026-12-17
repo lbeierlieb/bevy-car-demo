@@ -343,6 +343,10 @@ bounding box's, in the world), farthest first, and write no depth.
 
 `SprayPlugin` in `CorePlugin`: every car drawn within `RANGE` of the camera (ours, other
 players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` alone.
+- Each car's wheels are followed once a frame for the smoke, the tire marks and wading
+  (`spray::follow_wheels` into `spray::Wheels`, before them all: the centres always, the
+  treads and their slip while the particles are on); the smoke keeps only what each
+  wheel owes in particles. A new reader of the wheels reads `Wheels`.
 - A wheel's slide comes from how the car really moves (`looks::Moving`, `spray::tread`),
   never from how the drawn car moves: what's drawn glides after a correction or a hiccup
   in the link (`car::Correction`, remote cars' `Drawn`), which would read as a slide. A
@@ -374,7 +378,7 @@ players', traffic), from its `Looks`, `Motion`, `Moving` and drawn `Transform` a
 
 `TireMarksPlugin` in `CorePlugin`: dark streaks where a wheel slides or spins on
 asphalt (cobbles fainter, nothing elsewhere), for every car the spray takes, from the
-same slip (`spray::tread`, so remote cars and traffic by their `Moving`). The module's
+same slip (`spray::Wheels`, so remote cars and traffic by their `Moving`). The module's
 header has the rules.
 - A ring of meshes of `BLOCK` segments each; the newest segment overwrites the oldest.
   Only the block written to is uploaded again: the fade is the shader's

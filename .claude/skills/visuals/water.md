@@ -79,7 +79,8 @@ decision; see "Wading" in the physics notes).
 Looks and sound only, no physics (the drag is "Wading" in the physics notes). Every car
 drawn within `wading::RANGE` (ours, other players', AI; traffic never wades) gets a
 `Wade` (`wading::track`, `PostUpdate` in the `Wading` set, before propagation) from its
-`Looks`, `Motion`, drawn `Transform` and the terrain alone: each wheel's depth, the
+`Looks`, `Motion`, drawn `Transform` and the terrain alone (its wheels' centres as
+followed for the spray, `spray::Wheels`): each wheel's depth, the
 speed, a splash when a wheel goes in (`splash`; once until it's out again, not when
 placed), the wake's strength per wheel (`wake`), how wet the car is and up to where.
 Read by the wake, the cars' materials and `audio::water`.

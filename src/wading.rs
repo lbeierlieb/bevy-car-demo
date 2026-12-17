@@ -203,6 +203,7 @@ fn track(
     mut commands: Commands,
     time: Res<Time>,
     terrain: Option<Res<Terrain>>,
+    wheels: Option<Res<crate::spray::Wheels>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut cars: Query<
         (
@@ -237,10 +238,20 @@ fn track(
         let mut depths = [0.0; 4];
         let mut ahead = [0.0; 4];
         let mut at = [None; 4];
+        // The wheels' centres as followed for all (`spray::Wheels`, which has every car
+        // near the camera).
+        let centers = (wheels.as_deref())
+            .and_then(|wheels| wheels.cars.get(&entity))
+            .map(|car| car.centers)
+            .unwrap_or_else(|| {
+                std::array::from_fn(|corner| {
+                    let pose = looks.corner_pose(corner, &motion.wheels);
+                    transform.transform_point(pose.wheel_center)
+                })
+            });
         for (corner, depth) in depths.iter_mut().enumerate() {
-            let pose = looks.corner_pose(corner, &motion.wheels);
             let radius = looks.axles[corner / 2].radius;
-            let center = transform.transform_point(pose.wheel_center);
+            let center = centers[corner];
             if let Some((d, level)) = depth_at(terrain, center, radius) {
                 *depth = d;
                 at[corner] = Some(Vec3::new(center.x, level, center.z));
