@@ -15,8 +15,8 @@ workflow"). Everything else runs in the normal test run and is found by name.
   kept on the road, and how each car went; asserts nothing. `AI_CUT=0` drives the line
   kept on the road, `AI_TOGETHER=1` races the cars against each other; the test's
   comment has the rest. All routes with two cars: ~3 min.
-- `every_car_laps_the_ring` (`ai.rs`, ~3.5 min): every factory car at the difficulties'
-  skills round the RING, printing laps; the checks of every route test (every lap, no
+- `every_car_laps_the_ring` (`ai.rs`, ~3.5 min): every factory car at three skills of its
+  own (written in the test, not the difficulties') round the RING, printing laps; the checks of every route test (every lap, no
   touch, never stuck or rescued, the car's middle never past the ground the line may
   use). The only run of the Merrow at skill 1 there.
 - `every_car_drives_the_users_routes` (`ai.rs`, ~4.5 min): the same on each of the user's
