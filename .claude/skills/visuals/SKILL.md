@@ -224,8 +224,9 @@ its early and late halves (occlusion culling), the late one empty.
 - Each cascade draws every caster whose box it touches, and a chunk's casters are one
   mesh per layer (`scenery::Layer`), so a cascade draws whole chunks: the shadow pass
   costs about the casters' triangles near the camera times the cascades.
-- What casts: houses, trees, cars, bridges and piers, closed fences, walls and hedges
-  from `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
+- What casts: houses, trees, cars (not a rim or its spokes inside a tire: the tire's
+  shadow covers theirs), bridges and piers, closed fences, walls and hedges from
+  `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
   and the objects and tall things (`things::casts`, power lines' supports too; a
   turbine's rotor too, not the far copies nor the wires), solar panels (the `Panels`
   layer). Nothing else: ground, roads, markings, kerbs, glass, open and low

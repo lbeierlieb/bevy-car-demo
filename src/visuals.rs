@@ -561,6 +561,12 @@ fn add_car_meshes(
                         } else {
                             part.insert(fogged());
                         }
+                        // A rim and its spokes with a tire on cast no shadow: the tire's
+                        // covers theirs (they stand out of its sides by a centimetre at
+                        // most).
+                        if tire.is_some() && matches!(kind, PartKind::Rim | PartKind::Spoke(_)) {
+                            part.insert(NotShadowCaster);
+                        }
                     };
                     if tire.is_some() {
                         part(PartKind::Tire, &wheel);
@@ -753,6 +759,10 @@ fn add_rig_meshes(
                                     part.insert(VisibilityRange::abrupt(0.0, PARTS_RANGE));
                                 } else {
                                     part.insert(fogged());
+                                }
+                                // Inside the tire's shadow.
+                                if !matches!(kind, PartKind::Tire) {
+                                    part.insert(NotShadowCaster);
                                 }
                             };
                             part(PartKind::Tire, &wheel);
