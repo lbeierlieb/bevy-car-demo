@@ -42,6 +42,7 @@ use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::events::view::Rgba;
+use crate::heli::travel::TravelPoint;
 use crate::looks::{Looks, Motion, Rig};
 use crate::owned::Owned;
 use crate::physics::collision::Obb;
@@ -141,6 +142,7 @@ impl Plugin for ServerPlugin {
                     run_rounds,
                     list_bots,
                     super::follow::run,
+                    super::travel::run,
                     haunt,
                     send,
                 )
@@ -188,6 +190,8 @@ pub struct Server {
     /// since (what the AI's racing lines were built for, see `events::rounds::Lines`).
     events: Vec<Event>,
     events_version: u32,
+    /// Where quick travel goes, told to every player who joins.
+    travel: Vec<TravelPoint>,
     /// Where players start.
     spawn: Spawn,
     /// Who's let in and what's kept for them (none: everyone by their name, nothing
@@ -231,6 +235,7 @@ impl Server {
             shops: Vec::new(),
             events: Vec::new(),
             events_version: 0,
+            travel: Vec::new(),
             spawn: Spawn::DEFAULT,
             trust_placements: std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok(),
             accounts: None,
@@ -305,6 +310,15 @@ impl Server {
 
     pub fn with_events(self, events: Vec<Event>) -> Self {
         Self { events, ..self }
+    }
+
+    pub fn with_travel(self, travel: Vec<TravelPoint>) -> Self {
+        Self { travel, ..self }
+    }
+
+    /// Where quick travel goes.
+    pub fn travel(&self) -> &[TravelPoint] {
+        &self.travel
     }
 
     pub fn with_spawn(self, spawn: Spawn) -> Self {
@@ -437,6 +451,9 @@ pub struct Peer {
     /// `follow::run` has looked at it; and whom they watch.
     pub(super) follow_asked: Option<Option<PlayerId>>,
     pub following: Option<(PlayerId, CarId)>,
+    /// The travel point they asked to be flown to (`ToServer::Travel`), until
+    /// `travel::run` has looked at it.
+    pub(super) travel_asked: Option<u16>,
     /// The cars' states sent them lately, as their game reads them: the wakes their car
     /// meets (see `drafting`).
     pub(super) wakes: super::drafting::Wakes,
@@ -495,6 +512,7 @@ impl Peer {
             trial: None,
             follow_asked: None,
             following: None,
+            travel_asked: None,
             wakes: Default::default(),
             bot: Some(bot),
             timed: None,
@@ -738,6 +756,7 @@ fn accept(
             trial: None,
             follow_asked: None,
             following: None,
+            travel_asked: None,
             wakes: Default::default(),
             bot: None,
             timed: None,
@@ -1010,6 +1029,7 @@ fn receive(
                 }
                 ToServer::Here => {}
                 ToServer::Follow { player } => peer.follow_asked = Some(player),
+                ToServer::Travel { to } => peer.travel_asked = Some(to),
                 ToServer::LaptopTune(ecu) => {
                     super::stash::laptop_tune(&mut peer, *ecu, &catalogue.0, now);
                 }
@@ -1266,6 +1286,7 @@ fn admit(
     peer.tell(&ToClient::Events(
         server.events.iter().map(Event::listed).collect(),
     ));
+    peer.tell(&ToClient::Travel(server.travel.clone()));
     peer.account = account;
     peer.name = Some(name.clone());
     if let Some(home) = home {

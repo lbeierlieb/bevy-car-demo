@@ -35,6 +35,7 @@ mod race;
 mod shops;
 #[cfg(not(target_arch = "wasm32"))]
 mod streaming;
+mod travel;
 mod watching;
 mod world;
 

@@ -6,8 +6,9 @@ Screenshot recipes (the rescue among them): the `screenshots` skill's `recipes.m
 ## Helicopters
 
 `src/heli/`: `mod.rs` (`HeliPlugin` in `CorePlugin`) draws them, `rescue.rs` is the
-rescue's flight. A `Heli` with a `Transform` is one on screen. `Flown` ones (another
-player's rescue, the hunt's) are dead reckoned from their latest `HeliPose`, but for one
+rescue's flight (a quick travel's too), `travel.rs` the travel points (see "Quick
+travel"). A `Heli` with a `Transform` is one on screen. `Flown` ones (another player's
+rescue, the hunt's) are dead reckoned from their latest `HeliPose`, but for one
 carrying a scripted car, drawn between its poses (see "Scripted cars" below). They're
 never fogged, and a far one is drawn nearer and shrunk to look as big
 (`keep_in_view`), so the hunt's is seen from anywhere. Their sound is `audio/heli.rs`.
@@ -57,3 +58,39 @@ never fogged, and a far one is drawn nearer and shrunk to look as big
   overshoots) and sends `ToClient::Heli` to everyone in the round wherever they are
   (`Connection::hunt_heli`). It's drawn only in a running round (`follow_the_hunt`,
   `Overhead`).
+
+### Quick travel
+
+User's decisions: no teleport, the rescue helicopter flies the car (seen by everyone, a
+scripted car as any rescue); free, no cooldown, no cancelling once started; only to the
+server's travel points, which aren't shown in the world (no marker, no label).
+
+- **The points** are a list of the server's own, like the shops' (`server --travel
+  FILE`, `services.car-sim.travel`; none without one), sent after the events
+  (`ToClient::Travel`). The repo's is `assets/travel.cfg` (its header gives the format,
+  `x z heading name`; `src/heli/travel.rs` reads it), one per village on the map, named by
+  the village (real names: the made-up rule is for cars, shops and events). A point is
+  exactly where the list puts it, facing its heading (compass degrees, as the gizmos
+  show them): place one by driving there, stopping facing the way out, pressing 1 and
+  copying x, z and heading. `every_travel_point_is_on_paved_ground` checks the repo's:
+  inside the barricades, on a parking lot or a paved road for cars (no track) facing
+  along it, `CLEAR` from anything standing (parked cars too) and `MARKER_CLEAR` from
+  every shop's and event's marker (on one, the car would be offered it and a ghost).
+- **The flight** (`Rescue::travel`, `Carry::cruise`): flown in and hooked on as a
+  rescue, then straight up to its cruise height, straight across at `CRUISE_SPEED`
+  (speeding up and slowing down at `CRUISE_ACCELERATION`), straight down, and set down
+  by `Car::place` (neutral, parking brake on, the engine as it was). Unlike a rescue it
+  holds on to the car while the driver's away (let go of up there, the car would fall);
+  a move by the server still lets go.
+- **The server decides** (`src/net/travel.rs`, `Shadow::travel`): `ToServer::Travel` names a
+  point by its place in the list; refused with the reason (`ToClient::TravelRefused`,
+  shown as `Connection::refusal`) in an event (lobby or round, so the hunted too), while
+  watching another player, without a car, for a car moving faster than
+  `TRAVEL_STOPPED`, one the server has already (rescued, travelling, held), in a shop's
+  scene or on a dyno. The notice (`Yours::notice`) says "Flying to …" and the seconds
+  left (`Rescue::time_left`).
+- **The map at the far end**: the game fetches the map round the point from the ask on
+  (`Connection::trip`, a lookout of the fetcher) until refused or set down, and as after
+  any far move the car holds where the map isn't here yet (see "The fetcher").
+- The window is `src/menu/travel.rs` (see "Menus"). Tests: `quick_travel_flies_high_and_fast`
+  (the flight), `src/net/tests/travel.rs` (the server's word, what others see).

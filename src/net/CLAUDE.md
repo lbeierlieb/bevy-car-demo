@@ -139,7 +139,8 @@ parameters, purchases).
     it, user's decision): a car is switched off where it's put afresh.
   - moves it (`Shadow::put`: joining, a round's start and end; the engine stays as it
     was), holds it (`Car::hold`, in the snapshot, so the release is predicted exactly),
-    rescues it (see "Helicopters"), and puts one whose simulation blew up back on the
+    rescues it and flies it to a travel point (see "Helicopters", "Quick travel"), and
+    puts one whose simulation blew up back on the
     nearest road (`Shadow::recover`; the game has no such guard, it takes the server's
     next state).
   - switches the engine off in a shop's scene (`Car::in_scene`), fills it
@@ -410,7 +411,8 @@ server's map").
   rest is the same everywhere, so the native tests cover the web's logic). Groups within
   `Rings::load` of the focus (the watched car, else ours, else where the server's latest
   state has ours: `Prediction::told_at`) are asked for nearest first, then those round
-  the `Lookouts` (the shots' places and cameras; kept from eviction too), `IN_FLIGHT` at a
+  the `Lookouts` (the shots' places and cameras, and a quick travel's point,
+  `Connection::trip`; kept from eviction too), `IN_FLIGHT` at a
   time; those beyond `Rings::evict` go. What came goes into a clone of the map a few of
   `stream::Changing`'s steps a frame, on the main thread on every platform (user's
   decision: one path, so every native run and test takes the web's; no thread):
@@ -462,7 +464,7 @@ server's map").
   - The server warns of no far move (a round's start, the end of a rescue, watching
     another player): the car holds there until its groups come (a rescue's flight is
     followed: our car's body follows the server's copy). Telling the place first would
-    let the game prefetch (the backlog).
+    let the game prefetch (the backlog); a quick travel's point the game knows itself.
   - Tests: `a_streamed_player_drives_across_groups_as_one_on_the_whole_map`,
     `the_car_holds_where_the_map_isnt_here_and_drives_on_once_it_is`,
     `files_that_dont_come_or_read_are_fetched_again`, `a_player_fetches_the_map_over_http`
@@ -495,7 +497,9 @@ server's map").
   - The shops' and events' lists (`--shops`, `--events`) give each marker's point and
     heading exactly (user's decision: nothing snaps them to a road, on either side); the
     server reads them at startup and refuses a malformed line, a missing heading
-    included, naming its line. `ToClient::Shops` and `ToClient::Events` carry both.
+    included, naming its line. `ToClient::Shops` and `ToClient::Events` carry both. The
+    travel points' list (`--travel`, `ToClient::Travel`) likewise (see "Quick travel" in
+    `src/heli/CLAUDE.md`).
   - Name tags (`--name-tags`; no client toggle, user's decision): `name_tags.rs`.
     Systems that move the camera after `Update` go before `name_tags::PlaceTags`.
   - Chat (`--chat`) is `chat.rs`; ping is QUIC's round-trip time (`Link::rtt`,

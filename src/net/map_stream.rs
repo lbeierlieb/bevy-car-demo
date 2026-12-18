@@ -150,8 +150,8 @@ where
 }
 
 /// Other places the map is wanted round besides the focus (the screenshots' cameras and
-/// places): the groups within the load ring of each are fetched after the focus's, and
-/// kept as the focus's are.
+/// places; a quick travel's point, `Connection::trip`, is one too): the groups within the
+/// load ring of each are fetched after the focus's, and kept as the focus's are.
 #[derive(Resource, Clone, Default, Debug)]
 pub struct Lookouts(pub Vec<Vec2>);
 
@@ -736,6 +736,8 @@ impl Stream {
         if let Some(lookouts) = world.get_resource::<Lookouts>() {
             s.lookouts.extend_from_slice(&lookouts.0);
         }
+        // (Where quick travel flies our car, ahead of it.)
+        s.lookouts.extend(world.resource::<Connection>().trip);
         let velocity = ours.map_or(Vec2::ZERO, |(_, velocity)| velocity);
         self.keep_boxes(world, (focus, velocity), rings, s);
         let Scratch {

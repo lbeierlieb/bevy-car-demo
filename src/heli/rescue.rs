@@ -71,6 +71,18 @@ const TURN: f32 = 1.2;
 /// starting, a lent car) is let go of (m).
 const LET_GO: f32 = 2.0;
 
+/// Quick travel (`Rescue::travel`): the car is lifted straight up to `CRUISE_HEIGHT` over
+/// the higher of where it's hooked on and where it goes (and `CRUISE_CLEARANCE` over the
+/// land, trees and houses in between, what's within `LIFT_REACH` of the way), at
+/// `CRUISE_CLIMB` (m/s, on average), flown there in a straight line speeding up and slowing
+/// down at `CRUISE_ACCELERATION` (m/s²) to and from `CRUISE_SPEED` (m/s), and let down
+/// straight, as fast as it went up.
+pub const CRUISE_SPEED: f32 = 70.0;
+pub const CRUISE_ACCELERATION: f32 = 5.0;
+const CRUISE_HEIGHT: f32 = 80.0;
+const CRUISE_CLEARANCE: f32 = 40.0;
+const CRUISE_CLIMB: f32 = 8.0;
+
 /// How far along the road from its nearest point a rescued car is set down (m, either
 /// way, at random).
 const ALONG_ROAD: (f32, f32) = (8.0, 25.0);
@@ -125,6 +137,38 @@ impl Rescue {
         }
     }
 
+    /// Quick travel: calls the helicopter to fly `car` high and fast (`CRUISE_SPEED`) to
+    /// `to` (xz), facing along `yaw`. Unlike a rescue it holds on to the car while the
+    /// driver's away (`travelling`). Nothing if one is already under way.
+    pub fn travel(&mut self, car: &Car, terrain: &Terrain, to: Vec2, yaw: f32) {
+        if self.flight.is_none() {
+            let mut flight = Self::flight_for(car, terrain, to, yaw);
+            flight.cruise = true;
+            // (As if it were hooked on as the car is now.)
+            let lower = LOWER.max(flight.cable / LOWER_RATE);
+            flight.expected = APPROACH + lower + Carry::new(car, &flight, terrain).duration;
+            self.flight = Some(flight);
+        }
+    }
+
+    /// Whether it's on a quick travel's way or carrying the car there.
+    pub fn travelling(&self) -> bool {
+        (self.flight.as_ref()).is_some_and(|flight| flight.cruise && flight.leaving.is_none())
+    }
+
+    /// How long until a quick travel's car is set down (s), while it's on its way or
+    /// carrying it: once it's hooked on, exactly; before, as expected when it was called.
+    pub fn time_left(&self) -> Option<f32> {
+        let flight = self
+            .flight
+            .as_ref()
+            .filter(|f| f.cruise && f.leaving.is_none())?;
+        Some(match &flight.carry {
+            Some(carry) => carry.hooked + carry.duration - flight.t,
+            None => flight.expected - flight.t,
+        })
+    }
+
     /// The flight that carries `car` to `to` (xz), facing along `yaw`.
     fn flight_for(car: &Car, terrain: &Terrain, to: Vec2, yaw: f32) -> Flight {
         let height = car.setup.build.chassis().cg_height + 0.15;
@@ -163,6 +207,8 @@ impl Rescue {
             load: None,
             left_at: None,
             leaving: None,
+            cruise: false,
+            expected: 0.0,
         }
     }
 
@@ -230,6 +276,10 @@ struct Flight {
     left_at: Option<Vec3>,
     /// When it flies off (s since the call): set down and unhooked, or let go of.
     leaving: Option<f32>,
+    /// A quick travel's flight: high and fast (`Carry::cruise`), and how long it was
+    /// expected to take when called (s).
+    cruise: bool,
+    expected: f32,
 }
 
 /// The helicopter as it flies.
@@ -279,6 +329,48 @@ struct Carry {
     hooked: f32,
     /// The hook's offset from above the load (m), smoothed, from the swing.
     swing: Vec3,
+    /// A quick travel's way: up, across and down (in place of `lift`, `lifting` and
+    /// `setting_down`).
+    cruise: Option<Cruise>,
+}
+
+/// A quick travel's way: straight up to `height` (the car's centre of mass, m) for
+/// `climb` (s), straight across for `across` (s) at `CRUISE_SPEED` (speeding up and
+/// slowing down at `CRUISE_ACCELERATION`), straight down for `climb`.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Cruise {
+    height: f32,
+    climb: f32,
+    across: f32,
+}
+
+impl Cruise {
+    /// How long it takes to fly `distance` (m) across, from a hover to a hover (s).
+    fn across(distance: f32) -> f32 {
+        let (v, a) = (CRUISE_SPEED, CRUISE_ACCELERATION);
+        if distance >= v * v / a {
+            distance / v + v / a
+        } else {
+            2.0 * (distance / a).sqrt()
+        }
+    }
+
+    /// How far across it has flown `t` seconds into crossing `distance` (m).
+    fn flown(distance: f32, t: f32) -> f32 {
+        let (a, total) = (CRUISE_ACCELERATION, Self::across(distance));
+        let t = t.clamp(0.0, total);
+        // (The top speed: `CRUISE_SPEED`, or less over a short way.)
+        let v = CRUISE_SPEED.min((distance * a).sqrt());
+        let speeding = v / a;
+        if t < speeding {
+            0.5 * a * t * t
+        } else if t > total - speeding {
+            let left = total - t;
+            distance - 0.5 * a * left * left
+        } else {
+            0.5 * a * speeding * speeding + v * (t - speeding)
+        }
+    }
 }
 
 impl Carry {
@@ -297,6 +389,24 @@ impl Carry {
             })
             .fold(f32::NEG_INFINITY, f32::max);
         let line = from.y.max(flight.end.y);
+        if flight.cruise {
+            let height = (line + CRUISE_HEIGHT).max(highest + CRUISE_CLEARANCE + 1.0);
+            let climb = (height - from.y.min(flight.end.y)) / CRUISE_CLIMB;
+            let across = Cruise::across(distance);
+            return Self {
+                from,
+                rotation: car.body.rotation,
+                yaw: heading(car.body.rotation),
+                duration: 2.0 * climb + across,
+                hooked: flight.t,
+                cruise: Some(Cruise {
+                    height,
+                    climb,
+                    across,
+                }),
+                ..default()
+            };
+        }
         let lift = lift.max(highest + LIFT_CLEARANCE + 1.0 - line);
         let (lifting, setting_down) = (LIFT + PER_METRE * lift, SET_DOWN + PER_METRE * lift);
         Self {
@@ -312,11 +422,38 @@ impl Carry {
             setting_down,
             hooked: flight.t,
             swing: Vec3::ZERO,
+            cruise: None,
         }
     }
 
     /// Where the car is and how it's turned `s` seconds after it was hooked on.
     fn at(&self, s: f32, end: Vec3, yaw: f32) -> (Vec3, Quat) {
+        let upright = Quat::from_rotation_y(self.yaw);
+        if let Some(cruise) = &self.cruise {
+            let s = s.clamp(0.0, self.duration);
+            let distance = self.from.xz().distance(end.xz());
+            let (up, across) = (cruise.climb, cruise.across);
+            let (position, rotation) = if s < up {
+                let rise = smootherstep(s / up);
+                let position = self
+                    .from
+                    .with_y(self.from.y + (cruise.height - self.from.y) * rise);
+                (position, self.rotation.slerp(upright, rise))
+            } else if s < up + across {
+                let along = match distance > 0.0 {
+                    true => Cruise::flown(distance, s - up) / distance,
+                    false => 1.0,
+                };
+                let xz = self.from.xz().lerp(end.xz(), along);
+                let turned = upright.slerp(Quat::from_rotation_y(yaw), along);
+                (Vec3::new(xz.x, cruise.height, xz.y), turned)
+            } else {
+                let fall = smootherstep((s - up - across) / up);
+                let y = cruise.height + (end.y - cruise.height) * fall;
+                (end.with_y(y), Quat::from_rotation_y(yaw))
+            };
+            return (position, rotation.normalize());
+        }
         let u = (s / self.duration).clamp(0.0, 1.0);
         let (a, b) = (
             self.lifting / self.duration,
@@ -329,7 +466,6 @@ impl Carry {
             smootherstep(u / (a + 0.15 * middle)) * smootherstep((1.0 - u) / (b + 0.15 * middle));
         let position = self.from.lerp(end, along) + Vec3::Y * self.lift * up;
         // Upright while it's lifted, then turned to face along the road.
-        let upright = Quat::from_rotation_y(self.yaw);
         let rotation = if u < a {
             self.rotation.slerp(upright, smootherstep(u / a))
         } else {
@@ -668,6 +804,62 @@ mod tests {
         assert!((car.body.rotation * Vec3::Y).y > 0.99, "not upright");
         // (Coming in, letting the cable down, lifting it and setting it down too.)
         assert!(t < LONGEST_CARRY + 20.0, "{t} s");
+    }
+
+    /// Quick travel 3 km away: up to its cruise height, across at `CRUISE_SPEED` (no
+    /// faster, and in the time that takes from a hover to a hover), straight down, set
+    /// down where it was to go facing its way, in neutral with the parking brake on; the
+    /// time left it says at the call is how long it takes.
+    #[test]
+    fn quick_travel_flies_high_and_fast() {
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let to = Vec2::new(2400.0, -1800.0);
+        let distance = to.length();
+        let mut rescue = Rescue::default();
+        rescue.travel(&car, &terrain, to, 1.0);
+        assert!(rescue.travelling());
+        let expected = rescue.time_left().unwrap();
+        let dt = 1.0 / 120.0;
+        let (mut t, mut highest, mut fastest) = (0.0, f32::NEG_INFINITY, 0.0f32);
+        // When it left its place across and when it got there.
+        let (mut left, mut came) = (None, None);
+        while rescue.has_car() {
+            let away = crate::car::DriverInput {
+                away: true,
+                ..default()
+            };
+            car.drive(&away, dt);
+            crate::sim::step_car(&mut car, &terrain, dt);
+            fly(&mut rescue, &mut car, &terrain, dt);
+            t += dt;
+            let p = car.body.position;
+            highest = highest.max(p.y);
+            fastest = fastest.max(car.body.velocity.xz().length());
+            if left.is_none() && p.xz().length() > 0.01 {
+                left = Some(t);
+            }
+            if came.is_none() && p.xz().distance(to) < 0.01 {
+                came = Some(t);
+            }
+            assert!(t < 200.0, "never let go");
+        }
+        let across = came.unwrap() - left.unwrap();
+        let wanted = distance / CRUISE_SPEED + CRUISE_SPEED / CRUISE_ACCELERATION;
+        // (Within the first and last centimetre speeding up and slowing down: 0.06 s each.)
+        assert!(
+            (across - wanted).abs() < 0.2,
+            "{across} s across, {wanted} s wanted"
+        );
+        assert!(
+            fastest < CRUISE_SPEED + 0.5 && fastest > CRUISE_SPEED - 0.5,
+            "{fastest} m/s"
+        );
+        assert!(highest > CRUISE_HEIGHT, "{highest} m high at most");
+        assert!((t - expected).abs() < 0.5, "{t} s, {expected} s expected");
+        assert!(car.body.position.xz().distance(to) < 0.1);
+        assert!((heading(car.body.rotation) - 1.0).abs() < 0.01);
+        assert!(car.parking_brake && car.drivetrain.gear == 0);
     }
 
     /// The rescue changes nothing about the engine: running, it's set down running;

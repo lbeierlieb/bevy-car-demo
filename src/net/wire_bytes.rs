@@ -495,6 +495,7 @@ fn samples() -> Vec<Sample> {
         up(&format!("Stash.{name}"), ToServer::Stash(stash));
     }
     up("Rescue", ToServer::Rescue { to: 513 });
+    up("Travel", ToServer::Travel { to: 514 });
     for (name, trade) in [
         ("Look", Trade::Look),
         ("BuyPart", Trade::BuyPart { ware: 70_001 }),
@@ -742,6 +743,18 @@ fn samples() -> Vec<Sample> {
                 sells: vec!["*".into(), "exhaust.*".into()],
             },
         ]),
+    );
+    down(
+        "Travel",
+        ToClient::Travel(vec![crate::heli::travel::TravelPoint {
+            name: "Breitengüßbach".into(),
+            at: Vec2::new(2228.25, 4175.5),
+            heading: 356.0,
+        }]),
+    );
+    down(
+        "TravelRefused",
+        ToClient::TravelRefused("Stop the car first.".into()),
     );
     down(
         "Events",

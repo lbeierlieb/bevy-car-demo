@@ -460,6 +460,11 @@ pub struct Connection {
     pub car: Option<CarId>,
     /// The events on the map, likewise.
     pub events: Vec<Listed>,
+    /// Where quick travel goes, likewise; and where we asked it to fly our car, until
+    /// refused or set down there (the map is fetched round it meanwhile, as round a
+    /// `map_stream::Lookouts` place; `menu::travel` lets go of it).
+    pub travel: Vec<crate::heli::travel::TravelPoint>,
+    pub trip: Option<Vec2>,
     /// What we're shown of the round we're in (`events::view`), as the server last told.
     pub view: Option<crate::events::view::View>,
     /// Our acts on the view's menus and the edits they keep shown until acked.
@@ -658,6 +663,15 @@ impl Connection {
             .map(|(why, _)| why.as_str())
     }
 
+    /// Asks the server to fly our car to the travel point `to` (its place in `travel`):
+    /// refused, why comes as the `refusal`; taken up, the server has our car until it's set
+    /// down there (`Yours::taken`).
+    pub fn travel_to(&mut self, to: u16) {
+        self.refused = None;
+        self.trip = self.travel.get(usize::from(to)).map(|point| point.at);
+        self.say(&ToServer::Travel { to });
+    }
+
     /// Asks the server for the maps of the engine whose hardware has `fingerprint` (once);
     /// they're cached when they come (`workshop::at_hand`).
     pub fn ask_maps(&mut self, fingerprint: u64) {
@@ -726,6 +740,8 @@ impl Connection {
             shops: Vec::new(),
             car: None,
             events: Vec::new(),
+            travel: Vec::new(),
+            trip: None,
             view: None,
             acks: default(),
             following: None,
@@ -1424,6 +1440,11 @@ fn receive(
             }
             ToClient::Shops(shops) => connection.shops = shops,
             ToClient::Events(events) => connection.events = events,
+            ToClient::Travel(points) => connection.travel = points,
+            ToClient::TravelRefused(why) => {
+                connection.refused = Some((why, now));
+                connection.trip = None;
+            }
             ToClient::EventView(view) => {
                 let connection = &mut *connection;
                 (connection.acks).take(&mut connection.view, view.map(|view| *view));

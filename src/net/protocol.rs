@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 224;
+pub const PROTOCOL: u32 = 225;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -162,6 +162,10 @@ pub enum ToServer {
     /// Something done in the event view's menus (`events::view`): handed to the game of
     /// the round we're in.
     EventAct(crate::events::view::MenuAct),
+    /// Quick travel: our car flown to the travel point `to` (its place in the list,
+    /// `ToClient::Travel`) by the rescue helicopter. Refused with `TravelRefused`; taken
+    /// up, the server has our car (`Yours::taken`) until it's set down there.
+    Travel { to: u16 },
 }
 
 /// Server to client.
@@ -245,6 +249,10 @@ pub enum ToClient {
     Shops(Vec<Shop>),
     /// The events on the map, told after the shops: their markers.
     Events(Vec<Listed>),
+    /// Where quick travel goes (`heli::travel`), told after the events.
+    Travel(Vec<crate::heli::travel::TravelPoint>),
+    /// Why quick travel (`ToServer::Travel`) was refused.
+    TravelRefused(String),
     /// Who's in which event's round (its place in the list), everyone; whenever it changes.
     Busy(Vec<(PlayerId, u16)>),
     /// Where the helicopter over the hunted is, to everyone in a car hunt's running
@@ -512,6 +520,7 @@ tagged!(ToServer {
     25 => EventAct(act),
     26 => LeaveEvent,
     27 => LaptopTune(ecu),
+    28 => Travel { to },
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -556,6 +565,8 @@ tagged!(ToClient {
     43 => Rig { car, rig },
     44 => Train(looks),
     45 => Tint { car, tint },
+    46 => Travel(points),
+    47 => TravelRefused(why),
 });
 
 fields!(NameTag { name, color });

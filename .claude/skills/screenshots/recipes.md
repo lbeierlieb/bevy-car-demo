@@ -341,6 +341,15 @@ soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash tools/dev/shot.sh out.png 
 server has the car from frame ~30 to ~54). `TOPPLE="side,frame"` (car onto its roof off
 the road) is sent as a `Put`, which the shot's server takes.
 
+## Quick travel
+
+The window (the central menu's third row; its list starts at the first point):
+`TRAFFIC=0 TAPS="Escape@100;ArrowDown*2@110;Enter@116" bash tools/dev/shot.sh out.png 170`.
+The flight: choose the focused point too (`Enter@135`) and shoot some 80 frames later with
+`HELICAM="-40,15,-35"` (the server flies in real time). A travel point from a car standing
+on it: `PLACE="x,z,150,yaw" PLACE_EXACT=1` with the list's x, z and minus its heading
+(`PLACE`'s angle is `car::heading`'s, not the compass), 230 frames.
+
 ## Races
 
 Shoot a few frames after the start (the server runs on real time while a shot renders

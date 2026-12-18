@@ -38,7 +38,8 @@ rest (settings, controls, help).
 
 ```sh
 cargo run --bin server -- --cert fullchain.pem --key key.pem \
-    --database cars.db --shops assets/shops.cfg --events assets/events.cfg
+    --database cars.db --shops assets/shops.cfg --events assets/events.cfg \
+    --travel assets/travel.cfg
 server --database cars.db user add NAME    # make an account
 ```
 

@@ -32,6 +32,8 @@ pub mod stash;
 #[cfg(any(test, server))]
 pub mod trading;
 #[cfg(any(test, server))]
+pub mod travel;
+#[cfg(any(test, server))]
 pub mod trials;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

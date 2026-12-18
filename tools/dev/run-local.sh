@@ -21,6 +21,6 @@ trap local_down EXIT
 trap 'exit 143' TERM INT
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/car-sim"
 echo "Starting the server (logs in ${LOCAL_LOGS:=$(mktemp -d)}) …"
-local_up "$TARGET/release-dev/server" --shops assets/shops.cfg --events assets/events.cfg \
+local_up "$TARGET/release-dev/server" --shops assets/shops.cfg --events assets/events.cfg --travel assets/travel.cfg \
     --map-players all --chat off --alone "$DATA/alone.db" "$@" || exit 1
 CAR_SIM_INSECURE=1 CAR_SIM_JOIN="$LOCAL_JOIN" cargo run --bin car-sim

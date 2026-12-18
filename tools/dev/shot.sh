@@ -41,7 +41,7 @@ if [ -n "$OWN_SERVER" ]; then
     if [ -n "${PARKED:-}${LINEUP:-}" ]; then traffic=0; else traffic=""; fi
     traffic="${TRAFFIC:-$traffic}"
     local_up "$CARGO_TARGET_DIR/release-dev/server" --shops assets/shops.cfg \
-        --events assets/events.cfg --map-players all --chat off \
+        --events assets/events.cfg --travel assets/travel.cfg --map-players all --chat off \
         --alone "$DATA/car-sim/alone.db" ${traffic:+--traffic "$traffic"} || exit 1
     export JOIN="$LOCAL_JOIN"
     export CAR_SIM_INSECURE=1

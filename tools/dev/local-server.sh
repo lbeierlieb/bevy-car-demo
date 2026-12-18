@@ -15,7 +15,7 @@
 #       left first. Put it in an EXIT trap: `trap local_down EXIT`.
 # Run (two-player shots, the fake wheel by hand): `bash tools/dev/local-server.sh
 # [server options…]` builds the server (release-dev, FEATURES or `shot`), starts both with
-# the repo's shops and events and CAR_SIM_TRUST_PLACEMENTS=1, prints `JOIN=host:port`
+# the repo's shops, events and travel points and CAR_SIM_TRUST_PLACEMENTS=1, prints `JOIN=host:port`
 # and runs until stopped (kill its PID: it stops both).
 
 LOCAL_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -114,7 +114,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     trap 'exit 143' TERM INT
     export CAR_SIM_TRUST_PLACEMENTS=1
     local_up "$CARGO_TARGET_DIR/release-dev/server" --shops assets/shops.cfg \
-        --events assets/events.cfg "$@" || exit 1
+        --events assets/events.cfg --travel assets/travel.cfg "$@" || exit 1
     echo "JOIN=$LOCAL_JOIN (logs in $LOCAL_LOGS)"
     wait "$LOCAL_SERVER"
 fi

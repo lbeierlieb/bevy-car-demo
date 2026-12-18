@@ -8,7 +8,8 @@
 //! `--chat off` keeps the players from chatting (it's on by default), `--name-tags off`
 //! the players' names off their cars (also on by default). `--shops` reads where the
 //! shops are from a file (e.g. `assets/shops.cfg`; without one there are none), `--events`
-//! where the events are (e.g. `assets/events.cfg`; likewise). `--ai-cars` is the most AI
+//! where the events are (e.g. `assets/events.cfg`; likewise), `--travel` where quick
+//! travel goes (e.g. `assets/travel.cfg`; likewise). `--ai-cars` is the most AI
 //! drivers racing at once in all race lobbies (0: none; each car costs the server about
 //! 2 % of a core). `--day-minutes` is how many real minutes a day of the game's clock
 //! takes, `--day-start` the time of day it starts at as the server starts (`h` or `h:mm`;
@@ -53,8 +54,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 30] [--max-players 32]\n       \
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
-    [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
-    [--day-minutes 120] [--day-start 9:00]\n       \
+    [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--travel travel.cfg]\n       \
+    [--ai-cars 24] [--day-minutes 120] [--day-start 9:00]\n       \
     [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off] [--alone alone.db]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
@@ -136,6 +137,7 @@ fn main() {
             .with_shops(options.shops)
             .with_spawn(options.spawn)
             .with_events(options.events)
+            .with_travel(options.travel)
             .with_ai_cars(options.ai_cars)
             .with_clock(options.clock)
             .with_map_url(options.map_url),
@@ -171,6 +173,7 @@ struct Options {
     name_tags: bool,
     shops: Vec<car_sim::shops::Shop>,
     events: Vec<car_sim::events::Event>,
+    travel: Vec<car_sim::heli::travel::TravelPoint>,
     ai_cars: usize,
     clock: car_sim::net::daytime::GameClock,
     spawn: car_sim::terrain::Spawn,
@@ -200,6 +203,7 @@ impl Options {
             name_tags: true,
             shops: Vec::new(),
             events: Vec::new(),
+            travel: Vec::new(),
             ai_cars: car_sim::net::server::AI_CARS,
             clock: Default::default(),
             spawn: car_sim::terrain::Spawn::DEFAULT,
@@ -222,6 +226,7 @@ impl Options {
         let mut map_near = car_sim::net::server::MAP_NEAR;
         let mut shops: Option<std::path::PathBuf> = None;
         let mut events: Option<std::path::PathBuf> = None;
+        let mut travel: Option<std::path::PathBuf> = None;
         let mut map: Option<std::path::PathBuf> = None;
         let mut spawn = None;
         use car_sim::net::daytime;
@@ -242,6 +247,7 @@ impl Options {
                 "--map-near" => map_near = number(&arg, args.next())?,
                 "--shops" => shops = Some(args.next().ok_or("--shops needs a file")?.into()),
                 "--events" => events = Some(args.next().ok_or("--events needs a file")?.into()),
+                "--travel" => travel = Some(args.next().ok_or("--travel needs a file")?.into()),
                 "--ai-cars" => options.ai_cars = number(&arg, args.next())?,
                 "--day-minutes" => day_minutes = number(&arg, args.next())?,
                 "--day-start" => {
@@ -339,6 +345,12 @@ impl Options {
             // The races' routes along the roads of the map the server runs on.
             car_sim::events::resolve(&mut options.events, &terrain)
                 .map_err(|e| format!("--events: {e}"))?;
+        }
+        if let Some(file) = &travel {
+            let text = std::fs::read_to_string(file)
+                .map_err(|e| format!("--travel: {}: {e}", file.display()))?;
+            options.travel =
+                car_sim::heli::travel::parse(&text).map_err(|e| format!("--travel: {e}"))?;
         }
         // The server never draws: the ground's tint goes (after the races are resolved on
         // the map; `split` reads the map on its own, tint and all).

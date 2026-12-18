@@ -239,6 +239,17 @@ in
       '';
     };
 
+    travel = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression ''"''${car-sim}/assets/travel.cfg"'';
+      description = ''
+        A file saying where quick travel goes (lines of the point's x, z and heading, and
+        name, as in the repo's assets/travel.cfg: the rescue helicopter flies a player's
+        car there and sets it down exactly at the point). Null: no quick travel.
+      '';
+    };
+
     spawn = mkOption {
       type = types.nullOr (
         types.submodule {
@@ -436,6 +447,10 @@ in
             ++ lib.optionals (cfg.events != null) [
               "--events"
               "${cfg.events}"
+            ]
+            ++ lib.optionals (cfg.travel != null) [
+              "--travel"
+              "${cfg.travel}"
             ]
             ++ lib.optionals (cfg.spawn != null) [
               "--spawn"

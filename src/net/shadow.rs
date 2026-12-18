@@ -95,6 +95,13 @@ const REPORT: f64 = 10.0;
 /// What the player's game shows while the rescue helicopter has their car (the first line
 /// large).
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
+/// Quick travel is refused for a car moving faster than this (m/s).
+pub const TRAVEL_STOPPED: f32 = 1.0;
+/// Why quick travel was refused (`Shadow::travel`).
+const TRAVEL_MOVING: &str = "Stop the car first.";
+const TRAVEL_BUSY: &str = "The helicopter has your car already.";
+const TRAVEL_NO_CAR: &str = "You have no car to fly.";
+const TRAVEL_SHOP: &str = "Not from inside a shop.";
 
 /// The server's simulation step, counted.
 #[derive(Resource, Default)]
@@ -202,6 +209,8 @@ pub struct Shadow {
     /// race its player is in while it runs (set every step, `server::step_shadows`).
     pub barriers: Option<std::sync::Arc<Obstacles>>,
     rescue: Rescue,
+    /// The name of the place a quick travel flies the car to, while it does.
+    trip: Option<String>,
     /// Whether the player was last told the server has their car.
     taken: bool,
     /// The server holds the car while its player watches another (`hold`).
@@ -628,9 +637,13 @@ impl Shadow {
             step,
             time: self.time,
             moved: self.moved,
-            taken: (self.taken).then(|| match self.rescue.has_car() {
-                true => Taken::Rescued(RESCUED.to_string()),
-                false => Taken::Held,
+            taken: (self.taken).then(|| match (self.rescue.has_car(), &self.trip) {
+                (true, Some(name)) if self.rescue.travelling() => {
+                    let left = self.rescue.time_left().unwrap_or(0.0).max(0.0);
+                    Taken::Rescued(format!("Flying to {name}\nLanding in {:.0} s", left.ceil()))
+                }
+                (true, _) => Taken::Rescued(RESCUED.to_string()),
+                (false, _) => Taken::Held,
             }),
             state: snapshot::save(car),
         });
@@ -669,6 +682,40 @@ impl Shadow {
         {
             self.rescue.call(car, terrain, at, yaw);
         }
+    }
+
+    /// Quick travel: the rescue helicopter flies the car to `at` (map x, z), facing `yaw`,
+    /// the place called `name` (told the player while it flies). Refused (why) without a
+    /// car, for one moving (faster than `TRAVEL_STOPPED`), one the server has already
+    /// (rescued, travelling, held while its player watches another), in a shop's scene or
+    /// on a dyno's rollers. Whether the player is in an event is `net::travel`'s to check.
+    pub fn travel(
+        &mut self,
+        terrain: &Terrain,
+        (at, yaw): (Vec2, f32),
+        name: &str,
+    ) -> Result<(), &'static str> {
+        let Some(car) = &self.car else {
+            return Err(TRAVEL_NO_CAR);
+        };
+        if self.rescue.busy() || self.held {
+            return Err(TRAVEL_BUSY);
+        }
+        if self.scene || self.run.is_some() || self.wanted.is_some() {
+            return Err(TRAVEL_SHOP);
+        }
+        if car.body.velocity.length() > TRAVEL_STOPPED {
+            return Err(TRAVEL_MOVING);
+        }
+        self.rescue.travel(car, terrain, at, yaw);
+        self.trip = Some(name.to_string());
+        Ok(())
+    }
+
+    /// Whether the helicopter flies the car on a quick travel (on its way to it or
+    /// carrying it).
+    pub fn travelling(&self) -> bool {
+        self.rescue.travelling()
     }
 
     /// Whether the server has the car (the rescue helicopter is coming for it or carrying
@@ -862,7 +909,10 @@ impl Shadow {
         let pressed = car.pressed(&input).any(Button::Reset);
         let position = car.body.position;
         if input.away {
-            self.rescue.let_go();
+            // (A quick travel holds on to it: let go of high up, the car would fall.)
+            if !self.rescue.travelling() {
+                self.rescue.let_go();
+            }
         } else if !self.rescue.busy() && !self.held {
             if pressed {
                 self.rescue.press(self.rule, car, terrain, step as u64);
@@ -937,6 +987,9 @@ impl Shadow {
         };
         let step = self.done;
         fly(&mut self.rescue, car, terrain, STEP);
+        if !self.rescue.travelling() {
+            self.trip = None;
+        }
         self.recover(terrain);
         // The server takes the car, or gives it back (set down: a move), and says so at
         // once.
