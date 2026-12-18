@@ -42,7 +42,8 @@ if [ -n "$OWN_SERVER" ]; then
     traffic="${TRAFFIC:-$traffic}"
     local_up "$CARGO_TARGET_DIR/release-dev/server" --shops assets/shops.cfg \
         --events assets/events.cfg --travel assets/travel.cfg --map-players all --chat off \
-        --alone "$DATA/car-sim/alone.db" ${traffic:+--traffic "$traffic"} || exit 1
+        --alone "$DATA/car-sim/alone.db" ${traffic:+--traffic "$traffic"} \
+        ${WEATHER:+--weather "$WEATHER"} || exit 1
     export JOIN="$LOCAL_JOIN"
     export CAR_SIM_INSECURE=1
 fi

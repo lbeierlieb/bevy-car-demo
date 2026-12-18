@@ -110,6 +110,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Helicopters | `src/heli/CLAUDE.md` | |
 | Railway | `src/rail/CLAUDE.md` | |
 | Traffic | `src/traffic/CLAUDE.md` | |
+| Weather, the forecast | `src/weather/CLAUDE.md` | |
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |
 | Car models (Blender) | `tools/models/CLAUDE.md` | `cockpit.rs` |

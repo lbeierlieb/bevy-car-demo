@@ -9,6 +9,7 @@ use crate::car::SETTINGS;
 
 pub mod central;
 pub mod curve;
+pub mod forecast;
 pub mod kit;
 pub mod nav;
 pub mod travel;

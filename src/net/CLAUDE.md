@@ -517,7 +517,8 @@ server's map").
     sky always follows it ("Server time" in the `visuals` skill); the church bells don't (the
     wall clock's, see "Ambience"). A `Reading` carries the server's time it was read at, so the game
     also has the clock on the server's timeline (`Connection::server_clock`), for the
-    trains (see "Railway" in `src/rail/CLAUDE.md`). A local server runs the defaults
+    trains (see "Railway" in `src/rail/CLAUDE.md`). The weather is told with it (see
+    "Weather" in `src/weather/CLAUDE.md`). A local server runs the defaults
     unless given `--day-start` (`run-local.sh` passes its options on).
 - Timing logs: the server warns when it didn't keep up (a slow frame, steps lost); the game logs how far new
   states of near cars landed from their prediction and how many of the server's states

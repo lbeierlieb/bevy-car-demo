@@ -400,9 +400,12 @@ fn a_joining_player_is_told_the_servers_time_of_day() {
     let listener = LoopbackListener::default();
     let mut server = app();
     // A day in an hour, from six in the evening.
-    server
-        .add_plugins(ServerPlugin)
-        .insert_resource(Server::new(listener.clone()).with_clock(GameClock::new(60.0, 18.0)));
+    server.add_plugins(ServerPlugin).insert_resource(
+        Server::new(listener.clone())
+            .with_clock(GameClock::new(60.0, 18.0))
+            .with_weather_seed(5)
+            .with_weather(crate::weather::Source::Fixed(crate::weather::Kind::Rain)),
+    );
     let mut anna = player(&listener, "Anna", 0.0);
     // How far apart the player's clock and the server's are (game s).
     let apart = |server: &App, anna: &App| {
@@ -424,6 +427,20 @@ fn a_joining_player_is_told_the_servers_time_of_day() {
     assert!(apart(&server, &anna) < 10.0, "{}", apart(&server, &anna));
     let later = server.world().resource::<Daytime>().seconds - daytime.seconds;
     assert!((later - 2.0 * 24.0).abs() < 1.0, "{later}");
+    // The weather: the server's timeline, on the same game time (days on, unwrapped).
+    let weather = connection(&anna).weather.expect("told the weather");
+    assert_eq!(
+        weather.timeline,
+        crate::weather::Timeline {
+            seed: 5,
+            source: crate::weather::Source::Fixed(crate::weather::Kind::Rain),
+        }
+    );
+    let real = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
+    let game = weather.game_seconds(real);
+    let d = (game - server.world().resource::<Daytime>().seconds).abs();
+    assert!(d < 10.0, "{game} {d}");
+    assert_eq!(weather.now(real).kind(), crate::weather::Kind::Rain);
     // The trains: where the server has them at a time of its clock, the player has them
     // too (the clock on the server's timeline), and it knows what they look like.
     let anna_has = connection(&anna);

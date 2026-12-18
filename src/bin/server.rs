@@ -13,7 +13,9 @@
 //! drivers racing at once in all race lobbies (0: none; each car costs the server about
 //! 2 % of a core). `--day-minutes` is how many real minutes a day of the game's clock
 //! takes, `--day-start` the time of day it starts at as the server starts (`h` or `h:mm`;
-//! see `net::daytime`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
+//! see `net::daytime`). `--weather` is `cycle` (the default: the weather changes, a new
+//! seed each start) or one state held (`clear`, `cloudy`, `overcast`, `fog`, `drizzle`,
+//! `rain`, `heavy-rain`; see `crate::weather`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else in the source tree
 //! it was built from); the shops, events and spawn are on that map. `--map-url` is where
 //! the game (which has no map of its own) fetches the map's split files
@@ -55,7 +57,7 @@
 const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 30] [--max-players 32]\n       \
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--travel travel.cfg]\n       \
-    [--ai-cars 24] [--day-minutes 120] [--day-start 9:00]\n       \
+    [--ai-cars 24] [--day-minutes 120] [--day-start 9:00] [--weather cycle|clear|fog|rain|…]\n       \
     [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off] [--alone alone.db]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
@@ -140,6 +142,7 @@ fn main() {
             .with_travel(options.travel)
             .with_ai_cars(options.ai_cars)
             .with_clock(options.clock)
+            .with_weather(options.weather)
             .with_map_url(options.map_url),
         options.terrain.expect("parsed with the map"),
         options.traffic,
@@ -176,6 +179,7 @@ struct Options {
     travel: Vec<car_sim::heli::travel::TravelPoint>,
     ai_cars: usize,
     clock: car_sim::net::daytime::GameClock,
+    weather: car_sim::weather::Source,
     spawn: car_sim::terrain::Spawn,
     /// The map (always there once parsed).
     terrain: Option<car_sim::terrain::Terrain>,
@@ -206,6 +210,7 @@ impl Options {
             travel: Vec::new(),
             ai_cars: car_sim::net::server::AI_CARS,
             clock: Default::default(),
+            weather: Default::default(),
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
             map_url: String::new(),
@@ -254,6 +259,11 @@ impl Options {
                     let text = args.next().ok_or("--day-start needs a time (h or h:mm)")?;
                     day_start =
                         daytime::parse_hour(&text).map_err(|e| format!("--day-start: {e}"))?;
+                }
+                "--weather" => {
+                    let text = args.next().ok_or("--weather needs cycle or a state")?;
+                    options.weather = car_sim::weather::Source::parse(&text)
+                        .map_err(|e| format!("--weather: {e}"))?;
                 }
                 "--map" => map = Some(args.next().ok_or("--map needs a file")?.into()),
                 "--map-url" => {

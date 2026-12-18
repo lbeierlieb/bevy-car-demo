@@ -146,6 +146,7 @@ pub mod wading;
 pub mod wake;
 pub mod watching;
 pub mod water;
+pub mod weather;
 pub mod wheel_base;
 pub mod wheels;
 #[allow(clippy::disallowed_methods)]

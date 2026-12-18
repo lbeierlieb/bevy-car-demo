@@ -62,6 +62,7 @@ enum Screen {
     Curve(CurveKind),
     ThrottleByGear,
     StickSteering,
+    Weather,
 }
 
 impl Screen {
@@ -84,6 +85,7 @@ impl Screen {
             Screen::Curve(CurveKind::Brake) => "Brake curve",
             Screen::ThrottleByGear => "Throttle on keys by gear",
             Screen::StickSteering => "Stick steering",
+            Screen::Weather => "Weather",
         }
     }
 }
@@ -240,6 +242,7 @@ struct Online<'w> {
     event: Option<ResMut<'w, crate::events::lobby::EventState>>,
     terrain: Option<Res<'w, crate::terrain::Terrain>>,
     travel: Option<ResMut<'w, super::travel::QuickTravel>>,
+    real: Res<'w, Time<Real>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -318,6 +321,11 @@ fn show(
             Screen::Curve(kind) => curve_screen(ui, &mut menu, &mut wheel, kind),
             Screen::ThrottleByGear => throttle_by_gear(ui, &mut wheel.config),
             Screen::StickSteering => stick_steering(ui, &mut wheel.config),
+            Screen::Weather => super::forecast::screen(
+                ui,
+                (online.connection.as_deref()).and_then(|c| c.weather.as_ref()),
+                online.real.elapsed_secs_f64(),
+            ),
         });
     if let Some(next) = go {
         menu.push(next, focused);
@@ -361,6 +369,14 @@ fn main(
     {
         travel.show();
         menu.close();
+    }
+    // The weather now, and the forecast behind it.
+    if let Some(known) = online.connection.as_ref().and_then(|c| c.weather) {
+        let now = known.now(online.real.elapsed_secs_f64());
+        let shown = super::forecast::summary(&now);
+        if kit::submenu_with(ui, Screen::Weather.title(), &shown).clicked() {
+            go = Some(Screen::Weather);
+        }
     }
     // In an event's round under way: the rows the server has for here (what it is,
     // starting a time trial again), and leaving (as the round's rules call it).

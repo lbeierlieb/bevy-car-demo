@@ -55,6 +55,12 @@ impl GameClock {
         (self.start + time * self.rate).rem_euclid(DAY)
     }
 
+    /// The game time at `time` (s), not wrapped at midnight: days on from the day the
+    /// clock started (the weather's time, `crate::weather`).
+    pub fn game_seconds(&self, time: f64) -> f64 {
+        self.start + time * self.rate
+    }
+
     /// What the clock reads at `time`.
     pub fn reading(&self, time: f64) -> Reading {
         Reading {

@@ -491,6 +491,9 @@ pub struct Connection {
     /// The same on the server's timeline (what goes by the clock at a time of the
     /// server's: the trains, `crate::rail`).
     pub server_clock: Option<super::daytime::GameClock>,
+    /// The weather where we are, as last told (`crate::weather`), with the game time on
+    /// our `Time<Real>` and on the server's timeline.
+    pub weather: Option<crate::weather::Known>,
     /// What the trains look like, as told.
     pub train: Option<crate::rail::TrainLooks>,
     /// The server's clock against ours (every state comes on it).
@@ -749,6 +752,7 @@ impl Connection {
             watch_notice: None,
             daytime: None,
             server_clock: None,
+            weather: None,
             train: None,
             busy: HashMap::new(),
             hunt_heli: None,
@@ -1475,6 +1479,9 @@ fn receive(
             ToClient::Clock(reading) => {
                 connection.daytime = Some(super::daytime::GameClock::showing(reading, now));
                 connection.server_clock = Some(super::daytime::GameClock::read_off(reading));
+            }
+            ToClient::Weather(told) => {
+                connection.weather = Some(crate::weather::Known::told(told, now));
             }
             ToClient::Train(looks) => {
                 let model = looks.model;

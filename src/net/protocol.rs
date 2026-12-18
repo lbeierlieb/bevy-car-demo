@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 227;
+pub const PROTOCOL: u32 = 228;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -237,6 +237,8 @@ pub enum ToClient {
     /// The server's game clock as it reads now (see `daytime`): on joining, and every
     /// `daytime::TELL_EVERY` after.
     Clock(super::daytime::Reading),
+    /// The weather where the player is (see `crate::weather`): told with the clock.
+    Weather(crate::weather::Told),
     /// What the trains look like (see `crate::rail`), told with the clock: where they are
     /// is the clock's alone.
     Train(crate::rail::TrainLooks),
@@ -567,6 +569,7 @@ tagged!(ToClient {
     45 => Tint { car, tint },
     46 => Travel(points),
     47 => TravelRefused(why),
+    48 => Weather(told),
 });
 
 fields!(NameTag { name, color });

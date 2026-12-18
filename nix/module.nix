@@ -176,6 +176,24 @@ in
       description = "The time of day the game's clock starts at as the server starts (h or h:mm).";
     };
 
+    weather = mkOption {
+      type = types.enum [
+        "cycle"
+        "clear"
+        "cloudy"
+        "overcast"
+        "fog"
+        "drizzle"
+        "rain"
+        "heavy-rain"
+      ];
+      default = "cycle";
+      description = ''
+        The weather: "cycle" changes it over the game's hours (a new course each start),
+        anything else holds that state.
+      '';
+    };
+
     map = mkOption {
       type = types.path;
       default = ../assets/gerach.terrain;
@@ -431,6 +449,8 @@ in
               cfg.dayMinutes
               "--day-start"
               cfg.dayStart
+              "--weather"
+              cfg.weather
             ]
             ++ [
               "--map"

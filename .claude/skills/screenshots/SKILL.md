@@ -159,6 +159,9 @@ the strip; recipes in `recipes.md`, "Drag races").
 - `TIME=day|dusk|night` holds that time of day from the start in place of the server's
   (the game has no setting for it); `TIME="night@100;server@108"` at those frames
   (`server`: the server's again). Without it the sky is the server's clock's.
+- `WEATHER=<state>` runs the shot's server with `--weather` (`clear`, `cloudy`,
+  `overcast`, `fog`, `drizzle`, `rain`, `heavy-rain`; without it the cycle, a new seed
+  each shot): the forecast window and the sky alike.
 - `GRAPHICS="post off@100;post on@108"` sets graphics settings at those frames, as the
   menu would (lines of `graphics.cfg`, `,` apart for several at once; a warning line
   "GRAPHICS …" each), and saves them as the menu does: give such a shot its own config

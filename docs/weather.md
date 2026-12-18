@@ -12,7 +12,7 @@ then hour by hour the next six game hours (a picture and a word, the temperature
 chance of rain), a little uncertain and more so further ahead, but deterministic.
 Events choose their weather as they choose cars: "current weather" or a fixed state.
 
-## The timeline (phase 1)
+## The timeline (phase 1, built: see "Weather" in `src/weather/CLAUDE.md`)
 
 - States (`weather::Kind`): clear, cloudy, overcast, fog, drizzle, rain, heavy rain.
 - The world's weather is a pure function of a seed and the game time (game seconds since

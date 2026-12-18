@@ -221,6 +221,8 @@ pub struct Server {
     map_url: Option<String>,
     /// The game clock (`daytime`).
     clock: GameClock,
+    /// The world's weather (`crate::weather`; `--weather`).
+    weather: crate::weather::Timeline,
 }
 
 impl Server {
@@ -254,6 +256,13 @@ impl Server {
             ai_cars: AI_CARS,
             map_url: None,
             clock: GameClock::default(),
+            // A new weather every start (as the clock starts its day again).
+            weather: crate::weather::Timeline::world({
+                use std::hash::{BuildHasher, Hasher};
+                let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+                hasher.write_u8(1);
+                hasher.finish()
+            }),
         }
     }
 
@@ -270,6 +279,29 @@ impl Server {
     /// Keeps the time of day by `clock` (on the server's elapsed time; see `daytime`).
     pub fn with_clock(self, clock: GameClock) -> Self {
         Self { clock, ..self }
+    }
+
+    /// The world's weather from `source` (the seed's timeline, or a state held).
+    pub fn with_weather(self, source: crate::weather::Source) -> Self {
+        let weather = crate::weather::Timeline {
+            source,
+            ..self.weather
+        };
+        Self { weather, ..self }
+    }
+
+    /// The world's weather from `seed` (tests, so it's known).
+    pub fn with_weather_seed(self, seed: u64) -> Self {
+        let weather = crate::weather::Timeline {
+            seed,
+            ..self.weather
+        };
+        Self { weather, ..self }
+    }
+
+    /// The world's weather.
+    pub fn weather(&self) -> crate::weather::Timeline {
+        self.weather
     }
 
     /// At most `ai_cars` AI drivers racing at once, in all rounds (0: none).
@@ -1963,12 +1995,15 @@ fn send(
     }
     // The game clock: to a player just let in, and again every while.
     // With it what the trains look like (where they are is the clock's).
+    // With it the weather (the world's).
     let clock = ToClient::Clock(server.clock.reading(now));
+    let weather = ToClient::Weather(crate::weather::Told::of(server.weather, &server.clock, now));
     let train = ToClient::Train(crate::rail::TrainLooks::built_in());
     for (mut peer, _) in &mut peers {
         if peer.name.is_some() && peer.bot.is_none() && now - peer.clock_told >= TELL_EVERY {
             peer.clock_told = now;
             peer.tell(&clock);
+            peer.tell(&weather);
             peer.tell(&train);
         }
     }
