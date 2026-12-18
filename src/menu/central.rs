@@ -283,6 +283,7 @@ fn show(
     Panel::new("central menu", screen.title())
         .rank(rank::CENTRAL)
         .width(width)
+        .choose(screen != Screen::Weather)
         .back(Some(back))
         .show(ctx, |ui| match screen {
             Screen::Main => go = main(ui, &mut menu, &mut online, &mut commands),

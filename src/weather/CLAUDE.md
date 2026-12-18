@@ -43,5 +43,6 @@ so further ahead, but deterministic.
 - The forecast window: the central menu's "Weather" (on Main, its value the weather
   now; `menu::forecast`): the game time, now, the visibility, then the hours, each with
   a picture drawn by egui's painter (no font has the symbols).
-- Shots: `WEATHER=<state>` runs the shot's server with `--weather` (see the
-  `screenshots` skill).
+- What it looks like (the sky, the light, the fog): "Weather's look" in the `visuals`
+  skill. Shots: `WEATHER=<state>` runs the shot's server with `--weather`, `SKY` holds a
+  state in the sky alone (see the `screenshots` skill).

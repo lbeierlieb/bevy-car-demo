@@ -62,7 +62,7 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
 - Server option `--weather cycle|<state>`, in `nix/module.nix`; `run-local.sh` passes it
   on.
 
-## Sky, light and fog (phase 2)
+## Sky, light and fog (phase 2, built: see "Sky" and "Weather's look" in the `visuals` skill)
 
 - Visuals follow the realm of the camera's car (our own or the watched one); until the
   realms' sources come (phase 6) that's the world's weather as told.

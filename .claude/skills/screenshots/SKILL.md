@@ -161,7 +161,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   (`server`: the server's again). Without it the sky is the server's clock's.
 - `WEATHER=<state>` runs the shot's server with `--weather` (`clear`, `cloudy`,
   `overcast`, `fog`, `drizzle`, `rain`, `heavy-rain`; without it the cycle, a new seed
-  each shot): the forecast window and the sky alike.
+  each shot): the forecast window and the sky alike. `SKY=<state>` (or `server`) holds
+  that weather in the sky, the light and the fog alone, from the start or at frames
+  (`SKY="fog@100;server@120"`, as `TIME`; the shown weather eases over a second or two;
+  `weather::look::Held`).
 - `GRAPHICS="post off@100;post on@108"` sets graphics settings at those frames, as the
   menu would (lines of `graphics.cfg`, `,` apart for several at once; a warning line
   "GRAPHICS …" each), and saves them as the menu does: give such a shot its own config

@@ -31,7 +31,7 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (preset, buildings_detail, water_detail, settings).chain(),
             );
-            app.add_systems(PreUpdate, time_of_day);
+            app.add_systems(PreUpdate, (time_of_day, sky_weather));
             app.add_systems(
                 Last,
                 (
@@ -2168,5 +2168,33 @@ fn mesh_bind_groups(mut frame: Local<u32>) {
         if at.parse::<u32>().unwrap() == *frame {
             bevy::pbr::remake_mesh_bind_groups_every_frame(how == "every");
         }
+    }
+}
+
+/// SKY="fog" (a weather state, `weather::Kind::parse`, or `server`): the sky, the light
+/// and the fog show that weather from the start in place of the server's
+/// (`weather::look::Held`; players can't); `SKY="fog@100;server@120"` sets each at that
+/// frame instead (the shown weather eases over a second or two).
+fn sky_weather(mut frame: Local<u32>, held: Option<ResMut<crate::weather::look::Held>>) {
+    *frame += 1;
+    let (Ok(spec), Some(mut held)) = (std::env::var("SKY"), held) else {
+        return;
+    };
+    for one in spec.split(';') {
+        let (name, at) = match one.rsplit_once('@') {
+            Some((name, at)) => (name, at.parse::<u32>().expect("SKY: a frame")),
+            None => (one, 1),
+        };
+        if at != *frame {
+            continue;
+        }
+        held.0 = match name.trim() {
+            "server" => None,
+            other => Some(
+                crate::weather::Kind::parse(other)
+                    .unwrap_or_else(|| panic!("SKY: a weather state or server, not {other}")),
+            ),
+        };
+        warn!("SKY {name} at frame {}", *frame);
     }
 }

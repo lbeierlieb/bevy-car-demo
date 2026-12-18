@@ -1,12 +1,12 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
 ---
 
 # Visuals
 
 All of this is local and cosmetic: nothing is sent to the server. Only the time of day
-comes from it ("Server time", below).
+comes from it ("Server time", below), and the weather ("Weather's look").
 
 In files of their own beside this one, read the one a task needs:
 
@@ -311,8 +311,8 @@ decision): `Look::ungraded`.
   (the start menu) the cycle runs on its own (`LOCAL_DAY`). The editors have no
   `GradePlugin` (their own fixed light). An old `graphics.cfg`'s lines for the time of
   day are ignored (`an_old_files_time_of_day_is_ignored`).
-- Shots alone hold a time of day (`grade::Fixed`, set by `TIME` in `shot.rs`; see the
-  `screenshots` skill).
+- Shots alone hold a time of day (`grade::Fixed`, set by `TIME` in `shot.rs`) and a
+  weather (`SKY`, see "Weather's look"; both in the `screenshots` skill).
 
 - A `grade::Look` per time of day is the grade plus the sun's and the ambient light's
   colour and strength; the cycle (`grade::Clock`) blends them. A look also tints the sky
@@ -343,12 +343,35 @@ decision): `Look::ungraded`.
   flicker.
 - In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
 
-## Sky (`src/sky.rs`)
+## Sky (`src/sky.rs`, `src/shaders/sky.wesl`)
 
-A dome inside the far plane, following the camera, unlit and unfogged, with a texture
-made at startup. `HAZE` is also the fog's colour (so the land fades into the horizon)
-and `SUN` also where the directional light sits. The sun is high, so it's never in the
-chase view. Knobs at the top of the file.
+A dome inside the far plane, following the camera, unlit and unfogged. Its texture,
+made at startup, holds the clear sky's colour (rgb) and the clouds' noise (a); the dome's
+material (`sky::DomeMaterial`, the standard one with `sky.wesl` as its fragment shader)
+shades the clouds from that noise with the weather (`sky::SkyUniforms`: the time of
+day's tint, the weather's haze and how grey the sky has gone, where the clouds start,
+how dark they are, the fog), so the cover changes without a new texture. `grade::apply`
+writes the uniforms when they change (one mesh). `HAZE` is the clear weather's haze and
+fog colour (so the land fades into the horizon), and `SUN` also where the directional
+light sits. The sun is high, so it's never in the chase view. Knobs at the top of the
+file; the clouds' colours are the shader's. The editors' dome keeps the default
+(`SkyUniforms::default`, fair weather).
+
+## Weather's look (`src/weather/look.rs`)
+
+What the server's weather (see "Weather" in `src/weather/CLAUDE.md`) looks like; local
+and cosmetic. `look::Shown` follows `Connection::weather` (fair weather before a server
+tells it and in a shop's scene), eased over a second or two so a jump doesn't flash;
+shots hold a state with `SKY` (`look::Held`). It goes over the time of day's
+`grade::Look` (`look::weathered`): cloud, rain and fog weaken the sun and grey its
+colour (its shadows fade against the sky light, which grows a little), grey the
+ambient light, darken the sky, and flatten and desaturate the grade. The lamps'
+`Darkness` comes from the time of day's own sun (an overcast noon doesn't light every
+window), raised a little by rain and fog (`look::darkness`). The haze, the fog's colour
+and the clear colour go grey (`look::haze`). The fog (`look::fog`, written only when it
+changes) ends at the view distance's end or the weather's visibility, whichever is
+nearer, and rain brings its start in; `graphics::apply` leaves the fog's distances to it.
+The water reflects the dome's sky (tint, haze and grey from its uniforms).
 
 ## Cars' meshes (`src/visuals.rs`)
 

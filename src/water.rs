@@ -123,7 +123,7 @@ fn look(
     water: Option<Res<Water>>,
     graphics: Option<Res<Graphics>>,
     dome: Option<Res<crate::sky::SkyMaterial>>,
-    standard: Res<Assets<StandardMaterial>>,
+    domes: Res<Assets<crate::sky::DomeMaterial>>,
     suns: Query<&DirectionalLight>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut written: Local<Option<(f32, bool)>>,
@@ -138,10 +138,16 @@ fn look(
     {
         return;
     }
-    let tint = dome
-        .and_then(|dome| standard.get(&dome.0))
-        .map_or(Vec4::ONE, |m| m.base_color.to_linear().to_vec4());
-    let sky = |c: Color| (c.to_linear().to_vec4() * tint).with_w(1.0);
+    // The sky as the dome draws it: its tint, and the haze and the grey of the weather.
+    let sky = dome
+        .and_then(|dome| domes.get(&dome.0))
+        .map_or(crate::sky::SkyUniforms::default(), |m| m.extension.uniforms);
+    let haze = sky.haze.truncate();
+    let zenith = crate::sky::ZENITH
+        .to_linear()
+        .to_vec3()
+        .lerp(haze, sky.haze.w);
+    let sky = |c: Vec3| (c * sky.tint.truncate()).extend(1.0);
     let (color, strength) = suns.iter().next().map_or((Vec4::ONE, 1.0), |sun| {
         (
             sun.color.to_linear().to_vec4(),
@@ -149,8 +155,8 @@ fn look(
         )
     });
     let uniforms = Uniforms {
-        zenith: sky(crate::sky::ZENITH),
-        haze: sky(crate::sky::HAZE),
+        zenith: sky(zenith),
+        haze: sky(haze),
         sun: crate::sky::SUN
             .normalize()
             .extend(if detailed { strength } else { 0.0 }),

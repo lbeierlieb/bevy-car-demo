@@ -11,6 +11,8 @@
 //! and the weather.
 
 pub mod forecast;
+#[allow(clippy::disallowed_methods)]
+pub mod look;
 
 use crate::maths;
 use crate::net::daytime::{DAY, GameClock, Reading};

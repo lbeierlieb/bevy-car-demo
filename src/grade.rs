@@ -3,7 +3,9 @@
 //! through day, dusk, night and dawn, blended all the way, by the server's game clock
 //! (`net::daytime`): players always see the server's time (user's decision). Before a
 //! server has told it (the start menu) the cycle runs at its own pace (`LOCAL_DAY`);
-//! only shots fix a time of day (`Fixed`).
+//! only shots fix a time of day (`Fixed`). The weather shown (`weather::look`) goes over
+//! the time of day's look: cloud, rain and fog weaken the sun, grey the sky, the haze
+//! and the light, and flatten the grade.
 //!
 //! The day is graded like a modern spy thriller: cool, teal shadows against warm
 //! highlights, crushed blacks, a firm S-curve, a little less saturation, a teal sky.
@@ -121,18 +123,18 @@ fn bloom_mip(height: u32) -> u32 {
 #[extract_app(RenderApp)]
 pub struct Grade {
     /// Tint times exposure (rgb).
-    tint: Vec4,
+    pub(crate) tint: Vec4,
     /// What the bright upper part of the picture (the sky) is multiplied by (rgb), and
     /// how much (a).
-    sky: Vec4,
+    pub(crate) sky: Vec4,
     /// Added to the shadows in linear light (rgb); saturation (a).
-    lift: Vec4,
+    pub(crate) lift: Vec4,
     /// S-curve (0 none, 1 a full smoothstep), vignette, grain, seconds (for the grain).
-    look: Vec4,
+    pub(crate) look: Vec4,
     /// Split toning (perceptual offsets) of the shadows (rgb); black crush (a).
-    shadows: Vec4,
+    pub(crate) shadows: Vec4,
     /// Split toning of the highlights (rgb); colour fringes at the edges (a).
-    highlights: Vec4,
+    pub(crate) highlights: Vec4,
 }
 
 /// The graded tonemapping's pipeline: the HDR picture, its sampler, the grade, and
@@ -475,7 +477,8 @@ fn apply(
     mut ambient: ResMut<GlobalAmbientLight>,
     mut clear: ResMut<ClearColor>,
     dome: Option<Res<crate::sky::SkyMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut domes: ResMut<Assets<crate::sky::DomeMaterial>>,
+    weather: Option<Res<crate::weather::look::Shown>>,
     mut suns: Query<&mut DirectionalLight>,
     mut fogs: Query<&mut DistanceFog>,
     mut cameras: Query<
@@ -494,15 +497,19 @@ fn apply(
         Some(look) => look,
         None => Look::cycle(clock.0),
     };
+    // The weather over the time of day (the lamps' darkness from the time of day's own
+    // sun, so an overcast noon doesn't light them all).
+    let weather = weather.map_or(crate::weather::look::Shown::default().0, |w| w.0);
+    let dark = crate::weather::look::darkness(look.darkness(), &weather);
+    let look = crate::weather::look::weathered(look, &weather);
     let (sun, light, sky) = if graphics.post {
         (look.sun, look.ambient, look.sky)
     } else {
         look.ungraded()
     };
     let color = |v: Vec4| Color::linear_rgb(v.x, v.y, v.z);
-    let haze = Color::from(LinearRgba::from_vec4(
-        crate::sky::HAZE.to_linear().to_vec4() * sky.truncate().extend(1.0),
-    ));
+    let haze_weathered = crate::weather::look::haze(&weather);
+    let haze = Color::from(LinearRgba::from_vec3(haze_weathered * sky.truncate()));
     if clear.0 != haze {
         clear.0 = haze;
     }
@@ -512,11 +519,20 @@ fn apply(
         }
     }
     if let Some(dome) = dome {
-        let tint = color(sky);
-        if materials.get(&dome.0).is_some_and(|m| m.base_color != tint)
-            && let Some(mut material) = materials.get_mut(&dome.0)
+        // One mesh: written when it changes.
+        let (clouds, grey) = crate::weather::look::sky_look(&weather);
+        let uniforms = crate::sky::SkyUniforms {
+            tint: sky.truncate().extend(1.0),
+            haze: haze_weathered.extend(grey),
+            clouds,
+            sun: crate::sky::SUN.normalize().extend(0.0),
+        };
+        if domes
+            .get(&dome.0)
+            .is_some_and(|m| m.extension.uniforms != uniforms)
+            && let Some(mut material) = domes.get_mut(&dome.0)
         {
-            material.base_color = tint;
+            material.extension.uniforms = uniforms;
         }
     }
     for mut light in &mut suns {
@@ -525,7 +541,6 @@ fn apply(
     }
     ambient.color = color(light);
     ambient.brightness = AMBIENT * light.w;
-    let dark = look.darkness();
     if darkness.0 != dark {
         darkness.0 = dark;
     }

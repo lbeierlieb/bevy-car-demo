@@ -67,7 +67,10 @@ impl Plugin for GraphicsPlugin {
                 auto_create_primary_context: false,
                 ..default()
             })
-            .add_plugins(crate::grade::GradePlugin)
+            .add_plugins((
+                crate::grade::GradePlugin,
+                crate::weather::look::WeatherLookPlugin,
+            ))
             .add_systems(
                 EguiPrimaryContextPass,
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
@@ -793,7 +796,6 @@ fn apply(
         (Entity, Ref<Camera3d>, Option<&Fxaa>, Option<&MotionBlur>),
         With<crate::camera::ChaseCamera>,
     >,
-    mut fogs: Query<&mut DistanceFog, With<crate::camera::ChaseCamera>>,
 ) {
     let changed = graphics.is_changed();
     let size = shadow_map_size(graphics.shadows);
@@ -835,12 +837,6 @@ fn apply(
                 camera.remove::<(MotionBlur, MotionVectorPrepass)>();
             }
             (false, false) => {}
-        }
-    }
-    for mut fog in &mut fogs {
-        if changed || fog.is_added() {
-            let (start, end) = graphics.view.fog();
-            fog.falloff = FogFalloff::Linear { start, end };
         }
     }
 }

@@ -1,14 +1,21 @@
-//! The sky: a dome around the camera with a texture worked out at startup, deep blue
-//! overhead fading to a pale haze at the horizon (the fog's colour, so the land melts into
-//! it), a glow around the sun and a layer of fair-weather clouds lit from the sun's side.
+//! The sky: a dome around the camera, deep blue overhead fading to a pale haze at the
+//! horizon (the fog's colour, so the land melts into it), a glow around the sun and a
+//! layer of clouds lit from the sun's side. The clear sky and the clouds' noise are a
+//! texture worked out at startup; the clouds are shaded from the noise by the dome's
+//! shader (`shaders/sky.wesl`) with the weather's cover, darkness and fog
+//! (`weather::look::sky_look`), so the weather changes them without a new texture.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat,
+};
+use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
 use crate::maths::smoothstep;
@@ -16,25 +23,20 @@ use crate::terrain::hash;
 
 /// Towards the sun (not normalised): where the sunlight comes from.
 pub const SUN: Vec3 = Vec3::new(30.0, 60.0, 20.0);
-/// The haze at the horizon, also the fog's colour.
+/// The haze at the horizon, also the fog's colour (in clear weather).
 pub const HAZE: Color = Color::srgb(0.74, 0.83, 0.92);
 /// Straight up.
 pub const ZENITH: Color = Color::srgb(0.13, 0.38, 0.84);
-/// The sun's glow and its disc.
+/// The sun's glow and its disc (the clouds' colours are the shader's).
 const GLOW: Color = Color::srgb(1.0, 0.93, 0.78);
-/// The clouds' sunlit tops and their shaded undersides.
-const CLOUD_LIT: Color = Color::srgb(1.0, 0.99, 0.96);
-const CLOUD_SHADE: Color = Color::srgb(0.66, 0.71, 0.80);
 
 /// The dome's radius (m): inside the camera's far plane (1000 m), outside the loaded land.
 const RADIUS: f32 = 900.0;
 /// The texture: azimuth across, elevation from the zenith (top) to the horizon (bottom).
 const WIDTH: usize = 2048;
 const HEIGHT: usize = 512;
-/// The cloud layer's scale (noise cells per unit of height) and how much of the sky the
-/// clouds cover (the noise level they start at, 0..1).
+/// The cloud layer's scale (noise cells per unit of height).
 const CLOUD_SCALE: f32 = 1.3;
-const CLOUD_COVER: f32 = 0.5;
 
 pub struct SkyPlugin;
 
@@ -45,7 +47,9 @@ pub struct FollowCamera;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
+        bevy::asset::embedded_asset!(app, "shaders/sky.wesl");
         app.insert_resource(ClearColor(HAZE))
+            .add_plugins(MaterialPlugin::<DomeMaterial>::default())
             .add_systems(Startup, spawn)
             .add_systems(
                 PostUpdate,
@@ -59,23 +63,71 @@ impl Plugin for SkyPlugin {
 #[derive(Component)]
 struct SkyDome;
 
-/// The dome's material (`grade` tints it for the time of day).
+/// The dome's material: the standard one (unlit, the texture) with the sky's own
+/// fragment shader.
+pub type DomeMaterial = ExtendedMaterial<StandardMaterial, SkyLook>;
+
+/// What the dome's shader is told (vectors of four: WebGL 2 wants 16 bytes): written by
+/// `grade::apply` when it changes (one mesh).
+#[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
+pub struct SkyUniforms {
+    /// The time of day's tint (rgb).
+    pub tint: Vec4,
+    /// The haze at the horizon under the weather (rgb, linear, before the tint); how
+    /// grey the clear sky has gone (a).
+    pub haze: Vec4,
+    /// The noise level the clouds start at, how dark they are, how much the sun lights
+    /// their edges, how much fog hides the sky (`weather::look::sky_look`).
+    pub clouds: Vec4,
+    /// Towards the sun (xyz, normalised).
+    pub sun: Vec4,
+}
+
+impl Default for SkyUniforms {
+    /// A clear day's.
+    fn default() -> Self {
+        Self {
+            tint: Vec4::ONE,
+            haze: HAZE.to_linear().to_vec3().extend(0.0),
+            clouds: Vec4::new(0.5, 0.0, 1.0, 0.0),
+            sun: SUN.normalize().extend(0.0),
+        }
+    }
+}
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct SkyLook {
+    #[uniform(100)]
+    #[reflect(ignore)]
+    pub uniforms: SkyUniforms,
+}
+
+impl MaterialExtension for SkyLook {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/sky.wesl".into()
+    }
+}
+
+/// The dome's material (`grade` tints it for the time of day and the weather).
 #[derive(Resource)]
-pub struct SkyMaterial(pub Handle<StandardMaterial>);
+pub struct SkyMaterial(pub Handle<DomeMaterial>);
 
 fn spawn(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<DomeMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let texture = images.add(texture());
-    let material = materials.add(StandardMaterial {
-        base_color_texture: Some(texture),
-        unlit: true,
-        fog_enabled: false,
-        cull_mode: None,
-        ..default()
+    let material = materials.add(ExtendedMaterial {
+        base: StandardMaterial {
+            base_color_texture: Some(texture),
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        },
+        extension: SkyLook::default(),
     });
     commands.insert_resource(SkyMaterial(material.clone()));
     commands.spawn((
@@ -140,7 +192,8 @@ fn dome() -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// The sky's texture, in the dome's coordinates.
+/// The sky's texture, in the dome's coordinates: the clear sky's colour (rgb) and the
+/// clouds' noise (a, 0..1; a half where there are no clouds to draw).
 fn texture() -> Image {
     let sun = SUN.normalize();
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 4);
@@ -150,7 +203,9 @@ fn texture() -> Image {
             let a = TAU * (i as f32 + 0.5) / WIDTH as f32;
             let d = Vec3::new(e.cos() * a.cos(), e.sin(), e.cos() * a.sin());
             let color = Srgba::from(LinearRgba::from_vec3(sky(d, sun)));
-            data.extend(color.to_u8_array());
+            let [r, g, b, _] = color.to_u8_array();
+            let noise = (clouds(d) * 255.0).round().clamp(0.0, 255.0) as u8;
+            data.extend([r, g, b, noise]);
         }
     }
     Image::new(
@@ -170,7 +225,7 @@ fn linear(color: Color) -> Vec3 {
     color.to_linear().to_vec3()
 }
 
-/// The sky's colour (linear) looking along `d`, with the sun towards `sun`.
+/// The clear sky's colour (linear) looking along `d`, with the sun towards `sun`.
 fn sky(d: Vec3, sun: Vec3) -> Vec3 {
     let up = d.y.max(0.0);
     let toward = d.dot(sun).max(0.0);
@@ -181,29 +236,20 @@ fn sky(d: Vec3, sun: Vec3) -> Vec3 {
     color += glow * (0.18 * toward.powi(6) + 0.35 * toward.powi(120));
     let cos_edge = 0.55_f32.to_radians().cos();
     let disc = ((toward - cos_edge) / (1.0 - cos_edge) * 6.0).clamp(0.0, 1.0);
-    color = color.lerp(Vec3::splat(1.0), disc);
+    color.lerp(Vec3::splat(1.0), disc)
+}
 
-    // The clouds: a flat layer, seen in perspective, fading into the haze at the horizon.
-    if up > 0.02 {
-        let p = Vec2::new(d.x, d.z) / up * CLOUD_SCALE;
-        // How far apart neighbouring texels land on the layer, so octaves finer than that
-        // are left out instead of turning to noise.
-        let footprint = CLOUD_SCALE * (FRAC_PI_2 / HEIGHT as f32) / (up * up);
-        let n = fbm(p, footprint);
-        let density = smoothstep((CLOUD_COVER, CLOUD_COVER + 0.16), n);
-        if density > 0.0 {
-            // Thick parts are shaded underneath; the side facing the sun is lit, with a
-            // silver edge where the cloud is thin.
-            let thick = smoothstep((CLOUD_COVER + 0.06, CLOUD_COVER + 0.32), n);
-            let mut cloud = linear(CLOUD_LIT).lerp(linear(CLOUD_SHADE), thick * 0.8);
-            cloud += glow * (1.0 - thick) * 0.5 * toward.powi(10);
-            // Far clouds take on the haze.
-            let distance = smoothstep((0.0, 0.35), up);
-            let cloud = linear(HAZE).lerp(cloud, distance);
-            color = color.lerp(cloud, density * 0.95 * smoothstep((0.02, 0.12), up));
-        }
+/// The clouds' noise looking along `d` (0..1): a flat layer, seen in perspective.
+fn clouds(d: Vec3) -> f32 {
+    let up = d.y.max(0.0);
+    if up <= 0.02 {
+        return 0.5;
     }
-    color
+    let p = Vec2::new(d.x, d.z) / up * CLOUD_SCALE;
+    // How far apart neighbouring texels land on the layer, so octaves finer than that
+    // are left out instead of turning to noise.
+    let footprint = CLOUD_SCALE * (FRAC_PI_2 / HEIGHT as f32) / (up * up);
+    fbm(p, footprint)
 }
 
 /// Fractal value noise, 0..1, leaving out octaves finer than `footprint`.
