@@ -49,7 +49,8 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
 **Surfaces**: `physics/surface.rs`, grip share and rolling resistance per `Surface`.
 Road kinds come from OSM `surface`, untagged tracks from `tracktype` (the user checked:
 OSM's tags are right, keep the rules); sidewalks' slabs grip as cobbles, cycle tracks as
-asphalt; else by land use. `Terrain::flat` is paved, so driving tests that would leave a
+asphalt; in villages by the villages' ground (see "Fields"); else by land use.
+`Terrain::flat` is paved, so driving tests that would leave a
 road use it (`flat_road` has one road).
 
 **Fields** (user's decision: facts from the aerial photo and a subtle tint, the flat
@@ -68,11 +69,20 @@ what grows where; it is only seen: every field drives as `Surface::Field`
   shaded cells near something tall or the forest; masked cells filled from neighbours of
   the same kind of land. `BAKE_FIELDS=<out.png>,<x>,<z>,<cells>` (map metres) makes the
   bake draw the photo as it has it beside the classes, for tuning.
-- **Villages' ground** (an experiment, off by default: `tools/bake/src/surfaces.rs`, its
-  header has the rules): `BAKE_SURFACES=<out>,<x>,<z>,<metres>` makes the bake class a
-  window's village cells as paved, gravel or lawn from the photo's 40 cm pixels and draw
-  them over the photo; `BAKE_SURFACES_APPLY=1` writes them into that bake's map (for a
-  map outside `assets/`, never the shipped one until the user decides).
+- **Villages' ground** (`tools/bake/src/surfaces.rs`, its header has the rules; the
+  game's `src/terrain/village.rs`): a layer of its own at half a metre
+  (`format::village`: asphalt, pavers, gravel, lawn, soil; the heights stay on the 2 m
+  grid), per full-detail chunk with village land (file version 47, packed two cells a
+  byte, only by the file's zlib; streamed with its chunk). Read from the photo and its
+  colour infrared (`survey::Product::Cir40`, from the DOP20's map service, the same
+  flight: NDVI tells dry lawn from gravel); the houses' footprints swept along the
+  roofs' lean (measured per block of the photo) hide what's under the roofs in the
+  photo. The 2 m land use classes are unchanged (lanterns, parked cars, delineators read
+  them); the wheels drive on the layer (`Terrain::ground`: off roads, lots, drives and
+  patches); the ground is drawn in each 2 m cell's most common class of it where that's
+  paved, gravel or soil (`Chunk::cell_color`) until the layer is drawn itself
+  (`docs/village-surfaces.md`). `BAKE_SURFACES=<out>,<x>,<z>,<metres>` draws a window's
+  photo (footprints and their lean), NDVI and classes over it, for tuning.
 - **Strips** (`tools/bake/src/strips.rs`, its header has the rules): each farmland
   polygon is split by the photo's colours into strips (Felzenszwalb, small and thin
   pieces merged, borders straightened; a crooked border joins its pieces) and each strip
