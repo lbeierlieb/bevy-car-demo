@@ -5,29 +5,34 @@ Part of the `visuals` skill (`SKILL.md` there has what applies to all of it).
 ## Lamps and night lights (`src/night.rs`)
 
 Every car's lamps are on at night. `grade::Darkness` (0 day … 1 night, from the sun's
-share) scales the emissive of `night::Glow` (head and tail lens materials, shared) and
-`scenery::WindowGlow`.
+share) scales the glows of `night::Glow::lamps` (the lenses' one material, shared) and
+the emissive of `scenery::WindowGlow`.
 - `Body::lamps` (`body::model::Lamps`) makes per-chassis lens meshes a little proud of
-  the model's lamps, drawn as children of each car's body with a `night::HeadLamp` or
-  `RearLamp`. None until the car's model has come (`visuals` and `night::lights` draw
-  again then).
+  the model's lamps; `night::lenses_mesh` makes them one mesh, each lens told by its
+  vertices' colour's red, drawn as a child of each car's body with `night::Lenses`.
+  None until the car's model has come (`visuals` and `night::lights` draw again then).
+- One material for all of them (`night::LampMaterial`, `shaders/lamps.wesl`): the
+  shader picks each lens's look (base colour and glow from `LampLooks`) by the lens and
+  the mesh's `MeshTag`, which says what the car's lamps show (`lamp_tag`: parked,
+  braking, reversing, each indicator lit in its blink; written by `light_lamps` only
+  when it changes). Lighting a lamp changes no mesh or material: a car's lamps are one
+  draw item, and cars batch. A new lens or look goes into the shader, `Look` and
+  `lenses_mesh` together.
 - A ghost has its lenses too, hidden (`night::lamp_shown`): cars are only drawn when
   their `Looks` change (`visuals::add_car_meshes`), and one bought or changed in a shop
   is a ghost then and solid later without being drawn again.
 - Brake and reverse lamps on every car, day or night (user's decision). The models have
   no reverse lamp, so `split_tail` cuts each side's tail lamp across the car; the inner
   part (`REVERSE_SHARE` of the lamp as seen from behind, by width) is the reverse lamp
-  (user's decision). The rear parts carry a `night::RearLamp` and take one of the shared
-  `Glow` materials per frame (`light_rear_lamps`: reverse white, else brake red, else
-  the tail's night glow), so many traffic cars still batch. The brake and reverse glow
+  (user's decision). The rear parts look reverse white, else brake red, else the
+  tail's night glow (`rear` in the shader). The brake and reverse glow
   blend from a day value (bright enough in the sun) to a night one (`BRAKE_GLOW`,
   `REVERSE_GLOW`).
 - Indicators (no amber lenses or side repeaters on the models): the outer part of each
   head lamp and tail lamp is cut off the same way (`INDICATOR_SHARE`, `split_heads`,
   `split_tail`, all cuts by `cuts`), a lens per corner (`Lamps::indicators`; the Skerry
-  has no head lamps, so its front ones are empty) with a `night::Indicator`.
-  `light_indicators` gives it the shared amber `Glow::indicator` while lit in the blink,
-  else the material of the lamp it's part of, swapping handles only on change. The blink
+  has no head lamps, so its front ones are empty). Each is amber while lit in the
+  blink, else looks as the lamp it's part of. The blink
   is each game's own (`blink_lit`, a phase per car from its entity, so a queue doesn't
   blink in step); only on/off comes with `Motion`.
 - Gotchas of the cuts and the amber: `INDICATOR_GLOW` brighter or with more green washes

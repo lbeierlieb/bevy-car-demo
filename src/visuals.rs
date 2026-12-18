@@ -13,6 +13,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
@@ -20,7 +21,7 @@ use bevy::shader::ShaderRef;
 
 use crate::graphics::{EndsInFog, Graphics};
 use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
-use crate::night::{HeadLamp, Indicator, RearLamp};
+use crate::night::Lenses;
 use crate::physics::suspension::CornerPose;
 use crate::wading::Wade;
 
@@ -230,15 +231,6 @@ type NewCar = (
 /// What every car's meshes share: the materials (a set per finish), the wheel and bar
 /// meshes, and each body (made once per chassis and dress), so that many cars (traffic)
 /// cost little and batch.
-/// Which of a car's lamp lenses one is: the head lamps, a tail lamp's part (the inner
-/// one, the reverse lamp, or not) or an indicator (by corner).
-#[derive(Clone, Copy)]
-enum Lens {
-    Head,
-    Rear(bool),
-    Indicator(usize),
-}
-
 #[derive(Resource, Default)]
 struct Shared {
     materials: HashMap<Finish, Materials>,
@@ -253,12 +245,11 @@ struct Shared {
     /// What's under each body (see `mechanicals`), made once per chassis and tree, kept
     /// to go with each body.
     unders: HashMap<(u64, usize, u64), Mesh>,
-    /// Each chassis' lamp lenses: head, tail, reverse and the four indicators (lit by
-    /// `night`).
-    lamps: HashMap<(u64, usize), [Handle<Mesh>; 7]>,
+    /// Each chassis' lamp lenses, one mesh (`night::lenses_mesh`, lit by `night`).
+    lamps: HashMap<(u64, usize), Handle<Mesh>>,
     /// Rigs' bodies by model and paint, and their lamp lenses by model.
     rigs: HashMap<(u64, [u8; 3]), Handle<Mesh>>,
-    rig_lamps: HashMap<u64, [Handle<Mesh>; 7]>,
+    rig_lamps: HashMap<u64, Handle<Mesh>>,
 }
 
 /// Every car's looks count as changed when a body model has come from the server, so the
@@ -479,35 +470,21 @@ fn add_car_meshes(
                 (shell, drawn)
             }
         };
-        // The lamps' lenses: the head lamps', the tail lamps' middle parts and their
-        // inner ones, and the indicators. A ghost has them too, hidden (`night`), or a car
+        // The lamps' lenses, one mesh. A ghost has them too, hidden (`night`), or a car
         // drawn while it was one (bought, or changed in a shop) would have none once it's
         // solid.
         let lamps = glow.as_ref().filter(|_| body).and_then(|glow| {
-            let [head, tail, reverse, indicators @ ..] = match shared.lamps.get(&key) {
-                Some(lamps) => lamps.clone(),
+            let mesh = match shared.lamps.get(&key) {
+                Some(mesh) => mesh.clone(),
                 None => {
                     let _span = crate::profile_span!("car meshes: a chassis' lamps");
-                    let lamps = build.chassis().body.lamps()?;
-                    let [fl, fr, rl, rr] = lamps.indicators;
-                    let lamps = [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr]
-                        .map(|m| meshes.add(m));
-                    shared.lamps.insert(key, lamps.clone());
-                    lamps
+                    let lenses = crate::night::lenses_mesh(build.chassis().body.lamps()?);
+                    let mesh = meshes.add(lenses);
+                    shared.lamps.insert(key, mesh.clone());
+                    mesh
                 }
             };
-            let lens =
-                |mesh, material: &Handle<StandardMaterial>, kind| (mesh, material.clone(), kind);
-            let mut lenses = vec![
-                lens(head, &glow.head, Lens::Head),
-                lens(tail, &glow.tail, Lens::Rear(false)),
-                lens(reverse, &glow.tail, Lens::Rear(true)),
-            ];
-            for (corner, mesh) in indicators.into_iter().enumerate() {
-                let material = if corner < 2 { &glow.head } else { &glow.tail };
-                lenses.push(lens(mesh, material, Lens::Indicator(corner)));
-            }
-            Some(lenses)
+            Some((mesh, glow.lamps.clone()))
         });
         let wheel = shared.wheel.clone();
         // Each axle's tire popped.
@@ -573,20 +550,16 @@ fn add_car_meshes(
                         fogged(),
                     ))
                     .with_children(|body| {
-                        for (mesh, material, kind) in lamps.into_iter().flatten() {
-                            let mut lamp = body.spawn((
+                        if let Some((mesh, material)) = lamps {
+                            body.spawn((
+                                Lenses { car: entity },
                                 Mesh3d(mesh),
                                 MeshMaterial3d(material),
+                                MeshTag::new(0),
                                 NotShadowCaster,
                                 crate::night::lamp_shown(ghost),
                                 fogged(),
                             ));
-                            let car = entity;
-                            match kind {
-                                Lens::Rear(inner) => lamp.insert(RearLamp { car, inner }),
-                                Lens::Head => lamp.insert(HeadLamp { car }),
-                                Lens::Indicator(corner) => lamp.insert(Indicator { car, corner }),
-                            };
                         }
                     });
                 for (corner, c) in corners.iter().enumerate() {
@@ -808,24 +781,11 @@ fn add_rig_meshes(
                 .clone()
         });
         let lamps = (glow.as_ref().zip(model.as_ref())).map(|(glow, model)| {
-            let [head, tail, reverse, indicators @ ..] = (shared.rig_lamps)
+            let mesh = (shared.rig_lamps)
                 .entry(rig.model)
-                .or_insert_with(|| {
-                    let lamps = model.lamps();
-                    let [fl, fr, rl, rr] = lamps.indicators;
-                    [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr].map(|m| meshes.add(m))
-                })
+                .or_insert_with(|| meshes.add(crate::night::lenses_mesh(model.lamps())))
                 .clone();
-            let mut lenses = vec![
-                (head, glow.head.clone(), Lens::Head),
-                (tail, glow.tail.clone(), Lens::Rear(false)),
-                (reverse, glow.tail.clone(), Lens::Rear(true)),
-            ];
-            for (corner, mesh) in indicators.into_iter().enumerate() {
-                let material = if corner < 2 { &glow.head } else { &glow.tail };
-                lenses.push((mesh, material.clone(), Lens::Indicator(corner)));
-            }
-            lenses
+            (mesh, glow.lamps.clone())
         });
         let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
         let m = shared.materials(&mut materials, Finish::default());
@@ -843,21 +803,17 @@ fn add_rig_meshes(
                     shell.insert(Mesh3d(body));
                 }
                 shell.with_children(|body| {
-                    for (mesh, material, kind) in lamps.into_iter().flatten() {
-                        let mut lamp = body.spawn((
+                    if let Some((mesh, material)) = lamps {
+                        body.spawn((
                             RigMesh,
+                            Lenses { car: entity },
                             Mesh3d(mesh),
                             MeshMaterial3d(material),
+                            MeshTag::new(0),
                             NotShadowCaster,
                             crate::night::lamp_shown(false),
                             fogged(),
                         ));
-                        let car = entity;
-                        match kind {
-                            Lens::Rear(inner) => lamp.insert(RearLamp { car, inner }),
-                            Lens::Head => lamp.insert(HeadLamp { car }),
-                            Lens::Indicator(corner) => lamp.insert(Indicator { car, corner }),
-                        };
                     }
                 });
                 for (axle, a) in rig.axles.iter().enumerate() {
@@ -1055,7 +1011,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
-    use crate::night::{Glow, hide_a_ghosts_head_lamps, light_indicators, light_rear_lamps};
+    use crate::night::{Glow, LampMaterial, Lenses, lamp_tag, light_lamps};
 
     /// A car bought or changed in a shop is drawn while it's a ghost: once it's solid it
     /// has its lamps, and they light.
@@ -1068,74 +1024,36 @@ mod tests {
             world.init_resource::<Shared>();
             world.init_resource::<Assets<Mesh>>();
             world.init_resource::<Assets<CarMaterial>>();
-            let mut lenses = Assets::<StandardMaterial>::default();
-            let mut lens = || lenses.add(StandardMaterial::default());
-            let glow = Glow {
-                head: lens(),
-                tail: lens(),
-                brake: lens(),
-                reverse: lens(),
-                indicator: lens(),
-                dark_head: lens(),
-                dark_tail: lens(),
-            };
-            let (brake, reverse) = (glow.brake.clone(), glow.reverse.clone());
-            let (head, indicator) = (glow.head.clone(), glow.indicator.clone());
-            world.insert_resource(glow);
+            let lamps = Assets::<LampMaterial>::default().add(LampMaterial::default());
+            world.insert_resource(Glow { lamps });
             world.init_resource::<Time>();
             let car = (world.spawn((Looks::of(&setup), Motion::default(), Ghost))).id();
             let pass = |world: &mut World| {
                 world.run_system_once(add_car_meshes).unwrap();
-                world.run_system_once(light_rear_lamps).unwrap();
-                world.run_system_once(light_indicators).unwrap();
-                world.run_system_once(hide_a_ghosts_head_lamps).unwrap();
+                world.run_system_once(light_lamps).unwrap();
             };
             pass(&mut world);
             let shown = |world: &mut World| {
-                let mut rear = world.query::<(&RearLamp, &Visibility)>();
-                let mut head = world.query::<(&HeadLamp, &Visibility)>();
-                let mut indicators = world.query::<(&Indicator, &Visibility)>();
-                let rear: Vec<bool> = (rear.iter(world))
-                    .map(|(_, v)| *v != Visibility::Hidden)
-                    .collect();
-                let head: Vec<bool> = (head.iter(world))
-                    .map(|(_, v)| *v != Visibility::Hidden)
-                    .collect();
-                let indicators: Vec<bool> = (indicators.iter(world))
-                    .map(|(_, v)| *v != Visibility::Hidden)
-                    .collect();
-                (head, rear, indicators)
+                let mut lenses = world.query::<(&Lenses, &Visibility, &MeshTag)>();
+                (lenses.iter(world))
+                    .map(|(_, v, tag)| (*v != Visibility::Hidden, tag.value))
+                    .collect::<Vec<_>>()
             };
             // The lenses are there, hidden.
-            let hidden = (vec![false], vec![false; 2], vec![false; 4]);
-            assert_eq!(shown(&mut world), hidden, "{trim}");
+            assert_eq!(shown(&mut world), vec![(false, 0)], "{trim}");
             world.entity_mut(car).remove::<Ghost>();
-            world.get_mut::<Motion>(car).unwrap().lamps = crate::looks::Lamps {
+            let lamps = crate::looks::Lamps {
                 braking: true,
                 reversing: true,
                 indicators: [true, false],
                 horn: false,
             };
+            world.get_mut::<Motion>(car).unwrap().lamps = lamps;
             pass(&mut world);
-            let solid = (vec![true], vec![true; 2], vec![true; 4]);
-            assert_eq!(shown(&mut world), solid, "{trim}");
-            let mut lamps = world.query::<(&RearLamp, &MeshMaterial3d<StandardMaterial>)>();
-            for (lamp, material) in lamps.iter(&world) {
-                let want = if lamp.inner { &reverse } else { &brake };
-                assert_eq!(material.0, *want, "{trim}");
-            }
-            // The left ones blink (lit or not as this car's phase is now), the right ones
-            // are their lamps.
+            // The left ones blink (lit or not as this car's phase is now).
             let lit = crate::night::blink_lit(0.0, car);
-            let mut lamps = world.query::<(&Indicator, &MeshMaterial3d<StandardMaterial>)>();
-            for (lamp, material) in lamps.iter(&world) {
-                let want = match (lamp.corner, lit) {
-                    (0 | 2, true) => &indicator,
-                    (0 | 1, _) => &head,
-                    _ => &brake,
-                };
-                assert_eq!(material.0, *want, "{trim}: corner {}", lamp.corner);
-            }
+            let tag = lamp_tag(lamps, false, lit);
+            assert_eq!(shown(&mut world), vec![(true, tag)], "{trim}");
         }
     }
 
@@ -1185,17 +1103,8 @@ mod tests {
         world.init_resource::<Shared>();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<CarMaterial>>();
-        let mut lenses = Assets::<StandardMaterial>::default();
-        let mut lens = || lenses.add(StandardMaterial::default());
-        world.insert_resource(Glow {
-            head: lens(),
-            tail: lens(),
-            brake: lens(),
-            reverse: lens(),
-            indicator: lens(),
-            dark_head: lens(),
-            dark_tail: lens(),
-        });
+        let lamps = Assets::<LampMaterial>::default().add(LampMaterial::default());
+        world.insert_resource(Glow { lamps });
         world.init_resource::<Time>();
         // (A mesh has its visibility as in the game, where bevy's plugins require it.)
         world.register_required_components::<Mesh3d, Visibility>();
@@ -1207,9 +1116,7 @@ mod tests {
                 near_parts,
                 refinish,
                 pose_parts,
-                light_rear_lamps,
-                light_indicators,
-                hide_a_ghosts_head_lamps,
+                light_lamps,
             )
                 .chain(),
         );
@@ -1226,7 +1133,7 @@ mod tests {
                 Ref<Transform>,
                 Ref<Visibility>,
                 Option<Ref<MeshMaterial3d<CarMaterial>>>,
-                Option<Ref<MeshMaterial3d<StandardMaterial>>>,
+                Option<Ref<MeshTag>>,
             )>();
             let new = |tick: bevy::ecs::change_detection::Tick| tick.is_newer_than(before, now);
             (meshes.iter(world))

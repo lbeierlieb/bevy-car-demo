@@ -9,7 +9,11 @@
 //! `Motion`; the blinking is each game's own.
 
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
 
 use crate::grade::Darkness;
 use crate::looks::{Ghost, Looks, Motion};
@@ -57,53 +61,101 @@ pub struct NightPlugin;
 
 impl Plugin for NightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(
-            PostUpdate,
-            (
-                glow,
-                light_rear_lamps,
-                light_indicators,
-                hide_a_ghosts_head_lamps,
-                lights,
-            ),
-        );
+        bevy::asset::embedded_asset!(app, "shaders/lamps.wesl");
+        app.add_plugins(MaterialPlugin::<LampMaterial>::default())
+            .add_systems(Startup, setup)
+            .add_systems(PostUpdate, (glow, light_lamps, lights));
     }
 }
 
-/// The lamps' lit materials, shared by every car (`visuals` puts them on; each rear lamp
-/// and indicator takes the one it needs, `RearLamp`, `Indicator`).
+/// Every car's lamp lenses are one mesh (`lenses_mesh`), drawn with one material shared by
+/// every car (`Glow::lamps`): each lens's look comes from what the car's lamps show, the
+/// mesh's tag (`lamp_tag`, kept by `light_lamps`), in the shader (`shaders/lamps.wesl`),
+/// so lighting a lamp changes no mesh or material and many cars still batch.
+pub type LampMaterial = ExtendedMaterial<StandardMaterial, LampLook>;
+
+/// The lenses' looks (`Look`), shared by every car: a base colour and a glow each.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct LampLook {
+    #[uniform(100)]
+    pub looks: LampLooks,
+}
+
+/// Each `Look`'s base colour (linear) and glow (emissive, set by `glow` as dark as it is).
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
+pub struct LampLooks {
+    pub colors: [Vec4; 5],
+    pub glows: [Vec4; 5],
+}
+
+/// What a lens looks like (its place in `LampLooks`): the head lamps' glow, the tail
+/// lamps', braking, reversing, an indicator lit in its blink. A parked car's lenses look
+/// as their lamp (head or tail) without any glow.
+#[derive(Clone, Copy)]
+enum Look {
+    Head,
+    Tail,
+    Brake,
+    Reverse,
+    Indicator,
+}
+
+impl MaterialExtension for LampLook {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/lamps.wesl".into()
+    }
+}
+
+/// The lamps' material, shared by every car (`visuals` puts it on).
 #[derive(Resource)]
 pub struct Glow {
-    pub head: Handle<StandardMaterial>,
-    pub tail: Handle<StandardMaterial>,
-    pub brake: Handle<StandardMaterial>,
-    pub reverse: Handle<StandardMaterial>,
-    pub indicator: Handle<StandardMaterial>,
-    /// A parked car's head and tail lamps (`traffic::parked::Parked`), never lit.
-    pub dark_head: Handle<StandardMaterial>,
-    pub dark_tail: Handle<StandardMaterial>,
+    pub lamps: Handle<LampMaterial>,
 }
 
-/// A part of a car's tail lamps (the inner one is the reverse lamp), lit by what `car`'s
-/// `Motion` says.
+/// A car's lamp lenses (the mesh of `lenses_mesh`), lit by what `car`'s `Motion` says.
 #[derive(Component)]
-pub struct RearLamp {
-    pub car: Entity,
-    pub inner: bool,
-}
-
-/// A car's head lamps' lenses.
-#[derive(Component)]
-pub struct HeadLamp {
+pub struct Lenses {
     pub car: Entity,
 }
 
-/// One of a car's indicators (the outer edge of a head or tail lamp), lit by what `car`'s
-/// `Motion` says: `corner` front left, front right, rear left, rear right.
-#[derive(Component)]
-pub struct Indicator {
-    pub car: Entity,
-    pub corner: usize,
+/// The lenses of `lamps` as one mesh, each lens told by its vertices' colour's red (as
+/// `shaders/lamps.wesl` reads it): 0 the head lamps, 1 the tail lamps' middles, 2 their
+/// inner parts (the reverse lamps), 3 to 6 the indicators front left, front right, rear
+/// left, rear right.
+pub fn lenses_mesh(lamps: crate::body::model::Lamps) -> Mesh {
+    let [fl, fr, rl, rr] = lamps.indicators;
+    let mut parts = [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr].into_iter();
+    let code = |mesh: &mut Mesh, lens: usize| {
+        let n = mesh.count_vertices();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[lens as f32, 0.0, 0.0, 1.0]; n]);
+    };
+    let mut mesh = parts.next().expect("the head lamps");
+    code(&mut mesh, 0);
+    for (lens, mut part) in (1..).zip(parts) {
+        code(&mut part, lens);
+        mesh.merge(&part).expect("the lenses' attributes are alike");
+    }
+    mesh
+}
+
+/// The tag's bits (`lamp_tag`), as `shaders/lamps.wesl` reads them.
+const PARKED: u32 = 1;
+const BRAKING: u32 = 2;
+const REVERSING: u32 = 4;
+const LEFT_LIT: u32 = 8;
+const RIGHT_LIT: u32 = 16;
+
+/// What a car's lamps show, as its lenses' tag: parked (all dark), braking, reversing, and
+/// each side's indicator on and `lit` in its blink.
+pub(crate) fn lamp_tag(lamps: crate::looks::Lamps, parked: bool, lit: bool) -> u32 {
+    if parked {
+        return PARKED;
+    }
+    let bit = |on: bool, bit: u32| if on { bit } else { 0 };
+    bit(lamps.braking, BRAKING)
+        | bit(lamps.reversing, REVERSING)
+        | bit(lit && lamps.indicators[0], LEFT_LIT)
+        | bit(lit && lamps.indicators[1], RIGHT_LIT)
 }
 
 /// Whether a car's lamp lenses are drawn: not a ghost's (solid on a see-through car).
@@ -122,23 +174,26 @@ enum Light {
     Reverse,
 }
 
-fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mut lens = |color: Color| {
-        materials.add(StandardMaterial {
-            base_color: color,
+fn setup(mut commands: Commands, mut materials: ResMut<Assets<LampMaterial>>) {
+    let color = |c: Color| c.to_linear().to_vec4();
+    let looks = LampLooks {
+        colors: [
+            color(Color::srgb(0.95, 0.93, 0.8)),
+            color(Color::srgb(0.75, 0.04, 0.03)),
+            color(Color::srgb(0.9, 0.05, 0.03)),
+            color(Color::srgb(0.95, 0.95, 0.92)),
+            color(Color::srgb(1.0, 0.55, 0.05)),
+        ],
+        glows: [Vec4::ZERO; 5],
+    };
+    let lamps = materials.add(LampMaterial {
+        base: StandardMaterial {
             perceptual_roughness: 0.2,
             ..default()
-        })
-    };
-    commands.insert_resource(Glow {
-        head: lens(Color::srgb(0.95, 0.93, 0.8)),
-        tail: lens(Color::srgb(0.75, 0.04, 0.03)),
-        brake: lens(Color::srgb(0.9, 0.05, 0.03)),
-        reverse: lens(Color::srgb(0.95, 0.95, 0.92)),
-        indicator: lens(Color::srgb(1.0, 0.55, 0.05)),
-        dark_head: lens(Color::srgb(0.95, 0.93, 0.8)),
-        dark_tail: lens(Color::srgb(0.75, 0.04, 0.03)),
+        },
+        extension: LampLook { looks },
     });
+    commands.insert_resource(Glow { lamps });
 }
 
 /// The lamps', windows' and reflectors' glow, when the darkness changes.
@@ -148,6 +203,7 @@ fn glow(
     windows: Option<Res<WindowGlow>>,
     reflectors: Option<Res<ReflectorGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut lamps: ResMut<Assets<LampMaterial>>,
     mut last: Local<Option<f32>>,
 ) {
     let dark = darkness.0;
@@ -161,12 +217,15 @@ fn glow(
         }
     };
     let between = |(day, night): (LinearRgba, LinearRgba)| day * (1.0 - dark) + night * dark;
-    if let Some(glow) = glow {
-        set(&glow.head, HEAD_GLOW * dark);
-        set(&glow.tail, TAIL_GLOW * dark);
-        set(&glow.brake, between(BRAKE_GLOW));
-        set(&glow.reverse, between(REVERSE_GLOW));
-        set(&glow.indicator, between(INDICATOR_GLOW));
+    if let Some(glow) = glow
+        && let Some(mut lamps) = lamps.get_mut(&glow.lamps)
+    {
+        let glows = &mut lamps.extension.looks.glows;
+        glows[Look::Head as usize] = (HEAD_GLOW * dark).to_vec4();
+        glows[Look::Tail as usize] = (TAIL_GLOW * dark).to_vec4();
+        glows[Look::Brake as usize] = between(BRAKE_GLOW).to_vec4();
+        glows[Look::Reverse as usize] = between(REVERSE_GLOW).to_vec4();
+        glows[Look::Indicator as usize] = between(INDICATOR_GLOW).to_vec4();
     }
     if let Some(windows) = windows {
         set(&windows.0, WINDOW_GLOW * dark);
@@ -176,47 +235,20 @@ fn glow(
     }
 }
 
-/// Which material a rear lamp's part takes: white reversing (the inner part), bright red
-/// braking, else the tail lamps' glow.
-fn rear_material(
-    glow: &Glow,
-    lamps: crate::looks::Lamps,
-    inner: bool,
-) -> &Handle<StandardMaterial> {
-    if inner && lamps.reversing {
-        &glow.reverse
-    } else if lamps.braking {
-        &glow.brake
-    } else {
-        &glow.tail
-    }
-}
-
-/// Every car's rear lamps take the material for how it's driven (one of the shared
-/// handles, so many cars still batch), a parked car's stay dark; a ghost's are hidden
-/// (solid on a see-through car).
-pub(crate) fn light_rear_lamps(
-    glow: Option<Res<Glow>>,
+/// Every car's lenses show what its lamps do (their tag, `lamp_tag`, written only when it
+/// changes); a ghost's are hidden (solid on a see-through car).
+pub(crate) fn light_lamps(
+    time: Res<Time>,
     cars: Query<(&Motion, Has<Ghost>, Has<Parked>)>,
-    mut lamps: Query<(
-        &RearLamp,
-        &mut MeshMaterial3d<StandardMaterial>,
-        &mut Visibility,
-    )>,
+    mut lenses: Query<(&Lenses, &mut MeshTag, &mut Visibility)>,
 ) {
-    let Some(glow) = glow else { return };
-    for (lamp, mut material, mut visibility) in &mut lamps {
-        let Ok((motion, ghost, parked)) = cars.get(lamp.car) else {
+    let now = time.elapsed_secs_wrapped();
+    for (lenses, mut tag, mut visibility) in &mut lenses {
+        let Ok((motion, ghost, parked)) = cars.get(lenses.car) else {
             continue;
         };
-        let want = if parked {
-            &glow.dark_tail
-        } else {
-            rear_material(&glow, motion.lamps, lamp.inner)
-        };
-        if material.0 != *want {
-            material.0 = want.clone();
-        }
+        let lit = motion.lamps.indicators.contains(&true) && blink_lit(now, lenses.car);
+        tag.set_if_neq(MeshTag::new(lamp_tag(motion.lamps, parked, lit)));
         visibility.set_if_neq(lamp_shown(ghost));
     }
 }
@@ -228,78 +260,6 @@ pub(crate) fn blink_lit(time: f32, car: Entity) -> bool {
     let hash = car.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
     let phase = hash as f32 / (1u64 << 24) as f32 * period;
     (time + phase).rem_euclid(period) < BLINK_ON
-}
-
-/// Which material an indicator takes: amber while it's on and lit, else that of the lamp
-/// it's part of (the head lamps' glow, or the tail lamps' outer parts').
-fn indicator_material(
-    glow: &Glow,
-    lamps: crate::looks::Lamps,
-    corner: usize,
-    lit: bool,
-) -> &Handle<StandardMaterial> {
-    if lit && lamps.indicators[corner % 2] {
-        &glow.indicator
-    } else if corner < 2 {
-        &glow.head
-    } else {
-        rear_material(glow, lamps, false)
-    }
-}
-
-/// Every car's indicators blink while they're on, else glow as the lamp they're part of
-/// (one of the shared handles, swapped only when it changes); a parked car's stay dark;
-/// a ghost's are hidden.
-pub(crate) fn light_indicators(
-    time: Res<Time>,
-    glow: Option<Res<Glow>>,
-    cars: Query<(&Motion, Has<Ghost>, Has<Parked>)>,
-    mut lamps: Query<(
-        &Indicator,
-        &mut MeshMaterial3d<StandardMaterial>,
-        &mut Visibility,
-    )>,
-) {
-    let Some(glow) = glow else { return };
-    let now = time.elapsed_secs_wrapped();
-    for (lamp, mut material, mut visibility) in &mut lamps {
-        let Ok((motion, ghost, parked)) = cars.get(lamp.car) else {
-            continue;
-        };
-        let lit = blink_lit(now, lamp.car);
-        let want = match (parked, lamp.corner < 2) {
-            (true, true) => &glow.dark_head,
-            (true, false) => &glow.dark_tail,
-            (false, _) => indicator_material(&glow, motion.lamps, lamp.corner, lit),
-        };
-        if material.0 != *want {
-            material.0 = want.clone();
-        }
-        visibility.set_if_neq(lamp_shown(ghost));
-    }
-}
-
-/// A ghost's head lamps are hidden too, and a parked car's stay dark.
-pub(crate) fn hide_a_ghosts_head_lamps(
-    glow: Option<Res<Glow>>,
-    cars: Query<(Has<Ghost>, Has<Parked>), With<Motion>>,
-    mut lamps: Query<(
-        &HeadLamp,
-        &mut Visibility,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
-) {
-    for (lamp, mut visibility, mut material) in &mut lamps {
-        if let Ok((ghost, parked)) = cars.get(lamp.car) {
-            visibility.set_if_neq(lamp_shown(ghost));
-            if let Some(glow) = &glow
-                && parked
-                && material.0 != glow.dark_head
-            {
-                material.0 = glow.dark_head.clone();
-            }
-        }
-    }
 }
 
 /// Spot lights at our car's head lamps and reverse lamps (made afresh when its looks
@@ -387,73 +347,34 @@ fn lights(
 mod tests {
     use super::*;
 
+    /// The tag says what the lamps show: braking, reversing, each indicator while lit
+    /// in its blink (both: the hazards); a parked car's are dark whatever it says.
     #[test]
-    fn rear_lamps_take_the_material_for_how_the_car_is_driven() {
-        let mut materials = Assets::<StandardMaterial>::default();
-        let mut add = || materials.add(StandardMaterial::default());
-        let glow = Glow {
-            head: add(),
-            tail: add(),
-            brake: add(),
-            reverse: add(),
-            indicator: add(),
-            dark_head: add(),
-            dark_tail: add(),
-        };
-        let lamps = |braking, reversing| crate::looks::Lamps {
+    fn the_lenses_tag_says_what_the_lamps_show() {
+        let lamps = |braking, reversing, indicators| crate::looks::Lamps {
             braking,
             reversing,
-            indicators: [false; 2],
-            horn: false,
-        };
-        let of = |l, inner| rear_material(&glow, l, inner).clone();
-        assert_eq!(of(lamps(false, false), true), glow.tail);
-        assert_eq!(of(lamps(true, false), false), glow.brake);
-        assert_eq!(of(lamps(true, false), true), glow.brake);
-        assert_eq!(of(lamps(false, true), true), glow.reverse);
-        assert_eq!(of(lamps(true, true), true), glow.reverse);
-        assert_eq!(of(lamps(true, true), false), glow.brake);
-        assert_eq!(of(lamps(false, true), false), glow.tail);
-    }
-
-    /// An indicator that's on blinks amber; off, or dark in its blink, it's the lamp it's
-    /// part of: the head lamp's glow in front, the tail's or the brake's behind.
-    #[test]
-    fn indicators_blink_amber_and_otherwise_glow_as_their_lamp() {
-        let mut materials = Assets::<StandardMaterial>::default();
-        let mut add = || materials.add(StandardMaterial::default());
-        let glow = Glow {
-            head: add(),
-            tail: add(),
-            brake: add(),
-            reverse: add(),
-            indicator: add(),
-            dark_head: add(),
-            dark_tail: add(),
-        };
-        let lamps = |braking, indicators| crate::looks::Lamps {
-            braking,
-            reversing: true,
             indicators,
             horn: false,
         };
-        let of = |l, corner, lit| indicator_material(&glow, l, corner, lit).clone();
+        let none = [false; 2];
+        assert_eq!(lamp_tag(lamps(false, false, none), false, true), 0);
+        assert_eq!(lamp_tag(lamps(true, false, none), false, true), BRAKING);
+        let both = BRAKING | REVERSING;
+        assert_eq!(lamp_tag(lamps(true, true, none), false, true), both);
         let left = [true, false];
-        // The left one blinks, front and rear; the right ones don't.
-        for corner in [0, 2] {
-            assert_eq!(of(lamps(false, left), corner, true), glow.indicator);
-        }
-        assert_eq!(of(lamps(false, left), 1, true), glow.head);
-        assert_eq!(of(lamps(false, left), 3, true), glow.tail);
-        assert_eq!(of(lamps(true, left), 3, true), glow.brake);
+        assert_eq!(lamp_tag(lamps(false, false, left), false, true), LEFT_LIT);
         // Dark in its blink.
-        assert_eq!(of(lamps(false, left), 0, false), glow.head);
-        assert_eq!(of(lamps(true, left), 2, false), glow.brake);
-        // Hazards: all four.
-        for corner in 0..4 {
-            let hazards = crate::looks::Lamps::HAZARDS;
-            assert_eq!(of(lamps(true, hazards), corner, true), glow.indicator);
-        }
+        assert_eq!(lamp_tag(lamps(false, false, left), false, false), 0);
+        let hazards = crate::looks::Lamps::HAZARDS;
+        let all = LEFT_LIT | RIGHT_LIT;
+        assert_eq!(lamp_tag(lamps(false, false, hazards), false, true), all);
+        assert_eq!(lamp_tag(lamps(true, true, hazards), true, true), PARKED);
+    }
+
+    /// An indicator blinks about 1.4 times a second, every car at its own phase.
+    #[test]
+    fn indicators_blink_each_car_at_its_own_phase() {
         // About 1.4 times a second, lit 0.4 s of each blink, every car at its own phase.
         let car = Entity::from_raw_u32(7).unwrap();
         let lit = (0..7000)

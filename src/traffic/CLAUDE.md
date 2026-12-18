@@ -176,8 +176,8 @@ and the looks are to confirm (the backlog).
   (`a_streamed_map_parks_the_whole_maps_cars_where_their_ground_is_here`).
 - The game draws those within `SHOW` of the camera (`ShowParkedPlugin`) with a `Parked`
   marker (the spot's place, so a batch takes away only cars whose ground went; another
-  map or catalogue draws all anew): never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
-  `dark_head`, `dark_tail`).
+  map or catalogue draws all anew): never heard (`hear_others`), no spray or wading, lamps dark (`night::lamp_tag`'s
+  parked bit).
 - Tests: `parked_cars_keep_off_roads_lanes_and_lots`, `parked_cars_stand_on_drives`,
   `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,
   `a_parked_car_stops_a_car_here_and_on_the_server`.
