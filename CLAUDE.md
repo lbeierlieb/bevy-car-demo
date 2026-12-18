@@ -184,6 +184,10 @@ server package with `server` alone (`gameFeatures`, `serverFeatures` in `flake.n
   any static server serves it as a plain file (user's decision: no server-side
   compression, no brotli for now). A server must not add its own `Content-Encoding` to
   `.gz` files.
+- Bevy's features are listed one by one in `Cargo.toml`, not its `3d` profile: no
+  glTF, scenes, animation, morph targets, picking, bevy's own text, SMAA. Using one of
+  those (e.g. bevy's `Text`, a `.gltf`) means adding its feature there (for the web's
+  size).
 - bevy_pbr is patched (`vendor/bevy_pbr`, `[patch.crates-io]`): on upgrading bevy, see
   "Bevy patched" in the `visuals` skill. So is libm (`vendor/libm`, the web's square
   roots): see "Server authority" in `src/net/CLAUDE.md`. No further patches of bevy or

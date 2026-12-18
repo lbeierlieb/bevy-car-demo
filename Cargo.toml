@@ -58,7 +58,45 @@ allocs = []
 # `libm`: glam's and bevy's sines, exponentials and powers through the `libm` crate, the
 # same bits natively and on the web, as ours (`maths.rs`): the web's prediction must agree
 # with the native server to the bit (see "Server authority" in `src/net/CLAUDE.md`).
-bevy = { version = "0.20", default-features = false, features = ["3d", "keyboard", "mouse", "bevy_gilrs", "libm"] }
+# The rest: `3d`'s pieces the game draws with, without what it doesn't use (glTF,
+# scenes, animation and morph targets, picking, bevy's text and its font, SMAA's tables,
+# image formats other than PNG for screenshots, `sysinfo`, cursors, the clipboard, states).
+# TonyMcMapface's table (`tonemapping_luts`) is KTX2 with zstd.
+bevy = { version = "0.20", default-features = false, features = [
+  "async_executor",
+  "bevy_asset",
+  "bevy_log",
+  "reflect_auto_register",
+  "std",
+  "multi_threaded",
+  "bevy_winit",
+  "x11",
+  "wayland",
+  "webgl2",
+  "keyboard",
+  "mouse",
+  "bevy_gilrs",
+  "bevy_camera",
+  "bevy_color",
+  "bevy_gizmos",
+  "bevy_gizmos_render",
+  "bevy_image",
+  "bevy_mesh",
+  "bevy_shader",
+  "bevy_material",
+  "bevy_window",
+  "bevy_light",
+  "bevy_render",
+  "bevy_core_pipeline",
+  "bevy_anti_alias",
+  "bevy_pbr",
+  "bevy_post_process",
+  "png",
+  "tonemapping_luts",
+  "ktx2",
+  "zstd_rust",
+  "libm",
+] }
 # The maths a car's step does beyond the basic operations (`maths.rs`).
 libm = "0.2.16"
 # Glam's SIMD types (`Quat`, `Vec3A`, `Mat4`) on plain floats everywhere, as the web has
