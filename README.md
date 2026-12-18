@@ -80,7 +80,7 @@ cd tools/bake && cargo build --release
 ./target/release/bake detail ../../map/<name>.osm <lat> <lon> <map.chunks>
 ./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
 ./target/release/bake tiles <lat> <lon> <map.chunks>
-./target/release/bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
+./target/release/bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
 ./target/release/bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
 ./target/release/bake photo <east_km>_<north_km> <out.png>
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
@@ -107,7 +107,8 @@ have a lidar source.
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Buildings, aerial photos and the surface model: 3D-Gebäudemodelle LoD2, Digitale
-  Orthophotos (DOP40) and Digitales Oberflächenmodell (DOM20) © Bayerische
+  Orthophotos (DOP40, and the DOP20's colour infrared) and Digitales
+  Oberflächenmodell (DOM20) © Bayerische
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Elevation of maps baked in Saxony (none in the repo): Digitales Geländemodell 1 m

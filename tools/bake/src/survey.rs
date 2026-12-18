@@ -2,7 +2,8 @@
 //! under CC BY 4.0) tiles in UTM zone 32, named by their south-west corner in UTM
 //! kilometres (1 km; the LoD2's 2 km, at even kilometres): the lidar terrain model
 //! (DGM1, the bake's heights), the 3D buildings (LoD2, CityGML), the aerial photos
-//! (DOP40, 40 cm) and the surface model (DOM20, 20 cm). Each is downloaded once into
+//! (DOP40, 40 cm; their colour infrared, CIR40, from the DOP20's map service) and the
+//! surface model (DOM20, 20 cm). Each is downloaded once into
 //! `tools/bake/cache`; only the bake reads them (the world's detail boils each tile down
 //! once into small cached products, so the bake stays within its memory), never the
 //! game.
@@ -30,10 +31,19 @@ pub enum Product {
     Dop40,
     /// The surface's heights (ground, trees, roofs), 20 cm pixels, GeoTIFF.
     Dom20,
+    /// The aerial photos' colour infrared (near infrared, red, green), 40 cm pixels, from
+    /// the DOP20's map service (the downloads have none), GeoTIFF with alpha.
+    Cir40,
 }
 
 impl Product {
-    pub const ALL: [Product; 4] = [Self::Dgm1, Self::Lod2, Self::Dop40, Self::Dom20];
+    pub const ALL: [Product; 5] = [
+        Self::Dgm1,
+        Self::Lod2,
+        Self::Dop40,
+        Self::Dom20,
+        Self::Cir40,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -41,13 +51,16 @@ impl Product {
             Self::Lod2 => "lod2",
             Self::Dop40 => "dop40",
             Self::Dom20 => "dom20",
+            Self::Cir40 => "cir40",
         }
     }
 
     pub fn parse(name: &str) -> Result<Self, Error> {
         (Self::ALL.into_iter())
             .find(|p| p.name() == name)
-            .ok_or_else(|| format!("no survey product {name}: dgm1, lod2, dop40 or dom20").into())
+            .ok_or_else(|| {
+                format!("no survey product {name}: dgm1, lod2, dop40, dom20 or cir40").into()
+            })
     }
 
     /// Its tiles' side (m).
@@ -65,6 +78,12 @@ impl Product {
             Self::Lod2 => format!("{at}/lod2/citygml/{e}_{n}.gml"),
             Self::Dop40 => format!("{at}/dop40/data/32{e}_{n}.tif"),
             Self::Dom20 => format!("{at}/dom20/DOM/32{e}_{n}_20_DOM.tif"),
+            // A km at 40 cm, as the DOP40's pixels lie.
+            Self::Cir40 => format!(
+                "https://geoservices.bayern.de/od/wms/dop/v1/dop20?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=by_dop20cir&STYLES=&CRS=EPSG:25832&BBOX={e}000,{n}000,{}000,{}000&WIDTH=2500&HEIGHT=2500&FORMAT=image/tiff",
+                e + 1,
+                n + 1
+            ),
         }
     }
 

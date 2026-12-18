@@ -151,6 +151,28 @@ pub(crate) fn pixels(tile: (i64, i64)) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
+/// The near infrared of the photo's tile (`Product::Cir40`'s first channel), a byte per
+/// pixel as `pixels` lies.
+pub(crate) fn infrared(tile: (i64, i64)) -> Result<Vec<u8>, Error> {
+    let what = format!("cir40 {}_{}", tile.0, tile.1);
+    let bytes = Product::Cir40.tile(tile)?;
+    let mut decoder = tiff::decoder::Decoder::new(Cursor::new(&bytes[..]))?;
+    if decoder.dimensions()? != (PIXELS as u32, PIXELS as u32) {
+        return Err(format!("{what}: expected {PIXELS}² pixels").into());
+    }
+    let channels = match decoder.colortype()? {
+        tiff::ColorType::RGB(8) => 3,
+        tiff::ColorType::RGBA(8) => 4,
+        other => return Err(format!("{what}: {other:?}, expected 8-bit RGB(A)").into()),
+    };
+    match decoder.read_image()? {
+        DecodingResult::U8(v) if v.len() == PIXELS * PIXELS * channels => {
+            Ok(v.iter().step_by(channels).copied().collect())
+        }
+        _ => Err(format!("{what}: not its pixels").into()),
+    }
+}
+
 /// An LZW chunk of `count` bytes decoded as far as it goes (cut there).
 fn lenient(raw: &[u8], count: usize) -> Vec<u8> {
     let mut decoder = weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8);
