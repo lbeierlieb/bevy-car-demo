@@ -79,9 +79,10 @@ what grows where; it is only seen: every field drives as `Surface::Field`
   roofs' lean (measured per block of the photo) hide what's under the roofs in the
   photo. The 2 m land use classes are unchanged (lanterns, parked cars, delineators read
   them); the wheels drive on the layer (`Terrain::ground`: off roads, lots, drives and
-  patches); the ground is drawn in each 2 m cell's most common class of it where that's
-  paved, gravel or soil (`Chunk::cell_color`) until the layer is drawn itself
-  (`docs/village-surfaces.md`). `BAKE_SURFACES=<out>,<x>,<z>,<metres>` draws a window's
+  patches); near the eye the ground draws it (see "The villages' ground" in the
+  `visuals` skill), farther each 2 m cell in its most common class of it where that's
+  paved, gravel or soil (`Chunk::cell_color`). Asphalt against pavers is the weak split
+  (alike from above at 40 cm), and soil against gravel in farmyards. `BAKE_SURFACES=<out>,<x>,<z>,<metres>` draws a window's
   photo (footprints and their lean), NDVI and classes over it, for tuning.
 - **Strips** (`tools/bake/src/strips.rs`, its header has the rules): each farmland
   polygon is split by the photo's colours into strips (Felzenszwalb, small and thin

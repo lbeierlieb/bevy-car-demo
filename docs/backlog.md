@@ -53,8 +53,10 @@ settled with the user.
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
   many), fading from 60 s to gone at 120 s, darkest at 55 % (`FADE`, `DARKEST`,
   `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
-- The villages' ground at half a metre is driven on but drawn only per 2 m cell: its
-  renderer is planned in `docs/village-surfaces.md`; asphalt against pavers is a guess.
+- The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
+  pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
+  cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's
+  gravel, else lawn); a small village's west edge has a gap without a layer.
 - Road markings' looks wait for the user's judgement (a country road, a village
   junction, the motorway, day and night).
 - The survey's trees and hedges (`canopy.rs`, `country.rs`): forest outlines in the

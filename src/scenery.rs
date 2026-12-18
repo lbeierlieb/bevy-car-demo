@@ -1,10 +1,11 @@
 //! Streams the map's meshes: only chunks near the camera are built and kept on the GPU,
 //! so memory stays the same however big the map is. Each loaded chunk has a mesh per
-//! `Layer` it has anything of: ground, road ribbons and their paint, objects (bridges,
-//! fences, things in the gardens), small and fine things, windows, solar panels, houses
-//! (simple and detailed, and the detailed ones' shadow casters), the delineator posts
-//! along the roads and their reflectors (`delineators`), trees (swaying in the wind,
-//! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
+//! `Layer` it has anything of: ground (one material, `ground`: the villages' ground near
+//! the eye), road ribbons and their paint, objects (bridges, fences, things in the
+//! gardens), small and fine things, windows, solar panels, houses (simple and detailed,
+//! and the detailed ones' shadow casters), the delineator posts along the roads and their
+//! reflectors (`delineators`), trees (swaying in the wind, `wind::SwayMaterial`), the
+//! crops' canopy (`crops`) and water.
 //!
 //! Streaming (`stream`): chunks whose middle is within the view distance's reach
 //! (`ViewDistance::reach`) are built nearest first. A chunk's build (its meshes, several
@@ -33,6 +34,7 @@ use bevy::asset::AssetEventSystems;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
@@ -49,6 +51,7 @@ use crate::things::ThingMeshes;
 use crate::trees::{Forest, TreeMesh};
 
 mod arrays;
+pub mod ground;
 pub mod worker;
 
 use worker::{Builders, FromWorker, Reply, ToWorker};
@@ -101,6 +104,8 @@ impl Plugin for SceneryPlugin {
         if !app.world().contains_resource::<Builders>() {
             app.insert_resource(worker::native::start());
         }
+        bevy::asset::embedded_asset!(app, "shaders/ground.wesl");
+        ground::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
             crate::wind::WindPlugin,
@@ -115,7 +120,7 @@ impl Plugin for SceneryPlugin {
         // visibility are worked out, so the new chunks are drawn in this frame.
         .add_systems(
             PostUpdate,
-            (reload, stream)
+            (reload, stream, ground::assign)
                 .chain()
                 .after(TransformSystems::Propagate)
                 .before(AssetEventSystems)
@@ -260,7 +265,8 @@ struct Scenery {
     /// dropped).
     remote: bool,
     generation: u32,
-    ground_material: Handle<StandardMaterial>,
+    /// The ground's (`ground::Layers::material`).
+    ground_material: Handle<ground::GroundMaterial>,
     road_material: Handle<StandardMaterial>,
     /// The road markings' (its own, so night or wet looks can change it alone).
     paint_material: Handle<StandardMaterial>,
@@ -329,9 +335,12 @@ fn setup(
     mut commands: Commands,
     terrain: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut ground_materials: ResMut<Assets<ground::GroundMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     builders: Option<Res<Builders>>,
 ) {
     let remote = builders.is_some();
+    let layers = ground::layers(&terrain, &mut ground_materials, &mut images);
     if let Some(builders) = &builders
         && !terrain.is_streamed()
     {
@@ -353,10 +362,7 @@ fn setup(
         terrain: Arc::new(clone),
         remote,
         generation: 0,
-        ground_material: materials.add(StandardMaterial {
-            perceptual_roughness: 0.95,
-            ..default()
-        }),
+        ground_material: layers.material.clone(),
         road_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.9,
             depth_bias: 1.0,
@@ -389,6 +395,7 @@ fn setup(
         fill: None,
         waiting: Default::default(),
     });
+    commands.insert_resource(layers);
 }
 
 /// Whether bevy can draw a `VisibilityRange`'s crossfade on this device. Where storage
@@ -692,7 +699,14 @@ fn stream(
         }
         let _span = crate::profile_span!("chunk spawned");
         scenery.outlines.merge(std::mem::take(&mut built.outlines));
-        let entities = spawn_chunk(&mut commands, scenery, &mut meshes, &materials, built);
+        let entities = spawn_chunk(
+            &mut commands,
+            scenery,
+            &mut meshes,
+            &materials,
+            index,
+            built,
+        );
         scenery.loaded[index] = Some(entities);
         spawned += 1;
     };
@@ -1027,6 +1041,7 @@ fn spawn_chunk(
     scenery: &Scenery,
     meshes: &mut Assets<Mesh>,
     materials: &Materials,
+    index: usize,
     built: Built,
 ) -> Vec<Entity> {
     // What casts shadows: see "Shadows" in the `visuals` skill. Ground and roads don't
@@ -1052,8 +1067,14 @@ fn spawn_chunk(
         let mesh = Mesh3d(meshes.add(mesh));
         let standard = |material: &Handle<StandardMaterial>| MeshMaterial3d(material.clone());
         let entity = match layer {
+            // With a layer of the villages' ground: its slot in the tag (`ground::assign`).
             Layer::Ground => {
-                commands.spawn((mesh, standard(&scenery.ground_material), NotShadowCaster))
+                let material = MeshMaterial3d(scenery.ground_material.clone());
+                let mut ground = commands.spawn((mesh, material, NotShadowCaster));
+                if scenery.terrain.village_layer(index).is_some() {
+                    ground.insert((ground::VillageGround(index), MeshTag::new(0)));
+                }
+                ground
             }
             Layer::Roads => {
                 commands.spawn((mesh, standard(&scenery.road_material), NotShadowCaster))
@@ -1694,7 +1715,9 @@ mod tests {
         app.insert_resource(builders.unwrap_or_else(thread));
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
+            .init_asset::<Image>()
             .init_asset::<StandardMaterial>()
+            .init_asset::<ground::GroundMaterial>()
             .add_message::<Reload>()
             .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))

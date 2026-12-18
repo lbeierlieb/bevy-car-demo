@@ -102,26 +102,22 @@ impl Terrain {
 }
 
 impl Chunk {
-    /// The ground's colour of its cell `c` (at its resolution) as drawn in 3D: the
-    /// villages' ground's most common class in it where that's paved, gravel or soil
-    /// (`village_color`), else its class's (`land_color`), tinted by the aerial photo
-    /// (`tinted`) where it's drawn as its class.
+    /// The ground's colour of its cell `c` (at its resolution) as drawn in 3D: its class's
+    /// (`land_color`), tinted by the aerial photo (`tinted`) where it's drawn as its class;
+    /// its alpha the villages' ground's most common class in it where that's paved, gravel
+    /// or soil (`village_alpha`), drawn as that class's colour beyond the layer's detail
+    /// (`shaders/ground.wesl`; near the eye the layer itself, its `NONE` as this colour).
     pub(super) fn cell_color(&self, c: usize, up: f32, variation: usize, crops: bool) -> [f32; 4] {
-        let village = self.village_summary(c, self.classes.len().isqrt());
-        if !matches!(
-            village,
-            super::format::village::NONE | super::format::village::LAWN
-        ) {
-            return village_color(village, variation);
-        }
         let class = self.classes[c];
         let color = land_color(class, up, variation, crops);
-        match self.tint.get(c) {
+        let mut color = match self.tint.get(c) {
             Some(&tint) if tint_shown() && land_color_class(class, crops) == class => {
                 tinted(color, tint)
             }
             _ => color,
-        }
+        };
+        color[3] = village_alpha(self.village_summary(c, self.classes.len().isqrt()));
+        color
     }
 }
 
@@ -168,19 +164,17 @@ pub(super) fn land_surface(class: u8) -> Surface {
     }
 }
 
-/// The colour of a class of the villages' ground (`format::village`), as the land use
-/// classes' (`ground_color`: paved, gravel yard, lawn, bare earth; pavers a warm grey).
-fn village_color(class: u8, variation: usize) -> [f32; 4] {
+/// A ground colour's alpha saying a 2 m cell's most common class of the villages' ground
+/// (`format::village`), for `shaders/ground.wesl` (alpha · 255): paved, gravel or soil;
+/// any other (lawn, none) is 1, the cell's own colour.
+pub(crate) fn village_alpha(class: u8) -> f32 {
     use super::format::village;
-    let jitter = (hash(variation as u32) - 0.5) * 0.04;
-    let base = match class {
-        village::ASPHALT => Vec3::new(0.30, 0.30, 0.32),
-        village::PAVERS => Vec3::new(0.46, 0.43, 0.41),
-        village::GRAVEL => Vec3::new(0.55, 0.50, 0.42),
-        village::SOIL => Vec3::new(0.47, 0.40, 0.33),
-        _ => Vec3::new(0.30, 0.56, 0.22),
-    };
-    (base + Vec3::splat(jitter)).extend(1.0).to_array()
+    match class {
+        village::ASPHALT | village::PAVERS | village::GRAVEL | village::SOIL => {
+            f32::from(class) / 255.0
+        }
+        _ => 1.0,
+    }
 }
 
 /// Natural ground facing up less than this (its normal's y) is bare earth.

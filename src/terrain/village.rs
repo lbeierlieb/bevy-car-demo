@@ -3,8 +3,8 @@
 //! lawn, soil) from the aerial photo, kept packed as the file has it (two cells a byte),
 //! shared by the map's clones with its chunk. The wheels drive on it
 //! (`Terrain::ground`: off the roads, lots, drives and patches, before the cell's land
-//! use); the ground is drawn in each 2 m cell's most common class (`Chunk::cell_color`)
-//! until the layer is drawn itself (`docs/village-surfaces.md`).
+//! use); near the eye it's drawn as it is (`scenery::ground`), farther each 2 m cell in its
+//! most common paved, gravel or soil class (`Chunk::cell_color`).
 //!
 //! A lookup is the grid's coordinates `locate` gives (f32, the same bits everywhere)
 //! made whole: no float sums of its own, so the server, the game and the web agree.
@@ -96,6 +96,18 @@ impl Terrain {
         let corner = self.chunk_corner(chunk);
         let class = chunk.village_at(corner, gx, gz, self.chunk_cells);
         village_surface(class).unwrap_or_else(|| land_surface(self.class_in(chunk, gx, gz)))
+    }
+
+    /// Chunk `index`'s layer as the file has it (`village_side` cells a side, two a byte),
+    /// if it has one and is here.
+    pub fn village_layer(&self, index: usize) -> Option<&[u8]> {
+        let chunk = self.chunk_here(index)?;
+        (!chunk.village.is_empty()).then_some(&chunk.village[..])
+    }
+
+    /// A layer's cells a chunk's side.
+    pub fn village_side(&self) -> usize {
+        self.chunk_cells * SUB
     }
 
     /// Whether any chunk here has a layer of the villages' ground.

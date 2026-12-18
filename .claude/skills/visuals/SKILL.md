@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
 ---
 
 # Visuals
@@ -110,6 +110,41 @@ steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunk
   photo" in the `screenshots` skill's `recipes.md`): stronger looked like a photo's grain
   on the stubble.
 - `CAR_SIM_TINT=off` draws the ground without it (natively; read once), to compare.
+
+### The villages' ground (`src/scenery/ground.rs`, `src/shaders/ground.wesl`)
+
+Every chunk's ground shares one material (`ground::GroundMaterial`, the standard material
+extended), so the chunks still batch. Near the eye it draws the villages' ground at half
+a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
+`texture_2d_array` of `R8Uint` (`ground::SLOTS` layers of a chunk's layer as the map
+has it, two cells a texel: no unpacking), a chunk's slot and index in its ground mesh's
+`MeshTag` (the car lamps' way, `night.md`).
+- Slots (`ground::assign`): a chunk with a layer takes one once its nearest point is
+  within the detail's fade end (`KEEP`), gives it back beyond `RELEASE`; `SLOTS` covers
+  every chunk that near (`the_slots_cover_every_chunk_near_the_eye`). Taking or leaving
+  one changes that mesh's tag alone: never the material (a material written makes bevy
+  prepare every chunk's ground again); the material and array are made again only for a
+  map with another grid.
+- A slot's texture is written once, when it's given, by the render world straight into
+  the image's texture (`RenderQueue::write_texture` from the `Terrain` clone the chunk was
+  built from); the `Image` asset is never written (that uploads the whole array again).
+  The lists keep their room: nothing allocated a frame. An array of 32 slots of Gerach's
+  96 m chunks is 576 KiB.
+- The look (user's decision: flat colours, a subtle pattern, no photo textures): each
+  class a colour (`palette`) with a pattern in world space, seamless across chunks
+  (pavers: 20 × 10 cm stones in a running bond with dark joints; gravel grainy; lawn and
+  soil mottled; asphalt a fine grain), each pattern fading as a pixel covers more ground
+  than its grain (`fine`); the borders soft between the four nearest cells (`SOFT`,
+  softer far off). The layer's `NONE` is the vertex colour (the cell's land use, tinted).
+- The detail fades out with the distance (`FADE`) and as a pixel covers more than a cell
+  (`FOOT_FULL` to `FOOT_GONE`: at driving height some 40 m ahead), into the 2 m cells'
+  colours: the vertex colour's alpha carries a cell's most common class where that's
+  paved, gravel or soil (`mesh::village_alpha`), drawn in the same palette (lawn and none
+  keep the land use's colour). Coarse chunks have no layer. The ground's alpha must stay
+  that code (`wet_ground` sets it to 1 where it colours the bed).
+- WebGL 2: integer textures and texture arrays are fine (wgpu sets an integer texture's
+  filtering to nearest itself); checked with the shots' `WEBGL=1`. Before and after
+  shots: "Villages' ground" in the `screenshots` skill's `recipes.md`.
 
 ## Graphics settings (`src/graphics.rs`)
 

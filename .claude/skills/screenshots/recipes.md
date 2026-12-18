@@ -633,6 +633,15 @@ strips from higher `EYE="3850,-1550,90,4100,-1300"`; a road through fields at ey
 gardens at a village's edge `EYE="-1150,-1060,40,-1260,-950"`. The bake draws the photo
 beside the classes for any window (`BAKE_FIELDS`, "Fields").
 
+## Villages' ground
+
+The villages' ground at half a metre ("The villages' ground" in the `visuals` skill),
+`TRAFFIC=0 BUILDINGS=detailed`, 200 frames, `TIME=day` and `dusk`, each also with
+`WEBGL=1 PRESET=lowest MESHES=180,200` (the draws): Gerach from above
+`EYE="-3035,-1955,45,-2984,-2005"`, a farmyard and gardens from 10 m
+`EYE="-2925,-1985,10,-2905,-1960"`, a back garden's pavers from a street
+`EYE="-3010,-1975,1.8,-2970,-2010,1"`, Baunach's old town `EYE="640,2800,50,540,2930"`.
+
 ## Delineator posts
 
 A primary road south of a crossroads (`TRAFFIC=0`, posts every 50 m both sides): one

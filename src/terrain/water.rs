@@ -234,7 +234,8 @@ impl Terrain {
             if under > 0.0 {
                 let t = under.min(1.0);
                 let mixed = Vec4::from_array(*color).lerp(BED.extend(1.0), t);
-                *color = mixed.to_array();
+                // (Its own colour: no class of the villages' ground, `village_alpha`.)
+                *color = mixed.truncate().extend(1.0).to_array();
             }
         }
     }
