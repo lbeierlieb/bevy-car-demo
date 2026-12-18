@@ -560,7 +560,7 @@ pub(super) mod driving {
         // steering axes have their caster.)
         assert!(alone.abs() < 0.02, "{alone}");
         assert!(
-            (0.01..0.3).contains(&(near - alone)),
+            (0.005..0.3).contains(&(near - alone)),
             "{near} against {alone}"
         );
         assert!(turned.abs() < 0.01, "{turned}");

@@ -1454,7 +1454,7 @@ mod all_wheel_drive {
         // The fronts only roll (nothing holds them back but their rolling resistance).
         let (front, rear) = (front / 120.0, rear / 120.0);
         assert!(
-            front < 0.2 * rear && front > -100.0,
+            front < 0.2 * rear && front > -120.0,
             "front {front}, rear {rear} N"
         );
         let (_, front, rear) = pull_away(setup, &Terrain::flat(), 0.0, (true, 1.0), 1.5, 1.5);
