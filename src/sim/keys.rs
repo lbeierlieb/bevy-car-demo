@@ -766,3 +766,35 @@ fn a_full_stick_lane_change_doesnt_spin() {
         assert!(last.yaw.abs() < 2.0, "{trim}: {last:?}");
     }
 }
+
+/// A handbrake turn on keys: `trim` at 40 km/h, the left key held from the start and the
+/// handbrake for a second from 0.3 s, with the countersteer help or not: how far the car
+/// turned in 2.5 s (°) and its deepest body slip (°, the rear out of the turn).
+fn handbrake_turn(trim: &str, help: bool) -> (f32, f32) {
+    let setup = with_knuckles(trim, "knuckle.standard");
+    let samples = pulling(setup, 11.1, 2.5, |t, _| {
+        let asked = Asked {
+            countersteer_help: help,
+            ..steering(1.0)
+        };
+        (asked, (0.3..1.3).contains(&t))
+    });
+    let turned = samples.iter().map(|s| s.yaw * STEP).sum();
+    let deepest = samples.iter().map(|s| -s.body_slip).fold(0.0, f32::max);
+    (turned, deepest)
+}
+
+/// The handbrake held, the countersteer help stands aside: a handbrake turn on keys turns
+/// the car as far as without the help.
+#[test]
+fn a_handbrake_turn_on_keys_isnt_held_back_by_the_help() {
+    for trim in ["harlow.5-0", "merrow.r80", "vireo.2-0"] {
+        let (off, off_slip) = handbrake_turn(trim, false);
+        let (on, on_slip) = handbrake_turn(trim, true);
+        println!("{trim}: off {off:.0}° (slip {off_slip:.0}°), on {on:.0}° (slip {on_slip:.0}°)");
+        assert!(
+            on > 0.9 * off,
+            "{trim}: {on}° with the help, {off}° without"
+        );
+    }
+}

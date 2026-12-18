@@ -157,9 +157,11 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   countersteer at the edge asks the front's peak force out of the slide and throws the
   car the other way; helped, the slide ends without a snap, and held on, the key turns
   the car normally once steady. Normal cornering (the rear under its peak) is
-  untouched. No state; the rate limits still apply, so the change from the help's angle
-  to the window's edge is smooth. `Asked::countersteer_help` defaults to off: `car::take_input`
-  sets it from the profile; tests that measure without it say so.
+  untouched. Not while the handbrake is on (the car's `Controls::handbrake` of the last
+  step; user's wish: handbrake turns), so it catches the car once it's let off. No
+  state; the rate limits still apply, so the change from the help's angle to the
+  window's edge is smooth. `Asked::countersteer_help` defaults to off:
+  `car::take_input` sets it from the profile; tests that measure without it say so.
 - Drifting on keys isn't a goal (drifting is for wheels, see "Handling").
 - Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`; the countersteer
   help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored).

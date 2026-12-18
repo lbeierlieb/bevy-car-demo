@@ -137,7 +137,7 @@ pub struct Asked {
     pub throttle_keys: bool,
     pub brake_keys: bool,
     /// Keys or a stick steer a sliding car where it steadies (`HELP_SLIP`), not to the
-    /// slip window's edge. Never for a wheel.
+    /// slip window's edge, unless the handbrake is on. Never for a wheel.
     pub countersteer_help: bool,
 }
 
@@ -154,15 +154,15 @@ pub fn filtered(input: DriverInput, asked: &Asked, car: Option<&Car>, dt: f32) -
         };
     };
     let c = &car.controls;
+    // The handbrake on, a slide is asked for: the help stands aside until it's off.
+    let help = asked.countersteer_help && c.handbrake == 0.0;
     DriverInput {
         steer: match (asked.steer, asked.stick) {
-            (Some(push), Some(stick)) => {
-                stick_steer(car, push, &stick, asked.countersteer_help, dt)
-            }
+            (Some(push), Some(stick)) => stick_steer(car, push, &stick, help, dt),
             // A steering wheel (with force feedback or without) turns the front wheels
             // directly, at a fixed ratio.
             (Some(steer), None) => steer,
-            (None, _) => key_steer(car, asked.steer_keys, asked.countersteer_help, dt),
+            (None, _) => key_steer(car, asked.steer_keys, help, dt),
         },
         throttle: ramp(
             c.throttle,
