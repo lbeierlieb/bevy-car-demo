@@ -1,7 +1,8 @@
 //! The central menu (Esc, a pad's Start, or a wheel's menu button): everything a driver
 //! may need, also for whoever doesn't know the keys or whose controller lacks a button:
-//! reset, the map, the camera, the engine and the parking brake; the driving aids, the
-//! controls and bindings, force feedback, sound, display, the players online, help.
+//! reset, the map, the camera, the engine and the parking brake; quick travel; the driving
+//! aids, the controls and bindings, force feedback, sound, display, the players online,
+//! help.
 //! The game goes on while it's open.
 
 use bevy::ecs::system::SystemParam;
@@ -238,6 +239,7 @@ struct Online<'w> {
     intro: Option<ResMut<'w, crate::help::Intro>>,
     event: Option<ResMut<'w, crate::events::lobby::EventState>>,
     terrain: Option<Res<'w, crate::terrain::Terrain>>,
+    travel: Option<ResMut<'w, super::travel::QuickTravel>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -350,6 +352,15 @@ fn main(
         if kit::submenu(ui, screen.title()).clicked() {
             go = Some(screen);
         }
+    }
+    // Quick travel, where the server has places to fly to (not in an event's round).
+    if let (Some(connection), Some(travel)) = (&online.connection, &mut online.travel)
+        && !connection.travel.is_empty()
+        && !connection.in_private_round()
+        && kit::button(ui, "Quick travel").clicked()
+    {
+        travel.show();
+        menu.close();
     }
     // In an event's round under way: the rows the server has for here (what it is,
     // starting a time trial again), and leaving (as the round's rules call it).

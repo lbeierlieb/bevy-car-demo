@@ -222,7 +222,8 @@ essentials) and the hints over the road (`Hint::ALL`).
 - The rev-limiter hint shows only in first gear (user's decision).
 - R puts the car, as it is, on the nearest road for cars inside the map's edge
   barricades, never a path, carried there by the rescue helicopter (see "Helicopters" in
-  `src/heli/CLAUDE.md`, "The map's edge"). No map teleport (user's decision).
+  `src/heli/CLAUDE.md`, "The map's edge"). No map teleport (user's decision): quick travel
+  (the central menu) has the helicopter fly the car to a village (see "Quick travel" there).
 - The drive spot (`Terrain::drive_spot_along`): the right-hand lane, some way along the
   road either way (`rescue::ALONG_ROAD`), so a car stuck on a road isn't put back into
   the trap. On a one-way road it faces the legal way: on the motorway's carriageways on

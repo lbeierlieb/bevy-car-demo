@@ -11,6 +11,7 @@ pub mod central;
 pub mod curve;
 pub mod kit;
 pub mod nav;
+pub mod travel;
 
 /// The window size the UI is laid out for, in points: in a window this many pixels (or a
 /// multiple of it) one point is one pixel (or that multiple), whatever the display's

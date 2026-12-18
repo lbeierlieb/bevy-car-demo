@@ -35,8 +35,9 @@ fn main() {
         help::HelpPlugin,
         // The start menu (after the controls): join a server.
         online::OnlinePlugin,
-        // Esc, Start or the wheel's menu button: everything else.
-        menu::central::CentralMenuPlugin,
+        // Esc, Start or the wheel's menu button: everything else; quick travel (from it:
+        // the rescue helicopter flies the car).
+        (menu::central::CentralMenuPlugin, menu::travel::TravelPlugin),
         // The shops the server puts on the map, and at each the trunk and
         // the parts kept there (the garage's at the garage park).
         shops::ShopsPlugin,

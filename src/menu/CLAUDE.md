@@ -21,8 +21,9 @@ Rules (user's decisions):
 
 Where things are (`src/menu/`): `mod.rs` (`LookPlugin`: zoom, fonts, style, `to_points`,
 `scene_text`), `nav.rs` (`MenuInput`, the focus), `kit.rs` (`Panel` and the rows),
-`central.rs` (the central menu), `curve.rs` (the curve editor). The control profiles and
-their binding are in "Control profiles" in `src/input/CLAUDE.md`.
+`central.rs` (the central menu), `curve.rs` (the curve editor), `travel.rs` (the quick
+travel window, below). The control profiles and their binding are in "Control
+profiles" in `src/input/CLAUDE.md`.
 
 The laptop (`src/laptop.rs`, `LaptopPlugin`; the part is in "Gadgets: sensors, gauges,
 the laptop" in `src/catalogue/CLAUDE.md`): ECU tuning while driving, a window with
@@ -137,3 +138,21 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   the throttle by gear, the curves, the stick's screen and the countersteer help's
   switch (see "Keys and buttons" in `src/input/CLAUDE.md`).
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.
+- "Quick travel" (Main, under the two submenus; only where the server has travel points
+  and not in an event's round) opens the quick travel window and closes the menu.
+
+### The quick travel window (`travel.rs`)
+
+The trip itself is the server's (see "Quick travel" in `src/heli/CLAUDE.md`).
+
+- The map fills the screen left of the kit's panel (`Place::Right`), drawn by
+  `MapView::paint_land` (the map's own layers, built from startup), dragged and zoomed
+  with the mouse only; the travel points are dots with their names. It opens fitting
+  all the points and the car, then keeps where it was.
+- The panel lists a button per point (its distance on the right): with keys, a pad or a
+  wheel the list is the way (user's decision: the list is enough; the map isn't
+  worked by the menu buttons). The point whose button has the focus is drawn picked on the map.
+- A click on a point or a button asks the server (`Connection::travel_to`); what stops
+  it here (no car, in a shop, carried already, in an event) shows instead and the ask
+  isn't sent, the rest is the server's refusal, shown in the panel. The window closes
+  once the server has the car (`Spectating`'s notice), and back closes it.
