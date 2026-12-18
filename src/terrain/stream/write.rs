@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 3;
+pub(super) const VERSION: u32 = 4;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -583,6 +583,8 @@ impl Terrain {
             out.u8(u8::from(!chunk.tint.is_empty()));
             out.0.extend(chunk.tint.iter().map(|t| t[0] as u8));
             out.0.extend(chunk.tint.iter().map(|t| t[1] as u8));
+            out.u8(u8::from(!chunk.village.is_empty()));
+            out.0.extend_from_slice(&chunk.village);
             out.u8(u8::from(!chunk.splits.is_empty()));
             for &word in &chunk.splits {
                 out.u64(word);

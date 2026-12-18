@@ -1,0 +1,222 @@
+//! The villages' ground at half a metre (the bake's `surfaces.rs`, `format::village`):
+//! per full-detail chunk with village land a layer of classes (asphalt, pavers, gravel,
+//! lawn, soil) from the aerial photo, kept packed as the file has it (two cells a byte),
+//! shared by the map's clones with its chunk. The wheels drive on it
+//! (`Terrain::ground`: off the roads, lots, drives and patches, before the cell's land
+//! use); the ground is drawn in each 2 m cell's most common class (`Chunk::cell_color`)
+//! until the layer is drawn itself (`docs/village-surfaces.md`).
+//!
+//! A lookup is the grid's coordinates `locate` gives (f32, the same bits everywhere)
+//! made whole: no float sums of its own, so the server, the game and the web agree.
+
+use super::*;
+use format::village::{self, NONE, SUB};
+
+/// A chunk's layer's bytes (`chunk_cells` cells a side).
+pub(super) fn layer_bytes(chunk_cells: usize) -> usize {
+    (chunk_cells * SUB).pow(2) / 2
+}
+
+/// A layer as read, if every cell's class is one (`format::village`).
+pub(super) fn checked(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if bytes
+        .iter()
+        .any(|b| b & 15 >= village::COUNT || b >> 4 >= village::COUNT)
+    {
+        return Err("a village layer with a class that isn't one".into());
+    }
+    Ok(bytes.to_vec())
+}
+
+/// What the ground of a class of the layer is (`None` for `NONE`: the cell's land use
+/// decides).
+pub(super) fn village_surface(class: u8) -> Option<Surface> {
+    Some(match class {
+        village::ASPHALT => Surface::Asphalt,
+        village::PAVERS => Surface::Cobbles,
+        village::GRAVEL => Surface::Gravel,
+        village::LAWN => Surface::Grass,
+        village::SOIL => Surface::Dirt,
+        _ => return None,
+    })
+}
+
+impl Chunk {
+    /// Its layer's class at the grid's (`gx`, `gz`) (in full-detail cells of the
+    /// rectangle, inside this chunk, whose corner is `corner`); `NONE` without a layer.
+    #[inline]
+    pub(super) fn village_at(&self, corner: (usize, usize), gx: f32, gz: f32, n: usize) -> u8 {
+        if self.village.is_empty() {
+            return NONE;
+        }
+        let side = n * SUB;
+        let sub = |g: f32, o: usize| (((g - o as f32) * SUB as f32) as usize).min(side - 1);
+        let (u, v) = (sub(gx, corner.0), sub(gz, corner.1));
+        self.village[(v * side + u) / 2] >> (4 * (u % 2)) & 15
+    }
+
+    /// The most common class of the layer in its cell `c` (full detail, `n` a side);
+    /// `NONE` without a layer or where most of it is none (ties to the lower class).
+    pub(super) fn village_summary(&self, c: usize, n: usize) -> u8 {
+        if self.village.is_empty() || self.step != 1 {
+            return NONE;
+        }
+        let side = n * SUB;
+        let (x, z) = (c % n * SUB, c / n * SUB);
+        let mut count = [0u8; village::COUNT as usize];
+        for v in z..z + SUB {
+            for u in x..x + SUB {
+                count[usize::from(self.village[(v * side + u) / 2] >> (4 * (u % 2)) & 15)] += 1;
+            }
+        }
+        (0..village::COUNT)
+            .max_by_key(|&k| (count[usize::from(k)], std::cmp::Reverse(k)))
+            .unwrap_or(NONE)
+    }
+}
+
+impl Terrain {
+    /// The villages' ground's class at (x, z) (`format::village`): `NONE` where its chunk
+    /// has no layer (or isn't here).
+    pub fn village_class(&self, x: f32, z: f32) -> u8 {
+        match self.locate(x, z) {
+            Some((chunk, gx, gz)) => {
+                chunk.village_at(self.chunk_corner(chunk), gx, gz, self.chunk_cells)
+            }
+            None => NONE,
+        }
+    }
+
+    /// What the land (no road, lot, drive or patch on it) at (x, z) is: the villages'
+    /// layer's class where there is one, else its cell's land use.
+    pub(super) fn land_surface_at(&self, x: f32, z: f32) -> Surface {
+        let Some((chunk, gx, gz)) = self.locate(x, z) else {
+            return land_surface(MEADOW);
+        };
+        let corner = self.chunk_corner(chunk);
+        let class = chunk.village_at(corner, gx, gz, self.chunk_cells);
+        village_surface(class).unwrap_or_else(|| land_surface(self.class_in(chunk, gx, gz)))
+    }
+
+    /// Whether any chunk here has a layer of the villages' ground.
+    pub fn has_village_ground(&self) -> bool {
+        (0..self.chunk_count())
+            .filter_map(|c| self.chunk(c))
+            .any(|c| !c.village.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::{Car, CarSetup};
+    use crate::sim::{STEP, step_car};
+
+    /// Baunach's old town (x, z, side; m), as the bake's pictures of it.
+    const BAUNACH: (f32, f32, f32) = (300.0, 2740.0, 400.0);
+
+    /// Gerach's villages have their ground at half a metre, every class of it; Baunach's
+    /// old town is mostly paved, with gardens.
+    #[test]
+    fn gerachs_villages_have_their_ground_at_half_a_metre() {
+        let terrain = Terrain::baked_whole();
+        let layers = (0..terrain.chunk_count())
+            .filter_map(|c| terrain.chunk(c))
+            .filter(|c| !c.village.is_empty())
+            .count();
+        assert!(layers > 300, "{layers} chunks with a layer");
+        let mut count = [0usize; village::COUNT as usize];
+        let (x0, z0, side) = BAUNACH;
+        let steps = (side / 0.5) as usize;
+        for j in 0..steps {
+            for i in 0..steps {
+                let (x, z) = (x0 + (i as f32 + 0.5) * 0.5, z0 + (j as f32 + 0.5) * 0.5);
+                count[usize::from(terrain.village_class(x, z))] += 1;
+            }
+        }
+        println!("Baunach's cells by class: {count:?}");
+        assert!(count[1..].iter().all(|&c| c > 100), "{count:?}");
+        let paved = count[usize::from(village::ASPHALT)] + count[usize::from(village::PAVERS)];
+        assert!(paved > count[usize::from(village::GRAVEL)], "{count:?}");
+    }
+
+    /// Where the layer has a class, the land drives as it (off the roads, lots, drives and
+    /// patches); a car standing on a gravel yard has gravel under every wheel, one on a
+    /// paved yard paving.
+    #[test]
+    fn a_wheel_on_a_gravel_yard_or_a_paved_one_drives_on_it() {
+        let terrain = Terrain::baked();
+        let (x0, z0, side) = BAUNACH;
+        // The first spot (on a grid) with nothing but `surface` by the layer 2.5 m round it
+        // (the wheels' reach) where a car stands on its four wheels after a second (the
+        // layer goes on under houses: a car put in one is thrown off).
+        let stand = |want: &dyn Fn(Surface) -> bool| {
+            let free = |x: f32, z: f32| {
+                (-5..=5).all(|v| {
+                    (-5..=5).all(|u| {
+                        let (px, pz) = (x + u as f32 * 0.5, z + v as f32 * 0.5);
+                        want(terrain.surface(px, pz))
+                            && village_surface(terrain.village_class(px, pz)).is_some_and(want)
+                    })
+                })
+            };
+            (0..(side / 2.0) as usize)
+                .flat_map(|j| (0..(side / 2.0) as usize).map(move |i| (i, j)))
+                .map(|(i, j)| (x0 + i as f32 * 2.0, z0 + j as f32 * 2.0))
+                .filter(|&(x, z)| free(x, z))
+                .find_map(|(x, z)| {
+                    let mut car = Car::spawn_at(CarSetup::default(), &terrain, x, z, 0.0);
+                    for _ in 0..60 {
+                        step_car(&mut car, &terrain, STEP);
+                    }
+                    let on = car.corners.iter().all(|c| c.contact.is_some());
+                    on.then_some((x, z, car))
+                })
+                .unwrap_or_else(|| panic!("no such spot in Baunach"))
+        };
+        for (what, want) in [
+            (
+                "gravel",
+                &(|s: Surface| s == Surface::Gravel) as &dyn Fn(Surface) -> bool,
+            ),
+            ("paving", &|s: Surface| {
+                matches!(s, Surface::Asphalt | Surface::Cobbles)
+            }),
+        ] {
+            let (x, z, car) = stand(want);
+            assert!(village_surface(terrain.village_class(x, z)).is_some_and(want));
+            for corner in &car.corners {
+                let surface = corner.contact.unwrap().surface;
+                assert!(want(surface), "{what} at ({x}, {z}): {surface:?}");
+            }
+        }
+    }
+
+    /// A layer's lookups are whole numbers made of the grid's coordinates: the same class
+    /// at the same place on a map in groups and read whole, and nothing past its cells.
+    #[test]
+    fn the_layer_reads_the_same_on_the_whole_map_and_in_groups() {
+        let (whole, streamed) = (Terrain::baked_whole(), Terrain::baked());
+        let (x0, z0, side) = BAUNACH;
+        for k in 0..20_000 {
+            let (x, z) = (x0 + hash(k * 2) * side, z0 + hash(k * 2 + 1) * side);
+            assert_eq!(whole.village_class(x, z), streamed.village_class(x, z));
+            assert_eq!(whole.surface(x, z), streamed.surface(x, z));
+        }
+        // The cells' borders: each side of one is its own cell.
+        let chunk = (0..whole.chunk_count())
+            .find_map(|c| whole.chunk(c).filter(|c| !c.village.is_empty()))
+            .unwrap();
+        let (cx, cz) = whole.chunk_corner(chunk);
+        let n = whole.chunk_cells;
+        let lo = whole.layout.lo;
+        for v in 0..n * SUB {
+            for u in 0..n * SUB {
+                let x = lo.x + (cx as f32 + (u as f32 + 0.5) / SUB as f32) * whole.cell;
+                let z = lo.y + (cz as f32 + (v as f32 + 0.5) / SUB as f32) * whole.cell;
+                let packed = chunk.village[(v * n * SUB + u) / 2] >> (4 * (u % 2)) & 15;
+                assert_eq!(whole.village_class(x, z), packed, "({u}, {v})");
+            }
+        }
+    }
+}

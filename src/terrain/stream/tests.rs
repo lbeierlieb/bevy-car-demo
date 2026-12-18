@@ -172,7 +172,12 @@ fn check_chunk(whole: &Terrain, part: &Terrain, index: usize) {
                 assert_eq!(ha.to_bits(), hb.to_bits(), "chunk {index} at ({lx}, {lz})");
             }
         }
-        assert!(a.splits == b.splits && a.classes == b.classes && a.tint == b.tint);
+        assert!(
+            a.splits == b.splits
+                && a.classes == b.classes
+                && a.tint == b.tint
+                && a.village == b.village
+        );
         match (whole.lakes[index].as_deref(), part.lakes[index].as_deref()) {
             (None, None) => {}
             (Some(a), Some(b)) => {

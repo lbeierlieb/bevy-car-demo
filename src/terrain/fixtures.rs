@@ -29,6 +29,7 @@ impl Terrain {
                         heights: Heights::Full(vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)]),
                         splits: Vec::new(),
                         tint: Default::default(),
+                        village: Default::default(),
                     })
                 })
                 .collect::<Vec<_>>()

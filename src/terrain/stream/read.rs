@@ -348,6 +348,13 @@ fn read_group(
                     .collect()
             }
         };
+        let village = match r.u8()? {
+            0 => Vec::new(),
+            _ if step == 1 => {
+                crate::terrain::village::checked(r.take(crate::terrain::village::layer_bytes(n))?)?
+            }
+            _ => return Err(format!("a coarse chunk {index} with a village layer")),
+        };
         let splits = match r.u8()? {
             0 => Vec::new(),
             _ if step == 1 => {
@@ -366,6 +373,7 @@ fn read_group(
             heights,
             splits,
             tint,
+            village,
         }));
         let side = (n + 1) * (n + 1);
         let levels: Vec<f32> = match r.u8()? {

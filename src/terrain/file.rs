@@ -97,8 +97,8 @@ impl Terrain {
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
-        // buildings' shapes, one of 45 no ground tint.)
-        if !(40..=46).contains(&version) {
+        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground.)
+        if !(40..=47).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -182,6 +182,7 @@ impl Terrain {
                 heights,
                 splits: Vec::new(),
                 tint: Vec::new(),
+                village: Vec::new(),
             });
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
@@ -409,6 +410,21 @@ impl Terrain {
                 chunk.tint = (light.iter().zip(green))
                     .map(|(&l, &g)| [l as i8, g as i8])
                     .collect();
+            }
+        }
+        if version >= 47 {
+            for chunk in &mut chunks {
+                if r.u8()? == 0 {
+                    continue;
+                }
+                if chunk.step != 1 {
+                    return Err(format!(
+                        "a coarse chunk {} with a village layer",
+                        chunk.index
+                    ));
+                }
+                chunk.village =
+                    super::village::checked(r.take(super::village::layer_bytes(chunk_cells))?)?;
             }
         }
         // (What follows is never read, but a file damaged there is damaged.)

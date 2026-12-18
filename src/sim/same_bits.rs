@@ -17,7 +17,7 @@ use crate::terrain::{Spawn, Terrain};
 /// The hash of every step's state in `drive`, the same on every platform. Any change to
 /// what a car does moves it: take the new one from the native run (it prints it), and the
 /// web's run must then agree.
-const HASH: u64 = 0x9ded_7240_957b_2c86;
+const HASH: u64 = 0xba0b_acce_eea2_67bf;
 
 /// Steps driven: 30 s.
 const STEPS: usize = 3600;
@@ -99,4 +99,33 @@ fn a_drive_has_the_same_bits_everywhere() {
     println!("drove {distance:.0} m: hash {hash:#018x}");
     assert!(distance > 200.0, "drove only {distance} m");
     assert_eq!(hash, HASH, "the drive's state differs: {hash:#018x}");
+}
+
+/// The hash of the ground's surfaces over Baunach (`surfaces`), the same on every
+/// platform: take the new one from the native run when the map changes.
+const SURFACES: u64 = 0xdd2b_b279_d06c_158e;
+
+/// The surface at points all over Baunach's old town (the villages' ground at half a
+/// metre, `format::village`, among the rest), off any grid: FNV-1a over them.
+fn surfaces() -> u64 {
+    let terrain = Terrain::baked();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for j in 0..800 {
+        for i in 0..800 {
+            let (x, z) = (
+                300.0 + i as f32 * 0.5 + 0.13,
+                2740.0 + j as f32 * 0.5 + 0.37,
+            );
+            hash = (hash ^ terrain.surface(x, z) as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_ground_has_the_same_surfaces_everywhere() {
+    let hash = surfaces();
+    println!("surfaces: hash {hash:#018x}");
+    assert_eq!(hash, SURFACES, "the surfaces differ: {hash:#018x}");
 }

@@ -182,7 +182,7 @@ impl Terrain {
             } else if let Some(patch) = self.patch_at(p) {
                 patch.drives_as()
             } else {
-                land_surface(self.cell_class(x, z))
+                self.land_surface_at(x, z)
             };
             Ground {
                 height,

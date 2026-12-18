@@ -39,6 +39,7 @@ mod spots;
 pub mod stream;
 #[cfg(test)]
 mod tests;
+mod village;
 pub mod water;
 
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
@@ -601,6 +602,9 @@ struct Chunk {
     /// colour: brightness and greenness (`format::tint`; empty for a map without, or
     /// older than version 46).
     tint: Vec<[i8; 2]>,
+    /// The villages' ground at half a metre (`format::village`: its cells packed two a
+    /// byte; empty where it has none, and for a map older than version 47).
+    village: Vec<u8>,
 }
 
 impl Chunk {
@@ -1376,9 +1380,14 @@ impl Terrain {
     /// beneath it).
     fn cell_class(&self, x: f32, z: f32) -> u8 {
         // (Where the chunk isn't here, meadow: nothing grows or is drawn on it.)
-        let Some((chunk, gx, gz)) = self.locate(x, z) else {
-            return MEADOW;
-        };
+        match self.locate(x, z) {
+            Some((chunk, gx, gz)) => self.class_in(chunk, gx, gz),
+            None => MEADOW,
+        }
+    }
+
+    /// The class of the cell of `chunk` at the grid's (`gx`, `gz`), as `locate` gives them.
+    fn class_in(&self, chunk: &Chunk, gx: f32, gz: f32) -> u8 {
         let (x0, z0) = self.chunk_corner(chunk);
         let m = self.chunk_cells / chunk.step;
         let local = |g: f32, o: usize| (g as usize - o) / chunk.step;
@@ -1794,7 +1803,7 @@ impl Terrain {
             } else if let Some(patch) = self.patch_at(p) {
                 patch.drives_as()
             } else {
-                land_surface(self.cell_class(x, z))
+                self.land_surface_at(x, z)
             };
             Ground {
                 height,
