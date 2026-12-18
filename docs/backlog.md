@@ -113,8 +113,8 @@ settled with the user.
   lift-off oversteer), its springs, bars and camber, its traffic share, its model
   (`tools/models/shrike.py`) and the light sound deadening's share are Claude's picks
   ("Shrike" in `src/catalogue/CLAUDE.md`).
-- The Shrike R and TT's forgiving setup (the wide trims' 245/345 stagger, the large
-  brakes' balance, the TT's controlled coupling) is Claude's, from the probes in
+- The Shrike R and TT's forgiving setup (the wide trims' 235/345 stagger, the TT's 225
+  fronts, the large brakes' balance, the TT's controlled coupling) is Claude's, from the probes in
   `sim/spins.rs`, not tuned by driving. Left there: the 3.6 still spins on a full stick
   turning in off the gas at 120 km/h and slides braking in a bend at 150 km/h; the R on
   keys cooks its rear tires holding 250 km/h on the motorway and then spins (`roads`).

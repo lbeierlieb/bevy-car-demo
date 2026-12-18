@@ -2643,7 +2643,7 @@ fn shrike() -> Car {
     // spun it (`sim/spins.rs`).
     let wide = TrimSpec {
         wheels: [
-            wheel(20, 85, 245, 35, SPORT),
+            wheel(20, 85, 235, 35, SPORT),
             wheel(20, 110, 345, 30, SPORT),
         ],
         brakes: ["front-vented-large", "rear-vented-large"],
@@ -2666,7 +2666,8 @@ fn shrike() -> Car {
     // The TT: the twin-turbo 3.7 driving all four wheels, the transaxle's output through
     // the controlled coupling (the reactive one, pulling the axles together braking, braked
     // the rears with the fronts and spun it braking in a fast bend) and a prop shaft
-    // forward to an open front differential.
+    // forward to an open front differential. The heaviest tail of them on the narrowest
+    // fronts: on the R's it spun turning in off the gas on cold tires (`sim/spins.rs`).
     let tt = TrimSpec {
         engine: "S37T".into(),
         name: "3.7 TT".into(),
@@ -2675,6 +2676,10 @@ fn shrike() -> Car {
         awd: true,
         centre: Some("centre.controlled"),
         spoiler: true,
+        wheels: [
+            wheel(20, 80, 225, 35, SPORT),
+            wheel(20, 110, 345, 30, SPORT),
+        ],
         ..wide.clone()
     };
     // The 3.6 with the six-speed manual (user's decision: the only one with a choice).

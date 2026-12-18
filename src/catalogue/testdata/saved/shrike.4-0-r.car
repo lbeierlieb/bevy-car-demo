@@ -18,14 +18,14 @@ part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	20×8.5"
-part	2	Tire	tire.sport	-	245/35 R20	Pressure=2
+part	2	Tire	tire.sport	-	235/35 R20	Pressure=2
 part	1	Brake, front left	shrike.brake.front-vented-large	-	0
 part	1	Steering knuckle, front left	knuckle.standard	-	0
 part	1	Spring, front left	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, front left	shrike.damper.sport	-	0	Camber=-2	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	20×8.5"
-part	2	Tire	tire.sport	-	245/35 R20	Pressure=2
+part	2	Tire	tire.sport	-	235/35 R20	Pressure=2
 part	1	Brake, front right	shrike.brake.front-vented-large	-	0
 part	1	Steering knuckle, front right	knuckle.standard	-	0
 part	1	Spring, front right	shrike.spring.sport	-	0	Ride height=-25
