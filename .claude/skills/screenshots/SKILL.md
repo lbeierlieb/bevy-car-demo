@@ -177,6 +177,12 @@ the strip; recipes in `recipes.md`, "Drag races").
   material) and the rest ("VISIBLE …"), and the draws a frame of the opaque, alpha-mask,
   blended and shadow phases ("DRAWS …": a binned phase's bins and unbatchable entities,
   each at least a draw; with `WEBGL=1` a bin splits where its uniforms cross a batch).
+- `PIPELINES=1` logs every frame that put new render pipelines into bevy's cache (on
+  the web each is compiled at once, in that frame: a hitch), how many and which (label
+  and fragment shader): "PIPELINES frame …". With `WEBGL=1` (the web's shader defs) a
+  first drive (`DRIVE` through Baunach, day then night, the menus) has some 40: most
+  at the start and when the world first shows, then single ones as something first
+  comes into view (water, tire smoke, tire marks, blended things).
 - `WEBGL=1` cuts the GPU's limits to WebGL 2's (no storage buffers, no compute), so
   bevy takes the browser's render paths (CPU batching into uniform buffers, a metadata
   slab per mesh) and logs every frame the metadata slabs and the mesh bind groups made

@@ -2065,6 +2065,14 @@ impl Plugin for WebglPlugin {
                 draws.in_set(bevy::render::RenderSystems::PrepareBindGroups),
             );
         }
+        if std::env::var("PIPELINES").is_ok()
+            && let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp)
+        {
+            render.add_systems(
+                bevy::render::Render,
+                pipelines.in_set(bevy::render::RenderSystems::Cleanup),
+            );
+        }
         if std::env::var("WEBGL").is_err() {
             return;
         }
@@ -2077,6 +2085,58 @@ impl Plugin for WebglPlugin {
             );
         }
     }
+}
+
+/// PIPELINES: every frame that put new pipelines into bevy's cache (each compiled once,
+/// on the web at once, in the frame), how many and which (label and fragment shader),
+/// and how many there are ("PIPELINES frame …").
+fn pipelines(
+    cache: Res<bevy::render::render_resource::PipelineCache>,
+    mut known: Local<usize>,
+    mut frame: Local<u32>,
+) {
+    use bevy::render::render_resource::PipelineDescriptor;
+    *frame += 1;
+    let all: Vec<_> = cache.pipelines().collect();
+    if all.len() <= *known {
+        return;
+    }
+    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+    for pipeline in &all[*known..] {
+        let shader = |h: &Handle<bevy::shader::Shader>| {
+            h.path()
+                .map_or_else(|| format!("{:?}", h.id()), |p| p.to_string())
+        };
+        let kind = match &pipeline.descriptor {
+            PipelineDescriptor::RenderPipelineDescriptor(d) => format!(
+                "{} {}",
+                d.label.as_deref().unwrap_or("?"),
+                d.fragment
+                    .as_ref()
+                    .map_or(String::new(), |f| shader(&f.shader))
+            ),
+            PipelineDescriptor::MeshPipelineDescriptor(d) => format!(
+                "mesh {} {}",
+                d.label.as_deref().unwrap_or("?"),
+                d.fragment
+                    .as_ref()
+                    .map_or(String::new(), |f| shader(&f.shader))
+            ),
+            PipelineDescriptor::ComputePipelineDescriptor(d) => {
+                format!("compute {}", d.label.as_deref().unwrap_or("?"))
+            }
+        };
+        *kinds.entry(kind).or_default() += 1;
+    }
+    let list: Vec<String> = kinds.iter().map(|(k, n)| format!("{n}x {k}")).collect();
+    warn!(
+        "PIPELINES frame {}: {} new, {} in all: {}",
+        *frame,
+        all.len() - *known,
+        all.len(),
+        list.join("; ")
+    );
+    *known = all.len();
 }
 
 fn count_slabs(

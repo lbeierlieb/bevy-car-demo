@@ -290,6 +290,11 @@ decided with the user):
 - Far moves aren't announced before the server makes them (a round's start, the end of
   a rescue, watching another player): a streamed game holds the car there until its
   groups come; telling the place first would let it prefetch ("The fetcher").
+- On the web each render pipeline compiles in the frame it's first needed (WebGL 2): a
+  first drive's some 40 (`PIPELINES=1` in the `screenshots` skill) are mostly at the start
+  and when the world first shows, but a few come later, one at a time (the water, tire
+  smoke, tire marks, some blended and opaque variants). Not warmed up during the join:
+  bevy has no way but drawing something of each kind once; never measured in a browser.
 - The web's join never ran in a browser here (WebTransport needs a real certificate):
   only the page starting (the game, the Worker connected) and the Worker on its own
   (headless Chromium from nixpkgs: the layer, groups and chunks built and handed back)
