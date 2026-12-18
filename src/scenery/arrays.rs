@@ -7,20 +7,55 @@
 //! is an error.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{
+    Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat,
+};
 use bevy::prelude::*;
 
 use super::{Built, Layer};
 use crate::physics::collision::{TileParts, Upright};
 
 /// The attributes a chunk's meshes have, by their number in the bytes.
-const ATTRIBUTES: [MeshVertexAttribute; 5] = [
+const ATTRIBUTES: [MeshVertexAttribute; 7] = [
     Mesh::ATTRIBUTE_POSITION,
     Mesh::ATTRIBUTE_NORMAL,
     Mesh::ATTRIBUTE_COLOR,
     Mesh::ATTRIBUTE_UV_0,
     Mesh::ATTRIBUTE_UV_1,
+    PACKED_NORMAL,
+    PACKED_COLOR,
 ];
+
+/// A chunk mesh's normals and colours as `pack` makes them: bevy's own attributes (the
+/// same ids, so the shaders read them where they always do, as floats) in smaller
+/// formats, which WebGL 2 has too.
+const PACKED_NORMAL: MeshVertexAttribute =
+    MeshVertexAttribute::new(Mesh::ATTRIBUTE_NORMAL.name, 1, VertexFormat::Snorm8x4);
+const PACKED_COLOR: MeshVertexAttribute =
+    MeshVertexAttribute::new(Mesh::ATTRIBUTE_COLOR.name, 5, VertexFormat::Unorm8x4);
+
+/// Packs a chunk mesh's normals into a signed byte each per axis and its colours (linear,
+/// 0 to 1) into a byte each per channel: a vertex of 40 bytes is 20 (of 56 with the
+/// trees' two UVs, 36), what the GPU keeps and what is uploaded and handed over from the
+/// chunks' builder. Not for a mesh whose colours carry other numbers (the water's).
+pub(super) fn pack(mesh: &mut Mesh) {
+    if let Some(VertexAttributeValues::Float32x3(normals)) =
+        mesh.remove_attribute(Mesh::ATTRIBUTE_NORMAL)
+    {
+        let snorm = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
+        let packed = (normals.iter())
+            .map(|n| [snorm(n[0]), snorm(n[1]), snorm(n[2]), 0])
+            .collect();
+        mesh.insert_attribute(PACKED_NORMAL, VertexAttributeValues::Snorm8x4(packed));
+    }
+    if let Some(VertexAttributeValues::Float32x4(colors)) =
+        mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR)
+    {
+        let unorm = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let packed = colors.iter().map(|c| c.map(unorm)).collect();
+        mesh.insert_attribute(PACKED_COLOR, VertexAttributeValues::Unorm8x4(packed));
+    }
+}
 
 /// The most vertices or indices a mesh read may have (a chunk's largest has some
 /// hundreds of thousands).
@@ -117,6 +152,12 @@ impl<'a> Reader<'a> {
         Ok((bytes.as_chunks::<4>().0.as_chunks::<N>().0.iter())
             .map(|v| v.map(f32::from_le_bytes))
             .collect())
+    }
+
+    /// Four bytes a vertex (a packed attribute).
+    fn bytes4(&mut self) -> Result<Vec<[u8; 4]>, String> {
+        let n = self.count(4)?;
+        Ok(self.take(4 * n)?.as_chunks::<4>().0.to_vec())
     }
 
     pub fn done(&self) -> Result<(), String> {
@@ -234,7 +275,8 @@ pub(super) fn write_mesh(out: &mut Writer, mesh: &Mesh) {
     let attributes: Vec<_> = mesh.attributes().collect();
     out.u8(attributes.len() as u8);
     for (attribute, values) in attributes {
-        let k = (ATTRIBUTES.iter().position(|a| a.id == attribute.id))
+        let k = (ATTRIBUTES.iter())
+            .position(|a| a.id == attribute.id && a.format == attribute.format)
             .unwrap_or_else(|| panic!("a chunk's mesh with {}", attribute.name));
         out.u8(k as u8);
         match values {
@@ -249,6 +291,16 @@ pub(super) fn write_mesh(out: &mut Writer, mesh: &Mesh) {
             VertexAttributeValues::Float32x4(v) => {
                 out.u8(4);
                 out.floats(v);
+            }
+            VertexAttributeValues::Snorm8x4(v) => {
+                out.u8(5);
+                out.u32(v.len() as u32);
+                out.0.extend(v.iter().flatten().map(|&b| b as u8));
+            }
+            VertexAttributeValues::Unorm8x4(v) => {
+                out.u8(6);
+                out.u32(v.len() as u32);
+                out.0.extend(v.iter().flatten());
             }
             other => panic!(
                 "a chunk's mesh's {} as {:?}",
@@ -290,7 +342,13 @@ pub(super) fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
             2 => VertexAttributeValues::Float32x2(r.floats::<2>()?),
             3 => VertexAttributeValues::Float32x3(r.floats::<3>()?),
             4 => VertexAttributeValues::Float32x4(r.floats::<4>()?),
-            n => return Err(format!("{n} floats a vertex")),
+            5 => VertexAttributeValues::Snorm8x4(
+                (r.bytes4()?.into_iter())
+                    .map(|v| v.map(|b| b as i8))
+                    .collect(),
+            ),
+            6 => VertexAttributeValues::Unorm8x4(r.bytes4()?),
+            n => return Err(format!("vertices of kind {n}")),
         };
         if *vertices.get_or_insert(values.len()) != values.len() {
             return Err("attributes of different lengths".into());
@@ -345,6 +403,53 @@ mod tests {
     /// mesh, to the bit (all the chunks of every 40th group of Gerach's whole map: every
     /// layer), and how big and how quick that is; a damaged buffer is an error, never a
     /// panic.
+    /// Every chunk mesh's colours but the water's are colours (0 to 1, all `pack` keeps)
+    /// and its normals are of unit length or none, so packed they're within a byte's step of what
+    /// was built.
+    #[test]
+    fn chunks_colours_and_normals_pack_into_bytes() {
+        let (whole, _) = crate::terrain::stream::tests::gerach();
+        let parts = Parts::new(whole);
+        let options = Options {
+            detailed: true,
+            crops: true,
+        };
+        for g in whole.groups().into_iter().step_by(40) {
+            for index in whole.group_chunks(g) {
+                let built = build_meshes(&parts, index, options, Default::default());
+                for (layer, mesh) in &built.meshes {
+                    if *layer == Layer::Water {
+                        continue;
+                    }
+                    let Some(VertexAttributeValues::Float32x4(colors)) =
+                        mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+                    else {
+                        panic!("{layer:?} without colours");
+                    };
+                    for c in colors {
+                        let colour = c.iter().all(|v| (0.0..=1.0).contains(v));
+                        assert!(colour, "{layer:?}: {c:?}");
+                    }
+                    let Some(VertexAttributeValues::Float32x3(normals)) =
+                        mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+                    else {
+                        panic!("{layer:?} without normals");
+                    };
+                    for n in normals {
+                        let length = Vec3::from_array(*n).length();
+                        // (A degenerate triangle's is none.)
+                        let unit = (length - 1.0).abs() < 1e-3 || length == 0.0;
+                        assert!(unit, "{layer:?}: {n:?}");
+                    }
+                    let mut packed = mesh.clone();
+                    pack(&mut packed);
+                    assert!(packed.attribute(PACKED_NORMAL).is_some(), "{layer:?}");
+                    assert!(packed.attribute(PACKED_COLOR).is_some(), "{layer:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_chunk_written_as_arrays_reads_back_the_same() {
         let (whole, _) = crate::terrain::stream::tests::gerach();
@@ -354,6 +459,7 @@ mod tests {
             crops: true,
         };
         let (mut bytes, mut writing, mut reading, mut chunks) = (0, 0.0, 0.0, 0);
+        let mut vertex_bytes = 0;
         let mut layers = std::collections::HashSet::new();
         let mut sample = Vec::new();
         for g in whole.groups().into_iter().step_by(40) {
@@ -377,6 +483,9 @@ mod tests {
                     assert_eq!(a.asset_usage, b.asset_usage);
                 }
                 layers.extend(built.meshes.iter().map(|(l, _)| *l));
+                vertex_bytes += (built.meshes.iter())
+                    .map(|(_, m)| m.get_vertex_size() as usize * m.count_vertices())
+                    .sum::<usize>();
                 bytes += out.0.len();
                 chunks += 1;
                 if sample.len() < 3 {
@@ -385,8 +494,10 @@ mod tests {
             }
         }
         println!(
-            "{chunks} chunks: {:.0} KB a chunk, written in {:.2} ms, read in {:.2} ms",
+            "{chunks} chunks: {:.0} KB a chunk ({:.0} KB of vertices), written in {:.2} ms, \
+             read in {:.2} ms",
             bytes as f64 / chunks as f64 / 1e3,
+            vertex_bytes as f64 / chunks as f64 / 1e3,
             writing * 1e3 / chunks as f64,
             reading * 1e3 / chunks as f64
         );

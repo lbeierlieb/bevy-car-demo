@@ -875,6 +875,12 @@ fn build_chunk(parts: &Parts, index: usize, options: Options, outlines: Outlines
     let (mut built, missed) =
         crate::terrain::watch_missing(|| build_meshes(parts, index, options, outlines));
     built.missed = missed;
+    // Small for the GPU (and the hand-over); the water's colours aren't colours.
+    for (layer, mesh) in &mut built.meshes {
+        if *layer != Layer::Water {
+            arrays::pack(mesh);
+        }
+    }
     built
 }
 

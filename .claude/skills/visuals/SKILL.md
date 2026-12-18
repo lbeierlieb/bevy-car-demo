@@ -50,6 +50,13 @@ resource or the world, and must be `Send + Sync`. The clone is cheap because
 everything in the terrain is shared by clones (`Arc`s, `terrain::Shared` for its lists, the
 obstacles' too); keep any new big terrain data shared the same way. Measure a chunk's parts with the ignored
 `chunk_build_costs`, its triangles by layer with `chunk_triangles`.
+- `build_chunk` packs every chunk mesh but the water's (`arrays::pack`): normals a
+  signed byte per axis, colours a byte per channel, under bevy's own attributes' ids
+  (the shaders read them as floats where they always did, WebGL 2 too). So a chunk
+  mesh's colours must be colours (0 to 1, linear) and its normals unit or none
+  (`chunks_colours_and_normals_pack_into_bytes`); a layer whose colours carry other
+  numbers (as the water's: flow, edge, depth) is left out of `pack`. Code reading a
+  built chunk's normals or colours finds `Snorm8x4` and `Unorm8x4`, not floats.
 
 - A chunk's meshes are one per layer (`scenery::Layer`: what it is, whether it casts
   shadows, how far it's drawn). What's a few centimetres thin or small (rails and metal
