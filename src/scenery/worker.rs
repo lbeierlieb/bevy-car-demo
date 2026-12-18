@@ -165,6 +165,15 @@ impl Reply {
 }
 
 impl ToWorker {
+    /// A `ToWorker::Layer` written straight from the file (borrowed: not copied into a
+    /// message first).
+    pub(crate) fn write_layer(file: &[u8]) -> Vec<u8> {
+        let mut out = Writer(Vec::with_capacity(1 + 4 + file.len()));
+        out.u8(1);
+        out.bytes(file);
+        out.0
+    }
+
     /// A `ToWorker::Groups` written straight from the files (borrowed: none copied into a
     /// message first), its room made at once.
     pub(crate) fn write_groups<'a>(
@@ -191,10 +200,7 @@ impl ToWorker {
     pub(crate) fn write(&self) -> Vec<u8> {
         let mut out = Writer::default();
         match self {
-            ToWorker::Layer(bytes) => {
-                out.u8(1);
-                out.bytes(bytes);
-            }
+            ToWorker::Layer(bytes) => return Self::write_layer(bytes),
             ToWorker::Groups {
                 revision,
                 files,
@@ -797,13 +803,6 @@ impl Builders {
     /// Hands it `terrain`, a map read whole (not streamed: no files to tell it).
     pub(crate) fn whole(&self, terrain: &Terrain) {
         self.remote.whole(terrain);
-    }
-}
-
-/// Tells the world's builder (if any) `message`.
-pub(crate) fn tell(world: &World, message: &ToWorker) {
-    if let Some(builders) = world.get_resource::<Builders>() {
-        builders.tell(message);
     }
 }
 

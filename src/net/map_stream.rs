@@ -457,11 +457,10 @@ enum Stage {
         tries: u32,
         retry: f64,
     },
-    /// Reading it (natively on a thread); its bytes kept for the Worker (`Builders`).
+    /// Reading it (natively on a thread; the chunks' builder reads it too, `Builders`).
     Reading {
         task: Task<Result<Loaded, String>>,
         tries: u32,
-        layer: Option<Arc<Vec<u8>>>,
     },
     /// On it: the groups come and go.
     Groups,
@@ -599,8 +598,14 @@ impl Stream {
                     self.stats.bytes += bytes.len();
                     let print = self.fingerprint;
                     let tries = *tries;
-                    let bytes = Arc::new(bytes);
-                    let layer = (world.contains_resource::<Builders>()).then(|| bytes.clone());
+                    // The chunks' builder reads it meanwhile (on the web the Worker, while
+                    // the main thread does: the join waits for both). It drops the map
+                    // before; what it builds of that until the switch is dropped with the
+                    // switch's generation (`ToWorker::Clear`). A layer that doesn't read
+                    // here is fetched and told it again, or the join ends.
+                    if let Some(builders) = world.get_resource::<Builders>() {
+                        builders.tell_written(ToWorker::write_layer(&bytes));
+                    }
                     let task = Task::spawn(move || {
                         let start = Instant::now();
                         let loaded = Loaded::streamed(&bytes)?;
@@ -614,21 +619,17 @@ impl Stream {
                         );
                         Ok(loaded)
                     });
-                    self.stage = Stage::Reading { task, tries, layer };
+                    self.stage = Stage::Reading { task, tries };
                 }
                 Some(Ok(Err(why)) | Err(why)) => {
                     self.stats.failures += 1;
                     self.stage = failed(why, *tries + 1);
                 }
             },
-            Stage::Reading { task, tries, layer } => match task.poll() {
+            Stage::Reading { task, tries } => match task.poll() {
                 None => {}
                 Some(Ok(Ok(loaded))) => {
                     super::map_file::switch(world, loaded);
-                    if let Some(layer) = layer.take() {
-                        let layer = Arc::try_unwrap(layer).unwrap_or_else(|l| (*l).clone());
-                        crate::scenery::worker::tell(world, &ToWorker::Layer(layer));
-                    }
                     self.stats.handed = self.stats.bytes;
                     self.stage = Stage::Groups;
                     let mut connection = world.resource_mut::<Connection>();

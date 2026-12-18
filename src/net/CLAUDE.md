@@ -424,7 +424,8 @@ server's map").
   the frame after (`stream::put_changed`, which puts the parked cars back): at once
   while our car waits for it, else at most every `BATCH_EVERY`. The builder of the chunk
   meshes (`scenery::worker::Builders`: natively a thread, on the web the Worker) gets the
-  layer and each batch put in place too, the batch with the map's revision it made
+  layer as soon as it comes (so both read it at the same time: the join waits for both)
+  and each batch put in place, the batch with the map's revision it made
   (`ToWorker::Layer`, `ToWorker::Groups`): the fetching stays here, as where the map is wanted is the main
   thread's to know. A file that doesn't come
   or read is logged and asked for again after a growing wait (`backoff`); a damaged group
@@ -449,7 +450,7 @@ server's map").
     puts what comes in (`put_boxes`, not seen as a change of `Terrain`) and drops a
     group's beyond `BOXES_KEEP` (the constants' docs say why). `Terrain::settled` asks
     for the boxes, so the car is placed and driven only where they're here (a join
-    waits for the builder to read the layer too, about a second). Without a builder
+    waits for the builder to have read the layer too). Without a builder
     (the web without a Worker) they're made in the frame. The gizmos (1) show only
     those here. The server keeps every group's. Tests that stream the map give the
     player a builder (`Builders::on_thread`).
