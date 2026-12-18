@@ -103,7 +103,7 @@ fn a_drive_has_the_same_bits_everywhere() {
 
 /// The hash of the ground's surfaces over Baunach (`surfaces`), the same on every
 /// platform: take the new one from the native run when the map changes.
-const SURFACES: u64 = 0xdd2b_b279_d06c_158e;
+const SURFACES: u64 = 0x5973_e984_2e4e_f78d;
 
 /// The surface at points all over Baunach's old town (the villages' ground at half a
 /// metre, `format::village`, among the rest), off any grid: FNV-1a over them.
