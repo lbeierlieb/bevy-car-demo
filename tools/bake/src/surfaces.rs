@@ -3,38 +3,51 @@
 //! the aerial photo (`photo.rs`: the DOP40's colours and the CIR40's near infrared, the
 //! same flight); the game drives on it (`Terrain::village_surface`).
 //!
-//! - **Village land**: built-up land (`RESIDENTIAL`: residential, farmyards, commercial,
-//!   industrial, retail; the gardens' `LAWN` and `YARD`), and unmapped land or meadow in a
-//!   plot or within `NEAR` of a building; never a parking lot (it has its own surface).
-//! - **The roofs' lean**: the photo isn't true ortho, a roof lies off its footprint away
-//!   from the camera, by its height times a lean (m per m) that changes slowly over the
-//!   photo. Per `BLOCK` square of it the lean that best lays the survey's footprints
-//!   (true places, their eaves' heights) on the photo's edges (`lean`); a block with too
-//!   few houses takes the map's median. Each house's footprint swept along its lean up to
-//!   its ridge (and `ROOM` round) hides the ground (`Hidden`); so do crowns and hedges
-//!   swept up to their tops, and roads (not the ground's).
-//! - **Classed** per cell from the photo there (`classify`): plants by the NDVI (dry lawn
-//!   too); the rest against the asphalt of the roads over the photo's tile (`Reference`:
-//!   the photo's light differs over the map; a reference per chunk made chunk-sized
-//!   steps): in a shadow (darker than `SHADE` of it) unseen; as light, as warm and no
-//!   rougher, asphalt; warmer and not darker, gravel; brown with a little green, soil;
-//!   else pavers. Asphalt and pavers look much alike from above: the split is a guess.
-//! - **Cleaned**: a majority over 3 × 3 (`SMOOTH` passes), then a patch smaller than
-//!   `LEAST` takes the class most round it.
+//! Two steps: what the photo shows (`seen`) is worked out before the plots, which follow
+//! it (`plots.rs`, `gardens.rs`: borders, front gardens, drives, farmyards); the layers
+//! (`layers`) take it on the village land at the end and fill in the rest by rule.
+//!
+//! - **Seen** (`seen`), on every chunk of the map with built-up land or a house within
+//!   `PLOT_REACH`:
+//!   - **The roofs' lean**: the photo isn't true ortho, a roof lies off its footprint
+//!     away from the camera, by its height times a lean (m per m) that changes slowly
+//!     over the photo. Per `BLOCK` square of it the lean that best lays the survey's
+//!     footprints (true places, their eaves' heights) on the photo's edges (`lean`); a
+//!     block with too few houses takes the map's median. Each house's footprint swept
+//!     along its lean up to its ridge (and `ROOM` round) hides the ground; so do crowns
+//!     and hedges swept up to their tops, and roads (not the ground's) and parking lots
+//!     aren't looked at.
+//!   - **Classed** per cell from the photo there (`classify`): plants by the NDVI (dry
+//!     lawn too); the rest against the asphalt of the roads over the photo's tile
+//!     (`Reference`: the photo's light differs over the map; a reference per chunk made
+//!     chunk-sized steps): in a shadow (darker than `SHADE` of it) unseen; as light, as
+//!     warm and no rougher, asphalt; warmer and not darker, gravel; brown with a little
+//!     green, soil; else pavers. Asphalt and pavers look much alike from above: the split
+//!     is a guess.
+//!   - **Cleaned**: a majority over 3 × 3 (`SMOOTH` passes), then a patch smaller than
+//!     `LEAST` takes the class most round it.
+//!
+//!   `Seen::class` answers a point's class, `None` where unseen, hidden, a road or a house.
+//! - **Village land** (`layers`): built-up land (`RESIDENTIAL`: residential, farmyards,
+//!   commercial, industrial, retail; the gardens' `LAWN` and `YARD`), and unmapped land
+//!   or meadow in a plot or within `NEAR` of a building; never a parking lot (it has its
+//!   own surface). Its cells take the class seen.
 //! - **Ruled**: hidden and unseen cells take the class of the nearest seen one within
 //!   `FILL`, else gravel in a farm's plot, else lawn; drives and paths to doors are their
 //!   kind's (`drives`).
 //!
 //! Each chunk is worked out in a window `MARGIN` wider all round, so a chunk's border
-//! sees what's beyond it, against its tile's asphalt (chunks go tile by tile, `prepare`
-//! then `finish`). Deterministic: per chunk from the inputs alone.
+//! sees what's beyond it, against its tile's asphalt (chunks go tile by tile, `look`
+//! then `see`). Deterministic: per chunk from the inputs alone.
 //!
 //! `BAKE_SURFACES=<out>,<x>,<z>,<metres>` (map metres, the window's north-west corner and
 //! side; several `;` apart) draws, per window, `<out>-photo.png` (the photo, 25 cm a
 //! pixel, the survey's footprints in cyan and laid along their lean in magenta),
 //! `<out>-surfaces.png` (the classes over it: asphalt red, pavers blue, gravel yellow,
-//! lawn green, soil magenta; hatched where a rule decided; houses and roads left out) and
-//! `<out>-ndvi.png`; `BAKE_SURFACES_ONLY=1` works out only their chunks (seconds, for
+//! lawn green, soil magenta; hatched where a rule decided; houses and roads left out),
+//! `<out>-ndvi.png`, and `<out>-before.png` and `<out>-after.png` (the bake's own fences
+//! by rule alone and as baked, and the drives, over the photo: `Map::before`,
+//! `Map::after`); `BAKE_SURFACES_ONLY=1` works out only their chunks (seconds, for
 //! tuning; the map written is then no good).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -57,6 +70,9 @@ const W: usize = N + 2 * MARGIN;
 /// Unmapped land or meadow this near a building is the village's (m; at most the
 /// window's margin).
 const NEAR: f64 = 8.0;
+/// The photo is read where a house is this near (m): as far as a plot reaches from it
+/// (`plots.rs`: its outbuildings, `REAR` and `REAR_MORE`, `SIDE`).
+const PLOT_REACH: f64 = 24.0;
 /// Round what hides the ground (m): eaves, blur.
 const ROOM: f64 = 0.5;
 /// The photo's pixel (m) and a tile's pixels along a side.
@@ -104,10 +120,29 @@ pub struct House {
     pub survey: bool,
 }
 
-/// What the map holds round the villages.
-pub struct Map<'a> {
+/// What the photo is read with (`seen`).
+pub struct Sight<'a> {
     /// The frame's centre in UTM.
     pub centre: Point,
+    /// The rectangle round the chunks: its lower corner, cells, chunks.
+    pub lo: Point,
+    pub cells: (usize, usize),
+    pub chunks: (usize, usize),
+    /// Whether a chunk (of the rectangle) is on the map.
+    pub on_map: &'a (dyn Fn(usize) -> bool + Sync),
+    /// The land use (before the gardens) and the cells under parking lots.
+    pub classes: &'a [u8],
+    pub lots: &'a [bool],
+    pub houses: Vec<House>,
+    /// Crowns: middle, radius, height (m).
+    pub crowns: Vec<(Point, f64, f64)>,
+    /// Hedges: line, half width, height (m).
+    pub hedges: Vec<(&'a [Point], f64, f64)>,
+    pub roads: &'a [Road],
+}
+
+/// What the layers are made with (`layers`), beside what's seen.
+pub struct Map<'a> {
     /// The rectangle round the chunks: its lower corner, cells, chunks.
     pub lo: Point,
     pub cells: (usize, usize),
@@ -117,15 +152,19 @@ pub struct Map<'a> {
     pub classes: &'a [u8],
     /// The cells under parking lots.
     pub lots: &'a [bool],
-    pub houses: Vec<House>,
-    /// Crowns: middle, radius, height (m).
-    pub crowns: Vec<(Point, f64, f64)>,
-    /// Hedges: line, half width, height (m).
-    pub hedges: Vec<(&'a [Point], f64, f64)>,
-    pub roads: &'a [Road],
     /// Drives and paths to doors: outline and class (`village`).
     pub drives: Vec<(Vec<Point>, u8)>,
     pub plots: &'a [Plot],
+    /// For the pictures (`BAKE_SURFACES`): lines drawn over the photo, by rule alone and
+    /// as baked.
+    pub before: Vec<Line>,
+    pub after: Vec<Line>,
+}
+
+/// A line for the pictures, and its colour.
+pub struct Line {
+    pub points: Vec<Point>,
+    pub colour: [u8; 3],
 }
 
 /// The layers: per chunk with one its cells packed (`format::village`), and what's worth
@@ -135,9 +174,6 @@ pub struct Layers {
     /// Cells per class (`village`), seen and ruled.
     pub seen: [usize; village::COUNT as usize],
     pub ruled: [usize; village::COUNT as usize],
-    /// Blocks with a lean of their own, and blocks in all.
-    pub leans: (usize, usize),
-    pub median_lean: Point,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -446,26 +482,54 @@ fn classify(c: [f32; 4], rough: f32, asphalt: Reference) -> Option<u8> {
 const OTHER: u8 = 0xff;
 const UNSEEN: u8 = 0xfe;
 
+/// What `Seen` holds per cell (a nibble): nothing worked out (`NONE`), a class
+/// (`village`), or why none: hidden, in a shadow or too dark, on a road (or a parking
+/// lot), under a house.
+mod code {
+    pub const NONE: u8 = 0;
+    pub const UNSEEN: u8 = 6;
+    pub const ROAD: u8 = 7;
+    pub const HOUSE: u8 = 8;
+}
+
 fn is_class(k: u8) -> bool {
     (1..village::COUNT).contains(&k)
 }
 
+/// A chunk's north-west corner (local metres).
+fn origin(lo: Point, chunks: (usize, usize), chunk: usize) -> Point {
+    let size = CHUNK_CELLS as f64 * CELL;
+    (
+        lo.0 + (chunk % chunks.0) as f64 * size,
+        lo.1 + (chunk / chunks.0) as f64 * size,
+    )
+}
+
+/// A window cell's middle (local metres), the chunk's corner `x0`.
+fn middle(x0: Point, i: usize, j: usize) -> Point {
+    (
+        x0.0 + (i as f64 - MARGIN as f64 + 0.5) * HALF,
+        x0.1 + (j as f64 - MARGIN as f64 + 0.5) * HALF,
+    )
+}
+
 /// Items near each chunk (by their box), for the chunks wanted.
 fn by_chunk(
-    map: &Map,
+    lo: Point,
+    chunks: (usize, usize),
     wanted: &BTreeSet<usize>,
     boxes: impl Iterator<Item = (Point, Point)>,
     reach: f64,
 ) -> HashMap<usize, Vec<u32>> {
     let size = CHUNK_CELLS as f64 * CELL;
-    let (cx, cz) = map.chunks;
+    let (cx, cz) = chunks;
     let mut out: HashMap<usize, Vec<u32>> = HashMap::new();
-    for (k, (lo, hi)) in boxes.enumerate() {
+    for (k, (a, b)) in boxes.enumerate() {
         let index = |v: f64, o: f64, count: usize| {
             ((v - o) / size).floor().clamp(0.0, count as f64 - 1.0) as usize
         };
-        for z in index(lo.1 - reach, map.lo.1, cz)..=index(hi.1 + reach, map.lo.1, cz) {
-            for x in index(lo.0 - reach, map.lo.0, cx)..=index(hi.0 + reach, map.lo.0, cx) {
+        for z in index(a.1 - reach, lo.1, cz)..=index(b.1 + reach, lo.1, cz) {
+            for x in index(a.0 - reach, lo.0, cx)..=index(b.0 + reach, lo.0, cx) {
                 let c = z * cx + x;
                 if wanted.contains(&c) {
                     out.entry(c).or_default().push(k as u32);
@@ -482,17 +546,6 @@ struct Near {
     crowns: HashMap<usize, Vec<u32>>,
     hedges: HashMap<usize, Vec<u32>>,
     roads: HashMap<usize, Vec<u32>>,
-    drives: HashMap<usize, Vec<u32>>,
-    plots: HashMap<usize, Vec<u32>>,
-}
-
-/// A chunk's layer as worked out: the window's classes and whether a rule decided.
-struct Worked {
-    kinds: Vec<u8>,
-    ruled: Vec<bool>,
-    /// Under a house's footprint, on a road (for the pictures).
-    house: Vec<bool>,
-    road: Vec<bool>,
 }
 
 /// The window's cells (`W` × `W`) for each cell of which `f` is called with the
@@ -510,23 +563,27 @@ fn cells_in(x0: Point, lo: Point, hi: Point) -> Option<(usize, usize, usize, usi
     (i0 <= i1 && j0 <= j1).then_some((i0 as usize, i1 as usize, j0 as usize, j1 as usize))
 }
 
-fn prepare(
-    map: &Map,
+/// A chunk's window made ready for the photo's classes: what's hidden, the houses, the
+/// roads, and the photo on the roads' asphalt.
+struct Looked {
+    chunk: usize,
+    kinds: Vec<u8>,
+    hidden: Vec<bool>,
+    road: Vec<bool>,
+    house: Vec<bool>,
+    /// The photo on its roads' asphalt (brightness, warmth, roughness).
+    asphalt: Vec<[f32; 3]>,
+}
+
+fn look(
+    sight: &Sight,
     photo: &Photo,
     leans: &dyn Fn(Point) -> Point,
     near: &Near,
     chunk: usize,
-) -> Option<Prepared> {
-    let size = CHUNK_CELLS as f64 * CELL;
-    let (cx, cz) = (chunk % map.chunks.0, chunk / map.chunks.0);
-    let x0 = (map.lo.0 + cx as f64 * size, map.lo.1 + cz as f64 * size);
-    let middle = |i: usize, j: usize| {
-        (
-            x0.0 + (i as f64 - MARGIN as f64 + 0.5) * HALF,
-            x0.1 + (j as f64 - MARGIN as f64 + 0.5) * HALF,
-        )
-    };
-    let utm = |p: Point| (map.centre.0 + p.0, map.centre.1 - p.1);
+) -> Looked {
+    let x0 = origin(sight.lo, sight.chunks, chunk);
+    let utm = |p: Point| (sight.centre.0 + p.0, sight.centre.1 - p.1);
     let empty = Vec::new();
     let list = |m: &'_ HashMap<usize, Vec<u32>>| -> Vec<usize> {
         m.get(&chunk)
@@ -536,13 +593,13 @@ fn prepare(
             .collect()
     };
     let (houses, crowns, hedges) = (list(&near.houses), list(&near.crowns), list(&near.hedges));
-    let (roads, drives, plots) = (list(&near.roads), list(&near.drives), list(&near.plots));
+    let roads = list(&near.roads);
 
     // Houses (their footprints, and swept along their lean).
     let mut house = vec![false; W * W];
     let mut hidden = vec![false; W * W];
     for &h in &houses {
-        let h = &map.houses[h];
+        let h = &sight.houses[h];
         let centre = bbox(h.ring.iter().copied());
         let middle_of = (
             (centre.0.0 + centre.1.0) / 2.0,
@@ -556,7 +613,7 @@ fn prepare(
         };
         for j in j0..=j1 {
             for i in i0..=i1 {
-                let p = middle(i, j);
+                let p = middle(x0, i, j);
                 let k = j * W + i;
                 if crate::terrain::inside(&h.ring, p) {
                     house[k] = true;
@@ -581,27 +638,10 @@ fn prepare(
             hidden[j * W + i] = hit;
         }
     }
-    // Land near a house: any house cell within `NEAR` (a square), by sums.
-    let reach = (NEAR / HALF).round() as usize;
-    let mut sums = vec![0u32; (W + 1) * (W + 1)];
-    for j in 0..W {
-        for i in 0..W {
-            sums[(j + 1) * (W + 1) + i + 1] = u32::from(house[j * W + i])
-                + sums[j * (W + 1) + i + 1]
-                + sums[(j + 1) * (W + 1) + i]
-                - sums[j * (W + 1) + i];
-        }
-    }
-    let near_house = |i: usize, j: usize| {
-        let (a, b) = (i.saturating_sub(reach), (i + reach + 1).min(W));
-        let (c, d) = (j.saturating_sub(reach), (j + reach + 1).min(W));
-        sums[d * (W + 1) + b] + sums[c * (W + 1) + a]
-            > sums[c * (W + 1) + b] + sums[d * (W + 1) + a]
-    };
 
     // Crowns and hedges, swept up to their tops.
     for &c in &crowns {
-        let (at, r, height) = map.crowns[c];
+        let (at, r, height) = sight.crowns[c];
         let l = leans(at);
         let top = (at.0 + l.0 * height, at.1 + l.1 * height);
         let reach = r + ROOM;
@@ -615,14 +655,14 @@ fn prepare(
         };
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if to_segment(middle(i, j), at, top) <= reach {
+                if to_segment(middle(x0, i, j), at, top) <= reach {
                     hidden[j * W + i] = true;
                 }
             }
         }
     }
     for &h in &hedges {
-        let (line, half, height) = map.hedges[h];
+        let (line, half, height) = sight.hedges[h];
         let l = leans(line[0]);
         let shift = (l.0 * height / 2.0, l.1 * height / 2.0);
         let reach = half + ROOM + shift.0.hypot(shift.1);
@@ -641,7 +681,7 @@ fn prepare(
             };
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    if to_segment(middle(i, j), a, b) <= reach {
+                    if to_segment(middle(x0, i, j), a, b) <= reach {
                         hidden[j * W + i] = true;
                     }
                 }
@@ -652,7 +692,7 @@ fn prepare(
     let mut road = vec![false; W * W];
     let mut asphalt = vec![false; W * W];
     for &r in &roads {
-        let r = &map.roads[r];
+        let r = &sight.roads[r];
         if r.bridge || r.kind == RoadKind::Water {
             continue;
         }
@@ -667,7 +707,7 @@ fn prepare(
             };
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    let off = to_segment(middle(i, j), s[0], s[1]);
+                    let off = to_segment(middle(x0, i, j), s[0], s[1]);
                     if off <= half {
                         road[j * W + i] = true;
                         if core && off <= half - 1.0 {
@@ -679,82 +719,45 @@ fn prepare(
         }
     }
 
-    // Village land.
-    let class_at = |p: Point| -> Option<(u8, bool)> {
-        let gx = ((p.0 - map.lo.0) / CELL).floor();
-        let gz = ((p.1 - map.lo.1) / CELL).floor();
-        if gx < 0.0 || gz < 0.0 || gx >= map.cells.0 as f64 || gz >= map.cells.1 as f64 {
-            return None;
-        }
-        let k = gz as usize * map.cells.0 + gx as usize;
-        Some((map.classes[k], map.lots[k]))
-    };
+    // On the grid (parking lots are roads here: their own surface).
     let mut kinds = vec![OTHER; W * W];
-    let mut any = false;
     for j in 0..W {
         for i in 0..W {
-            let p = middle(i, j);
-            let Some((c, lot)) = class_at(p) else {
-                continue;
-            };
-            if lot {
+            let p = middle(x0, i, j);
+            let gx = ((p.0 - sight.lo.0) / CELL).floor();
+            let gz = ((p.1 - sight.lo.1) / CELL).floor();
+            if gx < 0.0 || gz < 0.0 || gx >= sight.cells.0 as f64 || gz >= sight.cells.1 as f64 {
                 continue;
             }
-            let ours = match c {
-                class::RESIDENTIAL | class::LAWN | class::YARD => true,
-                0 | class::MEADOW => {
-                    near_house(i, j) || plots.iter().any(|&f| map.plots[f].holds(p, 0.0))
-                }
-                _ => false,
-            };
-            if ours {
-                kinds[j * W + i] = UNSEEN;
-                let inner = (MARGIN..MARGIN + N).contains(&i) && (MARGIN..MARGIN + N).contains(&j);
-                any |= inner;
+            kinds[j * W + i] = UNSEEN;
+            if sight.lots[gz as usize * sight.cells.0 + gx as usize] {
+                road[j * W + i] = true;
             }
         }
-    }
-    if !any {
-        return None;
     }
 
     // The asphalt's middles seen.
     let mut asphalt_seen = Vec::new();
     for k in (0..W * W).filter(|&k| asphalt[k] && !hidden[k]) {
-        if let Some(c) = photo.at(utm(middle(k % W, k / W))) {
-            let at = utm(middle(k % W, k / W));
+        let at = utm(middle(x0, k % W, k / W));
+        if let Some(c) = photo.at(at) {
             asphalt_seen.push([c[0] + c[1] + c[2], c[0] - c[2], photo.rough(at)]);
         }
     }
-    Some(Prepared {
+    Looked {
         chunk,
         kinds,
         hidden,
         road,
         house,
         asphalt: asphalt_seen,
-        drives,
-        farms: plots.into_iter().filter(|&f| map.plots[f].farm).collect(),
-    })
-}
-
-/// A chunk's window made ready for the photo's classes (`prepare`).
-struct Prepared {
-    chunk: usize,
-    kinds: Vec<u8>,
-    hidden: Vec<bool>,
-    road: Vec<bool>,
-    house: Vec<bool>,
-    /// The photo on its roads' asphalt (brightness, warmth, roughness).
-    asphalt: Vec<[f32; 3]>,
-    drives: Vec<usize>,
-    farms: Vec<usize>,
+    }
 }
 
 /// The asphalt over these chunks (`ASPHALT` with too little of it).
-fn reference(prepared: &[Prepared]) -> Reference {
+fn reference(looked: &[Looked]) -> Reference {
     let field = |k: usize| {
-        let mut v: Vec<f32> = prepared
+        let mut v: Vec<f32> = looked
             .iter()
             .flat_map(|p| &p.asphalt)
             .map(|a| a[k])
@@ -776,34 +779,24 @@ fn reference(prepared: &[Prepared]) -> Reference {
     }
 }
 
-/// A prepared chunk classed from the photo against `reference`, cleaned and filled.
-fn finish(map: &Map, photo: &Photo, prepared: Prepared, reference: Reference) -> Worked {
-    let Prepared {
+/// A looked-at chunk classed from the photo against `reference` and cleaned: its own
+/// cells' codes, packed.
+fn see(sight: &Sight, photo: &Photo, looked: Looked, reference: Reference) -> Vec<u8> {
+    let Looked {
         chunk,
         mut kinds,
         hidden,
         road,
         house,
-        drives,
-        farms,
         ..
-    } = prepared;
-    let size = CHUNK_CELLS as f64 * CELL;
-    let (cx, cz) = (chunk % map.chunks.0, chunk / map.chunks.0);
-    let x0 = (map.lo.0 + cx as f64 * size, map.lo.1 + cz as f64 * size);
-    let middle = |i: usize, j: usize| {
-        (
-            x0.0 + (i as f64 - MARGIN as f64 + 0.5) * HALF,
-            x0.1 + (j as f64 - MARGIN as f64 + 0.5) * HALF,
-        )
-    };
-    let utm = |p: Point| (map.centre.0 + p.0, map.centre.1 - p.1);
-    // Seen.
+    } = looked;
+    let x0 = origin(sight.lo, sight.chunks, chunk);
+    let utm = |p: Point| (sight.centre.0 + p.0, sight.centre.1 - p.1);
     for k in 0..W * W {
         if kinds[k] != UNSEEN || hidden[k] || road[k] {
             continue;
         }
-        let p = utm(middle(k % W, k / W));
+        let p = utm(middle(x0, k % W, k / W));
         if let Some(c) = photo.at(p)
             && let Some(class) = classify(c, photo.rough(p), reference)
         {
@@ -880,205 +873,260 @@ fn finish(map: &Map, photo: &Photo, prepared: Prepared, reference: Reference) ->
             }
         }
     }
-    // The unseen from the nearest seen.
-    let mut ruled = vec![false; W * W];
-    let mut distance = vec![u32::MAX; W * W];
-    let mut queue = VecDeque::new();
-    for k in 0..W * W {
-        if is_class(kinds[k]) {
-            distance[k] = 0;
-            queue.push_back(k);
-        }
-    }
-    while let Some(c) = queue.pop_front() {
-        if distance[c] >= FILL {
-            continue;
-        }
-        let (i, j) = (c % W, c / W);
-        let around = [
-            (i > 0).then(|| c - 1),
-            (i + 1 < W).then(|| c + 1),
-            (j > 0).then(|| c - W),
-            (j + 1 < W).then(|| c + W),
-        ];
-        for d in around.into_iter().flatten() {
-            if kinds[d] == UNSEEN && distance[d] == u32::MAX {
-                distance[d] = distance[c] + 1;
-                kinds[d] = kinds[c];
-                ruled[d] = true;
-                queue.push_back(d);
-            }
-        }
-    }
-    let farms: Vec<&Plot> = farms.iter().map(|&f| &map.plots[f]).collect();
-    for k in 0..W * W {
-        if kinds[k] == UNSEEN {
-            let p = middle(k % W, k / W);
-            kinds[k] = if farms.iter().any(|f| f.holds(p, 0.0)) {
-                village::GRAVEL
-            } else {
-                village::LAWN
-            };
-            ruled[k] = true;
-        }
-    }
-    // Drives and paths.
-    for &d in &drives {
-        let (outline, class) = &map.drives[d];
-        let (lo, hi) = bbox(outline.iter().copied());
-        let Some((i0, i1, j0, j1)) = cells_in(x0, lo, hi) else {
-            continue;
-        };
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                let k = j * W + i;
-                if is_class(kinds[k]) && crate::terrain::inside(outline, middle(i, j)) {
-                    kinds[k] = *class;
-                    ruled[k] = true;
-                }
-            }
-        }
-    }
-    Worked {
-        kinds,
-        ruled,
-        house,
-        road,
-    }
-}
-
-/// A worked chunk's own cells packed (`format::village`); `None` if none is the village's.
-fn pack(worked: &Worked) -> Option<Vec<u8>> {
     let mut out = vec![0u8; N * N / 2];
-    let mut any = false;
     for j in 0..N {
         for i in 0..N {
-            let k = worked.kinds[(j + MARGIN) * W + i + MARGIN];
-            let class = if is_class(k) { k } else { village::NONE };
-            any |= class != village::NONE;
-            out[(j * N + i) / 2] |= class << (4 * (i % 2));
+            let k = (j + MARGIN) * W + i + MARGIN;
+            let c = if house[k] {
+                code::HOUSE
+            } else if road[k] {
+                code::ROAD
+            } else if is_class(kinds[k]) {
+                kinds[k]
+            } else if kinds[k] == UNSEEN {
+                code::UNSEEN
+            } else {
+                code::NONE
+            };
+            out[(j * N + i) / 2] |= c << (4 * (i % 2));
         }
     }
-    any.then_some(out)
+    out
 }
 
-/// The class of a packed layer's cell.
+/// The class of a packed chunk's cell (a layer's, or `Seen`'s code).
 fn unpack(layer: &[u8], i: usize, j: usize) -> u8 {
     layer[(j * N + i) / 2] >> (4 * (i % 2)) & 15
 }
 
-// ---------------------------------------------------------------------------------------
+/// How the top of a narrow raised line of the survey's (`canopy.rs`' hedges) looks in
+/// the photo, read along it every half metre where its top lies in the photo (laid along
+/// the roofs' lean by its height): the medians of its NDVI, brightness (the sum of red,
+/// green and blue) and warmth (red less blue). `country::wall` tells a hedge from a wall
+/// by it.
+#[derive(Clone, Copy, Debug)]
+pub struct LineLook {
+    pub ndvi: f32,
+    pub light: f32,
+    pub warm: f32,
+}
 
-/// The villages' layers of every full-detail chunk with village land.
-pub fn layers(map: &Map) -> Result<Layers, Error> {
+fn line_look(
+    photo: &Photo,
+    utm: &dyn Fn(Point) -> Point,
+    lean: Point,
+    line: &[Point],
+    height: f64,
+) -> Option<LineLook> {
+    let shift = (lean.0 * height, lean.1 * height);
+    let (mut ndvi, mut light, mut warm) = (Vec::new(), Vec::new(), Vec::new());
+    for w in line.windows(2) {
+        let len = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        let steps = (len / 0.5).ceil() as usize;
+        for k in 0..steps {
+            let t = (k as f64 + 0.5) / steps as f64;
+            let p = (
+                w[0].0 + (w[1].0 - w[0].0) * t + shift.0,
+                w[0].1 + (w[1].1 - w[0].1) * t + shift.1,
+            );
+            let Some(c) = photo.at(utm(p)) else {
+                continue;
+            };
+            ndvi.push((c[3] - c[0]) / (c[3] + c[0]).max(1.0));
+            light.push(c[0] + c[1] + c[2]);
+            warm.push(c[0] - c[2]);
+        }
+    }
+    if ndvi.len() < 4 {
+        return None;
+    }
+    let median = |v: &mut Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    Some(LineLook {
+        ndvi: median(&mut ndvi),
+        light: median(&mut light),
+        warm: median(&mut warm),
+    })
+}
+
+/// What the photo shows round the villages (`seen`).
+pub struct Seen {
+    centre: Point,
+    lo: Point,
+    chunks: (usize, usize),
+    /// Per chunk worked out its cells' codes (`code`), packed.
+    cells: BTreeMap<usize, Vec<u8>>,
+    /// The roofs' lean per block, and the median.
+    leans: BTreeMap<(i64, i64), Point>,
+    pub median_lean: Point,
+    /// Blocks with a lean of their own, and blocks in all.
+    pub blocks: (usize, usize),
+    /// How the survey's hedges' tops look (`Sight::hedges`, by their place there).
+    pub hedges: Vec<Option<LineLook>>,
+    /// The survey's footprints and their eaves (for the pictures only).
+    survey: Vec<(Vec<Point>, f64)>,
+}
+
+impl Seen {
+    /// Nothing seen anywhere (no photo).
+    pub fn none() -> Self {
+        Self {
+            centre: (0.0, 0.0),
+            lo: (0.0, 0.0),
+            chunks: (0, 0),
+            cells: BTreeMap::new(),
+            leans: BTreeMap::new(),
+            median_lean: (0.0, 0.0),
+            blocks: (0, 0),
+            survey: Vec::new(),
+            hedges: Vec::new(),
+        }
+    }
+
+    /// The code (`code`) at a point.
+    fn code(&self, p: Point) -> u8 {
+        let size = CHUNK_CELLS as f64 * CELL;
+        let (gx, gz) = (
+            ((p.0 - self.lo.0) / size).floor(),
+            ((p.1 - self.lo.1) / size).floor(),
+        );
+        if gx < 0.0 || gz < 0.0 || gx >= self.chunks.0 as f64 || gz >= self.chunks.1 as f64 {
+            return code::NONE;
+        }
+        let chunk = gz as usize * self.chunks.0 + gx as usize;
+        let Some(cells) = self.cells.get(&chunk) else {
+            return code::NONE;
+        };
+        let x0 = origin(self.lo, self.chunks, chunk);
+        let i = (((p.0 - x0.0) / HALF) as usize).min(N - 1);
+        let j = (((p.1 - x0.1) / HALF) as usize).min(N - 1);
+        unpack(cells, i, j)
+    }
+
+    /// The class the photo shows at a point (`village`), if it's seen there (not hidden,
+    /// in a shadow, on a road or under a house).
+    pub fn class(&self, p: Point) -> Option<u8> {
+        let c = self.code(p);
+        is_class(c).then_some(c)
+    }
+
+    /// The roofs' lean at a point (local metres of shift per metre of height).
+    pub fn lean(&self, p: Point) -> Point {
+        let u = (self.centre.0 + p.0, self.centre.1 - p.1);
+        let block = ((u.0 / BLOCK).floor() as i64, (u.1 / BLOCK).floor() as i64);
+        self.leans.get(&block).copied().unwrap_or(self.median_lean)
+    }
+}
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
+/// The pictures' windows (`BAKE_SURFACES`): their north-west corner and their far one.
+fn windows() -> Vec<(Point, Point)> {
+    let Ok(spec) = std::env::var("BAKE_SURFACES") else {
+        return Vec::new();
+    };
+    (spec.split(';'))
+        .filter_map(|s| {
+            let v: Vec<f64> = s
+                .split(',')
+                .skip(1)
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            (v.len() == 3).then(|| ((v[0], v[1]), (v[0] + v[2], v[1] + v[2])))
+        })
+        .collect()
+}
+
+/// Keeps only the chunks the pictures' windows reach (`BAKE_SURFACES_ONLY=1`).
+fn only_windows(lo: Point, chunks: (usize, usize), wanted: &mut BTreeSet<usize>) {
+    if !std::env::var("BAKE_SURFACES_ONLY").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let size = CHUNK_CELLS as f64 * CELL;
+    let windows = windows();
+    wanted.retain(|&c| {
+        let o = origin(lo, chunks, c);
+        windows
+            .iter()
+            .any(|(a, b)| o.0 < b.0 && o.0 + size > a.0 && o.1 < b.1 && o.1 + size > a.1)
+    });
+}
+
+/// What the photo shows on every chunk of the map with built-up land or a house near.
+pub fn seen(sight: &Sight) -> Result<Seen, Error> {
     let started = std::time::Instant::now();
     let size = CHUNK_CELLS as f64 * CELL;
-    let (cx, cz) = map.chunks;
-    let utm = |p: Point| (map.centre.0 + p.0, map.centre.1 - p.1);
-    // The chunks that may hold village land: built-up cells, or a house near.
-    let house_boxes: Vec<(Point, Point)> = map
+    let (cx, cz) = sight.chunks;
+    let utm = |p: Point| (sight.centre.0 + p.0, sight.centre.1 - p.1);
+    let house_boxes: Vec<(Point, Point)> = sight
         .houses
         .iter()
         .map(|h| bbox(h.ring.iter().copied()))
         .collect();
+    let all: BTreeSet<usize> = (0..cx * cz).filter(|&c| (sight.on_map)(c)).collect();
     let mut wanted = BTreeSet::new();
-    for c in (0..cx * cz).filter(|&c| (map.detail)(c)) {
+    for &c in &all {
         let (x, z) = (c % cx * CHUNK_CELLS, c / cx * CHUNK_CELLS);
         let built = (z..z + CHUNK_CELLS).any(|gz| {
-            (x..x + CHUNK_CELLS).any(|gx| {
-                matches!(
-                    map.classes[gz * map.cells.0 + gx],
-                    class::RESIDENTIAL | class::LAWN | class::YARD
-                )
-            })
+            (x..x + CHUNK_CELLS)
+                .any(|gx| sight.classes[gz * sight.cells.0 + gx] == class::RESIDENTIAL)
         });
         if built {
             wanted.insert(c);
         }
     }
-    let all: BTreeSet<usize> = (0..cx * cz).filter(|&c| (map.detail)(c)).collect();
-    for c in by_chunk(map, &all, house_boxes.iter().copied(), NEAR).into_keys() {
+    let lo = sight.lo;
+    let chunks = sight.chunks;
+    for c in by_chunk(lo, chunks, &all, house_boxes.iter().copied(), PLOT_REACH).into_keys() {
         wanted.insert(c);
     }
-    // (`BAKE_SURFACES_ONLY=1`: only the pictures' chunks, for tuning.)
-    if std::env::var("BAKE_SURFACES_ONLY").is_ok_and(|v| v == "1")
-        && let Ok(spec) = std::env::var("BAKE_SURFACES")
-    {
-        let windows: Vec<(Point, Point)> = (spec.split(';'))
-            .filter_map(|s| {
-                let v: Vec<f64> = s
-                    .split(',')
-                    .skip(1)
-                    .filter_map(|v| v.parse().ok())
-                    .collect();
-                (v.len() == 3).then(|| ((v[0], v[1]), (v[0] + v[2], v[1] + v[2])))
-            })
-            .collect();
-        wanted.retain(|&c| {
-            let lo = (
-                map.lo.0 + (c % cx) as f64 * size,
-                map.lo.1 + (c / cx) as f64 * size,
-            );
-            windows
-                .iter()
-                .any(|(a, b)| lo.0 < b.0 && lo.0 + size > a.0 && lo.1 < b.1 && lo.1 + size > a.1)
-        });
-    }
+    only_windows(lo, chunks, &mut wanted);
     let near = Near {
-        houses: by_chunk(map, &wanted, house_boxes.iter().copied(), 12.0),
+        houses: by_chunk(lo, chunks, &wanted, house_boxes.iter().copied(), 12.0),
         crowns: by_chunk(
-            map,
+            lo,
+            chunks,
             &wanted,
-            (map.crowns.iter()).map(|&(c, r, h)| {
+            (sight.crowns.iter()).map(|&(c, r, h)| {
                 let reach = r + ROOM + 0.4 * h;
                 ((c.0 - reach, c.1 - reach), (c.0 + reach, c.1 + reach))
             }),
             0.0,
         ),
         hedges: by_chunk(
-            map,
+            lo,
+            chunks,
             &wanted,
-            map.hedges.iter().map(|&(l, half, h)| {
-                let (lo, hi) = bbox(l.iter().copied());
+            sight.hedges.iter().map(|&(l, half, h)| {
+                let (a, b) = bbox(l.iter().copied());
                 let reach = half + ROOM + 0.4 * h;
-                ((lo.0 - reach, lo.1 - reach), (hi.0 + reach, hi.1 + reach))
+                ((a.0 - reach, a.1 - reach), (b.0 + reach, b.1 + reach))
             }),
             0.0,
         ),
         roads: by_chunk(
-            map,
+            lo,
+            chunks,
             &wanted,
-            map.roads.iter().map(|r| {
-                let (lo, hi) = bbox(r.points.iter().copied());
+            sight.roads.iter().map(|r| {
+                let (a, b) = bbox(r.points.iter().copied());
                 let half = r.widths.iter().fold(r.width, |a, &b| a.max(b)) / 2.0;
-                ((lo.0 - half, lo.1 - half), (hi.0 + half, hi.1 + half))
+                ((a.0 - half, a.1 - half), (b.0 + half, b.1 + half))
             }),
-            0.0,
-        ),
-        drives: by_chunk(
-            map,
-            &wanted,
-            map.drives.iter().map(|(o, _)| bbox(o.iter().copied())),
-            0.0,
-        ),
-        plots: by_chunk(
-            map,
-            &wanted,
-            map.plots.iter().map(|p| bbox(p.ring.iter().map(|r| r.0))),
             0.0,
         ),
     };
     let margin = MARGIN as f64 * HALF;
     let window = |c: usize| {
-        let x0 = (
-            map.lo.0 + (c % cx) as f64 * size,
-            map.lo.1 + (c / cx) as f64 * size,
-        );
-        let (a, b) = (
+        let x0 = origin(lo, chunks, c);
+        (
             utm((x0.0 - margin, x0.1 + size + margin)),
             utm((x0.0 + size + margin, x0.1 - margin)),
-        );
-        (a, b)
+        )
     };
 
     // The leans, block by block, tile by tile.
@@ -1090,9 +1138,9 @@ pub fn layers(map: &Map) -> Result<Layers, Error> {
     for c in &wanted {
         for &h in near.houses.get(c).into_iter().flatten() {
             let h = h as usize;
-            let (lo, hi) = house_boxes[h];
-            let b = block_of(((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0));
-            blocks.entry(b).or_default().push(h);
+            let (a, b) = house_boxes[h];
+            let block = block_of(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+            blocks.entry(block).or_default().push(h);
         }
     }
     let per_tile = (1000.0 / BLOCK) as i64;
@@ -1118,21 +1166,22 @@ pub fn layers(map: &Map) -> Result<Layers, Error> {
                         let mut houses: Vec<usize> = blocks[b].clone();
                         houses.sort_unstable();
                         houses.dedup();
-                        houses
-                            .retain(|&h| map.houses[h].survey && map.houses[h].eaves >= LEAN_EAVES);
+                        houses.retain(|&h| {
+                            sight.houses[h].survey && sight.houses[h].eaves >= LEAN_EAVES
+                        });
                         if houses.len() < LEAN_HOUSES {
                             continue;
                         }
                         houses.sort_by(|&a, &b| {
-                            map.houses[b]
+                            sight.houses[b]
                                 .eaves
-                                .total_cmp(&map.houses[a].eaves)
+                                .total_cmp(&sight.houses[a].eaves)
                                 .then(a.cmp(&b))
                         });
                         houses.truncate(LEAN_HOUSES_MOST);
                         let edges: Vec<Edges> = houses
                             .iter()
-                            .map(|&h| edges(&map.houses[h], &utm))
+                            .map(|&h| edges(&sight.houses[h], &utm))
                             .collect();
                         let l = lean(&photo, &edges);
                         // (UTM's north is the map's −z.)
@@ -1166,23 +1215,18 @@ pub fn layers(map: &Map) -> Result<Layers, Error> {
             .or_default()
             .push(c);
     }
-    let debug = std::env::var("BAKE_SURFACES").ok();
-    let mut layers = Layers {
-        chunks: BTreeMap::new(),
-        seen: [0; village::COUNT as usize],
-        ruled: [0; village::COUNT as usize],
-        leans: (found.len(), blocks.len()),
-        median_lean,
-    };
-    let mut worked_kept: HashMap<usize, Worked> = HashMap::new();
-    for group in groups.values() {
+    let debug = std::env::var("BAKE_SURFACES").is_ok();
+    let mut cells = BTreeMap::new();
+    let mut hedge_looks: Vec<Option<LineLook>> = vec![None; sight.hedges.len()];
+    for (group_key, group) in &groups {
+        let group_key = Some(group_key);
         let mut tiles = BTreeSet::new();
         for &c in group {
             let (a, b) = window(c);
             tiles_of(a, b, &mut tiles);
         }
         photo.hold(&tiles)?;
-        let prepared: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
+        let looked: Mutex<Vec<Looked>> = Mutex::new(Vec::new());
         let next = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..threads() {
@@ -1190,63 +1234,310 @@ pub fn layers(map: &Map) -> Result<Layers, Error> {
                     loop {
                         let k = next.fetch_add(1, Ordering::Relaxed);
                         let Some(&c) = group.get(k) else { break };
-                        if let Some(p) = prepare(map, &photo, &leans, &near, c) {
-                            prepared.lock().unwrap().push(p);
-                        }
+                        let l = look(sight, &photo, &leans, &near, c);
+                        looked.lock().unwrap().push(l);
                     }
                 });
             }
         });
-        let prepared = prepared.into_inner().unwrap();
+        let mut looked = looked.into_inner().unwrap();
+        looked.sort_by_key(|l| l.chunk);
         // The asphalt of the roads over the tile: the photo's light there.
-        let reference = reference(&prepared);
-        if debug.is_some() {
+        let reference = reference(&looked);
+        if debug {
             eprintln!(
                 "villages' ground: {} chunks against {reference:?}",
-                prepared.len()
+                looked.len()
             );
         }
-        let prepared: Mutex<Vec<Prepared>> = Mutex::new(prepared);
-        let results: Mutex<Vec<(usize, Option<Worked>)>> = Mutex::new(Vec::new());
+        let looked: Mutex<Vec<Looked>> = Mutex::new(looked);
+        let results: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
             for _ in 0..threads() {
                 scope.spawn(|| {
                     loop {
-                        let Some(p) = prepared.lock().unwrap().pop() else {
+                        let Some(l) = looked.lock().unwrap().pop() else {
                             break;
                         };
-                        let c = p.chunk;
-                        let worked = finish(map, &photo, p, reference);
-                        results.lock().unwrap().push((c, Some(worked)));
+                        let c = l.chunk;
+                        let codes = see(sight, &photo, l, reference);
+                        results.lock().unwrap().push((c, codes));
                     }
                 });
             }
         });
-        for (c, worked) in results.into_inner().unwrap() {
-            let Some(worked) = worked else { continue };
-            let Some(packed) = pack(&worked) else {
-                continue;
-            };
-            for j in 0..N {
-                for i in 0..N {
-                    let k = (j + MARGIN) * W + i + MARGIN;
-                    let class = usize::from(unpack(&packed, i, j));
-                    if class != 0 {
-                        if worked.ruled[k] {
-                            layers.ruled[class] += 1;
-                        } else {
-                            layers.seen[class] += 1;
-                        }
-                    }
-                }
-            }
-            layers.chunks.insert(c, packed);
-            if debug.is_some() {
-                worked_kept.insert(c, worked);
+        cells.extend(results.into_inner().unwrap());
+        // The survey's hedges whose first point is on the tile: how their tops look.
+        for (h, &(line, _, height)) in sight.hedges.iter().enumerate() {
+            let u = utm(line[0]);
+            let key = ((u.1 / 1000.0).floor() as i64, (u.0 / 1000.0).floor() as i64);
+            if Some(&key) == group_key {
+                hedge_looks[h] = line_look(&photo, &utm, leans(line[0]), line, height);
             }
         }
     }
     drop(photo);
+    eprintln!(
+        "villages' ground: the photo read on {} chunks ({:.1} s)",
+        cells.len(),
+        started.elapsed().as_secs_f64()
+    );
+    let survey = if debug {
+        (sight.houses.iter().filter(|h| h.survey))
+            .map(|h| (h.ring.clone(), h.eaves))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Seen {
+        centre: sight.centre,
+        lo,
+        chunks,
+        cells,
+        blocks: (found.len(), blocks.len()),
+        leans: found,
+        median_lean,
+        survey,
+        hedges: hedge_looks,
+    })
+}
+
+/// A chunk's layer as worked out: the window's classes and whether a rule decided.
+struct Worked {
+    kinds: Vec<u8>,
+    ruled: Vec<bool>,
+    /// Under a house's footprint, on a road (for the pictures).
+    house: Vec<bool>,
+    road: Vec<bool>,
+}
+
+/// A chunk's layer: what's seen on its village land, the rest by rule; `None` if it
+/// has no village land.
+fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize) -> Option<Worked> {
+    let x0 = origin(map.lo, map.chunks, chunk);
+    let codes: Vec<u8> = (0..W * W)
+        .map(|k| seen.code(middle(x0, k % W, k / W)))
+        .collect();
+    let house: Vec<bool> = codes.iter().map(|&c| c == code::HOUSE).collect();
+    let road: Vec<bool> = codes.iter().map(|&c| c == code::ROAD).collect();
+    // Land near a house: any house cell within `NEAR` (a square), by sums.
+    let reach = (NEAR / HALF).round() as usize;
+    let mut sums = vec![0u32; (W + 1) * (W + 1)];
+    for j in 0..W {
+        for i in 0..W {
+            sums[(j + 1) * (W + 1) + i + 1] = u32::from(house[j * W + i])
+                + sums[j * (W + 1) + i + 1]
+                + sums[(j + 1) * (W + 1) + i]
+                - sums[j * (W + 1) + i];
+        }
+    }
+    let near_house = |i: usize, j: usize| {
+        let (a, b) = (i.saturating_sub(reach), (i + reach + 1).min(W));
+        let (c, d) = (j.saturating_sub(reach), (j + reach + 1).min(W));
+        sums[d * (W + 1) + b] + sums[c * (W + 1) + a]
+            > sums[c * (W + 1) + b] + sums[d * (W + 1) + a]
+    };
+    // Village land.
+    let class_at = |p: Point| -> Option<(u8, bool)> {
+        let gx = ((p.0 - map.lo.0) / CELL).floor();
+        let gz = ((p.1 - map.lo.1) / CELL).floor();
+        if gx < 0.0 || gz < 0.0 || gx >= map.cells.0 as f64 || gz >= map.cells.1 as f64 {
+            return None;
+        }
+        let k = gz as usize * map.cells.0 + gx as usize;
+        Some((map.classes[k], map.lots[k]))
+    };
+    let mut kinds = vec![OTHER; W * W];
+    let mut any = false;
+    for j in 0..W {
+        for i in 0..W {
+            let p = middle(x0, i, j);
+            let Some((c, lot)) = class_at(p) else {
+                continue;
+            };
+            if lot {
+                continue;
+            }
+            let ours = match c {
+                class::RESIDENTIAL | class::LAWN | class::YARD => true,
+                0 | class::MEADOW => {
+                    near_house(i, j) || plots.iter().any(|&f| map.plots[f].holds(p, 0.0))
+                }
+                _ => false,
+            };
+            if ours {
+                let k = j * W + i;
+                kinds[k] = if is_class(codes[k]) { codes[k] } else { UNSEEN };
+                let inner = (MARGIN..MARGIN + N).contains(&i) && (MARGIN..MARGIN + N).contains(&j);
+                any |= inner;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    // The unseen from the nearest seen.
+    let mut ruled = vec![false; W * W];
+    let mut distance = vec![u32::MAX; W * W];
+    let mut queue = VecDeque::new();
+    for k in 0..W * W {
+        if is_class(kinds[k]) {
+            distance[k] = 0;
+            queue.push_back(k);
+        }
+    }
+    while let Some(c) = queue.pop_front() {
+        if distance[c] >= FILL {
+            continue;
+        }
+        let (i, j) = (c % W, c / W);
+        let around = [
+            (i > 0).then(|| c - 1),
+            (i + 1 < W).then(|| c + 1),
+            (j > 0).then(|| c - W),
+            (j + 1 < W).then(|| c + W),
+        ];
+        for d in around.into_iter().flatten() {
+            if kinds[d] == UNSEEN && distance[d] == u32::MAX {
+                distance[d] = distance[c] + 1;
+                kinds[d] = kinds[c];
+                ruled[d] = true;
+                queue.push_back(d);
+            }
+        }
+    }
+    let farms: Vec<&Plot> = (plots.iter())
+        .map(|&f| &map.plots[f])
+        .filter(|f| f.farm)
+        .collect();
+    for k in 0..W * W {
+        if kinds[k] == UNSEEN {
+            let p = middle(x0, k % W, k / W);
+            kinds[k] = if farms.iter().any(|f| f.holds(p, 0.0)) {
+                village::GRAVEL
+            } else {
+                village::LAWN
+            };
+            ruled[k] = true;
+        }
+    }
+    // Drives and paths.
+    for &d in drives {
+        let (outline, class) = &map.drives[d];
+        let (lo, hi) = bbox(outline.iter().copied());
+        let Some((i0, i1, j0, j1)) = cells_in(x0, lo, hi) else {
+            continue;
+        };
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let k = j * W + i;
+                if is_class(kinds[k]) && crate::terrain::inside(outline, middle(x0, i, j)) {
+                    kinds[k] = *class;
+                    ruled[k] = true;
+                }
+            }
+        }
+    }
+    Some(Worked {
+        kinds,
+        ruled,
+        house,
+        road,
+    })
+}
+
+/// A worked chunk's own cells packed (`format::village`); `None` if none is the village's.
+fn pack(worked: &Worked) -> Option<Vec<u8>> {
+    let mut out = vec![0u8; N * N / 2];
+    let mut any = false;
+    for j in 0..N {
+        for i in 0..N {
+            let k = worked.kinds[(j + MARGIN) * W + i + MARGIN];
+            let class = if is_class(k) { k } else { village::NONE };
+            any |= class != village::NONE;
+            out[(j * N + i) / 2] |= class << (4 * (i % 2));
+        }
+    }
+    any.then_some(out)
+}
+
+// ---------------------------------------------------------------------------------------
+
+/// The villages' layers of every full-detail chunk with village land (of those `seen`
+/// worked out).
+pub fn layers(map: &Map, seen: &Seen) -> Result<Layers, Error> {
+    let started = std::time::Instant::now();
+    let wanted: BTreeSet<usize> = (seen.cells.keys())
+        .copied()
+        .filter(|&c| (map.detail)(c))
+        .collect();
+    let drives = by_chunk(
+        map.lo,
+        map.chunks,
+        &wanted,
+        map.drives.iter().map(|(o, _)| bbox(o.iter().copied())),
+        0.0,
+    );
+    let plots = by_chunk(
+        map.lo,
+        map.chunks,
+        &wanted,
+        map.plots.iter().map(|p| bbox(p.ring.iter().map(|r| r.0))),
+        0.0,
+    );
+    let debug = std::env::var("BAKE_SURFACES").ok();
+    let list: Vec<usize> = wanted.iter().copied().collect();
+    let results: Mutex<Vec<(usize, Worked)>> = Mutex::new(Vec::new());
+    let next = AtomicUsize::new(0);
+    let empty = Vec::new();
+    std::thread::scope(|scope| {
+        for _ in 0..threads() {
+            scope.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&c) = list.get(k) else { break };
+                    let ids = |m: &HashMap<usize, Vec<u32>>| -> Vec<usize> {
+                        (m.get(&c).unwrap_or(&empty).iter())
+                            .map(|&k| k as usize)
+                            .collect()
+                    };
+                    if let Some(w) = work(map, seen, &ids(&drives), &ids(&plots), c) {
+                        results.lock().unwrap().push((c, w));
+                    }
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|r| r.0);
+    let mut layers = Layers {
+        chunks: BTreeMap::new(),
+        seen: [0; village::COUNT as usize],
+        ruled: [0; village::COUNT as usize],
+    };
+    let mut worked_kept: HashMap<usize, Worked> = HashMap::new();
+    for (c, worked) in results {
+        let Some(packed) = pack(&worked) else {
+            continue;
+        };
+        for j in 0..N {
+            for i in 0..N {
+                let k = (j + MARGIN) * W + i + MARGIN;
+                let class = usize::from(unpack(&packed, i, j));
+                if class != 0 {
+                    if worked.ruled[k] {
+                        layers.ruled[class] += 1;
+                    } else {
+                        layers.seen[class] += 1;
+                    }
+                }
+            }
+        }
+        layers.chunks.insert(c, packed);
+        if debug.is_some() {
+            worked_kept.insert(c, worked);
+        }
+    }
     eprintln!(
         "villages' ground: {} chunks with a layer of {} looked at ({:.1} s)",
         layers.chunks.len(),
@@ -1255,22 +1546,18 @@ pub fn layers(map: &Map) -> Result<Layers, Error> {
     );
     if let Some(spec) = debug {
         for spec in spec.split(';') {
-            picture(map, &layers, &worked_kept, &leans, spec)?;
+            picture(map, seen, &layers, &worked_kept, spec)?;
         }
     }
     Ok(layers)
 }
 
-fn threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get())
-}
-
 /// Draws a window (see the module's head).
 fn picture(
     map: &Map,
+    seen: &Seen,
     layers: &Layers,
     worked: &HashMap<usize, Worked>,
-    leans: &dyn Fn(Point) -> Point,
     spec: &str,
 ) -> Result<(), Error> {
     let parts: Vec<&str> = spec.split(',').collect();
@@ -1280,7 +1567,7 @@ fn picture(
     let (x, z, side): (f64, f64, f64) = (x.parse()?, z.parse()?, side.parse()?);
     const PX: f64 = 0.25;
     let n = (side / PX).round() as usize;
-    let utm = |p: Point| (map.centre.0 + p.0, map.centre.1 - p.1);
+    let utm = |p: Point| (seen.centre.0 + p.0, seen.centre.1 - p.1);
     let mut photo = Photo::default();
     let mut tiles = BTreeSet::new();
     tiles_of(utm((x, z + side)), utm((x + side, z)), &mut tiles);
@@ -1337,34 +1624,51 @@ fn picture(
             }
         }
     }
-    // The survey's footprints, and laid along their lean at their eaves.
-    let line = |a: Point, b: Point, colour: [u8; 3], image: &mut [u8]| {
+    // A line, `thick` pixels wide.
+    let line = |a: Point, b: Point, colour: [u8; 3], thick: i64, image: &mut [u8]| {
         let steps = ((b.0 - a.0).hypot(b.1 - a.1) / (PX / 2.0)).ceil() as usize + 1;
         for s in 0..=steps {
             let t = s as f64 / steps as f64;
-            let (px, py) = (
-                ((a.0 + (b.0 - a.0) * t - x) / PX).floor(),
-                ((a.1 + (b.1 - a.1) * t - z) / PX).floor(),
+            let (cx, cy) = (
+                ((a.0 + (b.0 - a.0) * t - x) / PX).floor() as i64,
+                ((a.1 + (b.1 - a.1) * t - z) / PX).floor() as i64,
             );
-            if px >= 0.0 && py >= 0.0 && (px as usize) < n && (py as usize) < n {
-                image[(py as usize * n + px as usize) * 3..][..3].copy_from_slice(&colour);
+            for dy in -(thick / 2)..=(thick - 1) / 2 {
+                for dx in -(thick / 2)..=(thick - 1) / 2 {
+                    let (px, py) = (cx + dx, cy + dy);
+                    if px >= 0 && py >= 0 && (px as usize) < n && (py as usize) < n {
+                        image[(py as usize * n + px as usize) * 3..][..3].copy_from_slice(&colour);
+                    }
+                }
             }
         }
     };
-    for h in map.houses.iter().filter(|h| h.survey) {
-        let (lo, hi) = bbox(h.ring.iter().copied());
+    // The bake's fences before and after, over the photo.
+    for (name, lines) in [("before", &map.before), ("after", &map.after)] {
+        let mut image = rgb.clone();
+        for l in lines.iter() {
+            for w in l.points.windows(2) {
+                line(w[0], w[1], l.colour, 3, &mut image);
+            }
+        }
+        crate::canopy::png(&format!("{out}-{name}.png"), n, n, &image)?;
+    }
+    // The survey's footprints, and laid along their lean at their eaves.
+    for (ring, eaves) in &seen.survey {
+        let (lo, hi) = bbox(ring.iter().copied());
         if hi.0 < x || lo.0 > x + side || hi.1 < z || lo.1 > z + side {
             continue;
         }
-        let l = leans(((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0));
-        let d = (l.0 * h.eaves, l.1 * h.eaves);
-        for i in 0..h.ring.len() {
-            let (a, b) = (h.ring[i], h.ring[(i + 1) % h.ring.len()]);
-            line(a, b, [0, 230, 230], &mut rgb);
+        let l = seen.lean(((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0));
+        let d = (l.0 * eaves, l.1 * eaves);
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            line(a, b, [0, 230, 230], 1, &mut rgb);
             line(
                 (a.0 + d.0, a.1 + d.1),
                 (b.0 + d.0, b.1 + d.1),
                 [255, 0, 255],
+                1,
                 &mut rgb,
             );
         }

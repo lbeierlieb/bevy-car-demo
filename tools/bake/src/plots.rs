@@ -18,8 +18,28 @@
 //!   within `OUTBUILDING_REACH` of a house, belongs to the nearest one's plot and has
 //!   none of its own. Plain buildings (shops, schools, industry), churches and barns
 //!   have no plot; a house over `BIG_HOUSE` (a block of flats) has one, but no drive.
-//! - Farms (a farm building within `FARM_REACH`) have a plot for the cuts, but no
-//!   borders and no drive: their gravel yard (`gardens.rs`) is their drive.
+//! - Farms (a farm building within `FARM_REACH`, or a farmyard the photo shows,
+//!   `farmyards`) have a plot for the cuts, but no borders and no drive: their gravel
+//!   yard (`gardens.rs`) is their drive.
+//!
+//! The aerial photo (`Map::ground`: `surfaces::Seen::class`, read before the plots)
+//! decides where it shows the ground (user's decisions); where it doesn't (hidden under
+//! roofs and crowns, in shadow, no photo outside Bavaria) the rules do. Hard ground is
+//! paved or gravel (`hard`): soil isn't told from a lawn dried up in summer.
+//! - **Farmyards** (`farmyards`): hard ground grown on a 1 m lattice from beside every
+//!   building, a yard of `FARMYARD` m² against `FARMYARD_BUILDINGS` buildings, one of them
+//!   a barn or hall (`BARN`), its rim `FARMYARD_ENCLOSED` against buildings (a row of
+//!   paved fronts and drives isn't one); in a mapped farmyard (`Map::farmyard`) from
+//!   `MAPPED_FARMYARD` m² against `MAPPED_FARMYARD_BUILDINGS`. The plots of its buildings
+//!   are farms.
+//! - **Borders follow the ground** (`follow_ground`, side and rear borders between plots
+//!   and towards open land, after they're one per shared edge): per piece of about
+//!   `PIECE` the ground either side; the same hard ground both sides: the piece goes (one
+//!   yard); lawn one side, hard the other, their edge near (`MOVE_MOST`) and straight
+//!   along `MOVED_PIECES` pieces at least: the border moves onto it (a little crooked,
+//!   bending back over `RAMP`); else it stays. Moved points keep the borders' room.
+//! - **Drives** where the photo shows a hard strip from the road's edge into the plot
+//!   (`seen_drive`), after a garage facing the road and before the rules.
 //!
 //! Borders (sides, rear; the front is the front garden's, `gardens.rs`): one per shared
 //! edge, its kind per pair of plots by hash: a tall hedge, a low hedge, a mesh fence or
@@ -38,11 +58,11 @@
 //!
 //! Everything is hashed from the houses' ids, so every bake makes the same plots.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
-use crate::format::class;
+use crate::format::{class, village};
 use crate::gardens::{House, Index, add, dot, fit, roll, scale, to_segment};
 use crate::roads::{Road, RoadKind};
 
@@ -125,6 +145,52 @@ pub const GATE: f64 = 1.2;
 const PATH: f64 = 1.1;
 /// A front garden this deep at least (m, wall to road edge) has a gate and a path.
 pub const SHALLOWEST: f64 = 1.5;
+/// Side and rear borders follow the photo (`follow_ground`) in pieces about this long
+/// (m), reading the ground across them out to `SIDE_READ` either side (m) every `STEP`.
+const PIECE: f64 = 3.0;
+const SIDE_READ: f64 = 3.0;
+/// A side of a piece is told where this share of its samples is seen, and shows what
+/// this share of those does.
+const SEEN_LEAST: f64 = 0.5;
+const SAME_SHARE: f64 = 0.7;
+/// A border moves onto the edge between lawn and hard ground (`hard`: pavers, asphalt,
+/// gravel) where that edge is this near at most (m), found on `ROWS_FOUND` of the rows
+/// across it (each row's lawn and hard ground split by it on `ROW_FITS` of its samples
+/// seen) and `PARALLEL` (m) off a straight line along the stretch moved at most on
+/// `ON_LINE` of them.
+const MOVE_MOST: f64 = 2.5;
+const ROWS_FOUND: f64 = 0.6;
+const ROW_FITS: f64 = 0.8;
+const PARALLEL: f64 = 0.6;
+const ON_LINE: f64 = 0.8;
+/// From a moved stretch the border bends back to its line over this far (m).
+const RAMP: f64 = 1.5;
+/// A stretch moved is this many pieces at least, its line turned off the border's by this
+/// slope at most (m per m).
+const MOVED_PIECES: usize = 2;
+const MOVED_SLOPE: f64 = 0.15;
+/// A drive the photo shows (`seen_drive`) is this long at least (m), read this far in at
+/// most (m).
+const SEEN_DRIVE: f64 = 4.0;
+const SEEN_DRIVE_LONGEST: f64 = 25.0;
+/// A farmyard (`farmyards`): this much hard ground at least and at most (m²), touching
+/// this many buildings at least; it keeps this far off a road's edge (m), crosses this
+/// many unseen cells in a row at most, and is looked at this far (cells, m²) at most.
+const FARMYARD: f64 = 300.0;
+const FARMYARD_MOST: f64 = 4000.0;
+const FARMYARD_BUILDINGS: usize = 3;
+/// A farmyard's rim lies against buildings this much at least (a share; a row of drives
+/// and paved fronts runs along lawns and roads).
+const FARMYARD_ENCLOSED: f64 = 0.2;
+/// A barn or a hall this big (m²) at least stands by a farmyard not mapped as one; in
+/// one mapped (`Map::farmyard`) this much hard ground (m²) touching this many buildings
+/// is one.
+const BARN: f64 = 200.0;
+const MAPPED_FARMYARD: f64 = 150.0;
+const MAPPED_FARMYARD_BUILDINGS: usize = 2;
+const YARD_OFF_ROAD: f64 = 1.5;
+const YARD_UNSEEN: usize = 3;
+const YARD_CELLS: usize = 8000;
 
 /// A plot's frame: on its road's centreline at the foot of the house's middle, along
 /// the road, and from the road towards the house. `s` is along, `d` inward.
@@ -285,6 +351,8 @@ pub struct Plots {
     pub plots: Vec<Plot>,
     /// The side and rear borders.
     pub fences: Vec<Fence>,
+    /// What the photo did to them.
+    pub followed: Followed,
     pub drives: Vec<Drive>,
     /// The paths from the gates to the doors, and the gates (where each path meets the
     /// front fence).
@@ -292,6 +360,13 @@ pub struct Plots {
     pub gates: Vec<Point>,
     /// Houses (small untagged buildings) a drive leads to: garages from now on.
     pub garages: Vec<usize>,
+    /// Farmyards the photo shows (`farmyards`), and the plots they made farms.
+    pub farmyards: usize,
+    pub yard_farms: usize,
+    /// The farmyards' cells (1 m, for the pictures).
+    pub yard_cells: Vec<Point>,
+    /// Drives where the photo shows them (`seen_drive`).
+    pub photo_drives: usize,
     /// Plots a mapped driveway serves.
     pub mapped_drives: usize,
 }
@@ -307,6 +382,10 @@ pub struct Map<'a> {
     pub barriers: &'a [Fence],
     /// The land use class at a point.
     pub land: &'a dyn Fn(Point) -> u8,
+    /// The class (`format::village`) the aerial photo shows at a point, if it shows one.
+    pub ground: &'a dyn Fn(Point) -> Option<u8>,
+    /// Whether a point is in a mapped farmyard (`landuse=farmyard`).
+    pub farmyard: &'a dyn Fn(Point) -> bool,
     road_index: Index,
     water_index: Index,
     corner_index: Index,
@@ -347,7 +426,19 @@ impl<'a> Map<'a> {
             corners,
             barriers,
             land,
+            ground: &|_| None,
+            farmyard: &|_| false,
         }
+    }
+
+    /// The map, with what the aerial photo shows (`surfaces::Seen::class`).
+    pub fn with_ground(self, ground: &'a dyn Fn(Point) -> Option<u8>) -> Self {
+        Self { ground, ..self }
+    }
+
+    /// The map, with the mapped farmyards.
+    pub fn with_farmyards(self, farmyard: &'a dyn Fn(Point) -> bool) -> Self {
+        Self { farmyard, ..self }
     }
 
     /// The road (index) covering `p` or within `room` of it, but `except`.
@@ -537,6 +628,137 @@ fn field_style(hash: u64) -> (FenceKind, f64) {
     }
 }
 
+/// What `farmyards` found: the buildings round each yard, and the yards' areas (m²).
+pub struct Farmyards {
+    pub buildings: BTreeSet<usize>,
+    pub yards: Vec<f64>,
+    /// Their cells' middles (for the pictures).
+    pub cells: Vec<Point>,
+}
+
+/// The farmyards the photo shows: hard ground (`hard`) on a 1 m lattice, grown from
+/// beside every building over hard cells (and unseen ones, `YARD_UNSEEN` in a row at
+/// most: the ground under a roof's lean), not onto roads (`YARD_OFF_ROAD`), lawn,
+/// buildings or other land than the village's; a yard `FARMYARD` m² hard at least (and
+/// `FARMYARD_MOST` at most: a works' yard) touching `FARMYARD_BUILDINGS` buildings is a
+/// farmyard.
+pub fn farmyards(map: &Map) -> Farmyards {
+    let mut out = Farmyards {
+        buildings: BTreeSet::new(),
+        yards: Vec::new(),
+        cells: Vec::new(),
+    };
+    let mut visited: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
+    let at = |c: (i64, i64)| (c.0 as f64 + 0.5, c.1 as f64 + 0.5);
+    // What a cell is: a building's (which), hard, unseen, or closed.
+    enum Cell {
+        Building(usize),
+        Hard,
+        Unseen,
+        Closed,
+    }
+    let cell = |c: (i64, i64)| {
+        let p = at(c);
+        if let Some(b) = map.house_at(p, 0.0, |_| false) {
+            return Cell::Building(b);
+        }
+        if !matches!((map.land)(p), class::RESIDENTIAL | 0)
+            || map.road_at(p, YARD_OFF_ROAD, usize::MAX).is_some()
+        {
+            return Cell::Closed;
+        }
+        match (map.ground)(p) {
+            Some(c) if hard(c) => Cell::Hard,
+            Some(_) => Cell::Closed,
+            None => Cell::Unseen,
+        }
+    };
+    for (h, house) in map.houses.iter().enumerate() {
+        let (lo, hi) = house.outline.iter().fold(
+            ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
+            |(lo, hi), p| {
+                (
+                    (lo.0.min(p.0), lo.1.min(p.1)),
+                    (hi.0.max(p.0), hi.1.max(p.1)),
+                )
+            },
+        );
+        let o = house.outline;
+        for j in (lo.1 - 1.5).floor() as i64..=(hi.1 + 1.5).floor() as i64 {
+            for i in (lo.0 - 1.5).floor() as i64..=(hi.0 + 1.5).floor() as i64 {
+                let start = (i, j);
+                let p = at(start);
+                let beside = (0..o.len()).any(|k| to_segment(p, o[k], o[(k + 1) % o.len()]) < 1.5);
+                if !beside || visited.contains(&start) || !matches!(cell(start), Cell::Hard) {
+                    continue;
+                }
+                // The yard from here.
+                let mut touched = BTreeSet::from([h]);
+                let (mut hard_cells, mut cells) = (0usize, 0usize);
+                // (The yard's rim: against buildings, and against the rest.)
+                let (mut walls, mut rim) = (0usize, 0usize);
+                let mut yard: Vec<(i64, i64)> = Vec::new();
+                let mut queue = VecDeque::from([(start, 0usize)]);
+                visited.insert(start);
+                while let Some((c, unseen)) = queue.pop_front() {
+                    hard_cells += usize::from(unseen == 0);
+                    yard.push(c);
+                    cells += 1;
+                    if cells > YARD_CELLS {
+                        break;
+                    }
+                    for n in [
+                        (c.0 + 1, c.1),
+                        (c.0 - 1, c.1),
+                        (c.0, c.1 + 1),
+                        (c.0, c.1 - 1),
+                    ] {
+                        if visited.contains(&n) {
+                            continue;
+                        }
+                        let next = match cell(n) {
+                            Cell::Building(b) => {
+                                touched.insert(b);
+                                walls += 1;
+                                continue;
+                            }
+                            Cell::Hard => 0,
+                            Cell::Unseen if unseen < YARD_UNSEEN => unseen + 1,
+                            _ => {
+                                rim += 1;
+                                continue;
+                            }
+                        };
+                        visited.insert(n);
+                        queue.push_back((n, next));
+                    }
+                }
+                let area = hard_cells as f64;
+                // In a mapped farmyard more readily; elsewhere a big yard against a barn
+                // or a hall.
+                let mapped =
+                    2 * yard.iter().filter(|&&c| (map.farmyard)(at(c))).count() >= yard.len();
+                let enclosed = walls as f64 / (walls + rim).max(1) as f64;
+                let barn = (touched.iter()).any(|&b| self::area(map.houses[b].outline) >= BARN);
+                let farmyard = if mapped {
+                    area >= MAPPED_FARMYARD && touched.len() >= MAPPED_FARMYARD_BUILDINGS
+                } else {
+                    area >= FARMYARD
+                        && touched.len() >= FARMYARD_BUILDINGS
+                        && enclosed >= FARMYARD_ENCLOSED
+                        && barn
+                };
+                if farmyard && area <= FARMYARD_MOST && cells <= YARD_CELLS {
+                    out.buildings.extend(touched);
+                    out.yards.push(area);
+                    out.cells.extend(yard.iter().map(|&c| at(c)));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The plots of `map`'s houses.
 pub fn plots(map: &Map) -> Plots {
     let houses = map.houses;
@@ -660,6 +882,9 @@ pub fn plots(map: &Map) -> Plots {
     // Every building in a plot's unit (its house and outbuildings), by plot.
     let unit_of = |b: usize| -> Option<usize> { seed_of.get(&b).or(owner.get(&b)).copied() };
 
+    // The farmyards the photo shows: their buildings' plots are farms.
+    let yards = farmyards(map);
+    let mut yard_farms = 0;
     // The rectangles, shrunk.
     let mut plots: Vec<Plot> = Vec::with_capacity(seeds.len());
     for (k, seed) in seeds.iter().enumerate() {
@@ -680,7 +905,9 @@ pub fn plots(map: &Map) -> Plots {
         );
         let depth = edge.map_or(f64::MAX, |(e, _)| house_span.2 - e);
         let far = depth > DEEPEST;
-        let farm = farm_near(centres[h]);
+        let near_farm = farm_near(centres[h]);
+        let farm = near_farm || yards.buildings.contains(&h);
+        yard_farms += usize::from(farm && !near_farm);
         let big = areas[h] > BIG_HOUSE;
         let (mut sl, mut sr, mut dr) = if far {
             (us0 - FAR, us1 + FAR, ud1 + FAR)
@@ -837,6 +1064,7 @@ pub fn plots(map: &Map) -> Plots {
     let mut drives: Vec<Drive> = Vec::new();
     let mut garages: Vec<usize> = Vec::new();
     let mut mapped_drives = 0;
+    let mut photo_drives = 0;
     for plot in &plots {
         if plot.farm || plot.far || plot.big {
             continue;
@@ -854,7 +1082,8 @@ pub fn plots(map: &Map) -> Plots {
             mapped_drives += 1;
             continue;
         }
-        if let Some((drive, garage)) = drive(map, plot, &unit_of) {
+        if let Some((drive, garage, seen)) = drive(map, plot, &unit_of) {
+            photo_drives += usize::from(seen);
             drives.push(drive);
             garages.extend(garage);
         }
@@ -875,8 +1104,16 @@ pub fn plots(map: &Map) -> Plots {
 
     // The borders: per plot, along each edge but its front and those on a mapped
     // barrier, runs of points where nothing's in the way; then one per shared edge.
-    let mut fences: Vec<Fence> = Vec::new();
+    let mut fences: Vec<(Fence, bool)> = Vec::new();
     let on_drive = |p: Point, room: f64| drive_index.near(&drives, p, room);
+    let clear = |p: Point, thick: f64| {
+        !map.near_road(p, thick)
+            && !map.on_corner(p, CORNER_ROOM)
+            && map.house_at(p, ROOM + thick / 2.0, |_| false).is_none()
+            && !map.mapped(p, MAPPED_REACH)
+            && !on_drive(p, ROOM + thick / 2.0)
+            && (map.land)(p) != class::WATER
+    };
     for plot in &plots {
         if plot.farm {
             continue;
@@ -896,6 +1133,9 @@ pub fn plots(map: &Map) -> Plots {
                 Edge::Field => field_style(id),
                 Edge::Road => front_style(id),
             };
+            // (Between plots and towards open land the border follows what the photo
+            // shows: `follow_ground`.)
+            let follows = matches!(label, Edge::Cut(_) | Edge::Open);
             let thick = thickness(kind);
             let len = (b.0 - a.0).hypot(b.1 - a.1);
             let steps = (len / STEP).ceil().max(1.0) as usize;
@@ -915,12 +1155,12 @@ pub fn plots(map: &Map) -> Plots {
                     });
                 }
             };
-            let finish = |stretch: &mut Vec<Fence>, fences: &mut Vec<Fence>| {
+            let finish = |stretch: &mut Vec<Fence>, fences: &mut Vec<(Fence, bool)>| {
                 let length: f64 = (stretch.iter().flat_map(|f| f.points.windows(2)))
                     .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
                     .sum();
                 if length >= SHORTEST {
-                    fences.append(stretch);
+                    fences.extend(stretch.drain(..).map(|f| (f, follows)));
                 }
                 stretch.clear();
             };
@@ -933,12 +1173,7 @@ pub fn plots(map: &Map) -> Plots {
                 } else {
                     height
                 };
-                let clear = !map.near_road(p, thick)
-                    && !map.on_corner(p, CORNER_ROOM)
-                    && map.house_at(p, ROOM + thick / 2.0, |_| false).is_none()
-                    && !map.mapped(p, MAPPED_REACH)
-                    && !on_drive(p, ROOM + thick / 2.0)
-                    && (map.land)(p) != class::WATER;
+                let clear = clear(p, thick);
                 if clear && h != run_height && !run.is_empty() {
                     // (The new height's run starts where the last ends: no gap.)
                     let last = *run.last().unwrap();
@@ -957,19 +1192,284 @@ pub fn plots(map: &Map) -> Plots {
             finish(&mut stretch, &mut fences);
         }
     }
+    // One per shared edge, then along what the photo shows.
+    let mut followed = Followed::default();
+    let fences: Vec<Fence> = (one_border(fences).into_iter())
+        .flat_map(|(f, follows)| {
+            if follows {
+                follow_ground(map, f, &clear, &mut followed)
+            } else {
+                vec![f]
+            }
+        })
+        .collect();
     drives.truncate(drives.len() - paths.len());
     Plots {
         plots,
-        fences: one_border(fences.into_iter().map(|f| (f, ())).collect())
-            .into_iter()
-            .map(|(f, _)| f)
-            .collect(),
+        fences,
+        followed,
         drives,
         paths,
         gates,
         garages,
         mapped_drives,
+        photo_drives,
+        farmyards: yards.yards.len(),
+        yard_cells: yards.cells,
+        yard_farms,
     }
+}
+
+/// What the photo shows, grouped (`format::village`): paved (asphalt and pavers, alike
+/// from above), gravel, soil, lawn.
+fn group(class: u8) -> usize {
+    match class {
+        village::ASPHALT | village::PAVERS => 0,
+        village::GRAVEL => 1,
+        village::SOIL => SOIL,
+        _ => LAWN,
+    }
+}
+const SOIL: usize = 2;
+const LAWN: usize = 3;
+/// A side showing no one group (`group`) mostly.
+const MIXED: usize = 4;
+
+/// Whether the photo shows hard ground there: paved or gravel (soil isn't told from a
+/// lawn dried up in summer, nor a yard from a bed).
+pub fn hard(class: u8) -> bool {
+    group(class) < SOIL
+}
+
+/// What `follow_ground` did to the borders, in pieces of about `PIECE`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Followed {
+    /// The same hard ground both sides: one yard, no border.
+    pub dropped: usize,
+    /// Moved onto the edge between lawn and hard ground.
+    pub moved: usize,
+    /// Kept: lawn both sides, mixed, or the edge not clear.
+    pub kept: usize,
+    /// Kept: a side unseen.
+    pub unseen: usize,
+}
+
+/// A piece of a border as the photo shows it.
+enum Verdict {
+    Keep,
+    Drop,
+    /// Onto the edge: per row across it where along the border it is and the edge's
+    /// offset (towards its normal, m).
+    Move(Vec<(f64, f64)>),
+}
+
+/// A side or rear border along what the photo shows (see `PIECE`): pieces with the same
+/// hard ground both sides go, pieces with lawn one side and hard ground the other move
+/// onto the edge between where it's near and straight; the rest stays. Moved points
+/// keep the borders' room (`clear`), and what's left under `SHORTEST` goes.
+fn follow_ground(
+    map: &Map,
+    fence: Fence,
+    clear: &dyn Fn(Point, f64) -> bool,
+    counts: &mut Followed,
+) -> Vec<Fence> {
+    let points = &fence.points;
+    let n = points.len();
+    if n < 2 {
+        return vec![fence];
+    }
+    let distance = |a: Point, b: Point| (b.0 - a.0).hypot(b.1 - a.1);
+    let mut t = vec![0.0; n];
+    for i in 1..n {
+        t[i] = t[i - 1] + distance(points[i - 1], points[i]);
+    }
+    let length = t[n - 1].max(1e-9);
+    let normal = |i: usize| {
+        let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(n - 1)]);
+        let l = distance(a, b).max(1e-9);
+        (-(b.1 - a.1) / l, (b.0 - a.0) / l)
+    };
+    let count = ((length / PIECE).round() as usize).max(1);
+    let piece_of = |i: usize| ((t[i] / length * count as f64) as usize).min(count - 1);
+    let reach = (SIDE_READ / STEP).round() as i64;
+    let offsets: Vec<f64> = (-reach..=reach).map(|k| k as f64 * STEP).collect();
+    let verdicts: Vec<Verdict> = (0..count)
+        .map(|k| {
+            let rows: Vec<usize> = (0..n).filter(|&i| piece_of(i) == k).collect();
+            let seen: Vec<Vec<Option<usize>>> = (rows.iter())
+                .map(|&i| {
+                    let across = normal(i);
+                    (offsets.iter())
+                        .map(|&o| (map.ground)(add(points[i], scale(across, o))).map(group))
+                        .collect()
+                })
+                .collect();
+            // What a side shows mostly (`None`: unseen).
+            let side = |sign: f64| -> Option<usize> {
+                let mut votes = [0usize; 4];
+                let mut all = 0;
+                for row in &seen {
+                    for (g, &o) in row.iter().zip(&offsets) {
+                        if o * sign >= STEP {
+                            all += 1;
+                            if let Some(g) = g {
+                                votes[*g] += 1;
+                            }
+                        }
+                    }
+                }
+                let told: usize = votes.iter().sum();
+                if (told as f64) < SEEN_LEAST * all as f64 || told == 0 {
+                    return None;
+                }
+                let best = (0..4).max_by_key(|&g| (votes[g], g)).unwrap();
+                Some(if votes[best] as f64 >= SAME_SHARE * told as f64 {
+                    best
+                } else {
+                    MIXED
+                })
+            };
+            match (side(-1.0), side(1.0)) {
+                (Some(a), Some(b)) if a == b && a < SOIL => Verdict::Drop,
+                (Some(a), Some(b)) if (a == LAWN && b < SOIL) || (b == LAWN && a < SOIL) => {
+                    // Per row the split between lawn (on its side) and hard ground.
+                    let lawn_low = a == LAWN;
+                    let mut found = Vec::new();
+                    for (row, &i) in seen.iter().zip(&rows) {
+                        let told = row.iter().flatten().count();
+                        if told < 6 {
+                            continue;
+                        }
+                        let fits = |g: &Option<usize>, low: bool| {
+                            g.is_some_and(|g| if low == lawn_low { g == LAWN } else { g < SOIL })
+                        };
+                        let best = (1..offsets.len())
+                            .map(|s| {
+                                let score = (row[..s].iter().filter(|g| fits(g, true)).count())
+                                    + (row[s..].iter().filter(|g| fits(g, false)).count());
+                                (score, s)
+                            })
+                            .max_by_key(|&(score, s)| (score, std::cmp::Reverse(s)))
+                            .unwrap();
+                        if best.0 as f64 >= ROW_FITS * told as f64 {
+                            let s = best.1;
+                            found.push((t[i], (offsets[s - 1] + offsets[s]) / 2.0));
+                        }
+                    }
+                    if found.len() as f64 >= ROWS_FOUND * rows.len() as f64 {
+                        Verdict::Move(found)
+                    } else {
+                        Verdict::Keep
+                    }
+                }
+                (None, _) | (_, None) => {
+                    counts.unseen += 1;
+                    Verdict::Keep
+                }
+                _ => Verdict::Keep,
+            }
+        })
+        .collect();
+
+    // The moved stretches (pieces in a row to move): a straight line through their
+    // edges, if it's near and they lie on it; else piece by piece.
+    let line = |rows: &[(f64, f64)]| -> Option<(f64, f64)> {
+        let m = rows.len() as f64;
+        let (st, so) = rows.iter().fold((0.0, 0.0), |s, r| (s.0 + r.0, s.1 + r.1));
+        let (mt, mo) = (st / m, so / m);
+        let (stt, sto) = rows.iter().fold((0.0, 0.0), |s, r| {
+            (s.0 + (r.0 - mt) * (r.0 - mt), s.1 + (r.0 - mt) * (r.1 - mo))
+        });
+        let slope = if stt > 1e-9 { sto / stt } else { 0.0 };
+        let at = |x: f64| mo + slope * (x - mt);
+        let on = rows
+            .iter()
+            .filter(|r| (r.1 - at(r.0)).abs() <= PARALLEL)
+            .count();
+        let (t0, t1) = (rows[0].0, rows[rows.len() - 1].0);
+        let near = at(t0).abs().max(at(t1).abs()) <= MOVE_MOST;
+        let straight = slope.abs() <= MOVED_SLOPE;
+        (near && straight && on as f64 >= ON_LINE * m).then_some((mo - slope * mt, slope))
+    };
+    let mut offset: Vec<Option<f64>> = vec![None; n];
+    let mut dropped = vec![false; n];
+    let mut k = 0;
+    while k < count {
+        match &verdicts[k] {
+            Verdict::Drop => {
+                counts.dropped += 1;
+                for i in (0..n).filter(|&i| piece_of(i) == k) {
+                    dropped[i] = true;
+                }
+                k += 1;
+            }
+            Verdict::Keep => {
+                counts.kept += 1;
+                k += 1;
+            }
+            Verdict::Move(_) => {
+                let mut end = k;
+                while end < count && matches!(verdicts[end], Verdict::Move(_)) {
+                    end += 1;
+                }
+                let rows_of = |a: usize, b: usize| -> Vec<(f64, f64)> {
+                    (a..b)
+                        .flat_map(|p| match &verdicts[p] {
+                            Verdict::Move(r) => r.clone(),
+                            _ => Vec::new(),
+                        })
+                        .collect()
+                };
+                let mut place = |a: usize, b: usize, (c0, c1): (f64, f64)| {
+                    for i in (0..n).filter(|&i| (a..b).contains(&piece_of(i))) {
+                        offset[i] = Some(c0 + c1 * t[i]);
+                    }
+                };
+                let fit = (end - k >= MOVED_PIECES)
+                    .then(|| line(&rows_of(k, end)))
+                    .flatten();
+                if let Some(fit) = fit {
+                    place(k, end, fit);
+                    counts.moved += end - k;
+                } else {
+                    counts.kept += end - k;
+                }
+                k = end;
+            }
+        }
+    }
+    if !offset.iter().any(Option::is_some) && !dropped.contains(&true) {
+        return vec![fence];
+    }
+    // Bending back from a moved stretch.
+    let mut bent: Vec<f64> = offset.iter().map(|o| o.unwrap_or(0.0)).collect();
+    for i in (0..n).filter(|&i| offset[i].is_none() && !dropped[i]) {
+        let nearest = (0..n)
+            .filter_map(|j| offset[j].map(|o| ((t[i] - t[j]).abs(), o)))
+            .filter(|&(d, _)| d < RAMP)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, o)) = nearest {
+            bent[i] = o * (1.0 - d / RAMP);
+        }
+    }
+    let thick = thickness(fence.kind);
+    let mut out = Vec::new();
+    let mut run: Vec<Point> = Vec::new();
+    for i in 0..n {
+        let q = add(points[i], scale(normal(i), bent[i]));
+        if dropped[i] || (bent[i] != 0.0 && !clear(q, thick)) {
+            out.extend(border_run(
+                std::mem::take(&mut run),
+                fence.kind,
+                fence.height,
+                fence.width,
+            ));
+        } else {
+            run.push(q);
+        }
+    }
+    out.extend(border_run(run, fence.kind, fence.height, fence.width));
+    out
 }
 
 /// A border's run of points, if it's `SHORTEST` long.
@@ -1271,13 +1771,96 @@ fn door_path(map: &Map, plot: &Plot, drives: &[Drive], index: &DriveIndex) -> Op
     Some((gs, path))
 }
 
+/// Where the photo shows a drive into the plot: a strip `DRIVE_WIDTH` wide seen hard
+/// (`hard`) from the road's edge (`edge`) inwards, `SEEN_DRIVE` long at least: the
+/// longest (the middle of the widest stretch of those nearly as long: a front paved
+/// throughout). Its place along the road, its mouth's and its reach from it, and
+/// whether it's mostly asphalt (concrete).
+fn seen_drive(
+    map: &Map,
+    plot: &Plot,
+    edge: &dyn Fn(f64, f64) -> Option<f64>,
+) -> Option<(f64, f64, f64, bool)> {
+    let frame = &plot.frame;
+    let Span(hs0, hs1, hd0, _) = plot.house_span;
+    let (s_lo, s_hi) = (plot.ring.iter())
+        .map(|&(p, _)| frame.local(p).0)
+        .fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s), b.max(s)));
+    let side = DRIVE_WIDTH / 2.0 + DRIVE_OFF_SIDE;
+    let mut found: Vec<(f64, f64, f64, usize, usize)> = Vec::new();
+    let mut s = (s_lo + side).ceil();
+    while s <= s_hi - side {
+        let from = if (hs0..=hs1).contains(&s) {
+            hd0 - 0.3
+        } else {
+            hd0 + 1.0
+        };
+        if let Some(e) = edge(s, from) {
+            // Rows across the strip, inwards from the edge.
+            let (mut reach, mut gap, mut d) = (0.0, 0, e + 0.5);
+            let (mut asphalt, mut paved) = (0, 0);
+            while d <= e + SEEN_DRIVE_LONGEST {
+                let (mut told, mut hard_seen) = (0, 0);
+                for k in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    if let Some(c) = (map.ground)(frame.at(s + k * DRIVE_WIDTH / 2.5, d)) {
+                        told += 1;
+                        if hard(c) {
+                            hard_seen += 1;
+                            asphalt += usize::from(c == village::ASPHALT);
+                            paved += 1;
+                        }
+                    }
+                }
+                if told >= 3 && hard_seen as f64 >= 0.8 * told as f64 {
+                    reach = d - e;
+                    gap = 0;
+                } else if told < 3 && gap < 2 {
+                    gap += 1;
+                } else {
+                    break;
+                }
+                d += 0.5;
+            }
+            // (Seen hard from the mouth on.)
+            if reach >= SEEN_DRIVE {
+                found.push((s, e, reach, asphalt, paved));
+            }
+        }
+        s += 0.5;
+    }
+    let longest = found.iter().map(|f| f.2).fold(0.0, f64::max);
+    // The widest stretch of strips (in steps of 0.5 m) nearly as long as the longest.
+    let mut best: Option<(usize, usize)> = None;
+    let mut k = 0;
+    while k < found.len() {
+        if found[k].2 < 0.8 * longest {
+            k += 1;
+            continue;
+        }
+        let mut end = k + 1;
+        while end < found.len()
+            && found[end].2 >= 0.8 * longest
+            && (found[end].0 - found[end - 1].0 - 0.5).abs() < 1e-6
+        {
+            end += 1;
+        }
+        if best.is_none_or(|(a, b)| end - k > b - a) {
+            best = Some((k, end));
+        }
+        k = end;
+    }
+    let (a, b) = best?;
+    let (s, e, reach, asphalt, paved) = found[(a + b - 1) / 2];
+    Some((s, e, reach, asphalt * 2 > paved))
+}
+
 /// The plot's drive (and the garage it leads to, if a small untagged building), if it
 /// has room for one: to the garage, beside the house, or in front of it.
 fn drive(
     map: &Map,
     plot: &Plot,
     unit_of: &dyn Fn(usize) -> Option<usize>,
-) -> Option<(Drive, Option<usize>)> {
+) -> Option<(Drive, Option<usize>, bool)> {
     let houses = map.houses;
     let frame = &plot.frame;
     let id = houses[plot.house].id;
@@ -1353,10 +1936,33 @@ fn drive(
             if end - e < 3.0 || clear_to(s, width, e, end, Some(g)) < end - 0.01 {
                 return None;
             }
-            Some((make(s, e, end, width), (houses[g].kind == 0).then_some(g)))
+            Some((
+                make(s, e, end, width),
+                (houses[g].kind == 0).then_some(g),
+                false,
+            ))
         });
     if garage.is_some() {
         return garage;
+    }
+    // Where the photo shows a hard strip from the road's edge into the plot: there.
+    if let Some((s, e, reach, concrete)) = seen_drive(map, plot, &edge) {
+        let end = clear_to(s, DRIVE_WIDTH, e, e + reach, None);
+        if end - e >= SEEN_DRIVE {
+            let kind = if concrete {
+                DriveKind::Concrete
+            } else {
+                DriveKind::Pavers
+            };
+            return Some((
+                Drive {
+                    kind,
+                    ..make(s, e, end, DRIVE_WIDTH)
+                },
+                None,
+                true,
+            ));
+        }
     }
     // Beside the house, on the side with room first (by hash between equals).
     let s_of = |right: bool| {
@@ -1389,7 +1995,7 @@ fn drive(
         };
         let end = clear_to(s, DRIVE_WIDTH, e, hd0 + BESIDE_REACH, None);
         if end >= hd0 + BESIDE_LEAST {
-            return Some((make(s, e, end, DRIVE_WIDTH), None));
+            return Some((make(s, e, end, DRIVE_WIDTH), None, false));
         }
     }
     // In front of the house, beside the way to the door.
@@ -1403,7 +2009,7 @@ fn drive(
         let Some(e) = edge(s, hd0) else { continue };
         let end = hd0 - FRONT_DRIVE_OFF;
         if clear_to(s, DRIVE_WIDTH, e, end, None) >= end - 0.01 {
-            return Some((make(s, e, end, DRIVE_WIDTH), None));
+            return Some((make(s, e, end, DRIVE_WIDTH), None, false));
         }
     }
     None
@@ -1617,5 +2223,59 @@ mod tests {
                 assert!((w[0].0 < -6.0) == (w[1].0 < -6.0));
             }
         }
+    }
+
+    /// Two houses on a street, the ground between them as `ground` says: the side border
+    /// between their plots (along x = 14) as `plots` leaves it.
+    fn side_border(ground: &dyn Fn(Point) -> Option<u8>) -> (Vec<Fence>, Followed) {
+        let outlines = [rect(0.0, 8.0, 10.0, 17.0), rect(18.0, 8.0, 28.0, 17.0)];
+        let houses = [house(100, &outlines[0]), house(101, &outlines[1])];
+        let way: Vec<(i64, Point)> = (0..=100)
+            .map(|i| (i as i64 + 1, (i as f64 - 20.0, 0.0)))
+            .collect();
+        let mut road = Road::new(RoadKind::Asphalt, 6.0, false, &way);
+        road.widths = vec![6.0; road.points.len()];
+        let roads = vec![road];
+        let land = |_: Point| class::RESIDENTIAL;
+        let map = Map::new(&houses, &roads, &[false], &[], &[], &land).with_ground(ground);
+        let made = plots(&map);
+        let side = (made.fences.into_iter())
+            .filter(|f| {
+                f.points
+                    .iter()
+                    .all(|p| (10.5..17.5).contains(&p.0) && p.1 > 4.0)
+            })
+            .collect();
+        (side, made.followed)
+    }
+
+    /// The photo decides a border where it shows the ground: a yard paved across both
+    /// plots has none; lawn one side and paving the other moves it onto their edge;
+    /// unseen ground keeps the rule's.
+    #[test]
+    fn side_borders_follow_the_ground_the_photo_shows() {
+        let (rule, _) = side_border(&|_| None);
+        assert!(!rule.is_empty(), "the rule's border");
+        assert!((rule.iter().flat_map(|f| &f.points)).all(|p| (p.0 - 14.0).abs() < 0.01));
+
+        let (paved, followed) = side_border(&|_| Some(village::PAVERS));
+        let pts: Vec<_> = paved.iter().map(|f| &f.points).collect();
+        assert!(paved.is_empty(), "{pts:?}");
+        assert!(followed.dropped > 0);
+
+        let edge = 14.8;
+        let (moved, followed) = side_border(&|p: Point| {
+            Some(if p.0 < edge {
+                village::LAWN
+            } else {
+                village::PAVERS
+            })
+        });
+        assert!(followed.moved > 0, "{followed:?}");
+        let on_edge = (moved.iter().flat_map(|f| &f.points))
+            .filter(|p| (p.0 - edge).abs() < 0.3)
+            .count();
+        let pts: Vec<_> = moved.iter().map(|f| &f.points).collect();
+        assert!(on_edge > 0, "{pts:?}");
     }
 }

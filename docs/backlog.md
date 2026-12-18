@@ -57,6 +57,16 @@ settled with the user.
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's
   gravel, else lawn); a small village's west edge has a gap without a layer.
+- Villages' borders, front gardens, drives and farmyards from the photo (`plots.rs`'
+  `follow_ground`, `seen_drive`, `farmyards`; `gardens.rs`' `along_lawn`): most ground
+  by the borders is hidden (roofs' lean, crowns), so the rules still decide most of
+  them; borders rarely move (the edge must be seen straight along 6 m); soil isn't
+  hard ground (dried lawns look alike), so bare-earth yards don't count; farmyards not
+  mapped as `landuse=farmyard` need a barn of 200 m² and a yard enclosed by buildings
+  (tuned on four windows only); a farmyard's plots still cut through it (no borders,
+  but things and lawns follow the cut). Walls and panel fences from the surface model
+  (`country::wall`) are few: narrow walls barely show in the DOM20, those under the
+  canopy's 1 m aren't found at all; panel against wall is told by colour alone.
 - Road markings' looks wait for the user's judgement (a country road, a village
   junction, the motorway, day and night).
 - The survey's trees and hedges (`canopy.rs`, `country.rs`): forest outlines in the

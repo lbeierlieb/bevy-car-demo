@@ -77,13 +77,18 @@ what grows where; it is only seen: every field drives as `Surface::Field`
   colour infrared (`survey::Product::Cir40`, from the DOP20's map service, the same
   flight: NDVI tells dry lawn from gravel); the houses' footprints swept along the
   roofs' lean (measured per block of the photo) hide what's under the roofs in the
-  photo. The 2 m land use classes are unchanged (lanterns, parked cars, delineators read
+  photo. Two steps: what the photo shows (`surfaces::seen`) is read before the plots
+  (they follow it, see "Plots"), on every chunk with a house within a plot's reach; the
+  layers (`surfaces::layers`) take it on the village land at the end and rule the rest.
+  The 2 m land use classes are unchanged (lanterns, parked cars, delineators read
   them); the wheels drive on the layer (`Terrain::ground`: off roads, lots, drives and
   patches); near the eye the ground draws it (see "The villages' ground" in the
   `visuals` skill), farther each 2 m cell in its most common class of it where that's
   paved, gravel or soil (`Chunk::cell_color`). Asphalt against pavers is the weak split
   (alike from above at 40 cm), and soil against gravel in farmyards. `BAKE_SURFACES=<out>,<x>,<z>,<metres>` draws a window's
-  photo (footprints and their lean), NDVI and classes over it, for tuning.
+  photo (footprints and their lean), NDVI and classes over it, and the bake's fences,
+  drives and farmyards by rule alone and as baked (its pictures ending in -before and -after), for
+  tuning; `BAKE_SURFACES_ONLY=1` reads the photo only there (a bake of minutes).
 - **Strips** (`tools/bake/src/strips.rs`, its header has the rules): each farmland
   polygon is split by the photo's colours into strips (Felzenszwalb, small and thin
   pieces merged, borders straightened; a crooked border joins its pieces) and each strip
@@ -191,6 +196,19 @@ village parcels lie (user's decisions): a strip at right angles to its street, s
 borders halfway to the neighbours, a rear border a hashed depth behind the house, clipped
 at fields, forest, water, other land uses, other roads and paths and mapped barriers;
 corner houses a short rectangle, houses far from their road a rectangle round them.
+- **The photo decides where it shows the ground** (user's decisions; `plots::Map::ground`,
+  the villages' ground read before the plots, see "Fields"); the rules decide where it
+  doesn't (under roofs and crowns, shadows, outside Bavaria). Hard ground is paved or
+  gravel (`plots::hard`; soil is left out: a lawn dried up in high summer looks like
+  it). Side and rear borders between plots and towards open land follow it
+  (`follow_ground`): pieces with the same hard ground both sides go (one yard), pieces
+  between lawn and hard ground move onto the edge where it's near and straight (borders
+  may come out a little crooked or angled, user's decision), the rest stays; every
+  distance rule still holds for moved points. A hard strip from the road into the plot
+  is its drive (`seen_drive`, after a garage, before the rules). A big hard yard
+  against a barn among several buildings, or in a mapped `landuse=farmyard`, is a
+  farmyard (`farmyards`): its buildings' plots are farms. Moves are rare: the edge must
+  be seen straight along 6 m, and much of the ground by the borders is hidden.
 - Plots overlapping are cut along one line both share, so neighbours share one border.
   Its kind is hashed per pair of plots: a tall hedge, a low hedge, a mesh fence or a
   wooden panel fence (user's decision: a mix of tall and low); towards fields a hedge or
@@ -331,7 +349,9 @@ the road from side to side of the plot, a gap at the drive, a gate before the do
 path of slabs from it to the door (a drive of its own kind); a farm gets a gravel yard
 and no fence; `garden=no` on a building stops one. A fence stands `OFF_ROAD` off a road's
 edge, not nearer: the AI drivers' lines keep that far off obstacles, and nearer fences
-took their room to pass.
+took their room to pass. Where the photo shows the front (user's decisions): no lawn or
+bush on ground seen paved or gravel, and the fence only along stretches seen as lawn
+behind it (`along_lawn`; a front unseen throughout keeps the rule).
 
 **The open country: the survey's trees and hedges** (`tools/bake/src/canopy.rs`, then
 `tools/bake/src/country.rs`; their headers have the rules; details in the reference,
@@ -359,6 +379,12 @@ in; solid trunks and hedges; the game still grows its own trees in forest and sc
   object gaps apply). The map's barriers win (a real hedge along one is cut there); a
   real hedge wins over the plots' and gardens' generated borders and fences
   (`country::yield_to`).
+- **Walls and panel fences**: a line whose top isn't green in the photo (NDVI read along
+  it at its top, laid along the roofs' lean: `country::wall`) is a wall or a panel
+  fence of its measured height (`country::walls`), kept off the survey's footprints
+  too (blurred roof edges stand up beside them) and only straight and 6 m long: few
+  survive (narrow walls barely show at 20 cm, and the canopy's `LOWEST` is 1 m). They
+  win over the bake's own fences as hedges do; the map's barriers win over them.
 - Keep-outs (`Country::why_not`): the map's edge, water, forest and scrub, roads for
   cars (`ROAD_EDGE`; `JUNCTION_EDGE` within `JUNCTION` of a junction), paths, bridges,
   houses, drives and paths to doors, things and objects, pitches, cemeteries, solar

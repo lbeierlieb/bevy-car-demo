@@ -13,6 +13,12 @@
 //! stand is dropped (counted by why); a hedge loses the stretches that can't (cut there).
 //! The map's barriers win over a real hedge alongside them, a real hedge over the bake's
 //! own fences and hedges (`yield_to`).
+//!
+//! A narrow raised line whose top isn't green in the photo (`wall`, by its
+//! `surfaces::LineLook`) is a wall or a panel fence of its measured height (`walls`),
+//! placed as a hedge is but off the survey's footprints too (a roof's edge the surface
+//! model blurs stands up beside one), and only straight and long; the bake's own fences
+//! yield to it the same way.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,6 +28,7 @@ use crate::fences::{Fence, FenceKind};
 use crate::format::class::{FARMLAND, FOREST, MEADOW, SCRUB, WATER};
 use crate::gardens::{Plant, PlantKind};
 use crate::roads::{Road, RoadKind};
+use crate::surfaces::LineLook;
 
 /// Land use classes: farmland and meadow.
 const FIELDS: std::ops::RangeInclusive<u8> = FARMLAND..=MEADOW;
@@ -74,6 +81,20 @@ const HEDGE_WIDTH: (f32, f32) = (0.6, 4.0);
 /// width), and keep runs this long at least (m).
 const YIELD: f64 = 1.5;
 const YIELD_SHORTEST: f64 = 4.0;
+/// A narrow raised line of the survey's whose top's NDVI is under this is no hedge but a
+/// wall or a panel fence (`wall`): a panel fence where warmer (red less blue) than
+/// `PANEL_WARM` and darker (red, green and blue summed) than `PANEL_LIGHT`; as high as
+/// these at least and at most (m).
+const WALL_NDVI: f32 = 0.12;
+/// Under this NDVI (red roof tiles) or this dark (a shadow) a line stays as it was.
+const ROOF_NDVI: f32 = -0.1;
+const WALL_DARK: f32 = 200.0;
+const PANEL_WARM: f32 = 25.0;
+const PANEL_LIGHT: f32 = 400.0;
+const WALL_HEIGHT: (f64, f64) = (1.0, 3.0);
+/// A wall placed is this long at least (m), its ends this share of its length apart.
+const WALL_SHORTEST: f64 = 6.0;
+const WALL_STRAIGHT: f64 = 0.9;
 
 /// Why a place can't have a tree (for the counts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -418,10 +439,17 @@ pub fn keep(land: &Land, plants: Vec<Plant>) -> (Vec<Plant>, BTreeMap<Why, usize
 /// can't (`land.fences`: the map's barriers, which win); and how many of their points
 /// each keep-out took.
 pub fn hedges(land: &Land, hedges: &[Hedge]) -> (Vec<Fence>, BTreeMap<Why, usize>) {
+    let (each, dropped) = hedges_each(land, hedges);
+    (each.into_iter().flatten().collect(), dropped)
+}
+
+/// The same as `hedges`, the pieces of each hedge apart.
+pub fn hedges_each(land: &Land, hedges: &[Hedge]) -> (Vec<Vec<Fence>>, BTreeMap<Why, usize>) {
     let country = Country::new(land);
     let mut out = Vec::new();
     let mut dropped = BTreeMap::new();
     for hedge in hedges {
+        let mut pieces = Vec::new();
         let width = hedge.width.clamp(HEDGE_WIDTH.0, HEDGE_WIDTH.1);
         let half = f64::from(width) / 2.0;
         let mut run: Vec<Point> = Vec::new();
@@ -438,7 +466,7 @@ pub fn hedges(land: &Land, hedges: &[Hedge]) -> (Vec<Fence>, BTreeMap<Why, usize
         runs.push(run);
         for points in runs {
             if length(&points) >= HEDGE_SHORTEST {
-                out.push(Fence {
+                pieces.push(Fence {
                     way: 0,
                     kind: FenceKind::Hedge,
                     height: f64::from(hedge.height.clamp(HEDGE_HEIGHT.0, HEDGE_HEIGHT.1)),
@@ -447,8 +475,47 @@ pub fn hedges(land: &Land, hedges: &[Hedge]) -> (Vec<Fence>, BTreeMap<Why, usize
                 });
             }
         }
+        out.push(pieces);
     }
     (out, dropped)
+}
+
+/// What a narrow raised line of the survey's is by how its top looks in the photo
+/// (`surfaces::LineLook`): a hedge (`None`: green, its NDVI `WALL_NDVI` or more), else a
+/// panel fence if it's brown wood (warmer than `PANEL_WARM`, darker than `PANEL_LIGHT`),
+/// else a wall; a line too dark to tell (`WALL_DARK`) or red as roof tiles (`ROOF_NDVI`)
+/// stays a hedge, as before.
+pub fn wall(look: &LineLook) -> Option<FenceKind> {
+    // (Too dark to tell, or red as roof tiles: a roof the map lacks, as before.)
+    if look.ndvi >= WALL_NDVI || look.ndvi < ROOF_NDVI || look.light < WALL_DARK {
+        return None;
+    }
+    Some(if look.warm > PANEL_WARM && look.light < PANEL_LIGHT {
+        FenceKind::Panel
+    } else {
+        FenceKind::Wall
+    })
+}
+
+/// The survey's walls or panel fences, placed as hedges (`hedges`; `WALL_SHORTEST` long and
+/// straight, `WALL_STRAIGHT`), as `kind`: as high
+/// as measured (within `WALL_HEIGHT`), their kind's thickness (as a width of their own,
+/// which tells them from the bake's own fences).
+pub fn walls(placed: Vec<Fence>, kind: FenceKind) -> Vec<Fence> {
+    (placed.into_iter())
+        // (Straight and long enough: a bent short line is a shed's or a roof's edge.)
+        .filter(|f| {
+            let l = length(&f.points);
+            let ends = distance(f.points[0], f.points[f.points.len() - 1]);
+            l >= WALL_SHORTEST && ends >= WALL_STRAIGHT * l
+        })
+        .map(|f| Fence {
+            kind,
+            height: f.height.clamp(WALL_HEIGHT.0, WALL_HEIGHT.1),
+            width: crate::plots::thickness(kind),
+            ..f
+        })
+        .collect()
 }
 
 fn length(points: &[Point]) -> f64 {
@@ -711,5 +778,34 @@ mod tests {
             "race -73 2290 0 Races\nroute loop A\n  grid 1.5 2 90\n  3 4\n# 5 6\n  strip 7 8 350\n",
         );
         assert_eq!(points, vec![(1.5, 2.0), (3.0, 4.0), (7.0, 8.0)]);
+    }
+
+    #[test]
+    fn a_line_not_green_is_a_wall_or_a_panel_fence_and_only_a_long_straight_one_stands() {
+        let look = |ndvi, light, warm| LineLook { ndvi, light, warm };
+        assert_eq!(wall(&look(0.3, 300.0, 10.0)), None, "green: a hedge");
+        assert_eq!(wall(&look(-0.3, 400.0, 60.0)), None, "red as roof tiles");
+        assert_eq!(wall(&look(0.0, 100.0, 0.0)), None, "too dark to tell");
+        assert_eq!(wall(&look(0.0, 300.0, 40.0)), Some(FenceKind::Panel));
+        assert_eq!(wall(&look(0.0, 500.0, 5.0)), Some(FenceKind::Wall));
+        let fence = |points: Vec<Point>| Fence {
+            way: 0,
+            kind: FenceKind::Hedge,
+            height: 5.0,
+            width: 1.0,
+            points,
+        };
+        let placed = walls(
+            vec![
+                fence(vec![(0.0, 0.0), (10.0, 0.0)]),
+                fence(vec![(0.0, 0.0), (3.0, 0.0)]),
+                fence(vec![(0.0, 0.0), (5.0, 5.0), (10.0, 0.0)]),
+            ],
+            FenceKind::Wall,
+        );
+        assert_eq!(placed.len(), 1, "only the long straight one");
+        assert_eq!(placed[0].kind, FenceKind::Wall);
+        assert_eq!(placed[0].height, WALL_HEIGHT.1);
+        assert!(placed[0].width > 0.0);
     }
 }

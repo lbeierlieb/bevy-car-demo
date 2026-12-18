@@ -555,6 +555,76 @@ struct Building {
 }
 
 /// A building's id as the game hashes it: a way's, or a relation's with bit 62 set.
+/// The plots, their front gardens and the generated borders and front fences (one per
+/// shared edge, none standing alone), among the mapped `barriers`.
+fn plots_and_borders(
+    map: &plots::Map,
+    barriers: &[fences::Fence],
+) -> (plots::Plots, gardens::Gardens, Vec<fences::Fence>) {
+    let plots = plots::plots(map);
+    let mut gardens = gardens::gardens(map, &plots);
+    // A front fence and a border of the plot beside along the same street: one; then
+    // no border left standing alone.
+    let fronts = std::mem::take(&mut gardens.fences)
+        .into_iter()
+        .map(|f| (f, false));
+    let borders = plots.fences.iter().map(|f| (f.clone(), true));
+    let (borders, fronts): (Vec<_>, Vec<_>) = plots::one_border(fronts.chain(borders).collect())
+        .into_iter()
+        .partition(|(_, border)| *border);
+    let mut generated: Vec<fences::Fence> = fronts.into_iter().map(|(f, _)| f).collect();
+    let others: Vec<fences::Fence> = barriers.iter().chain(&generated).cloned().collect();
+    let all: Vec<plots::Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
+    let index = plots::DriveIndex::new(&all);
+    let borders: Vec<fences::Fence> = borders.into_iter().map(|(f, _)| f).collect();
+    generated.extend(plots::attached(borders, &others, map, &index, &all));
+    (plots, gardens, generated)
+}
+
+/// The fences, drives and paths as `BAKE_SURFACES`' pictures draw them (none without it):
+/// hedges green, mesh and wire white, panels orange, walls red, rails yellow, guard rails
+/// grey, the survey's walls and panels (a width of their own) magenta; drives blue, paths
+/// cyan; farmyards' cells pink.
+fn lines_after(
+    fences: &[fences::Fence],
+    drives: &[plots::Drive],
+    yards: &[Point],
+) -> Vec<surfaces::Line> {
+    if std::env::var("BAKE_SURFACES").is_err() {
+        return Vec::new();
+    }
+    let fences = fences.iter().map(|f| {
+        let colour = match f.kind {
+            k if f.width > 0.0 && k != fences::FenceKind::Hedge => [255, 0, 255],
+            fences::FenceKind::Hedge => [120, 255, 0],
+            fences::FenceKind::Metal => [255, 255, 255],
+            fences::FenceKind::Panel => [255, 140, 0],
+            fences::FenceKind::Wall => [255, 0, 0],
+            fences::FenceKind::Rails => [255, 230, 0],
+            fences::FenceKind::GuardRail => [150, 150, 150],
+        };
+        surfaces::Line {
+            points: f.points.clone(),
+            colour,
+        }
+    });
+    let drives = drives.iter().map(|d| {
+        let mut points = d.corners();
+        points.push(points[0]);
+        let colour = if d.kind == plots::DriveKind::Path {
+            [0, 230, 230]
+        } else {
+            [30, 80, 255]
+        };
+        surfaces::Line { points, colour }
+    });
+    let yards = yards.iter().map(|&p| surfaces::Line {
+        points: vec![(p.0 - 0.25, p.1), (p.0 + 0.25, p.1)],
+        colour: [255, 80, 160],
+    });
+    yards.chain(fences).chain(drives).collect()
+}
+
 fn building_id(source: Source) -> u64 {
     match source {
         Source::Way(id) => id as u64,
@@ -609,6 +679,8 @@ struct Area {
     id: i64,
     /// An orchard (its trees are fruit trees).
     orchard: bool,
+    /// A farmyard (`landuse=farmyard`: the plots read its yard from the photo more readily).
+    farmyard: bool,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
     rings: Vec<Vec<Point>>,
     /// It reaches into the box the map file was first imported for (`Osm::bounds`' first):
@@ -1295,6 +1367,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 class,
                 id,
                 orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
+                farmyard: tags.get("landuse").is_some_and(|l| l == "farmyard"),
                 rings: vec![points],
                 first: in_first(refs) || members_in_first.contains(&id),
                 lot: lot.is_some(),
@@ -1462,6 +1535,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 class,
                 id,
                 orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
+                farmyard: tags.get("landuse").is_some_and(|l| l == "farmyard"),
                 rings,
                 first: relation_in_first(relation),
                 lot: lot.is_some(),
@@ -1484,6 +1558,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             class: class::MEADOW,
             id,
             orchard: false,
+            farmyard: false,
             rings: vec![ring.clone()],
             first: false,
             lot: false,
@@ -2088,6 +2163,61 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         on_roads.len()
     );
 
+    // What the aerial photo shows round the villages (`surfaces.rs`): the plots, their
+    // borders, front gardens and drives follow it; the villages' ground is made of it
+    // (below). Bavaria's only.
+    let seen = if ground.is_some() {
+        let on_map = |c: usize| chunks.on_index(c);
+        let osm_houses = buildings.iter().map(|b| {
+            let p = &b.points;
+            let area = ((0..p.len())
+                .map(|i| p[i].0 * p[(i + 1) % p.len()].1 - p[(i + 1) % p.len()].0 * p[i].1))
+            .sum::<f64>()
+            .abs()
+                / 2.0;
+            let eaves = if b.levels > 0.0 {
+                b.levels * 2.8 + 0.5
+            } else if area < 30.0 {
+                2.5
+            } else {
+                6.0
+            };
+            surfaces::House {
+                ring: b.points.clone(),
+                eaves,
+                ridge: eaves + if area < 30.0 { 1.0 } else { 3.0 },
+                survey: false,
+            }
+        });
+        surfaces::seen(&surfaces::Sight {
+            centre: (frame.east, frame.north),
+            lo,
+            cells: (cells_x, cells_z),
+            chunks: (chunks_x, chunks_z),
+            on_map: &on_map,
+            classes: &classes,
+            lots: &lot_cells,
+            houses: survey_houses.into_iter().chain(osm_houses).collect(),
+            crowns: (crowns.iter())
+                .map(|c| (c.at, f64::from(c.radius), f64::from(c.height)))
+                .collect(),
+            hedges: (hedges.iter())
+                .map(|h| {
+                    (
+                        h.points.as_slice(),
+                        f64::from(h.width) / 2.0,
+                        f64::from(h.height),
+                    )
+                })
+                .collect(),
+            roads: &roads,
+        })?
+    } else {
+        surfaces::Seen::none()
+    };
+    // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
+    let mut lines_before: Vec<surfaces::Line> = Vec::new();
+
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
     // are settled: they keep off them); lawns and farms' yards on the land use grid.
     let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
@@ -2138,6 +2268,26 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
         };
+        // The mapped farmyards (`landuse=farmyard`), by box first.
+        let farmyards: Vec<(Point, Point, &Vec<Vec<Point>>)> = (areas.iter())
+            .filter(|a| a.farmyard)
+            .map(|a| {
+                let all = a.rings.iter().flatten();
+                let lo = all
+                    .clone()
+                    .fold((f64::MAX, f64::MAX), |l, p| (l.0.min(p.0), l.1.min(p.1)));
+                let hi = all.fold((f64::MIN, f64::MIN), |h, p| (h.0.max(p.0), h.1.max(p.1)));
+                (lo, hi, &a.rings)
+            })
+            .collect();
+        let in_farmyard = |p: Point| {
+            farmyards.iter().any(|(lo, hi, rings)| {
+                (lo.0..=hi.0).contains(&p.0)
+                    && (lo.1..=hi.1).contains(&p.1)
+                    && rings.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1
+            })
+        };
+        let ground_at = |p: Point| seen.class(p);
         let map = plots::Map::new(
             &garden_houses,
             &roads,
@@ -2145,25 +2295,27 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             &corner_outlines,
             &fence_list,
             &land,
-        );
-        let plots = plots::plots(&map);
-        let mut gardens = gardens::gardens(&map, &plots);
-        // A front fence and a border of the plot beside along the same street: one; then
-        // no border left standing alone.
-        let fronts = std::mem::take(&mut gardens.fences)
-            .into_iter()
-            .map(|f| (f, false));
-        let borders = plots.fences.iter().map(|f| (f.clone(), true));
-        let (borders, fronts): (Vec<_>, Vec<_>) =
-            plots::one_border(fronts.chain(borders).collect())
-                .into_iter()
-                .partition(|(_, border)| *border);
-        let mut generated: Vec<fences::Fence> = fronts.into_iter().map(|(f, _)| f).collect();
-        let others: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
+        )
+        .with_ground(&ground_at)
+        .with_farmyards(&in_farmyard);
+        let (plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
         let all: Vec<plots::Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
-        let index = plots::DriveIndex::new(&all);
-        let borders: Vec<fences::Fence> = borders.into_iter().map(|(f, _)| f).collect();
-        generated.extend(plots::attached(borders, &others, &map, &index, &all));
+        if std::env::var("BAKE_SURFACES").is_ok() {
+            // (For the pictures: the same by rule alone.)
+            let rules = plots::Map::new(
+                &garden_houses,
+                &roads,
+                &driveways,
+                &corner_outlines,
+                &fence_list,
+                &land,
+            );
+            let (plots, _, fences) = plots_and_borders(&rules, &fence_list);
+            let fences: Vec<fences::Fence> = fence_list.iter().cloned().chain(fences).collect();
+            let drives: Vec<plots::Drive> =
+                plots.drives.iter().chain(&plots.paths).copied().collect();
+            lines_before = lines_after(&fences, &drives, &plots.yard_cells);
+        }
         // The objects mapped by the way and in the country (crosses, shrines, bus stops
         // …), as mapped or moved off roads, drives and houses; the gardens' plants make
         // room for them.
@@ -2207,20 +2359,83 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .chain(solar.grounds().map(|(_, ring)| ring.clone()))
             .collect();
         let taken: Vec<&[Point]> = taken.iter().map(Vec::as_slice).collect();
-        let (real_hedges, hedges_dropped) = country::hedges(
-            &country::Land {
-                roads: &roads,
-                houses: &outlines,
-                drives: &taken,
-                fences: &fence_list,
-                class: &land,
-                lake: &|_| false,
-                inside: &edge,
-                races: &races,
-                plants: &[],
-                orchards: &orchards,
-            },
-            &hedges,
+        // (Those whose tops aren't green in the photo are walls and panel fences where
+        // they stand as one; the rest stay hedges, as before.)
+        let mut green: Vec<canopy::Hedge> = Vec::new();
+        let mut not_green: Vec<(fences::FenceKind, &canopy::Hedge)> = Vec::new();
+        for (k, h) in hedges.iter().enumerate() {
+            match seen
+                .hedges
+                .get(k)
+                .copied()
+                .flatten()
+                .and_then(|l| country::wall(&l))
+            {
+                Some(kind) => not_green.push((kind, h)),
+                None => green.push(h.clone()),
+            }
+        }
+        // (Walls keep off the survey's footprints too: a roof's edge the surface model
+        // blurs stands up beside one.)
+        let wall_houses: Vec<&[Point]> = (outlines.iter().copied())
+            .chain(
+                (shapes.iter())
+                    .flat_map(|s| &s.parts)
+                    .flat_map(|p| p.footprint.first())
+                    .chain(unmatched.iter())
+                    .map(Vec::as_slice),
+            )
+            .collect();
+        let wall_land = country::Land {
+            roads: &roads,
+            houses: &wall_houses,
+            drives: &taken,
+            fences: &fence_list,
+            class: &land,
+            lake: &|_| false,
+            inside: &edge,
+            races: &races,
+            plants: &[],
+            orchards: &orchards,
+        };
+        let lines: Vec<canopy::Hedge> = not_green.iter().map(|(_, h)| (*h).clone()).collect();
+        let mut real_walls: Vec<fences::Fence> = Vec::new();
+        let (mut walls_found, mut panels_found) = (0, 0);
+        for ((kind, line), pieces) in not_green
+            .iter()
+            .zip(country::hedges_each(&wall_land, &lines).0)
+        {
+            let placed = country::walls(pieces, *kind);
+            if placed.is_empty() {
+                green.push((*line).clone());
+            } else {
+                walls_found += usize::from(*kind == fences::FenceKind::Wall);
+                panels_found += usize::from(*kind == fences::FenceKind::Panel);
+                real_walls.extend(placed);
+            }
+        }
+        let survey_land = country::Land {
+            roads: &roads,
+            houses: &outlines,
+            drives: &taken,
+            fences: &fence_list,
+            class: &land,
+            lake: &|_| false,
+            inside: &edge,
+            races: &races,
+            plants: &[],
+            orchards: &orchards,
+        };
+        let (real_hedges, hedges_dropped) = country::hedges(&survey_land, &green);
+        let wall_length: f64 = (real_walls.iter().flat_map(|h| h.points.windows(2)))
+            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+            .sum();
+        eprintln!(
+            "survey: {} of {} narrow raised lines not green; {walls_found} of them walls and {panels_found} panel fences ({} pieces, {:.1} km), the rest hedges as before",
+            not_green.len(),
+            hedges.len(),
+            real_walls.len(),
+            wall_length / 1000.0
         );
         let hedge_length: f64 = (real_hedges.iter().flat_map(|h| h.points.windows(2)))
             .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
@@ -2242,6 +2457,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             longest.1.1
         );
         generated = country::yield_to(generated, &real_hedges);
+        generated = country::yield_to(generated, &real_walls);
+        generated.extend(real_walls);
         generated.extend(real_hedges);
         let all_fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
         let tall: Vec<canopy::Crown> = (crowns.iter())
@@ -2433,6 +2650,21 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         plots.paths.len(),
         generated.len()
     );
+    let f = plots.followed;
+    eprintln!(
+        "borders along the photo, in pieces of about 3 m: {} dropped (the same hard ground both sides), {} moved onto the edge of lawn and hard ground, {} kept ({} of them a side unseen)",
+        f.dropped, f.moved, f.kept, f.unseen
+    );
+    eprintln!(
+        "farmyards the photo shows: {} (their buildings' plots: {} more farms); drives: {} where the photo shows them, {} by rule; front fences: {} gone and {} cut short where the photo shows the front paved ({:.0} m)",
+        plots.farmyards,
+        plots.yard_farms,
+        plots.photo_drives,
+        plots.drives.len() - plots.photo_drives,
+        gardens.fronts_dropped,
+        gardens.fronts_cut,
+        gardens.front_metres_dropped
+    );
     fence_list.extend(generated);
     let garages: std::collections::HashSet<usize> = plots.garages.iter().copied().collect();
     // The drives and paths on the map, and the gates.
@@ -2612,53 +2844,18 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
 
-    // The villages' ground at half a metre from the photo (`surfaces.rs`), on the
-    // full-detail chunks (written below).
+    // The villages' ground at half a metre: what the photo shows (read before the plots)
+    // on the full-detail chunks' village land, the rest by rule (`surfaces.rs`; written
+    // below).
     let village_layers = if ground.is_some() {
         let detail = |c: usize| chunks.on_index(c) && steps[c] == STEP_DETAIL;
-        let osm_houses = buildings.iter().map(|b| {
-            let p = &b.points;
-            let area = ((0..p.len())
-                .map(|i| p[i].0 * p[(i + 1) % p.len()].1 - p[(i + 1) % p.len()].0 * p[i].1))
-            .sum::<f64>()
-            .abs()
-                / 2.0;
-            let eaves = if b.levels > 0.0 {
-                b.levels * 2.8 + 0.5
-            } else if area < 30.0 {
-                2.5
-            } else {
-                6.0
-            };
-            surfaces::House {
-                ring: b.points.clone(),
-                eaves,
-                ridge: eaves + if area < 30.0 { 1.0 } else { 3.0 },
-                survey: false,
-            }
-        });
         let map = surfaces::Map {
-            centre: (frame.east, frame.north),
             lo,
             cells: (cells_x, cells_z),
             chunks: (chunks_x, chunks_z),
             detail: &detail,
             classes: &classes,
             lots: &lot_cells,
-            houses: survey_houses.into_iter().chain(osm_houses).collect(),
-            crowns: (crowns.iter())
-                .map(|c| (c.at, f64::from(c.radius), f64::from(c.height)))
-                .collect(),
-            hedges: (hedges.iter())
-                .map(|h| {
-                    (
-                        h.points.as_slice(),
-                        f64::from(h.width) / 2.0,
-                        f64::from(h.height),
-                    )
-                })
-                .collect(),
-            roads: &roads,
             drives: (drives.iter())
                 .map(|d| {
                     let class = match d.kind {
@@ -2669,8 +2866,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 })
                 .collect(),
             plots: &plots.plots,
+            before: std::mem::take(&mut lines_before),
+            after: lines_after(&fence_list, &drives, &plots.yard_cells),
         };
-        let layers = surfaces::layers(&map)?;
+        let layers = surfaces::layers(&map, &seen)?;
         let names = ["", "asphalt", "pavers", "gravel", "lawn", "soil"];
         eprintln!(
             "villages' ground (half-metre cells, seen + ruled): {}; the roofs' lean measured in {} of {} blocks, median ({:.3}, {:.3}) m per m",
@@ -2678,10 +2877,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 .map(|c| format!("{} {} + {}", names[c], layers.seen[c], layers.ruled[c]))
                 .collect::<Vec<_>>()
                 .join(", "),
-            layers.leans.0,
-            layers.leans.1,
-            layers.median_lean.0,
-            layers.median_lean.1
+            seen.blocks.0,
+            seen.blocks.1,
+            seen.median_lean.0,
+            seen.median_lean.1
         );
         layers.chunks
     } else {

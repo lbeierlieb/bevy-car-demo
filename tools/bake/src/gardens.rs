@@ -3,7 +3,10 @@
 //! trees are the survey's, `country.rs`), edged along the road by a low fence, wall or hedge
 //! `OFF_EDGE` off a sidewalk's edge or `OFF_ROAD` off a road's (a verge), from one side
 //! of the plot to the other, with a gap at the drive and a gate before the door, from
-//! which a paved path leads to the door. The rest of the plot is lawn too. Farms get a
+//! which a paved path leads to the door. The rest of the plot is lawn too. Where the
+//! aerial photo shows the front (`Map::ground`) it decides: no lawn and no bush where it
+//! shows hard ground (`plots::hard`), and the fence stands only along stretches seen as
+//! lawn behind it (`along_lawn`; a front unseen throughout keeps the rule). Farms get a
 //! gravel yard in front and no fence instead. None for a building tagged `garden=no`,
 //! and no fence where the map has a barrier already. Everything is hashed from the
 //! houses' ids, so every bake makes the same gardens.
@@ -13,8 +16,8 @@ use std::collections::HashMap;
 use crate::Point;
 use crate::fences::Fence;
 use crate::plots::{
-    CORNER_ROOM, DEEPEST, Drive, DriveIndex, GATE, Map, OFF_ROAD, Plots, ROOM, SHALLOWEST, STEP,
-    Span, front_style, thickness,
+    CORNER_ROOM, DEEPEST, Drive, DriveIndex, Frame, GATE, Map, OFF_ROAD, Plots, ROOM, SHALLOWEST,
+    STEP, Span, front_style, hard, thickness,
 };
 
 /// No fence where a mapped barrier is this near (m).
@@ -172,6 +175,11 @@ pub struct Gardens {
     pub lawn: Vec<Point>,
     pub yard: Vec<Point>,
     pub count: usize,
+    /// Front fences the photo took away (the front seen paved or gravel), wholly and in
+    /// part, and their metres.
+    pub fronts_dropped: usize,
+    pub fronts_cut: usize,
+    pub front_metres_dropped: f64,
 }
 
 /// The gardens of `plots`.
@@ -182,6 +190,9 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
         lawn: Vec::new(),
         yard: Vec::new(),
         count: 0,
+        fronts_dropped: 0,
+        fronts_cut: 0,
+        front_metres_dropped: 0.0,
     };
     // Every drive and path.
     let all: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
@@ -205,7 +216,10 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 let p = frame.at(s, d);
                 if plot.holds(p, 0.0) && map.road_at(p, 0.0, usize::MAX).is_none() {
                     if !plot.farm {
-                        made.lawn.push(p);
+                        // (Not where the photo shows hard ground: it stays as it is.)
+                        if !(map.ground)(p).is_some_and(hard) {
+                            made.lawn.push(p);
+                        }
                     } else if d < hd0 {
                         made.yard.push(p);
                     }
@@ -264,6 +278,20 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
         if run.len() >= FEWEST {
             runs.push(run);
         }
+        // Only along what the photo shows as lawn by the road: none where the front is
+        // paved or gravel (unseen points as the nearest seen; a front unseen throughout
+        // as by rule).
+        let before = runs.iter().map(Vec::len).sum::<usize>();
+        let runs = along_lawn(map, frame, hd0, runs);
+        let after = runs.iter().map(Vec::len).sum::<usize>();
+        if after < before {
+            made.front_metres_dropped += (before - after) as f64 * STEP;
+            if after == 0 {
+                made.fronts_dropped += 1;
+            } else {
+                made.fronts_cut += 1;
+            }
+        }
         for points in runs {
             made.fences.push(Fence {
                 way: 0,
@@ -285,7 +313,8 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 let at = frame.at(s, hd0 - t);
                 let clear = map.road_at(at, 0.8, usize::MAX).is_none()
                     && map.house_at(at, 0.8, |_| false).is_none()
-                    && !drives.near(&all, at, 1.2);
+                    && !drives.near(&all, at, 1.2)
+                    && !(map.ground)(at).is_some_and(hard);
                 if clear {
                     made.plants.push(Plant {
                         at,
@@ -298,6 +327,64 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
         }
     }
     made
+}
+
+/// What the photo shows behind a front fence's point, towards the house (up to `hd0`,
+/// its front): `Some(true)` hard ground, `Some(false)` lawn, `None` too little seen.
+fn behind(map: &Map, frame: &Frame, hd0: f64, p: Point) -> Option<bool> {
+    let (s, fd) = frame.local(p);
+    let (mut hard_seen, mut told) = (0usize, 0usize);
+    let mut d = fd + 0.5;
+    while d <= (fd + 3.0).min(hd0 - 0.3) {
+        for k in [-0.5, 0.0, 0.5] {
+            if let Some(c) = (map.ground)(frame.at(s + k, d)) {
+                told += 1;
+                hard_seen += usize::from(hard(c));
+            }
+        }
+        d += 0.5;
+    }
+    (told >= 4).then_some(hard_seen as f64 >= 0.6 * told as f64)
+}
+
+/// A front's fence runs, kept only where the photo shows lawn behind them (`behind`;
+/// an unseen point as the nearest seen within 3 m of it along the run, else kept; a
+/// front unseen throughout kept as it is), in runs of `FEWEST` points at least.
+fn along_lawn(map: &Map, frame: &Frame, hd0: f64, runs: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+    let labels: Vec<Vec<Option<bool>>> = (runs.iter())
+        .map(|run| run.iter().map(|&p| behind(map, frame, hd0, p)).collect())
+        .collect();
+    if labels.iter().flatten().all(Option::is_none) {
+        return runs;
+    }
+    let reach = (3.0 / STEP).round() as usize;
+    let mut out = Vec::new();
+    for (run, labels) in runs.into_iter().zip(labels) {
+        let hard_at = |i: usize| -> bool {
+            (0..=reach)
+                .find_map(|k| {
+                    let left = i.checked_sub(k).and_then(|j| labels[j]);
+                    let right = labels.get(i + k).copied().flatten();
+                    left.or(right)
+                })
+                .unwrap_or(false)
+        };
+        let mut piece = Vec::new();
+        for (i, p) in run.into_iter().enumerate() {
+            if hard_at(i) {
+                if piece.len() >= FEWEST {
+                    out.push(std::mem::take(&mut piece));
+                }
+                piece.clear();
+            } else {
+                piece.push(p);
+            }
+        }
+        if piece.len() >= FEWEST {
+            out.push(piece);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
