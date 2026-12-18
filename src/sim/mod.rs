@@ -711,11 +711,15 @@ mod tests {
                     throttle: 1.0,
                     ..default()
                 };
-                // Unsteered, the quick ones are off the road soon after.
-                run(&mut car, &terrain, 3.0);
-                let speed = car.forward_speed();
+                // Unsteered, the quick ones are off the road soon after (and may hit something
+                // there): the fastest it went.
+                let mut speed = f32::NEG_INFINITY;
+                for _ in 0..30 {
+                    run(&mut car, &terrain, 0.1);
+                    speed = speed.max(car.forward_speed());
+                }
                 println!(
-                    "{name}: {mass:.0} kg, {:.0} % front, {speed:.1} m/s after 3 s",
+                    "{name}: {mass:.0} kg, {:.0} % front, {speed:.1} m/s at most in 3 s",
                     front * 100.0
                 );
                 assert!(speed > 6.0, "{name}: {speed} m/s");
