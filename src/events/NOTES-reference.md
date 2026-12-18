@@ -151,8 +151,9 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
     target is kept on the road (`road_at`).
   - **Round a car standing in the road**: once a car in its way has stood `STOOD`, a bot
     swings out slowly (`SWING_SPEED`) if two arcs `SWING` times as wide as its lock
-    turns, from where it is and how it faces (`Brain::facing`), clear it. Nearer than
-    that it backs off straight (`Recovery::Reverse::back_to`) as far as it takes and
+    turns, from where it is and how it faces (`Brain::facing`), clear it (or would, but
+    for `SHORT_LEAST`: standing there it waited, then backed out at lock into a house).
+    Nearer than that it backs off straight (`Recovery::Reverse::back_to`) as far as it takes and
     `SHORT_MORE` farther, keeping `BEHIND_GAP` from a car behind (any reversing stops
     short of one, `Brain::behind`). Past a standing car the offset and pursuit point may
     use the verge (`Brain::verge`, `VERGE` past the room, never past houses, trees,
