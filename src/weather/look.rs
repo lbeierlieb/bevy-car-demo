@@ -42,6 +42,8 @@ impl Default for Shown {
 
 /// How long the shown weather takes to come most of the way to a jump (s).
 const EASE: f32 = 1.5;
+/// How far the told weather moves (cover, rain or fog) before it's shown.
+const STEP: f32 = 0.004;
 
 /// Follows the told weather (or the held one; fair weather in a shop's scene).
 fn follow(
@@ -70,6 +72,18 @@ fn follow(
         if (v - b).abs() < 1e-4 { b } else { v }
     };
     let was = shown.0;
+    // The weather drifts a little every frame: taken up once it's moved a step, so the
+    // sky's and the water's materials aren't written every frame for it.
+    let moved = [
+        (was.cover, wanted.cover),
+        (was.rain, wanted.rain),
+        (was.fog, wanted.fog),
+    ]
+    .iter()
+    .any(|(a, b)| (a - b).abs() >= STEP);
+    if !moved {
+        return;
+    }
     let next = Conditions {
         cover: eased(was.cover, wanted.cover),
         rain: eased(was.rain, wanted.rain),
