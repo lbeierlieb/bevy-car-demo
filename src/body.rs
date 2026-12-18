@@ -18,7 +18,7 @@
 
 use crate::maths;
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
 use crate::items::Panel;
@@ -360,8 +360,21 @@ impl Builder {
         }
     }
 
+    /// How many triangles it holds.
+    pub(crate) fn triangles(&self) -> usize {
+        self.positions.len() / 3
+    }
+
+    /// `other`'s triangles after these.
+    pub(crate) fn extend(&mut self, other: &Builder) {
+        self.positions.extend_from_slice(&other.positions);
+        self.normals.extend_from_slice(&other.normals);
+        self.colors.extend_from_slice(&other.colors);
+    }
+
+    /// The mesh, its lists moved in as they are (no index list: every vertex is its
+    /// triangle's own, in order).
     pub(crate) fn build(self) -> Mesh {
-        let indices = (0..self.positions.len() as u32).collect();
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
@@ -369,7 +382,6 @@ impl Builder {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(indices))
     }
 }
 
@@ -463,6 +475,20 @@ impl Body {
     /// none until the game has it.
     pub fn mesh(&self, dress: &Dress) -> Option<Mesh> {
         Model::get(self.model).map(|model| model.mesh(dress))
+    }
+
+    /// The body in `dress` with what's under it (`mechanicals::underside`) as one mesh,
+    /// built straight into its lists, each made once at its size, the body's triangles
+    /// first; and whether the body is in it (none until the game has its model).
+    pub(crate) fn shell(&self, dress: &Dress, under: &Builder) -> (Mesh, bool) {
+        let model = Model::get(self.model);
+        let body = model.as_ref().map_or(0, |model| model.triangles(dress));
+        let mut builder = Builder::with_capacity(body + under.triangles());
+        if let Some(model) = &model {
+            model.fill(dress, &mut builder);
+        }
+        builder.extend(under);
+        (builder.build(), model.is_some())
     }
 
     /// The lamps' lenses in the design frame, a little proud of the body's, to draw them

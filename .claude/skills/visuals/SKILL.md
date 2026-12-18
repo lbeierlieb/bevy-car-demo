@@ -323,10 +323,14 @@ chase view. Knobs at the top of the file.
   made and uploaded all their meshes in one frame.
 - A car's body and what's under it (`mechanicals`) are one mesh (`Shared::shells`, the
   same material and place), cached by `Dress::key` and `mechanicals::key`, so each new
-  paint of a model is a new mesh (the undersides are kept on the CPU to go with them);
-  `Model::mesh` makes its tones' colours linear once per piece and reserves its room once
-  (`a_models_mesh_is_its_triangles_one_by_one` holds it to the bit). Spans: "car meshes:
-  …".
+  paint of a model is a new mesh (the undersides are kept on the CPU, as their
+  triangles' lists, to go with them). `Body::shell` builds it straight into one set of
+  lists, each made once at its size, body then underside, moved into the mesh as they
+  are; no merging of meshes (`a_shell_is_its_body_then_its_underside`). `Model::mesh`
+  (`Model::fill`) makes its tones' colours linear once per piece
+  (`a_models_mesh_is_its_triangles_one_by_one` holds it to the bit). `body::Builder`'s
+  meshes have no index list (every vertex its triangle's own). What a shell and an
+  underside cost: the ignored `car_shell_costs`. Spans: "car meshes: …".
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
   writes nothing a frame.
 - Every mesh of a car (a rig's too) and of the traffic lights is drawn only to a little

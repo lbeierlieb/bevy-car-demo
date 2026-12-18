@@ -176,8 +176,9 @@ impl Frame<'_> {
     }
 }
 
-/// What's under `chassis`' body when it's built of `car` (its tree).
-pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
+/// What's under `chassis`' body when it's built of `car` (its tree): the lists of its
+/// triangles, built into one mesh with the body (`Body::shell`).
+pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Builder {
     let mut b = Builder::default();
     // The wheels where the car's subframes put them (the drive shafts reach out to them).
     let frame = Frame {
@@ -193,7 +194,7 @@ pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
     let rear = crate::items::rear_engine(catalogue, car).is_some()
         || chassis.bay.engine_at > chassis.wheelbase;
     underneath(&mut b, &frame, chassis, exhaust, rear);
-    b.build()
+    b
 }
 
 /// The bay `car`'s engine sits in (an engine subframe's, or the chassis' own) and what
@@ -1193,6 +1194,10 @@ const UNDER_TIP: f32 = 0.06;
 mod tests {
     use super::*;
 
+    fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
+        underside(catalogue, chassis, car).build()
+    }
+
     fn triangles(mesh: &Mesh) -> usize {
         mesh.count_vertices() / 3
     }
@@ -1241,7 +1246,7 @@ mod tests {
                     *item = None;
                 }
             }
-            assert!(triangles(&super::mesh(&catalogue, chassis, &stripped)) < count);
+            assert!(triangles(&self::mesh(&catalogue, chassis, &stripped)) < count);
             assert_ne!(key(&stripped), key(&trim.car));
         }
         // A turbo shows.
@@ -1455,7 +1460,7 @@ mod tests {
                 seen.push(count);
                 if made.mounts {
                     let empty = with_manifold(&catalogue, &trim.car, &made.id, None);
-                    let bare = triangles(&super::mesh(&catalogue, chassis, &empty));
+                    let bare = triangles(&self::mesh(&catalogue, chassis, &empty));
                     assert!(bare < count, "{}: {bare} {count}", made.id);
                 }
             }
@@ -1505,5 +1510,92 @@ mod tests {
         println!("ahead {stock_front} → {mid_front}, behind {stock_back} → {mid_back}");
         assert!(mid_front < stock_front / 2, "{mid_front} {stock_front}");
         assert!(mid_back > stock_back + 300, "{mid_back} {stock_back}");
+    }
+
+    /// A car's shell (`Body::shell`) is its body's mesh with its underside's after it,
+    /// to the bit, as merging the two meshes gave; with neither model, its underside.
+    #[test]
+    fn a_shell_is_its_body_then_its_underside() {
+        let catalogue = crate::catalogue::builtin();
+        let same = |a: &Mesh, b: &Mesh, what: &str| {
+            assert_eq!(a.count_vertices(), b.count_vertices(), "{what}");
+            for attribute in [
+                Mesh::ATTRIBUTE_POSITION,
+                Mesh::ATTRIBUTE_NORMAL,
+                Mesh::ATTRIBUTE_COLOR,
+            ] {
+                let bytes = |m: &Mesh| m.attribute(attribute).map(|a| a.get_bytes().to_vec());
+                assert!(bytes(a) == bytes(b), "{what}: {}", attribute.name);
+            }
+            assert_eq!(a.indices(), b.indices(), "{what}");
+        };
+        for trim in &catalogue.trims {
+            let Does::Chassis(c) = trim.car.def(&catalogue).does else {
+                panic!("not a car");
+            };
+            let chassis = &catalogue.chassis[c];
+            let dress = crate::items::dress(&catalogue, &trim.car);
+            let under = underside(&catalogue, chassis, &trim.car);
+            let (shell, drawn) = chassis.body.shell(&dress, &under);
+            assert!(drawn, "{}", trim.name);
+            let mut merged = chassis.body.mesh(&dress).unwrap();
+            merged.merge(&under.build()).unwrap();
+            same(&shell, &merged, &trim.name);
+        }
+        let mut body = catalogue.chassis[0].body.clone();
+        body.model ^= 1;
+        let car = &catalogue.trims[0].car;
+        let under = underside(&catalogue, &catalogue.chassis[0], car);
+        let (shell, drawn) = body.shell(&crate::items::dress(&catalogue, car), &under);
+        assert!(!drawn);
+        same(&shell, &under.build(), "no model");
+    }
+
+    /// What building a car's shell (`Body::shell`) and its underside take, a car on
+    /// average over the stock cars (the shell's time the median of 20 builds):
+    /// `cargo test --profile release-dev car_shell_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn car_shell_costs() {
+        use crate::terrain::memory::measure;
+        let catalogue = crate::catalogue::builtin();
+        let (mut allocs, mut bytes, mut peak, mut seconds) = (0, 0, 0, 0.0);
+        let mut unders = (0, 0);
+        for trim in &catalogue.trims {
+            let Does::Chassis(c) = trim.car.def(&catalogue).does else {
+                panic!("not a car");
+            };
+            let chassis = &catalogue.chassis[c];
+            let dress = crate::items::dress(&catalogue, &trim.car);
+            let (under, took) = measure(|| underside(&catalogue, chassis, &trim.car));
+            unders = (unders.0 + took.allocs, unders.1 + took.allocated);
+            // The first build reads the model.
+            std::hint::black_box(chassis.body.shell(&dress, &under));
+            let mut times = Vec::new();
+            for round in 0..20 {
+                let (shell, took) = measure(|| chassis.body.shell(&dress, &under));
+                std::hint::black_box(shell);
+                times.push(took.seconds);
+                if round == 0 {
+                    allocs += took.allocs;
+                    bytes += took.allocated;
+                    peak = peak.max(took.peak);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            seconds += times[10];
+        }
+        let n = catalogue.trims.len() as f64;
+        println!(
+            "{} stock cars, a shell: {:.1} allocations, {:.0} KB, {:.3} ms (the heap's peak \
+             {:.0} KB at most); an underside: {:.1} allocations, {:.0} KB",
+            catalogue.trims.len(),
+            allocs as f64 / n,
+            bytes as f64 / n / 1e3,
+            seconds / n * 1e3,
+            peak as f64 / 1e3,
+            unders.0 as f64 / n,
+            unders.1 as f64 / n / 1e3,
+        );
     }
 }

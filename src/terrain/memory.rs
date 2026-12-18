@@ -1,6 +1,6 @@
 //! What the map takes in memory, measured (tests only): a counting allocator over the
 //! system's (counting only while a measurement runs, so other tests pay one load per
-//! allocation), and the ignored `map_memory`, which prints what reading Gerach's file and
+//! allocation; also how many allocations and their bytes, a `realloc` one of its new size), and the ignored `map_memory`, which prints what reading Gerach's file and
 //! what's built from it hold and their peaks, and how long each takes. Run it alone:
 //! `cargo test --profile release-dev map_memory -- --ignored --nocapture`.
 
@@ -14,11 +14,21 @@ struct Counting;
 static ON: AtomicBool = AtomicBool::new(false);
 static NOW: AtomicIsize = AtomicIsize::new(0);
 static PEAK: AtomicIsize = AtomicIsize::new(0);
+static ALLOCS: AtomicIsize = AtomicIsize::new(0);
+static ALLOCATED: AtomicIsize = AtomicIsize::new(0);
 
 fn count(change: isize) {
     if ON.load(Relaxed) {
         let now = NOW.fetch_add(change, Relaxed) + change;
         PEAK.fetch_max(now, Relaxed);
+    }
+}
+
+/// An allocation (or a `realloc`) of `size` bytes.
+fn allocated(size: usize) {
+    if ON.load(Relaxed) {
+        ALLOCS.fetch_add(1, Relaxed);
+        ALLOCATED.fetch_add(size as isize, Relaxed);
     }
 }
 
@@ -28,6 +38,7 @@ unsafe impl GlobalAlloc for Counting {
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
             count(layout.size() as isize);
+            allocated(layout.size());
         }
         p
     }
@@ -36,6 +47,7 @@ unsafe impl GlobalAlloc for Counting {
         let p = unsafe { System.alloc_zeroed(layout) };
         if !p.is_null() {
             count(layout.size() as isize);
+            allocated(layout.size());
         }
         p
     }
@@ -49,6 +61,7 @@ unsafe impl GlobalAlloc for Counting {
         let q = unsafe { System.realloc(p, layout, size) };
         if !q.is_null() {
             count(size as isize - layout.size() as isize);
+            allocated(size);
         }
         q
     }
@@ -58,10 +71,12 @@ unsafe impl GlobalAlloc for Counting {
 static COUNTING: Counting = Counting;
 
 /// What a measured call took: the heap it left held, its peak over where it began
-/// (bytes) and its time (s).
+/// (bytes), its allocations and their bytes, and its time (s).
 pub(crate) struct Took {
     pub held: isize,
     pub peak: isize,
+    pub allocs: isize,
+    pub allocated: isize,
     pub seconds: f64,
 }
 
@@ -70,6 +85,8 @@ pub(crate) struct Took {
 pub(crate) fn measure<T>(f: impl FnOnce() -> T) -> (T, Took) {
     NOW.store(0, Relaxed);
     PEAK.store(0, Relaxed);
+    ALLOCS.store(0, Relaxed);
+    ALLOCATED.store(0, Relaxed);
     ON.store(true, Relaxed);
     let start = std::time::Instant::now();
     let value = f();
@@ -78,6 +95,8 @@ pub(crate) fn measure<T>(f: impl FnOnce() -> T) -> (T, Took) {
     let took = Took {
         held: NOW.load(Relaxed),
         peak: PEAK.load(Relaxed),
+        allocs: ALLOCS.load(Relaxed),
+        allocated: ALLOCATED.load(Relaxed),
         seconds,
     };
     (value, took)

@@ -176,7 +176,8 @@ they're on. **Until the game has the model, the body isn't drawn** (no stand-in,
 decision); the wheels and mechanicals are, and `visuals` draws the car again when it
 comes. A model is flat shaded unless its file gives a smoothing angle (see "Smooth
 shading" in `tools/models/CLAUDE.md`). `mechanicals.rs` draws what's under the body from
-the tree as a second mesh.
+the tree (`mechanicals::underside`: the triangles' lists, which `Body::shell` puts after
+the body's in one mesh).
 Read the reference's "The body in pieces" before changing either file.
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)

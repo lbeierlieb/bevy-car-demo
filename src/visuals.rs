@@ -243,8 +243,8 @@ struct Shared {
     /// underside's `mechanicals::key`.
     shells: HashMap<(u64, usize, Option<u64>, u64), Handle<Mesh>>,
     /// What's under each body (see `mechanicals`), made once per chassis and tree, kept
-    /// to go with each body.
-    unders: HashMap<(u64, usize, u64), Mesh>,
+    /// (its triangles' lists) to go with each body.
+    unders: HashMap<(u64, usize, u64), crate::body::Builder>,
     /// Each chassis' lamp lenses, one mesh (`night::lenses_mesh`, lit by `night`).
     lamps: HashMap<(u64, usize), Handle<Mesh>>,
     /// Rigs' bodies by model and paint, and their lamp lenses by model.
@@ -441,13 +441,12 @@ fn add_car_meshes(
             None => {
                 let under = shared.unders.entry(under_key).or_insert_with(|| {
                     let _span = crate::profile_span!("car meshes: an underside");
-                    crate::mechanicals::mesh(&build.catalogue, build.chassis(), &looks.car)
+                    crate::mechanicals::underside(&build.catalogue, build.chassis(), &looks.car)
                 });
-                let body = {
+                let (shell, drawn) = {
                     let _span = crate::profile_span!("car meshes: a body");
-                    build.chassis().body.mesh(&dress)
+                    build.chassis().body.shell(&dress, under)
                 };
-                let drawn = body.is_some();
                 let key = (
                     shell_key.0,
                     shell_key.1,
@@ -455,17 +454,7 @@ fn add_car_meshes(
                     shell_key.3,
                 );
                 let shell = (shared.shells.entry(key))
-                    .or_insert_with(|| {
-                        let shell = match body {
-                            Some(mut body) => {
-                                (body.merge(under))
-                                    .expect("a body's attributes are its underside's");
-                                body
-                            }
-                            None => under.clone(),
-                        };
-                        meshes.add(shell)
-                    })
+                    .or_insert_with(|| meshes.add(shell))
                     .clone();
                 (shell, drawn)
             }

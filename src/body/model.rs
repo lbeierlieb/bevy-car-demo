@@ -279,8 +279,19 @@ impl Model {
     }
 
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
-        let triangles = (self.dressed(dress)).map(|(p, _)| p.triangles.len()).sum();
-        let mut builder = Builder::with_capacity(triangles);
+        let mut builder = Builder::with_capacity(self.triangles(dress));
+        self.fill(dress, &mut builder);
+        builder.build()
+    }
+
+    /// How many triangles its pieces in `dress` have (at most what `fill` adds: it drops
+    /// degenerate ones).
+    pub(crate) fn triangles(&self, dress: &Dress) -> usize {
+        (self.dressed(dress)).map(|(p, _)| p.triangles.len()).sum()
+    }
+
+    /// Its pieces in `dress` into `builder`.
+    pub(crate) fn fill(&self, dress: &Dress, builder: &mut Builder) {
         for (piece, paint) in self.dressed(dress) {
             // Each tone's colour in this paint, made linear once.
             let tones: [[f32; 4]; TONES] =
@@ -289,7 +300,6 @@ impl Model {
                 builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
             }
         }
-        builder.build()
     }
 
     /// The lamps' lenses a little proud of the body's (for `Body::lamps`): the head
