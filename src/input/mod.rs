@@ -1287,11 +1287,12 @@ fn read_wheel(
     mut wheel: ResMut<WheelInput>,
     mut spare: Local<Vec<Action>>,
 ) {
-    // While a menu has the focus, keys and buttons only work the menu: nothing of theirs
-    // reaches the driving, not even a pedal bound to a key. Axes go on (a held brake
-    // pedal must stay held, a wheel keeps steering), and so do the shifter's gates (where
-    // the lever is).
-    let in_menu = menu.is_some_and(|menu| menu.active);
+    // While a menu or any text field (the chat's) has the focus, keys and buttons only
+    // work that: nothing of theirs reaches the driving, not even a pedal bound to a key.
+    // This runs before `ui::ShieldPlugin` clears the keys, so it must check itself. Axes
+    // go on (a held brake pedal must stay held, a wheel keeps steering), and so do the
+    // shifter's gates (where the lever is).
+    let in_menu = menu.is_some_and(|menu| menu.active || menu.text);
     let value = |action| {
         value_of(&config, &gamepads, action, |b| {
             !in_menu || b.input.is_axis()
@@ -1881,6 +1882,14 @@ mod tests {
         world.insert_resource(crate::menu::nav::MenuFocus {
             active: true,
             text: false,
+        });
+        world.run_system_once(read_wheel).unwrap();
+        let wheel = world.resource::<WheelInput>();
+        assert_eq!((wheel.throttle, wheel.steer_keys), (None, 0.0));
+        // Nor while typing in a text field outside the menus (the chat's).
+        world.insert_resource(crate::menu::nav::MenuFocus {
+            active: false,
+            text: true,
         });
         world.run_system_once(read_wheel).unwrap();
         let wheel = world.resource::<WheelInput>();

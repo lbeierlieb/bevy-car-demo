@@ -123,6 +123,9 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   the server, the prediction's replays and `Car::drive` only apply it. AI and test
   drivers set `DriverInput` directly. Without a car what's asked for goes through
   unfiltered.
+- **Typing holds keys back**: `read_wheel` runs before `ui::ShieldPlugin` clears the
+  keys, so it drops every key and button itself while a menu or any text field has the
+  focus (`menu::nav::MenuFocus`'s `active` or `text`: the chat's field is in no menu).
 - **Which inputs count as keys**: a pedal is "on keys" unless its input is a connected
   analogue one (`Input::is_digital`: a key or a button, but not an axis and not a pad's
   `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons).
