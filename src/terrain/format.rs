@@ -35,6 +35,28 @@ pub mod tint {
     pub const GREEN: f64 = 128.0;
 }
 
+/// The villages' ground at half a metre (the bake's `surfaces.rs` writes it from the aerial
+/// photo, the game drives on it: `Terrain::village_surface`): a full-detail chunk with
+/// village land on it has a layer of `SUB` × `SUB` cells per grid cell, a class each (a
+/// nibble, two a byte: the even x in the low one; rows along x).
+pub mod village {
+    /// Layer cells per grid cell side (0.5 m on a 2 m grid).
+    pub const SUB: usize = 4;
+    /// Not the villages' ground: the grid cell's land use decides.
+    pub const NONE: u8 = 0;
+    /// Asphalt or concrete: yards, forecourts.
+    pub const ASPHALT: u8 = 1;
+    /// Paving stones, setts, slabs.
+    pub const PAVERS: u8 = 2;
+    pub const GRAVEL: u8 = 3;
+    /// Lawn and what grows low (beds' plants, under the trees).
+    pub const LAWN: u8 = 4;
+    /// Bare earth: beds, vegetable gardens, trodden yards.
+    pub const SOIL: u8 = 5;
+    /// How many classes there are (`NONE` included).
+    pub const COUNT: u8 = 6;
+}
+
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the
 /// game lays its lanes out by it (`lanes.rs`).
 pub mod motorway {

@@ -1622,7 +1622,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
     // The survey's buildings (`lod2.rs`, boiled down once per tile and cached) give the
     // map's buildings their real shapes (`shapes.rs`); Bavaria's only.
-    let (mut shapes, unmatched) = if matches!(region, Region::Bavaria) {
+    let (mut shapes, unmatched, survey_houses) = if matches!(region, Region::Bavaria) {
         let survey = lod2::buildings(&lod2::tiles(&survey::reach(&chunks, &frame, 0.0)))?;
         let pieces: Vec<(u64, &[Point])> = (buildings.iter())
             .map(|b| (building_id(b.source), b.points.as_slice()))
@@ -1644,10 +1644,31 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             counts.merged,
             counts.thin
         );
-        (shapes, unmatched)
+        // Every survey building's footprints with its eaves' and ridge's heights, for the
+        // villages' ground (`surfaces.rs`: what hides it in the photo).
+        let (east, north) = (frame.east, frame.north);
+        let survey_houses: Vec<surfaces::House> = (survey.iter())
+            .flat_map(|b| {
+                let ground = b.ground();
+                let (low, high) = (b.roofs.iter().flat_map(|s| &s.rings).flatten())
+                    .fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+                        (lo.min(p[2]), hi.max(p[2]))
+                    });
+                (b.grounds.iter())
+                    .filter_map(|g| g.rings.first())
+                    .filter(move |r| r.len() >= 3 && low <= high)
+                    .map(move |r| surfaces::House {
+                        ring: r.iter().map(|p| (p[0] - east, north - p[1])).collect(),
+                        eaves: (low - ground).max(0.0),
+                        ridge: (high - ground).max(0.0),
+                        survey: true,
+                    })
+            })
+            .collect();
+        (shapes, unmatched, survey_houses)
     } else {
         eprintln!("no 3D buildings for {region:?}: every house is its fitted box");
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
     };
     // The survey's trees, bushes and hedges (`canopy.rs`, boiled down once per tile and
     // cached; the map's houses masked), on the map's chunks, in local metres; Bavaria's
@@ -2399,32 +2420,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
         }
     }
-    // The villages' ground from the photo, an experiment (`surfaces.rs`).
-    if let (Ok(spec), true) = (std::env::var("BAKE_SURFACES"), ground.is_some()) {
-        let map = surfaces::Map {
-            centre: (frame.east, frame.north),
-            lo,
-            cells: (cells_x, cells_z),
-            houses: (outlines.iter().copied())
-                .chain(
-                    (shapes.iter().flat_map(|s| &s.parts))
-                        .flat_map(|p| p.footprint.iter().take(1))
-                        .chain(unmatched.iter())
-                        .map(Vec::as_slice),
-                )
-                .collect(),
-            crowns: (crowns.iter())
-                .map(|c| (c.at, f64::from(c.radius)))
-                .collect(),
-            hedges: (hedges.iter())
-                .map(|h| (h.points.as_slice(), f64::from(h.width) / 2.0))
-                .collect(),
-            roads: &roads,
-            drives: plots.drives.iter().chain(&plots.paths).collect(),
-            plots: &plots.plots,
-        };
-        surfaces::experiment(&map, &mut classes, &spec)?;
-    }
     eprintln!(
         "{} plots ({} farms), {} borders, {} drives ({} plots keep a mapped driveway), {} small buildings made garages; {} front gardens, {} plants, {} paths to doors; {} fences and hedges in all",
         plots.plots.len(),
@@ -2616,6 +2611,82 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             refine(point, water::reach(road.width) + 4.0, STEP_DETAIL);
         }
     }
+
+    // The villages' ground at half a metre from the photo (`surfaces.rs`), on the
+    // full-detail chunks (written below).
+    let village_layers = if ground.is_some() {
+        let detail = |c: usize| chunks.on_index(c) && steps[c] == STEP_DETAIL;
+        let osm_houses = buildings.iter().map(|b| {
+            let p = &b.points;
+            let area = ((0..p.len())
+                .map(|i| p[i].0 * p[(i + 1) % p.len()].1 - p[(i + 1) % p.len()].0 * p[i].1))
+            .sum::<f64>()
+            .abs()
+                / 2.0;
+            let eaves = if b.levels > 0.0 {
+                b.levels * 2.8 + 0.5
+            } else if area < 30.0 {
+                2.5
+            } else {
+                6.0
+            };
+            surfaces::House {
+                ring: b.points.clone(),
+                eaves,
+                ridge: eaves + if area < 30.0 { 1.0 } else { 3.0 },
+                survey: false,
+            }
+        });
+        let map = surfaces::Map {
+            centre: (frame.east, frame.north),
+            lo,
+            cells: (cells_x, cells_z),
+            chunks: (chunks_x, chunks_z),
+            detail: &detail,
+            classes: &classes,
+            lots: &lot_cells,
+            houses: survey_houses.into_iter().chain(osm_houses).collect(),
+            crowns: (crowns.iter())
+                .map(|c| (c.at, f64::from(c.radius), f64::from(c.height)))
+                .collect(),
+            hedges: (hedges.iter())
+                .map(|h| {
+                    (
+                        h.points.as_slice(),
+                        f64::from(h.width) / 2.0,
+                        f64::from(h.height),
+                    )
+                })
+                .collect(),
+            roads: &roads,
+            drives: (drives.iter())
+                .map(|d| {
+                    let class = match d.kind {
+                        plots::DriveKind::Concrete => format::village::ASPHALT,
+                        _ => format::village::PAVERS,
+                    };
+                    (d.corners(), class)
+                })
+                .collect(),
+            plots: &plots.plots,
+        };
+        let layers = surfaces::layers(&map)?;
+        let names = ["", "asphalt", "pavers", "gravel", "lawn", "soil"];
+        eprintln!(
+            "villages' ground (half-metre cells, seen + ruled): {}; the roofs' lean measured in {} of {} blocks, median ({:.3}, {:.3}) m per m",
+            (1..names.len())
+                .map(|c| format!("{} {} + {}", names[c], layers.seen[c], layers.ruled[c]))
+                .collect::<Vec<_>>()
+                .join(", "),
+            layers.leans.0,
+            layers.leans.1,
+            layers.median_lean.0,
+            layers.median_lean.1
+        );
+        layers.chunks
+    } else {
+        Default::default()
+    };
 
     // The survey's trees checked again now the land is as the game reads it (and the
     // lakes are known), and its bushes in the open country (after the lawns and yards).
@@ -2946,7 +3017,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // at its step: (chunk cells / step)² brightness i8 (sixteenths of a stop over its
     // class's mean in the aerial photo), then as many greenness i8 (128ths over its
     // class's mean); a coarse cell's the mean of its block's cells of its class; 0 where
-    // the photo has nothing or the class isn't tinted.
+    // the photo has nothing or the class isn't tinted,
+    // then per chunk on the map (as the tint) whether it has a layer of the villages'
+    // ground u8 (0 or 1; `surfaces.rs`, `format::village`) and if so its (chunk cells ·
+    // `SUB`)² cells, two a byte (the even x in the low nibble), rows along x.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -2977,7 +3051,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&46u32.to_le_bytes());
+    put(&47u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3377,6 +3451,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
     put(&tint_bytes);
     eprintln!("the ground's tint: {} KiB raw", tint_bytes.len() / 1024);
+    // The villages' ground's layers.
+    let mut layer_bytes = Vec::new();
+    for c in (0..chunks_x * chunks_z).filter(|&c| chunks.on_index(c)) {
+        match village_layers.get(&c) {
+            Some(layer) => {
+                layer_bytes.push(1);
+                layer_bytes.extend_from_slice(layer);
+            }
+            None => layer_bytes.push(0),
+        }
+    }
+    put(&layer_bytes);
+    eprintln!(
+        "the villages' ground: {} layers, {} KiB raw, {} KiB deflated alone",
+        village_layers.len(),
+        layer_bytes.len() / 1024,
+        miniz_oxide::deflate::compress_to_vec_zlib(&layer_bytes, 8).len() / 1024
+    );
     eprintln!(
         "{} building shapes ({} parts, {} faces): {} KiB raw",
         shapes.len(),
