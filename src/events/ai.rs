@@ -1725,7 +1725,7 @@ const BLOCKED_ASIDE: f32 = 1.0;
 const BACK_OFF: f32 = 1.5;
 /// Too near a standing car to swing out round it (by more than `SHORT_LEAST`, m), it backs
 /// off straight as far as it takes and this much farther (m), keeping `BEHIND_GAP` (m)
-/// from a car behind it.
+/// from a car behind it; by less it swings out all the same (the arcs have room to spare).
 const SHORT_LEAST: f32 = 0.3;
 const SHORT_MORE: f32 = 0.5;
 const BEHIND_GAP: f32 = 1.5;
@@ -2582,7 +2582,7 @@ impl Brain {
                 let across = (clear - (my_left - seen.left).abs()).max(0.0);
                 let cos = ((1.0 + cos_phi - across / r) / 2.0).clamp(-1.0, 1.0);
                 let need = (r * (2.0 * (1.0 - cos * cos).sqrt() - sin_phi)).max(0.0);
-                if gap > need {
+                if gap > need - SHORT_LEAST {
                     most = most.min(SWING_SPEED);
                     continue;
                 }
