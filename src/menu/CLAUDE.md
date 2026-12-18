@@ -133,4 +133,7 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   counts as a cut for motion blur (`skip_cuts` looks only at the camera's place and
   turn) or smears. The driver's view never widens. On by default at
   `camera::SPEED_FOV` (user's decision).
+- The bindings screen ("Bindings of …") holds the profile's settings beside its keys:
+  the throttle by gear, the curves, the stick's screen and the countersteer help's
+  switch (see "Keys and buttons" in `src/input/CLAUDE.md`).
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.

@@ -1768,6 +1768,7 @@ impl DriverInput {
             steer: wheel.steer,
             stick: wheel.stick,
             steer_keys: wheel.steer_keys,
+            countersteer_help: wheel.countersteer_help,
             throttle: wheel.throttle.unwrap_or(0.0) * most,
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,

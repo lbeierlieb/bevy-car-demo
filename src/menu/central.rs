@@ -928,6 +928,17 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
     if kit::submenu_with(ui, Screen::StickSteering.title(), &shown).clicked() {
         go = Some(Screen::StickSteering);
     }
+    kit::toggle(
+        ui,
+        "Countersteer help",
+        &mut config.profile_mut().countersteer_help,
+    );
+    kit::note(
+        ui,
+        "Keys or a stick steered against a slide turn the wheels just far enough to \
+         steady the car, so it doesn't swing the other way. Hold on and it turns that \
+         way as usual. Never for a wheel.",
+    );
     go
 }
 

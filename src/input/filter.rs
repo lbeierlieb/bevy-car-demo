@@ -7,7 +7,8 @@
 //! Keys and buttons: gas and brake ramp in (`KEY_GAS_RISE`), steering turns gradually,
 //! slower the faster the car goes, and the front wheels stay within the slip window
 //! (`key_window`). A pad's stick steers by the profile's `StickSteering`, within the
-//! grip. A wheel and analogue pedals go through as they are.
+//! grip. Both, with the profile's countersteer help, steady a slide (`HELP_SLIP`). A
+//! wheel and analogue pedals go through as they are.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -49,6 +50,23 @@ pub const KEY_FREE_SLIP: f32 = 0.25;
 /// every m/s less): standing, the way it goes means nothing, and at walking pace it goes
 /// where the wheels point anyway.
 pub const KEY_WINDOW_SPEED: f32 = 3.0;
+
+/// Countersteer help (`Asked::countersteer_help`, a profile's option, on by default; user's
+/// decision): with keys or a stick held while the rear slides past its grip, the front
+/// wheels go not to the slip window's edge but to where they steady the car
+/// (`steadying`): where the front axle goes, less `HELP_YAW` times the yaw rate beyond the
+/// path's own turning. At the edge a countersteer asks the front tires' peak force out of
+/// the slide, which stops the yaw hard and throws the car the other way. The rear slides
+/// past its grip from `HELP_SLIP`'s first share of the rear tires' peak slip angle, the
+/// help in full from its second, so normal cornering, under the rear's peak, is as without
+/// it; held on once the slide is over, the key turns the car as usual.
+pub const HELP_SLIP: (f32, f32) = (0.7, 1.2);
+/// The front tires' slip angle asked for, per rad/s of yaw rate beyond the path's (s).
+pub const HELP_YAW: f32 = 0.15;
+/// The help also comes in as the car turns the way steered faster than its path does
+/// (rad/s of yaw beyond the path's, from none to all of it): a key held on after a catch,
+/// the car swinging back is steadied, not thrown.
+pub const HELP_SWING: (f32, f32) = (0.25, 0.5);
 
 /// A profile's stick steering (any steering axis but a wheel's): a push turns the front
 /// wheels from straight ahead (no push) to where the front tires sit at their peak slip
@@ -118,6 +136,9 @@ pub struct Asked {
     /// Gas and brake come from keys or buttons: they ramp.
     pub throttle_keys: bool,
     pub brake_keys: bool,
+    /// Keys or a stick steer a sliding car where it steadies (`HELP_SLIP`), not to the
+    /// slip window's edge. Never for a wheel.
+    pub countersteer_help: bool,
 }
 
 /// `input` with the steering and pedals `asked` for, filtered for a step of `dt` from
@@ -135,11 +156,13 @@ pub fn filtered(input: DriverInput, asked: &Asked, car: Option<&Car>, dt: f32) -
     let c = &car.controls;
     DriverInput {
         steer: match (asked.steer, asked.stick) {
-            (Some(push), Some(stick)) => stick_steer(car, push, &stick, dt),
+            (Some(push), Some(stick)) => {
+                stick_steer(car, push, &stick, asked.countersteer_help, dt)
+            }
             // A steering wheel (with force feedback or without) turns the front wheels
             // directly, at a fixed ratio.
             (Some(steer), None) => steer,
-            (None, _) => key_steer(car, asked.steer_keys, dt),
+            (None, _) => key_steer(car, asked.steer_keys, asked.countersteer_help, dt),
         },
         throttle: ramp(
             c.throttle,
@@ -178,12 +201,19 @@ fn ramp(now: f32, to: f32, keys: bool, rise: f32, fall: f32, dt: f32) -> f32 {
 /// where the front axle goes (`key_window`), with a key held or not: a held key doesn't
 /// bury the fronts, and let go, the wheels follow where the axle goes, into a slide too.
 /// Moving towards the window's middle (catching a slide) is as quick as coming back.
-fn key_steer(car: &Car, keys: f32, dt: f32) -> f32 {
+///
+/// With `help`, in a slide a key turns them where they steady the car (`steadying`),
+/// blended in as the slide deepens, never outside the window.
+fn key_steer(car: &Car, keys: f32, help: bool, dt: f32) -> f32 {
     let now = car.controls.steer;
     let (middle, half) = key_window(&car.setup, &car.body, keys != 0.0);
     let lock = car.setup.max_steer.max(1e-3);
     let (low, high) = ((middle - half) / lock, (middle + half) / lock);
-    let target = keys.clamp(low, high).clamp(-1.0, 1.0);
+    let mut target = keys.clamp(low, high);
+    if help && let Some((share, steady)) = steadying(car, keys) {
+        target += share * (steady.clamp(middle - half, middle + half) / lock - target);
+    }
+    let target = target.clamp(-1.0, 1.0);
     let towards_middle = (target - now) * now < 0.0 || (target - now) * (middle / lock - now) > 0.0;
     // (A car whose simulation blew up has no speed to go by.)
     let speed = car.forward_speed().abs().min(500.0);
@@ -198,12 +228,19 @@ fn key_steer(car: &Car, keys: f32, dt: f32) -> f32 {
 
 /// Where a stick pushed `push` (-1 right to 1 left, after its curve) turns `car`'s front
 /// wheels in a step of `dt`: towards `stick_target`, rate-limited as keys are.
-fn stick_steer(car: &Car, push: f32, stick: &StickSteering, dt: f32) -> f32 {
+/// With `help`, in a slide a push turns them that share of the way to where they steady
+/// the car (`steadying`), blended in as the slide deepens.
+fn stick_steer(car: &Car, push: f32, stick: &StickSteering, help: bool, dt: f32) -> f32 {
     let now = car.controls.steer;
     let lock = car.setup.max_steer.max(1e-3);
     // (A car whose simulation blew up has no speed to go by.)
     let speed = car.forward_speed().abs().min(500.0);
-    let target = stick_target(&car.setup, &car.body, push, stick.reach);
+    let mut target = stick_target(&car.setup, &car.body, push, stick.reach);
+    if help && let Some((share, steady)) = steadying(car, push) {
+        let (middle, half) = slip_window(&car.setup, &car.body, stick.reach.max(0.0));
+        let steady = push.abs() * steady.clamp(middle - half, middle + half) / lock;
+        target += share * (steady.clamp(-1.0, 1.0) - target);
+    }
     // As keys: turning in slower the faster the car goes, back towards the middle (or
     // where the front axle goes) quicker.
     let (middle, _) = key_window(&car.setup, &car.body, true);
@@ -230,6 +267,46 @@ pub fn stick_target(setup: &CarSetup, body: &RigidBody, push: f32, reach: f32) -
     let edge = middle + push.signum() * half;
     let target = (push.abs() * edge / lock).clamp(-1.0, 1.0);
     if target.is_finite() { target } else { 0.0 }
+}
+
+/// How much of the countersteer help steering `towards` (-1 right to 1 left, its sign)
+/// gets in `car` (0 to 1: by how far the rear axle slides past its grip, `HELP_SLIP`, or
+/// the car turns the way steered faster than its path, `HELP_SWING`), and the front
+/// wheels' angle (rad, positive left) that steadies it: the way the front axle goes, less
+/// `HELP_YAW` times the yaw rate beyond the path's (the velocity's turning, from the tires'
+/// forces of the last step and gravity). `None` when no help is due, or too slow to tell.
+fn steadying(car: &Car, towards: f32) -> Option<(f32, f32)> {
+    let body = &car.body;
+    let rotation = body.rotation;
+    let forward = body.velocity.dot(rotation * Vec3::NEG_Z);
+    let left = body.velocity.dot(rotation * Vec3::NEG_X);
+    let speed = forward.hypot(left);
+    if towards == 0.0 || forward < 2.0 * KEY_WINDOW_SPEED {
+        return None;
+    }
+    let up = rotation * Vec3::Y;
+    let yaw = body.angular_velocity.dot(up);
+    let mass = body.mass
+        + car
+            .setup
+            .corners
+            .iter()
+            .map(|c| c.unsprung_mass)
+            .sum::<f32>();
+    let force: Vec3 = (car.corners.iter())
+        .filter_map(|corner| corner.contact.as_ref().map(|contact| contact.force))
+        .sum();
+    let acceleration = force / mass.max(1.0) + Vec3::NEG_Y * 9.81;
+    let path = body.velocity.cross(acceleration).dot(up) / (speed * speed);
+    let excess = yaw - path;
+    // The rear axle (behind, +z) moves right as the car turns left.
+    let rear = left - car.setup.rear_z * yaw;
+    let rear_slip = rear.abs().atan2(forward) / car.setup.rear.tire.peak_angle();
+    let ramp = |x: f32, (from, full): (f32, f32)| ((x - from) / (full - from)).clamp(0.0, 1.0);
+    let share = ramp(rear_slip, HELP_SLIP).max(ramp(towards.signum() * excess, HELP_SWING));
+    let (middle, _) = slip_window(&car.setup, body, 0.0);
+    let steady = middle - HELP_YAW * excess;
+    (share > 0.0 && steady.is_finite()).then_some((share, steady))
 }
 
 /// The slip window key steering keeps the front wheels in: its middle, the way the front

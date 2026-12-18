@@ -504,6 +504,9 @@ pub struct Profile {
     /// directly, as the force feedback wheel's does, with no dead zones (only its curve
     /// applies, linear for a wheel).
     pub plain_wheel: bool,
+    /// Countersteer help for keys and a stick (`filter::Asked::countersteer_help`): on
+    /// unless switched off (user's decision). Never for a wheel.
+    pub countersteer_help: bool,
 }
 
 /// The gears with a throttle limit of their own: first to sixth, the sixth's also for
@@ -534,6 +537,7 @@ impl Default for Profile {
             throttle_by_gear: DEFAULT_THROTTLE_BY_GEAR,
             stick: default(),
             plain_wheel: false,
+            countersteer_help: true,
         }
     }
 }
@@ -693,6 +697,7 @@ impl WheelConfig {
                 stick.rate, stick.reach, stick.deadzone, stick.outer
             );
             text += &format!("plain_wheel {}\n", profile.plain_wheel);
+            text += &format!("countersteer_help {}\n", profile.countersteer_help);
             for (action, b) in &profile.bindings {
                 text += &format!(
                     "bind {} {} {} {} {}\n",
@@ -776,6 +781,11 @@ impl WheelConfig {
                 "plain_wheel" => {
                     if let (Some(list), Ok(plain)) = (&mut profiles, value.parse()) {
                         list[current].plain_wheel = plain;
+                    }
+                }
+                "countersteer_help" => {
+                    if let (Some(list), Ok(help)) = (&mut profiles, value.parse()) {
+                        list[current].countersteer_help = help;
                     }
                 }
                 "curve" => {
@@ -1046,6 +1056,9 @@ pub struct WheelInput {
     pub stick: Option<filter::StickSteering>,
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
+    /// The profile's countersteer help (`Profile::countersteer_help`), for keys and a
+    /// stick (the filter never applies it to a wheel).
+    pub countersteer_help: bool,
     /// Steering wheel angle from the centre (degrees, positive left). Past half the
     /// rotation range when the base turns farther than that.
     pub angle: Option<f32>,
@@ -1359,6 +1372,7 @@ fn read_wheel(
         steer: angle.map(|angle| (angle / (base.wheel / 2.0)).clamp(-1.0, 1.0)),
         stick,
         steer_keys,
+        countersteer_help: config.profile().countersteer_help,
         angle,
         throttle: value(Action::Throttle),
         brake: value(Action::Brake),
@@ -2267,6 +2281,7 @@ mod tests {
             outer: 0.02,
         };
         config.profiles[2].plain_wheel = true;
+        config.profiles[1].countersteer_help = false;
         let line = "stick 2.5 0.9 0.1 0.02";
         let text = config.to_text();
         assert!(text.contains(&format!("{line}\n")), "{text}");
@@ -2274,6 +2289,10 @@ mod tests {
         assert_eq!(read.profiles[1].stick, config.profiles[1].stick);
         assert_eq!(read.profiles[0].stick, StickSteering::default());
         assert!(read.profiles[2].plain_wheel && !read.profiles[1].plain_wheel);
+        assert!(!read.profiles[1].countersteer_help && read.profiles[2].countersteer_help);
+        // An older file without the line: the help is on.
+        let old = text.replace("countersteer_help false\n", "");
+        assert!(WheelConfig::from_text(&old).profiles[1].countersteer_help);
         let wild = WheelConfig::from_text(&text.replace(line, "stick 99 3 2 2"));
         let stick = wild.profiles[1].stick;
         assert_eq!(

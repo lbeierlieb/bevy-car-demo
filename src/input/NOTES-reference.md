@@ -83,3 +83,23 @@ From `key_runs` (`src/sim/keys.rs`, `TRACE=…`) and `stick_runs` (`STICK_RATE=�
   spin. Let go in the 0.3 s handbrake slide the wheels stay straight and the Harlow and
   the Merrow spin (nothing catches it hands off).
 - At twice the rate, a full-stick lane change spins the Harlow and the Merrow.
+
+## Countersteer help: measured
+
+From `countersteer_runs` (`src/sim/countersteer.rs`, ignored; `TRIMS=…`, `SCENES=…`,
+`TRACE=…`), warm tires, the driver reacting 0.3 s after the tail is 5° out. "Catch" is
+the help on only from the countersteer, "on" all along (as the game has it).
+
+- Off the edge at 80 km/h (right-hand wheels on grass, steering back onto the road off
+  the gas), keys, let go once straight: without the help the Shrike 4.0 R snaps back
+  10.4°, the Harlow 5.0 29°, the Merrow and the Vireo spin; with it from the catch every
+  car snaps back 0.8–2.1° and settles in 1.9–2.1 s (on all along, the slide is 5–10°
+  instead of 7–20° and settles in 1.4–1.7 s). The stick fully over: the same figures
+  with the help; without, the Shrike, Harlow and Vireo spin.
+- Held on after the catch: without the help every car spins the other way; with it it
+  slips back 4–6° and turns that way steadily at 17–43°/s with 0–3° of slip.
+- Lifting off in a bend at 130 km/h: only the Harlow 5.0 slides (8°) and spins without
+  the help; caught it snaps back 3.4° and settles in 1.9 s. The Shrikes, the Merrow and
+  the Vireo don't slide past 4°.
+- On grass at 40 km/h the Merrow spins before the driver reacts; with the help all
+  along the held key into the bend keeps the tail in (2°).

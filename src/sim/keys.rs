@@ -252,9 +252,11 @@ fn pulling(
     samples
 }
 
+/// The keys steering `left`, with the countersteer help as the game has it by default.
 fn steering(left: f32) -> Asked {
     Asked {
         steer_keys: left,
+        countersteer_help: true,
         ..default()
     }
 }
@@ -567,10 +569,12 @@ fn stick(push: f32) -> Asked {
     )
 }
 
+/// The stick at `settings`, with the countersteer help as the game has it by default.
 fn stick_with(push: f32, settings: filter::StickSteering) -> Asked {
     Asked {
         steer: Some(push),
         stick: Some(settings),
+        countersteer_help: true,
         ..default()
     }
 }
@@ -671,14 +675,20 @@ fn a_stick_steers_from_straight_to_the_grips_peak() {
             "{reach}"
         );
     }
-    // The filter takes it there (at a rate high enough for one step), and let go, back.
+    // The filter takes it there (at a rate high enough for one step), and let go, back
+    // (without the countersteer help, which would steady this slide).
     let quick = filter::StickSteering {
         rate: 1e6,
         ..default()
     };
     let input = DriverInput::default();
-    let steer =
-        |car: &Car, push| filter::filtered(input, &stick_with(push, quick), Some(car), STEP).steer;
+    let steer = |car: &Car, push| {
+        let asked = Asked {
+            countersteer_help: false,
+            ..stick_with(push, quick)
+        };
+        filter::filtered(input, &asked, Some(car), STEP).steer
+    };
     assert!((steer(&car, 1.0) - at(&car, 1.0, 1.0)).abs() < 1e-5);
     car.controls.steer = 0.5;
     assert_eq!(steer(&car, 0.0), 0.0);

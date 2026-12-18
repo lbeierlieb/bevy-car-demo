@@ -146,8 +146,23 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   `peak_angle` times `KEY_SLIP` with a key held and `KEY_FREE_SLIP` with none, so let
   go, the wheels countersteer by themselves. It opens under `KEY_WINDOW_SPEED`, so full
   lock works when slow.
+- **Countersteer help** (`Profile::countersteer_help`, saved as `countersteer_help`
+  in `wheel.cfg`, on by default, a switch on the bindings screen under the stick's
+  row; user's decision): for keys and a stick, never a wheel or a `plain_wheel`. While
+  the rear axle slides past its grip (`filter::HELP_SLIP`, shares of the rear tires'
+  `peak_angle`) or the car turns the way steered faster than its path does
+  (`HELP_SWING`), the target blends from the window's edge to where the wheels steady
+  the car: where the front axle goes, less `HELP_YAW` times the yaw rate beyond the
+  path's (the velocity's turning from the last step's tire forces and gravity). A
+  countersteer at the edge asks the front's peak force out of the slide and throws the
+  car the other way; helped, the slide ends without a snap, and held on, the key turns
+  the car normally once steady. Normal cornering (the rear under its peak) is
+  untouched. No state; the rate limits still apply, so the change from the help's angle
+  to the window's edge is smooth. `Asked::countersteer_help` defaults to off: `car::take_input`
+  sets it from the profile; tests that measure without it say so.
 - Drifting on keys isn't a goal (drifting is for wheels, see "Handling").
-- Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`.
+- Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`; the countersteer
+  help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored).
 
 ### Stick steering
 
@@ -161,6 +176,8 @@ the filter by the profile's `filter::StickSteering` (`Profile::stick`).
   with its half-width `StickSteering::reach` times `peak_angle`, opening up when slow
   as the keys'), so in a slide full push either way is measured from where the axle
   goes; linear in the push between; never past full lock.
+- With the countersteer help (see "Keys and buttons"), a push in a slide is blended
+  towards that share of the steadying angle instead.
 - `reach` (the menu's "Full push turns to", `STICK_REACHES`, default 1) is the only
   setting of the mode besides the rate and the dead zones (user's decision).
 - Rate-limited the keys' way, scaled by the profile's `rate` (the menu's turning
