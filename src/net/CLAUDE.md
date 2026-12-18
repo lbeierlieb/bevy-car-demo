@@ -134,16 +134,18 @@ parameters, purchases).
 - **The server alone changes a car** outside the simulation; the game never moves its car
   itself, and a new way to change a car is a request the server checks. What it does
   (each in its topic's note):
-  - starts it, engine off (user's decision: `Shadow::start`, for every player's car, not
-    AI drivers'). Don't change `Drivetrain::new` (it runs; tests and traffic count on
-    it, user's decision): a car is switched off where it's put afresh.
+  - starts it, engine running unless it can't (user's decision: `Shadow::start`, the
+    condition applied first, then `Car::start_engine`; see "Beginner help" in the root
+    note). Don't change `Drivetrain::new` (it runs; tests and traffic count on it,
+    user's decision).
   - moves it (`Shadow::put`: joining, a round's start and end; the engine stays as it
     was), holds it (`Car::hold`, in the snapshot, so the release is predicted exactly),
     rescues it and flies it to a travel point (see "Helicopters", "Quick travel"), and
     puts one whose simulation blew up back on the
     nearest road (`Shadow::recover`; the game has no such guard, it takes the server's
     next state).
-  - switches the engine off in a shop's scene (`Car::in_scene`), fills it
+  - switches the engine off in a shop's scene and starts it coming out
+    (`Car::in_scene`, `Car::scene` in the snapshot so the game predicts it), fills it
     (`ToServer::Fill`, only while `Shadow::refuel`), runs it on a dyno (`ToServer::Dyno`,
     only while `Shadow::at_dyno`), retunes it from its laptop (`ToServer::LaptopTune`,
     `stash::laptop_tune`, `Shadow::retune`: no rebuild), builds what shops did (see

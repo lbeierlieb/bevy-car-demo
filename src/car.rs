@@ -1206,6 +1206,9 @@ pub struct Car {
     /// The ignition button switched the engine off and is still held (it doesn't crank
     /// until let go).
     pub switching_off: bool,
+    /// The driver was in a shop's scene last step (`in_scene`): coming out starts the
+    /// engine.
+    pub scene: bool,
     /// How long the car is held still yet (s): at an event's start, set where it's put
     /// (a hunter for the head start, racers for the countdown). The brakes are on whatever
     /// the driver does (the engine still revs).
@@ -1257,6 +1260,7 @@ impl Car {
             knocks: 0.0,
             parking_brake: true,
             switching_off: false,
+            scene: false,
             hold: 0.0,
         }
         .with_fuel_load()
@@ -1321,14 +1325,15 @@ impl Car {
             corner.brake = old.brake;
             corner.brake.torque = 0.0;
         }
-        // A hold goes on.
+        // A hold goes on, and so does a shop's scene.
         placed.hold = self.hold;
+        placed.scene = self.scene;
         *self = placed;
     }
 
     /// The car rebuilt as `setup` where it is and as it moves; its engine keeps its
     /// state (running or not) and wear if it's still the same engine, another engine is
-    /// switched off.
+    /// switched off (a shop's work: it starts coming out of the shop, `in_scene`).
     pub fn rebuilt(&self, setup: CarSetup) -> Self {
         let same_engine = setup.engine.parts == self.setup.engine.parts;
         let mut car = Self::new(setup, self.body.position, self.body.rotation);
@@ -1391,16 +1396,32 @@ impl Car {
         car.fuel.fit(&car.setup.tank);
         car.load_fuel();
         car.hold = self.hold;
+        car.scene = self.scene;
         car
     }
 
     /// The step's input from the player's own game, whose `away` is the driver in a shop's
     /// scene: the engine is off there (switched off going in; the dyno starts it for a
-    /// run). Before `drive`, wherever the player's game or the server drives a player's
-    /// car by such an input.
+    /// run), and coming out the car is in neutral with the parking brake on and its engine
+    /// started (`start_engine`). Before `drive`, wherever the player's game or the server
+    /// drives a player's car by such an input.
     pub fn in_scene(&mut self, away: bool) {
         if away {
             self.drivetrain.switch_off();
+        } else if self.scene {
+            self.drivetrain.neutral();
+            self.parking_brake = true;
+            self.start_engine();
+        }
+        self.scene = away;
+    }
+
+    /// Starts the engine at once (a car put into the world afresh, out of a shop, an
+    /// event's round start), unless it can't run: dead (`Drivetrain::dead`) or its tank
+    /// dry (`Fuel::dry`; it would die a moment later). Those stay as they were.
+    pub fn start_engine(&mut self) {
+        if !self.fuel.dry(&self.setup.tank) {
+            self.drivetrain.start(&self.setup.engine);
         }
     }
 
@@ -1494,6 +1515,7 @@ impl crate::snapshot::Snapshot for Car {
         self.fuel.save(out);
         self.parking_brake.save(out);
         self.switching_off.save(out);
+        self.scene.save(out);
         self.hold.save(out);
     }
 
@@ -1511,6 +1533,7 @@ impl crate::snapshot::Snapshot for Car {
         self.fuel.load(r)?;
         self.parking_brake.load(r)?;
         self.switching_off.load(r)?;
+        self.scene.load(r)?;
         self.hold.load(r)?;
         // What another build's state could hold that this one hasn't got.
         if !self.drivetrain.fits(&self.setup.engine) {

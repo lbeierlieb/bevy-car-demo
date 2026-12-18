@@ -17,7 +17,7 @@ use crate::terrain::{Spawn, Terrain};
 /// The hash of every step's state in `drive`, the same on every platform. Any change to
 /// what a car does moves it: take the new one from the native run (it prints it), and the
 /// web's run must then agree.
-const HASH: u64 = 0xc338_3cd9_aa96_6734;
+const HASH: u64 = 0x9ded_7240_957b_2c86;
 
 /// Steps driven: 30 s.
 const STEPS: usize = 3600;

@@ -94,12 +94,16 @@ tires, engine wear and the engine running, stalled or off as it was
 (`Drivetrain::keep_engine_state`), and leaves it in neutral with the parking brake on.
 No hint suggests anything for an empty tank or a wrecked engine (decided with the user).
 
-**The engine goes off in a shop** (user's decision): every step the player's game says
-`away`, the engine is switched off (`Car::in_scene`: in the game's `drive`, the
-prediction's replays and the server's `Shadow::step`). The server goes by the latest
-input that came, never a guess: a silent player's guessed `away` isn't a shop. A shop's
-preview or work never brings it back running (`Car::rebuilt` keeps the same engine's
-state and switches another off).
+**The engine goes off in a shop and runs coming out** (user's decisions): every step the
+player's game says `away`, the engine is switched off (`Car::in_scene`: in the game's
+`drive`, the prediction's replays and the server's `Shadow::step`). The first step
+without it (`Car::scene`, state) puts the car in neutral with the parking brake on and
+starts the engine (`Car::start_engine`: not a dead one or a dry tank), whatever it was
+going in; the dyno's run is unstrapped first. The server goes by the latest input that
+came, never a guess: a silent player's guessed `away` isn't a shop. A shop's preview or
+work never brings it back running inside (`Car::rebuilt` keeps the same engine's state
+and switches another off; `Car::scene` carries over, so a new engine starts coming
+out).
 
 ### The shops
 

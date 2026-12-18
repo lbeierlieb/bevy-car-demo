@@ -556,11 +556,12 @@ fn the_server_rescues_a_players_car_while_their_game_looks_on() {
     assert!(car(&mut anna).drivetrain.running, "hers stopped");
 }
 
-/// A car put into the world afresh (joining) has its engine off, here and on the
-/// server; the driver holds I to start it. Going into a shop's scene switches it off,
-/// and it comes out off; the game predicts it as the server does it.
+/// A car put into the world afresh (joining) has its engine running, here and on the
+/// server; I pressed switches it off and held starts it again. Going into a shop's scene
+/// switches it off, and it comes out running, in neutral with the parking brake on, even
+/// switched off before; the game predicts it as the server does it.
 #[test]
-fn a_car_comes_with_its_engine_off_and_it_goes_off_in_a_shop() {
+fn a_car_comes_with_its_engine_running_and_it_goes_off_in_a_shop() {
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
     let mut anna = player(&listener, "Anna", 0.0);
@@ -578,19 +579,41 @@ fn a_car_comes_with_its_engine_off_and_it_goes_off_in_a_shop() {
         );
         (theirs.drivetrain.running, ours.drivetrain.running)
     };
-    assert_eq!(running(&mut server, &mut anna), (false, false), "joined");
-    assert!(car(&mut anna).drivetrain.switched_off());
+    assert_eq!(running(&mut server, &mut anna), (true, true), "joined");
+    let idle = car(&mut anna).setup.engine.idle_rpm();
+    let rpm = car(&mut anna).drivetrain.rpm;
+    assert!((rpm - idle).abs() < 200.0, "{rpm} rpm at idle");
     let ignition = |anna: &mut App, held: bool| {
         anna.world_mut()
             .resource_mut::<crate::input::WheelInput>()
             .ignition_held = held;
     };
+    let switch_off = |anna: &mut App| {
+        (anna.world_mut().resource_mut::<crate::car::Presses>())
+            .counters
+            .press(crate::car::Button::Ignition);
+    };
+    switch_off(&mut anna);
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "switched off"
+    );
+    assert!(car(&mut anna).drivetrain.switched_off());
     ignition(&mut anna, true);
     run(&mut [&mut server, &mut anna], 120);
     ignition(&mut anna, false);
     run(&mut [&mut server, &mut anna], 30);
     assert_eq!(running(&mut server, &mut anna), (true, true), "started");
-    // Into a shop's scene and out again.
+    // Into a shop's scene and out again, the engine switched off before going in.
+    switch_off(&mut anna);
+    run(&mut [&mut server, &mut anna], 10);
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "switched off again"
+    );
     anna.insert_resource(crate::car::Away(true));
     run(&mut [&mut server, &mut anna], 30);
     assert_eq!(
@@ -600,8 +623,10 @@ fn a_car_comes_with_its_engine_off_and_it_goes_off_in_a_shop() {
     );
     anna.insert_resource(crate::car::Away(false));
     run(&mut [&mut server, &mut anna], 30);
-    assert_eq!(running(&mut server, &mut anna), (false, false), "out of it");
-    assert!(car(&mut anna).drivetrain.switched_off());
+    assert_eq!(running(&mut server, &mut anna), (true, true), "out of it");
+    let ours = car(&mut anna);
+    assert!(!ours.drivetrain.switched_off() && ours.parking_brake);
+    assert_eq!(ours.drivetrain.selected_gear(), 0);
     let prediction = anna.world().resource::<crate::net::predict::Prediction>();
     let (corrected, compared) = prediction.corrections();
     assert!(compared > 5, "{compared} compared");

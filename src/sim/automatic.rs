@@ -322,3 +322,31 @@ fn the_v8_automatic_drifts_in_s() {
     assert!(drift.held(30.0), "{drift:?}");
     assert_eq!(drift.gears, (2, 2), "{drift:?}");
 }
+
+/// A car put into the world afresh as the server does it (`Shadow::start`: switched off,
+/// placed, `Car::start_engine`) idles in N and in P, standing still, with a converter or
+/// two clutches.
+#[test]
+fn a_car_started_afresh_idles_in_n_and_p() {
+    let terrain = Terrain::flat();
+    for trim in ["harlow.5-0-auto", "shrike.3-6"] {
+        for selector in [Selector::Neutral, Selector::Park] {
+            let mut car = Car::spawn_at(setup(trim), &terrain, 0.0, 0.0, 0.0);
+            car.drivetrain.stop();
+            car.place(&terrain, Vec2::ZERO, 0.0);
+            car.start_engine();
+            lever(&mut car, selector);
+            for _ in 0..(3.0 / DT) as usize {
+                step_car(&mut car, &terrain, DT);
+            }
+            let idle = car.setup.engine.idle_rpm();
+            let rpm = car.drivetrain.rpm;
+            assert!(car.drivetrain.running, "{trim} in {selector:?}");
+            assert!(
+                (rpm - idle).abs() < 150.0,
+                "{trim} in {selector:?}: {rpm} rpm, idle {idle}"
+            );
+            assert!(car.body.velocity.length() < 0.05, "{trim} in {selector:?}");
+        }
+    }
+}

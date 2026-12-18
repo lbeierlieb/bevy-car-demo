@@ -245,8 +245,8 @@ pub struct Spot {
     pub yaw: f32,
     pub parked: bool,
     pub hold: f32,
-    /// The engine started there if it can run (an event's round start); else it's as it
-    /// was (running, stalled or switched off).
+    /// The engine started there if it can run (an event's round start; `Car::start_engine`);
+    /// else it's as it was (running, stalled or switched off).
     pub start: bool,
 }
 
@@ -257,7 +257,7 @@ impl Spot {
         car.parking_brake = self.parked;
         car.hold = self.hold;
         if self.start {
-            car.drivetrain.start(&car.setup.engine);
+            car.start_engine();
         }
     }
 }
@@ -1039,10 +1039,7 @@ impl Shadow {
             return;
         }
         let mut car = self.built.take().expect("a car built");
-        // Put into the world afresh, the engine is off (an AI driver's runs: it's put on
-        // the grid).
         if !self.direct {
-            car.drivetrain.stop();
             // (The player's presses so far aren't this car's: taken up as they come.)
             car.controls.counted = None;
         }
@@ -1052,6 +1049,10 @@ impl Shadow {
         if let Some(condition) = self.condition.take() {
             condition.apply(&mut car);
         }
+        // Put into the world afresh, the engine runs (user's decision), unless it can't:
+        // dead or a dry tank, it's switched off.
+        car.drivetrain.stop();
+        car.start_engine();
         if let Some(state) = self.put.take() {
             snapshot::load(&mut car, &state);
         }
@@ -1276,48 +1277,64 @@ mod tests {
         assert_eq!(gear(&shadow), first + 1, "the shift counted twice");
     }
 
-    /// A car started (joining, a new car, one built anew by a shop) has its engine off;
-    /// an event's round start (a spot that starts it) runs it unless it's dead; other
-    /// moves leave it as it was.
-    #[test]
-    fn a_car_starts_off_and_a_round_start_runs_it() {
+    /// A car started in `condition` (joining, a new car, one built anew by a shop), its
+    /// engine as it starts.
+    fn started_in(condition: Option<Condition>) -> Shadow {
         let terrain = Terrain::flat();
         let mut baked = BakedMaps::default();
         let mut shadow = Shadow::default();
         shadow.set_spec(CarSpec::of(&CarSetup::default()), &mut baked);
-        let spot = Spot {
-            at: Vec2::ZERO,
-            yaw: 0.0,
-            parked: true,
-            hold: 0.0,
-            start: false,
-        };
-        shadow.anchor(spot);
+        shadow.anchor(SPOT);
+        if let Some(condition) = condition {
+            shadow.set_condition(condition);
+        }
         shadow.take_inputs(8, &[DriverInput::default(); 8], 0, false);
         shadow.update(&terrain, &mut baked, (0, 0.0), 0.0, "Anna");
+        shadow
+    }
+
+    const SPOT: Spot = Spot {
+        at: Vec2::ZERO,
+        yaw: 0.0,
+        parked: true,
+        hold: 0.0,
+        start: false,
+    };
+
+    /// A car started (joining, a new car, one built anew by a shop) has its engine
+    /// running, in neutral with the parking brake on; an event's round start (a spot that
+    /// starts it) runs it unless it's dead; other moves leave it as it was.
+    #[test]
+    fn a_car_starts_running_and_a_round_start_runs_it() {
+        let terrain = Terrain::flat();
+        let mut shadow = started_in(None);
         let drivetrain = |shadow: &Shadow| shadow.latest().expect("started").drivetrain.clone();
         let started = drivetrain(&shadow);
-        assert!(!started.running && started.switched_off() && started.rpm == 0.0);
-        // Moved elsewhere: still off.
+        let idle = CarSetup::default().engine.idle_rpm();
+        assert!(started.running && !started.switched_off() && started.rpm >= idle);
+        assert_eq!(started.selected_gear(), 0);
+        assert!(shadow.latest().unwrap().parking_brake);
+        // Switched off and moved elsewhere: still off.
+        shadow.car.as_mut().unwrap().drivetrain.switch_off();
         shadow.put(
             &terrain,
             Spot {
                 at: Vec2::X,
-                ..spot
+                ..SPOT
             },
         );
         assert!(!drivetrain(&shadow).running);
         // A round's start: running.
         let round = Spot {
             start: true,
-            ..spot
+            ..SPOT
         };
         shadow.put(&terrain, round);
         let running = drivetrain(&shadow);
         assert!(running.running && !running.switched_off());
         // Stalled, put back after the round: stalled.
         shadow.car.as_mut().unwrap().drivetrain.running = false;
-        shadow.put(&terrain, spot);
+        shadow.put(&terrain, SPOT);
         assert!(!drivetrain(&shadow).running);
         // A blown engine stays dead at a round's start.
         shadow
@@ -1330,6 +1347,32 @@ mod tests {
             .bearings = 1.0;
         shadow.put(&terrain, round);
         assert!(!drivetrain(&shadow).running);
+    }
+
+    /// A car that can't run is started switched off, standing: a blown engine, a dry
+    /// tank. The last drops in the tank still start it.
+    #[test]
+    fn a_dead_engine_or_a_dry_tank_starts_off() {
+        let car = Car::new(CarSetup::default(), Vec3::ZERO, Quat::IDENTITY);
+        let mut blown = Condition::of(&car);
+        blown.damage.bearings = 1.0;
+        let dry = Condition {
+            fuel: 0.0,
+            ..Condition::of(&car)
+        };
+        for (what, condition) in [("blown", blown), ("dry", dry)] {
+            let shadow = started_in(Some(condition));
+            let drivetrain = &shadow.latest().expect("started").drivetrain;
+            assert!(
+                !drivetrain.running && drivetrain.switched_off() && drivetrain.rpm == 0.0,
+                "{what}"
+            );
+        }
+        let low = Condition {
+            fuel: 0.03 * car.setup.tank.litres,
+            ..Condition::of(&car)
+        };
+        assert!(started_in(Some(low)).latest().unwrap().drivetrain.running);
     }
 
     #[test]

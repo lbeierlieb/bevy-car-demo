@@ -64,12 +64,11 @@ must bake maps for a few seconds later).
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
   floored from the spawn without `STEP` runs onto a meadow by frame 150. A car comes with
-  its engine off: hold `i` with the keys to start it (the starter stays on while held).
+  its engine running: don't hold `i` (pressed, it switches the engine off).
 - Tire marks (arcs on REWE Baunach's lot), the Merrow as above: `TRIM=1,0 STEP=0.03
   PLACE_EXACT=1 PLACE="-102,2272,150,0" TAPS="KeyE@240" KEYSHELD="200,470"
-  CARCAM="-9,7,0"`, keys `iwa`, 470 frames: the engine catches and first gear goes in
-  about frame 240, the car spins up and slides round, off the lot onto the meadow by the
-  shot; whether the engine catches in time varies from run to run (try again).
+  CARCAM="-9,7,0"`, keys `wa`, 470 frames: first gear goes in at frame 240, the car
+  spins up and slides round, off the lot onto the meadow by the shot.
 - A flat tire (popped: drawn flat, the car down on that corner): `PARKED=1 STEP=0.05
   FLAT="front left" CARCAM="-3.2,0.5,0,1.3"`, 260 frames (it pops at frame 160).
 
@@ -275,7 +274,7 @@ through). Afterwards build the server again with plain features (a shot leaves a
 Donuts on REWE Baunach's lot (the tire marks' recipe, chase camera): a fresh config dir
 with `settings/aids.cfg` saying `traction_control false`, `PRESET=high TRIM=1,0 STEP=0.03
 TRAFFIC=0 PLACE_EXACT=1 PLACE="-102,2272,150,0" TAPS="KeyE@240" KEYSHELD="200,460"
-SMOKE=300,450`, keys `iwa`, 460 frames: thick smoke from about frame 300 until the car
+SMOKE=300,450`, keys `wa`, 460 frames: thick smoke from about frame 300 until the car
 leaves the lot at 450. Two runs of one build don't repeat to the pixel (the slide and
 the smoke differ a little, as much as across a change): compare `SMOKE`'s figures. With `FEATURES=shot,profile` and `tracy-capture` beside it (as in
 "Measuring a drive"), `town.py 300 450`: the spray's systems are its CPU cost; on

@@ -121,6 +121,12 @@ impl Fuel {
         self.supply += (covered - self.supply) * (dt / LINES_TIME).min(1.0);
     }
 
+    /// Whether the pickup draws only air even standing level: an engine started on it
+    /// would die at once, so it isn't started (`Car::start_engine`).
+    pub fn dry(&self, tank: &Tank) -> bool {
+        self.litres() <= tank.litres * UNUSABLE
+    }
+
     /// How well the pickup is covered (0 draws only air, 1 only fuel).
     fn covered(&self, tank: &Tank) -> f32 {
         let needed = tank.litres * (UNUSABLE + SLOSH * self.slosh.min(2.0));

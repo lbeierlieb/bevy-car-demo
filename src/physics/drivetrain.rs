@@ -770,9 +770,9 @@ impl Drivetrain {
         self.cranking
     }
 
-    /// Starts a stalled or switched-off engine at once, unless it's dead (an event's round
-    /// start, the dyno strapping a car down, tests). The driver cranks it with `starter`
-    /// instead.
+    /// Starts a stalled or switched-off engine at once, unless it's dead (the dyno
+    /// strapping a car down, tests; a car's own starts go through `Car::start_engine`,
+    /// which minds the fuel too). The driver cranks it with `starter` instead.
     pub fn start(&mut self, engine: &EngineSetup) {
         if !self.running && !self.dead(engine) {
             self.running = true;
@@ -782,8 +782,8 @@ impl Drivetrain {
         }
     }
 
-    /// Switched off and standing still: a car put into the world afresh (joining, a new
-    /// car, one built anew by a shop's work).
+    /// Switched off and standing still: a car put into the world afresh before it's
+    /// started (`Shadow::start`), another engine fitted (`Car::rebuilt`).
     pub fn stop(&mut self) {
         self.switch_off();
         self.rpm = 0.0;

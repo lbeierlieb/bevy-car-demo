@@ -263,8 +263,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   centre-of-mass offset, reset and reloaded each step from the empty car
   (`Car::load_fuel`). Springs, tires and brakes are matched to half a tank
   (`corner_mass`). Starved or empty, the engine stops and needs the ignition once fuel
-  comes back. The tank's octane mixes by volume (`Fuel::fill`). R keeps the fuel; cars
-  start full.
+  comes back; a dry tank (`Fuel::dry`) isn't started at all (`Car::start_engine`). The
+  tank's octane mixes by volume (`Fuel::fill`). R keeps the fuel; cars start full.
 - **The driver** (user's decision): every car carries `car::DRIVER_MASS` at
   `CarSetup::driver_at` (`car::driver_place`), a point load in `Car::load_fuel` like the
   fuel; driven traffic cars too.

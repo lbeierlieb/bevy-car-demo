@@ -26,8 +26,8 @@ against the point too; `Event::marker`).
   tires and wear of a player's own car carry over. A lent car leaves no trace; players
   get their own car back as it was.
 - **Every round starts with the engine running** (user's decision; every game, a time
-  trial's restart too): the start spot has `Spot::start`. A blown engine or one that
-  can't run stays dead.
+  trial's restart too): the start spot has `Spot::start` (`Car::start_engine`). A blown
+  engine, one that can't run or a dry tank stays off.
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 

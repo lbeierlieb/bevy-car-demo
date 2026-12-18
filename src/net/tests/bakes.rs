@@ -323,7 +323,7 @@ fn servers_car(
 /// stands (only at a dyno), built as the room set it, and what the run wore and burnt
 /// is the car's afterwards, in the player's game too; the game's copy shows the same
 /// run. Leaving the room ends a run under way. The engine is off in the room (switched
-/// off going in): a run starts it, and it's off again after.
+/// off going in): a run starts it, and it's off again after; out of the room it runs.
 #[test]
 fn a_dyno_run_is_the_servers() {
     use crate::dyno::DynoView;
@@ -461,7 +461,7 @@ fn a_dyno_run_is_the_servers() {
     assert!(ours.parking_brake && ours.drivetrain.gear == 0);
     assert_eq!(
         running(&mut server, &mut anna),
-        (false, false),
-        "off out of the room"
+        (true, true),
+        "running out of the room"
     );
 }

@@ -549,8 +549,8 @@ fn has_car(app: &mut App) -> bool {
 /// A player back without a car driven (it went while they played, and was saved so) but
 /// one in the garage is put in the garage park's hall without one, kept there (half a
 /// minute on, still there: its game says it's here without a car's inputs) until they drive one of the garage's
-/// out. One put there with an empty garage gets the start car from their parents, once,
-/// at the garage park. (A player back with no car at all is given the start car at once.)
+/// out (its tank dry, its engine switched off). One put there with an empty garage gets
+/// the start car from their parents, once, at the garage park, its engine running. (A player back with no car at all is given the start car at once.)
 #[test]
 fn a_player_back_without_a_car_drives_out_of_the_garage() {
     use crate::owned::{Parked, Stash};
@@ -580,7 +580,11 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
     {
         let mut peer = peer_mut(&mut server, "Anna");
         let (spec, car) = peer.shadow.take_car().expect("a car");
-        let condition = crate::saved::Condition::of(&car);
+        // (Its tank run dry.)
+        let condition = crate::saved::Condition {
+            fuel: 0.0,
+            ..crate::saved::Condition::of(&car)
+        };
         peer.owned.cars.push(Parked { spec, condition });
         peer.owned.touch();
     }
@@ -615,6 +619,20 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
     assert!(there.xz().distance(garage.at) < 1.0, "{there}");
     assert!(connection(&anna).owned.cars.is_empty());
     assert!(!peer_mut(&mut server, "Anna").carless());
+    // Its tank dry, it comes switched off (started, it would die at once).
+    let engine = |server: &mut App, player: &mut App, name: &str| {
+        let theirs = peer_mut(server, name)
+            .shadow
+            .latest()
+            .unwrap()
+            .drivetrain
+            .clone();
+        let ours = car(player).drivetrain.clone();
+        assert_eq!(theirs.running, ours.running, "{name}");
+        assert_eq!(theirs.switched_off(), ours.switched_off(), "{name}");
+        (ours.running, ours.switched_off())
+    };
+    assert_eq!(engine(&mut server, &mut anna, "Anna"), (false, true));
 
     // Ben's car goes while he plays, and he's put in the hall: his garage is empty, so his
     // parents give him the start car, once.
@@ -642,6 +660,8 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
     assert!(car(&mut ben).body.position.xz().distance(garage.at) < 1.0);
     let there = on_server(&mut server, "Ben").expect("no car on the server");
     assert!(there.xz().distance(garage.at) < 1.0, "{there}");
+    // A new car comes with its engine running.
+    assert_eq!(engine(&mut server, &mut ben, "Ben"), (true, false));
     say(&mut ben, Stash::FreeCar);
     run(&mut [&mut server, &mut ben], 30);
     let (why, _) = connection(&ben).refused.clone().expect("not refused");

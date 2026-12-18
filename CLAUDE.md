@@ -217,8 +217,12 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 essentials) and the hints over the road (`Hint::ALL`).
 
 - Made to be easy to pick up (user's decision).
-- A car comes with its engine off (user's decision): joining, a new car, out of the
-  garage and out of any shop (see "Shops"). An event's round starts it.
+- A car comes with its engine running (user's decision), in neutral with the parking
+  brake on: joining, a new car, out of the garage and out of any shop (see "Shops"), an
+  event's round. One that can't run (dead, `Drivetrain::dead`; a dry tank, `Fuel::dry`)
+  comes switched off: `Car::start_engine` is the one way the server starts a car. The
+  rescue and quick travel leave the engine as it was. The quick start keeps the
+  ignition's line for stalls.
 - The rev-limiter hint shows only in first gear (user's decision).
 - R puts the car, as it is, on the nearest road for cars inside the map's edge
   barricades, never a path, carried there by the rescue helicopter (see "Helicopters" in

@@ -24,7 +24,7 @@ const KEY: KeyCode = KeyCode::KeyH;
 pub const QUICK_START: [(&str, &str); 7] = [
     (
         "I",
-        "Ignition: hold to start the engine (a car comes with it off)",
+        "Ignition: hold to start a stalled engine (press to switch it off)",
     ),
     ("W / S", "Throttle / brake"),
     ("A / D", "Steer"),
@@ -508,8 +508,8 @@ fn text(
         Hint::Off => (
             "The engine is off".into(),
             format!(
-                "Hold {} until it fires up: the starter turns it over. A car comes with \
-                 its engine off, and it goes off in a shop.",
+                "Hold {} until it fires up: the starter turns it over. Pressed while the \
+                 engine runs, it switches it off.",
                 key("I", Action::Ignition)
             ),
         ),
