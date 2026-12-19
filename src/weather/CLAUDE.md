@@ -10,8 +10,7 @@ about 8–28 °C, coolest before dawn and warmest mid-afternoon, clouds narrowin
 swing, rain and fog cooling; a forecast in the central menu, a little uncertain and more
 so further ahead, but deterministic; events choose their weather as they choose cars
 ("Current weather" or a state held, see "Parallel worlds" in `src/events/CLAUDE.md`).
-Left out (the backlog): snow and ice, aquaplaning, wipers. Traffic in the wet is still
-to build (`docs/weather.md`).
+Left out (the backlog): snow and ice, aquaplaning, wipers.
 
 - **One weather per server, the server's** (`Timeline`): a pure function of a seed and
   the game time, as the game clock is (see "The game clock" in `src/net/CLAUDE.md`):
@@ -38,7 +37,8 @@ to build (`docs/weather.md`).
   has it held (the round's start puts it in, its end takes it out); every other realm,
   "Current weather" rounds too, reads the world's very timeline (no copy). Whatever goes
   by the weather in a realm asks `Realms::in_realm`: the cars' climate
-  (`server::step_shadows`), what each player is told.
+  (`server::step_shadows`), the traffic (see "Weather" in `src/traffic/CLAUDE.md`), what
+  each player is told.
 - On the wire: `ToClient::Weather` (`Told`: the seed, the world's source, the source of
   the world the player sees, `here`: its round's or the watched player's, and the game
   time at the server's time) to a player let in, with every clock reading, and at once

@@ -1,6 +1,35 @@
-//! How a driver drives: its temperament, from calm to keen and some aggressive ones.
+//! How a driver drives: its temperament, from calm to keen and some aggressive ones, and
+//! how it drives for the road's conditions (`Road`: wet roads, fog).
 
 use super::*;
+use crate::physics::surface::Surface;
+use crate::weather::Timeline;
+
+/// The conditions drivers drive for (their realm's weather, `Road::of`): the share of its
+/// dry grip a street tire keeps on the road's asphalt (the physics' wet grip,
+/// `Surface::grip_in`), and how far they see (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Road {
+    pub(super) grip: f32,
+    pub(super) sight: f32,
+}
+
+impl Road {
+    pub(super) const DRY: Self = Self {
+        grip: 1.0,
+        sight: f32::INFINITY,
+    };
+
+    /// `timeline`'s at game time `game`: the roads' wetness (the physics' closed form) and
+    /// the visibility.
+    pub(super) fn of(timeline: &Timeline, game: f64) -> Self {
+        let wet = timeline.wetness(game);
+        Self {
+            grip: Surface::Asphalt.grip_in(wet, 1.0),
+            sight: timeline.at(game).visibility(),
+        }
+    }
+}
 
 /// How a driver drives (user's decision: from calm to keen, and some aggressive ones,
 /// `AGGRESSIVE`): rolled when it appears (`Temperament::roll`).
@@ -110,6 +139,31 @@ impl Temperament {
             Self::aggressive(t, rng.range((-1.0, 1.0)))
         } else {
             Self::keen(rng.range(KEEN))
+        }
+    }
+
+    /// How it drives on `road` (its temperament as rolled is `self`): on a wet road it
+    /// counts on the share of its grip the tires keep there in bends and braking
+    /// comfortably (so it takes bends slower and brakes earlier), keeps its time gap that
+    /// much longer and goes a little under the speed it likes (`WET_SLOWER`); in fog no
+    /// faster than it can stop within what it sees (`SIGHT_BRAKING` on that grip, after
+    /// `REACTION`). Dry and clear, as rolled. The hardest it can brake stays
+    /// `HARDEST_BRAKING`: traffic isn't the physics.
+    pub(super) fn within(self, road: Road) -> Self {
+        if road == Road::DRY {
+            return self;
+        }
+        let grip = road.grip.clamp(0.1, 1.0);
+        // v·REACTION + v² / 2b within the sight.
+        let b = SIGHT_BRAKING * grip;
+        let seen = b * ((REACTION * REACTION + 2.0 * road.sight.max(0.0) / b).sqrt() - REACTION);
+        Self {
+            speed: self.speed * (1.0 - WET_SLOWER * (1.0 - grip)),
+            top: self.top.min(seen),
+            time_gap: self.time_gap / grip,
+            braking: self.braking * grip,
+            cornering: self.cornering * grip,
+            ..self
         }
     }
 

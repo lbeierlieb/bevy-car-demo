@@ -139,6 +139,27 @@ backlog).
 - Anything that checks whether a traffic car is driven looks at `work` too (`step`,
   `crash`, `populate`'s reach, the tests' `step_all`).
 
+### Weather
+
+`temperament.rs` (`Road`, `Temperament::within`). User's wish: traffic drives for the
+conditions; how much is a guess (`WET_SLOWER`, `SIGHT_BRAKING`).
+
+- Each step every driver drives for its realm's weather (`step`, `road_in`: the realm's
+  timeline from `weather::Realms`, worked out once a step per realm; dry without the
+  server's `Daytime`): its temperament as rolled (`Driver::rolled`) made into the one
+  it drives with (`Driver::temper`, `TrafficCar::meet`). Anything about a driver reads
+  `temper`; only `meet` writes it from `rolled`.
+- The grip is the physics' own (`Surface::grip_in` on asphalt for a street tire at the
+  roads' wetness, `Timeline::wetness`), never a second model: in the wet the bends'
+  sideways grip and the comfortable braking take that share (slower bends, braking
+  earlier), the time gap grows by it, the liked speed drops a little; in fog no faster
+  than a driver stops within the visibility. `HARDEST_BRAKING` stays: traffic isn't the
+  physics, and its anticipation is what keeps it from crashing.
+- Lamps in rain and fog are the drawing's (see "Lamps and night lights" in the
+  `visuals` skill).
+- Tests: `a_busy_motorway_in_heavy_rain` (as healthy as the dry runs, slower),
+  `traffic_in_the_rain_drives_slower_and_crashes_no_more` (the town's forty drivers).
+
 ### Parked cars
 
 `parked.rs` (its header). User's decisions: on houses' drives (`Terrain::drives`, see

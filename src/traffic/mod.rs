@@ -144,6 +144,11 @@ const STANDSTILL_GAP: f32 = 2.5;
 /// How hard drivers take bends (sideways, m/s²), and over how far they judge a bend (m).
 const CORNERING: f32 = 2.5;
 const CHORD: f32 = 5.0;
+/// In the wet a driver likes to go this share less for each share of grip the road lost
+/// (a guess: about a tenth slower on a soaked road), and in fog goes no faster than it
+/// stops within what it sees braking this hard (m/s², times the wet's grip).
+const WET_SLOWER: f32 = 0.4;
+const SIGHT_BRAKING: f32 = 4.0;
 /// On the motorway's carriageways over this far (m): their lines are long straights
 /// with kinks of a degree or two at the map's points, gentle bends a short chord would
 /// take for sharp ones.
@@ -481,7 +486,9 @@ struct Driver {
     /// The rear axle, dragged after the front one.
     rear: Vec2,
     speed: f32,
-    /// How it drives.
+    /// How it drives: as rolled (`rolled`), and as it drives now, for the road's
+    /// conditions (`Temperament::within`, set every step).
+    rolled: Temperament,
     temper: Temperament,
     rng: Rng,
     /// The way ahead along `route` from `start`, built again only when they change.
@@ -672,6 +679,7 @@ impl TrafficCar {
             along: 0.0,
             rear: Vec2::ZERO,
             speed: 0.0,
+            rolled: temper,
             temper,
             rng: Rng(seed | 1),
             path: Path::default(),
@@ -964,6 +972,38 @@ impl TrafficCar {
     }
 }
 
+impl TrafficCar {
+    /// Its driver drives for `road` from now on (its realm's weather).
+    fn meet(&mut self, road: Road) {
+        if let Some(driver) = self.driver.as_mut() {
+            driver.temper = driver.rolled.within(road);
+        }
+    }
+}
+
+/// The conditions in `realm` at the server's time `now` (dry without the server's
+/// `Daytime`), each realm's worked out once a step (`known`).
+fn road_in(
+    realm: Realm,
+    (daytime, realms): (
+        Option<&crate::net::daytime::Daytime>,
+        Option<&crate::weather::Realms>,
+    ),
+    now: f64,
+    known: &mut Vec<(Realm, Road)>,
+) -> Road {
+    if let Some(&(_, road)) = known.iter().find(|(r, _)| *r == realm) {
+        return road;
+    }
+    let road = daytime.map_or(Road::DRY, |daytime| {
+        let world = daytime.weather;
+        let timeline = realms.map_or(world, |realms| realms.in_realm(realm, world));
+        Road::of(&timeline, daytime.clock.game_seconds(now))
+    });
+    known.push((realm, road));
+    road
+}
+
 /// Moves every traffic car on: drivers along their routes, crashed cars as loose bodies;
 /// then the cars that touch each other or a player's crash (each realm on its own).
 #[allow(clippy::type_complexity)]
@@ -981,12 +1021,26 @@ fn step(
         Query<(&Visitor, Option<&Realm>)>,
         Query<(Entity, &Visitor, Option<&Realm>)>,
     ),
-    mut honked: Local<std::collections::HashSet<Entity>>,
+    (mut honked, weather, mut roads): (
+        Local<std::collections::HashSet<Entity>>,
+        Option<Res<crate::weather::Realms>>,
+        Local<Vec<(Realm, Road)>>,
+    ),
     #[cfg(any(test, server))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
     #[cfg(any(test, server))]
     let started = std::time::Instant::now();
     let dt = time.delta_secs();
+    // Each driver drives for its realm's weather.
+    let now = crate::net::stamp(&real, &fixed);
+    roads.clear();
+    let weathers = (daytime.as_deref(), weather.as_deref());
+    for (_, mut car, realm) in &mut traffic {
+        if car.driver.is_some() {
+            let road = road_in(Realm::of(realm), weathers, now, &mut roads);
+            car.meet(road);
+        }
+    }
     let vehicles: Vec<Vehicle> = (traffic.iter())
         .map(|(_, car, realm)| car.vehicle(realm))
         .chain((visitors.iter()).map(|(v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
@@ -1012,7 +1066,6 @@ fn step(
     }
     // The trains (by the server's clock, as the players have them) and the level
     // crossings closed for them, which drivers wait at (`railway.rs`).
-    let now = crate::net::stamp(&real, &fixed);
     let (trains, closed) = match (daytime.as_deref(), railway.as_deref()) {
         (Some(daytime), Some(railway)) => (
             railway.trains(&terrain, &daytime.clock, now),

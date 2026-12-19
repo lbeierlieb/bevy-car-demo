@@ -26,8 +26,8 @@ against the point too; `Event::marker`).
   settings have `weather` (`weather::Source`), the host's choice in the lobby
   (`menus::weather_row`: "Current weather" or a state). The round's realm takes it as
   it starts (`weather::Realms`, see "Weather" in `src/weather/CLAUDE.md`): the world's
-  very timeline, or the state held, the roads soaked from the start. Its cars' climate
-  and its AI drivers (spawned into the realm, so their brains count on its
+  very timeline, or the state held, the roads soaked from the start. Its cars' climate,
+  its traffic and its AI drivers (spawned into the realm, so their brains count on its
   grip) follow it; its players are told it and see it; leaving puts them back in the
   world's.
 - Afterwards everyone is back in the normal world at the marker, in the lobby menu. Fuel,

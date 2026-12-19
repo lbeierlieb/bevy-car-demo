@@ -276,10 +276,10 @@ fn nobody_waits_for_good_at_a_busy_junction() {
     assert!(crashed <= 2, "{crashed} crashed");
 }
 
-/// Forty drivers on the map's roads for three minutes, giving way at junctions and
-/// not: fewer crash giving way.
-#[test]
-fn giving_way_makes_fewer_junction_crashes() {
+/// Forty drivers on the map's roads round the spawn for three minutes (giving way at
+/// junctions or not, driving for `road`): how many crashed, the km they drove, and what a
+/// step cost.
+fn town_run(give: bool, road: Road) -> (usize, f32, std::time::Duration) {
     let terrain = Terrain::baked();
     let network = Network::new(&terrain);
     let catalogue = crate::catalogue::builtin();
@@ -287,43 +287,68 @@ fn giving_way_makes_fewer_junction_crashes() {
     let spots: Vec<_> = (Spawner::new(&network).spots.into_iter())
         .filter(|spot| spot.2.distance(center) < 500.0)
         .collect();
-    let run = |give: bool| {
-        let mut rng = Rng(777);
-        let mut cars: Vec<TrafficCar> = Vec::new();
-        let mut tries = 0;
-        while cars.len() < 40 && tries < 10_000 {
-            tries += 1;
-            let (leg, s, p) = spots[(rng.next() * spots.len() as f32) as usize % spots.len()];
-            if cars
-                .iter()
-                .all(|car| car.body.position.xz().distance(p) > SPAWN_GAP)
-            {
-                let temper = Temperament::roll(&mut rng);
-                let world = (&catalogue, &network, &terrain);
-                let mut car = TrafficCar::new(world, 0, 0, leg, s, temper, rng.0);
-                car.id = cars.len() as u32 + 1;
-                cars.push(car);
-            }
+    let mut rng = Rng(777);
+    let mut cars: Vec<TrafficCar> = Vec::new();
+    let mut tries = 0;
+    while cars.len() < 40 && tries < 10_000 {
+        tries += 1;
+        let (leg, s, p) = spots[(rng.next() * spots.len() as f32) as usize % spots.len()];
+        if cars
+            .iter()
+            .all(|car| car.body.position.xz().distance(p) > SPAWN_GAP)
+        {
+            let temper = Temperament::roll(&mut rng);
+            let world = (&catalogue, &network, &terrain);
+            let mut car = TrafficCar::new(world, 0, 0, leg, s, temper, rng.0);
+            car.id = cars.len() as u32 + 1;
+            cars.push(car);
         }
-        let (mut crashed, mut travelled) = (0, 0.0);
-        let dt = 1.0 / 60.0;
-        let start = std::time::Instant::now();
-        for _ in 0..180 * 60 {
-            crashed += step_all((&network, &terrain), &mut cars, &[], give, dt);
-            travelled += (cars.iter().filter_map(|c| c.driver.as_ref()))
-                .map(|d| d.speed * dt)
-                .sum::<f32>();
+    }
+    let (mut crashed, mut travelled) = (0, 0.0);
+    let dt = 1.0 / 60.0;
+    let start = std::time::Instant::now();
+    for _ in 0..180 * 60 {
+        for car in &mut cars {
+            car.meet(road);
         }
-        (crashed, travelled / 1000.0, start.elapsed() / (180 * 60))
-    };
-    let (with, km, step) = run(true);
-    let (without, km_without, step_without) = run(false);
+        crashed += step_all((&network, &terrain), &mut cars, &[], give, dt);
+        travelled += (cars.iter().filter_map(|c| c.driver.as_ref()))
+            .map(|d| d.speed * dt)
+            .sum::<f32>();
+    }
+    (crashed, travelled / 1000.0, start.elapsed() / (180 * 60))
+}
+
+/// Forty drivers on the map's roads for three minutes, giving way at junctions and
+/// not: fewer crash giving way.
+#[test]
+fn giving_way_makes_fewer_junction_crashes() {
+    let (with, km, step) = town_run(true, Road::DRY);
+    let (without, km_without, step_without) = town_run(false, Road::DRY);
     println!(
         "giving way: {with} crashed ({km:.0} km driven, {step:?} a step); not: {without} \
          ({km_without:.0} km, {step_without:?})"
     );
     assert!(with < without);
     assert!(km > 0.8 * km_without, "kept moving");
+}
+
+/// The same forty drivers round the town in heavy rain, the roads soaked: no more crash
+/// than in the dry, and they keep moving, a little slower.
+#[test]
+fn traffic_in_the_rain_drives_slower_and_crashes_no_more() {
+    use crate::weather::{Kind, Source, Timeline};
+    let rain = Timeline {
+        seed: 1,
+        source: Source::Fixed(Kind::HeavyRain),
+    };
+    let road = Road::of(&rain, 14.0 * 3600.0);
+    let (dry, km_dry, _) = town_run(true, Road::DRY);
+    let (wet, km_wet, _) = town_run(true, road);
+    println!("dry: {dry} crashed, {km_dry:.0} km; heavy rain: {wet} crashed, {km_wet:.0} km");
+    assert!(wet <= dry, "{wet} crashed in the rain, {dry} dry");
+    assert!(km_wet < km_dry, "slower");
+    assert!(km_wet > 0.75 * km_dry, "kept moving");
 }
 
 /// A junction on a roundabout's ring in Gerach, a way into the ring there from a leg

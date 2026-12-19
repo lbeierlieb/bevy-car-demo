@@ -340,8 +340,8 @@ What the weather does to a car (the timeline and each realm's weather: "Weather"
   (`Surface::wet`) times the rubber's (`Compound::wet`, on the wire with the catalogue)
   by the wetness; dry it is exactly `Surface::grip`. No aquaplaning (backlog). An AI
   racer counts on the grip its tires keep on asphalt as wet as the road is when its
-  brain is made (`Grip::wet`), for the whole race; traffic knows nothing of the wet
-  (the plan's phase 6).
+  brain is made (`Grip::wet`), for the whole race; traffic drives for its realm's road
+  (see "Weather" in `src/traffic/CLAUDE.md`).
 - **Engines**: the maps and the bake stay at `AMBIENT_TEMPERATURE` (the game never bakes
   for the weather). The intake draws `Engine::intake_air`, the outside air's difference
   from that halved (the bay's warmth), so the charge's density reaches the torque about

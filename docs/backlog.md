@@ -399,7 +399,11 @@ Map, water, scenery:
   no `Looks`, and `spray::follow_wheels` and `emit` follow only cars with one (they'd
   need a rig's axles as wheels); the sound's levels (rain, roof, thunder, hiss) not
   tuned by ear.
-- A round's weather is held all through (no change of state within a round).
+- Weather and traffic (`Temperament::within`, "Weather" in `src/traffic/CLAUDE.md`):
+  how much slower and further apart drivers go in the wet and fog are guesses
+  (`WET_SLOWER`, `SIGHT_BRAKING`); a driver spawning sets off at its dry speed and
+  slows from there; a round's weather is held all through (no change of state within a
+  round).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's

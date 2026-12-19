@@ -213,7 +213,7 @@ fn set_off(
 ) -> TrafficCar {
     let mut car = on_route(world, &[leg], s, seed);
     let driver = car.driver.as_mut().unwrap();
-    driver.temper = temper;
+    (driver.rolled, driver.temper) = (temper, temper);
     driver.speed = speed;
     driver.shifter.cruise(speed);
     car

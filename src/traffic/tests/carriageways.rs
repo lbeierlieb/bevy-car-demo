@@ -385,7 +385,7 @@ fn on_carriageway(
     let mut car = on_route_in(world, chassis, route, s, seed);
     let wheelbase = car.wheels.wheelbase;
     let driver = car.driver.as_mut().unwrap();
-    driver.temper = temper;
+    (driver.rolled, driver.temper) = (temper, temper);
     driver.speed = speed;
     driver.shifter.cruise(speed);
     driver.lanes = Some(motorway::Lanes::new(lane));
@@ -847,6 +847,11 @@ const WRECK_GONE: f32 = 30.0;
 /// off at the exits; wrecks go after `WRECK_GONE`. Their chassis are drawn by the
 /// catalogue's traffic shares, as traffic's are.
 fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
+    motorway_run_in(which, seed, minutes, Road::DRY)
+}
+
+/// `motorway_run` with the drivers driving for `road`.
+fn motorway_run_in(which: usize, seed: u64, minutes: f32, road: Road) -> MotorwayRun {
     let terrain = Terrain::baked();
     let network = Network::new(&terrain);
     let catalogue = crate::catalogue::builtin();
@@ -977,6 +982,9 @@ fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
                 };
         }
         let started = std::time::Instant::now();
+        for car in &mut cars {
+            car.meet(road);
+        }
         step_all((&network, &terrain), &mut cars, &[], true, dt);
         spent += started.elapsed();
         steps += cars.len() as u64;
@@ -1202,7 +1210,13 @@ impl MotorwayRun {
     /// others past the worst seen. Re-measure with it after changing how traffic drives on
     /// the motorway, and keep the bounds that far out.
     fn check(&self) {
-        let [merge, right, left] = self.lanes;
+        self.check_health();
+        self.check_flow();
+    }
+
+    /// Its health (as `check`): nobody standing or waiting for long, nobody facing the
+    /// wrong way, hardly a crash, hazards only from motorway speed.
+    fn check_health(&self) {
         // Health: nobody stands for long where nothing's wrecked, nobody for good (wrecks
         // go after `WRECK_GONE`, the queue behind clears), nobody waits to merge for
         // long, nobody faces the wrong way, hardly anyone crashes.
@@ -1222,6 +1236,11 @@ impl MotorwayRun {
             "hazards on {:.1} s",
             self.hazards_longest
         );
+    }
+
+    /// Its flow, speeds and lanes (as `check`).
+    fn check_flow(&self) {
+        let [merge, right, left] = self.lanes;
         // It fills up a little (the ramps bring more than the exits take) but doesn't
         // pile up or drain.
         let fill = self.population.1 as f32 / self.population.0 as f32;
@@ -1320,6 +1339,28 @@ fn a_busy_motorway_northbound() {
     run.print("northbound");
     run.check();
     run.check_lane_changes("northbound");
+}
+
+/// The busy southbound carriageway in heavy rain, the road soaked: as healthy as in the
+/// dry (nobody standing or waiting for long, hardly a crash), the lane changes as smooth,
+/// the traffic slower but still flowing.
+#[test]
+fn a_busy_motorway_in_heavy_rain() {
+    use crate::weather::{Kind, Source, Timeline};
+    let rain = Timeline {
+        seed: 1,
+        source: Source::Fixed(Kind::HeavyRain),
+    };
+    let road = Road::of(&rain, 14.0 * 3600.0);
+    assert!(road.grip < 0.8, "{road:?}");
+    let run = motorway_run_in(0, 4242, RUN_MINUTES, road);
+    run.print("southbound in heavy rain");
+    run.check_health();
+    run.check_lane_changes("southbound in heavy rain");
+    let (median, _) = run.trips(100.0);
+    assert!((95.0..125.0).contains(&median), "trips at {median:.0} km/h");
+    let flow = run.flows.iter().sum::<f32>() / run.flows.len() as f32;
+    assert!(flow > 8.0, "{flow:.1} cars a minute past the cordons");
 }
 
 /// What the bounds in `MotorwayRun::check` come from: runs of `RUN_MINUTES` on each
