@@ -701,6 +701,35 @@ mod tests {
             .collect()
     }
 
+    /// Where a two-way road splits into one-way ones, an exit ramp coming in and an
+    /// on-ramp leaving at one node (a Y, at (2966, 3778)), the two ramps' ways are lanes
+    /// side by side and don't meet (on the centreline they did: each waited for the other).
+    #[test]
+    fn the_ramps_at_a_y_dont_meet() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let y = Vec2::new(2971.0, 3782.0);
+        let junction = (network.junctions.list.iter())
+            .find(|j| {
+                (j.entrances.iter())
+                    .any(|e| network.lane(e.leg).points.last().unwrap().distance(y) < 5.0)
+            })
+            .expect("the Y's junction");
+        let slip = |turn: &Turn| {
+            let edge = &network.edges[junction.entrances[turn.entrance].leg.edge as usize];
+            let out = &network.edges[turn.legs.last().unwrap().edge as usize];
+            (edge.single && edge.oneway != 0) || (out.single && out.oneway != 0)
+        };
+        for c in &junction.conflicts {
+            let [a, b] = c.turns.map(|t| &junction.turns[t]);
+            assert!(
+                !(slip(a) && slip(b)),
+                "the Y's ramps meet at {}: {c:?}",
+                c.point
+            );
+        }
+    }
+
     /// Every junction has its rules, turns and conflicts; on Gerach most are right before
     /// left (villages), the rest priority roads with legs giving way.
     #[test]

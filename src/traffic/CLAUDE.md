@@ -412,7 +412,11 @@ back right. MOBIL and the rest are assumptions.
   `choices` takes it into a slip road and off one; merging needs the leg before the
   route (`Driver::came`). OSM's ramps meet the carriageway's middle:
   `network::join_ramps` bends the ramp's lane over to the exit lane's end or the merge
-  lane's start (the map and paint stay as they are).
+  lane's start; at a Y (a two-way road splitting into a ramp coming in and one leaving
+  at one node) it shifts each ramp's lane onto that road's lane its way, so the ramps are
+  lanes side by side, not streams crossing that wait for each other (the map and paint
+  stay as they are; test `the_ramps_at_a_y_dont_meet`). Up a ramp onto a merge lane
+  nobody waits for the through lanes (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes`).
 - A driver's lane (`motorway::Lanes`) is an offset on top of its path, worked out from
   the lanes beside it at each point (`Path::beside`, `network::Across`). A change runs
   over `Temperament::change` at the speed it sets off at (`Lanes::span`, moved on by

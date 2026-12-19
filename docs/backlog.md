@@ -257,6 +257,9 @@ settled with the user.
 - Traffic: drivers keep their distance by where others are on the map only, not how
   high (`Vehicle` has no height; `driver::ahead`, the motorway's `Around`), so one may
   brake for a car crossing on a road under or over its bridge.
+- Traffic on the motorway: up the ramp ending at (11596, -10587) a driver merging with
+  the right lane busy is run into by the stream's last car
+  (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes` lists it).
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
 - Traffic: an oncoming car coming faster than the view allows for when one pulled out (a

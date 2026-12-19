@@ -1035,6 +1035,10 @@ fn stranded(network: &Network, terrain: &Terrain) -> HashSet<Leg> {
 const RAMP_JOIN: f32 = 60.0;
 /// Spacing of the points where it bends over (m).
 const RAMP_STEP: f32 = 3.0;
+/// A slip road at a two-way road's Y (`join_ramps`) is shifted over onto that road's lane
+/// over this far (m), going on from it within this angle.
+const Y_JOIN: f32 = 15.0;
+const Y_ANGLE: f32 = 60.0 * std::f32::consts::PI / 180.0;
 
 /// Where a slip road leaves a carriageway whose exit lane is open at that node (the legal
 /// way's turn lane to the right, `Edge::turns`), or joins one whose merge lane is open
@@ -1043,6 +1047,13 @@ const RAMP_STEP: f32 = 3.0;
 /// exit lane run on straight blended into the ramp's lane over `RAMP_JOIN` (a smoothstep:
 /// it leaves along the exit lane and goes on along the ramp; the merge lane the same way
 /// back).
+///
+/// Where a one-way single-lane road (a slip road) leaves or joins a two-way road going on
+/// near straight (within `Y_ANGLE`) at a node of three edges or more (a Y: a road splitting
+/// into one-way ones, one ramp leaving it and one joining it at the same node), its lane
+/// ends on that road's lane its way, not on the centreline: shifted over to it, the shift
+/// fading out over `Y_JOIN`. On the centreline the ramps' lanes met at the node, and
+/// traffic took the two ramps for crossing streams (each waiting for the other).
 fn join_ramps(network: &mut Network) {
     let edges = &network.edges;
     let carriageway = |e: u32| edges[e as usize].oneway != 0 && !edges[e as usize].single;
@@ -1067,6 +1078,30 @@ fn join_ramps(network: &mut Network) {
                     .then(|| (turn.point(s), turn.direction(s)))
             })
     };
+    // The lane of a two-way road's leg arriving at (`into`) or leaving `node` going on
+    // nearest straight from a ramp's lane that leaves it (joins it) at `at` going `way`,
+    // where it isn't on the centreline: how far over it is from there.
+    let two_way = |node: u32, into: bool, at: Vec2, way: Vec2| {
+        if network.nodes[node as usize].edges.len() < 3 {
+            return None;
+        }
+        (network.nodes[node as usize].edges.iter())
+            .filter(|&&e| edges[e as usize].oneway == 0 && !edges[e as usize].single)
+            .map(|&e| Leg {
+                edge: e,
+                forward: (edges[e as usize].ends[usize::from(into)] == node),
+            })
+            .filter(|&leg| edges[leg.edge as usize].ends[0] != edges[leg.edge as usize].ends[1])
+            .filter_map(|leg| {
+                let lane = network.lane(leg);
+                let s = if into { lane.length() } else { 0.0 };
+                let (point, straight) = (lane.point(s), lane.direction(s).dot(way));
+                (straight > crate::maths::cos(Y_ANGLE)).then_some((point - at, straight))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(over, _)| over)
+            .filter(|over| over.length() > 0.5)
+    };
     let mut joined = Vec::new();
     for e in 0..edges.len() as u32 {
         let edge = &edges[e as usize];
@@ -1081,15 +1116,34 @@ fn join_ramps(network: &mut Network) {
             swap(network.start(leg), true),
             swap(network.end(leg), false),
         );
-        if from.is_none() && to.is_none() {
-            continue;
-        }
         let lane = network.lane(leg);
         let length = lane.length();
+        let (over_from, over_to) = (
+            from.is_none()
+                .then(|| {
+                    two_way(
+                        network.start(leg),
+                        true,
+                        lane.point(0.0),
+                        lane.direction(0.0),
+                    )
+                })
+                .flatten(),
+            to.is_none()
+                .then(|| {
+                    let s = lane.length();
+                    two_way(network.end(leg), false, lane.point(s), lane.direction(s))
+                })
+                .flatten(),
+        );
+        if from.is_none() && to.is_none() && over_from.is_none() && over_to.is_none() {
+            continue;
+        }
         let reach = RAMP_JOIN.min(0.4 * length);
+        let y_reach = Y_JOIN.min(0.4 * length);
         let mut at: Vec<f32> = lane.at.clone();
         let steps = (reach / RAMP_STEP) as usize;
-        for i in 1..steps {
+        for i in 1..steps.max((y_reach / RAMP_STEP) as usize) {
             let a = i as f32 * RAMP_STEP;
             at.extend([a, length - a]);
         }
@@ -1107,6 +1161,12 @@ fn join_ramps(network: &mut Network) {
                 }
                 if let Some((q, u)) = to {
                     p = (q - u * (length - a)).lerp(p, smooth((length - a) / reach));
+                }
+                if let Some(over) = over_from {
+                    p += over * (1.0 - smooth(a / y_reach));
+                }
+                if let Some(over) = over_to {
+                    p += over * (1.0 - smooth((length - a) / y_reach));
                 }
                 p
             })
@@ -2465,5 +2525,136 @@ mod tests {
             near_reported > 0,
             "nothing passes under the motorway near {reported}"
         );
+    }
+
+    /// Draws the network round a point as an SVG, for looking at a junction: every road's
+    /// outline (grey), the through lanes (blue, a dot at their end), the turn lanes
+    /// (green), the junctions' conflicts (red: crossing, orange: merging) and who waits
+    /// (a black mark where each leg in waits). `NETWORK_AT="x,z,radius,out.svg"`.
+    #[test]
+    #[ignore]
+    fn draw_the_network_round_a_point() {
+        let Ok(at) = std::env::var("NETWORK_AT") else {
+            return;
+        };
+        let parts: Vec<&str> = at.split(',').collect();
+        let (x, z, r): (f32, f32, f32) = (
+            parts[0].parse().unwrap(),
+            parts[1].parse().unwrap(),
+            parts[2].parse().unwrap(),
+        );
+        let out = parts[3];
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let centre = Vec2::new(x, z);
+        let scale = 1000.0 / (2.0 * r);
+        let to = |p: Vec2| (p - centre + Vec2::splat(r)) * scale;
+        let near = |p: Vec2| (p - centre).abs().max_element() < r * 1.2;
+        let mut svg = String::from(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000'><rect width='1000' height='1000' fill='white'/>",
+        );
+        let line = |svg: &mut String, points: &[Vec2], colour: &str, width: f32| {
+            if !points.iter().any(|&p| near(p)) {
+                return;
+            }
+            let d: Vec<String> = (points.iter())
+                .map(|&p| {
+                    let q = to(p);
+                    format!("{:.1},{:.1}", q.x, q.y)
+                })
+                .collect();
+            svg.push_str(&format!(
+                "<polyline points='{}' fill='none' stroke='{colour}' stroke-width='{width}'/>",
+                d.join(" ")
+            ));
+        };
+        for road in terrain.roads.iter().filter(|r| r.for_cars()) {
+            for (i, w) in road.points.windows(2).enumerate() {
+                let side =
+                    (w[1] - w[0]).normalize_or_zero().perp() * road.width_at(road.along[i]) / 2.0;
+                line(&mut svg, &[w[0] + side, w[1] + side], "#bbb", 1.0);
+                line(&mut svg, &[w[0] - side, w[1] - side], "#bbb", 1.0);
+            }
+        }
+        for edge in &network.edges {
+            for d in 0..2 {
+                let legal = edge.oneway == 0 || (edge.oneway > 0) == (d == 0);
+                if !legal {
+                    continue;
+                }
+                let lane = &edge.lanes[d];
+                line(&mut svg, &lane.points, "#26c", 1.5);
+                if let Some(&end) = lane.points.last().filter(|&&p| near(p)) {
+                    let q = to(end);
+                    svg.push_str(&format!(
+                        "<circle cx='{:.1}' cy='{:.1}' r='3' fill='#26c'/>",
+                        q.x, q.y
+                    ));
+                }
+                for turn in edge.turns[d].iter().flatten() {
+                    line(&mut svg, &turn.points, "#2a4", 1.2);
+                }
+            }
+        }
+        for junction in &network.junctions.list {
+            for conflict in &junction.conflicts {
+                if !near(conflict.point) {
+                    continue;
+                }
+                let q = to(conflict.point);
+                let colour = if conflict.merge { "orange" } else { "red" };
+                svg.push_str(&format!("<circle cx='{:.1}' cy='{:.1}' r='5' fill='none' stroke='{colour}' stroke-width='2'/>", q.x, q.y));
+            }
+            for e in &junction.entrances {
+                let lane = network.lane(e.leg);
+                let p = lane.point((lane.length() - e.wait).max(0.0));
+                if near(p) {
+                    let q = to(p);
+                    let mark = match e.rule {
+                        super::super::junctions::Rule::Priority => "P",
+                        _ => "w",
+                    };
+                    svg.push_str(&format!(
+                        "<text x='{:.1}' y='{:.1}' font-size='14'>{mark}</text>",
+                        q.x, q.y
+                    ));
+                }
+            }
+            let ends: Vec<Vec2> = (junction.entrances.iter())
+                .map(|e| *network.lane(e.leg).points.last().unwrap())
+                .collect();
+            if ends.iter().any(|&p| near(p)) {
+                println!(
+                    "junction with legs in ending at {:?}: {} legs in, {} turns, {} conflicts",
+                    ends,
+                    junction.entrances.len(),
+                    junction.turns.len(),
+                    junction.conflicts.len()
+                );
+                for c in &junction.conflicts {
+                    let t = |k: usize| {
+                        let turn = &junction.turns[c.turns[k]];
+                        let e = &junction.entrances[turn.entrance];
+                        (
+                            network.edges[e.leg.edge as usize].road,
+                            turn.legs
+                                .iter()
+                                .map(|l| network.edges[l.edge as usize].road)
+                                .collect::<Vec<_>>(),
+                        )
+                    };
+                    println!(
+                        "  {} at {} {:?} / {:?} yields {:?}",
+                        if c.merge { "merge" } else { "cross" },
+                        c.point,
+                        t(0),
+                        t(1),
+                        c.yields
+                    );
+                }
+            }
+        }
+        svg.push_str("</svg>");
+        std::fs::write(out, svg).unwrap();
     }
 }

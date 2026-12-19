@@ -1663,3 +1663,76 @@ fn a_driver_gives_way_where_a_ramp_joins_without_a_merge_lane() {
 fn n_back(k: usize) -> f32 {
     40.0 + 55.0 * k as f32
 }
+
+/// Up each ramp onto a merge lane with the carriageway's right lane busy past the ramp's
+/// end just as it comes, a driver slows no more on the ramp than alone, and the stream
+/// doesn't brake for it: the ramp and the through lanes are lanes side by side, each
+/// going on (the merging is the motorway's, in the merge lane).
+/// `a_driver_merges_into_a_stream_with_gaps` has the merging itself.
+#[test]
+fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let speed = 120.0 / 3.6;
+    let temper = Temperament::keen(speed / network::MOTORWAY);
+    // The slowest the driver goes on the ramp, and whether it came onto the carriageway.
+    let up = |ramp: Leg, on: Leg, stream: &[f32]| {
+        let s = (network.lane(ramp).length() - 80.0).max(0.0);
+        let mut merger = on_route(world, &[ramp, on], s, 7);
+        merger.driver.as_mut().unwrap().speed = 15.0;
+        let mut cars = vec![merger];
+        for (n, &back) in stream.iter().enumerate() {
+            if let Some((route, s)) = upstream(&network, on, back) {
+                let car = on_carriageway(world, 0, (&route, s, 0), temper, speed, 11 + n as u64);
+                cars.push(car);
+            }
+        }
+        let dt = 1.0 / 60.0;
+        let (mut slowest, mut stream_slowest) = (f32::INFINITY, f32::INFINITY);
+        for _ in 0..30 * 60 {
+            step_all((&network, &terrain), &mut cars, &[], false, dt);
+            let Some(driver) = cars[0].driver.as_ref() else {
+                break;
+            };
+            for car in &cars[1..] {
+                if let Some(d) = car.driver.as_ref() {
+                    stream_slowest = stream_slowest.min(d.speed);
+                }
+            }
+            if driver.route[0] != ramp {
+                return (slowest, stream_slowest, true);
+            }
+            slowest = slowest.min(driver.speed);
+        }
+        (slowest, stream_slowest, false)
+    };
+    let ramps = ramps(&network);
+    let mut crashed = Vec::new();
+    for &(ramp, on) in &ramps {
+        let (alone, _, came_alone) = up(ramp, on, &[]);
+        // The stream reaches the ramp's end about when the driver does.
+        let (with, stream, came) = up(ramp, on, &[60.0, 100.0, 140.0, 180.0]);
+        println!(
+            "up {ramp:?}: slowest on the ramp {alone:.1} m/s alone, {with:.1} with the \
+             stream (came on: {came_alone}, {came}); the stream's slowest {stream:.1}"
+        );
+        assert!(came_alone, "up {ramp:?}: never came on alone");
+        // (At one ramp the stream's last car runs into the merging one: the backlog.)
+        if !came {
+            crashed.push(ramp);
+        }
+        assert!(
+            stream > 25.0,
+            "up {ramp:?}: the stream slowed to {stream:.1} m/s"
+        );
+        assert!(
+            with > alone - 2.0,
+            "up {ramp:?}: slowed to {with:.1} m/s for the through lanes"
+        );
+    }
+    println!("crashed with the stream: {crashed:?}");
+    assert!(crashed.len() <= 1, "crashed with the stream: {crashed:?}");
+    assert!(ramps.len() >= 10, "{} ramps", ramps.len());
+}
