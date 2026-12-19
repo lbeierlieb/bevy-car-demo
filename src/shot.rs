@@ -836,7 +836,7 @@ fn dress_up(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) 
 
 /// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say.
 fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) {
-    use crate::items::{Item, Kind};
+    use crate::items::{Item, Kind, Panel};
     let list = |name: &str| std::env::var(name).unwrap_or_default();
     let (strip, fit) = (list("UNFIT"), list("FIT"));
     let stock = car.resolve(catalogue).map_or(0, |(build, _)| build.paint);
@@ -861,12 +861,16 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     // slot of its kind in the tree, taking over what was on the part it replaces (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
     // moves the engine behind the seats) (WING="angle" sets a wing's); a turbo onto every mount of the
     // first manifold with mounts (so the manifold goes first: FITIDS="r.manifolds.turbo,
-    // turbocharger.45-mm"); "knuckle.modified" into both front corners.
+    // turbocharger.45-mm"); "knuckle.modified" into both front corners; a fender into both
+    // sides ("corwin.fender.wide").
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();
-        // Turbos on every mount, knuckles at both front corners.
-        if matches!(kind, Kind::Turbo | Kind::Knuckle) && slots.iter().any(|slot| slot.kind == kind)
+        // Turbos on every mount, knuckles at both front corners, fenders on both sides.
+        if matches!(
+            kind,
+            Kind::Turbo | Kind::Knuckle | Kind::Body(Panel::Fender)
+        ) && slots.iter().any(|slot| slot.kind == kind)
         {
             for (slot, place) in slots.iter().zip(&mut item.slots) {
                 if slot.kind == kind {
