@@ -129,13 +129,15 @@ fn spawn_bot(
     server: &Server,
     (numbers, baked): (&mut CarNumbers, &mut BakedMaps),
     spec: &CarSpec,
-    name: String,
+    (name, realm): (String, Realm),
     bot: Bot,
 ) -> PlayerId {
     let mut shadow = Shadow::direct();
     shadow.set_spec(spec.clone(), baked);
     let id = server.next_player();
-    commands.spawn(Peer::bot(id, numbers.take(), name, shadow, bot));
+    // (In its round's realm from the first step: its car starts in that weather, and its
+    // brain counts on that grip.)
+    commands.spawn((Peer::bot(id, numbers.take(), name, shadow, bot), realm));
     id
 }
 
@@ -368,7 +370,7 @@ pub fn run_rounds(
     mut commands: Commands,
     mut rounds: ResMut<Rounds>,
     server: Res<Server>,
-    mut traffic: ResMut<Traffic>,
+    (mut traffic, mut weather): (ResMut<Traffic>, ResMut<crate::weather::Realms>),
     (mut numbers, mut baked): (ResMut<CarNumbers>, ResMut<BakedMaps>),
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     (network, catalogue, lines): (Option<Res<Network>>, Res<Current>, Res<Lines>),
@@ -626,6 +628,8 @@ pub fn run_rounds(
                     continue;
                 }
                 let event = events.get(usize::from(live.round.event));
+                // The round's realm (taken once it starts).
+                let realm = Realm(rounds.realm + 1);
                 let play = match &live.round.game {
                     Game::Hunt(_) => Play::Hunt { slow: None },
                     // (Fenced in to its area: none, none to play.)
@@ -661,7 +665,7 @@ pub fn run_rounds(
                                 &server,
                                 (&mut numbers, &mut baked),
                                 spec,
-                                name.clone(),
+                                (name.clone(), realm),
                                 bot,
                             );
                             bots.push((id, name));
@@ -724,7 +728,7 @@ pub fn run_rounds(
                                     &server,
                                     (&mut numbers, &mut baked),
                                     spec,
-                                    name.clone(),
+                                    (name.clone(), realm),
                                     bot,
                                 );
                                 by_slot[slot] = Some(id);
@@ -752,7 +756,7 @@ pub fn run_rounds(
                     }
                 };
                 rounds.realm += 1;
-                live.realm = Realm(rounds.realm);
+                live.realm = realm;
                 let traffic_on = match &live.round.game {
                     Game::Hunt(settings) => settings.traffic,
                     Game::Infected(settings) => settings.traffic,
@@ -762,6 +766,8 @@ pub fn run_rounds(
                 };
                 let cars = if traffic_on { traffic.cars } else { 0 };
                 traffic.realms.insert(live.realm, cars);
+                // Its weather: the world's ("current weather"), or the state chosen.
+                weather.set(live.realm, live.round.game.weather());
                 live.round.phase = Phase::Running { start: now, play };
                 live.changed = true;
                 info!(
@@ -1142,6 +1148,7 @@ pub fn run_rounds(
     for live in &mut rounds.list {
         if !live.round.running() && live.realm != Realm::NORMAL {
             traffic.realms.remove(&live.realm);
+            weather.set(live.realm, crate::weather::Source::World);
             live.realm = Realm::NORMAL;
             live.course = None;
             live.strip = None;

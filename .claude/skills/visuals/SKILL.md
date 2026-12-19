@@ -360,8 +360,10 @@ file; the clouds' colours are the shader's. The editors' dome keeps the default
 ## Weather's look (`src/weather/look.rs`)
 
 What the server's weather (see "Weather" in `src/weather/CLAUDE.md`) looks like; local
-and cosmetic. `look::Shown` follows `Connection::weather` (fair weather before a server
-tells it and in a shop's scene), eased over a second or two so a jump doesn't flash,
+and cosmetic. `look::Shown` follows `Connection::weather`'s `here` (the weather of the
+world the camera's car is in: an event's round's own, the watched player's; fair weather
+before a server tells it and in a shop's scene), eased over a second or two so a jump
+(into or out of a round, a shop) doesn't flash,
 and taken up only once it has drifted a step (`look::STEP`), so the sky's and the
 water's materials aren't written every frame for it;
 shots hold a state with `SKY` (`look::Held`). It goes over the time of day's

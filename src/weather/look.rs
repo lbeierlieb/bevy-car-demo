@@ -85,7 +85,7 @@ fn follow(
             },
             known.map_or(12.0 * 3600.0, |k| k.game_seconds(now)),
         )),
-        (None, Some(known)) => Some((known.timeline, known.game_seconds(now))),
+        (None, Some(known)) => Some((known.here, known.game_seconds(now))),
         (None, None) => None,
     };
     let wanted = timeline.map_or(Shown::default().0, |(t, game)| t.at(game));

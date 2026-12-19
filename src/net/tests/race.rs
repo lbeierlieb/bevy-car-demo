@@ -1397,3 +1397,116 @@ fn leaving_a_race_by_a_parking_lot_puts_the_car_back_on_it_and_it_settles() {
     let (_, ghost, held) = watch(&mut all, 1, "Anna");
     assert!(ghost && held, "Anna isn't a ghost in the lobby");
 }
+
+/// An event's round in a weather of its own: a time trial set (in its lobby's menu) to
+/// heavy rain on a dry day. Under way, the driver's car is in the rain, the road soaked
+/// from the start, on the server as in the game, and the game sees the round's weather
+/// apart from the world's; a player in the normal world stays dry. Driving in it, the
+/// prediction agrees with the server (no correction). Leaving, the car is back in the
+/// world's weather; a round on "current weather" has the world's very timeline.
+#[test]
+fn a_round_in_fixed_rain_on_a_dry_day() {
+    use crate::events::race::COUNTDOWN;
+    use crate::events::round::Action;
+    use crate::events::view::Act;
+    use crate::weather::{Kind, Source, Timeline};
+    let listener = LoopbackListener::default();
+    let mut server = race_server(&listener);
+    let dry = (server.world_mut().remove_resource::<Server>().unwrap())
+        .with_weather(Source::Fixed(Kind::Clear));
+    server.insert_resource(dry);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    let mut ben = player(&listener, "Ben", 80.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    let world = all[0].world().resource::<Server>().weather();
+    assert_eq!(world.source, Source::Fixed(Kind::Clear));
+    // The car's weather on the server, and in its game.
+    let servers = |server: &mut App, name: &str| {
+        let world = server.world_mut();
+        let mut peers = world.query::<&server::Peer>();
+        let peer = (peers.iter(world))
+            .find(|peer| peer.name.as_deref() == Some(name))
+            .unwrap();
+        peer.shadow.latest().unwrap().climate.unwrap()
+    };
+    let climate = |app: &mut App| car(app).climate.unwrap();
+    act(all[1], Action::Trial(0));
+    run(&mut all, 5);
+    // Chosen in the lobby's menu, as the car is: "Current weather", then the states.
+    assert!(row(all[1], "Weather").is_some(), "the choice is offered");
+    let heavy = 1 + Kind::ALL
+        .iter()
+        .position(|&k| k == Kind::HeavyRain)
+        .unwrap();
+    menu_act(all[1], "Weather", Act::Choose(heavy as u16));
+    run(&mut all, 5);
+    let settings = race_settings(all[1]);
+    assert_eq!(settings.weather, Source::Fixed(Kind::HeavyRain));
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    let rain = Timeline {
+        seed: world.seed,
+        source: Source::Fixed(Kind::HeavyRain),
+    };
+    let (theirs, ours) = (servers(all[0], "Anna"), climate(all[1]));
+    assert_eq!((theirs.timeline, ours.timeline), (rain, rain));
+    let wet = ours.now().1;
+    assert!(wet > 0.99, "soaked from the start: {wet}");
+    let known = connection(all[1]).weather.unwrap();
+    assert_eq!((known.timeline, known.here), (world, rain));
+    assert_eq!(known.apart(), Some(Kind::HeavyRain));
+    // Ben, in the normal world, dry.
+    let bens = climate(all[2]);
+    assert_eq!(bens.timeline, world);
+    assert_eq!(bens.now().1, 0.0);
+    assert_eq!(connection(all[2]).weather.unwrap().apart(), None);
+    // Driving in the rain after the countdown (in first gear: it starts in neutral): the
+    // prediction agrees with the server.
+    let (corrected, _) = all[1]
+        .world()
+        .resource::<crate::net::predict::Prediction>()
+        .corrections();
+    run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
+    for frame in 0..600 {
+        let t = frame as f32 * FRAME as f32;
+        let mut wheel = all[1]
+            .world_mut()
+            .resource_mut::<crate::input::WheelInput>();
+        wheel.shift_up = frame == 2;
+        wheel.throttle = Some(if frame < 10 { 0.0 } else { 0.6 });
+        wheel.steer = Some(0.1 * crate::maths::sin(t));
+        run(&mut all, 1);
+    }
+    let prediction = all[1].world().resource::<crate::net::predict::Prediction>();
+    let (now_corrected, compared) = prediction.corrections();
+    println!("{now_corrected} of {compared} of the server's states corrected Anna's car");
+    assert_eq!(now_corrected, corrected, "corrected in the rain");
+    assert!(car(all[1]).fuel.distance > 20.0, "Anna drove off");
+    // Left: back in the world's weather, on the server, in the game and in the look.
+    {
+        let mut wheel = all[1]
+            .world_mut()
+            .resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.0);
+    }
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(round(all[1]), None);
+    let (theirs, ours) = (servers(all[0], "Anna"), climate(all[1]));
+    assert_eq!((theirs.timeline, ours.timeline), (world, world));
+    assert_eq!(ours.now().1, 0.0, "dry again");
+    let known = connection(all[1]).weather.unwrap();
+    assert_eq!((known.here, known.apart()), (world, None));
+    // A round on the current weather: the world's very timeline.
+    act(all[1], Action::Trial(0));
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[1]).weather, Source::World);
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    assert_eq!(climate(all[1]).timeline, world);
+    assert_eq!(servers(all[0], "Anna").timeline, world);
+    assert_eq!(connection(all[1]).weather.unwrap().apart(), None);
+}

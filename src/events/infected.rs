@@ -39,6 +39,8 @@ pub struct Settings {
     /// is the penalty).
     pub resets: bool,
     pub cars: Cars,
+    /// The round's weather: the world's as it comes, or a state held all through.
+    pub weather: crate::weather::Source,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             traffic: false,
             resets: true,
             cars: Cars::Own,
+            weather: crate::weather::Source::World,
         }
     }
 }
@@ -464,6 +467,7 @@ pub mod shown {
             pub const CARS: u16 = 15;
             pub const WHO_SETS: u16 = 16;
             pub const LENT: u16 = 17;
+            pub const WEATHER: u16 = 18;
         }
     }
 
@@ -558,6 +562,7 @@ pub mod shown {
                 settings.cars,
                 viewer.catalogue,
             ),
+            race::weather_row(rows::WEATHER, settings.weather),
         ];
         list.extend(settings_rows.map(|row| row.enabled(hosting)));
         if settings.cars != Cars::Own {
@@ -605,6 +610,7 @@ pub mod shown {
             (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
             (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
             (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
+            (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
             _ => return None,
         }
         Some(Action::Game(Game::Infected(settings)))

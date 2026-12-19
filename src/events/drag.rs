@@ -253,6 +253,8 @@ pub struct Settings {
     /// index into `DIFFICULTIES`).
     pub ai: Option<AiDriver>,
     pub ai_skill: u8,
+    /// The round's weather: the world's as it comes, or a state held all through.
+    pub weather: crate::weather::Source,
 }
 
 impl Default for Settings {
@@ -261,6 +263,7 @@ impl Default for Settings {
             cars: Cars::Own,
             ai: None,
             ai_skill: 1,
+            weather: crate::weather::Source::World,
         }
     }
 }
@@ -565,6 +568,7 @@ pub mod shown {
             pub const PLAYERS_DRIVE: u16 = 48;
             pub const LENT: u16 = 49;
             pub const WHO_SETS: u16 = 50;
+            pub const WEATHER: u16 = 51;
         }
 
         /// The slip's colours: what a row is, a value, a red light, the winner's.
@@ -798,6 +802,7 @@ pub mod shown {
         more.push(Row::section(rows::CARS, "Cars"));
         let ids = (rows::PLAYERS_DRIVE, rows::LENT);
         race::players_cars(settings.cars, catalogue, ids, false, &mut more);
+        more.push(race::weather_row(rows::WEATHER, settings.weather));
         list.extend(more.into_iter().map(|row| {
             let enabled = row.enabled && host;
             row.enabled(enabled)
@@ -849,6 +854,7 @@ pub mod shown {
             (rows::DIFFICULTY, Act::Choose(i)) => settings.ai_skill = i as u8,
             (rows::ITS_CAR, Act::Choose(trim)) => settings.ai.as_mut()?.trim = trim,
             (rows::PLAYERS_DRIVE, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
+            (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
             (row, Act::Press) => {
                 let other = (round.players.iter()).find(|&&p| race::player_row(p) == row)?;
                 return Some(Action::Host(*other));

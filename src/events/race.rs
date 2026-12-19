@@ -21,6 +21,7 @@ use std::cmp::Ordering;
 use bevy::prelude::*;
 
 use crate::net::protocol::PlayerId;
+use crate::weather::Source;
 
 /// The most racers in a round (and grid spots on a route).
 pub const MAX_RACERS: usize = 16;
@@ -446,6 +447,8 @@ pub struct Settings {
     pub resets: bool,
     /// The players' cars (a time trial's driver's: their own or a lent trim).
     pub cars: Cars,
+    /// The round's weather: the world's as it comes, or a state held all through.
+    pub weather: Source,
     /// The AI drivers (races only), and how good they are (an index into
     /// `DIFFICULTIES`).
     pub ai: Vec<AiDriver>,
@@ -471,6 +474,7 @@ impl Default for Settings {
             collisions: true,
             resets: true,
             cars: Cars::Own,
+            weather: Source::World,
             ai: Vec::new(),
             ai_skill: 1,
             grid: None,
@@ -721,6 +725,7 @@ pub mod shown {
         use crate::events::round::Round;
         use crate::events::view::Row;
         use crate::net::protocol::PlayerId;
+        use crate::weather::{Kind, Source};
 
         /// The menus' ids and widths.
         pub const LOBBY: u16 = 1;
@@ -744,6 +749,7 @@ pub mod shown {
             pub const ADD_AI: u16 = 44;
             pub const NO_AI: u16 = 45;
             pub const DIFFICULTY: u16 = 46;
+            pub const WEATHER: u16 = 47;
             pub const RACE: u16 = 50;
             pub const ROUTE: u16 = 51;
             pub const LAPS: u16 = 52;
@@ -830,6 +836,29 @@ pub mod shown {
             match index {
                 0 => Cars::Own,
                 i => Cars::Trim(i - 1),
+            }
+        }
+
+        /// The choice of a round's weather: the world's as it comes ("Current weather"),
+        /// or one of the states held all through; `weather_chosen` reads it back.
+        pub fn weather_row(id: u16, weather: Source) -> Row {
+            let options = std::iter::once("Current weather".to_string())
+                .chain(Kind::ALL.iter().map(|kind| kind.name().to_string()))
+                .collect();
+            let index = match weather {
+                Source::World => 0,
+                Source::Fixed(kind) => 1 + Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0),
+            };
+            Row::choice(id, "Weather", options, index)
+        }
+
+        /// The weather chosen in the row `weather_row` made (its option `index`).
+        pub fn weather_chosen(index: u16) -> Option<Source> {
+            match index {
+                0 => Some(Source::World),
+                i => Kind::ALL
+                    .get(usize::from(i) - 1)
+                    .map(|&kind| Source::Fixed(kind)),
             }
         }
 
@@ -954,9 +983,9 @@ pub mod shown {
                 let traffic = |round: &Round| round.game.race().unwrap().traffic;
                 pass(&mut round, &[]);
                 pass(&mut round, &[]);
-                // Down past "Leave", "Players drive", "Add AI driver", "Route" and "Laps" (no
-                // arrows alone).
-                for _ in 0..5 {
+                // Down past "Leave", "Players drive", "Add AI driver", "Route", "Laps" and
+                // "Weather" (no arrows alone).
+                for _ in 0..6 {
                     pass(&mut round, &[Key::ArrowDown]);
                 }
                 pass(&mut round, &[Key::ArrowRight]);
@@ -1348,6 +1377,7 @@ pub mod shown {
             let value = f32::from(settings.laps);
             more.push(Row::slider(rows::LAPS, "Laps", laps, value, ""));
         }
+        more.push(menus::weather_row(rows::WEATHER, settings.weather));
         // AI drivers and traffic are either-or (the server keeps the AI drivers).
         let ai = !settings.ai.is_empty();
         more.push(Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!ai));
@@ -1497,6 +1527,7 @@ pub mod shown {
             (rows::ROUTE, Act::Choose(i)) => settings.route = i as u8,
             (rows::LAPS, Act::Slide(laps)) => settings.laps = laps.round() as u8,
             (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
+            (rows::WEATHER, Act::Choose(i)) => settings.weather = menus::weather_chosen(i)?,
             (rows::COLLIDE, Act::Toggle(on)) => settings.collisions = on,
             (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
             (row, act) if (rows::AI_ROWS..rows::RESULT_ROWS).contains(&row) => {
@@ -1949,6 +1980,24 @@ mod tests {
         };
         assert_eq!(standing.order(), [4, 1, 2, 0, 3]);
         assert_eq!(clock(83.46), "1:23.5");
+    }
+
+    /// A round's weather reads back as the menu's choice shows it: "Current weather" the
+    /// world's, then each state held; nothing past them.
+    #[test]
+    fn the_weather_chosen_is_the_one_shown() {
+        use crate::events::view::RowKind;
+        use crate::weather::Kind;
+        use shown::menus::{weather_chosen, weather_row};
+        let all = std::iter::once(Source::World).chain(Kind::ALL.map(Source::Fixed));
+        for source in all {
+            let RowKind::Choice { options, index, .. } = weather_row(1, source).kind else {
+                panic!("a choice");
+            };
+            assert_eq!(options.len(), 1 + Kind::ALL.len());
+            assert_eq!(weather_chosen(index), Some(source));
+        }
+        assert_eq!(weather_chosen(1 + Kind::ALL.len() as u16), None);
     }
 
     /// A new AI driver drives the players' trim when they're lent one, else the start

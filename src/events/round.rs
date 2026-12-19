@@ -50,6 +50,16 @@ impl Game {
         }
     }
 
+    /// The weather its round is in: the world's, or a state held.
+    pub fn weather(&self) -> crate::weather::Source {
+        match self {
+            Self::Hunt(settings) => settings.weather,
+            Self::Race(settings) | Self::Trial(settings) => settings.weather,
+            Self::Drag(settings) => settings.weather,
+            Self::Infected(settings) => settings.weather,
+        }
+    }
+
     /// What it is, for people.
     pub fn title(&self) -> &'static str {
         match self {

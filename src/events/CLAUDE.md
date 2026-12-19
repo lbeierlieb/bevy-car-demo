@@ -22,6 +22,14 @@ against the point too; `Event::marker`).
   group can start an independent round at the same marker while one runs. Shops and
   event markers are hidden in a running round (`Rules::private`,
   `Connection::in_private_round`).
+- **Each round's weather** (user's decision: chosen as the cars are): every game's
+  settings have `weather` (`weather::Source`), the host's choice in the lobby
+  (`menus::weather_row`: "Current weather" or a state). The round's realm takes it as
+  it starts (`weather::Realms`, see "Weather" in `src/weather/CLAUDE.md`): the world's
+  very timeline, or the state held, the roads soaked from the start. Its cars' climate
+  and its AI drivers (spawned into the realm, so their brains count on its
+  grip) follow it; its players are told it and see it; leaving puts them back in the
+  world's.
 - Afterwards everyone is back in the normal world at the marker, in the lobby menu. Fuel,
   tires and wear of a player's own car carry over. A lent car leaves no trace; players
   get their own car back as it was.
@@ -238,8 +246,9 @@ User's decisions:
   traffic off while AI drivers are in). Races with players only can have traffic; time
   trials and hunts keep theirs. So the racing line is built for an empty road and may
   use both lanes and the verges.
-- **In the wet** a bot counts on the grip its tires keep on the road as wet as it is when
-  its brain is made (`Grip::wet`), for the race (`an_ai_driver_gets_round_the_ring_in_the_rain`);
+- **In the wet** a bot counts on the grip its tires keep on the road as wet as it is in
+  its round's realm when its brain is made (`Grip::wet`), for the race
+  (`an_ai_driver_gets_round_the_ring_in_the_rain`);
   the line and its ground's shares stay the dry ones.
 - **Passing is conservative**: no room beside the car ahead, a bot follows; its offset
   never leaves the room; it never squeezes nearer roadside obstacles than the line's

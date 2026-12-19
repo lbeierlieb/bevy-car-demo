@@ -716,6 +716,7 @@ fn samples() -> Vec<Sample> {
         ToClient::Weather(crate::weather::Told {
             seed: 0x0123_4567_89ab_cdef,
             source: crate::weather::Source::World,
+            here: crate::weather::Source::World,
             at: 3.5 * 86_400.0 + 9.5 * 3600.0,
             rate: 12.0,
             time: 1234.5,
@@ -726,7 +727,19 @@ fn samples() -> Vec<Sample> {
         ToClient::Weather(crate::weather::Told {
             seed: 7,
             source: crate::weather::Source::Fixed(crate::weather::Kind::HeavyRain),
+            here: crate::weather::Source::World,
             at: 1.0,
+            rate: 24.0,
+            time: 0.5,
+        }),
+    );
+    down(
+        "Weather.round",
+        ToClient::Weather(crate::weather::Told {
+            seed: 7,
+            source: crate::weather::Source::World,
+            here: crate::weather::Source::Fixed(crate::weather::Kind::Fog),
+            at: 2.0,
             rate: 24.0,
             time: 0.5,
         }),

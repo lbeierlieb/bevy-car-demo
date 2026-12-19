@@ -312,7 +312,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 
 ## Weather in the physics
 
-What the weather does to a car (the plan: `docs/weather.md`; the timeline: "Weather" in
+What the weather does to a car (the timeline and each realm's weather: "Weather" in
 `src/weather/CLAUDE.md`). User's decision: wet grip realistic, race tires have a bad time.
 
 - **The car carries its weather** (`Car::climate`, in its snapshot): its world's
@@ -322,9 +322,9 @@ What the weather does to a car (the plan: `docs/weather.md`; the timeline: "Weat
   clocks say. Only the server sets it (`Shadow::climate`, every step from its realm's
   weather): a car put into the world gets it afresh (`Car::into_climate`: tires and
   brakes at the air's temperature), a car whose clock strays from the server's
-  (`Climate::strays`: steps lost or caught up on) or whose world's weather changed gets
-  it set again, a correction for the game. `Car::keep_settings` carries it through a
-  rebuild. No climate (tests, the shops' and tools' cars) is `Ambient::REFERENCE`.
+  (`Climate::strays`: steps lost or caught up on) or whose realm's weather is another
+  (an event's round's) gets it set again, as a move for the game. `Car::keep_settings`
+  carries it through a rebuild. No climate (tests, the shops' and tools' cars) is `Ambient::REFERENCE`.
 - **The step's conditions** (`physics::Ambient`): the air for the tires (°C, written into
   each `Tread::air`), for the engine, its coolant and the brakes (K, `Engine::air`), and
   the road's wetness (passed to `Corner::step`). `REFERENCE` keeps the tires' tuning

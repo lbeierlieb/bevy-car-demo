@@ -395,8 +395,11 @@ Map, water, scenery:
   wipers (the cockpit models have none); the rain falls under bridges and into
   underpasses; puddles are a noise, not the ground's low spots; tire marks don't fade
   on wet roads; no splashes where drops hit the ground; streaks don't lean with the
-  car's speed; a lorry followed on the wet motorway showed no spray in a shot (not
-  looked into); the sound's levels (rain, roof, thunder, hiss) not tuned by ear.
+  car's speed; rigs (lorries, tractors) throw no spray, smoke or tire marks: they have
+  no `Looks`, and `spray::follow_wheels` and `emit` follow only cars with one (they'd
+  need a rig's axles as wheels); the sound's levels (rain, roof, thunder, hiss) not
+  tuned by ear.
+- A round's weather is held all through (no change of state within a round).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's

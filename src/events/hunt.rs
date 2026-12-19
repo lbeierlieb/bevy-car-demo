@@ -68,6 +68,8 @@ pub struct Settings {
     pub hunters_reset: bool,
     pub cars: Cars,
     pub catch: Catch,
+    /// The round's weather: the world's as it comes, or a state held all through.
+    pub weather: crate::weather::Source,
 }
 
 impl Default for Settings {
@@ -79,6 +81,7 @@ impl Default for Settings {
             hunters_reset: true,
             cars: Cars::Own,
             catch: Catch::Tag,
+            weather: crate::weather::Source::World,
         }
     }
 }
@@ -173,6 +176,7 @@ pub mod shown {
             pub const CARS: u16 = 16;
             pub const WHO_SETS: u16 = 17;
             pub const LENT: u16 = 18;
+            pub const WEATHER: u16 = 19;
         }
 
         pub use crate::events::race::shown::menus::player_row;
@@ -382,6 +386,7 @@ pub mod shown {
                 settings.cars,
                 viewer.catalogue,
             ),
+            race::weather_row(rows::WEATHER, settings.weather),
         ];
         list.extend(settings_rows.map(|row| row.enabled(hosting)));
         if settings.cars != Cars::Own {
@@ -432,6 +437,7 @@ pub mod shown {
             (rows::RESETS, Act::Toggle(on)) => settings.hunters_reset = on,
             (rows::CATCH, Act::Choose(i)) => settings.catch = *Catch::ALL.get(usize::from(i))?,
             (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
+            (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
             (row, Act::Press) => {
                 let other = (round.players.iter()).find(|&&p| player_row(p) == row)?;
                 return Some(Action::Host(*other));

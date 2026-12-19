@@ -121,6 +121,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<super::trials::Trials>()
             .init_resource::<Tick>()
             .init_resource::<Daytime>()
+            .init_resource::<crate::weather::Realms>()
             .init_resource::<Contacts>()
             .init_resource::<Load>()
             .init_resource::<FrameWatch>()
@@ -476,6 +477,9 @@ pub struct Peer {
     pub timed: Option<crate::events::drag::Timed>,
     /// When they were last told the game clock (s; `daytime::TELL_EVERY`).
     clock_told: f64,
+    /// The weather of the world they see they were last told (`ToClient::Weather`'s
+    /// `here`): told again at once when it changes (into or out of an event's round).
+    weather_told: Option<crate::weather::Source>,
     /// Their ECU logs: recording, and the one not saved yet.
     pub(super) logging: super::logging::Logging,
     /// The dyno's trial build whose maps they wait for (see `trials`).
@@ -541,6 +545,7 @@ impl Peer {
             market_waiting: 0,
             offering: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
+            weather_told: None,
             logging: Default::default(),
             trial: None,
             follow_asked: None,
@@ -786,6 +791,7 @@ fn accept(
             market_waiting: 0,
             offering: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
+            weather_told: None,
             logging: Default::default(),
             trial: None,
             follow_asked: None,
@@ -1758,7 +1764,11 @@ fn step_shadows(
     (mut contacts, mut load): (ResMut<Contacts>, ResMut<Load>),
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, rounds, lines): (Res<Terrain>, Res<Rounds>, Res<Lines>),
-    (daytime, railway): (Res<Daytime>, Option<Res<crate::rail::Railway>>),
+    (daytime, weather, railway): (
+        Res<Daytime>,
+        Res<crate::weather::Realms>,
+        Option<Res<crate::rail::Railway>>,
+    ),
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
@@ -1784,8 +1794,9 @@ fn step_shadows(
         let realm = Realm::of(realm);
         // The barriers of the race running in its realm, or the fence of the Infected.
         peer.shadow.barriers = rounds.barriers_in(realm, &lines);
-        // Its realm's weather as the step starts (every realm the world's, for now).
-        peer.shadow.climate = Some(Climate::of(daytime.weather, &daytime.clock, begin));
+        // Its realm's weather as the step starts (an event's round's own, or the world's).
+        let timeline = weather.in_realm(realm, daytime.weather);
+        peer.shadow.climate = Some(Climate::of(timeline, &daytime.clock, begin));
         // A ghost meets no wake; players' cars only where they collide.
         let peer = &mut *peer;
         let stepped = if peer.ghost {
@@ -1961,6 +1972,7 @@ fn send(
     time: Res<Time<Real>>,
     fixed: Res<Time<Fixed>>,
     rounds: Res<Rounds>,
+    realms: Res<crate::weather::Realms>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
     traffic: Query<(&TrafficCar, AnyOf<(&Looks, &Rig)>, &Motion, Option<&Realm>)>,
 ) {
@@ -1998,17 +2010,34 @@ fn send(
             }
         }
     }
+    // Where each player's car is, and in which world, for those watching them.
+    let watched: HashMap<PlayerId, (Vec3, Realm)> = (peers.iter())
+        .filter_map(|(peer, realm)| Some((peer.id, (peer.state?.position, Realm::of(realm)))))
+        .collect();
     // The game clock: to a player just let in, and again every while.
     // With it what the trains look like (where they are is the clock's).
-    // With it the weather (the world's).
+    // With it the weather: the world's, and that of the world they see (an event's round's
+    // own, the watched player's), told again at once when that changes.
     let clock = ToClient::Clock(server.clock.reading(now));
-    let weather = ToClient::Weather(crate::weather::Told::of(server.weather, &server.clock, now));
     let train = ToClient::Train(crate::rail::TrainLooks::built_in());
-    for (mut peer, _) in &mut peers {
-        if peer.name.is_some() && peer.bot.is_none() && now - peer.clock_told >= TELL_EVERY {
+    for (mut peer, realm) in &mut peers {
+        if peer.name.is_none() || peer.bot.is_some() {
+            continue;
+        }
+        let realm = match peer.following.and_then(|(p, _)| watched.get(&p)) {
+            Some(&(_, realm)) => realm,
+            None => Realm::of(realm),
+        };
+        let here = realms.in_realm(realm, server.weather);
+        let due = now - peer.clock_told >= TELL_EVERY;
+        if due || peer.weather_told != Some(here.source) {
+            peer.weather_told = Some(here.source);
+            let told = crate::weather::Told::of(server.weather, here, &server.clock, now);
+            peer.tell(&ToClient::Weather(told));
+        }
+        if due {
             peer.clock_told = now;
             peer.tell(&clock);
-            peer.tell(&weather);
             peer.tell(&train);
         }
     }
@@ -2121,10 +2150,6 @@ fn send(
         now + 1.0 / rate - 0.5 / SEND_RATE
     };
 
-    // Where each player's car is, and in which world, for those watching them.
-    let watched: HashMap<PlayerId, (Vec3, Realm)> = (peers.iter())
-        .filter_map(|(peer, realm)| Some((peer.id, (peer.state?.position, Realm::of(realm)))))
-        .collect();
     for (mut peer, realm) in &mut peers {
         let Some(own) = peer.state.filter(|_| peer.name.is_some()) else {
             continue;

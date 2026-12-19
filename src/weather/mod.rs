@@ -506,27 +506,32 @@ impl crate::snapshot::Snapshot for Climate {
     }
 }
 
-/// The weather as the server tells it (`ToClient::Weather`): the timeline, and the game
-/// time (unwrapped) `at` the server's time `time`, running `rate` game seconds a second.
+/// The weather as the server tells it (`ToClient::Weather`): the world's timeline, the
+/// source of the world the player sees (`here`: an event's round's own, or the world's),
+/// and the game time (unwrapped) `at` the server's time `time`, running `rate` game
+/// seconds a second.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Told {
     pub seed: u64,
     pub source: Source,
+    pub here: Source,
     pub at: f64,
     pub rate: f64,
     pub time: f64,
 }
 
-crate::net::wire::fields!(Told { seed, source, at, rate, time } check |t| {
+crate::net::wire::fields!(Told { seed, source, here, at, rate, time } check |t| {
     t.at.is_finite() && t.at >= 0.0 && t.time.is_finite() && t.rate > 0.0 && t.rate <= DAY / 60.0
 });
 
 impl Told {
-    /// What the server tells at its time `time`, its clock `clock`.
-    pub fn of(timeline: Timeline, clock: &GameClock, time: f64) -> Self {
+    /// What the server tells at its time `time`, its clock `clock`, of the world's
+    /// `timeline` to a player who sees a world whose weather is `here`.
+    pub fn of(timeline: Timeline, here: Timeline, clock: &GameClock, time: f64) -> Self {
         Self {
             seed: timeline.seed,
             source: timeline.source,
+            here: here.source,
             at: clock.game_seconds(time),
             rate: clock.rate,
             time,
@@ -542,11 +547,13 @@ impl Told {
     }
 }
 
-/// The weather a game was told (`Connection::weather`): its timeline, and the game time
-/// on our `Time<Real>` and on the server's timeline (`GameClock::game_seconds`).
+/// The weather a game was told (`Connection::weather`): the world's timeline and the one
+/// of the world it sees (`here`: an event's round's own, or the world's), and the game
+/// time on our `Time<Real>` and on the server's timeline (`GameClock::game_seconds`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Known {
     pub timeline: Timeline,
+    pub here: Timeline,
     pub clock: GameClock,
     pub server_clock: GameClock,
 }
@@ -559,6 +566,10 @@ impl Known {
                 seed: told.seed,
                 source: told.source,
             },
+            here: Timeline {
+                seed: told.seed,
+                source: told.here,
+            },
             clock: GameClock::showing(told.reading(), now),
             server_clock: GameClock::read_off(told.reading()),
         }
@@ -569,9 +580,44 @@ impl Known {
         self.clock.game_seconds(now)
     }
 
-    /// The weather at `now` on our `Time<Real>`.
+    /// The world's weather at `now` on our `Time<Real>`.
     pub fn now(&self, now: f64) -> Conditions {
         self.timeline.at(self.game_seconds(now))
+    }
+
+    /// The weather of a world of its own we see (an event's round's), if it isn't the
+    /// world's.
+    pub fn apart(&self) -> Option<Kind> {
+        match self.here.source {
+            Source::Fixed(kind) if self.here != self.timeline => Some(kind),
+            _ => None,
+        }
+    }
+}
+
+/// The weather of the realms that have their own (the server's): an event's round set to
+/// a state; every other realm has the world's (`Daytime::weather`).
+#[derive(bevy::prelude::Resource, Default, Debug, Clone, PartialEq)]
+pub struct Realms(pub Vec<(crate::traffic::Realm, Kind)>);
+
+impl Realms {
+    /// The weather in `realm`, the world's being `world`.
+    pub fn in_realm(&self, realm: crate::traffic::Realm, world: Timeline) -> Timeline {
+        match self.0.iter().find(|(r, _)| *r == realm) {
+            Some(&(_, kind)) => Timeline {
+                seed: world.seed,
+                source: Source::Fixed(kind),
+            },
+            None => world,
+        }
+    }
+
+    /// `realm` has `source` from now on (`World`: the world's).
+    pub fn set(&mut self, realm: crate::traffic::Realm, source: Source) {
+        self.0.retain(|(r, _)| *r != realm);
+        if let Source::Fixed(kind) = source {
+            self.0.push((realm, kind));
+        }
     }
 }
 

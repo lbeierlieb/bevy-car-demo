@@ -32,7 +32,8 @@ fn night(game: f64) -> bool {
     !(6.0..20.5).contains(&h)
 }
 
-/// The screen, for the weather `known` at `now` (our `Time<Real>`).
+/// The screen, for the weather `known` at `now` (our `Time<Real>`): the world's, and in
+/// an event's round with a weather of its own, that too ("This event").
 pub fn screen(ui: &mut Ui, known: Option<&Known>, now: f64) {
     let Some(known) = known else {
         kit::note(ui, "The server hasn't told the weather yet.");
@@ -50,6 +51,9 @@ pub fn screen(ui: &mut Ui, known: Option<&Known>, now: f64) {
         None,
     );
     kit::info(ui, "Visibility", &visibility(conditions.visibility()));
+    if known.apart().is_some() {
+        kit::info(ui, "This event", &summary(&known.here.at(game)));
+    }
     kit::section(ui, "Forecast");
     for Hour {
         start,

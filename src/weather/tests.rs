@@ -282,8 +282,9 @@ fn told_the_weather_a_game_sees_the_servers() {
     let clock = GameClock::new(90.0, 17.0);
     let timeline = Timeline::world(99);
     // The server's time 5000 s, taken up at 12 s of ours.
-    let told = Told::of(timeline, &clock, 5000.0);
+    let told = Told::of(timeline, timeline, &clock, 5000.0);
     let known = Known::told(told, 12.0);
+    assert_eq!((known.here, known.apart()), (timeline, None));
     for later in [0.0, 1.0, 300.0, 4000.0, 100_000.0] {
         let game = clock.game_seconds(5000.0 + later);
         assert!((known.game_seconds(12.0 + later) - game).abs() < 1e-6);
@@ -294,6 +295,35 @@ fn told_the_weather_a_game_sees_the_servers() {
     // On the wire and back.
     let bytes = crate::net::wire::encode(&told);
     assert_eq!(crate::net::wire::decode::<Told>(&bytes), Some(told));
+    // In an event's round held in the rain: the world's timeline still, and the round's.
+    let rain = Timeline {
+        source: Source::Fixed(Kind::Rain),
+        ..timeline
+    };
+    let known = Known::told(Told::of(timeline, rain, &clock, 5000.0), 12.0);
+    assert_eq!((known.timeline, known.here), (timeline, rain));
+    assert_eq!(known.apart(), Some(Kind::Rain));
+}
+
+/// A realm with a weather of its own reads that state, every other the world's very
+/// timeline (an event's round on "current weather" too).
+#[test]
+fn a_realm_has_its_own_weather_or_the_worlds() {
+    use crate::traffic::Realm;
+    let world = Timeline::world(5);
+    let mut realms = Realms::default();
+    realms.set(Realm(3), Source::Fixed(Kind::HeavyRain));
+    realms.set(Realm(4), Source::World);
+    assert_eq!(realms.in_realm(Realm::NORMAL, world), world);
+    assert_eq!(realms.in_realm(Realm(4), world), world);
+    let rain = realms.in_realm(Realm(3), world);
+    assert_eq!(rain.source, Source::Fixed(Kind::HeavyRain));
+    // Soaked from the start.
+    let afternoon = 15.0 * 3600.0;
+    assert!(rain.wetness(afternoon) > 0.99);
+    realms.set(Realm(3), Source::World);
+    assert_eq!(realms.in_realm(Realm(3), world), world);
+    assert!(realms.0.is_empty());
 }
 
 /// The hash of a long sweep of the weather and its forecasts, the same on every

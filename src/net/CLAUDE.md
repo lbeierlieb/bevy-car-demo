@@ -150,11 +150,14 @@ parameters, purchases).
     only while `Shadow::at_dyno`), retunes it from its laptop (`ToServer::LaptopTune`,
     `stash::laptop_tune`, `Shadow::retune`: no rebuild), builds what shops did (see
     "Owning cars and parts"), lends and gives back cars (`Shadow::lend`, `give_back`).
-  - keeps it in its world's weather (`Shadow::climate`, set every step from the
-    server's `Daytime`; every realm the world's for now): the car carries it in its
-    state (`Car::climate`), so the game predicts the weather's effect to the bit and
-    never looks the weather up for the physics itself (see "Weather in the physics" in
-    `src/physics/CLAUDE.md`). Set afresh when a car starts, again only when it strays.
+  - keeps it in its realm's weather (`Shadow::climate`, set every step from the
+    server's `Daytime` and `weather::Realms`): the car carries it in its state
+    (`Car::climate`), so the game predicts the weather's effect to the bit and never
+    looks the weather up for the physics itself (see "Weather in the physics" in
+    `src/physics/CLAUDE.md`). Set afresh when a car starts, again only when it strays
+    (into or out of a round with a weather of its own, its clock off), as a move
+    (`Shadow::keep_weather`), so the prediction takes it up from that step and never
+    corrects for it (`a_round_in_fixed_rain_on_a_dry_day`).
   - The lobby (`events::lobby::arrive`) doesn't take a server move as driving off.
   - A refusal comes with its reason; UIs show it through `Connection::refusal`.
 - **Placement trust**: `Server::trust_placements` is the one switch (a field, never a

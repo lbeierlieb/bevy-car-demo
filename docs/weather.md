@@ -111,6 +111,7 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
 - Traffic slows down and brakes earlier with less grip and less visibility (the AI
   racers already count on the wet grip as their race starts, not as it changes during
   one); its head lights are on in rain and fog already (phase 5).
-- Each event's lobby offers a weather choice like the car choice: "current weather"
-  (the world's timeline) or a fixed state; the round's realm takes that source, and the
-  server tells its players the realm's weather on entering and leaving.
+- Built: each event's lobby offers a weather choice like the car choice: "current
+  weather" (the world's timeline) or a fixed state; the round's realm takes that source,
+  and the server tells its players the realm's weather on entering and leaving (see
+  "Parallel worlds" in `src/events/CLAUDE.md`).

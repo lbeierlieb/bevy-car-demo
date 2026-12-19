@@ -209,8 +209,9 @@ pub struct Shadow {
     /// race its player is in while it runs (set every step, `server::step_shadows`).
     pub barriers: Option<std::sync::Arc<Obstacles>>,
     /// The weather of its player's world as the step starts (set every step,
-    /// `server::step_shadows`): the car is kept in it (`Car::climate`), set again only
-    /// when it strays (`Climate::strays`), so the game's prediction steps through it too.
+    /// `server::step_shadows`): the car is kept in it (`Car::climate`), set again (as a
+    /// move) only when it strays (`Climate::strays`: another world's weather, or its clock
+    /// off), so the game's prediction steps through it too.
     pub climate: Option<crate::weather::Climate>,
     rescue: Rescue,
     /// The name of the place a quick travel flies the car to, while it does.
@@ -863,6 +864,7 @@ impl Shadow {
             (self.done.wrapping_add(1), count as u32)
         };
         self.renumbered = false;
+        self.keep_weather();
         let started = Instant::now();
         self.time = time;
         self.started = Some(started);
@@ -872,6 +874,23 @@ impl Shadow {
             stepped |= self.drive_step(step, terrain, &wakes);
         }
         stepped
+    }
+
+    /// Keeps the car in its world's weather (`climate`) before its steps: a car new to
+    /// it afresh, one whose world's weather changed (into or out of an event's round with
+    /// its own) or whose clock strayed set again. Either as a move: the player's game takes
+    /// it up from the step it's at, never a correction.
+    fn keep_weather(&mut self) {
+        let (Some(car), Some(wanted)) = (&mut self.car, self.climate) else {
+            return;
+        };
+        match &car.climate {
+            None => car.into_climate(wanted, true),
+            Some(climate) if climate.strays(&wanted) => car.into_climate(wanted, false),
+            Some(_) => return,
+        }
+        self.moved = self.moved.wrapping_add(1);
+        self.tell(self.done);
     }
 
     /// Drives the copy through the player's step `step` (see `step`).
@@ -935,14 +954,6 @@ impl Shadow {
             ..input
         };
         car.in_scene(self.scene);
-        // In its world's weather (a car new to it, afresh).
-        if let Some(wanted) = &self.climate {
-            match &car.climate {
-                None => car.into_climate(*wanted, true),
-                Some(climate) if climate.strays(wanted) => car.into_climate(*wanted, false),
-                Some(_) => {}
-            }
-        }
         car.drive(&input, STEP);
         if self.held {
             car.park();

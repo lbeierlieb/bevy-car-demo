@@ -1,15 +1,17 @@
 # Notes: Weather
 
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded
-when working in `src/weather/`; keep it up to date. The phases still to build are in
-`docs/weather.md`.
+when working in `src/weather/`; keep it up to date.
 
 ## Weather
 
 User's decisions: no snow or ice; rain about a tenth of the time; one season, the air
 about 8–28 °C, coolest before dawn and warmest mid-afternoon, clouds narrowing the
 swing, rain and fog cooling; a forecast in the central menu, a little uncertain and more
-so further ahead, but deterministic.
+so further ahead, but deterministic; events choose their weather as they choose cars
+("Current weather" or a state held, see "Parallel worlds" in `src/events/CLAUDE.md`).
+Left out (the backlog): snow and ice, aquaplaning, wipers. Traffic in the wet is still
+to build (`docs/weather.md`).
 
 - **One weather per server, the server's** (`Timeline`): a pure function of a seed and
   the game time, as the game clock is (see "The game clock" in `src/net/CLAUDE.md`):
@@ -29,12 +31,20 @@ so further ahead, but deterministic.
   values) and held by the tests: rain's share, every kind coming, states lasting tens of
   game minutes, smooth changes, the day's temperature curve.
 - `Source`: the seed's timeline (`World`) or a state held (`Fixed`: cover, rain and fog
-  per `Kind::held`, the temperature still following the day). The server's
-  `--weather` (`cycle` or a state; `nix/module.nix`'s `weather`) sets the world's.
-- On the wire: `ToClient::Weather` (`Told`: the seed, the source and the game time at
-  the server's time) to a player let in and with every clock reading; the game keeps it
-  as `Connection::weather` (`Known`: the game time on our `Time<Real>` and on the
-  server's timeline).
+  per `Kind::held`, the temperature still following the day, the roads soaked from the
+  start). The server's `--weather` (`cycle` or a state; `nix/module.nix`'s `weather`)
+  sets the world's.
+- **Each realm has a weather** (`Realms`, the server's): an event's round set to a state
+  has it held (the round's start puts it in, its end takes it out); every other realm,
+  "Current weather" rounds too, reads the world's very timeline (no copy). Whatever goes
+  by the weather in a realm asks `Realms::in_realm`: the cars' climate
+  (`server::step_shadows`), what each player is told.
+- On the wire: `ToClient::Weather` (`Told`: the seed, the world's source, the source of
+  the world the player sees, `here`: its round's or the watched player's, and the game
+  time at the server's time) to a player let in, with every clock reading, and at once
+  when `here` changes (`Peer::weather_told`); the game keeps it as `Connection::weather`
+  (`Known`: both timelines, the game time on our `Time<Real>` and on the server's
+  timeline; `Known::apart` is the round's state when it isn't the world's).
 - **The roads' wetness** (`Timeline::wetness`): closed form, never stepped. The rain is
   taken per `WET_CELL` of game time (aligned to the grid, at each cell's middle) and
   folded from dry `WET_CELLS` back: towards what the rain soaks the road to while it
@@ -54,12 +64,16 @@ so further ahead, but deterministic.
   lead, so the same for everyone and an hour's forecast sharpens as it nears. The
   chance of rain is how far the hour's wettest moisture comes over the rain's band
   against the error then, in tenths. A fixed source forecasts itself.
-- The forecast window: the central menu's "Weather" (on Main, its value the weather
-  now; `menu::forecast`): the game time, now, the visibility, then the hours, each with
-  a picture drawn by egui's painter (no font has the symbols).
+- The forecast window: the central menu's "Weather" (on Main, its value the world's
+  weather now; `menu::forecast`): the game time, now, the visibility, in a round with a
+  weather of its own "This event" and that, then the hours (always the world's), each
+  with a picture drawn by egui's painter (no font has the symbols).
 - What it looks like (the sky, the light, the fog; the rain, wet roads, spray, the
   windscreen's drops: `rain.rs`, `wet.rs`, `screen.rs`, cosmetic, std maths allowed): "Weather's look" and "Rain and wet surfaces" in the `visuals`
-  skill; how it sounds: "Ambience" in `src/audio/CLAUDE.md`. The look's roads' wetness
-  (`look::Wet`) is `Timeline::wetness`, the physics' closed form, never a second model.
+  skill; how it sounds: "Ambience" in `src/audio/CLAUDE.md`. All of it follows the
+  weather of the world the camera's car is in (`Known::here`: our own round's, the
+  watched player's), easing over a moment into or out of a round as out of a shop. The
+  look's roads' wetness (`look::Wet`) is `Timeline::wetness`, the physics' closed form,
+  never a second model.
   Shots: `WEATHER=<state>` runs the shot's server with `--weather`, `SKY` holds a
   state in the sky alone (see the `screenshots` skill).
