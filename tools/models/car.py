@@ -14,7 +14,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Vector, geometry
+from mathutils import Vector, geometry, kdtree
 from mathutils.bvhtree import BVHTree
 
 # The model file's tones, in their order in the file (`src/body/model.rs`, `color`).
@@ -136,15 +136,20 @@ class Mesh:
         self.faces = []
         self.tones = []
         self.insides = []
+        # Per face: part of a welded skin (see "Welded skins"); per skin corner, where its
+        # inside goes (a position and the direction to move it in; `weld` sets them).
+        self.skins = []
+        self.offsets = []
 
-    def face(self, points, tone, inside=None):
+    def face(self, points, tone, inside=None, skin=False):
         """A face through `points` (counter-clockwise seen from outside), with its inside
-        in `inside`'s tone if given."""
+        in `inside`'s tone if given; `skin`: part of a welded skin."""
         base = len(self.verts)
         self.verts.extend(Vector(p) for p in points)
         self.faces.append(list(range(base, base + len(points))))
         self.tones.append(tone)
         self.insides.append(inside)
+        self.skins.append(skin)
 
     def both(self, points, outside, inside):
         """A face and its inside (the same face turned), in their tones."""
@@ -174,9 +179,11 @@ class Mesh:
         """This mesh with its mirror image across X = 0 added."""
         out = Mesh()
         out.verts, out.faces = list(self.verts), list(self.faces)
-        out.tones, out.insides = list(self.tones), list(self.insides)
-        for face, tone, inside in zip(self.faces, self.tones, self.insides):
-            out.face([(-self.verts[i].x, self.verts[i].y, self.verts[i].z) for i in reversed(face)], tone, inside)
+        out.tones, out.insides, out.skins = list(self.tones), list(self.insides), list(self.skins)
+        for face, tone, inside, skin in zip(self.faces, self.tones, self.insides, self.skins):
+            out.face([(-self.verts[i].x, self.verts[i].y, self.verts[i].z) for i in reversed(face)], tone, inside, skin)
+        flip = lambda v: Vector((-v.x, v.y, v.z))  # noqa: E731
+        out.offsets = self.offsets + [(flip(p), flip(n)) for p, n in self.offsets]
         return out
 
     def object(self, name, flat=math.radians(0.5)):
@@ -189,29 +196,55 @@ class Mesh:
         mesh.from_pydata([tuple(v) for v in self.verts], [], self.faces)
         for polygon, tone, inside in zip(mesh.polygons, self.tones, self.insides):
             polygon.material_index = slot[(tone, inside or "")]
+        welded = any(self.skins)
+        if welded:
+            mesh.attributes.new("skin", "INT", "FACE").data.foreach_set("value", [int(s) for s in self.skins])
         bm = bmesh.new()
         bm.from_mesh(mesh)
+        skin = bm.faces.layers.int.get("skin")
+        on_skin = (lambda f: f[skin] == 1) if welded else (lambda f: False)  # noqa: E731
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
         if flat > 0:
+            # (A welded skin is triangles already, its T-junctions mended: left as it is.)
             bmesh.ops.dissolve_limit(
                 bm, angle_limit=flat, use_dissolve_boundaries=False,
-                verts=list(bm.verts), edges=list(bm.edges), delimit={"MATERIAL"},
+                verts=[v for v in bm.verts if not any(on_skin(f) for f in v.link_faces)],
+                edges=[e for e in bm.edges if not any(on_skin(f) for f in e.link_faces)],
+                delimit={"MATERIAL"},
             )
         # Triangles before the insides: a bent quad and its turned copy would be split
         # along different diagonals and cross.
         bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
-        verts, faces, slots = [], [], []
+        if welded:
+            offsets = kdtree.KDTree(len(self.offsets))
+            for k, (p, _) in enumerate(self.offsets):
+                offsets.insert(p, k)
+            offsets.balance()
+
+        def offset(v):
+            """Where a skin corner's inside goes: the direction `weld` worked out for it."""
+            _, k, distance = offsets.find(v.co)
+            if k is None or distance > 1e-5:
+                sys.exit(f"{name}: a skin corner at {tuple(v.co)} has no inside's offset")
+            return self.offsets[k][1]
+
+        verts, faces, slots, kinds = [], [], [], []
         for f in bm.faces:
             tone, inside = pairs[f.material_index]
             loop = [tuple(v.co) for v in f.verts]
             # The inside 1.5 mm in, so the two never share a place (a ray tracer can't
-            # tell which it hit).
-            back = [tuple(v.co - f.normal * 0.0015) for v in reversed(f.verts)]
-            for points, t in [(loop, tone), (back, inside)]:
+            # tell which it hit). A welded skin's insides are welded too: each corner
+            # moved along its own direction, the same in every face round it.
+            if on_skin(f):
+                back = [tuple(v.co - offset(v) * 0.0015) for v in reversed(f.verts)]
+            else:
+                back = [tuple(v.co - f.normal * 0.0015) for v in reversed(f.verts)]
+            for points, t, kind in [(loop, tone, 1), (back, inside, 2)]:
                 if t:
                     faces.append(list(range(len(verts), len(verts) + len(points))))
                     verts.extend(points)
                     slots.append(TONE_INDEX[t])
+                    kinds.append(kind if on_skin(f) else 0)
         bm.free()
         bpy.data.meshes.remove(mesh)
         mesh = bpy.data.meshes.new(name)
@@ -220,6 +253,9 @@ class Mesh:
             mesh.materials.append(material(tone))
         for polygon, k in zip(mesh.polygons, slots):
             polygon.material_index = k
+        if welded:
+            # For `check_skin`: 1 the skin, 2 its inside (right after its face).
+            mesh.attributes.new("skin", "INT", "FACE").data.foreach_set("value", kinds)
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(obj)
         return obj
@@ -291,15 +327,18 @@ class Pieces:
         return BVHTree.FromPolygons(verts, polys)
 
     def objects(self):
+        if any(any(half.skins) for half in self.halves.values()):
+            weld(self.halves)
         meshes = {}
         for name, half in self.halves.items():
             mirror = half.mirrored()
             if name.endswith(".R"):
                 right, left = Mesh(), Mesh()
                 n = len(half.faces)
-                for k, (face, tone, inside) in enumerate(zip(mirror.faces, mirror.tones, mirror.insides)):
+                for k, (face, tone, inside, skin) in enumerate(zip(mirror.faces, mirror.tones, mirror.insides, mirror.skins)):
                     target = right if k < n else left
-                    target.face([mirror.verts[i] for i in face], tone, inside)
+                    target.face([mirror.verts[i] for i in face], tone, inside, skin)
+                right.offsets = left.offsets = mirror.offsets
                 meshes[name] = right
                 meshes[name[:-2] + ".L"] = left
             else:
@@ -359,10 +398,11 @@ class Frame:
         return [self.P(x + dx, a, z + dz) for dx, dz in profile]
 
 
-def loft(pieces, rings, xs, classify):
+def loft(pieces, rings, xs, classify, weld=False):
     """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
     `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says
-    (piece, outside tone, inside tone; xm the station between)."""
+    (piece, outside tone, inside tone; xm the station between). `weld`: the faces are one
+    welded skin (see "Welded skins")."""
     for i in range(len(xs) - 1):
         xm = (xs[i] + xs[i + 1]) / 2
         a, b = rings[i], rings[i + 1]
@@ -371,7 +411,320 @@ def loft(pieces, rings, xs, classify):
             if normal(quad).length < 1e-9:
                 continue
             name, tone, inside = classify(k, xm)
-            pieces.mesh(name).both(quad, tone, inside)
+            pieces.mesh(name).face(quad, tone, inside, skin=weld)
+
+
+# Welded skins
+#
+# A loft's bands go to different pieces (shell, doors, bonnet...) and tones (paint, glass,
+# chrome frames), each piece its own object. Made with `loft(..., weld=True)` they are one
+# skin all the same, closed over the whole car, so no light shows through anywhere:
+#
+# - Every corner is a ring point, shared by the faces round it whatever piece or tone they
+#   are: two pieces meet on the same corners, never edge to edge on corners of their own.
+#   Where a band narrows to nothing (two ring points at one place, e.g. a frame's band
+#   where there's no glass) its faces are left out; its neighbours share the points.
+# - No T-junctions: where one side of an edge has a corner the other hasn't (the ends,
+#   where a ring shrinks to a line and the top's and the floor's points lie on it at
+#   different places), `weld` puts that corner into the other side's face too.
+# - The skin is cut into triangles by `weld` (`triangulate`: never a sliver of three
+#   corners in a line, which the game drops), and `Mesh.object` leaves them as they are
+#   (no merging of flat faces over a skin).
+# - Insides are welded too: each corner's inside is moved in along that corner's own
+#   direction (the angle-weighted normal of the skin round it, across pieces, on the
+#   centreline straight in), the same in every face, so an inside never cracks where its
+#   faces bend (with each face moved along its own normal, a bent quad's two triangles
+#   part along their diagonal, and the sky shows through from the cabin).
+# - `export` checks it (`check_skin`): the skin closed (every edge between exactly two
+#   faces, wound alike), insides meeting their neighbours', at the file's millimetres.
+#
+# Decals stay what they are, details lifted off the skin (lamps, shut lines, a vent post
+# on the glass); anything the eye sees as part of the body's surface (a pillar, a window's
+# frame) is a band of the loft instead, with ring points or stations on its edges.
+
+
+# Twice the least area (m²) a triangle on the millimetres' grid can have, halved: a
+# triangle (or a corner's cross product) under it has its corners in a line. (mathutils
+# works in single precision, so a test against nought would see noise.)
+GRAIN = 5e-7
+
+
+def triangulate(points):
+    """Triangles (corner numbers) of a polygon (Blender points, counter-clockwise seen from
+    outside, perhaps bent, perhaps with corners in a line along an edge): cut off the
+    roundest ear each time, never one of three corners in a line or one holding another
+    corner."""
+    n = normal(points)
+    if len(points) < 3 or n.length < GRAIN:
+        return []
+    n.normalize()
+    left = list(range(len(points)))
+    out = []
+
+    def roundness(a, b, c):
+        """The ear's smallest angle, or None if it isn't one."""
+        p, q, r = (Vector(points[i]) for i in (a, b, c))
+        if (q - p).cross(r - q).dot(n) <= GRAIN:
+            return None  # a hollow corner, or three in a line
+        for i in left:
+            if i in (a, b, c):
+                continue
+            # (On the cut's edge counts as inside: it would be a T-junction.)
+            x = Vector(points[i])
+            if all((v - u).cross(x - u).dot(n) >= -GRAIN for u, v in ((p, q), (q, r), (r, p))):
+                return None
+        angles = [(q - p).angle(r - p, 0.0), (p - q).angle(r - q, 0.0), (p - r).angle(q - r, 0.0)]
+        return min(angles)
+
+    while len(left) > 3:
+        best = None
+        for j in range(len(left)):
+            a, b, c = left[j - 1], left[j], left[(j + 1) % len(left)]
+            q = roundness(a, b, c)
+            if q is not None and (best is None or q > best[0]):
+                best = (q, j)
+        if best is None:
+            sys.exit(f"triangulate: no ear in {[tuple(points[i]) for i in left]}")
+        j = best[1]
+        out.append((left[j - 1], left[j], left[(j + 1) % len(left)]))
+        del left[j]
+    a, b, c = left
+    p, q, r = (Vector(points[i]) for i in left)
+    if (q - p).cross(r - q).length > GRAIN:
+        out.append((a, b, c))
+    return out
+
+
+def _merge_flat(polygons, places, flat):
+    """`polygons` (mesh, face number, corner ids, tone, inside) with neighbours of one
+    mesh and tones that lie within `flat` (radians) of a first one merged into one polygon
+    (cheaper; corners inside such a patch go, those on its edge all stay, so its
+    neighbours keep theirs). A patch that would have a hole or touch itself at a corner
+    stays as it was. Returns the polygons, merged ones in their first's place (the
+    others' corner lists empty)."""
+    normals = []
+    for _, _, loop, _, _ in polygons:
+        n = normal([places[v] for v in loop])
+        normals.append(n.normalized() if n.length > GRAIN else None)
+    owner = {}
+    for i, (_, _, loop, _, _) in enumerate(polygons):
+        for j in range(len(loop)):
+            owner[(loop[j - 1], loop[j])] = i
+    group = lambda i: (id(polygons[i][0]), polygons[i][3], polygons[i][4])  # noqa: E731
+    cos = math.cos(flat)
+    done = [False] * len(polygons)
+    out = [list(p) for p in polygons]
+    for seed in range(len(polygons)):
+        if done[seed] or normals[seed] is None:
+            continue
+        patch, todo = [seed], [seed]
+        done[seed] = True
+        while todo:
+            i = todo.pop()
+            loop = polygons[i][2]
+            for j in range(len(loop)):
+                other = owner.get((loop[j], loop[j - 1]))
+                if (
+                    other is None or done[other] or normals[other] is None
+                    or group(other) != group(seed) or normals[other].dot(normals[i]) < cos
+                ):
+                    continue
+                done[other] = True
+                patch.append(other)
+                todo.append(other)
+        if len(patch) == 1:
+            continue
+        # The patch's edge: the edges not shared within it, one loop round it.
+        edges = {(polygons[i][2][j - 1], polygons[i][2][j]) for i in patch for j in range(len(polygons[i][2]))}
+        rim = {a: b for a, b in edges if (b, a) not in edges}
+        rim_count = sum(1 for a, b in edges if (b, a) not in edges)
+        start = next(iter(rim))
+        loop, v = [start], rim[start]
+        while v != start and len(loop) <= len(rim):
+            loop.append(v)
+            v = rim.get(v)
+        if rim_count != len(rim) or len(loop) != len(rim) or v != start:
+            for i in patch[1:]:
+                done[i] = False  # (a hole or a pinch: left as they are, seeds of their own)
+            continue
+        out[seed][2] = loop
+        for i in patch[1:]:
+            out[i][2] = []
+    # Corners on a straight edge between two patches (two neighbours, in a line within
+    # `flat`) go, from both sides at once.
+    neighbours, uses = {}, {}
+    for i, (_, _, loop, _, _) in enumerate(out):
+        for j in range(len(loop)):
+            a, b = loop[j - 1], loop[j]
+            neighbours.setdefault(a, set()).add(b)
+            neighbours.setdefault(b, set()).add(a)
+            uses.setdefault(b, []).append(i)
+    for v in sorted(neighbours):
+        if len(neighbours[v]) != 2:
+            continue
+        u, w = sorted(neighbours[v])
+        if (places[v] - places[u]).angle(places[w] - places[v], math.pi) > flat:
+            continue
+        if any(normal([places[c] for c in out[i][2] if c != v]).length < GRAIN for i in uses[v]):
+            continue  # (it would leave a face of three corners in a line)
+        for i in uses[v]:
+            out[i][2].remove(v)
+        for a, b in ((u, w), (w, u)):
+            neighbours[a].discard(v)
+            neighbours[a].add(b)
+    return out
+
+
+def weld(halves, flat=math.radians(0.5)):
+    """Makes the skin faces of `halves` (a `Pieces`' right halves) one welded skin: the
+    T-junctions mended, faces of one piece and tones that lie flatter than `flat` merged
+    (as `Mesh.object` does for the rest), cut into triangles, each corner's inside
+    direction worked out (see "Welded skins")."""
+    # The corners, numbered by place, put on the file's millimetres (`export`'s): corners
+    # nearer than that are one in the file, so they must be one here, with one inside.
+    ids, places = {}, []
+
+    def vid(p):
+        key = tuple(round(c * 1000) for c in p)
+        if key not in ids:
+            ids[key] = len(places)
+            places.append(Vector(key) / 1000)
+        return ids[key]
+
+    polygons = []  # (mesh, face number, corner ids)
+    for mesh in halves.values():
+        for k, (face, skin) in enumerate(zip(mesh.faces, mesh.skins)):
+            if skin:
+                loop = [vid(mesh.verts[i]) for i in face]
+                loop = [v for j, v in enumerate(loop) if v != loop[j - 1]]
+                if len(loop) < 3:
+                    continue
+                polygons.append((mesh, k, loop, mesh.tones[k], mesh.insides[k]))
+    # T-junctions: a corner on another face's edge goes into that face. The corners in
+    # cells of a grid, so each edge looks at those near it only.
+    cell = 0.05
+    grid = {}
+    for i, p in enumerate(places):
+        grid.setdefault(tuple(math.floor(c / cell) for c in p), []).append(i)
+    tolerance = 1e-3  # (the millimetres' rounding moves corners off a straight edge)
+    while True:
+        edges = {(loop[j - 1], loop[j]) for _, _, loop, _, _ in polygons for j in range(len(loop))}
+        changed = False
+        for _, _, loop, _, _ in polygons:
+            for j in reversed(range(len(loop))):
+                a, b = loop[j - 1], loop[j]
+                if (b, a) in edges:
+                    continue
+                p, q = places[a], places[b]
+                d = q - p
+                length2 = d.length_squared
+                lo = [math.floor((min(p[c], q[c]) - tolerance) / cell) for c in range(3)]
+                hi = [math.floor((max(p[c], q[c]) + tolerance) / cell) for c in range(3)]
+                on = []
+                for x in range(lo[0], hi[0] + 1):
+                    for y in range(lo[1], hi[1] + 1):
+                        for z in range(lo[2], hi[2] + 1):
+                            for i in grid.get((x, y, z), ()):
+                                if i in (a, b):
+                                    continue
+                                t = (places[i] - p).dot(d) / length2
+                                if 1e-6 < t < 1 - 1e-6 and (p + d * t - places[i]).length < tolerance:
+                                    on.append((t, i))
+                if on:
+                    loop[j:j] = [i for _, i in sorted(on)]
+                    changed = True
+        if not changed:
+            break
+    # Triangles, and each corner's direction in: the angle-weighted normals of the
+    # triangles round it, whatever their piece (on the centreline the mirror's cancel
+    # across).
+    if flat > 0:
+        polygons = _merge_flat(polygons, places, flat)
+    sums = [Vector((0.0, 0.0, 0.0)) for _ in places]
+    cut = {}
+    for mesh, k, loop, _, _ in polygons:
+        triangles = [[loop[i] for i in tri] for tri in triangulate([places[v] for v in loop])]
+        cut[(id(mesh), k)] = triangles
+        for tri in triangles:
+            p = [places[v] for v in tri]
+            n = (p[1] - p[0]).cross(p[2] - p[0]).normalized()
+            for c in range(3):
+                sums[tri[c]] += n * (p[(c + 1) % 3] - p[c]).angle(p[(c + 2) % 3] - p[c], 0.0)
+    for v, s in enumerate(sums):
+        if abs(places[v].x) < 1e-9:
+            s.x = 0.0
+    # Each half again: its own faces as they were, its skin's as the triangles.
+    for mesh in halves.values():
+        if not any(mesh.skins):
+            continue
+        old = (list(mesh.verts), list(mesh.faces), list(mesh.tones), list(mesh.insides), list(mesh.skins))
+        mesh.verts, mesh.faces, mesh.tones, mesh.insides, mesh.skins = [], [], [], [], []
+        used = set()
+        for k, (face, tone, inside, skin) in enumerate(zip(*old[1:])):
+            if not skin:
+                mesh.face([old[0][i] for i in face], tone, inside)
+                continue
+            for tri in cut.get((id(mesh), k), []):
+                mesh.face([places[v] for v in tri], tone, inside, skin=True)
+                used.update(tri)
+        mesh.offsets = [(places[v], sums[v].normalized() if sums[v].length > 1e-9 else Vector((0.0, 0.0, 0.0))) for v in sorted(used)]
+
+
+def check_skin():
+    """Checks the welded skin of every piece object (`Mesh.object`'s "skin" attribute) as
+    `export` writes it (millimetres, triangles of one place dropped, and those of three
+    corners in a line, which the game drops): every edge of the skin between exactly two
+    triangles, wound alike (none open, no T-junction, none shared by more); where two
+    triangles with insides meet, their insides meet on the same corners. Exits with the
+    flaws found."""
+    tris = []  # (piece, skin corners, inside corners or None)
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or obj.name.startswith("_") or "skin" not in obj.data.attributes:
+            continue
+        kinds = [a.value for a in obj.data.attributes["skin"].data]
+        mm = lambda v: tuple(round(c * 1000) for c in obj.matrix_world @ obj.data.vertices[v].co)  # noqa: E731
+        polygons = list(obj.data.polygons)
+        for k, polygon in enumerate(polygons):
+            if kinds[k] != 1:
+                continue
+            inner = None
+            if k + 1 < len(polygons) and kinds[k + 1] == 2:
+                # (The inside runs the other way round: its corners turned back.)
+                inner = [mm(v) for v in reversed(polygons[k + 1].vertices)]
+            tris.append((obj.name, [mm(v) for v in polygon.vertices], inner))
+    if not tris:
+        return
+
+    def flat(c):
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = c
+        u, v = (bx - ax, by - ay, bz - az), (cx - ax, cy - ay, cz - az)
+        return (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) == (0, 0, 0)
+
+    flaws = []
+    edges = {}
+    for t, (name, corners, _) in enumerate(tris):
+        if len(set(corners)) < 3:
+            continue
+        if flat(corners):
+            flaws.append(f"{name}: three corners in a line at {corners[0]} mm")
+            continue
+        for j in range(3):
+            edges.setdefault((corners[j], corners[(j + 1) % 3]), []).append((t, j))
+    for (a, b), uses in edges.items():
+        back = edges.get((b, a), [])
+        if len(uses) > 1:
+            flaws.append(f"{tris[uses[0][0]][0]}: an edge {a}-{b} mm in {len(uses)} triangles wound alike")
+        elif not back:
+            flaws.append(f"{tris[uses[0][0]][0]}: an open edge {a}-{b} mm")
+        elif len(back) == 1 and a < b:
+            (s, i), (t, j) = uses[0], back[0]
+            inner_s, inner_t = tris[s][2], tris[t][2]
+            if inner_s and inner_t and {inner_s[i], inner_s[(i + 1) % 3]} != {inner_t[j], inner_t[(j + 1) % 3]}:
+                flaws.append(f"{tris[s][0]}/{tris[t][0]}: insides apart along {a}-{b} mm")
+    if flaws:
+        print("\n".join(flaws[:40]))
+        sys.exit(f"the welded skin has {len(flaws)} flaws (see above; Blender's frame, mm)")
+    print(f"welded skin: {len(tris)} triangles, closed, insides welded")
 
 
 # Views for decals: (origin, right, up) of the plane they're drawn in.
@@ -527,6 +880,7 @@ def export(path, smooth=0):
     then per piece "piece <name>", its vertices "v x y z" (the game's design frame,
     millimetres) and triangles "t a b c tone" (vertex numbers within the piece, the tone's
     place in `TONES`)."""
+    check_skin()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     pieces = []
     for obj in bpy.context.scene.objects:
