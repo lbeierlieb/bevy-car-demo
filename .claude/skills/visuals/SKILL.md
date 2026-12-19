@@ -436,6 +436,18 @@ before a server has told its weather, there's none of it.
   (`a_models_mesh_is_its_triangles_one_by_one` holds it to the bit). `body::Builder`'s
   meshes have no index list (every vertex its triangle's own). What a shell and an
   underside cost: the ignored `car_shell_costs`. Spans: "car meshes: …".
+- **Glass** (every model's `Glass` tone): the body is one mesh with one material, so
+  the glass is marked by its vertex colour's alpha (`body::model`'s `GLASS_ALPHA`;
+  every other tone's 1, which opaque meshes ignore) and `shaders/wet.wesl` draws those
+  faces as glass: much smoother than the paint (a small, sharp highlight of the sun and
+  the lamps, where the paint's is broad and soft) and mirroring the sky by Fresnel
+  (faint face on, strong at a grazing angle, capped short of white), the sky being the
+  fog's colour (the haze at the horizon, so it follows the time of day and the weather
+  with no material written; darker below the horizon). The shader puts the material's
+  own alpha back, so a ghost's glass is as see-through as the rest. No environment map
+  (there is none in the game). From the cabin the glass is culled (single-sided), so
+  the driver's view is clear and shows no reflection. Shots: "Car glass" in the
+  `screenshots` skill's `recipes.md`.
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
   writes nothing a frame.
 - Every mesh of a car (a rig's too) and of the traffic lights is drawn only to a little

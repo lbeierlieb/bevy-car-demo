@@ -430,6 +430,8 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
+- Car glass mirrors one colour of sky (the fog's): no houses, trees, other cars or the
+  blue overhead, and the sky also inside tunnels or under bridges (visuals skill, "Cars' meshes").
 - Water: no wheel term in the wading drag (physics notes, "Wading").
 - Wading: the wake lies flat where it was left, isn't cut at the shore nor carried by a
   stream; a car's body doesn't push water (visuals skill, "Wading: wake, wet cars").

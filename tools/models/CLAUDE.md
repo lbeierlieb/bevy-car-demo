@@ -130,7 +130,9 @@ per part). What they don't say, or what is easy to get wrong:
   Aldine's `deck_top`) so the halves meet at more than the merge limit
   (`dissolve_limit`).
 - **Glass is single-sided** (no inside) and real body faces, not a decal over paint:
-  the driver looks out through it, and an inside face would block the view.
+  the driver looks out through it, and an inside face would block the view. The game
+  draws the `Glass` tone as glass (smooth, mirroring the sky: "Cars' meshes" in the
+  `visuals` skill), so anything meant to look like glass takes that tone.
 - **Decals** (`car.decal`: lamps, frames, shut lines): a polygon in a view plane, cast
   onto the body and lifted a few mm.
   - Keep it inside the surface's outline: rays that miss drop triangles.

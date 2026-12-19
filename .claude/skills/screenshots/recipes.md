@@ -72,6 +72,16 @@ must bake maps for a few seconds later).
 - A flat tire (popped: drawn flat, the car down on that corner): `PARKED=1 STEP=0.05
   FLAT="front left" CARCAM="-3.2,0.5,0,1.3"`, 260 frames (it pops at frame 160).
 
+### Car glass
+
+The Corwin parked, 100 frames, `WEATHER=clear` (else the server's weather cycle):
+`PARKED=1 TRIM=6,0 TIME=day CARCAM=…` with `"-4.6,1.7,3.6"` (front three-quarter, the
+sky in the windscreen and side glass), `"2.1,3.4,-4.7"` (from behind and above: the
+sun's glint on the rear window beside the roof's broad sheen; the sun's direction is
+fixed, `sky::SUN`, so this view is where it mirrors), `"-4.4,1.8,-3.8"` (rear, the side
+glass at a grazing angle); the same with `TIME=dusk`, `TIME=night`, `WEATHER=overcast`,
+and the cockpit recipe above (the view out must stay clear).
+
 ## The central menu
 
 The menu opens on its first row and each screen gone into starts at its first row, so

@@ -67,6 +67,22 @@ fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// The glass's tone.
+const GLASS_TONE: u8 = 3;
+/// The glass's alpha in the mesh's colours, every other tone's 1: it tells the cars'
+/// material which faces are glass (`shaders/wet.wesl` takes those under 0.75 for glass and
+/// puts the material's own alpha back, so a ghost's glass is as see-through as the rest).
+const GLASS_ALPHA: f32 = 0.5;
+
+/// A tone's colour in the mesh (linear, the glass marked by its alpha).
+fn mesh_color(tone: u8, paint: [f32; 3]) -> [f32; 4] {
+    let mut linear = super::linear(color(tone, paint));
+    if tone == GLASS_TONE {
+        linear[3] = GLASS_ALPHA;
+    }
+    linear
+}
+
 /// What a piece of a model is: the shell, or a body part on a side, in its other make if
 /// it has one (the rear spoiler as a wing, `Dress::wing`, or a lip; a fender as a widebody
 /// one, `Dress::wide`, or the stock one), or a rear flare welded onto the shell
@@ -295,7 +311,7 @@ impl Model {
         for (piece, paint) in self.dressed(dress) {
             // Each tone's colour in this paint, made linear once.
             let tones: [[f32; 4]; TONES] =
-                std::array::from_fn(|tone| super::linear(color(tone as u8, paint)));
+                std::array::from_fn(|tone| mesh_color(tone as u8, paint));
             for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
                 builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
             }
@@ -889,7 +905,9 @@ mod tests {
         let mut builder = Builder::default();
         for (piece, paint) in model.dressed(dress) {
             for &([a, b, c], tone) in &piece.triangles {
-                builder.triangle(a, b, c, color(tone, paint));
+                if let Some(normal) = face_normal(a, b, c) {
+                    builder.shaded_linear([a, b, c], [normal; 3], mesh_color(tone, paint));
+                }
             }
         }
         builder.build()
@@ -918,7 +936,7 @@ mod tests {
                 let mut builder = Builder::default();
                 for (piece, paint) in model.dressed(&dress) {
                     for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
-                        builder.shaded(corners, normals, color(tone, paint));
+                        builder.shaded_linear(corners, normals, mesh_color(tone, paint));
                     }
                 }
                 same_meshes(&model.mesh(&dress), &builder.build(), name);
