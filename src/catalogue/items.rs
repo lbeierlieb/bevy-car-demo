@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+use crate::cluster::{Cluster, Look};
+use crate::physics::engine::parts::Parts;
+
 use super::chassis::{Car, Wide};
 use super::parts::{
     BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER,
@@ -491,6 +494,8 @@ fn running_gear(
         // a drift trim's.
         slots.push(slot("Camber and caster plates", Kind::Plates, false));
     }
+    // The instrument cluster in the dashboard's standard slot: any cluster fits.
+    slots.push(slot("Instrument cluster", Kind::Cluster, true));
     slots
 }
 
@@ -1683,6 +1688,34 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             mass,
         ));
     }
+    // Instrument clusters (see `cluster`): a part for each design and scales the trims
+    // have; any fits any car's slot. Weighing nothing (in the dashboard's mass).
+    let shared: Shared = Arc::new(catalogue.clone());
+    let mut clusters = Vec::new();
+    for car in cars {
+        for spec in &car.trims {
+            let (id, cluster) = factory_cluster(&shared, car, spec);
+            if clusters.contains(&id) {
+                continue;
+            }
+            let name = format!(
+                "{}, {} km/h, {} rpm (red from {})",
+                car.cluster.name,
+                cluster.speedo,
+                crate::cluster::thousands(cluster.revs),
+                crate::cluster::thousands(cluster.red)
+            );
+            add(Def::new(
+                &id,
+                &name,
+                Kind::Cluster,
+                Does::Cluster(cluster),
+                [0.32, 0.16, 0.12],
+                0.0,
+            ));
+            clusters.push(id);
+        }
+    }
     add(Def::new(
         "wheel",
         "Wheel",
@@ -2190,6 +2223,9 @@ pub(super) struct TrimSpec {
     /// It leaves the factory with camber and caster plates, the caster this far from the
     /// chassis' (degrees).
     pub(super) plates: Option<f32>,
+    /// Its speedometer's top (km/h; `speedo`): the first 20 km/h at or above its top
+    /// speed (`factory_clusters_read_their_trims`).
+    pub(super) speedo: u16,
 }
 
 impl TrimSpec {
@@ -2224,8 +2260,44 @@ impl TrimSpec {
             bucket_seats: false,
             camber: None,
             plates: None,
+            speedo: 0,
         }
     }
+
+    /// With its speedometer to `kmh`.
+    pub(super) fn speedo(self, kmh: u16) -> Self {
+        Self {
+            speedo: kmh,
+            ..self
+        }
+    }
+}
+
+/// The instrument cluster trim `spec` of `car` leaves the factory with, and its part's id
+/// (`cluster.<design>.<speedo>-<revs>-<red>`): its design, its speedometer to the trim's
+/// `speedo`, its rev counter's scale and red band from the factory engine's redline.
+fn factory_cluster(catalogue: &Shared, car: &Car, spec: &TrimSpec) -> (String, Cluster) {
+    assert!(
+        spec.speedo > 0,
+        "{} {}: no speedometer's top",
+        car.chassis.name,
+        spec.name
+    );
+    let redline = Parts::factory_in(catalogue, &spec.engine)
+        .expect("a factory engine")
+        .hardware()
+        .redline();
+    let cluster = Cluster {
+        speedo: spec.speedo,
+        revs: crate::cluster::rev_top(redline),
+        red: crate::cluster::red_from(redline),
+        look: Look::Dials(car.cluster.dials.clone()),
+    };
+    let id = format!(
+        "cluster.{}.{}-{}-{}",
+        car.cluster.slug, cluster.speedo, cluster.revs, cluster.red
+    );
+    (id, cluster)
 }
 
 /// The rear subframe `chassis` leaves the factory with (`<chassis>.rear-subframe`), with
@@ -2342,6 +2414,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::Differential if spec.awd => "differential.open".into(),
                     Kind::Knuckle => spec.knuckle.into(),
                     Kind::Horn => format!("horn.{}", model.horn.slug()),
+                    Kind::Cluster => factory_cluster(catalogue, model, spec).0,
                     Kind::Deadening if spec.light_deadening => {
                         format!("{id}.sound-deadening.light")
                     }

@@ -8,6 +8,7 @@ use crate::cargo::{Area, Hold};
 use crate::chassis::{
     Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
 };
+use crate::cluster::{Cluster, Dials, Look};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades,
     Trim, Wear,
@@ -544,6 +545,7 @@ tagged!(Kind {
     33 => Deadening,
     34 => Bushings,
     35 => Plates,
+    36 => Cluster,
 });
 
 tagged!(Does {
@@ -581,6 +583,46 @@ tagged!(Does {
     32 => Deadening(share),
     33 => Bushings(factor: give),
     34 => Plates(camber: plate_camber),
+    35 => Cluster(cluster),
+});
+
+// An instrument cluster: sane scales; the look's sizes finite (the game keeps them in the
+// slot as it draws them, `Dials::within_slot`).
+fields!(Cluster { speedo, revs, red, look } check |c| {
+    (20..=1000).contains(&c.speedo) && (1000..=30000).contains(&c.revs) && c.red <= c.revs
+});
+tagged!(Look {
+    0 => Dials(dials),
+});
+fields!(Dials {
+    radius,
+    spread,
+    bezel_width,
+    sweep,
+    speedo_left,
+    speedo_ticks,
+    speedo_numbers,
+    minor_ticks,
+    needle_width,
+    needle_tail,
+    arrows,
+    arrow_size,
+    panel,
+    bezel,
+    bezel_inner,
+    face,
+    marks,
+    red,
+    needle,
+    cap,
+    arrow
+} check |d| {
+    [d.radius, d.spread, d.bezel_width, d.sweep, d.needle_width, d.needle_tail, d.arrow_size]
+        .into_iter()
+        .chain(d.arrows)
+        .all(f32::is_finite)
+        && d.speedo_ticks > 0
+        && d.speedo_numbers > 0
 });
 
 /// Camber plates' camber past the kit's reach: none to 5 degrees either way.

@@ -7,6 +7,7 @@ use crate::cargo::{Area, Hold};
 use crate::chassis::{
     Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
 };
+use crate::cluster::Dials;
 use crate::items::Horn;
 use crate::physics::drivetrain::{Automatic, SHAFTS};
 use crate::physics::fuel::Tank;
@@ -541,6 +542,50 @@ pub(super) struct Car {
     pub(super) brakes: Vec<BrakeDef>,
     /// Its stock cars, the first the one a factory car of the chassis is.
     pub(super) trims: Vec<TrimSpec>,
+    /// Its instrument clusters' design (`ClusterDesign`), every trim's.
+    pub(super) cluster: ClusterDesign,
+}
+
+/// An instrument cluster's design (`cluster::Look`), a car's for all its trims (each trim's
+/// part with its own scales, `TrimSpec::speedo`): its id's middle and its name (parts:
+/// `cluster.<slug>.<speedo>-<revs>-<red>`, "<name>, 220 km/h, 7,000 rpm").
+#[derive(Clone)]
+pub(super) struct ClusterDesign {
+    pub(super) slug: &'static str,
+    pub(super) name: &'static str,
+    pub(super) dials: Dials,
+}
+
+/// The plain cluster every car has until its own is made: two black dials in thin grey
+/// rims, white ticks and numerals, orange needles, green arrows between the dials' tops.
+fn standard_cluster() -> ClusterDesign {
+    ClusterDesign {
+        slug: "standard",
+        name: "Standard cluster",
+        dials: Dials {
+            radius: 0.045,
+            spread: 0.055,
+            bezel_width: 0.004,
+            sweep: 270.0,
+            speedo_left: false,
+            speedo_ticks: 20,
+            speedo_numbers: 40,
+            minor_ticks: false,
+            needle_width: 0.003,
+            needle_tail: 0.12,
+            arrows: [0.011, 0.04],
+            arrow_size: 0.009,
+            panel: [16, 16, 18],
+            bezel: [92, 94, 98],
+            bezel_inner: [58, 59, 62],
+            face: [8, 8, 10],
+            marks: [230, 230, 225],
+            red: [230, 38, 26],
+            needle: [255, 112, 24],
+            cap: [34, 34, 36],
+            arrow: [40, 230, 70],
+        },
+    }
 }
 
 /// Wide-track subframes made for a car (`<id>.front-subframe.wide`, with the factory's
@@ -875,6 +920,7 @@ fn harlow() -> Car {
         // A fastback coupé: two doors, a short boot lid behind the rear glass.
         layout: Layout::COUPE,
         horn: Horn::LowDual,
+        cluster: standard_cluster(),
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [0.0, 3200.0, 1800.0],
         engine_subframe: false,
@@ -914,13 +960,47 @@ fn harlow() -> Car {
             ),
         ],
         trims: vec![
-            four(),
-            eight(),
-            automatic(four(), "2-3t-auto"),
-            automatic(eight(), "5-0-auto"),
+            four().speedo(280),
+            eight().speedo(320),
+            automatic(four(), "2-3t-auto").speedo(300),
+            automatic(eight(), "5-0-auto").speedo(340),
             // Last, so the others keep their places.
-            drift(),
+            drift().speedo(320),
         ],
+    }
+}
+
+/// The Corwin's: a late-sixties fastback's, our own. Two big round dials side by side,
+/// the speedometer on the left, in wide chrome bezels on a dark panel; black faces, white
+/// needles with counterweight tails and chrome hub caps, white ticks with half-steps, a
+/// red band; the two green arrows low between the dials.
+fn corwin_cluster() -> ClusterDesign {
+    ClusterDesign {
+        slug: "chrome-twin",
+        name: "Chrome twin-dial cluster",
+        dials: Dials {
+            radius: 0.05,
+            spread: 0.062,
+            bezel_width: 0.007,
+            sweep: 240.0,
+            speedo_left: true,
+            speedo_ticks: 20,
+            speedo_numbers: 40,
+            minor_ticks: true,
+            needle_width: 0.0025,
+            needle_tail: 0.25,
+            arrows: [0.01, -0.045],
+            arrow_size: 0.01,
+            panel: [30, 27, 25],
+            bezel: [218, 220, 224],
+            bezel_inner: [132, 134, 140],
+            face: [5, 5, 6],
+            marks: [242, 240, 232],
+            red: [214, 34, 22],
+            needle: [248, 246, 238],
+            cap: [196, 198, 204],
+            arrow: [70, 235, 90],
+        },
     }
 }
 
@@ -1145,6 +1225,7 @@ fn corwin() -> Car {
         chassis,
         layout: Layout::COUPE,
         horn: Horn::Classic,
+        cluster: corwin_cluster(),
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
         shafts: [0.0, 1900.0, 1250.0],
         engine_subframe: false,
@@ -1179,14 +1260,15 @@ fn corwin() -> Car {
             ),
         ],
         trims: vec![
-            manual(),
+            manual().speedo(220),
             TrimSpec {
                 name: "4.7 Automatic".into(),
                 gearbox: Some(CORWIN_AUTOMATIC),
                 final_drive: Some(2.8),
                 id: Some("4-7-auto"),
                 ..manual()
-            },
+            }
+            .speedo(220),
         ],
     }
 }
@@ -1396,6 +1478,7 @@ fn bothy() -> Car {
             ..Layout::HATCH
         },
         horn: Horn::Dual,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone, Linkage::Arm],
         shafts: [2100.0, 2100.0, 1050.0],
         engine_subframe: false,
@@ -1408,7 +1491,8 @@ fn bothy() -> Car {
                 wheel(16, 65, 215, 70, STREET),
                 "rim.steel",
                 ["front-vented", "rear-drum"],
-            ),
+            )
+            .speedo(200),
             // All four driven: the AWD gearbox with its reactive coupling, a prop shaft
             // along the tunnel, the rear subframe with an open differential.
             TrimSpec {
@@ -1421,7 +1505,8 @@ fn bothy() -> Car {
                     "rim.steel",
                     ["front-vented", "rear-drum"],
                 )
-            },
+            }
+            .speedo(200),
         ],
     }
 }
@@ -1628,6 +1713,7 @@ fn aldine() -> Car {
             ..Layout::COUPE
         },
         horn: Horn::Dual,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [1800.0, 1800.0, 900.0],
         engine_subframe: true,
@@ -1640,7 +1726,8 @@ fn aldine() -> Car {
                 wheel(16, 65, 205, 60, STREET),
                 "rim.alloy",
                 ["front-vented", "rear-disc"],
-            ),
+            )
+            .speedo(240),
             // The 2.4 on 17s.
             TrimSpec::new(
                 "K24",
@@ -1648,7 +1735,8 @@ fn aldine() -> Car {
                 wheel(17, 70, 215, 50, STREET),
                 "rim.alloy",
                 ["front-vented", "rear-disc"],
-            ),
+            )
+            .speedo(240),
         ],
     }
 }
@@ -1858,6 +1946,7 @@ fn tessel() -> Car {
         chassis,
         layout: Layout::HATCH,
         horn: Horn::Single,
+        cluster: standard_cluster(),
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [1850.0, 1850.0, 925.0],
         engine_subframe: true,
@@ -1870,7 +1959,8 @@ fn tessel() -> Car {
                 wheel(15, 65, 195, 60, STREET),
                 "rim.alloy",
                 ["front-vented", "rear-drum"],
-            ),
+            )
+            .speedo(240),
             // The hot one: the close six-speed, a shorter final drive, a limited slip,
             // 17s, the large front discs, rear discs and the roof spoiler.
             TrimSpec {
@@ -1886,7 +1976,8 @@ fn tessel() -> Car {
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
-            },
+            }
+            .speedo(260),
         ],
     }
 }
@@ -2079,6 +2170,7 @@ fn vireo() -> Car {
         chassis,
         layout: Layout::HATCH,
         horn: Horn::Single,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
         engine_subframe: true,
@@ -2091,7 +2183,8 @@ fn vireo() -> Car {
                 wheel(14, 55, 185, 60, STREET),
                 "rim.steel",
                 ["front-solid", "rear-drum"],
-            ),
+            )
+            .speedo(200),
             TrimSpec {
                 limited_slip: true,
                 spoiler: true,
@@ -2102,7 +2195,8 @@ fn vireo() -> Car {
                     "rim.alloy",
                     ["front-vented", "rear-disc"],
                 )
-            },
+            }
+            .speedo(200),
             TrimSpec {
                 limited_slip: true,
                 spoiler: true,
@@ -2114,7 +2208,8 @@ fn vireo() -> Car {
                     "rim.alloy",
                     ["front-vented", "rear-disc"],
                 )
-            },
+            }
+            .speedo(240),
         ],
     }
 }
@@ -2320,6 +2415,7 @@ fn pipit() -> Car {
         chassis,
         layout: Layout::HATCH,
         horn: Horn::Dual,
+        cluster: standard_cluster(),
         // Struts in front; a beam's trailing arms at the rear, double wishbones under the
         // wide-track subframe with its differential.
         linkages: [Linkage::Strut, Linkage::Arm],
@@ -2341,7 +2437,8 @@ fn pipit() -> Car {
                 wheel(15, 60, 185, 60, STREET),
                 "rim.steel",
                 ["front-vented", "rear-drum"],
-            ),
+            )
+            .speedo(220),
             // The rally car for the road: the turbo triple, its six-speed with the centre
             // coupling, a prop shaft along the tunnel to the wide rear subframe's
             // differential, a limited slip in front, the wide front subframe, widebody
@@ -2363,7 +2460,8 @@ fn pipit() -> Car {
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
-            },
+            }
+            .speedo(280),
         ],
     }
 }
@@ -2693,6 +2791,7 @@ fn shrike() -> Car {
             ..Layout::HATCH
         },
         horn: Horn::Dual,
+        cluster: standard_cluster(),
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [5800.0, 7600.0, 4800.0],
@@ -2732,7 +2831,12 @@ fn shrike() -> Car {
                 brake(1100.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
             ),
         ],
-        trims: vec![base, r, tt, manual],
+        trims: vec![
+            base.speedo(300),
+            r.speedo(320),
+            tt.speedo(380),
+            manual.speedo(300),
+        ],
     }
 }
 
@@ -2952,6 +3056,7 @@ fn merrow() -> Car {
         chassis,
         layout: Layout::ROADSTER,
         horn: Horn::Dual,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 2600.0, 1700.0],
         engine_subframe: false,
@@ -2971,21 +3076,24 @@ fn merrow() -> Car {
                 brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ],
-        trims: vec![TrimSpec {
-            wheels: [
-                wheel(17, 95, 275, 40, SPORT),
-                wheel(17, 115, 335, 35, SPORT),
-            ],
-            limited_slip: true,
-            suspension: SPORT_KIT,
-            ..TrimSpec::new(
-                "R80",
-                "R80",
-                wheel(17, 95, 275, 40, SPORT),
-                "rim.alloy",
-                ["front-vented", "rear-vented"],
-            )
-        }],
+        trims: vec![
+            TrimSpec {
+                wheels: [
+                    wheel(17, 95, 275, 40, SPORT),
+                    wheel(17, 115, 335, 35, SPORT),
+                ],
+                limited_slip: true,
+                suspension: SPORT_KIT,
+                ..TrimSpec::new(
+                    "R80",
+                    "R80",
+                    wheel(17, 95, 275, 40, SPORT),
+                    "rim.alloy",
+                    ["front-vented", "rear-vented"],
+                )
+            }
+            .speedo(300),
+        ],
     }
 }
 
@@ -3184,6 +3292,7 @@ fn skerry() -> Car {
             ..Layout::HATCH
         },
         horn: Horn::Single,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [2000.0, 2000.0, 1000.0],
         engine_subframe: false,
@@ -3204,7 +3313,7 @@ fn skerry() -> Car {
                 brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
             ),
         ],
-        trims: vec![two_litre, supercharged],
+        trims: vec![two_litre.speedo(240), supercharged.speedo(280)],
     }
 }
 
@@ -3375,6 +3484,7 @@ fn linnet() -> Car {
         chassis,
         layout: Layout::ROADSTER,
         horn: Horn::Single,
+        cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 1400.0, 700.0],
         engine_subframe: false,
@@ -3402,13 +3512,16 @@ fn linnet() -> Car {
             ),
         ],
         // The 1.6 on 14" alloys, discs all round, an open differential.
-        trims: vec![TrimSpec::new(
-            "N16",
-            "1.6",
-            wheel(14, 55, 185, 60, STREET),
-            "rim.alloy",
-            ["front-vented", "rear-disc"],
-        )],
+        trims: vec![
+            TrimSpec::new(
+                "N16",
+                "1.6",
+                wheel(14, 55, 185, 60, STREET),
+                "rim.alloy",
+                ["front-vented", "rear-disc"],
+            )
+            .speedo(200),
+        ],
     }
 }
 

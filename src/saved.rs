@@ -550,6 +550,9 @@ fn fill_slots_in(
         _ => engine,
     };
     let slots = catalogue.defs[item.def].slots.clone();
+    let cluster = (slots.iter().any(|slot| slot.kind == Kind::Cluster))
+        .then(|| crate::cluster::Cluster::factory_for(catalogue, item))
+        .flatten();
     for (slot, place) in slots.iter().zip(&mut item.slots) {
         let first = match (place.as_mut(), slot.kind) {
             (Some(child), _) => {
@@ -599,6 +602,8 @@ fn fill_slots_in(
                     });
                 stock.or_else(|| (catalogue.defs.iter()).position(|def| slot.takes(def)))
             }
+            // The factory cluster of the chassis' trim nearest the car.
+            (None, Kind::Cluster) if slot.required => cluster,
             _ => None,
         };
         if let Some(def) = first {
@@ -1043,6 +1048,51 @@ mod tests {
         assert!(setup.build.deadening > 0.0 && setup.build.deadening < 1.0);
         let lighter = full - setup.mass_with(0.0);
         assert!(lighter > 0.0 && lighter < deadening, "{lighter} kg");
+    }
+
+    /// A car saved before the instrument cluster's slot was there gets the factory
+    /// cluster of its own trim (the Harlow 2.3T automatic's reads further than the
+    /// manual's); one saved with its cluster taken out comes back without.
+    #[test]
+    fn saved_cars_get_their_trims_factory_cluster() {
+        use crate::cluster::Cluster;
+        let catalogue = crate::catalogue::builtin();
+        let without = |text: &str| {
+            let before: Vec<&str> = (text.lines())
+                .filter(|line| !line.contains("\tInstrument cluster\t"))
+                .collect();
+            assert_eq!(before.len() + 1, text.lines().count());
+            before.join("\n") + "\n"
+        };
+        let speedos: Vec<u16> = ["harlow.2-3t", "harlow.2-3t-auto", "harlow.5-0"]
+            .into_iter()
+            .map(|trim| {
+                let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+                let spec = CarSpec::of(&setup);
+                let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+                let text = write(&catalogue, &spec, &Condition::of(&car));
+                let (read_back, _) = read(&catalogue, &without(&text)).expect("a car");
+                assert_eq!(read_back.car, spec.car, "{trim}");
+                Cluster::of(&catalogue, &read_back.car).unwrap().speedo
+            })
+            .collect();
+        assert!(
+            speedos[1] > speedos[0] && speedos[2] > speedos[0],
+            "{speedos:?}"
+        );
+        // Taken out, it stays out.
+        let (spec, car) = car(6, 0);
+        let mut tree = spec.car.clone();
+        let slots = tree.def(&catalogue).slots.clone();
+        for (slot, place) in slots.iter().zip(&mut tree.slots) {
+            if slot.kind == Kind::Cluster {
+                *place = None;
+            }
+        }
+        let bare = CarSpec { car: tree, ..spec };
+        let text = write(&catalogue, &bare, &Condition::of(&car));
+        let (read_back, _) = read(&catalogue, &text).expect("a car");
+        assert!(Cluster::of(&catalogue, &read_back.car).is_none());
     }
 
     /// What's in a part gone from the catalogue goes with it.

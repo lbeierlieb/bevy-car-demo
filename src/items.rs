@@ -266,6 +266,9 @@ pub enum Kind {
     /// Camber and caster plates: the front top mounts, the pair, slotted so the front
     /// camber goes further than the kit's reach and the caster can be set (its knob).
     Plates,
+    /// The instrument cluster: the rev counter, the speedometer and the indicator arrows,
+    /// in the dashboard's standard slot (any cluster fits any car; see `cluster`).
+    Cluster,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -391,6 +394,8 @@ pub enum Does {
     /// reach the front camber can be set (degrees; `CarBuild::plates`). Their knob is the
     /// caster from the chassis' (`CarBuild::caster`, within `chassis::CASTERS`).
     Plates(f32),
+    /// An instrument cluster: its scales and look.
+    Cluster(crate::cluster::Cluster),
 }
 
 /// The factor on the chassis' compliance a car's bushings give (1 without any: what's

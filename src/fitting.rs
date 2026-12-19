@@ -4314,6 +4314,87 @@ mod tests {
         used: Vec<String>,
     }
 
+    /// Every car has an instrument cluster, and any cluster fits any car at a car
+    /// workshop (each sells them all); a tuning shop fits none; one comes off leaving the
+    /// car as it drives.
+    #[test]
+    fn any_cluster_fits_any_car() {
+        use crate::cluster::Cluster;
+        let catalogue = builtin();
+        for trim in &catalogue.trims {
+            assert_eq!(slots_of(&catalogue, &trim.car, Kind::Cluster).len(), 1);
+            assert!(Cluster::of(&catalogue, &trim.car).is_some(), "{}", trim.id);
+        }
+        let clusters: Vec<&str> = (catalogue.defs.iter())
+            .filter(|def| def.kind == Kind::Cluster)
+            .map(|def| def.id.as_str())
+            .collect();
+        let workshops: Vec<Shop> = (crate::shops::parse(crate::shops::LIST).unwrap())
+            .into_iter()
+            .filter(|shop| shop.kind == ShopKind::Car)
+            .collect();
+        let tuning = shop(ShopKind::Tuning, &["*"]);
+        for chassis in 0..catalogue.chassis.len() {
+            let before = CarSpec::of(&CarSetup::factory(chassis, 0));
+            let at = slots_of(&catalogue, &before.car, Kind::Cluster);
+            let slot = slot_at(&catalogue, &before.car, &at).unwrap();
+            for shop in &workshops {
+                assert_eq!(wares(&catalogue, shop, slot).len(), clusters.len());
+            }
+            for id in &clusters {
+                let fit = Work::Fit {
+                    slots: vec![at.clone()],
+                    supply: new(&catalogue, id),
+                    keep: Vec::new(),
+                };
+                let done = run(
+                    &catalogue,
+                    &workshops[0],
+                    &before,
+                    std::slice::from_ref(&fit),
+                )
+                .unwrap();
+                let def = (catalogue.defs.iter()).find(|def| def.id == *id).unwrap();
+                assert_eq!(
+                    Cluster::of(&catalogue, &done.spec.car),
+                    match &def.does {
+                        Does::Cluster(cluster) => Some(cluster),
+                        _ => None,
+                    }
+                );
+                assert_eq!(done.spec.build, before.build, "{id}: nothing else changes");
+                assert!(run(&catalogue, &tuning, &before, &[fit]).is_err());
+            }
+            let off = Work::Remove { slot: at };
+            let done = run(&catalogue, &workshops[0], &before, &[off]).unwrap();
+            assert!(Cluster::of(&catalogue, &done.spec.car).is_none());
+            assert!(done.spec.parts.runs());
+        }
+    }
+
+    /// An engine swap keeps the car's cluster, scales and all: the Corwin with the Harlow's
+    /// V8 has its own rev counter's red band from 5,800 though the V8 revs to 7,500, and
+    /// the needle stops at the scale's end.
+    #[test]
+    fn an_engine_swap_keeps_the_cluster() {
+        use crate::cluster::Cluster;
+        let catalogue = builtin();
+        let corwin = catalogue.find_chassis("Corwin").unwrap();
+        let before = CarSpec::of(&CarSetup::factory(corwin, 0));
+        let cluster = Cluster::of(&catalogue, &before.car).unwrap().clone();
+        // (The first gearbox that bolts to it and drives.)
+        let swap = (0..)
+            .map_while(|route| swapped("Corwin", Bay::Front, "H50", route))
+            .find_map(Result::ok)
+            .expect("a swap that drives");
+        let after = Cluster::of(&catalogue, &swap.spec.car).unwrap();
+        assert_eq!(*after, cluster);
+        let redline = swap.spec.parts.hardware().redline();
+        assert!(redline > f32::from(cluster.red) + 1000.0, "{redline}");
+        assert!(redline > f32::from(cluster.revs), "{redline}");
+        assert_eq!(cluster.rev_reading(redline), 1.0);
+    }
+
     /// Every factory engine of every family `chassis` has engine mounts for, swapped into
     /// its front bay and its engine subframe's where it has one (`swapped`, route after
     /// route until one pulls away): the car runs and pulls away, and a Gerach shop sells

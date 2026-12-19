@@ -50,6 +50,7 @@ pub mod cargo;
 pub mod catalogue;
 pub mod chassis;
 pub mod chat;
+pub mod cluster;
 pub mod cockpit;
 #[allow(clippy::disallowed_methods)]
 pub mod crops;

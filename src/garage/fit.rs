@@ -2256,7 +2256,7 @@ fn group(kind: Kind) -> &'static str {
     match kind {
         Kind::Body(_) | Kind::Flares => "Body",
         Kind::Seat(_) | Kind::Deadening => "Interior",
-        Kind::Gadget(_) | Kind::Ecu | Kind::Horn => "Electronics",
+        Kind::Gadget(_) | Kind::Ecu | Kind::Horn | Kind::Cluster => "Electronics",
         Kind::Wheel | Kind::Rim | Kind::Tire => "Wheels",
         Kind::Brake => "Brakes",
         Kind::Spring
@@ -2442,6 +2442,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::EngineSubframe(_) => "Moves the engine behind the seats".into(),
         Does::Horn(horn) => horn.about().into(),
+        Does::Cluster(ref cluster) => cluster.about(),
         Does::Deadening(share) if share < 1.0 => {
             "Keeps some of the engine and the road out of the cabin, for less weight".into()
         }

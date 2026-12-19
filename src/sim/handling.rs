@@ -1266,6 +1266,41 @@ fn the_corwin_goes_and_stops_in_its_time() {
     }
 }
 
+/// Every trim's factory instrument cluster reads its own car (see `cluster`): the
+/// speedometer to the first 20 km/h at or above its top speed, the rev counter to a round
+/// thousand about a thousand over its engine's redline, the red band from the redline;
+/// all trims of a chassis in one look.
+#[test]
+fn factory_clusters_read_their_trims() {
+    use crate::cluster::{Cluster, red_from, rev_top};
+    let catalogue = crate::catalogue::builtin();
+    let mut looks = std::collections::HashMap::new();
+    let mut wrong = Vec::new();
+    for trim in &catalogue.trims {
+        let setup = CarSetup::of_trim(&catalogue, &trim.id).unwrap();
+        let cluster = Cluster::of(&catalogue, &trim.car)
+            .expect("a cluster")
+            .clone();
+        let redline = setup.engine.redline_rpm();
+        let chassis = setup.build.chassis;
+        let top = top_speed(setup);
+        let speedo = ((top / 20.0).ceil() * 20.0) as u16;
+        println!(
+            "{}: top speed {top:.0} km/h, speedometer to {}; redline {redline:.0} rpm, \
+             rev counter to {}, red from {}",
+            trim.id, cluster.speedo, cluster.revs, cluster.red
+        );
+        if cluster.speedo != speedo {
+            wrong.push(format!("{}: speedo({speedo})", trim.id));
+        }
+        assert_eq!(cluster.revs, rev_top(redline), "{}", trim.id);
+        assert_eq!(cluster.red, red_from(redline), "{}", trim.id);
+        let look = looks.entry(chassis).or_insert(cluster.look.clone());
+        assert_eq!(*look, cluster.look, "{}", trim.id);
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// The small roadster: to 100 km/h in about 8.5 s (the maker's figure; road tests took
 /// about 9), from 100 km/h stopped in 35-40 m (today's street tires), a top speed near
 /// 195 km/h.

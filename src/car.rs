@@ -256,7 +256,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                         _ => made.wheelbase / 2.0,
                     }
                 }
-                Kind::Ecu | Kind::Gadget(_) => seat_at(made, Seat::Front),
+                Kind::Ecu | Kind::Gadget(_) | Kind::Cluster => seat_at(made, Seat::Front),
                 Kind::Horn => -body.front_overhang,
                 Kind::Body(panel) => match panel {
                     Panel::FrontBumper | Panel::FrontLip => -body.front_overhang,
