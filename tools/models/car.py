@@ -30,8 +30,23 @@ TONES = {
     "Trim": (0.1, 0.1, 0.11),
     "Carpet": (0.06, 0.06, 0.065),
     "Headliner": (0.42, 0.42, 0.4),
+    # The lamps, one tone per job (see "Lamps" in CLAUDE.md): a model with any of these
+    # has its lenses where they are; one with none has `Lamp` and `TailLamp` cut by the
+    # game (the older models).
+    "HeadLamp": (0.95, 0.93, 0.8),
+    "TailLight": (0.6, 0.03, 0.03),  # lit at night only
+    "BrakeLamp": (0.75, 0.04, 0.03),  # lit braking only (e.g. high up in the middle)
+    "TailBrake": (0.75, 0.04, 0.03),  # one lens: tail, brighter braking
+    "TailTurn": (0.75, 0.04, 0.03),  # one lens: tail, brake and indicator (flashing red)
+    "Indicator": (1.0, 0.45, 0.03),  # amber; front, rear or on the side (a repeater)
+    "ReverseLamp": (0.92, 0.92, 0.9),
+    "FogLamp": (0.95, 0.93, 0.7),  # in front, lit in fog
+    "RearFog": (0.75, 0.04, 0.03),  # behind, lit in fog
 }
 TONE_INDEX = {name: i for i, name in enumerate(TONES)}
+# The tones that glow in the renders (how much).
+GLOWING = {"Lamp": 0.3, "TailLamp": 1.0, "HeadLamp": 0.3, "FogLamp": 0.3, "Indicator": 0.5, "ReverseLamp": 0.2}
+GLOWING.update((t, 1.0) for t in ("TailLight", "BrakeLamp", "TailBrake", "TailTurn", "RearFog"))
 
 # The pieces a model has: the shell and the body parts (`items::Panel`), paired ones
 # with ".L"/".R". "RearSpoiler" is the lip on the roof's edge, "RearWing" the wing on
@@ -61,9 +76,9 @@ def reset():
         bsdf = material.node_tree.nodes["Principled BSDF"]
         bsdf.inputs["Base Color"].default_value = (*color, 1.0)
         bsdf.inputs["Roughness"].default_value = 0.1 if name == "Glass" else 0.5
-        if name in ("Lamp", "TailLamp"):
+        if name in GLOWING:
             bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
-            bsdf.inputs["Emission Strength"].default_value = 0.3 if name == "Lamp" else 1.0
+            bsdf.inputs["Emission Strength"].default_value = GLOWING[name]
         # Back faces invisible, as in the game (a panel and its inside share a place).
         nodes, links = material.node_tree.nodes, material.node_tree.links
         mix = nodes.new("ShaderNodeMixShader")

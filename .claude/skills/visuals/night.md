@@ -9,28 +9,38 @@ Every car's lamps are on at night, and its head and tail lamps in rain and fog b
 share) scales the glows of `night::Glow::lamps` (the lenses' one material, shared) and
 the emissive of `scenery::WindowGlow`.
 - `Body::lamps` (`body::model::Lamps`) makes per-chassis lens meshes a little proud of
-  the model's lamps; `night::lenses_mesh` makes them one mesh, each lens told by its
-  vertices' colour's red, drawn as a child of each car's body with `night::Lenses`.
-  None until the car's model has come (`visuals` and `night::lights` draw again then).
+  the model's lamps, each a `body::model::Lens`; `night::lenses_mesh` makes them one
+  mesh, each lens told by its vertices' colour's red (the `Lens`'s code), drawn as a
+  child of each car's body with `night::Lenses`. None until the car's model has come
+  (`visuals` and `night::lights` draw again then).
+- Which lens is which: a model marking each lamp's job (the lamp tones, "Lamps" in
+  `tools/models/CLAUDE.md`) has a lens on each such face
+  (`Model::marked_lamps`); an older one has its `Lamp` and `TailLamp` faces cut
+  (`Model::cut_lamps`, below), pinned to the bit by
+  `old_models_lamps_are_cut_as_they_always_were` until every model is remade.
 - One material for all of them (`night::LampMaterial`, `shaders/lamps.wesl`): the
   shader picks each lens's look (base colour and glow from `LampLooks`) by the lens and
   the mesh's `MeshTag`, which says what the car's lamps show (`lamp_tag`: parked,
   braking, reversing, each indicator lit in its blink; written by `light_lamps` only
-  when it changes). Lighting a lamp changes no mesh or material: a car's lamps are one
-  draw item, and cars batch. A new lens or look goes into the shader, `Look` and
-  `lenses_mesh` together.
+  when it changes; each side's indicator both on and lit in its blink, so a red
+  tail-and-turn lamp shows the tail's glow between blinks even braking). Lighting a lamp
+  changes no mesh or material: a car's lamps are one draw item, and cars batch. A marked
+  lens off shows its look's colour without the glow (an amber indicator stays amber).
+  A new lens or look goes into the shader, `Look` and `Lens` together.
+- Fog lamps (`FOG_GLOW`; the rear ones at the brake lamps' night glow) light in fog only,
+  day or night (`weather::look::fog_lamps_on`).
 - A ghost has its lenses too, hidden (`night::lamp_shown`): cars are only drawn when
   their `Looks` change (`visuals::add_car_meshes`), and one bought or changed in a shop
   is a ghost then and solid later without being drawn again.
-- Brake and reverse lamps on every car, day or night (user's decision). The models have
-  no reverse lamp, so `split_tail` cuts each side's tail lamp across the car; the inner
-  part (`REVERSE_SHARE` of the lamp as seen from behind, by width) is the reverse lamp
-  (user's decision). The rear parts look reverse white, else brake red, else the
+- Brake and reverse lamps on every car, day or night (user's decision). The older
+  models have no reverse lamp, so `split_tail` cuts each side's tail lamp across the
+  car; the inner part (`REVERSE_SHARE` of the lamp as seen from behind, by width) is the
+  reverse lamp (user's decision). The rear parts look reverse white, else brake red, else the
   tail's night glow (`rear` in the shader). The brake and reverse glow
   blend from a day value (bright enough in the sun) to a night one (`BRAKE_GLOW`,
   `REVERSE_GLOW`).
-- Indicators (no amber lenses or side repeaters on the models): the outer part of each
-  head lamp and tail lamp is cut off the same way (`INDICATOR_SHARE`, `split_heads`,
+- Indicators on the older models (no amber lenses or side repeaters of their own): the
+  outer part of each head lamp and tail lamp is cut off the same way (`INDICATOR_SHARE`, `split_heads`,
   `split_tail`, all cuts by `cuts`), a lens per corner (`Lamps::indicators`; the Skerry
   has no head lamps, so its front ones are empty). Each is amber while lit in the
   blink, else looks as the lamp it's part of. The blink
@@ -50,9 +60,10 @@ the emissive of `scenery::WindowGlow`.
   `Profile::keyboard`, `src/input/mod.rs`); AI racers and the drag strip's bots never
   indicate. Our car's relay ticks with the blink (see "Audio"). Shop scenes' parked cars
   use `Motion::parked` (none lit).
-- Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
-  day, and two weak, wide ones at its reverse lamps (`REVERSE_LIGHT`), shown at night in
-  reverse; none until its model has come. Other cars get no real lights.
+- Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows; each side's
+  head lamps' centre), hidden by day, and two weak, wide ones at its reverse lamps
+  (`REVERSE_LIGHT`; each side's reverse lamps' centre), shown at night in reverse; none
+  until its model has come. Other cars get no real lights.
 - Traffic lights (`traffic::lights::LightsPlugin`, drawn in the game; what they show is
   "Traffic lights" in `src/traffic/CLAUDE.md`): a pole and a head per light
   (`lights::heads`); a lit lamp takes one of three shared lit materials whose emissive

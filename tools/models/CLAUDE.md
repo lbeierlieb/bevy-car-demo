@@ -206,10 +206,34 @@ per part). What they don't say, or what is easy to get wrong:
   widebody fender is drawn as the stock one. Make them after the decals: the decals'
   BVH takes every half there is, and would cast onto them. `build.sh <car> --render DIR
   --wide` renders them (the Pipit's on its wide trim's wheels).
-- **Tones** are the materials (`car.TONES`, their order is the file's): `Paint` and
-  `Inside` (the piece's colour, darker) follow the piece's paint; the rest are fixed.
-  `Lamp` faces in the front half are the head lamps (lit at night, their centres the
-  lights'; fog lamps count too), `TailLamp` faces the tail lamps.
+- **Tones** are the materials (`car.TONES`, their order is the file's; a new one goes
+  at the end, or every model's file changes): `Paint` and `Inside` (the piece's colour,
+  darker) follow the piece's paint; the rest are fixed. The lamps: see "Lamps".
+- **Lamps** (part of the blueprint, user's decision: a model says where each lamp is).
+  Each lens is a decal in the tone of its job; the game puts a lens over each such face
+  (`Model::lamps`, `body::model::Lens`) and lights it by what the car does:
+  - `HeadLamp` (white, lit at night and in rain and fog; our car's beams start at each
+    side's head lamps' centre), `FogLamp` (in front, lit in fog), `RearFog` (red,
+    behind, lit in fog).
+  - `TailLight` (red, lit at night only), `BrakeLamp` (red, lit braking only: a third
+    brake lamp high up in the middle), `TailBrake` (one red lens doing both, brighter
+    braking), `TailTurn` (one red lens for tail, brake and indicator: flashing red while
+    its side's indicator is on, as on American cars).
+  - `Indicator` (amber): front, rear or on the side (a repeater), any number; each
+    blinks with the side its centre is on (x < 0 left).
+  - `ReverseLamp` (white, lit reversing; the reverse lights start at each side's
+    reverse lamps' centre).
+  Any number of pieces per kind, on any piece (a lens is drawn whether or not its piece
+  is fitted). A lamp's side is its triangles' centres', so a lens across the middle (a
+  third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
+  lens a `Dark` or `Metal` housing under it (lifted less).
+  - Models with none of these tones (the older ones, until remade) mark only `Lamp`
+    (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
+    way for all: the outer third of each the indicator, the tail lamps' inner third the
+    reverse lamp (`split_heads`, `split_tail`;
+    `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
+    model is remade, that cutting goes. In a model with the job tones, `Lamp` and
+    `TailLamp` are only colours (no lens): a plate lamp, a reflector.
 - **Hollow**: painted panels have inside faces (`Inside` in the bay, `Trim` in the
   cabin), the floor `Carpet` on top, so a missing piece shows the bay or cabin
   (`the_shell_is_open_where_a_piece_is_missing`). Faces point out

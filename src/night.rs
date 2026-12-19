@@ -3,9 +3,13 @@
 //! `weather::look::lamps_on`), some of the houses' windows are lit, the
 //! delineator posts' reflectors shine (`delineators`), and our own car's head lamps light
 //! the road; day or night every car's brake lamps light while it brakes and its reverse
-//! lamps (the inner part of each tail lamp, `body::model::Lamps`) while it's in reverse
-//! (`looks::Lamps`), and its indicators (the outer edge of each head and tail lamp) blink
-//! amber while they're on; at night our car reversing lights the ground behind it. Bloom (on the camera with post-processing, `grade`) makes them shine.
+//! lamps while it's in reverse (`looks::Lamps`), its indicators blink while they're on
+//! (amber, or its red tail lamps flashing where the model has them so), and its fog lamps
+//! light in fog; at night our car reversing lights the ground behind it. Which lens is
+//! which comes from the model (`body::model::Lens`): a model marking each lamp's job has
+//! them where it says, an older one has its head and tail lamps cut (the outer part of
+//! each the indicator, the tail lamps' inner part the reverse lamp). Bloom (on the camera
+//! with post-processing, `grade`) makes them shine.
 //! Purely local and cosmetic: braking, reversing and the indicators come with each car's
 //! `Motion`; the blinking is each game's own.
 
@@ -24,6 +28,9 @@ use crate::traffic::parked::Parked;
 /// How the lamps and windows glow at full dark (emissive, linear).
 const HEAD_GLOW: LinearRgba = LinearRgba::rgb(16.0, 15.0, 12.0);
 const TAIL_GLOW: LinearRgba = LinearRgba::rgb(3.0, 0.06, 0.03);
+/// The fog lamps' glow in fog (emissive, linear; the rear ones glow as brake lamps at
+/// night).
+const FOG_GLOW: LinearRgba = LinearRgba::rgb(9.0, 8.5, 6.0);
 /// The head and tail lamps in rain and fog by day: this share of their night glow.
 const IN_WEATHER: f32 = 0.45;
 const WINDOW_GLOW: LinearRgba = LinearRgba::rgb(2.2, 1.1, 0.35);
@@ -87,13 +94,14 @@ pub struct LampLook {
 /// Each `Look`'s base colour (linear) and glow (emissive, set by `glow` as dark as it is).
 #[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
 pub struct LampLooks {
-    pub colors: [Vec4; 5],
-    pub glows: [Vec4; 5],
+    pub colors: [Vec4; 7],
+    pub glows: [Vec4; 7],
 }
 
 /// What a lens looks like (its place in `LampLooks`): the head lamps' glow, the tail
-/// lamps', braking, reversing, an indicator lit in its blink. A parked car's lenses look
-/// as their lamp (head or tail) without any glow.
+/// lamps', braking, reversing, an indicator lit in its blink, the fog lamps' in front and
+/// behind. A parked car's lenses look as their lamp without any glow; so do a model's
+/// lenses marked by job while their lamp is off (`body::model::Lens`).
 #[derive(Clone, Copy)]
 enum Look {
     Head,
@@ -101,6 +109,8 @@ enum Look {
     Brake,
     Reverse,
     Indicator,
+    Fog,
+    RearFog,
 }
 
 impl MaterialExtension for LampLook {
@@ -122,20 +132,18 @@ pub struct Lenses {
 }
 
 /// The lenses of `lamps` as one mesh, each lens told by its vertices' colour's red (as
-/// `shaders/lamps.wesl` reads it): 0 the head lamps, 1 the tail lamps' middles, 2 their
-/// inner parts (the reverse lamps), 3 to 6 the indicators front left, front right, rear
-/// left, rear right.
+/// `shaders/lamps.wesl` reads it): its `body::model::Lens`.
 pub fn lenses_mesh(lamps: crate::body::model::Lamps) -> Mesh {
-    let [fl, fr, rl, rr] = lamps.indicators;
-    let mut parts = [lamps.head, lamps.tail, lamps.reverse, fl, fr, rl, rr].into_iter();
-    let code = |mesh: &mut Mesh, lens: usize| {
+    let mut parts = lamps.lenses.into_iter().map(|(lens, mut mesh)| {
         let n = mesh.count_vertices();
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[lens as f32, 0.0, 0.0, 1.0]; n]);
+        let code = f32::from(lens as u8);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[code, 0.0, 0.0, 1.0]; n]);
+        mesh
+    });
+    let Some(mut mesh) = parts.next() else {
+        return crate::body::Builder::default().build();
     };
-    let mut mesh = parts.next().expect("the head lamps");
-    code(&mut mesh, 0);
-    for (lens, mut part) in (1..).zip(parts) {
-        code(&mut part, lens);
+    for part in parts {
         mesh.merge(&part).expect("the lenses' attributes are alike");
     }
     mesh
@@ -147,9 +155,12 @@ const BRAKING: u32 = 2;
 const REVERSING: u32 = 4;
 const LEFT_LIT: u32 = 8;
 const RIGHT_LIT: u32 = 16;
+const LEFT_ON: u32 = 32;
+const RIGHT_ON: u32 = 64;
 
 /// What a car's lamps show, as its lenses' tag: parked (all dark), braking, reversing, and
-/// each side's indicator on and `lit` in its blink.
+/// each side's indicator on, and on and `lit` in its blink (a red tail lamp that flashes
+/// shows its tail's glow between, even braking).
 pub(crate) fn lamp_tag(lamps: crate::looks::Lamps, parked: bool, lit: bool) -> u32 {
     if parked {
         return PARKED;
@@ -159,6 +170,8 @@ pub(crate) fn lamp_tag(lamps: crate::looks::Lamps, parked: bool, lit: bool) -> u
         | bit(lamps.reversing, REVERSING)
         | bit(lit && lamps.indicators[0], LEFT_LIT)
         | bit(lit && lamps.indicators[1], RIGHT_LIT)
+        | bit(lamps.indicators[0], LEFT_ON)
+        | bit(lamps.indicators[1], RIGHT_ON)
 }
 
 /// Whether a car's lamp lenses are drawn: not a ghost's (solid on a see-through car).
@@ -186,8 +199,10 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<LampMaterial>>) {
             color(Color::srgb(0.9, 0.05, 0.03)),
             color(Color::srgb(0.95, 0.95, 0.92)),
             color(Color::srgb(1.0, 0.55, 0.05)),
+            color(Color::srgb(0.95, 0.93, 0.75)),
+            color(Color::srgb(0.9, 0.05, 0.03)),
         ],
-        glows: [Vec4::ZERO; 5],
+        glows: [Vec4::ZERO; 7],
     };
     let lamps = materials.add(LampMaterial {
         base: StandardMaterial {
@@ -210,17 +225,20 @@ fn glow(
     reflectors: Option<Res<ReflectorGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut lamps: ResMut<Assets<LampMaterial>>,
-    mut last: Local<Option<(f32, f32)>>,
+    mut last: Local<Option<(f32, f32, f32)>>,
 ) {
     let dark = darkness.0;
     // Head and tail lamps on in rain and fog, by day too (dipped: `IN_WEATHER` of the
     // night's glow).
-    let on = weather.map_or(0.0, |w| crate::weather::look::lamps_on(&w.0));
+    let on = (weather.as_ref()).map_or(0.0, |w| crate::weather::look::lamps_on(&w.0));
     let lit = dark.max(IN_WEATHER * on);
-    if last.is_some_and(|(d, l)| (d - dark).abs() < 0.005 && (l - lit).abs() < 0.005) {
+    // The fog lamps only in fog, day or night.
+    let fog = weather.map_or(0.0, |w| crate::weather::look::fog_lamps_on(&w.0));
+    let near = |a: f32, b: f32| (a - b).abs() < 0.005;
+    if last.is_some_and(|(d, l, f)| near(d, dark) && near(l, lit) && near(f, fog)) {
         return;
     }
-    *last = Some((dark, lit));
+    *last = Some((dark, lit, fog));
     let mut set = |handle: &Handle<StandardMaterial>, emissive: LinearRgba| {
         if let Some(mut material) = materials.get_mut(handle) {
             material.emissive = emissive;
@@ -236,6 +254,8 @@ fn glow(
         glows[Look::Brake as usize] = between(BRAKE_GLOW).to_vec4();
         glows[Look::Reverse as usize] = between(REVERSE_GLOW).to_vec4();
         glows[Look::Indicator as usize] = between(INDICATOR_GLOW).to_vec4();
+        glows[Look::Fog as usize] = (FOG_GLOW * fog).to_vec4();
+        glows[Look::RearFog as usize] = (BRAKE_GLOW.1 * fog).to_vec4();
     }
     if let Some(windows) = windows {
         set(&windows.0, WINDOW_GLOW * dark);
@@ -369,17 +389,58 @@ mod tests {
         };
         let none = [false; 2];
         assert_eq!(lamp_tag(lamps(false, false, none), false, true), 0);
+        const LEFT: u32 = LEFT_LIT | LEFT_ON;
         assert_eq!(lamp_tag(lamps(true, false, none), false, true), BRAKING);
         let both = BRAKING | REVERSING;
         assert_eq!(lamp_tag(lamps(true, true, none), false, true), both);
         let left = [true, false];
-        assert_eq!(lamp_tag(lamps(false, false, left), false, true), LEFT_LIT);
-        // Dark in its blink.
-        assert_eq!(lamp_tag(lamps(false, false, left), false, false), 0);
+        assert_eq!(lamp_tag(lamps(false, false, left), false, true), LEFT);
+        // Dark in its blink, but on.
+        assert_eq!(lamp_tag(lamps(false, false, left), false, false), LEFT_ON);
         let hazards = crate::looks::Lamps::HAZARDS;
-        let all = LEFT_LIT | RIGHT_LIT;
+        let all = LEFT | RIGHT_LIT | RIGHT_ON;
         assert_eq!(lamp_tag(lamps(false, false, hazards), false, true), all);
         assert_eq!(lamp_tag(lamps(true, true, hazards), true, true), PARKED);
+    }
+
+    /// Each lens's vertices carry its code (`body::model::Lens`) in their colour's red, as
+    /// the shader reads it, the lenses in their order.
+    #[test]
+    fn the_lenses_mesh_codes_each_lens() {
+        use crate::body::model::{Lamps, Lens};
+        let triangle = |x: f32| {
+            let mut builder = crate::body::Builder::default();
+            builder.triangle(Vec3::X * x, Vec3::new(x + 0.1, 0.0, 0.0), Vec3::Y, [1.0; 3]);
+            builder.build()
+        };
+        let lamps = Lamps {
+            lenses: vec![
+                (Lens::Head, triangle(0.0)),
+                (Lens::IndicatorRight, triangle(1.0)),
+                (Lens::RearFog, triangle(2.0)),
+            ],
+            heads: Vec::new(),
+            reversing: Vec::new(),
+        };
+        let mesh = lenses_mesh(lamps);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) =
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("no colours");
+        };
+        let codes: Vec<f32> = colors.iter().map(|c| c[0]).collect();
+        let (head, right, fog) = (0.0, Lens::IndicatorRight as u8, Lens::RearFog as u8);
+        let (right, fog) = (f32::from(right), f32::from(fog));
+        assert_eq!(
+            codes,
+            [head, head, head, right, right, right, fog, fog, fog]
+        );
+        let empty = Lamps {
+            lenses: Vec::new(),
+            heads: Vec::new(),
+            reversing: Vec::new(),
+        };
+        assert_eq!(lenses_mesh(empty).count_vertices(), 0);
     }
 
     /// An indicator blinks about 1.4 times a second, every car at its own phase.

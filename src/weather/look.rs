@@ -165,6 +165,11 @@ pub fn lamps_on(c: &Conditions) -> f32 {
     smooth(0.0, 0.06, c.rain).max(smooth(0.25, 0.5, c.fog))
 }
 
+/// How much the fog lamps are on (0 … 1): in fog only, day or night.
+pub fn fog_lamps_on(c: &Conditions) -> f32 {
+    smooth(0.25, 0.5, c.fog)
+}
+
 /// How dark it is for the lamps: rain and fog bring them on a little by day.
 pub fn darkness(dark: f32, c: &Conditions) -> f32 {
     dark.max(0.3 * c.rain.clamp(0.0, 1.0) + 0.25 * c.fog.clamp(0.0, 1.0))
