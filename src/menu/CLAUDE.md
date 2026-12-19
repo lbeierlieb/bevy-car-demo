@@ -131,6 +131,9 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   different screens share egui's automatic ids).
 - An event round's rows are the server's (`View::central`, drawn by
   `events::menus::rows_in`).
+- Main's parts that come and go (watching, quick travel, the weather, the round's rows)
+  and everything after them are each in a `kit::scoped` of their own, so no row's id
+  depends on what's shown above it.
 - Settings are saved by their own resources: sound in `audio::SoundSettings`
   (`sound.cfg`), display in `Display` (`display.cfg`; `camera::apply_fov` puts the
   fields of view on the lens unless a shop's scene has it), graphics in the `visuals`

@@ -340,6 +340,9 @@ fn show(
 }
 
 /// The main screen: the in-game actions and settings, an event's round, online and help.
+/// Its parts that come and go (watching, quick travel, the weather, a round's rows) are
+/// each in a scope of its own id, as is everything after them, so no row's id depends on
+/// what's shown above it (a focused row would lose the focus when one came or went).
 fn main(
     ui: &mut egui::Ui,
     menu: &mut CentralMenu,
@@ -348,54 +351,77 @@ fn main(
 ) -> Option<Screen> {
     let mut go = None;
     // Watching another player: back to our car first.
-    if let Some(connection) = &mut online.connection
-        && let Some(following) = &connection.following
-    {
-        let name = (connection.players.get(&following.player).cloned()).unwrap_or_default();
-        if kit::button(ui, &format!("Stop watching {name}")).clicked() {
-            crate::watching::watch(connection, None);
+    kit::scoped(ui, "watching", |ui| {
+        if let Some(connection) = &mut online.connection
+            && let Some(following) = &connection.following
+        {
+            let name = (connection.players.get(&following.player).cloned()).unwrap_or_default();
+            if kit::button(ui, &format!("Stop watching {name}")).clicked() {
+                crate::watching::watch(connection, None);
+                menu.close();
+            }
+        }
+    });
+    kit::scoped(ui, "screens", |ui| {
+        for screen in [Screen::Actions, Screen::Settings] {
+            if kit::submenu(ui, screen.title()).clicked() {
+                go = Some(screen);
+            }
+        }
+    });
+    // Quick travel, where the server has places to fly to (not in an event's round).
+    kit::scoped(ui, "travel", |ui| {
+        if let (Some(connection), Some(travel)) = (&online.connection, &mut online.travel)
+            && !connection.travel.is_empty()
+            && !connection.in_private_round()
+            && kit::button(ui, "Quick travel").clicked()
+        {
+            travel.show();
             menu.close();
         }
-    }
-    for screen in [Screen::Actions, Screen::Settings] {
-        if kit::submenu(ui, screen.title()).clicked() {
-            go = Some(screen);
-        }
-    }
-    // Quick travel, where the server has places to fly to (not in an event's round).
-    if let (Some(connection), Some(travel)) = (&online.connection, &mut online.travel)
-        && !connection.travel.is_empty()
-        && !connection.in_private_round()
-        && kit::button(ui, "Quick travel").clicked()
-    {
-        travel.show();
-        menu.close();
-    }
+    });
     // The weather now, and the forecast behind it.
-    if let Some(known) = online.connection.as_ref().and_then(|c| c.weather) {
-        let now = known.now(online.real.elapsed_secs_f64());
-        let shown = super::forecast::summary(&now);
-        if kit::submenu_with(ui, Screen::Weather.title(), &shown).clicked() {
-            go = Some(Screen::Weather);
+    kit::scoped(ui, "weather", |ui| {
+        if let Some(known) = online.connection.as_ref().and_then(|c| c.weather) {
+            let now = known.now(online.real.elapsed_secs_f64());
+            let shown = super::forecast::summary(&now);
+            if kit::submenu_with(ui, Screen::Weather.title(), &shown).clicked() {
+                go = Some(Screen::Weather);
+            }
         }
-    }
+    });
     // In an event's round under way: the rows the server has for here (what it is,
     // starting a time trial again), and leaving (as the round's rules call it).
-    if let (Some(connection), Some(state)) = (&mut online.connection, &mut online.event)
-        && connection.in_private_round()
-        && let Some(view) = connection.view.clone()
-    {
-        use crate::events::view::CENTRAL;
-        for (row, act) in crate::events::menus::rows_in(ui, &view.central) {
-            connection.menu_act(CENTRAL, 0, row, act);
-            menu.close();
+    kit::scoped(ui, "round", |ui| {
+        if let (Some(connection), Some(state)) = (&mut online.connection, &mut online.event)
+            && connection.in_private_round()
+            && let Some(view) = connection.view.clone()
+        {
+            use crate::events::view::CENTRAL;
+            for (row, act) in crate::events::menus::rows_in(ui, &view.central) {
+                connection.menu_act(CENTRAL, 0, row, act);
+                menu.close();
+            }
+            let leave = view.rules.leave.as_deref().unwrap_or("Leave");
+            let left = kit::scoped(ui, "leave", |ui| kit::button(ui, leave).clicked());
+            if left {
+                crate::events::lobby::leave(connection, state);
+                menu.close();
+            }
         }
-        let leave = view.rules.leave.as_deref().unwrap_or("Leave");
-        if kit::button(ui, leave).clicked() {
-            crate::events::lobby::leave(connection, state);
-            menu.close();
-        }
-    }
+    });
+    kit::scoped(ui, "rest", |ui| rest(ui, menu, online, commands, &mut go));
+    go
+}
+
+/// The main screen's rows after the round's: money, online, help and quitting.
+fn rest(
+    ui: &mut egui::Ui,
+    menu: &mut CentralMenu,
+    online: &mut Online,
+    commands: &mut Commands,
+    go: &mut Option<Screen>,
+) {
     let joined = online
         .connection
         .as_ref()
@@ -416,7 +442,7 @@ fn main(
             .map_or(0, |c| c.players.len() + 1);
         let label = format!("Players ({count})");
         if kit::submenu(ui, &label).clicked() {
-            go = Some(Screen::Online);
+            *go = Some(Screen::Online);
         }
     } else if online.connection.is_none()
         && !cfg!(target_arch = "wasm32")
@@ -446,7 +472,6 @@ fn main(
         crate::net::client::leave(commands);
         menu.close();
     }
-    go
 }
 
 /// What the profile in use has bound to an action, for a row's right side.
