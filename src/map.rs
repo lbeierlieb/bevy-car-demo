@@ -660,6 +660,7 @@ fn draw(
     (marks, lines, legend, others): (Res<MapMarks>, Res<MapLines>, Res<MapLegend>, Res<MapCars>),
     (mut view, mut clicks): (ResMut<MapView>, MessageWriter<MapClicked>),
     (time, nav): (Res<Time<Real>>, Option<Res<MenuInput>>),
+    wheel: Option<Res<WheelInput>>,
 ) -> Result {
     let view = &mut *view;
     let ctx = contexts.ctx_mut()?;
@@ -692,7 +693,8 @@ fn draw(
             }
             // The arrow keys, a pad's stick or D-pad (or the wheel's menu buttons) move, its
             // triggers zoom, choose zooms in a step (from the closest back to the whole
-            // map); + and - zoom too.
+            // map); the zoom buttons held zoom too (`Action::ZoomIn`/`ZoomOut`, + and - on
+            // the keyboard by default).
             let dt = time.delta_secs().min(0.1);
             let arrows = view.arrows.clamp_length_max(1.0);
             view.center += arrows * PAN * screen.height() * view.scale * dt;
@@ -707,19 +709,16 @@ fn draw(
                     };
                 }
             }
-            let (closer, farther) = ui.input(|i| {
-                let any = |keys: &[egui::Key]| keys.iter().any(|&k| i.key_pressed(k));
-                (
-                    any(&[egui::Key::Plus, egui::Key::Equals]),
-                    any(&[egui::Key::Minus]),
-                )
-            });
-            if closer {
-                view.scale /= 2.0;
-            }
-            if farther {
-                view.scale *= 2.0;
-            }
+            let held = match &wheel {
+                Some(wheel) => f32::from(u8::from(wheel.zoom_in)) - f32::from(u8::from(wheel.zoom_out)),
+                // The editors have no controls: + and - held.
+                None => ui.input(|i| {
+                    let down = |keys: &[egui::Key]| keys.iter().any(|&k| i.key_down(k));
+                    f32::from(u8::from(down(&[egui::Key::Plus, egui::Key::Equals])))
+                        - f32::from(u8::from(down(&[egui::Key::Minus])))
+                }),
+            };
+            view.scale *= (-held * ZOOM_RATE * dt).exp();
             view.scale = view.scale.clamp(MIN_SCALE, fit * 1.5);
             view.center = view.center.clamp(lo, hi);
 

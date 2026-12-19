@@ -1,5 +1,5 @@
 //! Camera on the active car: a chase view (drag with the left mouse button to orbit, scroll
-//! to zoom) and a driver's view from the seat (drag to look around). C switches views,
+//! or hold the zoom buttons, `Action::ZoomIn`/`ZoomOut`, to zoom; not while the map is open) and a driver's view from the seat (drag to look around). C switches views,
 //! facing forward again (the chase view keeps its zoom); B (or the wheel's look-back
 //! button) held looks backwards in either. A stick bound to looking around turns the head
 //! (or swings the chase camera round the car) as far as it's pushed, on top of the mouse's,
@@ -7,7 +7,7 @@
 //! view follows their car instead (`Watched`). The chase view can widen with the car's
 //! speed (`widening`, a display setting), the driver's view never.
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 
 use crate::car::{Car, heading};
@@ -47,6 +47,17 @@ const WIDEN_RATE: f32 = 1.2;
 const DRIVER_PITCH: f32 = -0.08;
 /// The chase view's default height angle.
 const CHASE_PITCH: f32 = 0.3;
+/// The chase view's distance from the car (m): closest and farthest.
+const CLOSEST: f32 = 3.0;
+const FARTHEST: f32 = 40.0;
+/// Zooming the chase view: e-folds of its distance per notch of a scroll wheel (a line; a
+/// touchpad's or a browser's pixels count `PIXELS_PER_LINE` to the line), at most
+/// `MOST_LINES` a frame, so a flick of a free-spinning wheel doesn't jump from one end to
+/// the other; and per second with a zoom button held.
+const SCROLL_ZOOM: f32 = 0.05;
+const PIXELS_PER_LINE: f32 = 100.0;
+const MOST_LINES: f32 = 2.0;
+const BUTTON_ZOOM: f32 = 1.0;
 /// How far a look stick pushed all the way turns the head (radians): to the side, up
 /// and down.
 const STICK_YAW: f32 = 2.2;
@@ -216,10 +227,29 @@ fn switch_view(
 
 fn orbit(
     buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
+    (motion, scroll): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
+    (wheel, map, time): (
+        Option<Res<WheelInput>>,
+        Option<Res<crate::map::MapView>>,
+        Res<Time>,
+    ),
     mut cameras: Query<&mut ChaseCamera>,
 ) {
+    // Lines scrolled towards the car this frame, and the zoom buttons (the map takes them
+    // both while it's open).
+    let lines = match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
+    };
+    let buttons_zoom = wheel.map_or(0.0, |w| {
+        f32::from(u8::from(w.zoom_in)) - f32::from(u8::from(w.zoom_out))
+    });
+    let zoom = if map.is_some_and(|m| m.open) {
+        0.0
+    } else {
+        lines.clamp(-MOST_LINES, MOST_LINES) * SCROLL_ZOOM
+            + buttons_zoom * BUTTON_ZOOM * time.delta_secs().min(0.1)
+    };
     for mut camera in &mut cameras {
         if camera.driver {
             if buttons.pressed(MouseButton::Left) {
@@ -232,7 +262,9 @@ fn orbit(
             camera.orbit_yaw -= motion.delta.x * 0.005;
             camera.pitch = (camera.pitch + motion.delta.y * 0.005).clamp(-0.1, 1.4);
         }
-        camera.distance = (camera.distance * (1.0 - scroll.delta.y * 0.1)).clamp(3.0, 40.0);
+        if zoom != 0.0 {
+            camera.distance = (camera.distance * (-zoom).exp()).clamp(CLOSEST, FARTHEST);
+        }
     }
 }
 

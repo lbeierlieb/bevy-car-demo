@@ -89,6 +89,10 @@ pub enum Action {
     Hazards,
     /// The horn, held to honk (see `items::Horn`).
     Horn,
+    /// Held: the map, or the chase camera's distance, zooms in or out (as the scroll
+    /// wheel does).
+    ZoomIn,
+    ZoomOut,
     /// A menu button: opening the central menu, or moving and choosing in menus.
     Menu(Nav),
 }
@@ -142,7 +146,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 36] = [
+    pub const ALL: [Action; 38] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -172,6 +176,8 @@ impl Action {
         Action::IndicateRight,
         Action::Hazards,
         Action::Horn,
+        Action::ZoomIn,
+        Action::ZoomOut,
         Action::Menu(Nav::Open),
         Action::Menu(Nav::Up),
         Action::Menu(Nav::Down),
@@ -208,6 +214,8 @@ impl Action {
             Action::IndicateRight => "indicate_right".into(),
             Action::Hazards => "hazards".into(),
             Action::Horn => "horn".into(),
+            Action::ZoomIn => "zoom_in".into(),
+            Action::ZoomOut => "zoom_out".into(),
             Action::Menu(nav) => nav.key().into(),
         }
     }
@@ -238,6 +246,8 @@ impl Action {
             Action::IndicateRight => "Indicator right".into(),
             Action::Hazards => "Hazard lights".into(),
             Action::Horn => "Horn".into(),
+            Action::ZoomIn => "Zoom in (map, chase camera)".into(),
+            Action::ZoomOut => "Zoom out (map, chase camera)".into(),
             Action::Menu(nav) => nav.label().into(),
         }
     }
@@ -561,11 +571,15 @@ impl Profile {
             (Action::LookBack, KeyB),
             (Action::Map, KeyM),
             (Action::Log, KeyL),
-            // Side by side right of M on a German keyboard: , . -
+            // Side by side right of M on a German keyboard: , . (user's decision: - zooms out,
+            // the hazards are on # beside Enter).
             (Action::IndicateLeft, Comma),
             (Action::IndicateRight, Period),
-            (Action::Hazards, Slash),
+            (Action::Hazards, Backslash),
             (Action::Horn, KeyN),
+            // + and - on a German keyboard.
+            (Action::ZoomIn, BracketRight),
+            (Action::ZoomOut, Slash),
         ];
         Self {
             name: "Keyboard".into(),
@@ -910,7 +924,7 @@ const BUTTONS: [GamepadButton; 19] = [
 
 /// The keys a control can be bound to (Escape is the menu's).
 /// Not H, T, 1 and 2: they're the help's, the chat's, the gizmos' and the telemetry's.
-const KEYS: [KeyCode; 78] = {
+const KEYS: [KeyCode; 84] = {
     use KeyCode::*;
     [
         KeyA,
@@ -989,6 +1003,12 @@ const KEYS: [KeyCode; 78] = {
         Semicolon,
         Minus,
         Equal,
+        BracketLeft,
+        BracketRight,
+        Backslash,
+        Quote,
+        Backquote,
+        IntlBackslash,
         Home,
         End,
     ]
@@ -1102,6 +1122,9 @@ pub struct WheelInput {
     pub hazards: bool,
     /// The horn's button held.
     pub horn: bool,
+    /// The zoom buttons held.
+    pub zoom_in: bool,
+    pub zoom_out: bool,
     /// With an H-shifter bound: the gate the lever is in, or neutral (0) between gates.
     pub shifter: Option<i8>,
     /// Buttons held last frame, to find presses.
@@ -1399,6 +1422,8 @@ fn read_wheel(
         indicate_right: pressed(Action::IndicateRight),
         hazards: pressed(Action::Hazards),
         horn: down(Action::Horn),
+        zoom_in: down(Action::ZoomIn),
+        zoom_out: down(Action::ZoomOut),
         shifter,
         held,
     };

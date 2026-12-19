@@ -80,6 +80,10 @@ check on the real wheel is in `docs/backlog.md`.
   like steering (`Action::whole_axis`).
 - Fixed, never bindable: Esc, H, T, 1, 2, F11, and the menus' arrows and Enter. The
   keyboard profile has no arrows: they're the menus'.
+- **Zoom** (`Action::ZoomIn`/`ZoomOut`, held; user's decision): the map while it's open,
+  else the chase camera's distance, as the scroll wheel does; defaults + and - of a German
+  keyboard (`BracketRight`, `Slash`), so the hazards are on # (`Backslash`). The editors'
+  map keeps egui's + and - (they have no profile).
 - `wheel.cfg` is read by `WheelConfig::from_text`: unknown lines are skipped, no older
   formats are read, a missing or broken line means the default. An action without a
   `bind` line is unbound until bound or the keyboard's defaults are restored (new
