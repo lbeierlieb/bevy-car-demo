@@ -4,7 +4,8 @@
 //!
 //! Every car mesh has a `CarMaterial`: the standard material, wet after wading (darker
 //! and glossier up to the water's line on the body and under it, all over the wheels and
-//! suspension; `shaders/wet.wesl`). The materials are shared: one set per `Finish` (a
+//! suspension; `shaders/wet.wesl`), or all over in the rain (`rained`, from the shown
+//! weather and the roads' wetness). The materials are shared: one set per `Finish` (a
 //! ghost's, or how wet up to where, in a few steps), made once when first needed, and a
 //! car's meshes take another set when its finish changes, so cars still batch.
 
@@ -50,6 +51,11 @@ const LINE_STEP: f32 = 0.1;
 const LINE_STEPS: f32 = 10.0;
 /// The water's line on the wheels and suspension: all of them (m in their own frames).
 const ALL_WET: f32 = 100.0;
+/// A finish's line when the rain wets all of the car.
+const RAINED: u8 = u8::MAX;
+/// How wet the rain makes a car, and the roads still wet after it.
+const RAIN_WET: f32 = 0.55;
+const DRYING_WET: f32 = 0.25;
 
 /// The material of every car mesh (see the module).
 pub type CarMaterial = ExtendedMaterial<StandardMaterial, WetLook>;
@@ -289,13 +295,21 @@ pub struct Finish {
 }
 
 impl Finish {
-    /// A car's: a ghost's, or as wet as `wade` says.
-    fn of(ghost: bool, wade: Option<&Wade>) -> Self {
-        match wade {
-            Some(wade) if !ghost && wade.wet > 0.0 => Self {
+    /// A car's: a ghost's, or as wet as `wade` says, or as the rain makes all of it
+    /// (`rained`, 0..1), whichever is wetter.
+    fn of(ghost: bool, wade: Option<&Wade>, rained: f32) -> Self {
+        let waded = wade.filter(|wade| !ghost && wade.wet > 0.0);
+        let rained = if ghost { 0.0 } else { rained.clamp(0.0, 1.0) };
+        match waded {
+            Some(wade) if wade.wet >= rained => Self {
                 ghost,
                 wet: (wade.wet * WET_STEPS).ceil() as u8,
                 line: (wade.line / LINE_STEP).ceil().clamp(1.0, LINE_STEPS) as u8,
+            },
+            _ if rained > 0.0 => Self {
+                ghost,
+                wet: (rained * WET_STEPS).ceil() as u8,
+                line: RAINED,
             },
             _ => Self { ghost, ..default() },
         }
@@ -305,12 +319,22 @@ impl Finish {
     /// wheels and suspension.
     fn looks(self) -> (Vec4, Vec4) {
         let wet = f32::from(self.wet) / WET_STEPS;
-        let line = f32::from(self.line) * LINE_STEP;
+        let line = if self.line == RAINED {
+            ALL_WET
+        } else {
+            f32::from(self.line) * LINE_STEP
+        };
         (
             Vec4::new(wet, line, 0.0, 0.0),
             Vec4::new(wet, ALL_WET, 0.0, 0.0),
         )
     }
+}
+
+/// How wet the rain makes a car (0..1): wet all over in rain, a little while the roads
+/// are still wet after it.
+pub fn rained(rain: f32, roads: f32) -> f32 {
+    (RAIN_WET * crate::maths::smoothstep((0.0, 0.1), rain)).max(DRYING_WET * roads)
 }
 
 struct Materials {
@@ -488,7 +512,7 @@ fn add_car_meshes(
                 .or_insert_with(|| meshes.add(flat_tire_mesh(bottom)))
                 .clone()
         });
-        let m = shared.materials(&mut materials, Finish::of(ghost, None));
+        let m = shared.materials(&mut materials, Finish::of(ghost, None, 0.0));
         let _span = crate::profile_span!("car meshes: spawned");
         // Each corner as it is: no wheel where there's none (the upright and the arms
         // stay), a rim without a tire bare, no coilover without a spring or a damper.
@@ -698,9 +722,16 @@ fn refinish(
     mut meshes: Query<(&mut MeshMaterial3d<CarMaterial>, Option<&Part>), CarMeshes>,
     mut shared: ResMut<Shared>,
     mut materials: ResMut<Assets<CarMaterial>>,
+    weather: Option<Res<crate::weather::look::Shown>>,
+    roads: Option<Res<crate::weather::look::Wet>>,
 ) {
+    // (Every car alike: the rain where the camera is.)
+    let rained = rained(
+        weather.map_or(0.0, |w| w.0.rain),
+        roads.map_or(0.0, |r| r.0),
+    );
     for (entity, ghost, wade, had, children) in &cars {
-        let finish = Finish::of(ghost, wade);
+        let finish = Finish::of(ghost, wade, rained);
         if had == Some(&finish) {
             continue;
         }

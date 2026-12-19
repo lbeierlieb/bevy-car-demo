@@ -1,5 +1,6 @@
 //! Lamps and lights: at night (as dark as the time of day makes it, `grade::Darkness`)
-//! every car's head and tail lamps glow, some of the houses' windows are lit, the
+//! every car's head and tail lamps glow (in rain and fog by day too, dimmer:
+//! `weather::look::lamps_on`), some of the houses' windows are lit, the
 //! delineator posts' reflectors shine (`delineators`), and our own car's head lamps light
 //! the road; day or night every car's brake lamps light while it brakes and its reverse
 //! lamps (the inner part of each tail lamp, `body::model::Lamps`) while it's in reverse
@@ -23,6 +24,8 @@ use crate::traffic::parked::Parked;
 /// How the lamps and windows glow at full dark (emissive, linear).
 const HEAD_GLOW: LinearRgba = LinearRgba::rgb(16.0, 15.0, 12.0);
 const TAIL_GLOW: LinearRgba = LinearRgba::rgb(3.0, 0.06, 0.03);
+/// The head and tail lamps in rain and fog by day: this share of their night glow.
+const IN_WEATHER: f32 = 0.45;
 const WINDOW_GLOW: LinearRgba = LinearRgba::rgb(2.2, 1.1, 0.35);
 /// The delineator posts' reflectors: no light finds them in the dark but ours, so they
 /// glow a little on their own, as if caught by the head lamps.
@@ -196,21 +199,28 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<LampMaterial>>) {
     commands.insert_resource(Glow { lamps });
 }
 
-/// The lamps', windows' and reflectors' glow, when the darkness changes.
+/// The lamps', windows' and reflectors' glow, when the darkness (or the weather's call for
+/// lamps) changes.
+#[allow(clippy::too_many_arguments)]
 fn glow(
     darkness: Res<Darkness>,
+    weather: Option<Res<crate::weather::look::Shown>>,
     glow: Option<Res<Glow>>,
     windows: Option<Res<WindowGlow>>,
     reflectors: Option<Res<ReflectorGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut lamps: ResMut<Assets<LampMaterial>>,
-    mut last: Local<Option<f32>>,
+    mut last: Local<Option<(f32, f32)>>,
 ) {
     let dark = darkness.0;
-    if last.is_some_and(|last| (last - dark).abs() < 0.005) {
+    // Head and tail lamps on in rain and fog, by day too (dipped: `IN_WEATHER` of the
+    // night's glow).
+    let on = weather.map_or(0.0, |w| crate::weather::look::lamps_on(&w.0));
+    let lit = dark.max(IN_WEATHER * on);
+    if last.is_some_and(|(d, l)| (d - dark).abs() < 0.005 && (l - lit).abs() < 0.005) {
         return;
     }
-    *last = Some(dark);
+    *last = Some((dark, lit));
     let mut set = |handle: &Handle<StandardMaterial>, emissive: LinearRgba| {
         if let Some(mut material) = materials.get_mut(handle) {
             material.emissive = emissive;
@@ -221,8 +231,8 @@ fn glow(
         && let Some(mut lamps) = lamps.get_mut(&glow.lamps)
     {
         let glows = &mut lamps.extension.looks.glows;
-        glows[Look::Head as usize] = (HEAD_GLOW * dark).to_vec4();
-        glows[Look::Tail as usize] = (TAIL_GLOW * dark).to_vec4();
+        glows[Look::Head as usize] = (HEAD_GLOW * lit).to_vec4();
+        glows[Look::Tail as usize] = (TAIL_GLOW * lit).to_vec4();
         glows[Look::Brake as usize] = between(BRAKE_GLOW).to_vec4();
         glows[Look::Reverse as usize] = between(REVERSE_GLOW).to_vec4();
         glows[Look::Indicator as usize] = between(INDICATOR_GLOW).to_vec4();

@@ -465,7 +465,7 @@ impl Look {
 /// Runs the clock (or takes the server's), puts the grade on the 3D camera (or takes it off with
 /// post-processing off) and sets the lights.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn apply(
+pub(crate) fn apply(
     mut commands: Commands,
     graphics: Res<Graphics>,
     (time, real): (Res<Time>, Res<Time<Real>>),

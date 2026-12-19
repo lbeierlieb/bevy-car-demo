@@ -63,6 +63,10 @@ pub struct GroundGrid {
     pub grid: Vec4,
     /// The grid's chunks a row, the layer's cells a chunk's side, the detail's fade (m).
     pub more: Vec4,
+    /// The roads' wetness and the sky's haze as told (`weather::wet::Surface`): not the
+    /// grid's, kept across a map's change.
+    pub wet: Vec4,
+    pub sky: Vec4,
 }
 
 impl GroundGrid {
@@ -72,6 +76,7 @@ impl GroundGrid {
         Self {
             grid: Vec4::new(lo.x, lo.y, hi.x - lo.x, side as f32 / (hi.x - lo.x)),
             more: Vec4::new(terrain.chunks_x() as f32, side as f32, FADE.0, FADE.1),
+            ..default()
         }
     }
 }
@@ -175,6 +180,18 @@ pub(super) fn plugin(app: &mut App) {
     }
 }
 
+/// Tells the ground's material the wet surfaces' look (written only then).
+pub(super) fn wet(
+    layers: &Layers,
+    materials: &mut Assets<GroundMaterial>,
+    surface: crate::weather::wet::Surface,
+) {
+    if let Some(mut material) = materials.get_mut(&layers.material) {
+        material.extension.grid.wet = surface.wet;
+        material.extension.grid.sky = surface.sky;
+    }
+}
+
 /// The ground mesh's tag for a slot (none: 0): the slot + 1, the chunk's index above it
 /// (as `shaders/ground.wesl` reads it).
 fn tag(slot: Option<usize>, index: usize) -> u32 {
@@ -209,6 +226,9 @@ pub(super) fn assign(
             look.layers = layers.image.clone();
         }
         if let Some(mut material) = materials.get_mut(&layers.material) {
+            let was = material.extension.grid;
+            look.grid.wet = was.wet;
+            look.grid.sky = was.sky;
             material.extension = look;
         }
         layers.grid = grid;

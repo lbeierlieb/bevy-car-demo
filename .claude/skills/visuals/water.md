@@ -97,5 +97,6 @@ Read by the wake, the cars' materials and `audio::water`.
 - Materials are shared sets per `visuals::Finish` (ghost, or wetness and the line in
   steps), made once when first needed; `refinish` swaps a car's children's handles only
   when its finish changes (a ghost is never wet), so no material per car per frame and
-  cars still batch. The lamps are a child of the body with a material of their own (`night::LampMaterial`),
+  cars still batch. In rain the cars are wet all over (`visuals::rained`: the rain shown,
+  then the roads' wetness as they dry; every car alike), in the same sets. The lamps are a child of the body with a material of their own (`night::LampMaterial`),
   untouched.

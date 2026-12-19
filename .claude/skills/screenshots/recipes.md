@@ -206,6 +206,24 @@ or `detailed` (the graphics setting, saved: pass it each time).
 - WebGL 2's limits: `WGPU_SETTINGS_PRIO=webgl2` with `view near` in the config (see the
   `visuals` skill), e.g. the pond.
 
+## Weather
+
+`WEATHER=<state>` (the shot's server holds it, so the roads are as wet as that state
+soaks them; `SKY` alone holds the sky but not the roads' wetness, which is the told
+timeline's), a config dir of its own, `BUILDINGS=detailed`:
+- A village street in rain: `WEATHER=rain TIME=day STEP=0.05 TRAFFIC=6
+  EYE="1953.9,769.8,1.8,1959.2,841.0,1"`, 140 frames (`TIME=dusk`, `WEATHER=clear` for
+  the dry road to compare, `heavy-rain`).
+- The cockpit in heavy rain (drops on the windscreen): `WEATHER=heavy-rain PARKED=1
+  TRIM=1,0 KEYSHELD=80,121`, 120 frames, keys `c`.
+- Traffic spraying on the motorway: `WEATHER=heavy-rain STEP=0.05 TRAFFIC=60
+  PLACE="4695.18,1486.42,150" TRAFFICCAM="11,2.0,0,-3"`, 260 frames.
+- Fog at dusk with the lamps on, a car coming: `WEATHER=fog TIME=dusk STEP=0.05
+  TRAFFIC=40 TRAFFICCAM="-14,2.0,0,-2"`, 240 frames.
+- WebGL 2: `WEBGL=1 PRESET=low` with the street's, `MESHES=100,160` (the rain is one
+  blended draw).
+- Frame costs in rain: "Measuring a drive" with `WEATHER=heavy-rain` (`FRAMES=800`).
+
 ## Trees in the wind
 
 - A pair a second apart (the wind is seeded, so `STEP` makes it repeatable): `STEP=0.05

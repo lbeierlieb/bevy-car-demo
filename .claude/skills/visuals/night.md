@@ -4,7 +4,8 @@ Part of the `visuals` skill (`SKILL.md` there has what applies to all of it).
 
 ## Lamps and night lights (`src/night.rs`)
 
-Every car's lamps are on at night. `grade::Darkness` (0 day … 1 night, from the sun's
+Every car's lamps are on at night, and its head and tail lamps in rain and fog by day too
+(`weather::look::lamps_on`, at `IN_WEATHER` of their night glow). `grade::Darkness` (0 day … 1 night, from the sun's
 share) scales the glows of `night::Glow::lamps` (the lenses' one material, shared) and
 the emissive of `scenery::WindowGlow`.
 - `Body::lamps` (`body::model::Lamps`) makes per-chassis lens meshes a little proud of

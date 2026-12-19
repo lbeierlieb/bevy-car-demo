@@ -1206,7 +1206,7 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     );
     kit::pick(
         ui,
-        "Tire smoke and dirt",
+        "Tire smoke, dirt and rain",
         &mut new.particles,
         &Particles::ALL,
         |p| p.name().into(),

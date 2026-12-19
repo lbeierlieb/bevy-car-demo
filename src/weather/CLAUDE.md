@@ -57,6 +57,9 @@ so further ahead, but deterministic.
 - The forecast window: the central menu's "Weather" (on Main, its value the weather
   now; `menu::forecast`): the game time, now, the visibility, then the hours, each with
   a picture drawn by egui's painter (no font has the symbols).
-- What it looks like (the sky, the light, the fog): "Weather's look" in the `visuals`
-  skill. Shots: `WEATHER=<state>` runs the shot's server with `--weather`, `SKY` holds a
+- What it looks like (the sky, the light, the fog; the rain, wet roads, spray, the
+  windscreen's drops: `rain.rs`, `wet.rs`, `screen.rs`, cosmetic, std maths allowed): "Weather's look" and "Rain and wet surfaces" in the `visuals`
+  skill; how it sounds: "Ambience" in `src/audio/CLAUDE.md`. The look's roads' wetness
+  (`look::Wet`) is `Timeline::wetness`, the physics' closed form, never a second model.
+  Shots: `WEATHER=<state>` runs the shot's server with `--weather`, `SKY` holds a
   state in the sky alone (see the `screenshots` skill).

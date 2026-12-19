@@ -9,7 +9,8 @@
 //! correction. (A car without `Moving`: from where it was drawn the frame before and
 //! its wheels' spin.)
 //! Smoke comes from sliding alone; off the road rolling throws things up too, more the
-//! faster, and sliding much more.
+//! faster, and sliding much more. On a wet road (the roads' wetness as shown,
+//! `weather::look::Wet`) the treads throw off spray, more the faster.
 //!
 //! The particles are camera-facing quads in one mesh, rebuilt every frame back to front
 //! (one draw, blended; its entity at the camera; drawn over the water as everything blended
@@ -70,6 +71,11 @@ const SMOKE_RATE: f32 = 60.0;
 /// sliding from the first, fully at the second.
 const ROLL_SPEED: (f32, f32) = (2.0, 22.0);
 const DIRT_SLIDE: (f32, f32) = (0.8, 8.0);
+/// On a wet road: spray from the first speed, fully at the second (m/s), puffs a second
+/// at full on a soaked road, and drops for each puff.
+const WET_SPEED: (f32, f32) = (5.0, 30.0);
+const WET_SPRAY: f32 = 50.0;
+const WET_DROPS: f32 = 0.4;
 
 pub struct SprayPlugin;
 
@@ -377,6 +383,15 @@ fn rates(surface: Surface, speed: f32, sliding: f32) -> [f32; 2] {
     }
 }
 
+/// How much spray a wheel rolling at `speed` (m/s) on `surface` throws off a road this wet
+/// (0..1), puffs a second: none off paved ground.
+fn wet_spray(surface: Surface, wet: f32, speed: f32) -> f32 {
+    match surface {
+        Surface::Asphalt | Surface::Cobbles => WET_SPRAY * wet * smoothstep(WET_SPEED, speed),
+        _ => 0.0,
+    }
+}
+
 /// What a wheel at `at` on `surface` throws up: a puff or a chunk, the wheel moving at
 /// `velocity`, its tread sliding at `slip` over the ground (`up` its normal).
 fn particle(
@@ -601,13 +616,14 @@ pub(crate) fn follow_wheels(
 }
 
 /// Every car drawn near the camera throws up what its wheels do (`Wheels`).
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn emit(
     time: Res<Time>,
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut spray: ResMut<Spray>,
     wheels: Res<Wheels>,
+    wet: Option<Res<crate::weather::look::Wet>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     // (Taken in the query's order, as the particles' dice are thrown.)
     cars: Query<
@@ -625,6 +641,7 @@ fn emit(
 ) {
     let dt = time.delta_secs();
     let spray = &mut *spray;
+    let roads = wet.map_or(0.0, |wet| wet.0);
     for track in spray.tracks.values_mut() {
         track.seen = false;
     }
@@ -667,6 +684,11 @@ fn emit(
                 ground.surface
             };
             let rate = rates(surface, speed, sliding).map(|r| r * (1.0 + WADE_SPRAY * depth));
+            // On a wet road, spray off the treads (as water's), more the faster.
+            let (surface, rate) = match wet_spray(surface, roads, speed) {
+                spray if spray > rate[0] => (Surface::Water, [rate[0] + spray, WET_DROPS * spray]),
+                _ => (surface, rate),
+            };
             // Going in, a burst.
             let splash = wade.map_or(0.0, |wade| wade.wheels[corner].splash);
             for (owed, burst) in owed.iter_mut().zip(SPLASH_BURST) {
@@ -1034,6 +1056,17 @@ mod tests {
         assert!(rates(Surface::Field, 15.0, 0.0)[1] > 5.0);
         assert!(rates(Surface::Field, 5.0, 8.0)[1] > rates(Surface::Field, 5.0, 0.0)[1]);
         assert_eq!(rates(Surface::Dirt, 0.0, 0.0), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn wet_roads_spray_more_the_faster_and_wetter() {
+        assert_eq!(wet_spray(Surface::Asphalt, 0.0, 30.0), 0.0);
+        assert_eq!(wet_spray(Surface::Asphalt, 1.0, 2.0), 0.0);
+        assert_eq!(wet_spray(Surface::Grass, 1.0, 30.0), 0.0);
+        let town = wet_spray(Surface::Asphalt, 1.0, 14.0);
+        let motorway = wet_spray(Surface::Asphalt, 1.0, 36.0);
+        assert!(0.0 < town && town < motorway && motorway <= WET_SPRAY);
+        assert!(wet_spray(Surface::Asphalt, 0.3, 36.0) < motorway);
     }
 
     #[test]

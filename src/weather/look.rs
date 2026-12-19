@@ -1,7 +1,8 @@
 //! What the weather looks like (cosmetic, local): the conditions shown (`Shown`), from
 //! the weather the server told (`Connection::weather`), or a state shots hold (`Held`);
 //! what they do to the time of day's light and colours (`weathered`, used by
-//! `grade::apply`), to the sky dome's clouds (`sky_look`) and to the fog (`fog`).
+//! `grade::apply`), to the sky dome's clouds (`sky_look`) and to the fog (`fog`); how wet
+//! the roads look (`Wet`).
 
 use bevy::prelude::*;
 
@@ -15,6 +16,12 @@ impl Plugin for WeatherLookPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Shown>()
             .init_resource::<Held>()
+            .init_resource::<Wet>()
+            .add_plugins((
+                super::rain::RainPlugin,
+                super::screen::ScreenPlugin,
+                super::wet::WetPlugin,
+            ))
             .add_systems(Update, follow)
             .add_systems(PostUpdate, fog);
     }
@@ -40,12 +47,23 @@ impl Default for Shown {
     }
 }
 
+/// How wet the roads look (0 dry, 1 soaked): the physics' own wetness at the told (or
+/// held) weather's game time (`Timeline::wetness`, the closed form a car's climate is set
+/// from), taken up in steps (`WET_STEP`); dry before a server has told its weather and in
+/// a shop's scene. The wet surfaces ease to it (`wet`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wet(pub f32);
+
+/// How far the roads' wetness moves before it's taken up.
+const WET_STEP: f32 = 0.01;
+
 /// How long the shown weather takes to come most of the way to a jump (s).
 const EASE: f32 = 1.5;
 /// How far the told weather moves (cover, rain or fog) before it's shown.
 const STEP: f32 = 0.004;
 
-/// Follows the told weather (or the held one; fair weather in a shop's scene).
+/// Follows the told weather (or the held one; fair weather in a shop's scene), and the
+/// roads' wetness.
 fn follow(
     time: Res<Time>,
     real: Res<Time<Real>>,
@@ -53,19 +71,28 @@ fn follow(
     away: Option<Res<crate::car::Away>>,
     held: Res<Held>,
     mut shown: ResMut<Shown>,
+    mut wet: ResMut<Wet>,
 ) {
     let known = connection.as_ref().and_then(|c| c.weather);
     let now = real.elapsed_secs_f64();
-    let wanted = match (held.0, known) {
-        _ if away.is_some_and(|away| away.0) => Shown::default().0,
-        (Some(kind), known) => Timeline {
-            seed: 0,
-            source: Source::Fixed(kind),
-        }
-        .at(known.map_or(12.0 * 3600.0, |k| k.game_seconds(now))),
-        (None, Some(known)) => known.now(now),
-        (None, None) => Shown::default().0,
+    // The timeline shown and the game time on it.
+    let timeline = match (held.0, known) {
+        _ if away.is_some_and(|away| away.0) => None,
+        (Some(kind), known) => Some((
+            Timeline {
+                seed: 0,
+                source: Source::Fixed(kind),
+            },
+            known.map_or(12.0 * 3600.0, |k| k.game_seconds(now)),
+        )),
+        (None, Some(known)) => Some((known.timeline, known.game_seconds(now))),
+        (None, None) => None,
     };
+    let wanted = timeline.map_or(Shown::default().0, |(t, game)| t.at(game));
+    let soaked = timeline.map_or(0.0, |(t, game)| t.wetness(game));
+    if (soaked - wet.0).abs() >= WET_STEP || (soaked == 0.0) != (wet.0 == 0.0) {
+        wet.0 = soaked;
+    }
     let k = 1.0 - (-time.delta_secs() / EASE).exp();
     let eased = |a: f32, b: f32| {
         let v = a + (b - a) * k;
@@ -106,21 +133,36 @@ fn clouded(c: &Conditions) -> f32 {
 pub fn weathered(look: Look, c: &Conditions) -> Look {
     let clouds = clouded(c);
     let (rain, fog) = (c.rain.clamp(0.0, 1.0), c.fog.clamp(0.0, 1.0));
+    // Under a grey sky or in fog the low sun's colours go: the light, the haze and the
+    // grade's tint towards grey (at dusk they turned the fog brown and pink).
+    let veiled = clouds.max(fog);
     let mut look = look;
     let grey = Vec3::new(0.9, 0.94, 1.0);
-    let sun = look.sun.truncate().lerp(grey, 0.6 * clouds);
-    let strength = look.sun.w * (1.0 - 0.82 * clouds - 0.08 * rain) * (1.0 - 0.6 * fog);
+    let sun = look.sun.truncate().lerp(grey, 0.6 * veiled);
+    let strength = look.sun.w * (1.0 - 0.82 * clouds - 0.08 * rain) * (1.0 - 0.75 * fog);
     look.sun = sun.extend(strength.max(0.0));
-    let ambient = look.ambient.truncate().lerp(grey, 0.5 * clouds);
+    let ambient = look.ambient.truncate().lerp(grey, 0.5 * veiled);
     look.ambient = ambient.extend(look.ambient.w * (1.0 + 0.45 * clouds - 0.2 * rain + 0.15 * fog));
-    let sky = look.sky.truncate() * (1.0 - 0.2 * clouds - 0.25 * rain);
+    let sky = greyed(look.sky.truncate(), 0.8 * veiled) * (1.0 - 0.2 * clouds - 0.25 * rain);
     look.sky = sky.extend(look.sky.w);
     let g = &mut look.grade;
+    g.tint = greyed(g.tint.truncate(), 0.6 * veiled).extend(g.tint.w);
+    g.highlights = (g.highlights.truncate() * (1.0 - veiled)).extend(g.highlights.w);
     // Saturation, the sky's teal, the S-curve.
     g.lift.w *= 1.0 - 0.18 * clouds - 0.1 * rain - 0.1 * fog;
     g.sky.w *= 1.0 - clouds.max(fog);
     g.look.x *= 1.0 - 0.35 * clouds - 0.3 * fog;
     look
+}
+
+/// `v` a share `k` of the way to the grey of its mean.
+fn greyed(v: Vec3, k: f32) -> Vec3 {
+    v.lerp(Vec3::splat((v.x + v.y + v.z) / 3.0), k.clamp(0.0, 1.0))
+}
+
+/// Whether the cars' head and tail lamps are on by day: in rain and fog (0..1).
+pub fn lamps_on(c: &Conditions) -> f32 {
+    smooth(0.0, 0.06, c.rain).max(smooth(0.25, 0.5, c.fog))
 }
 
 /// How dark it is for the lamps: rain and fog bring them on a little by day.
@@ -220,5 +262,23 @@ mod tests {
         let (overcast_sky, overcast_grey) = sky_look(&held(Kind::Overcast));
         assert!(clear_sky.x > 0.55 && overcast_sky.x < 0.2);
         assert!(clear_grey < 0.05 && overcast_grey > 0.8);
+    }
+
+    #[test]
+    fn fog_and_overcast_at_dusk_go_grey_not_brown() {
+        let spread = |v: Vec4| v.truncate().max_element() - v.truncate().min_element();
+        let dusk = Look::DUSK;
+        for kind in [Kind::Fog, Kind::Overcast] {
+            let veiled = weathered(dusk, &held(kind));
+            assert!(spread(veiled.sky) < 0.4 * spread(dusk.sky), "{kind:?}");
+            assert!(spread(veiled.grade.tint) < 0.6 * spread(dusk.grade.tint));
+        }
+        // Clear, dusk keeps its colours.
+        let clear = weathered(dusk, &held(Kind::Clear));
+        assert!(spread(clear.sky) > 0.8 * spread(dusk.sky));
+        // Rain and fog put the lamps on.
+        assert_eq!(lamps_on(&held(Kind::Clear)), 0.0);
+        assert_eq!(lamps_on(&held(Kind::Drizzle)), 1.0);
+        assert_eq!(lamps_on(&held(Kind::Fog)), 1.0);
     }
 }

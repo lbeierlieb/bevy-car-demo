@@ -35,10 +35,13 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
 use bevy::render::renderer::RenderDevice;
+use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
 use crate::buildings::{Buildings, HouseMeshes};
@@ -105,6 +108,8 @@ impl Plugin for SceneryPlugin {
             app.insert_resource(worker::native::start());
         }
         bevy::asset::embedded_asset!(app, "shaders/ground.wesl");
+        bevy::asset::embedded_asset!(app, "shaders/wet_road.wesl");
+        app.add_plugins(MaterialPlugin::<RoadMaterial>::default());
         ground::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
@@ -120,7 +125,7 @@ impl Plugin for SceneryPlugin {
         // visibility are worked out, so the new chunks are drawn in this frame.
         .add_systems(
             PostUpdate,
-            (reload, stream, ground::assign)
+            (reload, stream, ground::assign, wet)
                 .chain()
                 .after(TransformSystems::Propagate)
                 .before(AssetEventSystems)
@@ -144,6 +149,51 @@ pub const SHADOW_LAYER: usize = 1;
 /// `Terrain::revision`, see `reload`.)
 #[derive(Message)]
 pub struct Reload;
+
+/// The roads' and their markings' material: the standard one, wet as the weather makes
+/// the roads (`weather::wet`, `shaders/wet_road.wesl`).
+pub type RoadMaterial = ExtendedMaterial<StandardMaterial, WetRoad>;
+
+/// The wet roads' extension: their wetness and the sky's haze as told.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct WetRoad {
+    #[uniform(100)]
+    #[reflect(ignore)]
+    pub surface: crate::weather::wet::Surface,
+}
+
+impl MaterialExtension for WetRoad {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/wet_road.wesl".into()
+    }
+}
+
+/// Tells the roads', the markings' and the ground's materials the wet look when it's
+/// told anew (`weather::wet::Told`): only then are they written.
+fn wet(
+    told: Option<Res<crate::weather::wet::Told>>,
+    scenery: Option<Res<Scenery>>,
+    layers: Option<Res<ground::Layers>>,
+    mut roads: ResMut<Assets<RoadMaterial>>,
+    mut grounds: ResMut<Assets<ground::GroundMaterial>>,
+) {
+    let (Some(told), Some(scenery)) = (told, scenery) else {
+        return;
+    };
+    // (A new map's `Scenery` has new materials, dry until told.)
+    if !told.is_changed() && !scenery.is_added() {
+        return;
+    }
+    let surface = told.surface;
+    for handle in [&scenery.road_material, &scenery.paint_material] {
+        if let Some(mut material) = roads.get_mut(handle) {
+            material.extension.surface = surface;
+        }
+    }
+    if let Some(layers) = layers {
+        ground::wet(&layers, &mut grounds, surface);
+    }
+}
 
 /// The material of the windows lit at night (`night` sets how much they glow).
 #[derive(Resource)]
@@ -267,9 +317,9 @@ struct Scenery {
     generation: u32,
     /// The ground's (`ground::Layers::material`).
     ground_material: Handle<ground::GroundMaterial>,
-    road_material: Handle<StandardMaterial>,
+    road_material: Handle<RoadMaterial>,
     /// The road markings' (its own, so night or wet looks can change it alone).
-    paint_material: Handle<StandardMaterial>,
+    paint_material: Handle<RoadMaterial>,
     object_material: Handle<StandardMaterial>,
     window_material: Handle<StandardMaterial>,
     panel_material: Handle<StandardMaterial>,
@@ -336,6 +386,7 @@ fn setup(
     terrain: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut ground_materials: ResMut<Assets<ground::GroundMaterial>>,
+    mut road_materials: ResMut<Assets<RoadMaterial>>,
     mut images: ResMut<Assets<Image>>,
     builders: Option<Res<Builders>>,
 ) {
@@ -363,16 +414,22 @@ fn setup(
         remote,
         generation: 0,
         ground_material: layers.material.clone(),
-        road_material: materials.add(StandardMaterial {
-            perceptual_roughness: 0.9,
-            depth_bias: 1.0,
-            ..default()
+        road_material: road_materials.add(ExtendedMaterial {
+            base: StandardMaterial {
+                perceptual_roughness: 0.9,
+                depth_bias: 1.0,
+                ..default()
+            },
+            extension: WetRoad::default(),
         }),
         // White, rough; drawn over the road's ribbon (`markings::LIFT`).
-        paint_material: materials.add(StandardMaterial {
-            perceptual_roughness: 0.7,
-            depth_bias: 4.0,
-            ..default()
+        paint_material: road_materials.add(ExtendedMaterial {
+            base: StandardMaterial {
+                perceptual_roughness: 0.7,
+                depth_bias: 4.0,
+                ..default()
+            },
+            extension: WetRoad::default(),
         }),
         object_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.85,
@@ -1076,12 +1133,16 @@ fn spawn_chunk(
                 }
                 ground
             }
-            Layer::Roads => {
-                commands.spawn((mesh, standard(&scenery.road_material), NotShadowCaster))
-            }
-            Layer::Paint => {
-                commands.spawn((mesh, standard(&scenery.paint_material), NotShadowCaster))
-            }
+            Layer::Roads => commands.spawn((
+                mesh,
+                MeshMaterial3d(scenery.road_material.clone()),
+                NotShadowCaster,
+            )),
+            Layer::Paint => commands.spawn((
+                mesh,
+                MeshMaterial3d(scenery.paint_material.clone()),
+                NotShadowCaster,
+            )),
             Layer::Objects => commands.spawn((mesh, standard(&scenery.object_material))),
             Layer::Small => {
                 commands.spawn((mesh, standard(&scenery.object_material), NotShadowCaster))
@@ -1718,6 +1779,7 @@ mod tests {
             .init_asset::<Image>()
             .init_asset::<StandardMaterial>()
             .init_asset::<ground::GroundMaterial>()
+            .init_asset::<RoadMaterial>()
             .add_message::<Reload>()
             .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))

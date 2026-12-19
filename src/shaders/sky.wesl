@@ -51,7 +51,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var cloud = mix(CLOUD_LIT, CLOUD_SHADE, thick * 0.8);
     cloud += GLOW * (1.0 - thick) * 0.5 * pow(toward, 10.0) * sky.clouds.z;
     // Rain clouds: grey, darker than the sky between them, the thick parts most.
-    cloud = mix(cloud, haze * (0.9 - 0.4 * thick), sky.clouds.y);
+    cloud = mix(cloud, haze * (0.72 - 0.34 * thick), sky.clouds.y);
     // Far clouds take on the haze.
     cloud = mix(haze, cloud, smoothstep(0.0, 0.35, up));
     color = mix(color, cloud, density * 0.95 * smoothstep(0.02, 0.12, up));

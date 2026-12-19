@@ -13,7 +13,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     mesh_functions::get_tag,
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, globals},
 };
 
 struct Ground {
@@ -23,6 +23,10 @@ struct Ground {
     // The grid's chunks a row (x), the layer's cells a chunk's side (y), where the detail
     // starts to fade and where it's gone (zw, m from the eye).
     more: vec4<f32>,
+    // The roads' wetness (`weather::wet`): from, to, between the times start and end (s).
+    wet: vec4<f32>,
+    // The sky's haze as the dome draws it (rgb, linear), for the paved ground's sheen.
+    sky: vec4<f32>,
 }
 
 @group(3) @binding(100) var<uniform> ground: Ground;
@@ -187,9 +191,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             color = mix(color, near(p.xz, tag, foot, land), detail);
         }
     }
+    // Wet: all of it darker and glossier, paved ground (the 2 m cell's class) more so,
+    // with the sky's haze in its sheen.
+    let wk = clamp((globals.time - ground.wet.z) / max(ground.wet.w - ground.wet.z, 1e-3), 0.0, 1.0);
+    let w = mix(ground.wet.x, ground.wet.y, wk);
+    var sheen = 0.0;
+    if w > 0.0 {
+        let paved = select(0.0, 1.0, code == ASPHALT || code == PAVERS);
+        color *= 1.0 - w * (0.15 + 0.3 * paved);
+        pbr_input.material.perceptual_roughness = mix(
+            pbr_input.material.perceptual_roughness,
+            mix(0.6, 0.45, paved),
+            w,
+        );
+        let to_eye = normalize(view.world_position - p);
+        let facing = max(dot(normalize(in.world_normal), to_eye), 0.0);
+        sheen = (0.02 + 0.98 * pow(1.0 - facing, 5.0)) * 0.4 * w * paved;
+    }
     pbr_input.material.base_color = vec4(color, 1.0);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
+    out.color = vec4(mix(out.color.rgb, ground.sky.rgb, sheen), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

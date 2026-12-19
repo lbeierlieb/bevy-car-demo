@@ -391,6 +391,12 @@ Map, water, scenery:
   cold numbers (the surfaces' and compounds' wet grip, the tires' wet cooling, the intake
   following the air) aren't tuned by driving ("Weather in the physics" in
   `src/physics/CLAUDE.md`).
+- Rain's look (`src/weather/`, "Rain and wet surfaces" in the `visuals` skill): no
+  wipers (the cockpit models have none); the rain falls under bridges and into
+  underpasses; puddles are a noise, not the ground's low spots; tire marks don't fade
+  on wet roads; no splashes where drops hit the ground; streaks don't lean with the
+  car's speed; a lorry followed on the wet motorway showed no spray in a shot (not
+  looked into); the sound's levels (rain, roof, thunder, hiss) not tuned by ear.
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's

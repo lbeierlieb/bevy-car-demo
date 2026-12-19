@@ -90,19 +90,27 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
   wet grip as their race starts.
 - Left out: aquaplaning and puddles, slick road paint (backlog).
 
-## Rain to see and hear, the wet look (phase 5)
+## Rain to see and hear, the wet look (phase 5, built: see "Rain and wet surfaces" in the `visuals` skill, "Ambience" in `src/audio/CLAUDE.md`)
 
-- Rain particles round the camera (cheap, GPU-drawn, WebGL 2), drops on the windscreen
-  in the driver's view, wipers if the cockpit has them.
-- Sound: rain on the roof and the road, tyres hissing on wet roads, louder with speed.
-- Spray behind cars on wet roads (`spray`), the roads' wet sheen and darker colour
-  (the ground's and roads' materials, eased like the wind's `Told`), tire marks fading.
+- Rain round the camera: one mesh of streaks moved wholly by its vertex shader, as many
+  as the particles setting allows (none on Lowest), a share of them by the rain; drops
+  on the windscreen from the driver's seat. No wipers (the backlog).
+- Roads, markings and the ground darker and glossier with the roads' wetness (the
+  physics' closed form), the haze's sheen, puddles on soaked roads (a noise, not low
+  spots); spray off the treads on wet roads; cars wet all over in rain; every car's head
+  and tail lamps on in rain and fog.
+- Sound: rain all round, drumming on the roof inside, far thunder in heavy rain, our
+  tyres hissing on wet roads by speed.
+- Fixed with it: rain clouds darker; overcast and fog at dusk grey instead of brown and
+  pink.
+- Left out: tire marks fading on wet roads, splashes on the ground, rain kept out under
+  bridges (the backlog).
 
 ## Traffic, bots and events (phase 6)
 
 - Traffic slows down and brakes earlier with less grip and less visibility (the AI
   racers already count on the wet grip as their race starts, not as it changes during
-  one); head lights on in rain and fog.
+  one); its head lights are on in rain and fog already (phase 5).
 - Each event's lobby offers a weather choice like the car choice: "current weather"
   (the world's timeline) or a fixed state; the round's realm takes that source, and the
   server tells its players the realm's weather on entering and leaving.

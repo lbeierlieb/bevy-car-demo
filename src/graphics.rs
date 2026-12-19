@@ -452,7 +452,7 @@ pub struct Graphics {
     pub show_fps: bool,
     /// The colour grade pass (`grade`).
     pub post: bool,
-    /// Tire smoke, dust and mud.
+    /// Tire smoke, dust and mud, spray, and the rain's drops (`weather::rain`).
     pub particles: Particles,
     /// Houses simple or detailed near the camera.
     pub buildings: Buildings,

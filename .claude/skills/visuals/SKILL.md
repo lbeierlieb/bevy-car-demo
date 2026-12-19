@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
 ---
 
 # Visuals
@@ -152,7 +152,7 @@ has it, two cells a texel: no unpacking), a chunk's slot and index in its ground
 (`Graphics::NICEST`). `Graphics` (`graphics.cfg`) holds the settings, all applied live:
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
-`graphics::by_display`), post-processing, tire smoke, dirt and
+`graphics::by_display`), post-processing, tire smoke, dirt, spray, the rain's drops and
 tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
@@ -374,6 +374,49 @@ and the clear colour go grey (`look::haze`). The fog (`look::fog`, written only 
 changes) ends at the view distance's end or the weather's visibility, whichever is
 nearer, and rain brings its start in; `graphics::apply` leaves the fog's distances to it.
 The water reflects the dome's sky (tint, haze and grey from its uniforms).
+- Under cloud and in fog the low sun's colours go (`weathered`: the light, the dome's
+  tint, the grade's tint and highlights towards grey), or dusk turned fog and overcast
+  brown and pink.
+- The cars' head and tail lamps are on in rain and fog by day too, dimmer
+  (`look::lamps_on`, `night.md`).
+
+### Rain and wet surfaces (`src/weather/rain.rs`, `wet.rs`, `screen.rs`)
+
+All follow the shown weather (`look::Shown`: the camera's realm's as told, so a watched
+car's too) and the roads' wetness as shown (`look::Wet`: the physics' own closed form,
+`Timeline::wetness`, at the told game time, in steps). None of it writes anything a
+frame; each material is told only when what it shows has moved a step, eased in the
+shader from what it showed (`wind::Eased`). Dry, in a shop's scene (`car::Away`) and
+before a server has told its weather, there's none of it.
+- **The rain** (`rain::RainPlugin`, `shaders/rain.wesl`): one mesh of quads, a drop
+  each, its home in a box round the eye in the vertices; the vertex shader moves every
+  drop (falling and drifting with `wind::FROM` by `globals.time`, wrapped into the box,
+  so the rain stays put in the world as the eye moves), turns it to face the eye, keeps
+  it a pixel or so wide (fainter, as the wires) and folds away those over the rain's
+  amount (`rain::amount`). `Graphics::particles` sets how many there are (none with them
+  off, so Lowest has no rain). From the driver's seat a clear room round the eye keeps
+  drops out of the cabin. Blended, unlit, fogged; no prepass, no shadows. Within WebGL
+  2's limits (a vertex shader reading the view and `globals`, as the wires' and the
+  trees').
+- **Wet roads** (`wet::Told`, `shaders/wet_road.wesl`, `scenery::RoadMaterial`: the
+  roads' and the markings' material, the standard one extended): darker, glossier,
+  puddles where a slow noise of the place is high (only on a soaked road; a noise, not
+  the ground's low spots) and the dome's haze by Fresnel in their sheen. The ground
+  (`ground.wesl`, `GroundGrid::wet`) darkens a little everywhere, paved 2 m cells more,
+  with the sheen. `scenery`'s `wet` writes the three materials when `Told` changes: the
+  wetness a step, or while wet the haze now and then (`HAZE_EVERY`); every chunk's
+  ground and roads are prepared again then (as the trees for the wind, rarely).
+- **Spray**: on a wet road the treads throw off water's puffs and drops (`spray`'s
+  `wet_spray`, by speed and wetness), every car the spray takes, traffic too.
+- **Wet cars**: in rain every car is wet all over (`visuals::rained`, the finish's line
+  `RAINED`), a little while the roads dry; the wading finishes' sets, so no new
+  material a car.
+- **Drops on the windscreen** (`screen::ScreenPlugin`, `shaders/drops.wesl`): our car's
+  only, a strip just inside the glass along the cabin's outline from the windscreen's
+  foot to the roof (`screen::strip`), drawn only from the driver's view while it rains;
+  the dash, the pillars and the lining are nearer and hide it off the glass. No wipers
+  (the models have none: the backlog).
+- Shots: "Weather" in the `screenshots` skill's `recipes.md`.
 
 ## Cars' meshes (`src/visuals.rs`)
 
