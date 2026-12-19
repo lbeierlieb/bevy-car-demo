@@ -1491,6 +1491,20 @@ impl Grip {
             accel: self.accel,
         }
     }
+
+    /// On a road `wet` (0 dry, 1 soaked; see `Surface::grip_in`), the axle whose rubber
+    /// keeps least of its grip there setting it.
+    pub fn wet(self, setup: &CarSetup, wet: f32) -> Self {
+        let kept = [true, false]
+            .map(|front| Surface::Asphalt.grip_in(wet, setup.axle(front).tire.compound.wet))
+            .into_iter()
+            .fold(1.0, f32::min);
+        Self {
+            lateral: self.lateral * kept,
+            braking: self.braking * kept,
+            accel: self.accel * kept,
+        }
+    }
 }
 
 /// In a bend taking all the grip sideways, the AI still counts on this share of it for
@@ -1855,9 +1869,11 @@ pub struct Brain {
 
 impl Brain {
     /// A driver of a car built as `setup` on `path`, with `skill` (1: all the grip it
-    /// reckons the tires have; less is slower) and `reaction` (s after the green light).
-    pub fn new(path: Arc<Path>, setup: &CarSetup, skill: f32, reaction: f32) -> Self {
-        let grip = Grip::of(setup).times(skill);
+    /// reckons the tires have; less is slower) and `reaction` (s after the green light),
+    /// on roads `wet` as they are as it sets off (it keeps to that for the race: the
+    /// weather changes over game hours).
+    pub fn new(path: Arc<Path>, setup: &CarSetup, skill: f32, reaction: f32, wet: f32) -> Self {
+        let grip = Grip::of(setup).wet(setup, wet).times(skill);
         let profile = Profile::new(&path, grip);
         Self {
             path,
@@ -2811,7 +2827,8 @@ impl Bot {
                 // (Every step: a car set down by the helicopter is made afresh.)
                 Brain::prepare(car);
                 let brain = brain.get_or_insert_with(|| {
-                    Box::new(Brain::new(path.clone(), &car.setup, *skill, *reaction))
+                    let wet = car.climate.map_or(0.0, |climate| climate.now().1);
+                    Box::new(Brain::new(path.clone(), &car.setup, *skill, *reaction, wet))
                 });
                 brain.think(car, sense)
             }
@@ -2850,6 +2867,33 @@ mod tests {
         let catalogue = crate::catalogue::builtin();
         let start = catalogue.start;
         laps("Vireo B16", CarSetup::factory(start, 0), 1.0);
+    }
+
+    /// In heavy rain, the road soaked, a bot still gets round the ring cleanly, counting on
+    /// the grip its tires keep in the wet.
+    #[test]
+    fn an_ai_driver_gets_round_the_ring_in_the_rain() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let timeline = crate::weather::Timeline {
+            seed: 1,
+            source: crate::weather::Source::Fixed(crate::weather::Kind::HeavyRain),
+        };
+        let rain = crate::weather::Climate::at(timeline, 48.0, 14.0 * 3600.0);
+        let catalogue = crate::catalogue::builtin();
+        let setup = CarSetup::factory(catalogue.start, 0);
+        let cars = [("Vireo B16".to_string(), setup, 1.0)];
+        let field = drive_in(&terrain, &course, "RING", &cars, Some(rain));
+        for ((name, ..), racer) in cars.iter().zip(&field) {
+            assert_eq!(racer.log.touched, 0, "{name} touched: {:?}", racer.log);
+            assert_eq!(racer.log.laps.len(), 2, "{name}'s laps: {:?}", racer.log);
+            let trouble = (racer.brain.stuck, racer.rescues);
+            assert_eq!(trouble, (0, 0), "{name} got stuck: {:?}", racer.log);
+        }
+        let dry = drive(&terrain, &course, "RING", &cars);
+        let (wet, dry) = (field[0].log.laps[1], dry[0].log.laps[1]);
+        println!("the flying lap {wet:.1} s in the rain, {dry:.1} s dry");
+        assert!(wet > dry * 1.05, "{wet} {dry}");
     }
 
     /// The chassis called `name` in the built-in catalogue.
@@ -2907,9 +2951,20 @@ mod tests {
         route: &str,
         cars: &[(String, CarSetup, f32)],
     ) -> Vec<Racer> {
+        drive_in(terrain, course, route, cars, None)
+    }
+
+    /// `drive` in `climate` (none: the reference conditions).
+    fn drive_in(
+        terrain: &Terrain,
+        course: &Course,
+        route: &str,
+        cars: &[(String, CarSetup, f32)],
+        climate: Option<crate::weather::Climate>,
+    ) -> Vec<Racer> {
         let mut field: Vec<Racer> = (cars.iter().enumerate())
             .map(|(slot, (_, setup, skill))| {
-                Racer::on_grid(terrain, course, setup.clone(), slot, *skill)
+                Racer::on_grid_in(terrain, course, setup.clone(), slot, *skill, climate)
             })
             .collect();
         let most = COUNTDOWN as f32 + 60.0 + course.length() * f32::from(course.laps) / 8.0;
@@ -3398,8 +3453,23 @@ mod tests {
             slot: usize,
             skill: f32,
         ) -> Self {
+            Self::on_grid_in(terrain, course, setup, slot, skill, None)
+        }
+
+        /// `on_grid` in `climate` (none: the reference conditions).
+        fn on_grid_in(
+            terrain: &Terrain,
+            course: &Course,
+            setup: CarSetup,
+            slot: usize,
+            skill: f32,
+            climate: Option<crate::weather::Climate>,
+        ) -> Self {
             let (at, yaw) = course.grid(slot);
             let mut car = Car::spawn_at(setup, terrain, at.x, at.y, yaw);
+            if let Some(climate) = climate {
+                car.into_climate(climate, true);
+            }
             car.drivetrain.neutral();
             car.parking_brake = false;
             car.hold = COUNTDOWN as f32;
@@ -3411,7 +3481,8 @@ mod tests {
             } else {
                 Path::new(course, terrain, half_width)
             });
-            let brain = Brain::new(path, &car.setup, skill, 0.3);
+            let wet = climate.map_or(0.0, |climate| climate.now().1);
+            let brain = Brain::new(path, &car.setup, skill, 0.3, wet);
             Self {
                 car,
                 brain,

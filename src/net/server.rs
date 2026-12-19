@@ -54,6 +54,7 @@ use crate::spec::CarSpec;
 use crate::terrain::{Spawn, Terrain};
 use crate::traffic::network::Network;
 use crate::traffic::{Anchor, CarNumbers, Realm, Traffic, TrafficCar, Visitor};
+use crate::weather::Climate;
 
 /// A player not heard from for this long is frozen for the others (s). One whose link is
 /// still open is kept that long (a game stops its frames while its window is hidden, its
@@ -606,6 +607,7 @@ fn keep_time(server: Res<Server>, time: Res<Time<Real>>, mut daytime: ResMut<Day
     *daytime = Daytime {
         clock,
         seconds: clock.at(now(&time)),
+        weather: server.weather,
     };
 }
 
@@ -1764,6 +1766,7 @@ fn step_shadows(
     // When this step ends, on the clock the cars' states are stamped on (the traffic's
     // step comes after the players' cars', within the same step).
     let end = super::stamp(&time, &fixed);
+    let begin = end - f64::from(crate::sim::STEP);
     let (started, mut car_steps) = (Instant::now(), 0);
     let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;
     // The players' cars as the step starts, each leaving a wake for the AI drivers.
@@ -1781,6 +1784,8 @@ fn step_shadows(
         let realm = Realm::of(realm);
         // The barriers of the race running in its realm, or the fence of the Infected.
         peer.shadow.barriers = rounds.barriers_in(realm, &lines);
+        // Its realm's weather as the step starts (every realm the world's, for now).
+        peer.shadow.climate = Some(Climate::of(daytime.weather, &daytime.clock, begin));
         // A ghost meets no wake; players' cars only where they collide.
         let peer = &mut *peer;
         let stepped = if peer.ghost {

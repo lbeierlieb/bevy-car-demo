@@ -381,9 +381,16 @@ Map, water, scenery:
   buildings, and some mapped bus shelters stand at railway platforms, away from a road
   (`tools/bake/src/wayside.rs`).
 - Road markings: no text, hatched areas, parking bays, one-sided lines; no
-  retroreflection at night; wet paint isn't slippery; a dual carriageway mapped as one
+  retroreflection at night; wet paint isn't slippery (the physics doesn't know where
+  paint lies: the game draws it from the lane layout; the server would need the same
+  markings to the bit, looked up per tire patch); a dual carriageway mapped as one
   line is painted as one road; a stop or give-way node on a junction's own point gets no
   line ("Road markings" in `src/editor/CLAUDE.md`).
+- Weather in the physics: no aquaplaning and no puddles (a water film's depth against
+  speed, slicks first); an AI racer's wet grip is fixed as its race starts; the wet and
+  cold numbers (the surfaces' and compounds' wet grip, the tires' wet cooling, the intake
+  following the air) aren't tuned by driving ("Weather in the physics" in
+  `src/physics/CLAUDE.md`).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's

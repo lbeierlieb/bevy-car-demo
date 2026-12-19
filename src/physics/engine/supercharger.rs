@@ -84,7 +84,7 @@ pub fn expected_charge(s: &Supercharger, intercooler: Option<&Intercooler>, boos
     } else {
         t + t * (maths::powf(ratio, AIR_EXPONENT) - 1.0) / s.compressor.efficiency
     };
-    Intercooler::cooled(intercooler, outlet)
+    Intercooler::cooled(intercooler, outlet, t)
 }
 
 /// A compressor for a centrifugal supercharger's impeller of `diameter` (m).

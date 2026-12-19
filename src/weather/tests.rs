@@ -334,3 +334,140 @@ fn the_weather_has_the_same_bits_everywhere() {
     println!("weather: hash {hash:#018x}");
     assert_eq!(hash, SWEEP, "the weather differs: {hash:#018x}");
 }
+
+#[test]
+fn roads_get_wet_in_the_rain_and_dry_after() {
+    let mut rains = 0;
+    for seed in SEEDS {
+        let t = Timeline::world(seed);
+        let minutes = (60.0 * DAY / 60.0) as usize;
+        let (mut raining, mut dry_for) = (0, 0);
+        let mut last = t.wetness(0.0);
+        for i in 0..minutes {
+            let game = i as f64 * 60.0;
+            let (c, wet) = (t.at(game), t.wetness(game));
+            assert!(
+                (0.0..=1.0).contains(&wet),
+                "seed {seed} at minute {i}: {wet}"
+            );
+            // No jumps: heavy rain soaks a road within minutes, but no quicker.
+            assert!(
+                (wet - last).abs() < 0.4,
+                "seed {seed} at minute {i}: {last} to {wet}"
+            );
+            last = wet;
+            raining = if c.rain >= RAIN { raining + 1 } else { 0 };
+            dry_for = if c.rain > 0.0 { 0 } else { dry_for + 1 };
+            // Half an hour of real rain soaks the road; three dry hours dry it.
+            if raining == 30 {
+                rains += 1;
+                assert!(wet > 0.8, "seed {seed} at minute {i}: {wet}");
+            }
+            if dry_for >= 180 {
+                assert!(wet < 0.05, "seed {seed} at minute {i}: {wet}");
+            }
+        }
+    }
+    assert!(rains > 10, "{rains} spells of rain");
+}
+
+#[test]
+fn a_fixed_rain_soaks_the_road_and_a_dry_state_leaves_it_dry() {
+    for (kind, wet) in [
+        (Kind::Clear, 0.0..=0.0),
+        (Kind::Fog, 0.0..=0.0),
+        (Kind::Drizzle, 0.6..=0.8),
+        (Kind::Rain, 0.95..=1.0),
+        (Kind::HeavyRain, 0.99..=1.0),
+    ] {
+        let t = Timeline {
+            seed: 3,
+            source: Source::Fixed(kind),
+        };
+        for hour in [0.0, 5.0, 13.5, 100.0] {
+            let w = t.wetness(hour * HOUR);
+            assert!(wet.contains(&w), "{}: {w}", kind.name());
+        }
+    }
+}
+
+#[test]
+fn a_climate_runs_on_with_its_steps_and_strays_from_the_servers() {
+    let clock = GameClock::new(30.0, 8.0);
+    let timeline = Timeline::world(9);
+    let mut climate = Climate::of(timeline, &clock, 100.0);
+    for _ in 0..120 {
+        climate.run(1.0 / 120.0);
+    }
+    let server = Climate::of(timeline, &clock, 101.0);
+    assert!((climate.game - server.game).abs() < 1e-3);
+    assert!(!climate.strays(&server));
+    assert!(climate.strays(&Climate::of(timeline, &clock, 104.0)));
+    let other = Timeline {
+        source: Source::Fixed(Kind::Rain),
+        ..timeline
+    };
+    assert!(climate.strays(&Climate::of(other, &clock, 101.0)));
+    let mut state = Vec::new();
+    crate::snapshot::Snapshot::save(&climate, &mut state);
+    let mut loaded = Climate::default();
+    assert!(crate::snapshot::load(&mut loaded, &state));
+    assert_eq!(loaded, climate);
+}
+
+/// The hash of a long sweep of the roads' wetness, the same on every platform: take the
+/// new one from the native run when the wetness changes.
+const WET_SWEEP: u64 = 0xe6c9_8cb6_625b_fe3e;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_roads_wetness_has_the_same_bits_everywhere() {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for seed in SEEDS {
+        let t = Timeline::world(seed);
+        for i in 0..4_000 {
+            let w = t.wetness(i as f64 * 1_733.3 + 0.5);
+            for byte in w.to_bits().to_le_bytes() {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    println!("wetness: hash {hash:#018x}");
+    assert_eq!(hash, WET_SWEEP, "the wetness differs: {hash:#018x}");
+}
+
+#[test]
+fn the_wetness_runs_on_across_its_cells() {
+    let t = Timeline {
+        seed: 5,
+        source: Source::Fixed(Kind::Drizzle),
+    };
+    // The wetness at a cell's end is the next one's start.
+    for seed in SEEDS {
+        let t2 = Timeline::world(seed);
+        for cell in 0..2_000 {
+            let edge = cell as f64 * WET_CELL;
+            let (a, b) = (t2.wetness(edge - 0.01), t2.wetness(edge + 0.01));
+            // (Within what dried off from the cell dropped at the look-back's far end.)
+            assert!((a - b).abs() < 5e-3, "seed {seed} cell {cell}: {a} {b}");
+        }
+    }
+    assert!((t.wetness(0.0) - t.wetness(WET_CELL)).abs() < 1e-3);
+}
+
+#[test]
+fn a_climate_carries_the_wetness_as_the_closed_form_has_it() {
+    for seed in SEEDS {
+        let t = Timeline::world(seed);
+        // Two game days at a step of a game minute, as a car's steps would run it.
+        let mut climate = Climate::at(t, 60.0, 0.0);
+        let mut worst: f32 = 0.0;
+        for _ in 0..2 * 24 * 60 {
+            let wet = climate.now().1;
+            worst = worst.max((wet - t.wetness(climate.game)).abs());
+            climate.run(1.0);
+        }
+        // (Apart only by what the closed form's look-back drops.)
+        assert!(worst < 5e-3, "seed {seed}: {worst}");
+    }
+}

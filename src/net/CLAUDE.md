@@ -150,6 +150,11 @@ parameters, purchases).
     only while `Shadow::at_dyno`), retunes it from its laptop (`ToServer::LaptopTune`,
     `stash::laptop_tune`, `Shadow::retune`: no rebuild), builds what shops did (see
     "Owning cars and parts"), lends and gives back cars (`Shadow::lend`, `give_back`).
+  - keeps it in its world's weather (`Shadow::climate`, set every step from the
+    server's `Daytime`; every realm the world's for now): the car carries it in its
+    state (`Car::climate`), so the game predicts the weather's effect to the bit and
+    never looks the weather up for the physics itself (see "Weather in the physics" in
+    `src/physics/CLAUDE.md`). Set afresh when a car starts, again only when it strays.
   - The lobby (`events::lobby::arrive`) doesn't take a server move as driving off.
   - A refusal comes with its reason; UIs show it through `Connection::refusal`.
 - **Placement trust**: `Server::trust_placements` is the one switch (a field, never a

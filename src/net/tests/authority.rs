@@ -30,6 +30,37 @@ fn the_server_drives_a_players_car_as_they_do() {
     );
 }
 
+/// In the rain the server's car and the game's prediction meet the same weather to the
+/// bit: the car carries its climate, which the server set as it started it.
+#[test]
+fn the_server_and_the_game_drive_alike_in_the_rain() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let rainy = (server.world_mut().remove_resource::<Server>().unwrap()).with_weather(
+        crate::weather::Source::Fixed(crate::weather::Kind::HeavyRain),
+    );
+    server.insert_resource(rainy);
+    let mut anna = driver(&listener, "Anna");
+    for frame in 0..900 {
+        let t = frame as f32 * FRAME as f32;
+        let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.5 + 0.5 * maths::sin(t * 0.8));
+        wheel.brake = Some((2.0 * (maths::sin(t * 1.3) - 0.8)).max(0.0));
+        wheel.steer = Some(0.3 * maths::sin(t * 0.6));
+        wheel.shift_up = frame == 200 || frame == 400;
+        run(&mut [&mut server, &mut anna], 1);
+    }
+    let climate = car(&mut anna).climate.expect("Anna's car in the weather");
+    let (air, wet) = climate.now();
+    println!("{air:.1} °C, the road {wet:.2} wet");
+    assert!(wet > 0.99, "{wet}");
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    let (corrected, compared) = prediction.corrections();
+    println!("{corrected} of {compared} of the server's states corrected Anna's car");
+    assert!(compared >= 20, "{compared} compared");
+    assert_eq!(corrected, 0, "the server's copy went its own way");
+}
+
 /// Our car runs ahead of the server (by the way there and back, and a margin): the
 /// other cars are carried on to where the server has them when it drives our car's
 /// step, so that ours meets them here where it does there.

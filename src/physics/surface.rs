@@ -48,6 +48,30 @@ impl Surface {
         }
     }
 
+    /// Share of its dry grip a street tire keeps on it soaked (see `grip_in`): paving
+    /// and cobbles' smooth stones least, loose gravel hardly any less.
+    pub fn wet(self) -> f32 {
+        match self {
+            Surface::Asphalt => 0.75,
+            Surface::Cobbles => 0.6,
+            Surface::Gravel => 0.9,
+            Surface::Dirt => 0.65,
+            Surface::Grass => 0.6,
+            Surface::Field => 0.65,
+            Surface::Forest => 0.7,
+            Surface::Water => 1.0,
+            Surface::Turf => 0.8,
+        }
+    }
+
+    /// Share of the tire's grip on dry asphalt (as `grip`) with the ground `wet` (0 dry,
+    /// 1 soaked), for a rubber keeping `rubber` of a street tire's grip in the wet
+    /// (`Compound::wet`); never more than dry. Dry, exactly `grip`.
+    pub fn grip_in(self, wet: f32, rubber: f32) -> f32 {
+        let soaked = (self.wet() * rubber).min(1.0);
+        self.grip() * (1.0 - wet * (1.0 - soaked))
+    }
+
     /// Rolling resistance, times the tire's on asphalt (soft ground gives way under it).
     pub fn rolling(self) -> f32 {
         match self {

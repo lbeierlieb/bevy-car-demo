@@ -71,11 +71,12 @@ impl BrakeState {
     }
 
     /// Advances by `dt` with the wheel turning at `omega` (rad/s) and the car moving at
-    /// `speed` (m/s, for the cooling): the pads' work heats the disc and wears them.
-    pub fn step(&mut self, brake: &Brake, omega: f32, speed: f32, dt: f32) {
+    /// `speed` (m/s, for the cooling) through air at `air` (K): the pads' work heats the
+    /// disc and wears them.
+    pub fn step(&mut self, brake: &Brake, omega: f32, speed: f32, air: f32, dt: f32) {
         let power = self.torque.abs() * omega.abs();
-        let cooling = (brake.cooling[0] + brake.cooling[1] * speed.abs())
-            * (self.temperature - AMBIENT_TEMPERATURE);
+        let cooling =
+            (brake.cooling[0] + brake.cooling[1] * speed.abs()) * (self.temperature - air);
         self.temperature += (power - cooling) * dt / brake.heat;
         let hot = 1.0 + ((self.temperature - brake.fade) / HOT_WEAR).max(0.0);
         self.wear = (self.wear + power * dt * hot / (brake.life * 1e6)).min(1.0);
@@ -126,14 +127,14 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..120 {
-            state.step(&brake, 50.0, 15.0, 1.0 / 120.0);
+            state.step(&brake, 50.0, 15.0, AMBIENT_TEMPERATURE, 1.0 / 120.0);
         }
         let hot = state.temperature;
         assert!(hot > AMBIENT_TEMPERATURE + 10.0, "{hot} K");
         assert!(state.wear > 0.0);
         state.torque = 0.0;
         for _ in 0..1200 {
-            state.step(&brake, 50.0, 15.0, 1.0 / 120.0);
+            state.step(&brake, 50.0, 15.0, AMBIENT_TEMPERATURE, 1.0 / 120.0);
         }
         assert!(state.temperature < hot);
     }

@@ -71,11 +71,13 @@ fn the_roads_around_a_player_decide_how_busy() {
     let noon = levels(Some(&Daytime {
         clock: GameClock::default(),
         seconds: 12.0 * 3600.0,
+        ..Default::default()
     }));
     let at = |hour: f64| {
         let daytime = Daytime {
             clock: GameClock::default(),
             seconds: hour * 3600.0,
+            ..Default::default()
         };
         wanted_around(&spawner, lone, &levels(Some(&daytime)), DEFAULT_CARS).1
     };
@@ -95,6 +97,7 @@ fn the_roads_around_a_player_decide_how_busy() {
         .insert_resource(Daytime {
             clock: GameClock::default(),
             seconds: 12.0 * 3600.0,
+            ..Default::default()
         })
         .add_plugins(TrafficPlugin);
     for p in [village, lone] {

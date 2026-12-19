@@ -3,7 +3,6 @@
 use crate::maths;
 use std::f32::consts::PI;
 
-use super::AMBIENT_TEMPERATURE;
 use super::ports::Ports;
 
 /// Compressor wheel tip speed it's made for (m/s).
@@ -368,10 +367,10 @@ pub struct Intercooler {
 
 impl Intercooler {
     /// Charge temperature (K) after `intercooler` (if there's one) from the compressor's
-    /// outlet temperature.
-    pub fn cooled(intercooler: Option<&Self>, outlet: f32) -> f32 {
+    /// outlet temperature, cooled by air at `air` (K).
+    pub fn cooled(intercooler: Option<&Self>, outlet: f32, air: f32) -> f32 {
         let effectiveness = intercooler.map_or(0.0, |cooler| cooler.effectiveness);
-        AMBIENT_TEMPERATURE + (outlet - AMBIENT_TEMPERATURE) * (1.0 - effectiveness)
+        air + (outlet - air) * (1.0 - effectiveness)
     }
 }
 

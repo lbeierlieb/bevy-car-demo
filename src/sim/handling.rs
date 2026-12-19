@@ -1179,9 +1179,20 @@ fn stopping_distance(setup: CarSetup) -> f32 {
 
 /// A car's stopping distance from `kmh` (m) on full brakes with ABS, on warm tires.
 pub(super) fn stopping_distance_from(setup: CarSetup, kmh: f32) -> f32 {
+    stopping_distance_in(setup, kmh, None)
+}
+
+/// A car's stopping distance from `kmh` (m) on full brakes with ABS, on warm tires, in
+/// `climate` (none: the reference conditions).
+pub(super) fn stopping_distance_in(
+    setup: CarSetup,
+    kmh: f32,
+    climate: Option<crate::weather::Climate>,
+) -> f32 {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
     let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
+    car.climate = climate;
     car.warm_tires();
     car.abs = true;
     car.drivetrain.shift_to(&car.setup.engine, 0);

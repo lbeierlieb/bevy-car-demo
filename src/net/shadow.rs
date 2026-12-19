@@ -208,6 +208,10 @@ pub struct Shadow {
     /// What the car runs into besides the map's houses and trees: the barriers of the
     /// race its player is in while it runs (set every step, `server::step_shadows`).
     pub barriers: Option<std::sync::Arc<Obstacles>>,
+    /// The weather of its player's world as the step starts (set every step,
+    /// `server::step_shadows`): the car is kept in it (`Car::climate`), set again only
+    /// when it strays (`Climate::strays`), so the game's prediction steps through it too.
+    pub climate: Option<crate::weather::Climate>,
     rescue: Rescue,
     /// The name of the place a quick travel flies the car to, while it does.
     trip: Option<String>,
@@ -931,6 +935,14 @@ impl Shadow {
             ..input
         };
         car.in_scene(self.scene);
+        // In its world's weather (a car new to it, afresh).
+        if let Some(wanted) = &self.climate {
+            match &car.climate {
+                None => car.into_climate(*wanted, true),
+                Some(climate) if climate.strays(wanted) => car.into_climate(*wanted, false),
+                Some(_) => {}
+            }
+        }
         car.drive(&input, STEP);
         if self.held {
             car.park();
@@ -1053,6 +1065,10 @@ impl Shadow {
         // dead or a dry tank, it's switched off.
         car.drivetrain.stop();
         car.start_engine();
+        // Into the weather afresh: its tires and brakes at the air's temperature.
+        if let Some(climate) = self.climate {
+            car.into_climate(climate, true);
+        }
         if let Some(state) = self.put.take() {
             snapshot::load(&mut car, &state);
         }

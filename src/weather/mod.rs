@@ -189,13 +189,32 @@ const T_RANGE: (f64, f64) = (8.0, 28.0);
 const COOLEST: f64 = 5.5;
 const WARMEST: f64 = 15.0;
 
+/// The roads' wetness is folded over cells of game time this long (s), each taken at the
+/// weather in its middle, from this many cells back (wetness from longer ago has dried
+/// off: the slowest drying, `DRY_SLOWEST`, leaves under a percent of it).
+const WET_CELL: f64 = 600.0;
+const WET_CELLS: i64 = 36;
+/// Rain wets the road towards `1 - exp(-rain / WET_RAIN)` (drizzle damp, rain soaked) at
+/// a rate of `rain / WET_TIME` (1/s): heavy rain soaks it in a couple of game minutes,
+/// drizzle about twenty game minutes.
+const WET_RAIN: f64 = 0.1;
+const WET_TIME: f64 = 120.0;
+/// Dry, a road dries at `1 / DRY_TIME` (1/s) under a clear sky at `DRY_WARM` °C; full cover
+/// takes `DRY_CLOUDED` of that, and it goes with the air's temperature above `DRY_COLD`
+/// °C, never slower than `1 / DRY_SLOWEST`.
+const DRY_TIME: f64 = 1800.0;
+const DRY_WARM: f64 = 20.0;
+const DRY_COLD: f64 = -10.0;
+const DRY_CLOUDED: f64 = 0.6;
+const DRY_SLOWEST: f64 = 3600.0;
+
 /// Salts telling the noises apart.
 const SALT_MOIST: u64 = 0x6d6f_6973;
 const SALT_FOG: u64 = 0x0066_6f67;
 const SALT_TEMP: u64 = 0x7465_6d70;
 
 /// A world's weather through time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Timeline {
     pub seed: u64,
     pub source: Source,
@@ -224,6 +243,42 @@ impl Timeline {
                 }
             }
         }
+    }
+
+    /// How wet the roads are at `game` (0 dry, 1 soaked): in closed form, never stepped, so
+    /// any time gives the same bits anywhere. The rain is taken per `WET_CELL` of game time
+    /// (aligned to their grid, at the weather in each one's middle), and the wetness folded
+    /// from dry `WET_CELLS` back: rising towards what the rain soaks the road to while it
+    /// rains, drying exponentially after, quicker in sun and warmth; within the cell `game`
+    /// is in, as far as it has come, so it changes smoothly.
+    pub fn wetness(&self, game: f64) -> f32 {
+        let cell = wet_cell(game);
+        let wet = self.wet_from(cell);
+        self.wet_in(cell, wet, game) as f32
+    }
+
+    /// The wetness as cell `cell` begins, folded from dry `WET_CELLS` back.
+    fn wet_from(&self, cell: i64) -> f64 {
+        let mut wet = 0.0;
+        for cell in cell - WET_CELLS..cell {
+            wet = self.wet_over(cell, wet);
+        }
+        wet
+    }
+
+    /// The weather cell `cell` is taken at (its middle's).
+    fn cell_weather(&self, cell: i64) -> Conditions {
+        self.at((cell as f64 + 0.5) * WET_CELL)
+    }
+
+    /// The wetness `wet` as cell `cell` begins, after the whole cell.
+    fn wet_over(&self, cell: i64, wet: f64) -> f64 {
+        wetted(wet, &self.cell_weather(cell), WET_CELL)
+    }
+
+    /// The wetness `wet` as cell `cell` begins, at `game` within it.
+    fn wet_in(&self, cell: i64, wet: f64, game: f64) -> f64 {
+        wetted(wet, &self.cell_weather(cell), game - cell as f64 * WET_CELL)
     }
 
     /// The moisture at `game` (0..1, about a half on average).
@@ -263,6 +318,26 @@ impl Timeline {
         let wet = T_RAIN.0 * (rain / 0.3).min(1.0) + T_RAIN.1 * rain;
         let t = mean + swing * day_swing(hour(game)) - wet - T_FOG * fog;
         t.clamp(T_RANGE.0, T_RANGE.1) as f32
+    }
+}
+
+/// The wetness cell `game` is in.
+fn wet_cell(game: f64) -> i64 {
+    (game / WET_CELL).floor() as i64
+}
+
+/// The wetness `wet` after `span` (s) of the weather `c`: towards what the rain soaks the
+/// road to while it rains, else drying.
+fn wetted(wet: f64, c: &Conditions, span: f64) -> f64 {
+    let rain = f64::from(c.rain);
+    if rain > 0.0 {
+        let soaked = 1.0 - maths::exp(-rain / WET_RAIN);
+        soaked + (wet - soaked) * maths::exp(-rain / WET_TIME * span)
+    } else {
+        let sun = 1.0 - DRY_CLOUDED * f64::from(c.cover);
+        let warmth = (f64::from(c.temperature) - DRY_COLD) / (DRY_WARM - DRY_COLD);
+        let rate = (sun * warmth / DRY_TIME).max(1.0 / DRY_SLOWEST);
+        wet * maths::exp(-rate * span)
     }
 }
 
@@ -326,6 +401,104 @@ fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
+}
+
+/// The weather a car drives in (`Car::climate`, part of its state): its world's timeline,
+/// the game seconds a second, and the game time of its next step, which its steps run on.
+/// So the server's car and the game's prediction (and a replay) step through the very same
+/// times, whatever their clocks say; the server keeps it near its own clock (`strays`).
+/// It carries the roads' wetness as the wetness cell it's in began (set from the closed
+/// form, `Timeline::wetness`, then folded on a cell at a time as its clock passes into the
+/// next), so a step looks the weather up once: the cell's (its temperature too).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Climate {
+    pub timeline: Timeline,
+    pub rate: f64,
+    pub game: f64,
+    wet: f64,
+}
+
+/// How far (real s) a car's climate may run from the server's clock before the server
+/// sets it again (a correction for the game: rare, after steps lost or caught up on).
+const STRAY: f64 = 2.0;
+
+impl Default for Climate {
+    fn default() -> Self {
+        Self {
+            timeline: Timeline::world(0),
+            rate: 1.0,
+            game: 0.0,
+            wet: 0.0,
+        }
+    }
+}
+
+impl Climate {
+    /// The world `timeline` at the server's time `time` on its clock `clock`.
+    pub fn of(timeline: Timeline, clock: &GameClock, time: f64) -> Self {
+        Self::at(timeline, clock.rate, clock.game_seconds(time))
+    }
+
+    /// `timeline` at game time `game`, running `rate` game seconds a second.
+    pub fn at(timeline: Timeline, rate: f64, game: f64) -> Self {
+        Self {
+            timeline,
+            rate,
+            game,
+            wet: timeline.wet_from(wet_cell(game)),
+        }
+    }
+
+    /// The air's temperature (°C, its wetness cell's) and the roads' wetness (0..1) at
+    /// its time.
+    pub fn now(&self) -> (f32, f32) {
+        let cell = wet_cell(self.game);
+        let weather = self.timeline.cell_weather(cell);
+        let wet = wetted(self.wet, &weather, self.game - cell as f64 * WET_CELL);
+        (weather.temperature, wet as f32)
+    }
+
+    /// On by `dt` (s) of the car's steps: the wetness folded over each cell it leaves.
+    pub fn run(&mut self, dt: f32) {
+        let was = wet_cell(self.game);
+        self.game += self.rate * f64::from(dt);
+        for cell in was..wet_cell(self.game) {
+            self.wet = self.timeline.wet_over(cell, self.wet);
+        }
+    }
+
+    /// Whether this is another weather than `wanted` (the server's), or `STRAY` off its
+    /// time.
+    pub fn strays(&self, wanted: &Climate) -> bool {
+        self.timeline != wanted.timeline
+            || self.rate != wanted.rate
+            || (self.game - wanted.game).abs() > STRAY * wanted.rate
+    }
+}
+
+impl crate::snapshot::Snapshot for Climate {
+    fn save(&self, out: &mut Vec<u8>) {
+        use crate::net::wire::Wire;
+        self.timeline.seed.put(out);
+        self.timeline.source.put(out);
+        self.rate.put(out);
+        self.game.put(out);
+        self.wet.put(out);
+    }
+    fn load(&mut self, r: &mut crate::net::wire::Reader) -> Option<()> {
+        let (seed, source) = (r.get()?, r.get()?);
+        let (rate, game, wet) = (r.get::<f64>()?, r.get::<f64>()?, r.get::<f64>()?);
+        let fine =
+            rate > 0.0 && rate <= DAY / 60.0 && game.is_finite() && (0.0..=1.0).contains(&wet);
+        fine.then(|| {
+            *self = Self {
+                timeline: Timeline { seed, source },
+                rate,
+                game,
+                wet,
+            }
+        })
+    }
 }
 
 /// The weather as the server tells it (`ToClient::Weather`): the timeline, and the game

@@ -3,7 +3,6 @@
 //! coolant, and the radiator takes it away once the thermostat opens, cooled by the air
 //! the car drives through and by its fan.
 
-use super::AMBIENT_TEMPERATURE;
 use super::hardware::Cooling;
 
 /// Heat passed from the oil to the coolant (a 2-litre four's; more in a bigger engine, by
@@ -41,13 +40,15 @@ impl Thermal {
     }
 
     /// Advances by `dt` with heat flowing into the coolant and oil (W) and the car driving
-    /// at `airspeed` (m/s).
+    /// at `airspeed` (m/s) through air at `air` (K).
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         cooling: &Cooling,
         to_coolant: f32,
         to_oil: f32,
         airspeed: f32,
+        air: f32,
         dt: f32,
     ) {
         if self.coolant > cooling.fan_on {
@@ -58,15 +59,15 @@ impl Thermal {
         let air_speed = (RAM_SHARE * airspeed.abs()
             + if self.fan { cooling.fan_speed } else { 0.0 })
         .max(STILL_AIR);
-        let air = AIR_DENSITY * cooling.radiator_area * air_speed * AIR_HEAT;
+        let through = AIR_DENSITY * cooling.radiator_area * air_speed * AIR_HEAT;
         let opening = ((self.coolant - cooling.thermostat_opens)
             / (cooling.thermostat_open - cooling.thermostat_opens))
             .clamp(BYPASS, 1.0);
-        let radiator = cooling.radiator_effectiveness * air * opening;
+        let radiator = cooling.radiator_effectiveness * through * opening;
         let size = cooling.oil_capacity / Cooling::default().oil_capacity;
         let exchange = OIL_TO_COOLANT * size * (self.oil - self.coolant);
-        let coolant_out = (radiator + BLOCK_LOSS) * (self.coolant - AMBIENT_TEMPERATURE);
-        let oil_out = SUMP_LOSS * (1.0 + 0.05 * airspeed.abs()) * (self.oil - AMBIENT_TEMPERATURE);
+        let coolant_out = (radiator + BLOCK_LOSS) * (self.coolant - air);
+        let oil_out = SUMP_LOSS * (1.0 + 0.05 * airspeed.abs()) * (self.oil - air);
         self.coolant += (to_coolant + exchange - coolant_out) / cooling.coolant_capacity * dt;
         self.oil += (to_oil - exchange - oil_out) / cooling.oil_capacity * dt;
     }
@@ -77,6 +78,7 @@ crate::snapshot::snapshot!(Thermal { coolant, oil, fan });
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::physics::engine::AMBIENT_TEMPERATURE;
 
     #[test]
     fn thermostat_holds_running_temperature() {
@@ -87,7 +89,7 @@ mod tests {
         for (heat, speed) in [(70e3, 30.0), (2e3, 0.0)] {
             let mut thermal = Thermal::warm();
             for _ in 0..(1200.0 * 10.0) as usize {
-                thermal.step(&cooling, heat, heat * 0.1, speed, 0.1);
+                thermal.step(&cooling, heat, heat * 0.1, speed, AMBIENT_TEMPERATURE, 0.1);
             }
             let celsius = thermal.coolant - 273.15;
             assert!(
@@ -113,7 +115,7 @@ mod tests {
         };
         // Ten minutes of moderate driving (15 kW into the coolant).
         for _ in 0..6000 {
-            thermal.step(&cooling, 15e3, 2e3, 20.0, 0.1);
+            thermal.step(&cooling, 15e3, 2e3, 20.0, AMBIENT_TEMPERATURE, 0.1);
         }
         let celsius = thermal.coolant - 273.15;
         assert!((70.0..=100.0).contains(&celsius), "{celsius} °C");

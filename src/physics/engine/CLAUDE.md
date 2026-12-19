@@ -120,4 +120,9 @@ switching).
   (Ohv, Sohc) `Parts::hardware` retards the exhaust with the intake's advance and the
   dyno shows one knob. Phasers and switching cams need `items::OVERHEAD_CAMS`. The factory
   idle speed follows the cams' overlap, not the duration.
+- **The air's temperature** (`Engine::air`, set by the car each step; see "Weather in the
+  physics" in `src/physics/CLAUDE.md`): the maps, the bake and the factory calibration
+  stay at `AMBIENT_TEMPERATURE`; the intake draws `Engine::intake_air` (exactly that at
+  the reference, so every engine test there is as before), the intercooler and radiator
+  cool with the outside air. Never bake or calibrate for the weather.
 - State: new fields go into the module's `snapshot!` list (root note).

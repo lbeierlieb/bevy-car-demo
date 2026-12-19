@@ -309,6 +309,9 @@ impl Rollers {
         car.controls = Default::default();
         // Strapped down, not braked (the parked car keeps its own).
         car.parking_brake = false;
+        // In the dyno's room, at the reference air the maps are baked at, whatever the
+        // weather outside (a dyno's sheet is corrected to standard air).
+        car.drivetrain.engine.air = crate::physics::engine::AMBIENT_TEMPERATURE;
         Self {
             stage: Stage::Idle,
             time: 0.0,

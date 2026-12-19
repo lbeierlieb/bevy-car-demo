@@ -35,6 +35,20 @@ so further ahead, but deterministic.
   the server's time) to a player let in and with every clock reading; the game keeps it
   as `Connection::weather` (`Known`: the game time on our `Time<Real>` and on the
   server's timeline).
+- **The roads' wetness** (`Timeline::wetness`): closed form, never stepped. The rain is
+  taken per `WET_CELL` of game time (aligned to the grid, at each cell's middle) and
+  folded from dry `WET_CELLS` back: towards what the rain soaks the road to while it
+  rains, drying exponentially after (quicker in sun and warmth, never slower than
+  `DRY_SLOWEST`, which the look-back must cover). Across a cell's edge it runs on, but
+  for what the look-back's far end drops. `the_roads_wetness_has_the_same_bits_everywhere`
+  hashes a sweep (`WET_SWEEP`, under node too).
+- **A car's climate** (`Climate`, in the car's state; see "Weather in the physics" in
+  `src/physics/CLAUDE.md`): the timeline, the rate and the game time of the car's next
+  step, run on by its steps, and the wetness as its cell began, folded on a cell at a
+  time (`Climate::run`), so a step looks the weather up once (`Climate::now`: the cell's
+  temperature and the wetness within it). Set from the closed form (`Climate::at`); the
+  two agree but for the look-back's far end
+  (`a_climate_carries_the_wetness_as_the_closed_form_has_it`).
 - The forecast (`forecast.rs`, `Timeline::forecast`): the next `forecast::HOURS` whole
   hours from the timeline with an error added, a fixed noise of the seed scaled by the
   lead, so the same for everyone and an hour's forecast sharpens as it nears. The

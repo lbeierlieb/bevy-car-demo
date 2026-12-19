@@ -1139,7 +1139,8 @@ impl Corner {
     /// `near`'s, whose box holds every point it looks at), adding the force it exerts on the
     /// chassis (and the torque of that force about `chassis.position`) to `force`/`torque`.
     /// A live axle's end takes the other end (`partner`) as it was when the substep began.
-    /// `kept` is `Kept::of(axle)`.
+    /// `kept` is `Kept::of(axle)`. The road is `wet` (0 dry, 1 soaked): less grip, and the
+    /// tread cooled by the water.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -1151,6 +1152,7 @@ impl Corner {
         terrain: &Terrain,
         near: &crate::terrain::GroundNear,
         partner: Option<Partner>,
+        wet: f32,
         force: &mut Vec3,
         torque: &mut Vec3,
     ) {
@@ -1242,7 +1244,8 @@ impl Corner {
             let outward = self.contact.map_or(0.0, |c| c.tire.fy) * self.side;
             let camber = -maths::asin(axle_dir.dot(n).clamp(-1.0, 1.0));
             let mut patch = tire.patch(depth, -hub_velocity.dot(n), outward, camber, &tread);
-            patch.grip = patch.grip.map(|g| g * surface.grip());
+            let ground = surface.grip_in(wet, tire.compound.wet);
+            patch.grip = patch.grip.map(|g| g * ground);
             let forward = n.cross(axle_dir).normalize();
             let right = forward.cross(n);
             let (vx, vy) = (hub_velocity.dot(forward), hub_velocity.dot(right));
@@ -1284,7 +1287,7 @@ impl Corner {
         else {
             // Off the ground, the carcass springs back.
             self.slips = [0.0; 2];
-            own.heat(&mut self.tread, None, 0.0, 0.0, speed, dt);
+            own.heat(&mut self.tread, None, 0.0, 0.0, speed, wet, dt);
             self.contact = None;
             return self.finish(
                 dt,
@@ -1304,7 +1307,7 @@ impl Corner {
         // and at the sideways speed across.
         let slide_x = omega * tire.radius - vx;
         if popped {
-            own.heat(&mut self.tread, None, 0.0, 0.0, speed, dt);
+            own.heat(&mut self.tread, None, 0.0, 0.0, speed, wet, dt);
         } else {
             tire.heat(
                 &mut self.tread,
@@ -1312,6 +1315,7 @@ impl Corner {
                 slide_x,
                 vy,
                 vx,
+                wet,
                 dt,
             );
             // Too much pressure, or the cords worn through: it pops.

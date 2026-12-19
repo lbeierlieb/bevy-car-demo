@@ -86,7 +86,7 @@ pub fn expected_charge(turbo: &Turbo, intercooler: Option<&Intercooler>, boost: 
     let ratio = (boost / AMBIENT_PRESSURE).max(1.0);
     let rise = AMBIENT_TEMPERATURE * (maths::powf(ratio, AIR_EXPONENT) - 1.0)
         / turbo.compressor.efficiency;
-    Intercooler::cooled(intercooler, AMBIENT_TEMPERATURE + rise)
+    Intercooler::cooled(intercooler, AMBIENT_TEMPERATURE + rise, AMBIENT_TEMPERATURE)
 }
 
 #[cfg(test)]

@@ -210,6 +210,12 @@ pub fn step_car_in(
     dt: f32,
 ) {
     let _span = crate::profile_span!("car step");
+    // The weather the step meets, once for the whole step.
+    let weather = car.weather(dt);
+    for corner in &mut car.corners {
+        corner.tread.air = weather.tires;
+    }
+    car.drivetrain.engine.air = weather.air;
     apply_controls(car, air.cooling, dt);
 
     let Car {
@@ -283,6 +289,7 @@ pub fn step_car_in(
                 terrain,
                 ground,
                 partner,
+                weather.wet,
                 &mut force,
                 &mut torque,
             );
@@ -294,7 +301,9 @@ pub fn step_car_in(
     let speed = body.velocity.length() * air.cooling;
     for corner in corners.iter_mut() {
         let brake = &setup.brakes[usize::from(!corner.front)];
-        corner.brake.step(brake, corner.omega, speed, dt);
+        corner
+            .brake
+            .step(brake, corner.omega, speed, weather.air, dt);
     }
     // What the front wheels do to the steering, averaged over the substeps.
     *rack = sum.scaled(1.0 / SUBSTEPS as f32);
@@ -1338,6 +1347,8 @@ mod same_bits;
 mod shifting;
 #[cfg(test)]
 mod spins;
+#[cfg(test)]
+mod weather;
 #[cfg(test)]
 mod wheel_loop;
 

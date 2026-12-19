@@ -8,6 +8,7 @@ use crate::chassis::{CarBuild, Chassis, DAMPER_CLICK};
 use crate::input::WheelInput;
 use crate::items::{Aero, Does, Item, Kind, PartDef, Seat};
 use crate::net::wire::{Reader, Wire, decode, encode};
+use crate::physics::Ambient;
 use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
 use crate::physics::drivetrain::{Drivetrain, EngineSetup, REVERSE_SPEED};
@@ -1213,6 +1214,10 @@ pub struct Car {
     /// (a hunter for the head start, racers for the countdown). The brakes are on whatever
     /// the driver does (the engine still revs).
     pub hold: f32,
+    /// The weather it drives in (its world's, at the game time of its next step; see
+    /// `crate::weather::Climate`), set by the server (`Shadow`); none: the reference
+    /// conditions (`Ambient::REFERENCE`: tests, shops' and tools' cars).
+    pub climate: Option<crate::weather::Climate>,
 }
 
 impl Car {
@@ -1262,6 +1267,7 @@ impl Car {
             switching_off: false,
             scene: false,
             hold: 0.0,
+            climate: None,
         }
         .with_fuel_load()
     }
@@ -1432,6 +1438,33 @@ impl Car {
         self.traction_control = old.traction_control;
         self.abs = old.abs;
         self.controls.counted = old.controls.counted;
+        self.climate = old.climate;
+    }
+
+    /// The weather its step of `dt` meets (`Ambient::REFERENCE` out of any climate), its
+    /// climate's clock run on past the step.
+    pub fn weather(&mut self, dt: f32) -> Ambient {
+        let Some(climate) = &mut self.climate else {
+            return Ambient::REFERENCE;
+        };
+        let (air, wet) = climate.now();
+        climate.run(dt);
+        Ambient::of(air, wet)
+    }
+
+    /// Puts it in `climate` (the server's word). A car new to the weather (`fresh`: put
+    /// into the world afresh) has its tires and brakes at the air's temperature (a cold
+    /// morning's tires colder); else only its clock is set.
+    pub fn into_climate(&mut self, climate: crate::weather::Climate, fresh: bool) {
+        self.climate = Some(climate);
+        if fresh {
+            let air = Ambient::of(climate.now().0, 0.0);
+            for corner in &mut self.corners {
+                corner.tread.cooled_to(air.tires);
+                corner.brake.temperature = air.air;
+            }
+            self.drivetrain.engine.air = air.air;
+        }
     }
 
     /// Brings every tread to its compound's best temperature, as after a few laps.
@@ -1517,6 +1550,7 @@ impl crate::snapshot::Snapshot for Car {
         self.switching_off.save(out);
         self.scene.save(out);
         self.hold.save(out);
+        self.climate.save(out);
     }
 
     fn load(&mut self, r: &mut crate::net::wire::Reader) -> Option<()> {
@@ -1535,6 +1569,7 @@ impl crate::snapshot::Snapshot for Car {
         self.switching_off.load(r)?;
         self.scene.load(r)?;
         self.hold.load(r)?;
+        self.climate.load(r)?;
         // What another build's state could hold that this one hasn't got.
         if !self.drivetrain.fits(&self.setup.engine) {
             return None;

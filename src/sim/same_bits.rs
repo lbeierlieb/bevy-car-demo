@@ -17,7 +17,10 @@ use crate::terrain::{Spawn, Terrain};
 /// The hash of every step's state in `drive`, the same on every platform. Any change to
 /// what a car does moves it: take the new one from the native run (it prints it), and the
 /// web's run must then agree.
-const HASH: u64 = 0xba0b_acce_eea2_67bf;
+const HASH: u64 = 0x2a2f_2a91_19b0_6a7f;
+/// The same in the rain on a cold morning (`sim::weather::held`): the climate's clock,
+/// the wetness and the temperatures in the step.
+const RAIN_HASH: u64 = 0xa132_b5ab_d6f3_f6c0;
 
 /// Steps driven: 30 s.
 const STEPS: usize = 3600;
@@ -25,11 +28,14 @@ const STEPS: usize = 3600;
 /// A drive on Gerach's roads with the default car: starting the engine, pulling away
 /// through the gears, braking hard, weaving, the handbrake in a turn. The inputs follow
 /// the road (`Terrain::drive_spot`), so the road lookups count too. FNV-1a over every
-/// step's `snapshot::save`.
-fn drive() -> (u64, f32) {
+/// step's `snapshot::save`. In `climate` (none: the reference conditions).
+fn drive(climate: Option<crate::weather::Climate>) -> (u64, f32) {
     let terrain = Terrain::baked();
     let (p, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
     let mut car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
+    if let Some(climate) = climate {
+        car.into_climate(climate, true);
+    }
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let (mut aim, mut distance, mut shifts) = (p, 0.0, 0);
     for step in 0..STEPS {
@@ -95,10 +101,20 @@ fn drive() -> (u64, f32) {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_drive_has_the_same_bits_everywhere() {
-    let (hash, distance) = drive();
+    let (hash, distance) = drive(None);
     println!("drove {distance:.0} m: hash {hash:#018x}");
     assert!(distance > 200.0, "drove only {distance} m");
     assert_eq!(hash, HASH, "the drive's state differs: {hash:#018x}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_drive_in_the_rain_has_the_same_bits_everywhere() {
+    let rain = super::weather::held(crate::weather::Kind::Rain, true);
+    let (hash, distance) = drive(Some(rain));
+    println!("drove {distance:.0} m in the rain: hash {hash:#018x}");
+    assert!(distance > 200.0, "drove only {distance} m");
+    assert_eq!(hash, RAIN_HASH, "the drive's state differs: {hash:#018x}");
 }
 
 /// The hash of the ground's surfaces over Baunach (`surfaces`), the same on every

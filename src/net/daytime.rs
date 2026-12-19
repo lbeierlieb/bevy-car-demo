@@ -102,6 +102,8 @@ super::wire::fields!(Reading { seconds, rate, time } check |r| {
 pub struct Daytime {
     pub clock: GameClock,
     pub seconds: f64,
+    /// The world's weather (`--weather`).
+    pub weather: crate::weather::Timeline,
 }
 
 impl Daytime {

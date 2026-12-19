@@ -165,6 +165,7 @@ fields!(Compound {
     overheat,
     life,
     rolling,
+    wet,
 });
 fields!(TireCompound { name as LongText, about as LongText, rubber });
 fields!(Chassis {

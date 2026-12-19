@@ -309,3 +309,45 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   depth (`WADE_*`). No state; the engine never drowns. `Surface::Water`'s grip and rolling
   are mild on purpose: with less grip cars stuck on any bank. Looks and sound are local:
   the visuals skill, "Wading: wake, wet cars".
+
+## Weather in the physics
+
+What the weather does to a car (the plan: `docs/weather.md`; the timeline: "Weather" in
+`src/weather/CLAUDE.md`). User's decision: wet grip realistic, race tires have a bad time.
+
+- **The car carries its weather** (`Car::climate`, in its snapshot): its world's
+  `Timeline`, the game seconds a second and the game time of its next step, which each
+  step runs on (`Car::weather`, once a step, as the step starts). So the server's car,
+  the game's prediction and any replay meet the very same conditions, whatever their
+  clocks say. Only the server sets it (`Shadow::climate`, every step from its realm's
+  weather): a car put into the world gets it afresh (`Car::into_climate`: tires and
+  brakes at the air's temperature), a car whose clock strays from the server's
+  (`Climate::strays`: steps lost or caught up on) or whose world's weather changed gets
+  it set again, a correction for the game. `Car::keep_settings` carries it through a
+  rebuild. No climate (tests, the shops' and tools' cars) is `Ambient::REFERENCE`.
+- **The step's conditions** (`physics::Ambient`): the air for the tires (°C, written into
+  each `Tread::air`), for the engine, its coolant and the brakes (K, `Engine::air`), and
+  the road's wetness (passed to `Corner::step`). `REFERENCE` keeps the tires' tuning
+  temperature (`tire::AMBIENT`) and the bake's (`engine::AMBIENT_TEMPERATURE`) apart, so
+  every test at the reference drives to the bit as before the weather; in a climate they
+  are one air. Tests about other things stay at the reference, never on a seed.
+- **Tires**: they cool towards the air; their cold pressure is set at the air's
+  temperature whatever it is (`TireParams::pressure` over `Tread::air`), so a cold
+  morning doesn't under-inflate them; `suited_pressure` and the compounds' `cold` grip stay
+  at `tire::AMBIENT` (the rubber's). A wet road cools the tread and carcass more
+  (`WET_SURFACE`, `WET_CARCASS`).
+- **Wet grip**: `Surface::grip_in` blends each surface's soaked share for a street tire
+  (`Surface::wet`) times the rubber's (`Compound::wet`, on the wire with the catalogue)
+  by the wetness; dry it is exactly `Surface::grip`. No aquaplaning (backlog). An AI
+  racer counts on the grip its tires keep on asphalt as wet as the road is when its
+  brain is made (`Grip::wet`), for the whole race; traffic knows nothing of the wet
+  (the plan's phase 6).
+- **Engines**: the maps and the bake stay at `AMBIENT_TEMPERATURE` (the game never bakes
+  for the weather). The intake draws `Engine::intake_air`, the outside air's difference
+  from that halved (the bay's warmth), so the charge's density reaches the torque about
+  as the standard correction has it; the ECU fuels for the charge as its sensor reads
+  it, and the knock margin follows the charge. The intercooler and the radiator cool with
+  the outside air. The dyno's rollers run at the reference air (a corrected sheet).
+- Tests: `sim/weather.rs` (wet braking per compound, cold mornings' and wet roads' tires,
+  a car in the rain driving on from its saved state), `cold_air_makes_a_little_more_torque`,
+  the rainy drive in `sim::same_bits`, the wetness's in `weather::tests`.

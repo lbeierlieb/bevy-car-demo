@@ -238,6 +238,9 @@ User's decisions:
   traffic off while AI drivers are in). Races with players only can have traffic; time
   trials and hunts keep theirs. So the racing line is built for an empty road and may
   use both lanes and the verges.
+- **In the wet** a bot counts on the grip its tires keep on the road as wet as it is when
+  its brain is made (`Grip::wet`), for the race (`an_ai_driver_gets_round_the_ring_in_the_rain`);
+  the line and its ground's shares stay the dry ones.
 - **Passing is conservative**: no room beside the car ahead, a bot follows; its offset
   never leaves the room; it never squeezes nearer roadside obstacles than the line's
   limits.

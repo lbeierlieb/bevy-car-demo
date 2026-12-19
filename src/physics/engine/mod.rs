@@ -93,6 +93,12 @@ const MIXTURE_LAG: f32 = 0.3;
 const PEAK_LAG: f32 = 0.1;
 /// Intake manifold pressure after the starter has cranked the engine (Pa).
 const CRANKED_PRESSURE: f32 = 30e3;
+/// How much of the outside air's difference from `AMBIENT_TEMPERATURE` the air the filter
+/// draws keeps: the rest is the engine bay's warmth. So the air's density reaches the
+/// torque about as the standard correction has it (SAE J1349's `√(T / 298 K)`): a cold
+/// morning's engine a few percent stronger, a hot afternoon's weaker, with the maps (baked
+/// at `AMBIENT_TEMPERATURE`) as they are.
+const INTAKE_FOLLOWS: f32 = 0.5;
 
 fn ambient_density() -> f32 {
     AMBIENT_PRESSURE / (R_AIR * AMBIENT_TEMPERATURE)
@@ -224,6 +230,9 @@ pub struct Engine {
     /// The throttle plate's opening in the last step (0..1): what the ECU's throttle
     /// position sensor read.
     pub throttle: f32,
+    /// The outside air's temperature (K), set by the car each step (`Ambient::air`):
+    /// what the intake draws (`intake_air`), the intercooler and the radiator cool with.
+    pub air: f32,
 }
 
 /// One cycle (two revolutions) of all cylinders.
@@ -273,6 +282,7 @@ impl Default for Engine {
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
             charge_lambda: 1.0,
+            air: AMBIENT_TEMPERATURE,
             knock: 0.0,
             diverted: 0.0,
             throttle: 0.0,
@@ -301,6 +311,10 @@ impl Engine {
     pub fn step(&mut self, build: &EngineBuild, throttle: f32, rpm: f32, firing: bool, dt: f32) {
         let hardware = &build.hardware;
         let carburettor = hardware.carburettor.as_ref();
+        // Without a compressor the charge is the air the filter draws.
+        if hardware.turbo.is_none() && hardware.supercharger.is_none() {
+            self.charge_temperature = self.intake_air();
+        }
         // What a carburettor meters: the air the cylinders draw.
         let air = match carburettor {
             Some(_) => {
@@ -388,7 +402,7 @@ impl Engine {
             // The charge follows what the supercharger heats it to, through the
             // intercooler with its heat soak if it has one.
             let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
-            let blown = supercharger::point(charger, rpm.abs(), inlet, outlet, AMBIENT_TEMPERATURE);
+            let blown = supercharger::point(charger, rpm.abs(), inlet, outlet, self.intake_air());
             self.follow_compressor(hardware, blown.temperature, blown.flow, dt);
         }
 
@@ -404,7 +418,8 @@ impl Engine {
             (walls + self.damage.extra_coolant_heat()) * fuel_power + 0.7 * friction_power;
         let to_oil = 0.3 * friction_power + 0.02 * fuel_power;
         let (cooling, airspeed) = (&hardware.cooling, self.airspeed);
-        self.thermal.step(cooling, to_coolant, to_oil, airspeed, dt);
+        self.thermal
+            .step(cooling, to_coolant, to_oil, airspeed, self.air, dt);
 
         self.peak_pressure += (cycle.peak_pressure - self.peak_pressure) * (dt / PEAK_LAG).min(1.0);
         let strain = Strain {
@@ -432,7 +447,7 @@ impl Engine {
         let filter = hardware.intake.filter_area;
         if let Some(charger) = &hardware.supercharger {
             let (inlet, outlet) = self.compressor_pressures(hardware, pressure);
-            let temperature = AMBIENT_TEMPERATURE;
+            let temperature = self.intake_air();
             let flow = supercharger::point(charger, rpm.abs(), inlet, outlet, temperature).flow;
             let valve = charger.bypass;
             let open = (pressure - self.intake_pressure - valve.opens) / valve.span;
@@ -441,7 +456,7 @@ impl Engine {
             return (flow, bypassed);
         }
         let Some(turbo) = &hardware.turbo else {
-            let flow = orifice_flow(filter, AMBIENT_PRESSURE, pressure, AMBIENT_TEMPERATURE);
+            let flow = orifice_flow(filter, AMBIENT_PRESSURE, pressure, self.intake_air());
             return (flow, 0.0);
         };
         // Every turbo (each with its diverter valve) alike, sharing the ducts.
@@ -449,7 +464,7 @@ impl Engine {
         let (inlet, outlet) = self.compressor_pressures(hardware, pressure);
         let speed = self.turbo_speed;
         let compressor = &turbo.compressor;
-        let flow = turbo::compressor(compressor, speed, inlet, outlet, AMBIENT_TEMPERATURE).flow;
+        let flow = turbo::compressor(compressor, speed, inlet, outlet, self.intake_air()).flow;
         // A recirculating valve lets the air back to the compressor's inlet, a vented one
         // out to the open air.
         let vented = turbo.diverter.map_or(0.0, |valve| {
@@ -465,7 +480,7 @@ impl Engine {
     fn blower_torque(&self, hardware: &EngineHardware, rpm: f32) -> f32 {
         hardware.supercharger.map_or(0.0, |charger| {
             let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
-            let temperature = AMBIENT_TEMPERATURE;
+            let temperature = self.intake_air();
             supercharger::point(&charger, rpm.abs(), inlet, outlet, temperature).torque
         })
     }
@@ -473,9 +488,8 @@ impl Engine {
     /// Pressures at the compressor's inlet and outlet with the ducts at `pressure`: less
     /// the filter's drop ahead of it, plus the intercooler's after it (if there's one).
     fn compressor_pressures(&self, hardware: &EngineHardware, pressure: f32) -> (f32, f32) {
-        let drop = |area: f32| {
-            maths::powi(self.compressor_flow, 2) / (2.0 * ambient_density() * area * area)
-        };
+        let density = AMBIENT_PRESSURE / (R_AIR * self.intake_air());
+        let drop = |area: f32| maths::powi(self.compressor_flow, 2) / (2.0 * density * area * area);
         let inlet = AMBIENT_PRESSURE - drop(hardware.intake.filter_area);
         let cooler = hardware.intercooler.map_or(0.0, |cooler| drop(cooler.area));
         (inlet, pressure + cooler)
@@ -496,7 +510,7 @@ impl Engine {
         let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
         let speed = self.turbo_speed;
         let compressor =
-            turbo::compressor(&turbo.compressor, speed, inlet, outlet, AMBIENT_TEMPERATURE);
+            turbo::compressor(&turbo.compressor, speed, inlet, outlet, self.intake_air());
         let after = restricted(hardware, exhaust_flow, gas);
         let (_, drive) = turbo::turbine(&turbo.turbine, speed, self.exhaust_pressure, after, gas);
         let net = drive - compressor.torque - BEARING_DRAG * speed;
@@ -519,7 +533,7 @@ impl Engine {
     /// more quickly.
     fn follow_compressor(&mut self, hardware: &EngineHardware, outlet: f32, flow: f32, dt: f32) {
         let cooler = hardware.intercooler.as_ref();
-        let cooled = Intercooler::cooled(cooler, outlet);
+        let cooled = Intercooler::cooled(cooler, outlet, self.air);
         let lag = if cooler.is_some() {
             INTERCOOLER_LAG
         } else {
@@ -527,6 +541,12 @@ impl Engine {
         };
         let rate = (flow / INTERCOOLER_FLOW).min(1.0) * dt / lag;
         self.charge_temperature += (cooled - self.charge_temperature) * rate.min(1.0);
+    }
+
+    /// The air the filter draws (K): the outside air's, warmed by the engine bay towards
+    /// `AMBIENT_TEMPERATURE` (see `INTAKE_FOLLOWS`); exactly that at the reference.
+    pub fn intake_air(&self) -> f32 {
+        AMBIENT_TEMPERATURE + INTAKE_FOLLOWS * (self.air - AMBIENT_TEMPERATURE)
     }
 
     /// Torque on the crank at `rpm`. A stopped engine only drags, against the way it's
@@ -769,6 +789,7 @@ crate::snapshot::snapshot!(Engine {
     throttle,
     charge_lambda,
     knock,
+    air,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]
@@ -783,6 +804,49 @@ mod tests {
             engine.step(build, throttle, rpm, true, 1.0 / 120.0);
         }
         engine.torque(build, rpm)
+    }
+
+    /// Colder air makes a little more torque, warmer air a little less, about as the
+    /// standard correction has it (`√(298 K / T)`), naturally aspirated and turbocharged,
+    /// with the maps as baked at `AMBIENT_TEMPERATURE`.
+    #[test]
+    fn cold_air_makes_a_little_more_torque() {
+        for (build, name) in [
+            (EngineBuild::default(), "aspirated"),
+            (
+                EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK),
+                "turbo",
+            ),
+        ] {
+            let torque = |air: f32| {
+                let mut engine = Engine {
+                    air,
+                    ..Engine::default()
+                };
+                for _ in 0..1200 {
+                    engine.step(&build, 1.0, 4500.0, true, 1.0 / 120.0);
+                }
+                engine.torque(&build, 4500.0)
+            };
+            let reference = torque(AMBIENT_TEMPERATURE);
+            let (cold, hot) = (torque(281.15), torque(301.15));
+            let standard = (AMBIENT_TEMPERATURE / 281.15).sqrt();
+            println!(
+                "{name}: {reference:.1} N·m at 25 °C, {:+.1} % at 8 °C (standard {:+.1} %), \
+                 {:+.1} % at 28 °C",
+                100.0 * (cold / reference - 1.0),
+                100.0 * (standard - 1.0),
+                100.0 * (hot / reference - 1.0)
+            );
+            assert!(
+                (1.01..1.07).contains(&(cold / reference)),
+                "{cold} {reference}"
+            );
+            assert!(
+                (0.98..1.0).contains(&(hot / reference)),
+                "{hot} {reference}"
+            );
+        }
     }
 
     #[test]

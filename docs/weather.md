@@ -30,12 +30,10 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
 - Temperature: a slowly wandering mean (days long), plus the day's swing (lowest before
   dawn, highest mid-afternoon; smaller under cloud), less under rain and fog, kept in
   8–28 °C.
-- Wetness of the roads (phase 4, designed now): computed in closed form from the
-  timeline, never integrated step by step: the rain is taken per fixed cell of game time
-  (a few game minutes, aligned to the cell grid), and the wetness at a time folds a
-  bounded look-back of cells (rising towards wet while it rains, drying exponentially
-  after, quicker in sun and warmth), each cell's change exact. The same time gives the
-  same bits on the server and in the prediction.
+- Wetness of the roads (built with phase 4: "The roads' wetness" in
+  `src/weather/CLAUDE.md`): closed form from the timeline, the rain per fixed cell of
+  game time, folded over a bounded look-back; the same time gives the same bits on the
+  server and in the prediction.
 - All maths beyond `+ - * /` through `maths` (libm): the physics will read it. A test
   hashes a long sweep of conditions and checks one constant natively and on the web (its
   name has `same_bits`, so `check.sh` runs it under node).
@@ -80,27 +78,17 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
 - Frame costs: no per-frame material writes on shared materials, no allocations a
   frame; measured before and after (CPU spans, allocations, WebGL draws).
 
-## Temperature in tyres, brakes and engines (phase 3)
+## Temperature, wet roads and wet grip (phases 3 and 4, built: see "Weather in the physics" in `src/physics/CLAUDE.md`)
 
-- The car's step takes the air temperature (from the realm's timeline at the step's
-  time, on the server and in the prediction alike): tyres (`tire::AMBIENT` becomes the
-  air's: cooling, cold pressures, warm-up), brakes (`AMBIENT_TEMPERATURE`), the coolant
-  and oil's surroundings.
-- Engines: the shipped maps stay as they are (never baked for the weather); an
-  air-density correction (temperature, and the humidity of rain) scales the air mass
-  and so the torque, with the intercooler's and knock's margins following the intake
-  temperature.
-- Cars start at the air's temperature (cold tyres colder on a cold morning).
-- The car's state keeps what's new in its `snapshot!` lists; `sim::same_bits` covers it.
-
-## Wet roads and wet grip (phase 4)
-
-- Wetness per the closed form above, per realm; puddles left out at first.
-- Grip per surface (asphalt, concrete, cobbles, gravel, grass, dirt) wet against dry,
-  and per tyre compound (street tyres keep more of their grip than slicks; slicks
-  aquaplane early), realistic (user's decision); a film of water's depth with speed for
-  aquaplaning. Heat: wet roads cool the tyres.
-- AI and traffic read the same grip (phase 6 adapts their speeds).
+- The car carries its world's weather in its state (`Car::climate`), set by the server;
+  each step meets the air's temperature and the road's wetness once.
+- Tyres cool towards the air (pressures set cold at the air's temperature), cars start
+  at it; wet roads cool them more. Brakes, coolant and oil cool towards it. Engines: the
+  maps stay as baked; the intake air's density moves the torque about as the standard
+  correction, turbos' and intercoolers' charge with it.
+- Wet grip per surface and per compound (race compounds worst); AI racers count on the
+  wet grip as their race starts.
+- Left out: aquaplaning and puddles, slick road paint (backlog).
 
 ## Rain to see and hear, the wet look (phase 5)
 
@@ -112,8 +100,9 @@ Events choose their weather as they choose cars: "current weather" or a fixed st
 
 ## Traffic, bots and events (phase 6)
 
-- Traffic and the AI racers slow down and brake earlier with less grip and less
-  visibility; head lights on in rain and fog.
+- Traffic slows down and brakes earlier with less grip and less visibility (the AI
+  racers already count on the wet grip as their race starts, not as it changes during
+  one); head lights on in rain and fog.
 - Each event's lobby offers a weather choice like the car choice: "current weather"
   (the world's timeline) or a fixed state; the round's realm takes that source, and the
   server tells its players the realm's weather on entering and leaving.

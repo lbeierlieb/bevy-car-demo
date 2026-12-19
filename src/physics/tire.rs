@@ -31,8 +31,9 @@ pub const RELAXATION: f32 = 0.5;
 const ALONG: f32 = 0.15;
 /// The shortest relaxation length, sliding, as a share of the full one.
 const SLIDING_LAG: f32 = 0.1;
-/// Air and road temperature (°C): where the tire starts and cools towards, and where its
-/// cold pressure is set.
+/// Air and road temperature (°C) the tires were tuned at (`Ambient::REFERENCE`): where a
+/// tire out of the weather starts and cools towards, and where its cold pressure is set.
+/// The compounds' `cold` grip is at this temperature in any weather (the rubber's).
 pub const AMBIENT: f32 = 20.0;
 /// Ribs across the tread, from the inside to the outside.
 pub const RIBS: usize = 5;
@@ -64,6 +65,11 @@ const ROAD_SLIDE: f32 = 4.0;
 const CORE_RIB: f32 = 3.0;
 const CARCASS_AIR: f32 = 6.0;
 const CARCASS_AIR_SPEED: f32 = 3.0;
+/// On a soaked road the water on the tread cools its surface this many times more than
+/// the air alone does, and the carcass this many times more (both in proportion to the
+/// wetness): a wet tire runs cooler, and a race compound may never come up to its best.
+const WET_SURFACE: f32 = 2.0;
+const WET_CARCASS: f32 = 0.5;
 /// How the sliding power is shared between the tread's surface and the road: the faster the
 /// road slides under the patch, the more of it the road takes (the tread gets `1 / (1 + this
 /// · √(m/s))`).
@@ -146,6 +152,10 @@ pub struct Compound {
     pub life: f32,
     /// Rolling resistance relative to a street tire's.
     pub rolling: f32,
+    /// Grip on a soaked road relative to a street tire's there (whose share of its dry
+    /// grip is the surface's, `Surface::wet`): a race compound with little tread and a
+    /// rubber made for heat keeps far less (realistic, user's decision).
+    pub wet: f32,
 }
 
 impl Compound {
@@ -188,6 +198,7 @@ pub const COMPOUNDS: [Compound; 5] = [
         overheat: 35.0,
         life: 100e6,
         rolling: 0.8,
+        wet: 1.05,
     },
     Compound {
         grip: 1.0,
@@ -200,6 +211,7 @@ pub const COMPOUNDS: [Compound; 5] = [
         overheat: 30.0,
         life: 60e6,
         rolling: 1.0,
+        wet: 1.0,
     },
     Compound {
         grip: 1.1,
@@ -212,6 +224,7 @@ pub const COMPOUNDS: [Compound; 5] = [
         overheat: 30.0,
         life: 25e6,
         rolling: 1.1,
+        wet: 0.9,
     },
     Compound {
         grip: 1.25,
@@ -224,6 +237,7 @@ pub const COMPOUNDS: [Compound; 5] = [
         overheat: 35.0,
         life: 8e6,
         rolling: 1.25,
+        wet: 0.6,
     },
     // A sixties car's: modern sizes standing in for the period's bias-plies, a hard
     // compound (about 0.85 of street grip), peaking late and letting go softly.
@@ -238,6 +252,7 @@ pub const COMPOUNDS: [Compound; 5] = [
         overheat: 35.0,
         life: 80e6,
         rolling: 0.9,
+        wet: 0.85,
     },
 ];
 
@@ -417,6 +432,10 @@ pub struct Tread {
     /// has popped (by them, or at once by its pressure: see `TireParams::bursts`). It stays
     /// popped until the tire is replaced.
     pub cords: f32,
+    /// The air (°C) the car's step last met (`Ambient::tires`): what the tire cools
+    /// towards, and what its cold pressure was set at (pressures are set cold at the air's
+    /// temperature, whatever it is).
+    pub air: f32,
 }
 
 impl Default for Tread {
@@ -426,7 +445,7 @@ impl Default for Tread {
 }
 
 impl Tread {
-    /// A new tire at `temperature` (°C) through and through.
+    /// A new tire at `temperature` (°C) through and through, in air as warm.
     pub fn at(temperature: f32) -> Self {
         Self {
             surface: [temperature; RIBS],
@@ -434,7 +453,17 @@ impl Tread {
             carcass: temperature,
             wear: [0.0; RIBS],
             cords: 0.0,
+            air: temperature,
         }
+    }
+
+    /// Cooled to the air at `temperature` (°C) through and through (a car put out into
+    /// the weather afresh), its wear as it was.
+    pub fn cooled_to(&mut self, temperature: f32) {
+        self.surface = [temperature; RIBS];
+        self.core = [temperature; RIBS];
+        self.carcass = temperature;
+        self.air = temperature;
     }
 
     /// The tire has popped: it rolls flat (`TireParams::flat`).
@@ -523,12 +552,13 @@ impl TireParams {
         self.compound.peak_angle * self.sidewall
     }
 
-    /// Inflation pressure (bar) with the carcass as warm as it is; none once popped.
+    /// Inflation pressure (bar) with the carcass as warm as it is (set cold in the air it's
+    /// in, `Tread::air`); none once popped.
     pub fn pressure(&self, tread: &Tread) -> f32 {
         if tread.popped() {
             return 0.0;
         }
-        self.inflation * (tread.carcass + 273.15) / (AMBIENT + 273.15)
+        self.inflation * (tread.carcass + 273.15) / (tread.air + 273.15)
     }
 
     /// The pressure (bar) `load` (N) wants, hot: under it, the tire carries on its
@@ -860,8 +890,10 @@ impl TireParams {
     /// Advances the tire by `dt`: the surface heated by `force` with the rubber sliding at
     /// (`slide_x` along, `slide_y` across, m/s), shared by the ribs as they grip; the core
     /// and the carcass by the rubber flexing under each rib's load rolling at `speed`
-    /// (m/s); everything cooled by the road, the air and each other; and the ribs worn by
-    /// their sliding. Without a patch, the wheel is in the air.
+    /// (m/s); everything cooled by the road, the air (`Tread::air`, the road as warm) and
+    /// each other, and by the water on a road `wet` (0..1); and the ribs worn by their
+    /// sliding. Without a patch, the wheel is in the air.
+    #[allow(clippy::too_many_arguments)]
     pub fn heat(
         &self,
         tread: &mut Tread,
@@ -869,6 +901,7 @@ impl TireParams {
         slide_x: f32,
         slide_y: f32,
         speed: f32,
+        wet: f32,
         dt: f32,
     ) {
         let size = self.size();
@@ -893,7 +926,10 @@ impl TireParams {
         });
         let surface_capacity = SURFACE_CAPACITY * rib_size;
         let core_capacity = CORE_CAPACITY * rib_size;
+        let ambient = tread.air;
+        // (Dry, the water's share is exactly 1: the same bits as without.)
         let air = (SURFACE_AIR + SURFACE_AIR_SPEED * speed.sqrt()) * rib_size;
+        let air = air * (1.0 + WET_SURFACE * wet);
         let between = SURFACE_CORE * rib_size;
         let to_carcass = CORE_CARCASS * rib_size;
         let sideways = CORE_RIB * size;
@@ -908,7 +944,7 @@ impl TireParams {
             let road = SURFACE_ROAD * rib_size * (RIBS as f32 * carried).min(2.0) * sliding_over;
             let rubbed = sliding * share;
             let soaked = between * (surface - core);
-            let heating = heated * rubbed - soaked - (air + road) * (surface - AMBIENT);
+            let heating = heated * rubbed - soaked - (air + road) * (surface - ambient);
             tread.surface[rib] += heating * dt / surface_capacity;
             let neighbours = [rib.wrapping_sub(1), rib + 1]
                 .into_iter()
@@ -927,7 +963,8 @@ impl TireParams {
             }
         }
         let cooled = (CARCASS_AIR + CARCASS_AIR_SPEED * speed.sqrt()) * size;
-        let carcass = into_carcass - cooled * (old.carcass - AMBIENT);
+        let cooled = cooled * (1.0 + WET_CARCASS * wet);
+        let carcass = into_carcass - cooled * (old.carcass - ambient);
         tread.carcass += carcass * dt / (CARCASS_CAPACITY * size);
     }
 
@@ -970,7 +1007,8 @@ crate::snapshot::snapshot!(Tread {
     core,
     carcass,
     wear,
-    cords
+    cords,
+    air
 });
 crate::snapshot::snapshot!(Patch {
     loads,
@@ -1096,7 +1134,7 @@ mod tests {
         };
         for _ in 0..(seconds / 0.001) as usize {
             let patch = tire.patch([0.02; RIBS], 0.0, 0.0, 0.0, tread);
-            tire.heat(tread, Some((&force, &patch)), 0.0, slide, 20.0, 0.001);
+            tire.heat(tread, Some((&force, &patch)), 0.0, slide, 20.0, 0.0, 0.001);
         }
     }
 
