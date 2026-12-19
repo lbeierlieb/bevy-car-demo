@@ -15,7 +15,7 @@ by ear, and levels are measured from renders (see "Listening offline").
 - The engines (`audio/mod.rs`): ours, and other cars' (`hear_others`: any car with
   `Looks` and `Motion` that isn't a `Car`, the nearest `VOICES` within `HEARING`).
 - The effects (`audio/effects.rs`): the driven car's only (squeal, grinding, crashes and
-  scrapes, the starter, the countdown trumpet, a flat tire's flapping, the wind's rush),
+  scrapes, the starter, the countdown trumpet, a flat tire's flapping, the wind's rush, the tyres' hiss on a wet road),
   since `Motion` has no slip.
   Heard from every car, ours and others', nothing sent for them: water
   (`audio/water.rs`, from `wading::Wade`), helicopters (`audio/heli.rs`, every `Heli` on
@@ -69,6 +69,10 @@ Rules:
   speed times the drag's factor (more than the air really slows, so the tow is plain to
   hear): quieter and duller. Mixed before the cabin. Separate from the ambience's wind
   (the world's, around the camera).
+- **The tyres' hiss on a wet road** (`audio/hiss.rs`): our car's only, from its speed and
+  the wetness its own steps meet (`Car::climate`, the physics'), on paved ground under
+  it (`hiss::hiss`); a band of noise rising with the speed over a low swish, mixed
+  before the cabin.
 
 **Engine pulses** (`audio/mod.rs`, `sound`).
 
@@ -167,6 +171,15 @@ sound around the camera. Client only, nothing sent.
   `the_places_follow_the_groups_as_found_all_at_once`). On a streamed map the houses are
   those here (enough for `VILLAGE`), the churches the layer's, all of them
   (`ambience::churches`: the bells carry farther than the groups here).
+- **Rain** (the shown weather's rain, `weather::look::Shown`, as the sky shows it): a
+  hiss all round with drops pattering near, mixed before the cabin like the rest; under
+  a roof from the driver's seat it also drums on the roof (`ROOF`, `ROOF_TONES`), added
+  after the cabin (`paths::CabinShape::enclosed` of it: none in an open car), so inside
+  it's louder and lower than the rain outside comes through. Thunder now and then from
+  `THUNDER_FROM` up, far off (a low rumble, no crack), drawn by the synth's own
+  generator only in heavy rain, so the rest sounds the same. The birds and crickets fall
+  quiet in rain (`layers_in`). No layer works a sample while dry (`rain_power` per block,
+  no maths call per sample).
 - Crops rustle (`CROP_RUSTLE`, `crops::crop_of`) whatever the "Crops" graphics setting.
 - The wind's gust is the game's `wind::Wind` (the one the trees sway in), sent as a cue.
   Without it (offline renders, tests: the cue is NaN) the synth walks a gust of its own.

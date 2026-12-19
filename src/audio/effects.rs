@@ -29,6 +29,7 @@
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
 //! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
 //! - **The wind's rush**: the air past our car, growing with speed (`rush`).
+//! - **Tyres hissing** on a wet road: ours, with the speed and the wetness (`hiss`).
 //!
 //! As with the engine, the game only publishes targets (`Cues`), and the synth glides
 //! towards them every sample.
@@ -246,11 +247,13 @@ pub(super) struct Cues {
     stings: super::sting::Cues,
     /// The wind rushing past our car.
     rush: super::rush::Cues,
+    /// Our tyres hissing on a wet road.
+    hiss: super::hiss::Cues,
 }
 
 super::mixer::words!(Cues:
     squeal, grind, call, crash, scrape, relay, starter, volume, water, heli, flats, horns,
-    stings, rush
+    stings, rush, hiss
 );
 
 impl Cues {
@@ -369,6 +372,10 @@ impl Effects {
         &self.cues.horns
     }
 
+    pub(super) fn hiss(&self) -> &super::hiss::Cues {
+        &self.cues.hiss
+    }
+
     pub(super) fn rush(&self) -> &super::rush::Cues {
         &self.cues.rush
     }
@@ -386,6 +393,7 @@ pub(super) fn build(app: &mut App) {
             super::horns::cue,
             super::sting::cue,
             super::rush::cue,
+            super::hiss::cue,
         )
             .after(bevy::transform::TransformSystems::Propagate),
     );
@@ -821,6 +829,7 @@ pub(super) struct EffectsVoice {
     horns: super::horns::HornsVoice,
     sting: super::sting::StingVoice,
     rush: super::rush::RushVoice,
+    hiss: super::hiss::HissVoice,
     seed: u32,
 }
 
@@ -937,6 +946,7 @@ impl EffectsVoice {
             horns: super::horns::HornsVoice::new(),
             sting: super::sting::StingVoice::new(&cues.stings),
             rush: super::rush::RushVoice::new(),
+            hiss: super::hiss::HissVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
             cabin_shape: super::paths::CabinShape::DEFAULT,
@@ -1274,6 +1284,9 @@ impl EffectsVoice {
         let (rush_left, rush_right) = self.rush.frame(&self.cues.rush);
         left += rush_left;
         right += rush_right;
+        let (hiss_left, hiss_right) = self.hiss.frame(&self.cues.hiss);
+        left += hiss_left;
+        right += hiss_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
         // the race's, heard as it is, and the relay is in the cabin (it's only heard

@@ -19,6 +19,10 @@
 //! - **Traffic**: near motorways and main roads, the distant hum of their traffic, low
 //!   and swelling as the cars come and go. A train near rumbles the same way, louder
 //!   as it goes faster (`TRAIN`), wherever it's louder than the roads.
+//! - **Rain** (the shown weather's, `weather::look::Shown`): a hiss all round with drops
+//!   pattering near; under a roof from the driver's seat it drums on the roof (after the
+//!   cabin: louder and lower than the rain outside comes through); far thunder now and
+//!   then in heavy rain. The birds and crickets fall quiet in it.
 //! - **Church bells** (`bells`): the nearest church within earshot strikes the quarters
 //!   and the hours by the local wall clock (user's decision: not the game's faster one),
 //!   by day.
@@ -98,6 +102,28 @@ const QUIET_NIGHT: f32 = 0.5;
 /// standing (its engine idling).
 const TRAIN: f32 = 1.2;
 const TRAIN_IDLE: f32 = 0.3;
+/// The rain (the shown weather's, 0..1): its hiss on the ground all round at full rain,
+/// grown by this power of the rain, between a high-pass and a low-pass (Hz); drops
+/// pattering near (a second at full rain, how quickly each dies, s; level against the
+/// hiss).
+const RAIN: f32 = 0.05;
+const RAIN_POWER: f32 = 0.7;
+const RAIN_BAND: (f32, f32) = (700.0, 7000.0);
+const PATTER: (f32, f32, f32) = (240.0, 0.004, 0.6);
+/// Rain on the roof, heard from the driver's seat under a roof (after the cabin, so
+/// louder and lower than outside): drops a second at full rain, the roof's two tones
+/// (Hz, Q) and their levels.
+const ROOF: f32 = 5.0;
+const ROOF_DROPS: f32 = 700.0;
+const ROOF_TONES: [(f32, f32, f32); 2] = [(170.0, 2.5, 1.0), (850.0, 4.0, 0.35)];
+/// Thunder, far off, in rain from `THUNDER_FROM` up: a clap every `THUNDER_EVERY` (s) on
+/// average in the heaviest; a rumble rising over the first (s) and dying over the second,
+/// low-passed (Hz), as loud as `THUNDER` at most.
+const THUNDER_FROM: f32 = 0.55;
+const THUNDER_EVERY: f32 = 50.0;
+const RUMBLE: (f32, f32) = (0.6, 4.5);
+const RUMBLE_CUTOFF: f32 = 160.0;
+const THUNDER: f32 = 0.25;
 /// From the driver's seat, what goes into the cabin (it takes out more, the highs most).
 const INSIDE: f32 = 0.5;
 /// How quickly the synth follows its cues (s) and the volume (s).
@@ -117,6 +143,8 @@ pub(super) struct Cues {
     birds: AtomicU32,
     larks: AtomicU32,
     crickets: AtomicU32,
+    /// The rain (0..1).
+    rain: AtomicU32,
     /// The traffic's hum: level (0..1) and pan.
     hum: [AtomicU32; 2],
     /// The nearest church's bells: their level, pan and low-pass's cutoff (Hz).
@@ -146,7 +174,7 @@ impl super::mixer::Words for Gust {
 }
 
 super::mixer::words!(Cues:
-    volume, wind, leaves, birds, larks, crickets, hum, bells, strike, gust
+    volume, wind, leaves, birds, larks, crickets, rain, hum, bells, strike, gust
 );
 
 impl Cues {
@@ -165,6 +193,7 @@ impl Cues {
         store(&self.birds, layers.birds);
         store(&self.larks, layers.larks);
         store(&self.crickets, layers.crickets);
+        store(&self.rain, layers.rain);
         store(&self.hum[0], layers.hum);
     }
 
@@ -413,11 +442,20 @@ pub(super) struct Layers {
     pub birds: f32,
     pub larks: f32,
     pub crickets: f32,
+    /// How hard it rains (the shown weather's).
+    pub rain: f32,
     pub hum: f32,
 }
 
-/// The layers for what's around, as dark as it is (`grade::Darkness`: 0 day, 1 night).
+/// The layers for what's around, as dark as it is (`grade::Darkness`: 0 day, 1 night),
+/// dry.
+#[cfg(test)]
 fn layers(around: &Around, darkness: f32) -> Layers {
+    layers_in(around, darkness, 0.0)
+}
+
+/// `layers` in a rain this hard (0..1): the birds and crickets fall quiet in it.
+fn layers_in(around: &Around, darkness: f32, rain: f32) -> Layers {
     let woods = (around.forest + 0.5 * around.scrub).min(1.0);
     let high = (around.rise / HIGH).clamp(0.0, 1.0);
     let wind = (0.25 + 0.75 * around.open)
@@ -426,18 +464,21 @@ fn layers(around: &Around, darkness: f32) -> Layers {
         * (1.0 + 0.6 * high);
     // Birds in the woods and in the gardens; larks over open fields and meadows.
     // By day; crickets at night, in the grass but not in the woods nor in villages.
-    let day = 1.0 - smoothstep(DUSK, darkness);
+    let rain = rain.clamp(0.0, 1.0);
+    let quiet = 1.0 - smoothstep((0.05, 0.4), rain);
+    let day = (1.0 - smoothstep(DUSK, darkness)) * quiet;
     let night = smoothstep(NIGHT, darkness);
     let birds = (woods + 0.4 * around.built).min(1.0) * day;
     let open = (1.0 - woods) * (1.0 - around.village);
     let larks = (around.field + around.meadow) * open * day;
-    let crickets = (around.meadow + 0.6 * around.field).min(1.0) * open * night;
+    let crickets = (around.meadow + 0.6 * around.field).min(1.0) * open * night * quiet;
     Layers {
         wind: wind.min(1.0),
         leaves: (woods + CROP_RUSTLE * around.crop * (1.0 - woods)).min(1.0),
         birds,
         larks,
         crickets,
+        rain,
         hum: around.road.length().min(1.0) * (1.0 - QUIET_NIGHT * night),
     }
 }
@@ -474,6 +515,7 @@ fn cue(
     terrain: Option<Res<Terrain>>,
     darkness: Option<Res<crate::grade::Darkness>>,
     wind: Option<Res<crate::wind::Wind>>,
+    weather: Option<Res<crate::weather::look::Shown>>,
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     trains: Query<(&GlobalTransform, &crate::rail::show::Shown)>,
@@ -518,7 +560,8 @@ fn cue(
     let heard = heard.get_or_insert(*target);
     heard.approach(target, (dt / SMOOTHING).min(1.0));
     let darkness = darkness.map_or(0.0, |d| d.0);
-    ambience.cues.set(volume, &layers(heard, darkness));
+    let rain = weather.map_or(0.0, |w| w.0.rain);
+    ambience.cues.set(volume, &layers_in(heard, darkness, rain));
     let road = Vec3::new(heard.road.x, 0.0, heard.road.y);
     ambience.cues.set_hum_pan(super::pan(road, camera.right()));
 
@@ -660,6 +703,31 @@ struct Ear {
     low: Smooth,
 }
 
+/// One ear's rain: the hiss's filters and the drop pattering near it.
+#[derive(Clone, Copy, Default)]
+struct RainEar {
+    high: Smooth,
+    low: Smooth,
+    patter: f32,
+}
+
+/// The thunder: a rumble's envelope (rising, then dying), how loud this one is, its
+/// brown noise and low-passes.
+#[derive(Clone, Copy, Default)]
+struct Thunder {
+    envelope: f32,
+    rising: bool,
+    level: f32,
+    brown: f32,
+    low: [Smooth; 2],
+}
+
+impl Thunder {
+    fn idle(&self) -> bool {
+        !self.rising && self.envelope < 1e-4
+    }
+}
+
 /// What the synth heads for, read from the cues once a block.
 #[derive(Clone, Copy)]
 struct Heading {
@@ -720,6 +788,16 @@ pub(super) struct AmbienceVoice {
     /// leaves' filters' shares.
     gains: [f32; 2],
     leaves_shares: (f32, f32),
+    /// The rain: each ear's, the hiss's filters' shares, what a drop's patter keeps a
+    /// sample, the roof's tones, the thunder.
+    rain_ears: [RainEar; 2],
+    rain_shares: (f32, f32),
+    patter_keep: f32,
+    roof: [Resonator; 2],
+    thunder: Thunder,
+    rumble_share: f32,
+    /// The rain's level grown by `RAIN_POWER`, worked out once a block.
+    rain_power: f32,
 }
 
 impl AmbienceVoice {
@@ -768,6 +846,17 @@ impl AmbienceVoice {
             heard_rustle: 0.0,
             gains: [1.0; 2],
             leaves_shares: (share(LEAVES_BAND.0), share(LEAVES_BAND.1)),
+            rain_ears: [RainEar::default(); 2],
+            rain_shares: (share(RAIN_BAND.0), share(RAIN_BAND.1)),
+            patter_keep: (-1.0 / (PATTER.1 * SAMPLE_RATE as f32)).exp(),
+            roof: ROOF_TONES.map(|(frequency, q, _)| {
+                let mut tone = Resonator::default();
+                tone.tune(frequency, q);
+                tone
+            }),
+            thunder: Thunder::default(),
+            rumble_share: share(RUMBLE_CUTOFF),
+            rain_power: 0.0,
         };
         voice.tune();
         voice
@@ -808,6 +897,7 @@ impl AmbienceVoice {
                 birds: layer(&cues.birds),
                 larks: layer(&cues.larks),
                 crickets: layer(&cues.crickets),
+                rain: layer(&cues.rain),
                 hum: layer(&cues.hum[0]),
             },
             hum_pan: read(&cues.hum[1]).clamp(-1.0, 1.0),
@@ -861,6 +951,13 @@ impl AmbienceVoice {
         if self.heard.wind > 1e-4 {
             self.tune();
         }
+        self.rain_power = self.heard.rain.max(0.0).powf(RAIN_POWER);
+        // Thunder now and then in heavy rain, the harder the more often.
+        let heavy = ((self.heard.rain - THUNDER_FROM) / (1.0 - THUNDER_FROM)).clamp(0.0, 1.0);
+        if heavy > 0.0 && self.thunder.idle() && self.rng.uniform() < heavy * step / THUNDER_EVERY {
+            self.thunder.rising = true;
+            self.thunder.level = self.rng.between(0.3, 1.0);
+        }
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -886,6 +983,7 @@ impl AmbienceVoice {
             (&mut heard.birds, to.layers.birds),
             (&mut heard.larks, to.layers.larks),
             (&mut heard.crickets, to.layers.crickets),
+            (&mut heard.rain, to.layers.rain),
             (&mut heard.hum, to.layers.hum),
             (&mut self.hum_pan, to.hum_pan),
             (&mut self.bell.0, to.bell.0),
@@ -955,6 +1053,45 @@ impl AmbienceVoice {
             let noise = self.hum_low[1].process(noise, self.hum_share);
             place(&mut out, HUM * heard.hum * swell * noise, self.hum_pan);
         }
+        // The rain all round: a hiss, drops pattering near.
+        let rain = heard.rain;
+        if rain > 1e-4 {
+            let level = RAIN * self.rain_power;
+            let chance = rain * PATTER.0 / rate;
+            let (high, low) = self.rain_shares;
+            for (ear, out) in (0..2).zip(&mut out) {
+                let white = self.rng.noise();
+                if self.rng.uniform() < chance {
+                    self.rain_ears[ear].patter = self.rng.between(0.3, 1.0);
+                }
+                let ear = &mut self.rain_ears[ear];
+                let bright = white - ear.high.process(white, high);
+                let hiss = ear.low.process(bright, low);
+                ear.patter *= self.patter_keep;
+                let drop = ear.patter * white;
+                *out += level * (3.0 * hiss + PATTER.2 * drop);
+            }
+        }
+        // Thunder far off: a low rumble rising and dying.
+        if !self.thunder.idle() {
+            let thunder = &mut self.thunder;
+            if thunder.rising {
+                thunder.envelope += dt / RUMBLE.0;
+                if thunder.envelope >= 1.0 {
+                    thunder.rising = false;
+                }
+            } else {
+                thunder.envelope *= 1.0 - dt / RUMBLE.1;
+            }
+            let white = self.rng.noise();
+            thunder.brown = 0.995 * thunder.brown + 0.1 * white;
+            let low = self.rumble_share;
+            let rumble = thunder.low[0].process(thunder.brown, low);
+            let rumble = thunder.low[1].process(rumble, low);
+            let sample = THUNDER * thunder.level * thunder.envelope * 4.0 * rumble;
+            out[0] += sample;
+            out[1] += sample;
+        }
         // The bells, from the church.
         if self.ringing {
             let dull = to.bell.2;
@@ -971,7 +1108,20 @@ impl AmbienceVoice {
         let fade = self.inside * self.inside * (3.0 - 2.0 * self.inside);
         let through = 1.0 - (1.0 - INSIDE) * fade;
         let heard = (through * out[0], through * out[1]);
-        let (left, right) = self.cabin.process(heard, to.inside, &to.shape);
+        let (mut left, mut right) = self.cabin.process(heard, to.inside, &to.shape);
+        // Under a roof, the rain drums on it: heard inside, after the cabin.
+        let roofed = fade * to.shape.enclosed;
+        if rain > 1e-4 && roofed > 1e-3 {
+            let mut hit = 0.0;
+            if self.rng.uniform() < rain * ROOF_DROPS / rate {
+                hit = self.rng.between(0.2, 1.0);
+            }
+            let [low, high] = &mut self.roof;
+            let drum = ROOF_TONES[0].2 * low.process(hit) + ROOF_TONES[1].2 * high.process(hit);
+            let sample = ROOF * roofed * self.rain_power * drum;
+            left += sample;
+            right += sample;
+        }
         let volume = self.volume;
         (
             super::paths::limit(volume * left),
@@ -993,6 +1143,7 @@ pub(super) fn town_voice() -> impl FnMut() -> (f32, f32) {
             birds: 0.3,
             larks: 0.0,
             crickets: 0.0,
+            rain: 0.0,
             hum: 0.8,
         },
     );
@@ -1239,6 +1390,31 @@ mod tests {
             (-16.0..-9.0).contains(&wind) && birds < wind,
             "{wind} {birds}"
         );
+    }
+
+    #[test]
+    fn rain_hisses_outside_and_drums_on_the_roof_inside() {
+        let (cues, mut voice) = voice();
+        let level = |voice: &mut AmbienceVoice, rain: f32, inside: bool| {
+            cues.listener
+                .set(inside, super::super::paths::CabinShape::DEFAULT);
+            cues.set(1.0, &Layers { rain, ..default() });
+            run(voice, 2.0);
+            run(voice, 10.0)
+        };
+        let (dry, _, _) = level(&mut voice, 0.0, false);
+        let (drizzle, _, _) = level(&mut voice, 0.1, false);
+        let (heavy, peak, _) = level(&mut voice, 1.0, false);
+        let (roof, _, _) = level(&mut voice, 1.0, true);
+        println!("rain: drizzle {drizzle:.4}, heavy {heavy:.4} (peak {peak:.3}), roof {roof:.4}");
+        assert!(dry < 1e-6, "{dry}");
+        assert!(drizzle > 0.002 && drizzle < heavy, "{drizzle} {heavy}");
+        assert!(heavy > 0.01 && heavy < 0.1 && peak < 0.6, "{heavy} {peak}");
+        // Under the roof it's louder than the rain outside comes through.
+        assert!(roof > 0.5 * heavy, "{roof} {heavy}");
+        // Birds fall quiet in the rain.
+        assert!(layers(&open_field(), 0.0).larks > 0.0);
+        assert_eq!(layers_in(&open_field(), 0.0, 1.0).larks, 0.0);
     }
 
     #[test]
@@ -1503,6 +1679,7 @@ mod tests {
             birds: 1.0,
             larks: 1.0,
             crickets: 1.0,
+            rain: 1.0,
             hum: 1.0,
         };
         cues.set(1.0, &all);

@@ -49,6 +49,7 @@ mod approx;
 pub mod effects;
 mod flats;
 mod heli;
+mod hiss;
 mod horns;
 mod mixer;
 mod output;
