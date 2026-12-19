@@ -159,8 +159,17 @@ per part). What they don't say, or what is easy to get wrong:
     (`pieces.whole(name)`, the Bothy's rear wiper) is drawn on the right (+X).
   - A closed `strip`'s sharp corners leave spikes: make each edge its own strip.
 - **The game draws the interior** (seats, dashboard, steering wheel, roof lining:
-  `mechanicals.rs`, `cockpit.rs`); a model has none of it. What that asks of the
-  chassis:
+  `mechanicals.rs`, `cockpit.rs`); a model has none of it. The dashboard is one for
+  every car: a block across the cabin, a binnacle and a hood round the standard slot
+  (`cockpit::SLOT`, `cluster::SLOT_WIDTH` by `SLOT_HEIGHT`) every instrument cluster
+  fits (a part: "Instrument clusters" in `src/catalogue/CLAUDE.md`), so a car's model
+  needs nothing for it. `cockpit.rs` draws the fitted cluster from its look when it's
+  fitted (again when another is: the car isn't respawned for it): built meshes, the
+  numerals a small stroke font of its own (no text rendering in the scene), the needles
+  posed by transform and the lit arrows shown by visibility (`set_if_neq`), no material
+  written while driving. From the seat the steering wheel's hub hides the slot's middle
+  below the dials' centres: a look's arrows go between the dials' tops (or beside
+  them). What that asks of the chassis:
   - The `eye` must sit far enough behind the windscreen's base that the dash (from
     `DASH_REACH` ahead of the eye, 0.35 m deep, 0.17–0.27 m below it) stays inside the
     body. Nothing of the game's interior may come nearer the eye than `DASH_REACH`

@@ -27,6 +27,10 @@ settled with the user.
   is thinned past it, a little coarser ("Tire smoke and dirt" in the `visuals` skill).
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
+- Instrument clusters (Claude's choices): one required slot on every shell, the
+  Skerry's too; weighing nothing; car workshops sell every cluster, tuning shops none;
+  trade value 180 €; the speedometer's top the first 20 km/h at or above the top speed;
+  the Corwin's chrome twin-dial look and the standard one ("Instrument clusters").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
   ones' name tags are green ("Infected").
 - Infected's sting: its sound and level by ear (a falling tritone stab over a thump,
@@ -787,6 +791,12 @@ Never measured:
   braking on the rears (`balance_by_speed`).
 
 ## Ideas and wishes
+
+- A programmable digital instrument cluster to buy as a replacement (user's idea, for
+  later): another `cluster::Look` variant, its scales or layout set at a shop
+  ("Instrument clusters").
+- Every car's own instrument cluster design as its model is remade (all but the Corwin
+  have the standard one; "Instrument clusters").
 
 - A WebGPU web build beside the WebGL 2 one (user's idea, for when Firefox and Chrome on
   Linux ship WebGPU by default): bevy's main path (storage buffers, few mesh slabs), the

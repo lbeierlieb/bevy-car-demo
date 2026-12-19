@@ -17,6 +17,13 @@ must bake maps for a few seconds later).
   Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin, 7 Skerry, 8 Linnet,
   9 Pipit.
   (`TRIM`'s second number is the engine: an automatic trim isn't reachable that way.)
+- The instrument cluster (see "Instrument clusters" in `src/catalogue/CLAUDE.md`): the
+  cockpit recipe with `LOOK=0,-12` and keys `cw` (revving in neutral: the rev counter's
+  needle moves); an indicator arrow lit: `STEP=0.05 TAPS="Period@40"` (right; `Comma`
+  left) with `ALSO="110;112;114;116;118"`, and pick a frame it's lit in (8 of each 14).
+  Another engine with the car's old cluster (the red band stale, the needle at the
+  stop): `TRIM=6,0 FITIDS="corwin.engine-mounts.h-series,engine.h50,ecu.h50"
+  KEYSHELD=80,141`, 140 frames, keys `cw`.
 - The cockpit far from the origin (the motorway, where layered parts flicker first, see
   `tools/models/CLAUDE.md`): without `PARKED`, `TRIM=1,0 PLACE="11023,-8900,70;11023,-8900,95"
   LOOK=0,-25 KEYSHELD=100,141`, 140 frames, keys `c` (placed twice: once alone it can

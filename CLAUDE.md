@@ -97,7 +97,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 
 | Topic | Note | Flat `src/` files it covers |
 |---|---|---|
-| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs` |
+| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`, `cluster.rs` |
 | Cars | `src/physics/CLAUDE.md` | `car.rs`, `wheels.rs`, `obstacles.rs` |
 | Engine model | `src/physics/engine/CLAUDE.md` | `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs` |
 | Handling | `src/sim/CLAUDE.md` | |

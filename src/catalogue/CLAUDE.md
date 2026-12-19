@@ -466,6 +466,40 @@ are assumptions.
   is the def's default), so the fixtures stay as they were.
 - The valving comes from the damper's kit (the axle's first damper's), not the springs'.
 
+## Instrument clusters
+
+User's decisions: the cockpit's cluster is a part; one standard size and mounting, so any
+cluster fits any car; it reads the car's standard signals (rpm, road speed, the
+indicators) whatever the engine; it shows only the rev counter, the speedometer and the
+indicator arrows (the HUD has the rest); km/h only; its scales are its own: the factory
+one matches its trim, and an engine swapped in keeps it (a stale red band, the needle
+stopping at the scale's end); a look per car, trims with other scales other parts of it;
+the Corwin a late-sixties design of its own, the other cars a plain standard one until
+they're remade; the HUD stays neutral (`hud.rs` reads the engine, never the cluster).
+A programmable digital cluster is for later (the backlog).
+- `cluster.rs`: `Cluster` (`Does::Cluster`, on the wire in `catalogue/wire.rs`): the
+  speedometer's top, the rev counter's top and the red band's start, and its `Look`
+  (an enum: `Look::Dials` now, a digital one would be another variant), drawn by
+  `cockpit.rs` (see "The game draws the interior" in `tools/models/CLAUDE.md`).
+  `Cluster::of` finds the fitted one; its readings stop at the scale's ends.
+- `Kind::Cluster` in a required slot, the shell's last (every chassis', the Skerry's
+  too), no mount. Car workshops fit it (the slot's default trades) and sell every
+  cluster (`cluster.*`); tuning shops none. Weighs nothing (in the dashboard's mass, as
+  the bushings' in the arms), so no factory car changed by a bit.
+- Designs are data next to the trims (`catalogue/chassis.rs`): `ClusterDesign` (slug,
+  name, `Dials`), the car's `chassis::Car::cluster`. A remade car gets its own design
+  there. The parts are made per design and scales the trims have
+  (`catalogue::items::factory_cluster`, ids `cluster.<design>.<speedo>-<revs>-<red>`;
+  trims alike share one).
+- **The scales** (`factory_clusters_read_their_trims`, which measures every trim's top
+  speed): `TrimSpec::speedo` is the first 20 km/h at or above the trim's top speed (a
+  change that moves a top speed across one fails the test: set the trim's new value);
+  the rev counter's top and the red band follow from the factory engine's redline
+  (`cluster::rev_top`, `cluster::red_from`).
+- Saved cars from before it: the empty required slot gets the factory cluster of the
+  chassis' trim nearest the car (`Cluster::factory_for`: its engine version first, then
+  the most parts on the shell alike; `fill_slots_in`).
+
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock

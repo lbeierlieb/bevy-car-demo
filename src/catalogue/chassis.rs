@@ -973,7 +973,7 @@ fn harlow() -> Car {
 /// The Corwin's: a late-sixties fastback's, our own. Two big round dials side by side,
 /// the speedometer on the left, in wide chrome bezels on a dark panel; black faces, white
 /// needles with counterweight tails and chrome hub caps, white ticks with half-steps, a
-/// red band; the two green arrows low between the dials.
+/// red band; the two green arrows between the dials' tops.
 fn corwin_cluster() -> ClusterDesign {
     ClusterDesign {
         slug: "chrome-twin",
@@ -989,7 +989,7 @@ fn corwin_cluster() -> ClusterDesign {
             minor_ticks: true,
             needle_width: 0.0025,
             needle_tail: 0.25,
-            arrows: [0.01, -0.045],
+            arrows: [0.01, 0.046],
             arrow_size: 0.01,
             panel: [30, 27, 25],
             bezel: [218, 220, 224],
