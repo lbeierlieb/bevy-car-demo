@@ -124,7 +124,9 @@ the strip; recipes in `recipes.md`, "Drag races").
 - Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
   `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
   into the first slot of their kind (manifold first; fills every mount; a fender goes on
-  both sides, e.g. `corwin.fender.wide`), as a shop does;
+  both sides, e.g. `corwin.fender.wide`; an engine whole by its assembly's id, after
+  the mounts for its family: `corwin.engine-mounts.h-series,engine.h50,ecu.h50`), as a
+  shop does;
   a part put in comes empty, so list what goes on it after it (a manifold, then
   `lambda-sensor.narrowband`; an intake manifold, then `injectors.<code>`, the
   throttle body, then the filter), or the car doesn't resolve and the shot panics;

@@ -905,10 +905,18 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     }
     let ids = list("FITIDS");
     for id in ids.split(',').filter(|id| !id.is_empty()) {
-        let def = (catalogue.defs.iter())
-            .position(|d| d.id == id)
-            .unwrap_or_else(|| panic!("no part {id}"));
-        let mut part = Item::new(catalogue, def, paint);
+        // An engine whole by its assembly's id ("engine.h50", after the mounts for its
+        // family: "corwin.engine-mounts.h-series").
+        let assembly = (catalogue.assemblies.iter()).find(|assembly| assembly.id == id);
+        let mut part = match assembly {
+            Some(assembly) => assembly.item.clone(),
+            None => {
+                let def = (catalogue.defs.iter())
+                    .position(|d| d.id == id)
+                    .unwrap_or_else(|| panic!("no part {id}"));
+                Item::new(catalogue, def, paint)
+            }
+        };
         if let (Ok(angle), Some(knob)) = (std::env::var("WING"), part.knobs.first_mut()) {
             *knob = angle.parse().unwrap();
         }
