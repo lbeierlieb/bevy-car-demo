@@ -794,12 +794,6 @@ Never measured:
   Most of the per-draw overhead would go (Firefox's WebGL thread); check first which
   browsers and machines have WebGPU without flags.
 
-- Car models more polished and closer to the real cars' shapes (user's wish, not urgent):
-  each body one continuous surface in `tools/models/car.py` (no gaps at the pillars, even
-  faces), mesh checks in the build, hard points and sections measured from references
-  with a silhouette overlay check; lamps, grilles and bumpers stay our own. A pilot on
-  one car first.
-
 - The Shrike: rear-wheel steering (user's decision: left out for now); direct injection
   (the TT's torque, as the D23T's and T16T's); a full race trim without sound deadening
   (user's idea).
