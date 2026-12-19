@@ -552,7 +552,9 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   out. A deck never reaches a junction (a node shared with another road, path or rail,
   but for a plain continuation): where it would cover one or end within `MIN_GROUND` of
   one, and for a path over a path, there's no deck, and the road is kept out of the tie
-  with the lower way instead (`roads::profiles`' `apart`), each on its own lidar. Culverts
+  with the lower way instead (`roads::profiles`' `apart`), each on its own lidar; but a
+  path's tunnel under a road for cars that gets no deck is left out (`unbridged`; user's
+  decision for the one at (2232, 4293), whose cutting bent the road above). Culverts
   are never lower ways. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`,
   `a_deck_stops_short_of_a_junction`, Gerach's
   `the_motorway_keeps_its_level_over_what_passes_under`,

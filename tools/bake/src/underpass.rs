@@ -32,6 +32,12 @@
 //!   Only a dead end or a continuation is run on to, so a whole way is a deck only when
 //!   both its ends are one of those. A path over a path gets no deck either, likewise
 //!   (a foot bridge, parapets and all, for a footpath's underpass is out of scale).
+//! - **A path's tunnel no deck can go over is left out**: where a road for cars crosses
+//!   it with no deck (a junction near), the road above was still bent and cut by the
+//!   path's cutting under it (user's decision: the one under the B 279 at (2232, 4293)
+//!   goes; the rule is ours). A path's underpass isn't for cars, so it goes (`unbridged`
+//!   in `main.rs`, found before anything is laid: no deck over it elsewhere either; the
+//!   path's ways either side stay, ending at its ends).
 //! - **Culverts** (waterways in a tunnel) are never lower ways: roads aren't tied to
 //!   waterways anyway, and the stream runs on under them.
 
@@ -165,6 +171,18 @@ impl Lower {
             lo,
             hi,
         })
+    }
+}
+
+impl Lower {
+    /// The way's id.
+    pub fn way(&self) -> i64 {
+        self.way
+    }
+
+    /// A path (not a rail) in a tunnel.
+    pub fn path_in_tunnel(&self) -> bool {
+        self.path && self.tunnel
     }
 }
 

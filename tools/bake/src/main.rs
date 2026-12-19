@@ -1309,6 +1309,57 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             junctions.add(id, &w.refs);
         }
     }
+    // Paths' tunnels under a road for cars that gets no deck over them there (a junction
+    // near) are left out (`underpass.rs`): found before anything is laid, so nothing is
+    // decked over them elsewhere either.
+    let unbridged: std::collections::BTreeSet<i64> = {
+        let mut found = std::collections::BTreeSet::new();
+        for (&id, w) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
+            let tags = &w.meta.tags;
+            let Some((kind, width, path)) = road_style(tags) else {
+                continue;
+            };
+            if path
+                || kind == RoadKind::Water
+                || tags.get("bridge").is_some_and(|b| b != "no")
+                || underpass::tunnel(tags)
+            {
+                continue;
+            }
+            let mapped: Vec<(i64, Point)> = (w.refs.iter())
+                .filter_map(|r| {
+                    let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
+                    Some((*r, frame.to_local(node.lat, node.lon)))
+                })
+                .collect();
+            if mapped.len() < 2 {
+                continue;
+            }
+            let road = Road::new(kind, width, false, &mapped);
+            let facts = roads::Facts::of(tags);
+            let right = match facts.oneway {
+                _ if motorway::carriageway(tags).is_none() => 0.0,
+                2 => -(width / 2.0 - motorway::STRIP - motorway::FIRST_LANE),
+                _ => width / 2.0 - motorway::STRIP - motorway::FIRST_LANE,
+            };
+            let nodes = w.refs.iter().copied().collect();
+            let at = junctions.of(id, &w.refs);
+            let layer = underpass::layer(tags);
+            let (_, apart) = underpass::spans(&road, id, layer, &nodes, &at, right, &lowers);
+            for lower in apart {
+                if (lowers.iter()).any(|l| l.way() == lower && l.path_in_tunnel()) {
+                    found.insert(lower);
+                }
+            }
+        }
+        found
+    };
+    let lowers: Vec<underpass::Lower> = (lowers.into_iter())
+        .filter(|l| !unbridged.contains(&l.way()))
+        .collect();
+    if !unbridged.is_empty() {
+        println!("Paths' tunnels left out (no deck over them): {unbridged:?}");
+    }
     let mut overpasses: Vec<(i64, Point)> = Vec::new();
     // The (upper, lower) ways not tied where one crosses the other with no deck between
     // (a junction near, or a path over a path: `underpass.rs`).
@@ -1396,7 +1447,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             // steps), longer ones are left out (over rivers, beside tracks on the banks
             // their decks couldn't clear). Their tunnels lie on the ground, what's over
             // them a bridge (`underpass.rs`), but for real tunnels (longer than
-            // `UNDERPASS`), left out. A rail's bridge is a bridge.
+            // `UNDERPASS`) and those no deck can go over (`unbridged`), left out. A rail's
+            // bridge is a bridge.
             let over = kind != RoadKind::Water && !bridge && !underpass::tunnel(tags);
             let (bridge, tunnel, width) = if path && kind != RoadKind::Ballast {
                 let length: f64 = (refs.windows(2))
@@ -1409,7 +1461,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 if bridge && crosses(&points, &under_foot_bridges) {
                     foot_bridges.push(id);
                     (true, false, width.max(FOOT_BRIDGE_WIDTH))
-                } else if bridge && length > PATH_BRIDGE || tunnel && length > underpass::UNDERPASS
+                } else if bridge && length > PATH_BRIDGE
+                    || tunnel && length > underpass::UNDERPASS
+                    || unbridged.contains(&id)
                 {
                     continue;
                 } else {
