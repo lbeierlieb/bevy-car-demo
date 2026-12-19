@@ -1219,7 +1219,6 @@ mod tests {
             ("aldine", 0xeff83a003039b2a0),
             ("bothy", 0x8fdea3174e7bad69),
             ("harlow", 0x0e7516361150ea23),
-            ("corwin", 0x3b7d4280594d5ecd),
             ("linnet", 0xf0b6bf8e7621712a),
             ("skerry", 0xf4e3bacb41191dff),
             ("pipit", 0xf4e6b48ad6e47eba),
@@ -1390,6 +1389,56 @@ mod tests {
         let cut = [Head, TailBrake, CutReverse];
         let edges = [CutFrontLeft, CutFrontRight, CutRearLeft, CutRearRight];
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
+    }
+
+    /// The Corwin (the blueprint) marks each lamp's job: round head lamps, fog lamps and
+    /// amber indicators in front, red tail-and-turn lamps and reverse lamps behind, on
+    /// both sides; the beams and reverse lights from them; nothing cut.
+    #[test]
+    fn the_corwins_lamps_are_where_its_model_puts_them() {
+        let (_, text) = (crate::catalogue::models::all())
+            .find(|(name, _)| *name == "corwin")
+            .unwrap();
+        let model = Model::parse(text).unwrap();
+        assert!(model.marks_lamps());
+        let lamps = model.lamps();
+        use Lens::*;
+        let kinds: Vec<Lens> = lamps.lenses.iter().map(|l| l.0).collect();
+        assert_eq!(
+            kinds,
+            [
+                Head,
+                Reverse,
+                IndicatorLeft,
+                IndicatorRight,
+                TailTurnLeft,
+                TailTurnRight,
+                Fog
+            ]
+        );
+        for (lens, front, side) in [
+            (IndicatorLeft, true, -1.0),
+            (IndicatorRight, true, 1.0),
+            (TailTurnLeft, false, -1.0),
+            (TailTurnRight, false, 1.0),
+        ] {
+            let ts = triangles_of(&lamps, lens);
+            assert!(!ts.is_empty(), "{lens:?}");
+            for v in ts.iter().flatten() {
+                assert!(v.x * side > 0.0, "{lens:?} on its side: {v}");
+                assert_eq!(v.z < 0.0, front, "{lens:?} at its end: {v}");
+            }
+        }
+        assert_eq!(lamps.heads.len(), 2);
+        assert!(lamps.heads.iter().all(|c| c.z < -1.0), "{:?}", lamps.heads);
+        assert!(lamps.heads[0].x < 0.0 && lamps.heads[1].x > 0.0);
+        assert_eq!(lamps.reversing.len(), 2);
+        assert!(
+            lamps.reversing.iter().all(|c| c.z > 1.0),
+            "{:?}",
+            lamps.reversing
+        );
+        assert!(lamps.reversing[0].x < 0.0 && lamps.reversing[1].x > 0.0);
     }
 
     #[test]

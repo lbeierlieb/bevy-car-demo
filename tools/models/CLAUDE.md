@@ -97,7 +97,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
-`corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its grille a real
+`corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
 recess), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
@@ -226,8 +226,8 @@ per part). What they don't say, or what is easy to get wrong:
   Any number of pieces per kind, on any piece (a lens is drawn whether or not its piece
   is fitted). A lamp's side is its triangles' centres', so a lens across the middle (a
   third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
-  lens a `Dark` or `Metal` housing under it (lifted less).
-  - Models with none of these tones (the older ones, until remade) mark only `Lamp`
+  lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does.
+  - Models with none of these tones (all but the Corwin, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;

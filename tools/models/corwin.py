@@ -582,22 +582,29 @@ def decals(pieces):
         paint("Shell", strip([(-a, z0 + 0.012), (-a, z1 - 0.012)], 0.008), FRONT, "Trim", 0.006, 0.25)
     paint("Shell", [(0.0, zm + 0.04), (-0.065, zm), (0.0, zm - 0.04)], FRONT, "Metal", 0.008, 0.25)
     paint("Shell", [(0.0, zm + 0.024), (-0.04, zm), (0.0, zm - 0.024)], FRONT, "Dark", 0.010, 0.25)
+    # The lamps, each lens in the tone of its job (see "Lamps" in CLAUDE.md).
     # The head lamps: round, in bright rings, on the pods either side of the opening.
     lamp = (-0.636, 0.680)
     paint("Shell", circle(*lamp, 0.088), FRONT, "Metal", 0.004, 0.25)
-    paint("Shell", circle(*lamp, 0.073), FRONT, "Lamp", 0.007, 0.25)
-    # Small round side lamps in the valance.
-    paint("FrontBumper", circle(-0.60, 0.385, 0.030, 12), FRONT, "Trim", 0.004, 0.25)
-    paint("FrontBumper", circle(-0.60, 0.385, 0.022, 12), FRONT, "Metal", 0.007, 0.25)
+    paint("Shell", circle(*lamp, 0.073), FRONT, "HeadLamp", 0.007, 0.25)
+    # Fog lamps at the grille's outer ends, small and round in bright rings, over its bars.
+    fog = (-0.405, 0.686)
+    paint("Shell", circle(*fog, 0.046), FRONT, "Metal", 0.008, 0.25)
+    paint("Shell", circle(*fog, 0.036), FRONT, "FogLamp", 0.011, 0.25)
+    # The indicators: amber oblongs in bright bezels in the valance, under the bumper.
+    paint("FrontBumper", oblong(-0.58, 0.39, 0.15, 0.058), FRONT, "Metal", 0.004, 0.25)
+    paint("FrontBumper", oblong(-0.58, 0.39, 0.13, 0.042), FRONT, "Indicator", 0.007, 0.25)
 
-    # The tail: one long lamp each side in a bright bezel, split by two bright bars; the
-    # plate's recess in the middle.
-    for tone, grow, lift in (("Metal", 0.012, 0.004), ("TailLamp", 0.0, 0.007)):
+    # The tail: one long lamp each side in a bright bezel, split by two bright bars, red
+    # for tail, brake and indicator alike (flashing red, as American cars of the time
+    # had them); round reverse lamps between it and the plate's recess in the middle.
+    for tone, grow, lift in (("Metal", 0.012, 0.004), ("TailTurn", 0.0, 0.007)):
         paint("Shell", oblong(0.545, 0.70, 0.27 + 2 * grow, 0.095 + 2 * grow), REAR, tone, lift, 0.25)
     for a in (0.50, 0.59):
         paint("Shell", strip([(a, 0.657), (a, 0.743)], 0.008), REAR, "Metal", 0.009, 0.25)
     paint("Shell", [(0.0, 0.64), (0.17, 0.64), (0.17, 0.75), (0.0, 0.75)], REAR, "Inside", 0.004, 0.25)
-    paint("Shell", strip([(0.19, 0.70), (0.39, 0.70)], 0.006), REAR, "Metal", 0.004, 0.25)
+    paint("Shell", circle(0.30, 0.70, 0.040), REAR, "Metal", 0.004, 0.25)
+    paint("Shell", circle(0.30, 0.70, 0.031), REAR, "ReverseLamp", 0.007, 0.25)
 
     # The vent wing's post on the door glass, between its frames (bands of the loft).
     door = pieces.mesh("Door.R")
