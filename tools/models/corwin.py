@@ -15,8 +15,9 @@ to the tail. Every ring has the same points, each with its own rule:
     5-11   the side: the sill, the rocker, the lower line, the cove's two edges, the
            crease, a narrow band over it (the crease's crisp edge)
     12     the shoulder: the crisp edge of the fenders' and quarters' tops
-    13-20  the top: the glass's foot, its top, the roof's rail, the windscreen's and rear
-           glass's edges, on to the middle
+    13-23  the top: the side glass's foot, its frame's inner edges (two), its top, the
+           roof's rail (the windscreen's edge), the windscreen frame's inner edge, the
+           rear glass's edge, on to the middle
 
 The ends are the same loft: the rings shrink to a line across the car (the bonnet's
 leading edge, the tail panel's foot), top and bottom meeting, so the leaning face is the
@@ -26,6 +27,14 @@ the face's middle points sit back between two doubled stations and a doubled rin
 so its walls are square. The bumpers are solid chrome blades standing off the body; the
 cuts between pieces lie under them, on flat faces or along crisp edges, so no piece's
 edge crosses a rounded corner.
+
+The loft is one welded skin (`car.loft`'s `weld`, see "Welded skins" in `car.py`): the
+glass, the A pillar, the window frames and every piece meet on shared corners, and the
+insides are welded too, so no light shows through from the cabin. The window frames are
+bands of the loft, not decals: ring points on their inner edges (`frames`; where there's
+no frame they lie on the glass's edge, and the band is left out) and stations at their
+ends (`FRAME_ENDS`). Decals are only details lifted off it (lamps, grille, shut lines,
+louvres, the vent post).
 
 Edges meant to be crisp meet at more than `SMOOTH` (`car.SMOOTH_ANGLE`), soft ones at
 well under: the game shades it smooth at that angle (the file's "smooth" line), and its
@@ -139,8 +148,16 @@ clamp, lerp, strip = car.clamp, car.lerp, car.strip
 
 # Ring points.
 G_IN, G_OUT, EDGE, WELL, SILL, TURN, ROCKER, LOWER, COVE0, COVE1, CREASE_P, CREASE_TOP, SHOULDER = range(1, 14)
-FOOT, GTOP, RAIL, GLASS = 14, 15, 16, 17  # the glass's foot and top, the screen's edge, the rear glass's edge
-MID = 21
+# The side glass's foot, its frame's inner edges (foot, top), its top; the roof's rail (the
+# windscreen's edge), the windscreen frame's inner edge; the rear glass's edge.
+FOOT, FOOT_RIM, TOP_RIM, GTOP, RAIL, SCREEN_RIM, GLASS = range(14, 21)
+MID = 24
+
+# The window frames (chrome, bands of the loft): their width across, and at their ends.
+FRAME = 0.016  # the door glass's frame at its foot and top, the windscreen's at its sides
+FRAME_FRONT, FRAME_REAR = 0.016, 0.022  # the door glass's frame at its front and rear
+SCREEN_FRAME = 0.018  # the windscreen's frame at its foot and top (along the car)
+FRAME_ENDS = [DOOR[0] + FRAME_FRONT, DOOR[1] - FRAME_REAR, SCREEN[0] + SCREEN_FRAME, SCREEN[1] - SCREEN_FRAME]
 
 
 def smooth(t):
@@ -268,6 +285,33 @@ def top_points(s):
     return points
 
 
+def framed(top):
+    """The top's points (`top_points`) with the frames' (placed by `frames`) put in."""
+    foot, gtop, rail = top[0], top[1], top[2]
+    return [foot, foot, gtop, gtop, rail, rail] + top[3:]
+
+
+def frames(s, points):
+    """The frames' inner edges at station s, on the straight between the glass's edges: a
+    frame's width in from each edge, or on the edge itself where the glass has no frame
+    (the band left out)."""
+    def inset(p, q, width, most):
+        """The point `width` from p towards q (at most `most` of the way)."""
+        (_, a0, z0), (_, a1, z1) = p, q
+        t = min(width / max(math.hypot(a1 - a0, z1 - z0), 1e-9), most)
+        return tuple(lerp(u, v, t) for u, v in zip(p, q))
+
+    out = list(points)
+    foot, top = points[FOOT], points[GTOP]
+    if DOOR[0] - 1e-9 <= s <= DOOR[1] + 1e-9:
+        out[FOOT_RIM], out[TOP_RIM] = inset(foot, top, FRAME, 0.45), inset(top, foot, FRAME, 0.45)
+    else:
+        out[FOOT_RIM], out[TOP_RIM] = foot, top
+    rail, glass = points[RAIL], points[GLASS]
+    out[SCREEN_RIM] = inset(rail, glass, FRAME, 0.8) if SCREEN[0] - 1e-9 <= s <= SCREEN[1] + 1e-9 else rail
+    return out
+
+
 def ring(s):
     """The right half's section at station s: (x, a, z) from the floor's middle round the
     side to the top's middle."""
@@ -306,7 +350,7 @@ def ring(s):
     # The floor a shallow V, so its halves never merge into faces across the middle.
     keel = lo - 0.006 * fade(s) * clamp((lo - 0.1) / 0.05) * clamp((s - X0) / 0.01)
     points = [(0.0, keel), (g, lo), (g, lo)] + low[:2] + fixed + [(a_s, z_s)]
-    points += [(a, max(z, lo)) for a, z in top_points(s)]
+    points += framed([(a, max(z, lo)) for a, z in top_points(s)])
     if s < 0.2:
         points = nose(s, points)
     out = []
@@ -315,7 +359,7 @@ def ring(s):
         if i <= G_IN and S_A + EPS / 2 < s < S_B - EPS / 2:
             x += RECESS
         out.append((x, a, z))
-    return out
+    return frames(s, out)
 
 
 def outline_half(s):
@@ -366,7 +410,7 @@ def stations():
     xs += [lerp(*SCREEN, i / 4) for i in range(5)]
     xs += [2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, DOOR[1], 3.0]
     xs += [lerp(*REAR_GLASS, i / 6) for i in range(7)] + [GLASS_FOOT]
-    xs += list(LOUVRES) + list(SCOOP) + [2.96]
+    xs += list(LOUVRES) + list(SCOOP) + [2.96] + FRAME_ENDS
     xs += [4.15, 4.3, 4.42, 4.49, 4.515, TAIL_TOP, PANEL, 4.54, 4.56, 4.575, X1]
     for axle in (0, 1):
         r = RADIUS[axle] + ARCH_CLEARANCE
@@ -400,10 +444,14 @@ def classify(k, xm):
         return ("FrontBumper" if front else "RearBumper"), "Paint", "Inside"
     inside = "Trim" if cabin else "Inside"
     door = "Door.R" if DOOR[0] <= xm < DOOR[1] else None
-    if k == FOOT and SCREEN[0] <= xm < DOOR[1]:
-        return (door or "Shell"), "Glass", None
+    if FOOT <= k < GTOP and SCREEN[0] <= xm < DOOR[1]:
+        if not door:
+            return "Shell", "Paint", "Trim"  # the A pillar's foot, ahead of the glass's point
+        rim = k != FOOT_RIM or xm < FRAME_ENDS[0] or xm > FRAME_ENDS[1]
+        return (door, "Metal", "Trim") if rim else (door, "Glass", None)
     if k >= RAIL and SCREEN[0] <= xm < SCREEN[1]:
-        return "Shell", "Glass", None
+        rim = k == RAIL or xm < FRAME_ENDS[2] or xm > FRAME_ENDS[3]
+        return ("Shell", "Metal", "Trim") if rim else ("Shell", "Glass", None)
     if k >= GLASS and REAR_GLASS[0] <= xm < GLASS_FOOT:
         return "Shell", "Glass", None
     if k >= GTOP and SCREEN[1] <= xm < REAR_GLASS[0]:
@@ -414,7 +462,7 @@ def classify(k, xm):
         return "Hatch", "Paint", "Trim"
     if door and ROCKER <= k <= SHOULDER:
         return door, "Paint", "Trim"
-    if xm < DOOR[0] and SILL <= k <= FOOT:
+    if xm < DOOR[0] and SILL <= k < GTOP:
         return "Fender.R", "Paint", inside
     return "Shell", "Paint", inside
 
@@ -472,7 +520,7 @@ def blade(mesh, path, z, out):
 
 
 def body(pieces):
-    car.loft(pieces, [[P(*p) for p in r] for r in RINGS], XS, classify)
+    car.loft(pieces, [[P(*p) for p in r] for r in RINGS], XS, classify, weld=True)
     # The firewall, and a dashboard under the windscreen.
     fw = BONNET_END + 0.03
     wall = [P(fw, 0, FLOOR), P(fw, 0.70, FLOOR), P(fw, 0.70, 0.88), P(fw, 0, 0.9)]
@@ -551,27 +599,14 @@ def decals(pieces):
     paint("Shell", [(0.0, 0.64), (0.17, 0.64), (0.17, 0.75), (0.0, 0.75)], REAR, "Inside", 0.004, 0.25)
     paint("Shell", strip([(0.19, 0.70), (0.39, 0.70)], 0.006), REAR, "Metal", 0.004, 0.25)
 
-    # The side glass: bright frames, a vent wing's post.
+    # The vent wing's post on the door glass, between its frames (bands of the loft).
     door = pieces.mesh("Door.R")
-    f, t = FOOT, GTOP
-    def rim(s):
-        """The frame's width at station s, as a part of the glass's height there."""
-        points = ring(s)
-        (_, a0, z0), (_, a1, z1) = points[FOOT], points[GTOP]
-        return min(0.45, 0.016 / max(math.hypot(a1 - a0, z1 - z0), 1e-6))
-
-    xs = [x for x in XS if DOOR[0] + 0.03 < x < DOOR[1]]
-    xs = [DOOR[0] + 0.03] + xs + [DOOR[1]]
-    for x0, x1 in zip(xs, xs[1:]):
-        on(door, [(x0, f), (x1, f), (x1, f + rim(x1)), (x0, f + rim(x0))], "Metal", 0.004, (0.3, 1.0))
-        on(door, [(x0, t - rim(x0)), (x1, t - rim(x1)), (x1, t), (x0, t)], "Metal", 0.004, (0.3, 1.0))
-    on(door, [(DOOR[1] - 0.022, f), (DOOR[1], f), (DOOR[1], t), (DOOR[1] - 0.022, t)], "Metal", 0.005, (0.3, 1.0))
+    f, t = FOOT_RIM, TOP_RIM
     vent = DOOR[0] + 0.36
     on(door, [(vent - 0.016, f), (vent, f), (vent + 0.012, t), (vent - 0.004, t)], "Metal", 0.005, (0.3, 1.0))
-    # The A pillar's foot over the glass's point.
-    on(shell, [(SCREEN[0], f), (DOOR[0], f), (DOOR[0], t), (SCREEN[0], t)], "Paint", 0.003, (0.3, 1.0))
 
-    # The louvred rear quarter: a dark panel with raked body-coloured slats.
+    # The louvred rear quarter: a dark panel with raked body-coloured slats. (Behind the
+    # door there's no frame: the band FOOT_RIM to TOP_RIM is the side's whole height.)
     q0, q1 = LOUVRES
     on(shell, [(q0, f + 0.14), (q1, f + 0.2), (q1, t - 0.2), (q0, t - 0.1)], "Dark", 0.003, (0.3, 1.0))
     for i in range(5):
@@ -585,12 +620,8 @@ def decals(pieces):
     on(shell, mouth, "Dark", 0.003, (0.3, 1.0))
     on(shell, [(f1, mouth[1][1]), (f1 + 0.012, u_at(f1 + 0.012, 0.535)), (f1 + 0.012, u_at(f1 + 0.012, 0.708)), (f1, mouth[2][1])], "Metal", 0.004, (0.3, 1.0))
 
-    # The windscreen's and the rear glass's bright frames; the rear glass's corners
-    # rounded with the body's paint.
-    w0, w1 = SCREEN
-    on(shell, [(w0, RAIL), (w1, RAIL), (w1, RAIL + 0.3), (w0, RAIL + 0.3)], "Metal", 0.004, (0.3, 1.0))
-    on(shell, [(w1 - 0.018, RAIL), (w1, RAIL), (w1, MID), (w1 - 0.018, MID)], "Metal", 0.004, (0.3, 1.0))
-    on(shell, [(w0, RAIL), (w0 + 0.018, RAIL), (w0 + 0.018, MID), (w0, MID)], "Metal", 0.004, (0.3, 1.0))
+    # The rear glass's bright frame (round-cornered: a decal, lifted a little), its
+    # corners rounded with the body's paint.
     g0, g1 = REAR_GLASS[0], GLASS_FOOT
     r, ru, wx, wu = 0.10, 0.75, 0.014, 0.11
     n = 6

@@ -97,7 +97,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
-`corwin.py` fastbacks (the Corwin's edges made for smooth shading, its grille a real
+`corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its grille a real
 recess), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
@@ -108,7 +108,22 @@ per part). What they don't say, or what is easy to get wrong:
 - **Insides**: `Mesh.object` triangulates, then adds each inside as its own turned
   triangle a little way in. Triangulate first: a bent quad and its turned copy split
   along different diagonals and cross. Never share a face's vertices with its turned
-  copy (bmesh drops the duplicate).
+  copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
+  own face's normal, so a bent quad's two insides part along their diagonal and the
+  sky shows through from the cabin as thin lines (the older models still do).
+- **A welded skin** (`car.loft`'s `weld`; only the Corwin so far, the blueprint for new
+  models): the loft's faces of every piece and tone are one closed skin, welded at the
+  file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
+  does it (T-junctions mended, flat patches merged and their straight edges' corners
+  dropped on both sides at once, its own triangulation, each corner's inside along its
+  own normal). `export` checks it (`check_skin`) and stops the build with the flaws'
+  places (Blender's frame, mm): open edges, T-junctions, edges in more than two
+  triangles, triangles of three corners in a line, insides apart. What the eye takes for
+  the body's surface (pillars, window frames) is a band of the loft, not a decal over
+  it: ring points on a frame's inner edge, on the glass's edge where there's no frame
+  (the band's faces are then left out), and stations at its ends (`corwin.py`'s
+  `frames`, `FRAME_ENDS`). A decal over glass is culled from the cabin with the glass,
+  so the driver sees through it. Decals stay for details lifted off the skin.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`
   (the mean x of all corners at 0) fails. Give a crown a little peak in the middle (the
@@ -208,7 +223,7 @@ per part). What they don't say, or what is easy to get wrong:
 - **Size**: under the triangle limit of `bodies_are_closed_and_within_their_size`.
 - **Details** are decals in tones, each on the piece it goes with: plate recesses in
   `Inside`, lamp housings `Dark` under the lenses (lifted less than them), a pillar's
-  rake `Paint` over glass. Mounted solids (mirror pod, wing, skirts, diffuser) are
+  rake `Paint` over glass (on a welded skin, bands of the loft instead). Mounted solids (mirror pod, wing, skirts, diffuser) are
   `Mesh.solid` lofts: rings counter-clockwise seen from where the loft goes
   (`car.Frame.section` for rings across the car).
 - **Pieces at the ends**: the bonnet's front edge is a station; lamps between it and
