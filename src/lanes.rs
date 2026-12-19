@@ -44,6 +44,11 @@
 //!     width itself steps out there); at the end it drives towards, they stay open. Where
 //!     the road straight on across that node (`straight_on`, within 45°) already has the
 //!     lane (a pocket split at a path's node), nothing opens.
+//!   - Where a two-way road splits into one-way ones (OSM splits them where the island
+//!     begins, or before: at (2445, 4334) some 25 m), the one-way road leaving it straight
+//!     on (`straight_on`) with more lanes than the two-way one had its way opens the extra
+//!     ones over `OPEN` from there, turn-only first: before, its two turn lanes began at
+//!     the split and its left one ran head on into the other way's lane.
 //!   - A ramp longer than its road goes on into the road beyond (`runs_into`, as many
 //!     lanes that way); else it's cut to the road (half of it where the lane opens at
 //!     both ends).
@@ -558,6 +563,22 @@ impl Layout {
                         }
                     }
                 }
+                None if !road.shoulder && e == usize::from(road.oneway < 0) => {
+                    // A one-way road leaving a junction straight on from a two-way road
+                    // with fewer lanes its way (the two-way road splitting into one-way
+                    // ones, e.g. at (2445, 4334)): the lanes it has more open from there
+                    // over `OPEN`, turn-only first, as the island begins.
+                    let d = e;
+                    let lanes = &me.ways[d];
+                    let coming = (straight_on[e])
+                        .filter(|&(o, _)| roads[o].oneway == 0)
+                        .map(|(o, oe)| own(o).count(if e != oe { d } else { 1 - d }));
+                    if let Some(coming) = coming.filter(|&c| c >= 1 && c < lanes.len()) {
+                        for i in extras(lanes, lanes.len() - coming, false) {
+                            open_own(&mut ways[d], i, e, OPEN);
+                        }
+                    }
+                }
                 None => {}
             }
         }
@@ -917,7 +938,8 @@ mod tests {
 
     /// Every road's lines run on smoothly: along each road (0.5 m apart, a line moves at
     /// most 10 cm, more only as far as the road's own width changes: the bake's short
-    /// tapers), and across every joint of roads running into each other the same lines lie
+    /// tapers, and a one-way road opening a lane where a two-way road splits), and across
+    /// every joint of roads running into each other the same lines lie
     /// in the same places (the edges apart by as much as the width steps there).
     #[test]
     fn lines_are_continuous_along_roads_and_across_joints() {
@@ -939,6 +961,24 @@ mod tests {
             } else {
                 0.0
             };
+            // A one-way road (not a carriageway) opening a lane where a two-way road splits
+            // keeps its width: its line swings over by a lane's share (a smoothstep, steepest
+            // 1.5 times the mean) over the opening, a little more than 10 cm a step.
+            let opening = if road.oneway != 0 && !road.shoulder {
+                (layout.lanes.iter())
+                    .flat_map(|l| l.ramps)
+                    .filter_map(|ramp| match ramp {
+                        Ramp::Opens { length, .. } if length > 0.0 => Some(
+                            road.width_at(0.0).max(road.width_at(layout.length)) * 0.75
+                                / length.min(layout.length),
+                        ),
+                        _ => None,
+                    })
+                    .fold(0.0, f32::max)
+            } else {
+                0.0
+            };
+            let fading = fading.max(opening);
             let mut last: Option<(f32, Section)> = None;
             for k in 0..=steps {
                 let along = layout.length * k as f32 / steps as f32;

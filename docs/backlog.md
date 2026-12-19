@@ -413,6 +413,9 @@ Map, water, scenery:
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
 - Houses: the old core (half-timbering) is only "near a church"; villages without a
   mapped church have none (`houses::cores`).
+- Roads: where OSM splits a two-way road into one-way ones before the island begins (at
+  (2445, 4334) some 25 m early), the two one-way ribbons overlap up to the island; the
+  lanes and traffic are right (`lanes.rs`' header).
 - Map editing: real tunnels (longer than `UNDERPASS`; none on Gerach, see "Roads",
   Underpasses); piers under road bridges (only foot bridges have them,
   `Terrain::piers`); junction middles as one mesh; the ground isn't cut under bridges

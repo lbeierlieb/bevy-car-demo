@@ -417,6 +417,10 @@ back right. MOBIL and the rest are assumptions.
   lanes side by side, not streams crossing that wait for each other (the map and paint
   stay as they are; test `the_ramps_at_a_y_dont_meet`). Up a ramp onto a merge lane
   nobody waits for the through lanes (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes`).
+- Where a two-way road splits into one-way ones of several lanes (at (2445, 4334)), the
+  one-way road's through and turn lanes are shifted the same way at the split, onto the
+  two-way road's lane, and its extra lanes open from there (`lanes.rs`' header); test
+  `a_two_way_road_splitting_into_one_way_ones_keeps_its_lanes`.
 - A driver's lane (`motorway::Lanes`) is an offset on top of its path, worked out from
   the lanes beside it at each point (`Path::beside`, `network::Across`). A change runs
   over `Temperament::change` at the speed it sets off at (`Lanes::span`, moved on by

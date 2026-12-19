@@ -1048,12 +1048,14 @@ const Y_ANGLE: f32 = 60.0 * std::f32::consts::PI / 180.0;
 /// it leaves along the exit lane and goes on along the ramp; the merge lane the same way
 /// back).
 ///
-/// Where a one-way single-lane road (a slip road) leaves or joins a two-way road going on
-/// near straight (within `Y_ANGLE`) at a node of three edges or more (a Y: a road splitting
-/// into one-way ones, one ramp leaving it and one joining it at the same node), its lane
-/// ends on that road's lane its way, not on the centreline: shifted over to it, the shift
-/// fading out over `Y_JOIN`. On the centreline the ramps' lanes met at the node, and
-/// traffic took the two ramps for crossing streams (each waiting for the other).
+/// Where a one-way road (a slip road; or one of several lanes, not the motorway's) leaves
+/// or joins a two-way road going on near straight (within `Y_ANGLE`) at a node of three
+/// edges or more (a Y: a road splitting into one-way ones, one leaving it and one joining
+/// it at the same node), its lane ends on that road's lane its way, not on the centreline:
+/// shifted over to it, the shift fading out over `Y_JOIN`. On the centreline the ramps'
+/// lanes met at the node, and traffic took the two ramps for crossing streams (each waiting
+/// for the other). A road of several lanes (at (2445, 4334)) shifts its turn lanes with its
+/// through lane.
 fn join_ramps(network: &mut Network) {
     let edges = &network.edges;
     let carriageway = |e: u32| edges[e as usize].oneway != 0 && !edges[e as usize].single;
@@ -1105,17 +1107,21 @@ fn join_ramps(network: &mut Network) {
     let mut joined = Vec::new();
     for e in 0..edges.len() as u32 {
         let edge = &edges[e as usize];
-        if !edge.single || edge.oneway == 0 || edge.ends[0] == edge.ends[1] {
+        // Slip roads; other one-way roads (not the motorway's) only at a Y.
+        if edge.oneway == 0 || edge.ends[0] == edge.ends[1] || (!edge.single && edge.carriageway) {
             continue;
         }
         let leg = Leg {
             edge: e,
             forward: edge.oneway > 0,
         };
-        let (from, to) = (
-            swap(network.start(leg), true),
-            swap(network.end(leg), false),
-        );
+        let (from, to) = match edge.single {
+            true => (
+                swap(network.start(leg), true),
+                swap(network.end(leg), false),
+            ),
+            false => (None, None),
+        };
         let lane = network.lane(leg);
         let length = lane.length();
         let (over_from, over_to) = (
@@ -1171,15 +1177,51 @@ fn join_ramps(network: &mut Network) {
                 p
             })
             .collect();
-        joined.push((leg, Lane::new(points)));
+        // A road of several lanes shifts its turn lanes the same way.
+        let turns = (!edge.single).then(|| {
+            let shifted = |turn: &Lane| {
+                let length = turn.length();
+                let mut at = turn.at.clone();
+                for i in 1..(y_reach / RAMP_STEP) as usize {
+                    let a = i as f32 * RAMP_STEP;
+                    at.extend([a, length - a]);
+                }
+                at.retain(|a| (0.0..=length).contains(a));
+                at.sort_by(f32::total_cmp);
+                at.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+                let points = (at.iter())
+                    .map(|&a| {
+                        let mut p = turn.point(a);
+                        if let Some(over) = over_from {
+                            p += over * (1.0 - smooth(a / y_reach));
+                        }
+                        if let Some(over) = over_to {
+                            p += over * (1.0 - smooth((length - a) / y_reach));
+                        }
+                        p
+                    })
+                    .collect();
+                Lane::new(points)
+            };
+            let turns = &edge.turns[usize::from(!leg.forward)];
+            [0, 1].map(|k| turns[k].as_ref().map(shifted))
+        });
+        joined.push((leg, Lane::new(points), turns));
     }
-    // (The way back, never driven, the same line: a single-lane road's.)
-    for (leg, lane) in joined {
-        let back = Lane::new(lane.points.iter().rev().copied().collect());
+    for (leg, lane, turns) in joined {
         let d = usize::from(!leg.forward);
-        let lanes = &mut network.edges[leg.edge as usize].lanes;
-        lanes[d] = lane;
-        lanes[1 - d] = back;
+        let edge = &mut network.edges[leg.edge as usize];
+        match turns {
+            Some(turns) => {
+                edge.lanes[d] = lane;
+                edge.turns[d] = turns;
+            }
+            // (The way back, never driven, the same line: a single-lane road's.)
+            None => {
+                edge.lanes[1 - d] = Lane::new(lane.points.iter().rev().copied().collect());
+                edge.lanes[d] = lane;
+            }
+        }
     }
 }
 
@@ -2525,6 +2567,62 @@ mod tests {
             near_reported > 0,
             "nothing passes under the motorway near {reported}"
         );
+    }
+
+    /// Where a two-way road splits into one-way ones at (2445, 4341) (one lane each way;
+    /// the way to the junction north two turn lanes, the island beginning some 25 m on):
+    /// the one-way road of two lanes starts with one open and opens the other over
+    /// `lanes::OPEN`, and its lanes start on the two-way road's lane its way, the way back
+    /// ends on its own: no lane runs head on into another.
+    #[test]
+    fn a_two_way_road_splitting_into_one_way_ones_keeps_its_lanes() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let layouts = Layouts::new(&terrain);
+        let split = Vec2::new(2445.0, 4341.0);
+        let near = |p: Vec2| p.distance(split) < 1.0;
+        let (r, road) = (terrain.roads.iter().enumerate())
+            .find(|(_, road)| road.oneway == 1 && road.lanes == 2 && near(road.points[0]))
+            .expect("the one-way road of two lanes north");
+        let open = |along: f32| {
+            let section = layouts.get(r).section(road, along);
+            section.lanes.iter().filter(|l| l.width > 0.5).count()
+        };
+        assert_eq!((open(0.0), open(crate::lanes::OPEN + 1.0)), (1, 2));
+        // Each way's lane at the split: the two-way road's, the one-way roads' end there.
+        let node = (0..network.nodes.len() as u32)
+            .find(|&n| {
+                let edge = &network.edges[network.nodes[n as usize].edges[0] as usize];
+                let at = if edge.ends[0] == n { 0 } else { 1 };
+                let lane = &edge.lanes[0];
+                let p = if at == 0 {
+                    lane.points[0]
+                } else {
+                    *lane.points.last().unwrap()
+                };
+                p.distance(split) < 4.0 && network.nodes[n as usize].edges.len() == 3
+            })
+            .expect("the split's node");
+        let legs: Vec<Leg> = (network.nodes[node as usize].edges.iter())
+            .flat_map(|&edge| [true, false].map(|forward| Leg { edge, forward }))
+            .filter(|&leg| network.legal(leg))
+            .collect();
+        let arriving = legs.iter().filter(|&&l| network.end(l) == node);
+        for &into in arriving {
+            let end = *network.lane(into).points.last().unwrap();
+            let way = network.lane(into).direction(network.lane(into).length());
+            for out in network
+                .next(into)
+                .filter(|&out| network.lane(out).direction(0.0).dot(way) > 0.5)
+            {
+                let start = network.lane(out).points[0];
+                println!("{into:?} into {out:?}: {end} on to {start}");
+                assert!(
+                    end.distance(start) < 1.0,
+                    "{into:?} ends {end}, {out:?} starts {start}"
+                );
+            }
+        }
     }
 
     /// Draws the network round a point as an SVG, for looking at a junction: every road's
