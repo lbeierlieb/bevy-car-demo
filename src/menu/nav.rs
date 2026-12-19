@@ -141,8 +141,9 @@ struct Scopes {
     /// The menus shown in the last pass and in this one: (rank, layer).
     last: Vec<(u8, egui::LayerId)>,
     this: Vec<(u8, egui::LayerId)>,
-    /// The widget that had the focus in the last pass.
+    /// The widget that had the focus in the last pass, and in the one before.
     focused: Option<egui::Id>,
+    previous: Option<egui::Id>,
     /// The menu holding the focus in this pass (the top one that claimed it so far).
     holder: Option<egui::LayerId>,
     /// The focus moved since the last pass: scroll to it.
@@ -217,7 +218,7 @@ pub(crate) fn hook(ctx: &egui::Context) {
             scopes.holder = None;
             // A newly focused widget is scrolled into view by its menu (`claim`).
             scopes.scroll = focused != scopes.focused;
-            scopes.focused = focused;
+            scopes.previous = std::mem::replace(&mut scopes.focused, focused);
             ctx.data_mut(|d| d.insert_temp(scopes_id(), scopes));
         }),
     );
@@ -287,6 +288,20 @@ pub fn claim(ui: &egui::Ui, rank: u8) {
     // end of the pass and the next claim hands it on.
     let unknown = focused.is_some() && response.is_none();
     if here || unknown || (focused.is_some() && ctx.text_edit_focused()) {
+        return;
+    }
+    // egui's arrows look for the next widget in every layer: one outside the menu (which
+    // shouldn't be focusable, see `kit::mouse_button`) gives the focus back to the row it
+    // came from, rather than the first row (the list thrown back to its top).
+    let came_from = scopes_mut(ctx).previous;
+    let from_here = came_from
+        .and_then(|id| ctx.read_response(id))
+        .is_some_and(|r| r.layer_id == layer);
+    if response.is_some()
+        && from_here
+        && let Some(id) = came_from
+    {
+        ctx.memory_mut(|m| m.request_focus(id));
         return;
     }
     ctx.memory_mut(|m| {

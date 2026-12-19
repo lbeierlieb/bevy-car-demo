@@ -674,7 +674,7 @@ fn draw(
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
-            let response = ui.allocate_rect(screen, egui::Sense::click_and_drag());
+            let response = ui.allocate_rect(screen, crate::menu::kit::MOUSE_ONLY);
             // Drag to move; scroll (or pinch) to zoom about the pointer.
             if response.dragged() {
                 let drag = response.drag_delta();

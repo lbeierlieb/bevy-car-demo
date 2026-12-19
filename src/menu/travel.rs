@@ -163,7 +163,7 @@ fn window(
         .order(egui::Order::Middle)
         .fixed_pos(area.min)
         .show(ctx, |ui| {
-            let response = ui.allocate_rect(area, egui::Sense::click_and_drag());
+            let response = ui.allocate_rect(area, super::kit::MOUSE_ONLY);
             if response.dragged() {
                 let drag = response.drag_delta();
                 travel.center -= Vec2::new(drag.x, drag.y) * travel.scale;

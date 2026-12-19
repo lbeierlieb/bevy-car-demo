@@ -56,6 +56,14 @@ car's ECU.
 - Widgets outside a claiming menu never take the focus (the race bar while driving: its
   buttons are for the mouse, the menu has the same). egui wants the keyboard while
   anything has the focus, and the shield would then keep the keys from the driving.
+- **Nothing outside a claiming menu is focusable**: egui's arrows pick the nearest
+  widget in the pressed direction among every layer's focusable widgets, drawn or
+  covered: one under a menu's row (the race bar's buttons under the central menu) takes
+  the focus from the menu's rows and the arrows stop working the menu. Buttons there are
+  `kit::mouse_button`, clicks and drags `kit::MOUSE_ONLY` (egui's `Sense::click()` and
+  `drag()` are focusable); `kit::tests::the_arrows_walk_every_row_beside_the_race_bar`.
+  Should one slip through, `claim` gives the focus back to the row it came from (stuck
+  there, not thrown to the top).
 - Lists scroll to a newly focused widget from inside their scroll area (`follow_focus`:
   a scroll area ignores targets set before it).
 - While a menu has the focus, `ShieldPlugin` keeps keys from the game, and `read_wheel`

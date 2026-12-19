@@ -604,6 +604,10 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- The central menu in a round on the user's wheel (Nav buttons) and a real screen size:
+  only checked headless with the arrow keys and in `kit`'s tests (see "Navigation" in
+  `src/menu/CLAUDE.md`). Shops' windows not audited row by row for rows that come and go
+  above focusable ones while they're open (`kit::scoped`).
 - Fewer draw calls on the web (WebGL 2: every chunk mesh is a draw; look at the
   per-layer counts the shots give first): chunk layers sharing a material merged
   (simple houses into `Objects`; `Objects`, `Small` into one main-pass mesh with a

@@ -152,7 +152,7 @@ fn bar(
                             .size(13.0)
                             .color(Color32::from_gray(190)),
                         );
-                        leaving = ui.small_button("Back to your car").clicked();
+                        leaving = crate::menu::kit::mouse_button(ui, "Back to your car").clicked();
                     });
                 });
         });

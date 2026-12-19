@@ -206,6 +206,18 @@ pub fn allocate(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response)
     (rect, response)
 }
 
+/// A small button for the mouse alone, outside the menus (the race bar's, watching's). It
+/// never takes the focus: egui's arrows look for the next widget in every layer, so a
+/// focusable one under an open menu took the focus from the menu's rows (it was the
+/// nearest below the first row) and the menu could no longer be worked.
+pub fn mouse_button(ui: &mut Ui, label: &str) -> Response {
+    ui.add(egui::Button::new(label).small().sense(MOUSE_ONLY))
+}
+
+/// The sense of whatever outside the menus takes clicks or drags (a map): never focusable,
+/// as `mouse_button`.
+pub const MOUSE_ONLY: Sense = Sense::CLICK.union(Sense::DRAG);
+
 /// The common part of a row: its rect and response (focusable), its background painted.
 fn row(ui: &mut Ui, height: f32, sense: Sense) -> (Rect, Response) {
     row_sized(ui, vec2(ui.available_width(), height), sense)
@@ -1212,5 +1224,91 @@ mod tests {
             ctx.memory(|m| m.focused()).is_some(),
             "the focus went nowhere"
         );
+    }
+
+    /// A menu of `ROWS` buttons, a note above them that comes and goes every pass, and a
+    /// small button of another layer (the race bar's) just under its row `under`: the
+    /// rows the focus is on, from the start and after each press of down. `focusable`
+    /// makes that button egui's own (focusable) small button.
+    fn walk_down_beside_a_bar(focusable: bool, under: usize) -> Vec<usize> {
+        const ROWS: usize = 6;
+        let ctx = egui::Context::default();
+        super::super::style(&ctx);
+        nav::hook(&ctx);
+        let rows = std::cell::RefCell::new(vec![(egui::Id::NULL, Rect::NOTHING); ROWS]);
+        let pass_nr = Cell::new(0);
+        let run = |keys: &[Key]| {
+            let mut input = egui::RawInput::default();
+            for &key in keys {
+                for pressed in [true, false] {
+                    input.events.push(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+            pass_nr.set(pass_nr.get() + 1);
+            let _ = ctx.run_ui(input, |root| {
+                let ctx = root.ctx();
+                Panel::new("test", "Test").show(ctx, |ui| {
+                    if pass_nr.get() % 2 == 0 {
+                        note(ui, "A timer that comes and goes");
+                    }
+                    for i in 0..ROWS {
+                        let response = scoped(ui, &format!("row {i}"), |ui| {
+                            button(ui, &format!("Row {i}"))
+                        });
+                        rows.borrow_mut()[i] = (response.id, response.rect);
+                    }
+                });
+                // The bar: a small button just under a row, behind the panel.
+                let above = rows.borrow()[under].1;
+                if above.is_positive() {
+                    egui::Area::new(egui::Id::new("bar"))
+                        .fixed_pos(above.center_bottom() + vec2(0.0, 4.0))
+                        .show(ctx, |ui| {
+                            if focusable {
+                                let _ = ui.small_button("Start again");
+                            } else {
+                                mouse_button(ui, "Start again");
+                            }
+                        });
+                }
+            });
+        };
+        for _ in 0..3 {
+            run(&[]);
+        }
+        let row_of = || {
+            let focused = ctx.memory(|m| m.focused());
+            rows.borrow()
+                .iter()
+                .position(|(id, _)| Some(*id) == focused)
+        };
+        let mut seen = vec![row_of().expect("no row has the focus")];
+        for _ in 0..ROWS + 2 {
+            run(&[Key::ArrowDown]);
+            run(&[]);
+            seen.push(row_of().expect("the focus left the menu"));
+        }
+        seen
+    }
+
+    #[test]
+    fn the_arrows_walk_every_row_beside_the_race_bar() {
+        let seen = walk_down_beside_a_bar(false, 0);
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5, 5, 5, 5], "{seen:?}");
+    }
+
+    #[test]
+    fn a_focusable_widget_outside_the_menu_doesnt_throw_the_focus_to_the_top() {
+        // Down from the row above it, egui gives the button the focus: the menu gives it
+        // back to that row, never to the first.
+        let seen = walk_down_beside_a_bar(true, 2);
+        assert_eq!(&seen[..3], [0, 1, 2], "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
     }
 }

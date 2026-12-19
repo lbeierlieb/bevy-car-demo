@@ -234,7 +234,7 @@ fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
                 if after_button {
                     ui.add_space(between_buttons);
                 }
-                if ui.small_button(label).clicked() {
+                if crate::menu::kit::mouse_button(ui, label).clicked() {
                     pressed = Some(*row);
                 }
                 after_button = true;
