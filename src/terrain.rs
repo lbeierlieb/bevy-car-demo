@@ -1454,6 +1454,45 @@ impl Terrain {
             .fold(max, f32::min)
     }
 
+    /// How far `p` is from where cars drive on the ground: the nearest road for cars' edge
+    /// or a curbed corner's outline (m; 0 on one), at most `max` (at most `EDGE_REACH`, 6
+    /// m). Paths, sidewalks, waterways and bridges don't count.
+    pub fn car_road_clearance(&self, p: Vec2, max: f32) -> f32 {
+        let segment = |a: Vec2, b: Vec2| {
+            let d = b - a;
+            let t = ((p - a).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            p.distance(a + d * t)
+        };
+        let mut nearest = max.min(EDGE_REACH);
+        for (r, i) in self.road_grid.around(p) {
+            let r = r as usize;
+            if let Some(road) = self.roads.get(r) {
+                if road.bridge || !road.for_cars() {
+                    continue;
+                }
+                let (on, along) = road.nearest_on(i as usize, p);
+                nearest = nearest.min((on.distance(p) - road.width_at(along) / 2.0).max(0.0));
+            } else if let Some(corner) = self.corners.get(r - self.roads.len()) {
+                let outline: Vec<Vec2> = corner.points.iter().map(|q| q.xz()).collect();
+                let n = outline.len();
+                let mut inside = false;
+                for k in 0..n {
+                    let (a, b) = (outline[k], outline[(k + 1) % n]);
+                    if (a.y > p.y) != (b.y > p.y)
+                        && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+                    {
+                        inside = !inside;
+                    }
+                    nearest = nearest.min(segment(a, b));
+                }
+                if inside {
+                    nearest = 0.0;
+                }
+            }
+        }
+        nearest
+    }
+
     /// As `road_clearance` (at most `max`, at most `EDGE_REACH`, 6 m), and which way is
     /// away from that nearest edge (normalised; zero where there's none or on its line).
     pub fn road_edge(&self, p: Vec2, max: f32) -> (f32, Vec2) {

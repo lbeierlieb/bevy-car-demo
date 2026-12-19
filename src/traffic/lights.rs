@@ -240,26 +240,65 @@ pub struct Head {
 }
 
 /// The heads of the lights: one at each signalled junction's leg in, where drivers wait
-/// (`Entrance::wait`), and one for each way at the map's other signals (always green);
-/// each on its pole `POLE_OFF` beyond the right edge of the road as driven.
+/// (`Entrance::wait`), and one for each way at the map's other signals (always green).
+/// Each pole stands at the roadside as German signals do, never where cars drive: on
+/// ground `OFF_ROAD` clear of every road for cars and curbed corner (the verge, or the
+/// island beyond a slip lane), right of the road as driven, the nearest such place to
+/// the line and the road's edge within `SEEK` back along the road and out from it (by
+/// the cross road the verge is often too narrow); failing that on the left of a one-way
+/// road; failing both, that leg has no head (its drivers still stop).
 pub fn heads(network: &Network, terrain: &Terrain) -> Vec<Head> {
     let mut heads = Vec::new();
     // Beside the road `road` (`width` wide) at `p` going `direction`: on its right.
     let beside = |road: usize, width: f32, p: Vec2, direction: Vec2| {
         let right = Vec2::new(-direction.y, direction.x);
         let points = &terrain.roads[road].points;
-        let centre = (points.windows(2))
-            .map(|pair| {
-                let (a, b) = (pair[0], pair[1]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                a.lerp(b, t)
-            })
-            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
-            .unwrap_or(p);
-        let off = (p - centre).dot(right);
-        let foot = p + right * (width / 2.0 - off + POLE_OFF);
+        let centre = |p: Vec2| {
+            (points.windows(2))
+                .map(|pair| {
+                    let (a, b) = (pair[0], pair[1]);
+                    let t =
+                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    a.lerp(b, t)
+                })
+                .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+                .unwrap_or(p)
+        };
+        let sides: &[f32] = if terrain.roads[road].oneway != 0 {
+            &[1.0, -1.0]
+        } else {
+            &[1.0]
+        };
+        // The place nearest the line and the road: back along the road (by the
+        // cross road's corner the verge is often too narrow), then out from its edge.
+        let mut best: Option<(f32, Vec2)> = None;
+        for back in (0..=(SEEK / SEEK_STEP) as usize).map(|k| k as f32 * SEEK_STEP) {
+            if best.is_some_and(|(cost, _)| cost <= back) {
+                break;
+            }
+            let centre = centre(p - direction * back);
+            for &side in sides {
+                let edge = centre + right * side * width / 2.0;
+                let out = (0..=(SEEK / SEEK_STEP) as usize)
+                    .map(|k| k as f32 * SEEK_STEP)
+                    .take_while(|&out| best.is_none_or(|(cost, _)| back + out < cost))
+                    .find(|&out| {
+                        let q = edge + right * side * (OFF_ROAD + out);
+                        terrain.has(q.x, q.y)
+                            && terrain.car_road_clearance(q, OFF_ROAD + 0.1) >= OFF_ROAD
+                    });
+                if let Some(out) = out {
+                    // The left side of a one-way road only where the right has nothing.
+                    let cost = back + out + if side < 0.0 { SEEK } else { 0.0 };
+                    if best.is_none_or(|(c, _)| cost < c) {
+                        best = Some((cost, edge + right * side * (OFF_ROAD + out)));
+                    }
+                }
+            }
+        }
+        let (_, foot) = best?;
         let height = terrain.ground(foot.x, foot.y, f32::NEG_INFINITY).height;
-        Vec3::new(foot.x, height, foot.y)
+        Some(Vec3::new(foot.x, height, foot.y))
     };
     for (j, junction) in network.junctions.list.iter().enumerate() {
         if junction.lights.is_none() {
@@ -270,11 +309,13 @@ pub fn heads(network: &Network, terrain: &Terrain) -> Vec<Head> {
             let lane = network.lane(e.leg);
             let s = (lane.length() - e.wait).max(0.0);
             let direction = lane.direction(s);
-            heads.push(Head {
-                at: beside(edge.road as usize, edge.width, lane.point(s), direction),
-                facing: -direction,
-                of: Some((j as u32, k)),
-            });
+            if let Some(at) = beside(edge.road as usize, edge.width, lane.point(s), direction) {
+                heads.push(Head {
+                    at,
+                    facing: -direction,
+                    of: Some((j as u32, k)),
+                });
+            }
         }
     }
     for (s, _) in (terrain.signals.iter().zip(used(network, terrain))).filter(|(_, used)| !used) {
@@ -297,9 +338,9 @@ pub fn heads(network: &Network, terrain: &Terrain) -> Vec<Head> {
                 1 => direction == along,
                 _ => direction != along,
             };
-            if legal {
+            if let Some(at) = legal.then(|| beside(s.road, width, p, direction)).flatten() {
                 heads.push(Head {
-                    at: beside(s.road, width, p, direction),
+                    at,
                     facing: -direction,
                     of: None,
                 });
@@ -349,9 +390,16 @@ impl Signalling {
     }
 }
 
-/// A light's pole stands this far beyond the road's edge (m), its head's middle this high
-/// (m), the head's size (wide, tall, deep, m), its lamps' radius and spacing (m).
-const POLE_OFF: f32 = 0.6;
+/// A light's pole stands at least this far off every road for cars' edge (m): the AI
+/// drivers' lines keep that far off obstacles (the bake's `OFF_ROAD`, as lanterns and
+/// fences).
+pub const OFF_ROAD: f32 = 1.8;
+/// How far back along the road and out beyond its edge a pole's place is looked for, and in
+/// what steps (m).
+const SEEK: f32 = 16.0;
+const SEEK_STEP: f32 = 0.25;
+/// A light's head's middle is this high (m), the head's size (wide, tall, deep, m), its
+/// lamps' radius and spacing (m).
 const HEAD_HEIGHT: f32 = 2.7;
 const HEAD: Vec3 = Vec3::new(0.32, 0.95, 0.22);
 const LAMP: f32 = 0.1;
@@ -577,6 +625,7 @@ mod tests {
             terrain.signals.len()
         );
         assert!(signalled.len() >= 5);
+        let mut headless = 0;
         for (junction, lights) in &signalled {
             let phases = lights.greens.len();
             assert!(phases >= 2 && lights.phase.iter().all(|&p| p < phases));
@@ -608,14 +657,34 @@ mod tests {
                 );
                 let j = (network.junctions.list.iter()).position(|j| std::ptr::eq(j, *junction));
                 let head = heads.iter().find(|h| h.of == Some((j.unwrap() as u32, k)));
-                let head = head.expect("a head for each leg in");
+                let Some(head) = head else {
+                    headless += 1;
+                    continue;
+                };
                 let lane = network.lane(junction.entrances[k].leg);
                 let wait = lane.point(lane.length() - junction.entrances[k].wait);
                 let off = head.at.xz().distance(wait);
                 let width = network.edges[junction.entrances[k].leg.edge as usize].width;
-                assert!(off < width + POLE_OFF, "{off} m from where drivers wait");
+                assert!(
+                    off < width + OFF_ROAD + 2.0 * SEEK,
+                    "{off} m from where drivers wait"
+                );
             }
         }
+        // Every head at the roadside, off where cars drive; nearly every leg in has one.
+        for head in &heads {
+            let clear = terrain.car_road_clearance(head.at.xz(), 3.0);
+            assert!(
+                clear >= OFF_ROAD - 0.01,
+                "a light at {} on the road",
+                head.at
+            );
+        }
+        println!("{headless} legs in without a head");
+        assert!(
+            headless * 10 <= heads.len(),
+            "{headless} legs in without a head"
+        );
     }
 
     /// The map's signals just before a junction on the road before its (short) leg in, and

@@ -303,6 +303,12 @@ reasonable behaviour; German lights, the numbers first guesses.
 - Signals no junction uses (`lights::used`) stay green and get a pole each legal way, so
   a signal a junction missed shows as extra poles beside its lights. A crossing's
   signals for people on foot are such: there are no people (user's decision).
+- Poles stand at the roadside, never where cars drive (`heads`): on the first ground
+  right of the road as driven that's `lights::OFF_ROAD` clear of every road for cars
+  and curbed corner (`Terrain::car_road_clearance`; the AI drivers' lines keep that far
+  off obstacles), else left of a one-way road, within `SEEK` of the edge; a leg with
+  no such place has no head (its drivers still stop). They aren't solid: the map's
+  obstacles are made without the road network.
 - Drawn by the game's `LightsPlugin` from a `lights::Signalling` (the heads, `heads`,
   and the signalled junctions' cycles; of the `Network`, or a streamed map's layer;
   lamps as in "Lamps and night lights" in the `visuals` skill), not on the map (M).

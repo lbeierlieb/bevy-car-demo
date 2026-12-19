@@ -561,7 +561,8 @@ Traffic, events, the rest:
   ease off for a merger (only polite ones move left); no faster queue on the right; a
   lane that ends is left without a look (`traffic/motorway.rs`).
 - Traffic lights: fixed cycles, phases by direction only, no stop line painted, players
-  may run a red unpunished, not on the map (M) (`traffic/lights.rs`).
+  may run a red unpunished, not on the map (M), poles not solid, a leg with no roadside
+  ground near (`lights::SEEK`) without a head (`traffic/lights.rs`).
 - Drag races: the tree is only drawn (cars pass through); no foul for leaving the lane;
   no best times list; R does nothing during a run; an automatic's AI differs by
   difficulty only in its reaction (`dragster.rs`; "Drag races").
