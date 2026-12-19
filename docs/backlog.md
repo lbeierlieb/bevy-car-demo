@@ -141,8 +141,8 @@ settled with the user.
 - Car models: only the Corwin's skin is welded; the others' insides crack along bent
   quads (thin lines of light seen from the cabin) and their pieces meet with
   T-junctions: remake them on the Corwin's blueprint ("A welded skin" in
-  `tools/models/CLAUDE.md`). The Corwin's rear glass frame (round-cornered) and vent post
-  are still decals, so the driver doesn't see them from inside.
+  `tools/models/CLAUDE.md`; rounded windows and raked posts as patches, "Shapes across
+  the bands").
 - Car models: the user's review of the Tessel, Merrow, Aldine, Bothy and Corwin (its A
   pillar looks thick from the driver's seat); night lamps and mechanicals checked on
   every model ("Car models", `tools/models/corwin.py`).

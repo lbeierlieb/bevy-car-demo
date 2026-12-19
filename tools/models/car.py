@@ -413,20 +413,157 @@ class Frame:
         return [self.P(x + dx, a, z + dz) for dx, dz in profile]
 
 
-def loft(pieces, rings, xs, classify, weld=False):
+def loft(pieces, rings, xs, classify, weld=False, patches=()):
     """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
     `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says
     (piece, outside tone, inside tone; xm the station between). `weld`: the faces are one
-    welded skin (see "Welded skins")."""
+    welded skin (see "Welded skins"). `patches` (`Patch`): parts of the loft drawn as tiles
+    of their own in place of the quads (a window's rounded corner, a raked post)."""
+    for patch in patches:
+        # (On the stations, which a script may have rounded.)
+        for end in ("x0", "x1"):
+            x = min(xs, key=lambda s: abs(s - getattr(patch, end)))
+            if abs(x - getattr(patch, end)) > 1e-6:
+                sys.exit(f"a patch's end {getattr(patch, end)} must be a station of the loft")
+            setattr(patch, end, x)
     for i in range(len(xs) - 1):
         xm = (xs[i] + xs[i + 1]) / 2
         a, b = rings[i], rings[i + 1]
         for k in range(len(a) - 1):
+            patch = next((p for p in patches if p.x0 < xm < p.x1 and p.u0 <= k < p.u1), None)
+            if patch:
+                patch.cell(pieces, a, b, xs[i], xs[i + 1], k, weld)
+                continue
             quad = [a[k], a[k + 1], b[k + 1], b[k]]
             if normal(quad).length < 1e-9:
                 continue
             name, tone, inside = classify(k, xm)
             pieces.mesh(name).face(quad, tone, inside, skin=weld)
+
+
+# Patches: shapes that cross a loft's bands
+#
+# A loft's pieces and tones change only along its stations and ring points, so its window
+# frames are bands with straight ends. A round-cornered window, a raked post or anything
+# else whose edge runs across the bands is a `Patch`: a region of the loft between two
+# stations (x0, x1) and two ring points (u0, u1), tiled in the loft's own coordinates
+# (x the station, u the place along the ring: between ring points floor(u) and the next).
+# `loft` cuts every tile to each of the region's cells and puts the pieces on the cell's
+# bilinear surface, so they lie on the loft as its quads do, and a tile's corner on a
+# cell's edge lies on that edge exactly: a welded skin takes them as it takes the quads
+# (`weld` mends the T-junctions with the cells round the region). Tiles go on as skin
+# faces of their own piece and tones, an inside's tone too (a frame's dark trim seen from
+# the cabin), so the shape is part of the body seen from inside as well, never a decal
+# over glass. `rounded_corner` makes the tiles of a window's rounded corner.
+
+
+class Patch:
+    """A region of a loft (stations x0 < x1, both stations of the loft; ring points
+    u0 < u1, whole numbers) drawn as `tiles` instead of its quads: each (polygon of (x, u)
+    points, piece, tone, inside tone or None), convex, together covering the region
+    exactly (see "Patches")."""
+
+    def __init__(self, x0, x1, u0, u1, tiles):
+        self.x0, self.x1, self.u0, self.u1, self.tiles = x0, x1, u0, u1, tiles
+
+    def cell(self, pieces, a, b, x0, x1, k, weld):
+        """The tiles' parts in the cell between rings a (at station x0) and b (at x1),
+        ring points k and k + 1, as faces on the cell's bilinear surface."""
+
+        def at(x, u):
+            s, t = (x - x0) / (x1 - x0), u - k
+            p = Vector(a[k]).lerp(Vector(a[k + 1]), t)
+            q = Vector(b[k]).lerp(Vector(b[k + 1]), t)
+            return tuple(p.lerp(q, s))
+
+        for polygon, name, tone, inside in self.tiles:
+            piece = list(polygon)
+            for axis, value, above in [(0, x0, True), (0, x1, False), (1, k, True), (1, k + 1, False)]:
+                piece = _clip(piece, axis, value, above)
+                if len(piece) < 3:
+                    break
+            piece = [p for j, p in enumerate(piece) if abs(p[0] - piece[j - 1][0]) + abs(p[1] - piece[j - 1][1]) > 1e-9]
+            if len(piece) < 3:
+                continue
+            # Round as the loft's quads go: clockwise in (x, u).
+            area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(piece, piece[1:] + piece[:1]))
+            if area > 0:
+                piece.reverse()
+            points = [at(*p) for p in piece]
+            if normal(points).length < 1e-9:
+                continue
+            pieces.mesh(name).face(points, tone, inside, skin=weld)
+
+
+def rounded_corner(surface, x, u, sx, su, rx, rd, x_far, u_far, layers, fill, n=8):
+    """The `Patch` of an opening's rounded corner (a window's glass in its frame) on a
+    loft. The opening's straight edges meet at the corner (station x, ring point u); it
+    lies towards `sx` (+1 or -1: on along the stations, or back) and `su` (along the ring,
+    up or down its points). The corner is rounded as a quarter ellipse, `rx` along the
+    stations and `rd` along the ring (metres on the surface). The patch reaches on to the
+    station `x_far` (at least `rx` on) and along the ring to the ring point `u_far`
+    (further than `rd`), the bands carried on straight, so the round's ends need no
+    station or ring point of their own (a station costs a whole ring of faces).
+    `layers`, from the edge in: ((width along the stations, width along the ring),
+    (piece, tone, inside)) for each band round the opening (the frame), the last
+    (None, (piece, tone, inside)) the opening's middle (the glass); `fill` (piece, tone,
+    inside) the body's surface the rounding takes from the corner. `surface(x, u)`: the
+    loft's point (a `Wrap`'s `surface`), for measuring along the ring. Beyond the patch
+    the bands are the loft's own: a ring point on the frame's inner edge along the ring
+    (its width in from the edge, so the two meet), the frame across the opening's other
+    ends another patch or a station."""
+
+    def along(xx, d):
+        """The place along the ring d metres from u at station xx."""
+        if d <= 0:
+            return float(u)
+        walked, j = 0.0, 0
+        while True:
+            p, q = surface(xx, u + su * j), surface(xx, u + su * (j + 1))
+            step = (q - p).length
+            if walked + step >= d and step > 0:
+                return u + su * (j + (d - walked) / step)
+            walked += step
+            j += 1
+            if j >= abs(u_far - u):
+                sys.exit(f"rounded_corner: {rd} m along the ring at {xx} is past its point {u_far}")
+
+    def place(X, D):
+        """(x, u) of a point X along the stations and D along the ring into the opening."""
+        xx = x + sx * X
+        return (xx, float(u_far) if D is None else along(xx, D))
+
+    widths = [w for w, _ in layers[:-1]]
+    cum = [(0.0, 0.0)]
+    for wx, wd in widths:
+        cum.append((cum[-1][0] + wx, cum[-1][1] + wd))
+    if cum[-1][0] >= rx or cum[-1][1] >= rd:
+        sys.exit("rounded_corner: the bands are wider than the corner's round")
+    angles = [math.pi / 2 * i / n for i in range(n + 1)]
+    arcs = [[place(rx - (rx - cx) * math.cos(t), rd - (rd - cd) * math.sin(t)) for t in angles] for cx, cd in cum]
+    tiles = []
+    k = place(0.0, 0.0)
+    tiles += [([k, p, q], *fill) for p, q in zip(arcs[0], arcs[0][1:])]
+    for (_, kind), outer, inner in zip(layers, arcs, arcs[1:]):
+        tiles += [([p, q, s, r], *kind) for p, q, r, s in zip(outer, outer[1:], inner, inner[1:])]
+    centre = place(rx, rd)
+    tiles += [([centre, p, q], *layers[-1][1]) for p, q in zip(arcs[-1], arcs[-1][1:])]
+    # Beyond the round, on along the ring to u_far: each band straight across.
+    edges = [c[0] for c in cum] + [rx]
+    for (_, kind), e0, e1 in zip(layers, edges, edges[1:]):
+        tiles.append(([place(e0, rd), place(e1, rd), place(e1, None), place(e0, None)], *kind))
+    # And on along the stations to x_far: each band straight along.
+    reach = abs(x_far - x)
+    if reach < rx - 1e-9:
+        sys.exit(f"rounded_corner: the station {x_far} is short of the round's end")
+    if reach > rx + 1e-9:
+        edges = [c[1] for c in cum] + [None]
+        for j, ((_, kind), e0, e1) in enumerate(zip(layers, edges, edges[1:])):
+            tile = [place(rx, e0), place(reach, e0), place(reach, e1), place(rx, e1)]
+            if e1 is None:
+                tile.append(place(rx, rd))  # (the round's centre, a corner of its tiles)
+            tiles.append((tile, *kind))
+    return Patch(min(x, x_far), max(x, x_far), min(u, u_far), max(u, u_far), tiles)
 
 
 # Welded skins

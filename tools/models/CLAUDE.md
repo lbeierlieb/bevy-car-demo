@@ -98,7 +98,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
-recess), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
+recess, its rear glass round-cornered), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
@@ -124,6 +124,20 @@ per part). What they don't say, or what is easy to get wrong:
   (the band's faces are then left out), and stations at its ends (`corwin.py`'s
   `frames`, `FRAME_ENDS`). A decal over glass is culled from the cabin with the glass,
   so the driver sees through it. Decals stay for details lifted off the skin.
+- **Shapes across the bands** (a window's rounded corners, a raked post: part of the
+  blueprint): a `car.Patch` passed to `car.loft` (`patches`; "Patches" in `car.py`), a
+  region between two stations and two ring points tiled in the loft's own (station,
+  place along the ring) coordinates; `loft` cuts the tiles to its cells and lays them on
+  the cells' surface as skin faces with insides, so the weld and `check_skin` take them
+  like the quads. Round corners: `car.rounded_corner` (a quarter ellipse, metres along
+  the stations and along the ring; the frame's bands round it, the glass inside, the
+  body's paint filling the corner outside), reaching to an existing station and ring
+  point so the round's ends cost no station; the frame's straight run along the ring is
+  a ring point on its inner edge (`corwin.py`'s `GLASS_RIM`), its run across the glass
+  the corner's patch reaching to the middle. `corwin.py`'s `patches` (the rear glass,
+  the vent post) shows both. Stations near the arches are thinned out (the arch's own
+  keep the lip round): keep a window's stations there explicitly, as `corwin.py`'s
+  `stations` keeps `GLASS_FOOT`.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`
   (the mean x of all corners at 0) fails. Give a crown a little peak in the middle (the
@@ -246,10 +260,12 @@ per part). What they don't say, or what is easy to get wrong:
   Harlow's waist) go into `Body::plan`, which `half_width` then follows.
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.
-- **Size**: under the triangle limit of `bodies_are_closed_and_within_their_size`.
+- **Size**: under the triangle limit of `bodies_are_closed_and_within_their_size` (the
+  stock pieces; the Corwin's come near it). Every station costs a whole ring of faces:
+  let patches reach to stations already there rather than adding their own.
 - **Details** are decals in tones, each on the piece it goes with: plate recesses in
   `Inside`, lamp housings `Dark` under the lenses (lifted less than them), a pillar's
-  rake `Paint` over glass (on a welded skin, bands of the loft instead). Mounted solids (mirror pod, wing, skirts, diffuser) are
+  rake `Paint` over glass (on a welded skin, bands and patches of the loft instead). Mounted solids (mirror pod, wing, skirts, diffuser) are
   `Mesh.solid` lofts: rings counter-clockwise seen from where the loft goes
   (`car.Frame.section` for rings across the car).
 - **Pieces at the ends**: the bonnet's front edge is a station; lamps between it and
