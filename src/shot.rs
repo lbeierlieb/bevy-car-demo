@@ -170,6 +170,7 @@ fn taps(
             "Comma" => (KeyCode::Comma, Key::Character(",".into())),
             "Period" => (KeyCode::Period, Key::Character(".".into())),
             "Slash" => (KeyCode::Slash, Key::Character("-".into())),
+            "Backslash" => (KeyCode::Backslash, Key::Character("#".into())),
             "Equal" => (KeyCode::Equal, Key::Character("=".into())),
             other => panic!("TAPS: unknown key {other}"),
         };
