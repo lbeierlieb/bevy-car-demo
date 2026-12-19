@@ -5,7 +5,7 @@ well back, a long fastback roof running down to a short boot lid, louvred rear q
 in place of side glass, a cove along the doors ending in a scoop ahead of the rear wheel,
 slim chrome bumpers), with a face, lamps, grille and tail of its own.
 
-    tools/models/build.sh corwin [--render DIR [--add-ons] [--views ...]]  (renders smooth always)
+    tools/models/build.sh corwin [--render DIR [--add-ons] [--wide] [--views ...]]  (renders smooth always)
 
 How it is made: one loft of rings (the right half's section) at stations from the nose
 to the tail. Every ring has the same points, each with its own rule:
@@ -52,6 +52,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
 # Shaded smooth in the game and the renders (the file's "smooth" line): sharp where faces
 # meet at more than this (degrees) or two tones meet.
@@ -709,6 +710,78 @@ def mirror(pieces):
     pieces.face("Mirror.R", glass, (0, -1, 0), "Glass")
 
 
+def side_at(s, z):
+    """How far out the side is at station s, height z (on the ring's side points)."""
+    points = [(a, zz) for _, a, zz in ring(s)[SILL : SHOULDER + 1]]
+    if z <= points[0][1]:
+        return points[0][0]
+    for (a0, z0), (a1, z1) in zip(points, points[1:]):
+        if z0 <= z <= z1 and z1 > z0:
+            return lerp(a0, a1, (z - z0) / (z1 - z0))
+    return points[-1][0]
+
+
+# The widebody flares: bolt-on, as racing pony cars of the late sixties wore them, a lip
+# round each arch standing out for wider tires, its flange screwed to the body. The
+# section (out from the arch's edge, out from the body), round from the flange's top
+# edge on the body to the lip and back under it; the flange's foot sits a little inside
+# the body, so no gap shows.
+FLARE = [(0.062, -0.004), (0.058, 0.009), (0.034, 0.030), (0.012, 0.044), (0.0, 0.047), (-0.008, 0.042), (-0.008, -0.004)]
+FLARE_UNDER = 4  # the bands from this point on face the wheel: dark
+FLARE_FOOT = 0.25  # the flares run down to here at the arch's ends
+FLARE_RIVETS = 11
+
+
+def flare(mesh, axle):
+    """A bolt-on flare round `axle`'s arch (a solid on its own, see `FLARE`), with bright
+    rivets along its flange."""
+    r = RADIUS[axle] + ARCH_CLEARANCE + 0.004
+    cx, cz = AXLES[axle], RADIUS[axle]
+    # Its path round the arch (station, height, out from the arch's middle), front foot to
+    # rear foot.
+    path = [(cx - r, FLARE_FOOT, (-1.0, 0.0))]
+    for i in range(25):
+        t = math.pi * (1 - i / 24)
+        path.append((cx + r * math.cos(t), cz + r * math.sin(t), (math.cos(t), math.sin(t))))
+    path.append((cx + r, FLARE_FOOT, (1.0, 0.0)))
+
+    def point(s, z, n, out, side):
+        ps, pz = s + n[0] * out, z + n[1] * out
+        return P(ps, side_at(ps, pz) + side, pz)
+
+    rings = [[point(s, z, n, out, side) for out, side in FLARE] for s, z, n in path]
+    for a, b in zip(rings, rings[1:]):
+        middle = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
+        for k in range(len(FLARE)):
+            j = (k + 1) % len(FLARE)
+            quad = [a[k], a[j], b[j], b[k]]
+            centre = Vector([sum(p[i] for p in quad) / 4 for i in range(3)])
+            if car.normal(quad).dot(centre - middle) < 0:
+                quad.reverse()
+            mesh.face(quad, "Dark" if k >= FLARE_UNDER else "Paint")
+    for ring_, ahead in ((rings[0], rings[1]), (rings[-1], rings[-2])):
+        cap = list(ring_)
+        if car.normal(cap).dot(Vector(cap[0]) - Vector(ahead[0])) < 0:
+            cap.reverse()
+        mesh.face(cap, "Paint")
+    # The rivets: small bright heads along the flange.
+    for i in range(FLARE_RIVETS):
+        t = math.pi * (0.04 + 0.92 * i / (FLARE_RIVETS - 1))
+        n = (-math.cos(t), math.sin(t))
+        s, z = cx + r * n[0], cz + r * n[1]
+        head = point(s, z, n, 0.05, 0.018)
+        mesh.box(head, (0.009, 0.009, 0.009), "Metal")
+
+
+def wide(pieces):
+    """The widebody pieces: the widebody fender is the stock fender's welded skin as it is
+    (`Pieces.stand_in`, so swapping fenders never opens a seam) with a bolt-on flare on
+    its arch; the rear flares are the same flares on their own, over the shell's rear
+    arches. Made after the decals, so none is cast onto them."""
+    flare(pieces.stand_in("WideFender.R", "Fender.R"), 0)
+    flare(pieces.mesh("RearFlare.R"), 1)
+
+
 def add_ons(pieces):
     # Front lip: a chin spoiler under the valance from arch to arch, dark underneath.
     z0 = LOW(S_CHIN) - 0.008
@@ -757,6 +830,7 @@ def build():
     pieces = car.Pieces()
     body(pieces)
     decals(pieces)
+    wide(pieces)
     mirror(pieces)
     add_ons(pieces)
     pieces.objects()
@@ -769,4 +843,4 @@ if __name__ == "__main__":
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH)
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=SMOOTH)
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)

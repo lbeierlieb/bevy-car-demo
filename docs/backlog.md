@@ -444,9 +444,10 @@ Map, water, scenery:
   and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Pipit and the Shrike; the other
-  models draw a widebody fender as the stock one and no flares ("Car models", "The
-  chassis shop").
+- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike and the
+  Corwin; the other models draw a widebody fender as the stock one and no flares ("Car
+  models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
+  `tools/models/CLAUDE.md`).
 
 Sound:
 

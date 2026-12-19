@@ -41,7 +41,10 @@ must bake maps for a few seconds later).
 - The Harlow side on: `PARKED=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
   the game `CAR=5`.
 - The Corwin: `PARKED=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
-  `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
+  `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`. Its widebody
+  pieces (any car's, where its model has them): `FITIDS="corwin.fender.wide,corwin.flares.rear"`.
+  The rear glass's frame from the driver's seat: the cockpit recipe with keys `cb` (looking
+  back); the vent post `LOOK=35,-2`.
 - The Linnet: `PARKED=1 TRIM=8,0`, `CARCAM="-4.2,1.6,3.2"` (front three-quarter),
   `"-4.2,1.8,-3.6"` (rear), `"-1.6,1.3,2.6,1.9"` (the nose close), its bay `UNFIT=Bonnet
   CARCAM="-1.0,1.9,1.4,1.3"`; in the game `CAR=8`.

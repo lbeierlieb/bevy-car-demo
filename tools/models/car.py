@@ -312,6 +312,7 @@ class Pieces:
     def __init__(self):
         self.halves = {}
         self.wholes = {}
+        self.stand_ins = {}
 
     def mesh(self, name):
         return self.halves.setdefault(name, Mesh())
@@ -330,6 +331,14 @@ class Pieces:
         else:
             mesh.face(points, tone)
 
+    def stand_in(self, name, of):
+        """`name` (a ".R" half) is drawn in `of`'s place (a widebody fender in the fender's,
+        see `REPLACES`): it starts as `of` is once welded, its skin's faces and insides the
+        same, so it fits the welded skin as `of` does, and its own faces (`mesh(name)`:
+        flares, details) go on top."""
+        self.stand_ins[name] = of
+        return self.mesh(name)
+
     def bvh(self, names=None):
         """A BVH tree of the right halves (of `names`, else all), for `decal`."""
         verts, polys = [], []
@@ -342,8 +351,18 @@ class Pieces:
         return BVHTree.FromPolygons(verts, polys)
 
     def objects(self):
+        stand_ins = {name: self.halves.pop(name) for name in self.stand_ins}
         if any(any(half.skins) for half in self.halves.values()):
             weld(self.halves)
+        for name, own in stand_ins.items():
+            of = self.halves[self.stand_ins[name]]
+            half = Mesh()
+            half.verts, half.faces = list(of.verts), list(of.faces)
+            half.tones, half.insides, half.skins = list(of.tones), list(of.insides), list(of.skins)
+            half.offsets = list(of.offsets)
+            for face, tone, inside in zip(own.faces, own.tones, own.insides):
+                half.face([own.verts[i] for i in face], tone, inside)
+            self.halves[name] = half
         meshes = {}
         for name, half in self.halves.items():
             mirror = half.mirrored()
@@ -829,9 +848,24 @@ def check_skin():
     triangles, wound alike (none open, no T-junction, none shared by more); where two
     triangles with insides meet, their insides meet on the same corners. Exits with the
     flaws found."""
+    stand_ins = {name for name in REPLACES if name in bpy.data.objects and "skin" in bpy.data.objects[name].data.attributes}
+    _check_skin(set(stand_ins), "")
+    if stand_ins:
+        # And with the stand-ins in their pieces' places.
+        _check_skin({REPLACES[name] for name in stand_ins}, f" (with {', '.join(sorted(stand_ins))})")
+
+
+# The pieces drawn in another's place (the game's `Part`): with a welded skin, the skin is
+# checked with each.
+REPLACES = {"WideFender.L": "Fender.L", "WideFender.R": "Fender.R"}
+
+
+def _check_skin(leave_out, variant):
     tris = []  # (piece, skin corners, inside corners or None)
     for obj in bpy.context.scene.objects:
         if obj.type != "MESH" or obj.name.startswith("_") or "skin" not in obj.data.attributes:
+            continue
+        if obj.name in leave_out:
             continue
         kinds = [a.value for a in obj.data.attributes["skin"].data]
         mm = lambda v: tuple(round(c * 1000) for c in obj.matrix_world @ obj.data.vertices[v].co)  # noqa: E731
@@ -875,8 +909,8 @@ def check_skin():
                 flaws.append(f"{tris[s][0]}/{tris[t][0]}: insides apart along {a}-{b} mm")
     if flaws:
         print("\n".join(flaws[:40]))
-        sys.exit(f"the welded skin has {len(flaws)} flaws (see above; Blender's frame, mm)")
-    print(f"welded skin: {len(tris)} triangles, closed, insides welded")
+        sys.exit(f"the welded skin{variant} has {len(flaws)} flaws (see above; Blender's frame, mm)")
+    print(f"welded skin{variant}: {len(tris)} triangles, closed, insides welded")
 
 
 # Views for decals: (origin, right, up) of the plane they're drawn in.

@@ -98,7 +98,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
-recess, its rear glass round-cornered), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
+recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
@@ -212,14 +212,22 @@ per part). What they don't say, or what is easy to get wrong:
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
-- **Widebody pieces** (only where a car has wide-track subframes; `car.WIDE`; the
-  Pipit's and the Shrike's):
+- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's and the Corwin's; every
+  car's catalogue sells widebody fenders and rear flares, the wide trims come with them):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
-  one, and `RearFlare.L`/`.R`, a skin over the shell's rear arch drawn when flares are
-  welded on (no inside; a few mm off the shell, or the two flicker). Without them a
-  widebody fender is drawn as the stock one. Make them after the decals: the decals'
-  BVH takes every half there is, and would cast onto them. `build.sh <car> --render DIR
-  --wide` renders them (the Pipit's on its wide trim's wheels).
+  one, and `RearFlare.L`/`.R`, drawn over the shell when flares are welded on. Without
+  them a widebody fender is drawn as the stock one. Make them after the decals: the
+  decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
+  --render DIR --wide` renders them (the Pipit's on its wide trim's wheels).
+  - The blueprint (the Corwin's, `corwin.py`'s `wide`): the widebody fender is a stand-in
+    (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
+    the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
+    skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
+    their own on the body (bolt-on, their flange's foot a few mm inside it), the rear
+    ones the same as the front's.
+  - The Pipit's and the Shrike's (not welded): the arches lofted again standing out, the
+    rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
+    two flicker).
 - **Tones** are the materials (`car.TONES`, their order is the file's; a new one goes
   at the end, or every model's file changes): `Paint` and `Inside` (the piece's colour,
   darker) follow the piece's paint; the rest are fixed. The lamps: see "Lamps".
