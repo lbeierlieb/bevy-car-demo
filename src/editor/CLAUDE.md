@@ -568,6 +568,11 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   are deduplicated. The web build aborts on a panic; natively a failed chunk stays
   uncut. `every_chunk_is_cut` cuts the whole map.
 - The ribbon segment is shared code (`Strip`), so outline and ribbon agree exactly.
+  Its quads are cut into triangles one way everywhere (`ribbons::quad_triangles`: the
+  drawn mesh, the cut, what better roads cover): along the diagonal inside one bent past
+  convex, and a crossed one (a short road between junctions whose mitred rows cross,
+  `ribbons::crossed`) as its whole hull, column by column; split differently, the cut
+  left holes at junctions. `holes_at_every_junction` (ignored) checks the whole map.
 - Not cut: bridges, waterways. The physics' `land` is still the grid's triangles, so
   right beside a road the drawn ground differs from it by the edge's mismatch.
 - Ties at road tips in the profile are too stiff to fix a Y's edges, and a shoulder in

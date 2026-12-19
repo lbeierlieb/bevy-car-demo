@@ -23,6 +23,7 @@ use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
 
+use super::ribbons::{crossed, quad_triangles};
 use super::{FlatMesh, Lot, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles};
 
 /// Points this close to a road's outline are on it (m).
@@ -472,10 +473,28 @@ impl RoadRibbons {
                 let edges: Vec<Vec<Vec3>> = (0..=fine)
                     .map(|k| strip.row(k, [0, across].into_iter()))
                     .collect();
-                for pair in edges.windows(2) {
+                for (k, pair) in edges.windows(2).enumerate() {
                     let ([l0, r0], [l1, r1]) = ([pair[0][0], pair[0][1]], [pair[1][0], pair[1][1]]);
-                    cover.piece([l0, r0, r1], Part::Ribbon);
-                    cover.piece([l0, r1, l1], Part::Ribbon);
+                    // Cut as the ribbon is drawn (`quad_triangles`); a crossed quad column
+                    // by column, its columns' sides outlined too (their hulls reach past
+                    // the ribbon's sides).
+                    let quad = [l0, r0, r1, l1];
+                    if crossed(quad.map(|v| v.xz())) {
+                        let (near, far) = (strip.row(k, 0..=across), strip.row(k + 1, 0..=across));
+                        for j in 0..across {
+                            let (a, b, c, d) = (near[j], near[j + 1], far[j], far[j + 1]);
+                            for tri in quad_triangles([a, b, d, c], |v| v.xz(), 1) {
+                                cover.piece(tri, Part::Ribbon);
+                            }
+                            for (u, v) in [(a, b), (b, d), (d, c), (c, a), (a, d), (b, c)] {
+                                cover.outline(u, v, Part::Ribbon);
+                            }
+                        }
+                    } else {
+                        for tri in quad_triangles(quad, |v| v.xz(), 0) {
+                            cover.piece(tri, Part::Ribbon);
+                        }
+                    }
                     cover.outline(l0, l1, Part::Ribbon);
                     cover.outline(r0, r1, Part::Ribbon);
                 }
@@ -789,6 +808,10 @@ mod tests {
             Vec2::new(-2941.0, -2070.0),
             Vec2::new(-2984.5, -2007.2),
             Vec2::new(-87.0, 2286.0),
+            // Short roads between junctions whose mitred rows cross (`ribbons::crossed`).
+            Vec2::new(2187.0, 4214.0),
+            Vec2::new(2125.0, 4165.0),
+            Vec2::new(-937.0, -2985.0),
         ] {
             let holes = holes(&terrain, &ribbons, centre, 0.1);
             assert!(
@@ -932,6 +955,84 @@ mod tests {
                 &through[..through.len().min(4)]
             );
         }
+    }
+
+    /// No holes within 20 m of any junction's corners on the whole map (the ground of a
+    /// chunk and the roads of the chunks round it, every 0.2 m; about 45 s): prints the
+    /// holes' 4 m cells and how many points each.
+    #[test]
+    #[ignore]
+    fn holes_at_every_junction() {
+        let terrain = Terrain::baked();
+        let ribbons = RoadRibbons::new(&terrain);
+        let mut by_chunk: std::collections::BTreeMap<usize, Vec<Vec2>> = Default::default();
+        for corner in &terrain.corners {
+            let at = corner.points[0].xz();
+            if terrain.has(at.x, at.y) {
+                by_chunk.entry(terrain.chunk_at(at)).or_default().push(at);
+            }
+        }
+        let mut found: std::collections::BTreeMap<(i32, i32), usize> = Default::default();
+        for (&index, nodes) in &by_chunk {
+            let (mut ground, mut roads, mut structure) = Default::default();
+            ribbons.ground_mesh(&terrain, index, false, &mut ground);
+            // The roads of the chunks round it too: a segment is drawn by one chunk only.
+            let per_side = terrain.chunks_x();
+            let rows = terrain.chunk_count() / per_side;
+            let (cx, cz) = (index % per_side, index / per_side);
+            for z in cz.saturating_sub(1)..=(cz + 1).min(rows - 1) {
+                for x in cx.saturating_sub(1)..=(cx + 1).min(per_side - 1) {
+                    ribbons.mesh(&terrain, z * per_side + x, &mut roads, &mut structure);
+                }
+            }
+            let tris: Vec<[Vec2; 3]> = [&ground, &roads]
+                .iter()
+                .flat_map(|m| m.positions.chunks(3))
+                .map(|t| [0, 1, 2].map(|k| Vec2::new(t[k][0], t[k][2])))
+                .collect();
+            let (lo, hi) = terrain.chunk_bounds(index);
+            let n = (hi.x - lo.x) as usize;
+            let mut bins: Vec<Vec<u32>> = vec![Vec::new(); n * n];
+            for (k, t) in tris.iter().enumerate() {
+                let a = (t[0].min(t[1]).min(t[2]) - lo).floor().max(Vec2::ZERO);
+                let b = (t[0].max(t[1]).max(t[2]) - lo).floor();
+                for z in a.y as usize..=(b.y.max(0.0) as usize).min(n - 1) {
+                    for x in a.x as usize..=(b.x.max(0.0) as usize).min(n - 1) {
+                        bins[z * n + x].push(k as u32);
+                    }
+                }
+            }
+            let inside = |p: Vec2, [a, b, c]: [Vec2; 3]| {
+                let det = (b - a).perp_dot(c - a);
+                if det.abs() < 1e-9 {
+                    return false;
+                }
+                let u = (p - a).perp_dot(c - a) / det;
+                let v = (b - a).perp_dot(p - a) / det;
+                u >= -2e-3 && v >= -2e-3 && u + v <= 1.0 + 2e-3
+            };
+            let count = ((hi.x - lo.x) / 0.2) as usize;
+            for j in 0..count {
+                for i in 0..count {
+                    let p = lo + (Vec2::new(i as f32, j as f32) + 0.37) * 0.2;
+                    if nodes.iter().all(|q| q.distance(p) > 20.0) {
+                        continue;
+                    }
+                    let cell =
+                        ((p.y - lo.y) as usize).min(n - 1) * n + ((p.x - lo.x) as usize).min(n - 1);
+                    if !bins[cell].iter().any(|&k| inside(p, tris[k as usize])) {
+                        let c = (p / 4.0).floor();
+                        *found.entry((c.x as i32, c.y as i32)).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let big: Vec<_> = (found.iter())
+            .filter(|(_, n)| **n >= 3)
+            .map(|((x, z), n)| (x * 4 + 2, z * 4 + 2, *n))
+            .collect();
+        println!("{} cells with holes: {big:?}", big.len());
+        assert!(big.is_empty(), "{} holes", big.len());
     }
 
     /// The same at every hundredth junction of the map (about 15 s).

@@ -605,7 +605,7 @@ impl RoadRibbons {
                 for j in 0..across {
                     let (a, b) = (near[j], near[j + 1]);
                     let (c, d) = (far[j], far[j + 1]);
-                    for tri in [[a, b, c], [b, d, c]] {
+                    for tri in quad_triangles([a, b, d, c], |v| v.xz(), 1) {
                         uncovered(tri, &covered, |tri| mesh.triangle(tri, color));
                     }
                 }
@@ -742,14 +742,28 @@ impl<'a> Strip<'a> {
     /// The ribbon in the xz plane, as convex pieces (counter-clockwise) between its rows,
     /// moved `inset` in from its sides and from the road's ends.
     fn pieces(&self, inset: f32) -> impl Iterator<Item = Vec<Vec2>> + '_ {
-        let edges = move |k: usize| {
+        let edges = move |k: usize, inset: f32| {
             let (centre, side, _) = self.frame(k);
             let side = side * (1.0 - inset / side.length().max(1e-3));
             [centre - side, centre + side]
         };
         let n = self.road.points.len();
         (0..self.fine).flat_map(move |k| {
-            let ([mut l0, mut r0], [mut l1, mut r1]) = (edges(k), edges(k + 1));
+            let ([l0, r0], [l1, r1]) = (edges(k, 0.0), edges(k + 1, 0.0));
+            if crossed([l0, r0, r1, l1]) {
+                // Column by column, exactly as drawn (the rows are straight; moved in, the
+                // columns' hulls aren't inside the drawn ones).
+                let across = self.across;
+                let at = move |l: Vec2, r: Vec2, j: usize| l.lerp(r, j as f32 / across as f32);
+                return (0..across)
+                    .flat_map(|j| {
+                        let (a, b) = (at(l0, r0, j), at(l0, r0, j + 1));
+                        let (c, d) = (at(l1, r1, j), at(l1, r1, j + 1));
+                        convex([a, b, d, c])
+                    })
+                    .collect();
+            }
+            let ([mut l0, mut r0], [mut l1, mut r1]) = (edges(k, inset), edges(k + 1, inset));
             let first = self.i == 0 && k == 0 && self.road.joins[0].is_none();
             let last = self.i + 2 == n && k + 1 == self.fine && self.road.joins[1].is_none();
             let ahead = ((l1 + r1) - (l0 + r0)).normalize_or_zero() * inset;
@@ -854,23 +868,63 @@ fn area2(poly: &[Vec2]) -> f32 {
         .sum()
 }
 
-/// A quad as convex polygons, counter-clockwise: itself, or (bent past convex, on a
-/// tight bend) its two triangles.
-fn convex(quad: [Vec2; 4]) -> Vec<Vec<Vec2>> {
-    let turns = (0..4).map(|k| {
-        let (a, b, c) = (quad[k], quad[(k + 1) % 4], quad[(k + 2) % 4]);
+/// The triangles a quad between two of a ribbon's rows (its corners in order round it) is
+/// cut into, the same wherever it stands for the ribbon (the drawn mesh, the ground's cut,
+/// what a better road covers): convex, along the diagonal `usual` (0: corners 0 and 2, 1:
+/// corners 1 and 3); bent past convex (one corner turning against the others: a tight
+/// bend, a skewed mitre), along the diagonal inside it; crossed (`crossed`), all four
+/// triangles: its whole hull. Cut one way and drawn another, the ground was cut where no
+/// ribbon was drawn (holes at junctions).
+pub(crate) fn quad_triangles<T: Copy>(
+    quad: [T; 4],
+    xz: impl Fn(T) -> Vec2,
+    usual: usize,
+) -> Vec<[T; 3]> {
+    let turns = turns(quad.map(xz));
+    let split = |k: usize| {
+        [
+            [quad[k], quad[k + 1], quad[k + 2]],
+            [quad[k], quad[k + 2], quad[(k + 3) % 4]],
+        ]
+    };
+    let (left, right) = (
+        turns.iter().filter(|&&t| t > 0.0).count(),
+        turns.iter().filter(|&&t| t < 0.0).count(),
+    );
+    match (left, right) {
+        (1, 3) => split(turns.iter().position(|&t| t > 0.0).unwrap_or(0) % 2).to_vec(),
+        (3, 1) => split(turns.iter().position(|&t| t < 0.0).unwrap_or(0) % 2).to_vec(),
+        (2, 2) => [split(0), split(1)].concat(),
+        _ => split(usual).to_vec(),
+    }
+}
+
+/// Whether a quad's sides cross (a short segment whose rows at both ends, mitred, cross
+/// each other): two corners turn one way and two the other.
+pub(crate) fn crossed(quad: [Vec2; 4]) -> bool {
+    let turns = turns(quad);
+    turns.iter().filter(|&&t| t > 0.0).count() == 2
+        && turns.iter().filter(|&&t| t < 0.0).count() == 2
+}
+
+/// How a quad turns at each corner (positive to the left).
+fn turns(quad: [Vec2; 4]) -> [f32; 4] {
+    [0, 1, 2, 3].map(|k| {
+        let (a, b, c) = (quad[(k + 3) % 4], quad[k], quad[(k + 1) % 4]);
         (b - a).perp_dot(c - b)
-    });
-    let (left, right) = turns.fold((0, 0), |(l, r), t| {
-        (l + (t > 0.0) as usize, r + (t < 0.0) as usize)
-    });
-    let pieces = if left == 0 || right == 0 {
+    })
+}
+
+/// A quad as convex polygons, counter-clockwise: itself, or (bent past convex, on a
+/// tight bend; crossed) its triangles (`quad_triangles`).
+fn convex(quad: [Vec2; 4]) -> Vec<Vec<Vec2>> {
+    let turns = turns(quad);
+    let pieces = if turns.iter().all(|&t| t >= 0.0) || turns.iter().all(|&t| t <= 0.0) {
         vec![quad.to_vec()]
     } else {
-        vec![
-            vec![quad[0], quad[1], quad[2]],
-            vec![quad[0], quad[2], quad[3]],
-        ]
+        (quad_triangles(quad, |v| v, 0).into_iter())
+            .map(|t| t.to_vec())
+            .collect()
     };
     pieces
         .into_iter()
