@@ -14,7 +14,9 @@ Left out (the backlog): snow and ice, aquaplaning, wipers.
 
 - **One weather per server, the server's** (`Timeline`): a pure function of a seed and
   the game time, as the game clock is (see "The game clock" in `src/net/CLAUDE.md`):
-  nothing stepped or saved; every start takes a new seed. The game time is the clock's
+  nothing stepped or saved; every start takes a new seed (in the tests' servers clear
+  weather held instead, `Server::first_weather`: a seed's rain made a car's test fail
+  now and then; a test wanting weather sets it). The game time is the clock's
   unwrapped (`GameClock::game_seconds`: days on from the server's start), so the
   weather goes by game hours at the server's day speed.
 - **The same bits everywhere**: the physics will read it (temperature, wet roads), so

@@ -287,7 +287,9 @@ server's map").
   server moves them (user's decision): its `Placing` (where the car starts, and the
   changes `teleport` asks) is done on the server's car (`Shadow::put`,
   `Shadow::change`) by `run`, so the player's game has it only a frame or two later,
-  taken up as a move. `wire.rs` checks everything on reading (finite floats, catalogue
+  taken up as a move. The tests' server holds clear weather (`Server::first_weather`;
+  a test wanting other weather sets it), so nothing in them hangs on a random seed.
+  `wire.rs` checks everything on reading (finite floats, catalogue
   indices, sane sizes).
 - **What others see and hear** of a car: `Looks` (chassis, paint, wheels, ride height,
   body parts, a sound description), which the server works out from what the car is

@@ -258,14 +258,30 @@ impl Server {
             ai_cars: AI_CARS,
             map_url: None,
             clock: GameClock::default(),
-            // A new weather every start (as the clock starts its day again).
-            weather: crate::weather::Timeline::world({
-                use std::hash::{BuildHasher, Hasher};
-                let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-                hasher.write_u8(1);
-                hasher.finish()
-            }),
+            weather: Self::first_weather(),
         }
+    }
+
+    /// The weather a server starts with: in the tests clear, held (a test wanting another
+    /// says so, `with_weather`), so no test's cars meet rain by the roll of a seed.
+    #[cfg(test)]
+    fn first_weather() -> crate::weather::Timeline {
+        crate::weather::Timeline {
+            seed: 0,
+            source: crate::weather::Source::Fixed(crate::weather::Kind::Clear),
+        }
+    }
+
+    /// The weather a server starts with: a new one every start (as the clock starts its
+    /// day again).
+    #[cfg(not(test))]
+    fn first_weather() -> crate::weather::Timeline {
+        crate::weather::Timeline::world({
+            use std::hash::{BuildHasher, Hasher};
+            let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+            hasher.write_u8(1);
+            hasher.finish()
+        })
     }
 
     /// Tells players on another map to fetch its split files (`Terrain::split`) from
