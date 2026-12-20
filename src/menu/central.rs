@@ -928,7 +928,7 @@ fn sections(mode: Mode) -> &'static [(&'static str, &'static [Action])] {
                 "Car",
                 &[Ignition, Reset, IndicateLeft, IndicateRight, Hazards, Horn],
             ),
-            ("Other", &[Menu(Nav::Open), Map, Log]),
+            ("Other", &[Menu(Nav::Open), Map, GoIn, Log]),
         ],
         Mode::Menus => &[(
             "",

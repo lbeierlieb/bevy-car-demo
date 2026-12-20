@@ -55,10 +55,10 @@ builds. Shops aren't done this way yet (user's decision).
   (`Connection::bots`), `Heli`. Back: `ToServer::EnterEvent(index)`, `LeaveEvent`,
   `EventAct` (`MenuAct`). A change to `view.rs`' types needs a `PROTOCOL` bump and a
   sample in `wire_bytes.rs`.
-- Going in: stopped on a marker, "Press Enter to …" (the shops' prompt, `shops::Offer`;
-  user's decision: windows opening by themselves kept the brakes from working). Leaving
-  (back, the row `view::LEAVE`, driving off) is back to the prompt at once
-  (`lobby::leave`); a move by the server isn't driving off.
+- Going in: stopped on a marker, "Press Enter to …" (`Action::GoIn`; the shops' prompt,
+  `shops::Offer`; user's decision: windows opening by themselves kept the brakes from
+  working). Leaving (back, the row `view::LEAVE`, driving off) is back to the prompt at
+  once (`lobby::leave`); a move by the server isn't driving off.
 - `view::Rules` (`lobby::follow`): with `private` the round is under way in a world of its
   own and driving off doesn't leave; without it a view is a lobby or a question (our car
   a ghost, driving off leaves).

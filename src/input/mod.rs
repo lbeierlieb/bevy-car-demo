@@ -85,6 +85,9 @@ pub enum Action {
     LookUp,
     /// Opens the map (`MapClose` closes it).
     Map,
+    /// Goes into the shop or event whose marker the car is stopped on
+    /// (`shops::DiscChoice`).
+    GoIn,
     /// Starts or stops recording an ECU log (see `logs`).
     Log,
     /// The indicator stalk, left and right, and the hazard switch (see `car::Indicators`).
@@ -218,7 +221,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 46] = [
+    pub const ALL: [Action; 47] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -243,6 +246,7 @@ impl Action {
         Action::LookSide,
         Action::LookUp,
         Action::Map,
+        Action::GoIn,
         Action::Log,
         Action::IndicateLeft,
         Action::IndicateRight,
@@ -306,6 +310,7 @@ impl Action {
             Action::LookSide => "look_side".into(),
             Action::LookUp => "look_up".into(),
             Action::Map => "map".into(),
+            Action::GoIn => "go_in".into(),
             Action::Log => "log".into(),
             Action::IndicateLeft => "indicate_left".into(),
             Action::IndicateRight => "indicate_right".into(),
@@ -345,6 +350,7 @@ impl Action {
             Action::LookSide => "Look left/right (stick)".into(),
             Action::LookUp => "Look up/down (stick)".into(),
             Action::Map => "Open map".into(),
+            Action::GoIn => "Go into shop or event".into(),
             Action::Log => "ECU log start/stop".into(),
             Action::IndicateLeft => "Indicator left".into(),
             Action::IndicateRight => "Indicator right".into(),
@@ -681,6 +687,10 @@ impl Profile {
             (Action::View, KeyC),
             (Action::LookBack, KeyB),
             (Action::Map, KeyM),
+            // Also the menus' choose (`MENU_KEYS`): a driving binding counts only outside a
+            // menu, and presses are edges, so the Enter choosing in a menu that closes it
+            // doesn't go in too.
+            (Action::GoIn, Enter),
             (Action::Log, KeyL),
             // Side by side right of M on a German keyboard: , . (user's decision: - zooms out,
             // the hazards are on # beside Enter).
@@ -1286,6 +1296,8 @@ pub struct WheelInput {
     /// The ignition button is held (the starter runs while it is).
     pub ignition_held: bool,
     pub map: bool,
+    /// "Go into shop or event" pressed this frame (`shops::DiscChoice`).
+    pub go_in: bool,
     /// Start or stop an ECU log (see `logs`).
     pub log: bool,
     /// The indicators and the hazard switch pressed this frame.
@@ -1644,6 +1656,7 @@ pub(crate) fn read_wheel(
         look: Vec2::new(look(Action::LookSide), look(Action::LookUp)),
         ignition_held: down(Action::Ignition),
         map: pressed(Action::Map),
+        go_in: pressed(Action::GoIn),
         log: pressed(Action::Log),
         indicate_left: pressed(Action::IndicateLeft),
         indicate_right: pressed(Action::IndicateRight),
@@ -2946,6 +2959,42 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
         assert_eq!(pressed(&world), (false, false, true, false));
     }
 
+    /// Enter goes into a shop or event while driving (the keyboard's default), never in a
+    /// menu, and the Enter that chose in a menu, still held as the menu closes, doesn't go
+    /// in too.
+    #[test]
+    fn enter_goes_in_only_outside_the_menus() {
+        let mut world = wheel_world(WheelConfig::default());
+        let enter = |world: &mut World, down: bool| {
+            let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+            if down {
+                keys.press(KeyCode::Enter);
+            } else {
+                keys.release(KeyCode::Enter);
+            }
+        };
+        let go_in = |world: &World| world.resource::<WheelInput>().go_in;
+        focus(&mut world, false);
+        enter(&mut world, true);
+        read_frame(&mut world);
+        assert!(go_in(&world), "Enter while driving");
+        enter(&mut world, false);
+        read_frame(&mut world);
+        // Chosen in a menu, which closes while Enter is held.
+        focus(&mut world, true);
+        enter(&mut world, true);
+        read_frame(&mut world);
+        assert!(!go_in(&world), "Enter in a menu");
+        focus(&mut world, false);
+        read_frame(&mut world);
+        assert!(!go_in(&world), "the menu's Enter, still held");
+        enter(&mut world, false);
+        read_frame(&mut world);
+        enter(&mut world, true);
+        read_frame(&mut world);
+        assert!(go_in(&world), "pressed again");
+    }
+
     /// The keyboard's menu keys are the menus' own: bound in the Menus mode they press
     /// nothing more (egui and `nav::read` read them), whatever the profile.
     #[test]
@@ -3010,9 +3059,10 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
             "../../tools/dev/wheel-config/car-sim/wheel.cfg"
         ));
         let before = WheelConfig::from_text(BEFORE_MODES);
-        // (The arrows' rows of the menus and the map are new: they always worked.)
+        // (The arrows' rows of the menus and the map are new: they always worked. So is
+        // going in, which Enter did unbound.)
         let kept = |a: &Action| {
-            a.mode() == Mode::Driving
+            (a.mode() == Mode::Driving && *a != Action::GoIn)
                 || matches!(a, Action::MapZoomIn | Action::MapZoomOut | Action::MapClose)
         };
         for action in Action::ALL.into_iter().filter(kept) {

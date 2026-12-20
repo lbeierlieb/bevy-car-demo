@@ -35,9 +35,11 @@ its own (`gas.rs`, `alignment.rs`, `paint.rs`, `garage/`, `dyno/`).
   it (user's wish).
 
 **Going in** (user's decision: one prompt for every disc, no window in between): stopped
-on a marker, `shops::offer` shows "Press Enter to go into …" (the button named for the
-device); choose goes **straight into the shop's scene** (`shops::arrive`,
-`AtShop::door`), unless a menu has the focus or the map is open. Out of the scene is out
+on a marker, `shops::offer` shows "Press Enter to go into …" (the input bound to "Go into
+shop or event", `Action::GoIn`, for the device in use, else the menus' choose); that
+input (`DiscChoice::chosen`, see "Going in" in `src/input/CLAUDE.md`) goes **straight
+into the shop's scene** (`shops::arrive`, `AtShop::door`), unless a menu has the focus or
+the map is open. Out of the scene is out
 of the shop, back to the prompt; Esc on the marker is the central menu. The events'
 markers share the prompt (`shops::Offer`, see "Events").
 

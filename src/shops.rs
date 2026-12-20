@@ -17,7 +17,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
 use crate::car::{Away, Car, CarSetup, Spectating};
-use crate::input::{Action, Nav, WheelConfig};
+use crate::input::{Action, Input, Nav, WheelConfig, WheelInput};
 use crate::map::{MapLegend, MapMark, MapMarks, MapView};
 use crate::menu::ACCENT;
 use crate::menu::kit::{self, Panel, Place};
@@ -386,21 +386,31 @@ pub struct DiscChoice<'w> {
     focus: Option<Res<'w, MenuFocus>>,
     keys: Option<Res<'w, ButtonInput<KeyCode>>>,
     map: Option<Res<'w, MapView>>,
+    wheel: Option<Res<'w, WheelInput>>,
+    config: Option<Res<'w, WheelConfig>>,
 }
 
 impl DiscChoice<'_> {
-    /// Whether choose (Enter, a pad's A, the wheel's bound choose, in `input`) was just
-    /// pressed for what a disc offers: not while a menu or the map has it.
+    /// Whether going in was just pressed for what a disc offers: "Go into shop or event"
+    /// (driving's, `Action::GoIn`; Enter by default), or the menus' choose where its input
+    /// does nothing in driving (a pad's A, the wheel's bound choose, in `input`; the
+    /// keyboard's Enter, so a profile from before the action still goes in). Not while a
+    /// menu or the map has it.
     pub fn chosen(&self, input: Option<&MenuInput>) -> bool {
         let busy = self.focus.as_ref().is_some_and(|focus| focus.active)
             || self.map.as_ref().is_some_and(|map| map.open);
+        let enter_free = self.config.as_ref().is_none_or(|config| {
+            !(config.profile()).drives_with("", Input::Key(KeyCode::Enter), false)
+        });
         !busy
-            && (input.is_some_and(|input| input.confirm)
-                || (self.keys.as_ref()).is_some_and(|keys| keys.just_pressed(KeyCode::Enter)))
+            && (self.wheel.as_ref().is_some_and(|wheel| wheel.go_in)
+                || input.is_some_and(|input| input.confirm)
+                || (enter_free
+                    && (self.keys.as_ref()).is_some_and(|keys| keys.just_pressed(KeyCode::Enter))))
     }
 }
 
-/// Stopped on a marker, choose (Enter, a pad's A, the wheel's choose button) goes into its
+/// Stopped on a marker, going in (`DiscChoice::chosen`: Enter by default) goes into its
 /// shop (with the parking brake pulled); back or moving off it, leaving. A car stopped on
 /// a marker, or in a shop, is a ghost (see `WantsGhost`), so several can use a shop at
 /// once.
@@ -548,14 +558,21 @@ fn offer(
     let Some(what) = offer.shop.as_ref().or(offer.event.as_ref()) else {
         return Ok(());
     };
-    let button = match input.device {
+    // "Go into shop or event"'s key or button for the device in use, else the menus'
+    // choose (which goes in where it does nothing in driving, `DiscChoice::chosen`).
+    let profile = config.profile();
+    let keyboard = matches!(input.device, Device::Keyboard | Device::Mouse);
+    let bound = (profile.bindings_of(Action::GoIn))
+        .find(|binding| matches!(binding.input, Input::Key(_)) == keyboard)
+        .map(|binding| binding.label());
+    let button = bound.unwrap_or_else(|| match input.device {
         Device::Keyboard | Device::Mouse => "Enter".to_string(),
         Device::Pad => "A".to_string(),
-        Device::Wheel => (config.profile().labels(Action::Menu(Nav::Confirm)))
+        Device::Wheel => (profile.labels(Action::Menu(Nav::Confirm)))
             .into_iter()
             .next()
             .unwrap_or_else(|| "choose".into()),
-    };
+    });
     let key = egui::TextFormat::simple(FontId::proportional(20.0), ACCENT);
     let text = egui::TextFormat::simple(FontId::proportional(20.0), Color32::WHITE);
     let mut job = egui::text::LayoutJob::default();

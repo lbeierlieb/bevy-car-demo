@@ -75,6 +75,14 @@ check on the real wheel is in `docs/backlog.md`.
   whatever the bindings; the keyboard profile shows them as its Menus and Map defaults.
   Menus bindings on them are skipped (the menus read them themselves). A pad's D-pad,
   South, East and Start work the menus as ever (see "Navigation" in `src/menu/CLAUDE.md`).
+- **Going in** (`Action::GoIn`, Driving's, Enter in the keyboard profile, unbound in
+  others; user's wish): into the shop or event whose marker the car is stopped on
+  (`shops::DiscChoice::chosen`; the prompt names its input). Enter is also the menus'
+  choose, which is safe because a Driving binding never counts while a menu has the focus
+  and presses are edges: the Enter that chose a row closing a menu doesn't go in too
+  (`enter_goes_in_only_outside_the_menus`). The menus' choose still goes in where its
+  input does nothing in Driving (a pad's A; the keyboard's Enter in a `wheel.cfg` from
+  before the action, where it's unbound).
 - Only the profile in use drives: `read_wheel` turns it into `WheelInput`, and `drive`,
   the camera, reset and the map read only that.
 - Steering, the looks and pedals bind only on a clear push (`CLEAR_PUSH`, and
