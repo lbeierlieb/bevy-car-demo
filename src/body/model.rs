@@ -1484,21 +1484,25 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The Corwin (the blueprint) marks each lamp's job: round head lamps, fog lamps and
-    /// amber indicators in front, red tail-and-turn lamps and reverse lamps behind, on
-    /// both sides; the beams and reverse lights from them; nothing cut.
+    /// The remade models (the Corwin, the Vireo) have a flat glass per mirror, facing the
+    /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
-    fn the_corwins_mirrors_face_its_driver() {
+    fn remade_models_mirrors_face_their_drivers() {
         for chassis in &crate::catalogue::builtin().chassis {
             let model = Model::get(chassis.body.model).unwrap();
             let mirrors = model.mirrors(&Dress::stock([1.0; 3]));
-            if chassis.name != "Corwin" {
-                assert!(mirrors.is_empty() && !model.has_interior_mirror());
-                assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
-                continue;
-            }
+            // The remade models have mirrors, each its own convex door mirrors.
+            let convex = match chassis.name.as_str() {
+                "Corwin" => [0.35, 0.7],
+                "Vireo" => [0.2, 0.5],
+                _ => {
+                    assert!(mirrors.is_empty() && !model.has_interior_mirror());
+                    assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
+                    continue;
+                }
+            };
             assert!(model.has_interior_mirror());
-            assert_eq!(model.convex, [0.35, 0.7]);
+            assert_eq!(model.convex, convex);
             let kinds: Vec<MirrorKind> = mirrors.iter().map(|m| m.0).collect();
             use MirrorKind::*;
             assert_eq!(kinds, [Left, Right, Interior]);
@@ -1534,6 +1538,9 @@ mod tests {
         }
     }
 
+    /// The Corwin (the blueprint) marks each lamp's job: round head lamps, fog lamps and
+    /// amber indicators in front, red tail-and-turn lamps and reverse lamps behind, on
+    /// both sides; the beams and reverse lights from them; nothing cut.
     #[test]
     fn the_corwins_lamps_are_where_its_model_puts_them() {
         let (_, text) = (crate::catalogue::models::all())

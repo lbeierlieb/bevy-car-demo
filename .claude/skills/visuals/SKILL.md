@@ -480,8 +480,8 @@ Our car's door mirrors and interior mirror show the world in the driver's view; 
 module's header says how (a camera at the eye reflected in each glass, an off-axis
 `MirrorProjection`, its picture on the glass) and what it costs. A model marks its
 glass with the `Mirror` tone (see "Mirrors" in `tools/models/CLAUDE.md`; only the
-Corwin has any, every other car keeps the cockpit's grey stand-in and no mirror
-camera).
+Corwin and the Vireo have any, every other car keeps the cockpit's grey stand-in and no
+mirror camera).
 
 - Settings: "Mirrors" (`graphics::Mirrors`: off, the rear-view mirror only, all) and
   "Mirror resolution" (`MirrorResolution`: the picture's pixels along the glass's

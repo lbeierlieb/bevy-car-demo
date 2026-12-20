@@ -276,7 +276,7 @@ per part). What they don't say, or what is easy to get wrong:
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
-- **Mirrors** (part of the blueprint; only the Corwin's so far): the reflecting glass of
+- **Mirrors** (part of the blueprint; the Corwin's and the Vireo's so far): the reflecting glass of
   each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
   door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a
