@@ -2262,7 +2262,9 @@ fn send(
             }
             if now >= told.due {
                 states.push((car.id, car.state));
-                told.due = due_after(if ours { 0.0 } else { distance });
+                // (A rocket at the full rate however far: it moves too fast for fewer.)
+                let full = ours || car.state.rocket.is_some();
+                told.due = due_after(if full { 0.0 } else { distance });
                 // What their game will have of it for their wakes.
                 let hull = match car.looks.get() {
                     Ok(looks) => looks.hull,

@@ -12,13 +12,16 @@
 //! nothing is drawn. Our own car's rocket is drawn the same way: while the server has our
 //! car, the remote copy of it is what's seen (`client::spectate`).
 
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 
-use super::flight::{ARCING, CATCH, CAUGHT, GROW, LANDED, LAUNCHED, OPEN, OPENED, RETROS, TRIP};
+use super::flight::{
+    ARCING, BURNOUT, CATCH, CAUGHT, GROW, LANDED, LAUNCHED, OPEN, OPENED, RETROS, TRIP,
+};
 use super::shell::{AXIS, Fit, LOWER_HINGE, RADIUS, REFERENCE, RISERS, TAIL, UPPER_HINGE};
 use crate::body::model::ROCKET_PIECES;
+use crate::graphics::{EndsInFog, Graphics};
 use crate::looks::Looks;
 use crate::maths;
 use crate::net::client::{Connection, Leave, Leaving, RemoteCar};
@@ -45,7 +48,7 @@ const RETRO_FLAME: (f32, f32) = (1.1, 0.16);
 /// The retro rockets under the floor (x, z, reference; as `rocket.py` puts them).
 const RETRO_AT: [(f32, f32); 4] = [(-0.55, -1.6), (0.55, -1.6), (-0.55, 1.6), (0.55, 1.6)];
 /// The engine burns from a little before the launch until this far into the arc (s).
-const BURN: (f32, f32) = (LAUNCHED - 0.15, ARCING + 2.6);
+const BURN: (f32, f32) = (LAUNCHED - 0.15, BURNOUT);
 /// Smoke: puffs a second at the launch (where the flame meets the ground) and along the
 /// climb, and the retro rockets' dust; how long a puff lives (s), its size (m, start and
 /// grown), its colour.
@@ -197,9 +200,11 @@ fn setup(
 
 /// A rocket round every car whose states carry one (once the model is here), gone with
 /// it; the model's meshes made once it comes.
+#[allow(clippy::too_many_arguments)]
 fn attach(
     mut commands: Commands,
     connection: Res<Connection>,
+    graphics: Option<Res<Graphics>>,
     mut kit: ResMut<Kit>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &RemoteCar, Option<&Looks>, Has<Propagate>)>,
@@ -244,7 +249,8 @@ fn attach(
             continue;
         }
         let fit = Fit::of(&looks.hull, looks.body_offset);
-        let parts = spawn_rocket(&mut commands, &kit, pieces);
+        let fogged = EndsInFog::with(graphics.as_deref());
+        let parts = spawn_rocket(&mut commands, &kit, pieces, fogged);
         commands
             .spawn((
                 Rocket {
@@ -284,7 +290,12 @@ fn empty() -> Mesh {
 }
 
 /// The pieces under a rocket's root (in the reference frame: the root carries the fit).
-fn spawn_rocket(commands: &mut Commands, kit: &Kit, pieces: &Pieces) -> (Vec<Entity>, Parts) {
+fn spawn_rocket(
+    commands: &mut Commands,
+    kit: &Kit,
+    pieces: &Pieces,
+    fogged: (EndsInFog, VisibilityRange),
+) -> (Vec<Entity>, Parts) {
     let solid = |commands: &mut Commands, mesh: &Handle<Mesh>, at: Transform| {
         commands
             .spawn((
@@ -293,6 +304,7 @@ fn spawn_rocket(commands: &mut Commands, kit: &Kit, pieces: &Pieces) -> (Vec<Ent
                 at,
                 Visibility::Inherited,
                 layers(),
+                (EndsInFog, fogged.1.clone()),
             ))
             .id()
     };
@@ -331,6 +343,7 @@ fn spawn_rocket(commands: &mut Commands, kit: &Kit, pieces: &Pieces) -> (Vec<Ent
                 NotShadowCaster,
                 NotShadowReceiver,
                 layers(),
+                (EndsInFog, fogged.1.clone()),
             ))
             .id()
     };

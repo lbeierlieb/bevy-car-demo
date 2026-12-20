@@ -3,7 +3,7 @@
 use super::*;
 use crate::car::Spectating;
 use crate::travel::TravelPoint;
-use crate::travel::flight::TRIP;
+use crate::travel::flight::{ARCING, CAUGHT, TRIP};
 
 /// The one travel point of the tests' server: 4 km east of the start (far beyond `NEAR`
 /// of either end at the trip's middle), facing east.
@@ -33,7 +33,8 @@ fn notice(app: &App) -> Option<String> {
 }
 
 /// Anna, stopped, asks to go to the travel point: a rocket flies her car there in
-/// `flight::TRIP` (Ben sees it scripted, with the rocket's clock, up over the clouds), and
+/// `flight::TRIP` (Ben sees it scripted, with the rocket's clock, up over the clouds, its
+/// nose along the way it's drawn going between the states), and
 /// sets it down on the point facing its way, in neutral with the parking brake on, the
 /// engine as it was. Asked again while it flies, she's told it has her car already.
 #[test]
@@ -58,6 +59,8 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     assert!(told.starts_with("Flying to Faraway\nLanding in "), "{told}");
     // Ben sees her car flown by the rocket, high up.
     let (mut seen, mut highest, mut own_middle) = (false, f32::MIN, false);
+    // Where Ben drew her rocket last frame, and how often its nose was checked.
+    let (mut drawn_before, mut pointed): (Option<Vec3>, usize) = (None, 0);
     let flown = |app: &mut App, highest: &mut f32| {
         (app.world_mut().query::<&RemoteCar>())
             .iter(app.world())
@@ -77,6 +80,24 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     while notice(&anna).is_some() {
         run(&mut [&mut server, &mut anna, &mut ben], 1);
         seen |= flown(&mut ben, &mut highest);
+        // Ben draws her rocket pointing the way it goes, as it climbs away.
+        let drawn = (ben.world_mut().query::<(&RemoteCar, &Transform)>())
+            .iter(ben.world())
+            .find_map(|(car, at)| Some((car.rocket_at(car.shown_at())?, *at)));
+        if let Some((rocket, at)) = drawn {
+            let arcing = (ARCING + 0.1..CAUGHT - 0.1).contains(&rocket.clock);
+            if let Some(before) = drawn_before.filter(|_| arcing) {
+                let way = at.translation - before;
+                if way.length() / FRAME as f32 > 30.0 {
+                    let along = (at.rotation * Vec3::NEG_Z).dot(way.normalize());
+                    assert!(along > 0.97, "{along} at {:.2} s", rocket.clock);
+                    pointed += 1;
+                }
+            }
+            drawn_before = Some(at.translation);
+        } else {
+            drawn_before = None;
+        }
         // She sees her own car all the way too (the server sends it wherever it is).
         let ours = connection(&anna).car;
         own_middle |= (anna.world_mut().query::<&RemoteCar>())
@@ -88,7 +109,11 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
         assert!(frames < 60 * 30, "never set down");
     }
     assert!(seen, "Ben doesn't see her flown");
-    assert!(highest > 100.0, "flown only {highest} m up");
+    assert!(highest > 400.0, "flown only {highest} m up");
+    assert!(
+        pointed > 10,
+        "her rocket's nose checked only {pointed} times"
+    );
     assert!(
         own_middle,
         "Anna doesn't see her car in the middle of its way"

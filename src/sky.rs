@@ -142,16 +142,23 @@ fn spawn(
     ));
 }
 
-/// Keeps the dome centred on the camera, so it's always as far away.
+/// Keeps the dome centred on the camera, so it's always as far away, and inside its far
+/// plane however far that is (above a quick travel's clouds it sees kilometres).
 fn follow_camera(
-    cameras: Query<&Transform, (crate::mirrors::MainView, Without<SkyDome>)>,
+    cameras: Query<(&Transform, &Projection), (crate::mirrors::MainView, Without<SkyDome>)>,
     mut domes: Query<&mut Transform, With<SkyDome>>,
 ) {
-    let Some(camera) = cameras.iter().next() else {
+    let Some((camera, projection)) = cameras.iter().next() else {
         return;
     };
+    let far = match projection {
+        Projection::Perspective(perspective) => perspective.far,
+        _ => PerspectiveProjection::default().far,
+    };
+    let scale = Vec3::splat((far / PerspectiveProjection::default().far).max(1.0));
     for mut dome in &mut domes {
         dome.translation = camera.translation;
+        dome.scale = scale;
     }
 }
 

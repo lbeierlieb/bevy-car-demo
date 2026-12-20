@@ -19,7 +19,7 @@ use bevy::prelude::*;
 
 use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
-use crate::travel::flight::{ARCING, CATCH, CAUGHT, GROW, LANDED, LAUNCHED, OPEN, RETROS};
+use crate::travel::flight::{BURNOUT, CATCH, CAUGHT, GROW, LANDED, LAUNCHED, OPEN, RETROS};
 use crate::travel::show::Rocket;
 
 /// This many rockets heard at once (the nearest).
@@ -34,7 +34,7 @@ const REACH: Reach = Reach {
 const NEAR_CUTOFF: f32 = 12_000.0;
 const MOST_CLOSING: f32 = 120.0;
 /// When the engine burns (s on the trip's clock), as the flame (`show`'s).
-const BURN: (f32, f32) = (LAUNCHED - 0.15, ARCING + 2.6);
+const BURN: (f32, f32) = (LAUNCHED - 0.15, BURNOUT);
 /// The roar: the rumble's low-pass (Hz) and level, the crackle's band (Hz, Q), how often
 /// it's struck at full thrust (a second) and its level, the hiss's band and level.
 const RUMBLE: (f32, f32) = (160.0, 0.55);

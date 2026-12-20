@@ -128,9 +128,10 @@ impl Plugin for SceneryPlugin {
             (
                 reload,
                 // (Not above a quick travel's clouds: the ground isn't drawn there, and
-                // the chunks under the flight would be built for nothing.)
+                // the chunks under the flight would be built for nothing; but over its
+                // point, for the descent through them.)
                 stream.run_if(|aloft: Option<Res<crate::travel::clouds::Aloft>>| {
-                    !aloft.is_some_and(|aloft| aloft.0)
+                    aloft.is_none_or(|aloft| aloft.builds())
                 }),
                 ground::assign,
                 wet,

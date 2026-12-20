@@ -210,16 +210,22 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
 }
 
 /// The fog: it ends at the view distance's end or the weather's visibility, whichever is
-/// nearer, and rain brings its start in. Written only when it changes.
+/// nearer, and rain brings its start in; above a quick travel's clouds the high air's
+/// haze (`travel::clouds::ALOFT_FOG`). Written only when it changes.
 fn fog(
     graphics: Res<Graphics>,
     shown: Res<Shown>,
+    aloft: Option<Res<crate::travel::clouds::Aloft>>,
     mut fogs: Query<&mut DistanceFog, crate::mirrors::Fogged>,
 ) {
     let (start, end) = graphics.view.fog();
     let c = &shown.0;
     let end = end.min(c.visibility());
     let start = (start * (1.0 - 0.6 * c.rain.clamp(0.0, 1.0))).min(0.2 * end);
+    let (start, end) = match aloft {
+        Some(aloft) if aloft.above => crate::travel::clouds::ALOFT_FOG,
+        _ => (start, end),
+    };
     let falloff = FogFalloff::Linear { start, end };
     for mut fog in &mut fogs {
         let same = matches!(fog.falloff, FogFalloff::Linear { start: s, end: e } if s == start && e == end);

@@ -1,10 +1,11 @@
 //! The rocket's flight, the server's (see "Quick travel"): a pure function of the trip's
 //! clock (s since the server started it), the same for every trip whatever the distance
 //! (`TRIP`). The shell grows round the car, the rocket rears up about its tail and
-//! launches straight up, flies an arc up through a cloud sea, along its top and down over
-//! the travel point, opens its parachute above the clouds (where it holds until the
-//! player's game has the map round the point, `ToServer::TripReady`), sinks through them level, fires its
-//! retro rockets, lands, opens its petals, and the car is set on the point by `Car::place`.
+//! launches straight up, flies a ballistic arc up through a cloud sea to its apex (`APEX`
+//! over the land) and down over the travel point, its nose along the way it goes, opens
+//! its parachute above the clouds (where it holds until the player's game has the map
+//! round the point, `ToServer::TripReady`), sinks through them level, fires its retro
+//! rockets, lands, opens its petals, and the car is set on the point by `Car::place`.
 //!
 //! The server runs it on its copy of the car (`net::shadow`) after each step's simulation
 //! (`Trip::fly`), as the rescue's carry: the car's body is put on the path, its
@@ -17,10 +18,10 @@
 pub const GROW: f32 = 1.4;
 pub const REAR: f32 = 0.6;
 pub const LAUNCH: f32 = 1.0;
-pub const ARC: f32 = 7.5;
+pub const ARC: f32 = 5.4;
 pub const CATCH: f32 = 0.8;
-pub const DESCENT: f32 = 2.3;
-pub const RETRO: f32 = 0.6;
+pub const DESCENT: f32 = 4.4;
+pub const RETRO: f32 = 1.2;
 pub const OPEN: f32 = 0.8;
 pub const AWAY: f32 = 0.6;
 /// When each phase starts (s on the trip's clock), and the whole trip.
@@ -35,14 +36,19 @@ pub const RETROS: f32 = HOLD + DESCENT - RETRO;
 pub const LANDED: f32 = HOLD + DESCENT;
 pub const OPENED: f32 = LANDED + OPEN;
 pub const TRIP: f32 = OPENED + AWAY;
+/// The engine burns out this long into the arc (s): it coasts up to the apex from there.
+pub const BURNOUT: f32 = ARCING + 2.0;
 
 /// The most the clock holds for the map (s): then it lands anyway, and the game holds
 /// the car there as after any far move.
 pub const MOST_HOLD: f32 = 60.0;
 /// The cloud sea: its base this far over the ground at each end (lerped along the way,
 /// m), this thick (m).
-pub const CLOUD_BASE: f32 = 35.0;
-pub const CLOUD_THICKNESS: f32 = 20.0;
+pub const CLOUD_BASE: f32 = 400.0;
+pub const CLOUD_THICKNESS: f32 = 120.0;
+/// The arc's apex: this far over the higher end's ground (m), and at least `CLEARANCE`
+/// over the land and what stands on it between.
+pub const APEX: f32 = 1500.0;
 
 #[cfg(any(test, server))]
 pub use script::{Pose, Trip};
@@ -61,23 +67,22 @@ mod script {
 
     /// How hard it speeds up off the ground (m/s²).
     const THRUST: f32 = 40.0;
-    /// The arc: how long it climbs to its height and dives from it (s), and the share of it
-    /// it goes across in (it starts across once off the ground's reach and is above the point
-    /// before the end): within these of its start and end (s).
-    const CLIMB: f32 = 2.5;
-    const DIVE: f32 = 2.5;
+    /// The arc: the share of it it goes across in (straight up off the ground at first,
+    /// straight down over the point at the end): within these of its start and end (s).
+    /// The apex comes when a fall from it would take as long against the climb as the drop
+    /// against the rise (a ballistic arc's split).
     const ACROSS_FROM: f32 = 0.6;
     const ACROSS_TO: f32 = 0.8;
-    /// Its height: this far over the clouds' top (m), and at least this far over the land
-    /// and what stands on it between (within `REACH` of the way, sampled every `SAMPLE`, m).
-    const ABOVE_CLOUDS: f32 = 50.0;
-    const CLEARANCE: f32 = 60.0;
+    /// Its apex at least this far over the land and what stands on it between (within
+    /// `REACH` of the way, sampled every `SAMPLE`, m), and the clouds' top (m).
+    const CLEARANCE: f32 = 300.0;
+    const OVER_CLOUDS: f32 = 400.0;
     const REACH: f32 = 10.0;
     const SAMPLE: f32 = 20.0;
     /// It falls at this speed when the parachute opens (m/s), this far over the clouds' top
     /// at the point (m); sinking, it speeds up to its pace in `SINK_UP` (s).
-    const FALL: f32 = 30.0;
-    const CHUTE_ABOVE: f32 = 22.0;
+    const FALL: f32 = 120.0;
+    const CHUTE_ABOVE: f32 = 80.0;
     const SINK_UP: f32 = 0.4;
 
     /// A trip under way: where it goes, how, and how far on it is.
@@ -150,7 +155,10 @@ mod script {
                 })
                 .fold(f32::NEG_INFINITY, f32::max);
             let top = trip.clouds.0.max(trip.clouds.1) + CLOUD_THICKNESS;
-            trip.height = (top + ABOVE_CLOUDS).max(highest + CLEARANCE);
+            let higher = (from.y + setup.body_offset.y).max(end.y - lift);
+            trip.height = (higher + APEX)
+                .max(top + OVER_CLOUDS)
+                .max(highest + CLEARANCE);
             trip
         }
 
@@ -226,30 +234,45 @@ mod script {
                 .max(self.end + Vec3::Y * 20.0)
         }
 
+        /// Where the arc starts: off the ground at the launch's end, going straight up.
+        fn launched(&self) -> Vec3 {
+            self.stand() + Vec3::Y * (THRUST * LAUNCH * LAUNCH / 2.0)
+        }
+
+        /// When in the arc it's at its apex (s into it).
+        fn apex(&self) -> f32 {
+            let rise = (self.height - self.launched().y).max(1.0);
+            let drop = (self.height - self.chute().y).max(1.0);
+            let (rise, drop) = (rise.sqrt(), drop.sqrt());
+            ARC * rise / (rise + drop)
+        }
+
         /// Where it hangs at `HOLD`: the fall caught (from `FALL` to rest over `CATCH`).
         fn hang(&self) -> Vec3 {
             self.chute() - Vec3::Y * (FALL * CATCH / 2.0)
         }
 
-        /// The car's centre on the arc at `u` seconds into it (and its course's yaw).
+        /// The car's centre on the arc at `u` seconds into it: up to the apex from the
+        /// launch's speed, down from it to the chute at `FALL`, across meanwhile (no level
+        /// stretch: it turns over at the apex).
         fn arc(&self, u: f32) -> Vec3 {
-            let launched = self.stand() + Vec3::Y * (THRUST * LAUNCH * LAUNCH / 2.0);
+            let launched = self.launched();
             let chute = self.chute();
             let xz = launched.xz().lerp(chute.xz(), self.across(ARCING + u));
-            let y = if u < CLIMB {
+            let apex = self.apex();
+            let y = if u < apex {
                 hermite(
                     launched.y,
                     THRUST * LAUNCH,
                     self.height,
                     0.0,
-                    CLIMB,
-                    u / CLIMB,
+                    apex,
+                    u / apex,
                 )
-            } else if u > ARC - DIVE {
-                let s = (u - (ARC - DIVE)) / DIVE;
-                hermite(self.height, 0.0, chute.y, -FALL, DIVE, s)
             } else {
-                self.height
+                let dive = ARC - apex;
+                let s = (u - apex) / dive;
+                hermite(self.height, 0.0, chute.y, -FALL, dive, s)
             };
             Vec3::new(xz.x, y, xz.y)
         }
@@ -292,11 +315,13 @@ mod script {
                 let position = self.stand() + Vec3::Y * (THRUST * s * s / 2.0);
                 (position, yaw * Quat::from_rotation_x(up))
             } else if clock < CAUGHT {
-                // Nose along the way it goes (up first, down at the end).
+                // Nose along the way it goes (up first, over at the apex, down at the end).
                 let u = clock - ARCING;
                 let position = self.arc(u);
-                let (before, after) =
-                    (self.arc((u - 0.01).max(0.0)), self.arc((u + 0.01).min(ARC)));
+                let (before, after) = (
+                    self.arc((u - 0.005).max(0.0)),
+                    self.arc((u + 0.005).min(ARC)),
+                );
                 let way = after - before;
                 let forward = Vec2::new(-maths::sin(self.course), -maths::cos(self.course));
                 let pitch = maths::atan2(way.y, way.xz().dot(forward).max(0.0) + 1e-4);
@@ -433,7 +458,10 @@ mod script {
                         start.name,
                         to.name
                     );
-                    let fastest = to.at.distance(start.at) / ARC * 4.0 + 300.0;
+                    // (Across at most twice its mean speed, up and down within the apex's
+                    // height a second.)
+                    let across = ARC - ACROSS_FROM - ACROSS_TO;
+                    let fastest = to.at.distance(start.at) / across * 2.0 + APEX;
                     for (k, pair) in path.windows(2).enumerate() {
                         let speed = pair[0].distance(pair[1]) / dt;
                         assert!(
@@ -540,24 +568,63 @@ mod script {
         }
 
         /// The path goes as the phases say: still while the shell grows, nose up from the
-        /// launch, over the clouds' top across, level under the parachute.
+        /// launch, `APEX` up at the apex (level there, far over the clouds' top, which is
+        /// `CLOUD_BASE` and more over the ground), level under the parachute over the clouds.
         #[test]
-        fn the_rocket_rears_up_flies_over_the_clouds_and_hangs_level() {
+        fn the_rocket_rears_up_flies_high_over_the_clouds_and_hangs_level() {
             let terrain = Terrain::flat();
             let car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
             let trip = Trip::new(&car, &terrain, Vec2::new(2000.0, 0.0), 0.0);
+            let ground = terrain.sample(0.0, 0.0).0;
             let nose = |pose: Pose| pose.rotation * Vec3::NEG_Z;
             assert_eq!(trip.at(REARING - 0.01).position, car.body.position);
             assert!(nose(trip.at(LAUNCHED)).y > 0.999);
             assert!(nose(trip.at(ARCING + 0.1)).y > 0.99);
-            let middle = trip.at(ARCING + ARC / 2.0);
-            assert!(middle.position.y > trip.clouds(ARCING + ARC / 2.0) + CLOUD_THICKNESS + 40.0);
-            assert!(nose(middle).y.abs() < 0.1, "{}", nose(middle));
+            assert!(trip.clouds(ARCING) - ground >= CLOUD_BASE - 1.0);
+            let top = trip.at(ARCING + trip.apex());
+            assert!(top.position.y - ground > APEX, "{}", top.position);
+            assert!(top.position.y > trip.clouds(ARCING) + CLOUD_THICKNESS + 400.0);
+            assert!(nose(top).y.abs() < 0.05, "{}", nose(top));
+            let highest = (0..=200)
+                .map(|k| trip.at(ARCING + ARC * k as f32 / 200.0).position.y)
+                .fold(f32::MIN, f32::max);
+            assert!(
+                highest - top.position.y < 1.0,
+                "{highest} over {}",
+                top.position
+            );
             assert!(nose(trip.at(CAUGHT - 0.05)).y < -0.95);
             let hanging = trip.at(HOLD);
             assert!((hanging.rotation * Vec3::Y).y > 0.999);
             assert!(hanging.position.y > trip.clouds(HOLD) + CLOUD_THICKNESS);
             assert!(trip.at(LANDED).position.distance(trip.end) < 1e-3);
+        }
+
+        /// From the launch to the parachute the nose points along the way it goes (no level
+        /// cruise, no sideways drift), short trips and long, uphill and down: what everyone
+        /// sees between the states the server sends.
+        #[test]
+        fn the_rocket_points_where_it_flies() {
+            let terrain = Terrain::flat();
+            let car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.3);
+            for to in [
+                Vec2::new(6.0, 0.0),
+                Vec2::new(900.0, 400.0),
+                Vec2::new(-5000.0, 3000.0),
+            ] {
+                let trip = Trip::new(&car, &terrain, to, 1.0);
+                let h = 0.002;
+                let mut clock = LAUNCHED + 0.1;
+                while clock < CAUGHT - 0.01 {
+                    let way = trip.at(clock + h).position - trip.at(clock - h).position;
+                    let nose = trip.at(clock).rotation * Vec3::NEG_Z;
+                    if way.length() / (2.0 * h) > 5.0 {
+                        let along = nose.dot(way.normalize());
+                        assert!(along > 0.99, "to {to} at {clock:.2} s: {along}");
+                    }
+                    clock += 0.01;
+                }
+            }
         }
     }
 }

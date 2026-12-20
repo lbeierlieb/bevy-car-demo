@@ -6,10 +6,16 @@
 //!
 //! **Above it nothing of the ground is drawn or built** (`Aloft`): the camera sees only
 //! the layer `show::ALOFT` (the sky, the sun's light, the clouds, the rocket and the car
-//! in it), and the scenery's chunks aren't streamed (`scenery::stream` waits). The map's
-//! groups are fetched round the trip's ends, not under the flight (`map_stream`'s focus,
-//! `Connection::trip_from`). The camera follows the rocket from behind along its course
-//! (`camera::TripView`).
+//! in it), and the scenery's chunks aren't streamed (`scenery::stream` waits) but over the
+//! trip's point (`Aloft::builds`: hanging under the parachute, so the ground is there
+//! when it sinks through). The map's groups are fetched round the trip's ends, not under
+//! the flight (`map_stream`'s focus, `Connection::trip_from`). The camera follows the
+//! rocket from behind along its course (`camera::TripView`).
+//!
+//! **Kilometres up** the sea is far below the eye: while above it the camera sees to
+//! `ALOFT_FAR` (the sky dome grows with the far plane, `sky::follow_camera`), and the fog
+//! is the high air's haze (`ALOFT_FOG`, `weather::look`), so the sea fades into it towards
+//! the horizon; the sheets are `SPAN` wide, their texture mipmapped (no shimmer far off).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -25,15 +31,33 @@ use crate::camera::{ChaseCamera, TripView};
 use crate::maths;
 use crate::net::client::{Connection, Leave, Leaving, RemoteCar};
 
-/// Whether the camera is above the cloud sea's middle: nothing of the ground is drawn or
-/// built meanwhile.
+/// Whether the camera is above the cloud sea's middle (nothing of the ground is drawn
+/// meanwhile), and whether over the trip's point there (its ground is built all the same).
 #[derive(Resource, Default, Clone, Copy, PartialEq)]
-pub struct Aloft(pub bool);
+pub struct Aloft {
+    pub above: bool,
+    pub over_point: bool,
+}
+
+impl Aloft {
+    /// Whether the scenery's chunks round the camera are built: not above the clouds but
+    /// over the trip's point.
+    pub fn builds(&self) -> bool {
+        !self.above || self.over_point
+    }
+}
+
+/// Above the clouds: how far the camera sees (m), and the high air's haze (its start and
+/// end, m).
+pub const ALOFT_FAR: f32 = 60_000.0;
+pub const ALOFT_FOG: (f32, f32) = (1500.0, 20_000.0);
+/// Within this of the trip's point (m, across) the camera is over it.
+const OVER_POINT: f32 = 400.0;
 
 /// The layers' size (m, a side), their texture's tile (m), its pixels.
-const SPAN: f32 = 9000.0;
-const TILE: f32 = 220.0;
-const TEXELS: u32 = 128;
+const SPAN: f32 = 100_000.0;
+const TILE: f32 = 1200.0;
+const TEXELS: u32 = 256;
 /// The whiteout's steps of opacity, and its sphere's radius round the eye (m).
 const WHITE_STEPS: usize = 8;
 const WHITE_RADIUS: f32 = 4.0;
@@ -95,6 +119,7 @@ fn setup(
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
     });
     let texture = images.add(image);
@@ -107,7 +132,12 @@ fn setup(
         double_sided: true,
         ..default()
     };
-    let top = materials.add(layer(Color::srgb(1.0, 1.0, 1.0)));
+    // (Unlit: sunlit tops are white whatever the sun's tint; the billows' shading is the
+    // texture's.)
+    let top = materials.add(StandardMaterial {
+        unlit: true,
+        ..layer(Color::srgb(1.0, 1.0, 1.0))
+    });
     let under = materials.add(StandardMaterial {
         unlit: true,
         ..layer(Color::srgb(0.62, 0.64, 0.68))
@@ -154,31 +184,61 @@ fn sheet() -> Mesh {
     .with_inserted_indices(Indices::U32(vec![0, 2, 1, 0, 3, 2]))
 }
 
-/// Billows: white, darker in the creases (soft noise on a wrapping lattice).
+/// Billows: white, darker in the creases (soft noise on a wrapping lattice), with its
+/// mipmaps (each level the mean of the last's squares of four, in linear light).
 fn texture() -> Image {
     let n = TEXELS;
-    let mut data = Vec::with_capacity((n * n * 4) as usize);
+    let mut level: Vec<f32> = Vec::with_capacity((n * n) as usize);
     for y in 0..n {
         for x in 0..n {
             let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
             let noise = crate::spray::noise;
-            let billows = 0.5 * noise(u, v, 4) + 0.3 * noise(u, v, 8) + 0.2 * noise(u, v, 16);
-            let shade = (0.72 + 0.36 * billows).min(1.0);
-            let c = (shade * 255.0).round() as u8;
-            data.extend_from_slice(&[c, c, c, 255]);
+            let billows = 0.3 * noise(u, v, 3)
+                + 0.25 * noise(u, v, 7)
+                + 0.2 * noise(u, v, 16)
+                + 0.15 * noise(u, v, 32)
+                + 0.1 * noise(u, v, 64);
+            let shade = (0.68 + 0.5 * billows).min(1.0);
+            level.push(Color::srgb(shade, shade, shade).to_linear().red);
         }
     }
-    Image::new(
+    let mut data = Vec::new();
+    let mut side = n;
+    let mut levels = 0;
+    loop {
+        for &linear in &level {
+            let srgb = Color::linear_rgb(linear, linear, linear).to_srgba().red;
+            let c = (srgb * 255.0).round() as u8;
+            data.extend_from_slice(&[c, c, c, 255]);
+        }
+        levels += 1;
+        if side == 1 {
+            break;
+        }
+        let half = side / 2;
+        let at = |x: u32, y: u32| level[(y * side + x) as usize];
+        level = (0..half * half)
+            .map(|k| {
+                let (x, y) = (2 * (k % half), 2 * (k / half));
+                (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0
+            })
+            .collect();
+        side = half;
+    }
+    let mut image = Image::new(
         Extent3d {
             width: n,
             height: n,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        data,
+        data[..(n * n * 4) as usize].to_vec(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
-    )
+    );
+    image.texture_descriptor.mip_level_count = levels;
+    image.data = Some(data);
+    image
 }
 
 /// Our flight's sea (from our car's rocket), the camera's view along its course
@@ -254,9 +314,10 @@ fn follow(
 fn place(
     sea: Res<Sea>,
     kit: Res<Kit>,
+    connection: Res<Connection>,
     mut aloft: ResMut<Aloft>,
     mut cameras: Query<
-        (&Transform, &mut RenderLayers),
+        (&Transform, &mut RenderLayers, &mut Projection),
         (With<ChaseCamera>, Without<Layer>, Without<Whiteout>),
     >,
     mut layers: Query<(&Layer, &mut Transform), Without<Whiteout>>,
@@ -270,20 +331,26 @@ fn place(
         Without<Layer>,
     >,
 ) {
-    let Ok((camera, mut seen)) = cameras.single_mut() else {
+    let Ok((camera, mut seen, mut projection)) = cameras.single_mut() else {
         return;
     };
     let eye = camera.translation;
     let high = sea.0.is_some_and(|(base, top)| eye.y > (base + top) / 2.0);
-    if aloft.0 != high {
-        aloft.0 = high;
+    let over_point =
+        high && (connection.trip).is_some_and(|point| point.distance(eye.xz()) < OVER_POINT);
+    if aloft.above != high {
         let wanted = if high {
             RenderLayers::layer(ALOFT)
         } else {
             crate::main_layers()
         };
         *seen = wanted;
+        set_far(&mut projection, high);
     }
+    aloft.set_if_neq(Aloft {
+        above: high,
+        over_point,
+    });
     let Some((base, top)) = sea.0 else {
         return;
     };
@@ -314,13 +381,24 @@ fn place(
     }
 }
 
-/// Leaving: no clouds, the camera's layers as ever.
+/// The camera's far plane: `ALOFT_FAR` above the clouds, bevy's own else.
+fn set_far(projection: &mut Projection, aloft: bool) {
+    if let Projection::Perspective(perspective) = projection {
+        perspective.far = if aloft {
+            ALOFT_FAR
+        } else {
+            PerspectiveProjection::default().far
+        };
+    }
+}
+
+/// Leaving: no clouds, the camera's layers and far plane as ever.
 fn forget(
     mut commands: Commands,
     mut sea: ResMut<Sea>,
     mut aloft: ResMut<Aloft>,
     mut view: ResMut<TripView>,
-    mut cameras: Query<&mut RenderLayers, With<ChaseCamera>>,
+    mut cameras: Query<(&mut RenderLayers, &mut Projection), With<ChaseCamera>>,
     layers: Query<Entity, OurClouds>,
 ) {
     for entity in &layers {
@@ -328,10 +406,11 @@ fn forget(
     }
     sea.0 = None;
     *view = TripView::default();
-    if aloft.0 {
-        aloft.0 = false;
-        for mut seen in &mut cameras {
+    if aloft.above {
+        for (mut seen, mut projection) in &mut cameras {
             *seen = crate::main_layers();
+            set_far(&mut projection, false);
         }
     }
+    *aloft = Aloft::default();
 }

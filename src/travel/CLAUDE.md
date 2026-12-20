@@ -30,12 +30,17 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
 - **The flight** (`flight::Trip`, the server's only): a pure function of the trip's clock,
   the same `flight::TRIP` from anywhere to anywhere (`flight.rs`' constants give the
   phases): the shell grows round the car (it stands, the engine as it is), the rocket
-  rears up about its tail, launches straight up, flies an arc up through a cloud sea,
-  along above it and down over the point, opens its parachute over the clouds, sinks
-  level, fires its retro rockets, lands, opens its petals, and `Car::place` sets the car
-  on the point (neutral, parking brake on, the engine as it was). The arc's height
-  clears the land and what stands on it between (`every_trip_takes_the_same_time_and_clears_the_land`
-  over the repo's points). The shadow flies it after each step (`Trip::fly`, as the
+  rears up about its tail, launches straight up, flies a ballistic arc (no level
+  stretch: up through a cloud sea to its apex, `flight::APEX` over the higher end's
+  ground, and straight down over the point, its nose along the way it goes), opens its
+  parachute over the clouds, sinks level through them, fires its retro rockets, lands,
+  opens its petals, and `Car::place` sets the car on the point (neutral, parking brake
+  on, the engine as it was). The cloud sea is `flight::CLOUD_BASE` over the ground at
+  each end (lerped across), `CLOUD_THICKNESS` thick. The apex clears the land and what
+  stands on it between (`every_trip_takes_the_same_time_and_clears_the_land` over the
+  repo's points). Heights and the 15 s together make it fast (the climb near Mach 2,
+  the drop under the chute some 150 m/s, the retros braking hard): cartoon physics,
+  chosen to keep `TRIP`. The shadow flies it after each step (`Trip::fly`, as the
   rescue's carry), the car's body on the path, its velocities the path's; it holds on to
   the car while the driver's away.
 - **Waiting for the map**: the clock holds at `flight::HOLD` (hanging under the
@@ -47,7 +52,9 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
 - **On the wire**: each `CarState` of a car on a trip carries a `RocketState` (the clock,
   the cloud sea's base, whether it holds), so every game can draw the rocket by the
   clock. The server's interest and the traffic round a travelling player centre on the
-  trip's nearer end (`Shadow::interest`), never on the sky.
+  trip's nearer end (`Shadow::interest`), never on the sky. A car on a trip is sent to
+  everyone near at the full rate (`RATES`' lower ones by distance would make it jump),
+  and goes (`ToClient::Gone`) beyond `NEAR`, as any car.
 - **The server decides** (`src/net/travel.rs`, `Shadow::travel`): `ToServer::Travel`
   names a point by its place in the list; refused with the reason
   (`ToClient::TravelRefused`, shown as `Connection::refusal`) in an event (lobby or
@@ -59,8 +66,9 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
   shell round it (`Fit` from its `Looks`), posed by the clock as of when the car is shown
   (`RemoteCar::rocket_at`): the floor rising and the petals folding up round it, the
   flame, the parachute, the retros, the petals opening and the shell sinking into the
-  ground. Our own trip is drawn the same way (the remote copy of our car is what's seen
-  while the server has it). Smoke goes into the tires' particles (`spray::Plumes`), so it
+  ground. Its meshes end in the fog as a car's do (`graphics::EndsInFog`), so others
+  see it climb into the haze and go. Our own trip is drawn the same way (the remote copy
+  of our car is what's seen while the server has it). Smoke goes into the tires' particles (`spray::Plumes`), so it
   follows the particles setting; a scorch mark is left where it took off, fading by
   stepped materials' handles (no material written). The car's engine is heard faintly
   while it's shut in (`show::ShutIn`).
@@ -68,7 +76,13 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
   drawn only for our own flight (its top and underside following the camera, white round
   the eye inside it). Above its middle (`clouds::Aloft`) the main camera sees only the
   render layer `show::ALOFT` (the sky dome, the sun, the clouds, the rockets and the car
-  in one, by `Propagate`), and the scenery's chunks aren't streamed. The map's fetcher
+  in one, by `Propagate`), and the scenery's chunks aren't streamed but within reach of
+  the point (`Aloft::builds`: hanging there under the chute they're built, so the ground
+  is there as it sinks through the clouds). Up there the camera's far plane is
+  `clouds::ALOFT_FAR` (the sky dome scales with the far plane, `sky::follow_camera`), the
+  fog the high air's haze (`clouds::ALOFT_FOG`, in `weather::look`), the sheets `SPAN`
+  wide with a mipmapped texture: the sea fades into the haze towards the horizon. The
+  map's fetcher
   centres on the trip's nearer end, with no boxes looked for ahead, and keeps the start
   as a lookout (`Connection::trip_from`), so nothing is fetched or dropped under the
   flight. The camera is the chase view from behind along the course while we fly
