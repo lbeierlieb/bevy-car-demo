@@ -137,9 +137,18 @@ fn words(scene: &Scene, piece: &Piece) -> Option<(String, Rgba)> {
             let shown = step.map_or(distance, |step| (distance / step).round() * step);
             let color = (colors.iter().find(|&&(under, _)| distance < under))
                 .map_or(piece.color, |&(_, color)| color);
-            Some((format!("{shown:.0} m"), color))
+            Some((metres(shown), color))
         }
         PieceKind::Arrow { .. } | PieceKind::Meter { .. } | PieceKind::Lamps(_) => None,
+    }
+}
+
+/// A distance for people: "93 m", from a kilometre on "1.2 km".
+fn metres(distance: f32) -> String {
+    if distance < 1000.0 {
+        format!("{distance:.0} m")
+    } else {
+        format!("{:.1} km", distance / 1000.0)
     }
 }
 
@@ -335,6 +344,13 @@ fn window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distances_are_in_metres_then_kilometres() {
+        assert_eq!(metres(95.0), "95 m");
+        assert_eq!(metres(990.0), "990 m");
+        assert_eq!(metres(1200.0), "1.2 km");
+    }
 
     #[test]
     fn the_bar_keeps_clear_of_a_tree() {

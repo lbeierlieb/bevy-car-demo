@@ -515,9 +515,10 @@ pub enum PieceKind {
         down: bool,
         format: TimerFormat,
     },
-    /// How far `to` is from our car ("93 m"): rounded to the step of the first of `steps`
-    /// (under so many metres, the step) it's under (else the last's), in the colour of
-    /// the first of `colors` (under so many metres) it's under (else the piece's).
+    /// How far `to` is from our car ("93 m", from a kilometre on "1.2 km"): rounded to the
+    /// step of the first of `steps` (under so many metres, the step) it's under (else the
+    /// last's), in the colour of the first of `colors` (under so many metres) it's under
+    /// (else the piece's).
     Distance {
         to: Target,
         steps: Vec<(f32, f32)>,

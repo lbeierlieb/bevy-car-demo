@@ -118,6 +118,9 @@ builds. Shops aren't done this way yet (user's decision).
   stopping is near impossible). A tag is the server's own contact
   (`net::server::Contacts`) past the head start. Ghosts touch nothing, so cars that
   waited overlapping in the lobby tag only once apart.
+- A hunter's bar has an arrow to the hunted (from our car's heading) and how far, the
+  hunted's the nearest hunter's distance; both from the map's places, which the server
+  sends everyone in a round (`Target::NearestOf`), so nothing more goes on the wire.
 - Hunters may reset if the option is on (R: the rescue helicopter, its time the
   penalty); the hunted never.
 - Cars can be lent (the race's `race::Cars`): one stock trim for everyone, own cars back

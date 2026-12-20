@@ -477,9 +477,13 @@ pub mod shown {
     /// 5 m under 100 m, else to 10 m (the map's places are a second old, carried on).
     const HUNTER_CLOSE: f32 = 50.0;
     const HUNTER_NEAR: f32 = 200.0;
+    /// The hunted's distance (to a hunter) is rounded to 5 m under 100 m, to 10 m under a
+    /// kilometre, then to 100 m (shown in km).
+    const HUNTED_STEPS: [(f32, f32); 3] = [(100.0, 5.0), (1000.0, 10.0), (f32::MAX, 100.0)];
 
     /// The bar while it runs: who's hunted, the head start or the time left,
-    /// the nearest hunter (to the hunted), and the hunted too slow.
+    /// the nearest hunter (to the hunted) or where the hunted is (to a hunter: an arrow
+    /// and how far), and the hunted too slow.
     pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
         use crate::events::round::{Phase, Play};
         let (
@@ -537,6 +541,21 @@ pub mod shown {
                 Piece::new(distance, white, SIZE),
             ]));
         }
+        if !hunted {
+            // Where the hunted is (the map's place, which the server sends everyone in a
+            // round): an arrow from our car's heading and how far.
+            let to = Target::NearestOf(vec![viewer.round.host]);
+            let distance = PieceKind::Distance {
+                to: to.clone(),
+                steps: HUNTED_STEPS.to_vec(),
+                colors: Vec::new(),
+            };
+            lines.push(HudLine::new(vec![
+                Piece::new(PieceKind::Arrow { to }, YELLOW, SIZE),
+                Piece::text(format!(" {name} "), white, SIZE),
+                Piece::new(distance, YELLOW, SIZE),
+            ]));
+        }
         if let Some(since) = slow {
             let caught = Time::server(since + super::CAUGHT_TIME);
             let (text, color) = if hunted {
@@ -582,7 +601,8 @@ mod bar_tests {
     use crate::events::views::viewing;
 
     /// The bar as the hunted and a hunter see it: who's hunted, the head start counted
-    /// down (the hunters' yellow), then the time left; the nearest hunter to the hunted;
+    /// down (the hunters' yellow), then the time left; the nearest hunter to the hunted,
+    /// the way to the hunted and how far to a hunter;
     /// the hunted too slow.
     #[test]
     fn the_bar_says_who_hunts_whom() {
@@ -618,7 +638,19 @@ mod bar_tests {
                 "Nearest hunter: ? m",
             ]
         );
-        assert_eq!(bar(&round, 2, 4.2), ["Hunt Anna!", "You go in 1 s"]);
+        assert_eq!(
+            bar(&round, 2, 4.2),
+            ["Hunt Anna!", "You go in 1 s", " Anna ? m"]
+        );
+        // A hunter has an arrow to the hunted and how far.
+        let lines = viewing(&round, 2, &events, &names, &catalogue, hud);
+        let to_anna = |kind: &PieceKind| match kind {
+            PieceKind::Arrow { to } | PieceKind::Distance { to, .. } => {
+                *to == crate::events::view::Target::NearestOf(vec![1])
+            }
+            _ => false,
+        };
+        assert!(to_anna(&lines[3].pieces[0].kind) && to_anna(&lines[3].pieces[2].kind));
         assert_eq!(bar(&round, 2, 65.5)[1], "8:59 left");
         let lines = viewing(&round, 1, &events, &names, &catalogue, hud);
         assert!(matches!(
@@ -631,6 +663,6 @@ mod bar_tests {
         };
         *play = Play::Hunt { slow: Some(20.0) };
         assert_eq!(bar(&round, 1, 23.5)[3], "Too slow! Caught in 7 s");
-        assert_eq!(bar(&round, 2, 23.5)[2], "Anna is slow: caught in 7 s");
+        assert_eq!(bar(&round, 2, 23.5)[3], "Anna is slow: caught in 7 s");
     }
 }
