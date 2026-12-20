@@ -1,6 +1,7 @@
 //! Working the menus with six buttons (up, down, left, right, choose, back) and a menu
 //! button, from any device: the keyboard (arrows, Enter, Esc), any gamepad (D-pad, South,
-//! East, Start; no setup) and wheel buttons bound to the menu actions. No axes: pedals
+//! East, Start; no setup) and buttons bound to the menu actions (the profile's Menus mode;
+//! the menu button is the Driving mode's, see `input::Mode`). No axes: pedals
 //! report as sticks too, and a clutch held halfway scrolled the menus.
 //!
 //! The directions and "choose" go to egui as arrow keys and Enter, so egui's own focus
@@ -8,7 +9,8 @@
 //! clicked. A menu claims the focus with `claim` (the highest rank shown wins), the
 //! focused widget gets a ring and is scrolled into view, and while a menu holds the
 //! focus no key or wheel button reaches the driving. "Back" and the menu button are
-//! `MenuInput`'s, taken by whichever menu is on top (see `MenuSet`).
+//! `MenuInput`'s, taken by whichever menu is on top (see `MenuSet`). "Close menu" backs
+//! out of everything open at once (`MenuInput::closing`).
 
 use bevy::input::InputSystems;
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseButton};
@@ -17,7 +19,11 @@ use bevy_egui::{EguiContexts, EguiInput, EguiPreUpdateSet, PrimaryEguiContext, e
 
 use bevy::input::gamepad::GamepadInput;
 
-use crate::input::{Action, Capture, Input, JustBound, Nav, WheelConfig, WheelInput};
+use crate::input::{Capture, Input, JustBound, Nav, WheelConfig, WheelInput};
+
+/// "Close menu" backs out for at most this many frames (each window open takes "back"
+/// as long as it is: a shop's screens one a frame).
+const CLOSE_FRAMES: u8 = 30;
 
 /// A held direction repeats after this long, then this often (s).
 const REPEAT_DELAY: f32 = 0.4;
@@ -38,7 +44,7 @@ impl Plugin for NavPlugin {
                 Update,
                 (MenuSet::Top, MenuSet::Windows, MenuSet::Open).chain(),
             )
-            .add_systems(Update, install)
+            .add_systems(Update, (install, end_closing.after(MenuSet::Open)))
             .add_systems(
                 PreUpdate,
                 (
@@ -80,6 +86,9 @@ pub enum Device {
 pub struct MenuInput {
     /// Directions pressed this frame, held ones repeating: up, down, left, right.
     pub pressed: [bool; 4],
+    /// The same from pads and bindings only, which go to egui as arrows (egui has the
+    /// keyboard's own).
+    pushed: [bool; 4],
     /// The directions held, ±1 (x right, y down).
     pub held: Vec2,
     /// The same from pads and the wheel's menu buttons only (the keyboard's arrows steer
@@ -93,20 +102,61 @@ pub struct MenuInput {
     escape: bool,
     /// The menu button pressed and not yet taken.
     open: bool,
+    /// "Close menu" is backing out of everything open: frames left (see `closing`), and
+    /// whether something took "back" this frame.
+    closing: u8,
+    closed: bool,
     /// Zooming (the map): the pad's shoulder buttons and triggers (as buttons), -1 out to
     /// 1 in.
     pub zoom: f32,
     pub device: Device,
     /// How long each direction has been held, and when it last fired.
     hold: [(f32, f32); 4],
-    /// The wheel's choose, back and menu buttons last frame.
-    wheel_last: [bool; 3],
+    /// How long each direction held by a pad or a binding has been held, and when it
+    /// last fired (these go to egui as arrows; the keyboard's own arrows are egui's).
+    pad_hold: [(f32, f32); 4],
 }
 
 impl MenuInput {
-    /// "Back", if pressed and nobody took it yet.
+    /// "Back", if pressed and nobody took it yet; or "Close menu" backing out of
+    /// everything: then every window open takes it, frame after frame, until none is.
     pub fn take_back(&mut self) -> bool {
+        if std::mem::take(&mut self.back) {
+            return true;
+        }
+        if self.closing > 0 {
+            self.closed = true;
+            return true;
+        }
+        false
+    }
+
+    /// "Back" pressed, never "Close menu" (for what isn't a menu: watching a player).
+    pub fn take_pressed_back(&mut self) -> bool {
         std::mem::take(&mut self.back)
+    }
+
+    /// "Close menu" is backing out of everything open: a menu with screens closes whole
+    /// (and says so, `closed_one`).
+    pub fn closing(&self) -> bool {
+        self.closing > 0
+    }
+
+    /// Something was closed by "Close menu" this frame: it goes on next frame.
+    pub fn closed_one(&mut self) {
+        self.closed = true;
+    }
+
+    /// "Back" pressed (as `read` has it).
+    #[cfg(test)]
+    pub(crate) fn press_back(&mut self) {
+        self.back = true;
+    }
+
+    /// Starts "Close menu" (as its button does).
+    pub fn close_all(&mut self) {
+        self.closing = CLOSE_FRAMES;
+        self.closed = false;
     }
 
     /// The menu button, if pressed and nobody took it yet.
@@ -389,11 +439,13 @@ fn read(
     config: Res<WheelConfig>,
     capture: Res<Capture>,
     focus: Res<MenuFocus>,
+    map: Option<Res<crate::map::MapView>>,
     mut input: ResMut<MenuInput>,
 ) {
     let mut held = [false; 4];
     let mut pad_held = [false; 4];
     let (mut confirm, mut back, mut open, mut zoom) = (false, false, false, 0.0);
+    let mut close = false;
     let mut device = None;
     // The keyboard: egui reads the arrows and Enter itself; Esc is "back" (unless it's a
     // text field's).
@@ -416,18 +468,15 @@ fn read(
         device = Some(Device::Mouse);
     }
     // Pads, while nothing is being bound: their standard buttons, in a menu always, else
-    // unless the profile in use drives with them (B mustn't open the menu while it's the
-    // handbrake).
+    // unless the profile in use does something with them there (B mustn't open the menu
+    // while it's the handbrake, nor the D-pad move the map twice).
     let capturing = capture.0.is_some();
     let profile = config.profile();
+    let map_open = map.is_some_and(|map| map.open);
     for (name, pad) in pads.iter().filter(|_| !capturing) {
         let bound = |button: GamepadButton| {
-            !focus.active
-                && profile.bindings.iter().any(|(action, b)| {
-                    !matches!(action, Action::Menu(_))
-                        && b.is_on(name)
-                        && b.input == Input::Pad(GamepadInput::Button(button))
-                })
+            let input = Input::Pad(GamepadInput::Button(button));
+            !focus.active && profile.drives_with(name, input, map_open)
         };
         let pressed = |button| pad.digital().just_pressed(button) && !bound(button);
         let down = |button| pad.digital().pressed(button) && !bound(button);
@@ -451,34 +500,56 @@ fn read(
             device = Some(Device::Pad);
         }
     }
-    // The wheel's buttons bound to the menu actions.
+    // The buttons bound to the menu actions (`read_wheel` says which count now), and
+    // the menu button (driving's).
     if !capturing {
         let dirs = [Nav::Up, Nav::Down, Nav::Left, Nav::Right];
         for (i, nav) in dirs.into_iter().enumerate() {
-            held[i] |= wheel.nav_held(nav);
-            pad_held[i] |= wheel.nav_held(nav);
+            held[i] |= wheel.nav_down(nav);
+            pad_held[i] |= wheel.nav_down(nav);
         }
-        let wheel_pressed = |nav, last: &mut bool| {
-            let now = wheel.nav_held(nav);
-            let pressed = now && !*last;
-            *last = now;
-            pressed
-        };
-        let mut last = input.wheel_last;
-        confirm |= wheel_pressed(Nav::Confirm, &mut last[0]);
-        back |= wheel_pressed(Nav::Back, &mut last[1]);
-        open |= wheel_pressed(Nav::Open, &mut last[2]);
-        let any = dirs.iter().any(|&nav| wheel.nav_held(nav)) || last.iter().any(|&b| b);
-        if any && last != input.wheel_last {
+        confirm |= wheel.nav_pressed(Nav::Confirm);
+        back |= wheel.nav_pressed(Nav::Back);
+        close |= wheel.nav_pressed(Nav::Close);
+        open |= wheel.menu;
+        if Nav::ALL.into_iter().any(|nav| wheel.nav_pressed(nav)) || wheel.menu {
             device = Some(Device::Wheel);
         }
-        input.wheel_last = last;
     }
-    // Pressed this frame, or held long enough to repeat.
+    // Pressed this frame, or held long enough to repeat: all of them, and those egui
+    // doesn't have from the keyboard already.
     let dt = time.delta_secs();
+    let pressed = repeat(&mut input.hold, held, dt);
+    let pushed = repeat(&mut input.pad_hold, pad_held, dt);
+    let digital = |held: [bool; 4]| {
+        Vec2::new(
+            f32::from(u8::from(held[3])) - f32::from(u8::from(held[2])),
+            f32::from(u8::from(held[1])) - f32::from(u8::from(held[0])),
+        )
+    };
+    input.pressed = pressed;
+    input.pushed = pushed;
+    input.held = digital(held);
+    input.pad_held = digital(pad_held);
+    input.confirm = confirm;
+    // Typing, "back" is the field's (the keyboard's Esc goes to it anyway).
+    input.escape = back && focus.text;
+    input.back = back && !focus.text;
+    input.open = open;
+    if close {
+        input.close_all();
+    }
+    input.zoom = zoom.clamp(-1.0, 1.0);
+    if let Some(device) = device {
+        input.device = device;
+    }
+}
+
+/// Which directions fire this frame: on the press, then repeating once held long enough.
+fn repeat(hold: &mut [(f32, f32); 4], held: [bool; 4], dt: f32) -> [bool; 4] {
     let mut pressed = [false; 4];
     for i in 0..4 {
-        let (since, fired) = &mut input.hold[i];
+        let (since, fired) = &mut hold[i];
         if !held[i] {
             *since = 0.0;
             continue;
@@ -494,24 +565,20 @@ fn read(
         }
         *since += dt.max(1e-4);
     }
-    let digital = |held: [bool; 4]| {
-        Vec2::new(
-            f32::from(u8::from(held[3])) - f32::from(u8::from(held[2])),
-            f32::from(u8::from(held[1])) - f32::from(u8::from(held[0])),
-        )
-    };
-    input.pressed = pressed;
-    input.held = digital(held);
-    input.pad_held = digital(pad_held);
-    input.confirm = confirm;
-    // Typing, "back" is the field's (the keyboard's Esc goes to it anyway).
-    input.escape = back && focus.text;
-    input.back = back && !focus.text;
-    input.open = open;
-    input.zoom = zoom.clamp(-1.0, 1.0);
-    if let Some(device) = device {
-        input.device = device;
+    pressed
+}
+
+/// "Close menu" goes on while something took "back" this frame (and for at most
+/// `CLOSE_FRAMES`): once nothing is open, it's over.
+pub(crate) fn end_closing(mut input: ResMut<MenuInput>) {
+    if input.closing == 0 {
+        return;
     }
+    input.closing = if std::mem::take(&mut input.closed) {
+        input.closing - 1
+    } else {
+        0
+    };
 }
 
 /// The pads' and wheel's directions and "choose" go to egui as arrow keys and Enter (the
@@ -559,11 +626,9 @@ fn hand_to_egui(
     ];
     let mut keys_out = Vec::new();
     // The keyboard's arrows are egui's already (repeating as the system repeats them).
-    if input.device != Device::Keyboard {
-        for (i, key) in arrows.into_iter().enumerate() {
-            if input.pressed[i] {
-                keys_out.push(key);
-            }
+    for (i, key) in arrows.into_iter().enumerate() {
+        if input.pushed[i] {
+            keys_out.push(key);
         }
     }
     if input.confirm {
@@ -584,4 +649,180 @@ fn hand_to_egui(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{Action, Binding, Reported, WheelConfig};
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn world(config: WheelConfig) -> World {
+        let mut world = World::new();
+        world.insert_resource(config);
+        world.init_resource::<crate::wheel_base::WheelBase>();
+        world.init_resource::<Reported>();
+        world.init_resource::<WheelInput>();
+        world.init_resource::<Capture>();
+        world.init_resource::<MenuFocus>();
+        world.init_resource::<MenuInput>();
+        world.init_resource::<crate::map::MapView>();
+        world.init_resource::<Time>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<ButtonInput<MouseButton>>();
+        world.init_resource::<AccumulatedMouseMotion>();
+        world
+    }
+
+    /// A frame of the menus' input: the wheel read, then the menu buttons, then the
+    /// frame's presses over.
+    fn frame(world: &mut World) {
+        world.run_system_once(crate::input::read_wheel).unwrap();
+        world.run_system_once(read).unwrap();
+        world.resource_mut::<ButtonInput<KeyCode>>().clear();
+        let mut pads = world.query::<&mut Gamepad>();
+        for mut pad in pads.iter_mut(world) {
+            pad.digital_mut().clear();
+        }
+    }
+
+    fn button(world: &mut World, pad: Entity, button: GamepadButton, down: bool) {
+        let mut gamepad = world.get_mut::<Gamepad>(pad).unwrap();
+        if down {
+            gamepad.digital_mut().press(button);
+        } else {
+            gamepad.digital_mut().release(button);
+        }
+        let value = f32::from(u8::from(down));
+        gamepad
+            .analog_mut()
+            .set(GamepadInput::Button(button), value);
+        let input = GamepadInput::Button(button);
+        world.resource_mut::<Reported>().insert(pad, input, value);
+    }
+
+    fn tap(world: &mut World, pad: Entity, which: GamepadButton) {
+        button(world, pad, which, true);
+        frame(world);
+    }
+
+    fn focus(world: &mut World, active: bool) {
+        world.resource_mut::<MenuFocus>().active = active;
+    }
+
+    /// A wheel with the menu button and the six (the guide's), some of them driving too:
+    /// in a menu they work it (to egui as arrows and Enter, and back), outside one the
+    /// menu button opens it and the others drive. (The menus' rule: every menu usable
+    /// with them.)
+    #[test]
+    fn six_buttons_and_the_menu_button_work_the_menus() {
+        let mut config = WheelConfig {
+            active: 2,
+            ..default()
+        };
+        let on = |n| Binding {
+            device: "Wheel".into(),
+            input: Input::Pad(GamepadInput::Button(GamepadButton::Other(n))),
+            rest: 0.0,
+            full: 1.0,
+        };
+        for (n, nav) in (1..).zip(Nav::GUIDE) {
+            config.bind(Action::Menu(nav), on(n));
+        }
+        config.bind(Action::ShiftUp, on(2));
+        config.bind(Action::Handbrake, on(7));
+        let mut world = world(config);
+        let wheel = world.spawn((Name::new("Wheel"), Gamepad::default())).id();
+        let other = GamepadButton::Other;
+        tap(&mut world, wheel, other(1));
+        assert!(world.resource_mut::<MenuInput>().take_open());
+        button(&mut world, wheel, other(1), false);
+        focus(&mut world, true);
+        frame(&mut world);
+        for (i, n) in (2..=5).enumerate() {
+            tap(&mut world, wheel, other(n));
+            let input = world.resource::<MenuInput>();
+            assert!(input.pushed[i] && input.pressed[i], "{i}");
+            assert_eq!(input.device, Device::Wheel);
+            button(&mut world, wheel, other(n), false);
+            frame(&mut world);
+        }
+        tap(&mut world, wheel, other(6));
+        assert!(world.resource::<MenuInput>().confirm);
+        tap(&mut world, wheel, other(7));
+        assert!(world.resource_mut::<MenuInput>().take_back());
+        assert!(!world.resource::<WheelInput>().handbrake_toggle);
+        for n in [6, 7] {
+            button(&mut world, wheel, other(n), false);
+        }
+        frame(&mut world);
+        // Out of the menu, up is a shift up and the handbrake's button no "back".
+        focus(&mut world, false);
+        tap(&mut world, wheel, other(2));
+        tap(&mut world, wheel, other(7));
+        let input = world.resource::<MenuInput>();
+        assert!(!input.pushed[0] && !input.back);
+        assert!(world.resource::<WheelInput>().handbrake_toggle);
+    }
+
+    /// Lock-out: with every binding cleared, the keyboard's arrows and Esc (and Enter,
+    /// which egui reads itself) and a pad's D-pad, A, B and Start still work the menus,
+    /// B also where the profile brakes with it.
+    #[test]
+    fn the_menu_keys_and_a_pads_buttons_always_work() {
+        let mut config = WheelConfig::default();
+        config.profile_mut().bindings.clear();
+        let mut world = world(config);
+        focus(&mut world, true);
+        let keys = |world: &mut World, key| {
+            world.resource_mut::<ButtonInput<KeyCode>>().press(key);
+            frame(world);
+            world.resource_mut::<ButtonInput<KeyCode>>().release(key);
+        };
+        keys(&mut world, KeyCode::ArrowDown);
+        let input = world.resource::<MenuInput>();
+        assert_eq!(input.held, Vec2::Y);
+        assert_eq!(input.pushed, [false; 4], "egui has the keyboard's own");
+        keys(&mut world, KeyCode::Escape);
+        assert!(world.resource_mut::<MenuInput>().take_back());
+        let pad = world.spawn((Name::new("Pad"), Gamepad::default())).id();
+        world.resource_mut::<WheelConfig>().bind(
+            Action::Handbrake,
+            Binding {
+                device: "Pad".into(),
+                input: Input::Pad(GamepadInput::Button(GamepadButton::East)),
+                rest: 0.0,
+                full: 1.0,
+            },
+        );
+        tap(&mut world, pad, GamepadButton::DPadUp);
+        assert!(world.resource::<MenuInput>().pushed[0]);
+        tap(&mut world, pad, GamepadButton::South);
+        assert!(world.resource::<MenuInput>().confirm);
+        tap(&mut world, pad, GamepadButton::East);
+        assert!(world.resource_mut::<MenuInput>().take_back());
+        tap(&mut world, pad, GamepadButton::Start);
+        assert!(world.resource_mut::<MenuInput>().take_open());
+    }
+
+    /// "Close menu" backs out of everything: "back" for whoever takes it, frame after
+    /// frame, then it's over (and no "back" is left over to open the menu).
+    #[test]
+    fn close_menu_backs_out_until_nothing_is_open() {
+        let mut input = MenuInput::default();
+        input.close_all();
+        assert!(input.closing());
+        let mut world = World::new();
+        world.insert_resource(input);
+        for _ in 0..3 {
+            assert!(world.resource_mut::<MenuInput>().take_back());
+            world.run_system_once(end_closing).unwrap();
+        }
+        world.run_system_once(end_closing).unwrap();
+        let mut input = world.resource_mut::<MenuInput>();
+        assert!(!input.closing() && !input.take_back());
+        // A real "back" isn't one of the closing's.
+        input.close_all();
+        assert!(!input.take_pressed_back());
+    }
 }

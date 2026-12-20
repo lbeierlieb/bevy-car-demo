@@ -53,10 +53,28 @@ check on the real wheel is in `docs/backlog.md`.
 `WheelConfig` holds `PROFILES` profiles and which is `active`; the first starts as
 `Profile::keyboard()` (which is the list of default keys), the others empty.
 
-- **One input per action** (user's decision): binding replaces what the action had. An
-  input belongs to one action per profile, except that an axis's two halves can go to
-  two pedals (`Binding::other_half`). Binding an input another action has takes it from
-  that one, and the row says so (`input::Taken`, from `Profile::bind`'s return).
+- **Modes** (user's decision): a profile's actions are in three modes (`input::Mode`,
+  `Action::mode`): Driving, Menus and Map. "Open menu" (`Nav::Open`) and "Open map"
+  (`Action::Map`) are Driving's; "Close menu" (`Nav::Close`) and the rest of `Nav` the
+  menus'; `MapZoomIn`/`MapZoomOut`, the four map moves and `MapClose` the map's.
+- **One input per action per mode** (user's decision): binding replaces what the action
+  had. An input belongs to one action per mode, except that an axis's two halves can go
+  to two pedals (`Binding::other_half`). Binding an input another action of the mode has
+  takes it from that one, and the row says so (`input::Taken`, from `Profile::bind`'s
+  return); another mode's keep it.
+- **Which mode counts** (`read_wheel`'s header; user's decisions): a menu with the focus:
+  Menus (keys and buttons don't drive, axes and the gates go on). The map open (no pause):
+  its bindings first; an input bound in Map does only that, every other input keeps its
+  driving job (falls through). A Menus binding outside a menu works only where its input
+  does nothing else (`Profile::drives_with`, also the pads' standard buttons' rule).
+  Presses are edges of the inputs as held whatever counts, so a button opening a layer
+  (Start: Open menu while driving, Close menu in the menus; M: Open map and Close map)
+  doesn't act again in the new layer while still held.
+- **Lock-out safety** (user's decision): the keyboard's `MENU_KEYS` (arrows, Enter, Esc)
+  always work the menus, and the arrows always move the open map (`map::take_arrows`),
+  whatever the bindings; the keyboard profile shows them as its Menus and Map defaults.
+  Menus bindings on them are skipped (the menus read them themselves). A pad's D-pad,
+  South, East and Start work the menus as ever (see "Navigation" in `src/menu/CLAUDE.md`).
 - Only the profile in use drives: `read_wheel` turns it into `WheelInput`, and `drive`,
   the camera, reset and the map read only that.
 - Steering, the looks and pedals bind only on a clear push (`CLEAR_PUSH`, and
@@ -78,16 +96,22 @@ check on the real wheel is in `docs/backlog.md`.
 - Steering by keys or buttons is `Action::SteerLeft`/`SteerRight`, by an axis
   `Action::Steer`. Looking around by a stick is `Action::LookSide`/`LookUp`, whole axes
   like steering (`Action::whole_axis`).
-- Fixed, never bindable: Esc, H, T, 1, 2, F11, and the menus' arrows and Enter. The
-  keyboard profile has no arrows: they're the menus'.
-- **Zoom** (`Action::ZoomIn`/`ZoomOut`, held; user's decision): the map while it's open,
-  else the chase camera's distance, as the scroll wheel does; defaults + and - of a German
-  keyboard (`BracketRight`, `Slash`), so the hazards are on # (`Backslash`). The editors'
-  map keeps egui's + and - (they have no profile).
-- `wheel.cfg` is read by `WheelConfig::from_text`: unknown lines are skipped, no older
-  formats are read, a missing or broken line means the default. An action without a
-  `bind` line is unbound until bound or the keyboard's defaults are restored (new
-  actions in an old file).
+- Fixed, never bindable: H, T, 1, 2, F11; Esc can't be bound by pressing it (it cancels
+  the binding; the keyboard profile has it as "Back", `parse_input` reads it). The
+  keyboard profile drives with no arrows.
+- **Zoom** (held; user's decision: separate actions): Driving's `Action::ZoomIn`/`ZoomOut`
+  are the chase camera's distance only, the Map mode's `MapZoomIn`/`MapZoomOut` the map's
+  only; defaults + and - of a German keyboard (`BracketRight`, `Slash`) for both, so the
+  hazards are on # (`Backslash`). The scroll wheel zooms the map while it's open, else
+  the chase camera. The editors' map keeps egui's + and - (they have no profile).
+- `wheel.cfg` is read by `WheelConfig::from_text`: unknown lines are skipped, a missing
+  or broken line means the default. An action without a `bind` line is unbound until
+  bound or the keyboard's defaults are restored (new actions in an old file). One older
+  format is read: a file without the `modes` line is from before the modes, and each
+  profile gets copies where one binding did two things (`Profile::give_modes`: the map's
+  zoom from the chase camera's, Close map from Open map, Close menu from Open menu); the
+  menu buttons' `bind` lines are the Menus mode's as they are. Written again it has the
+  line, and nothing is copied any more.
 
 ### Driving controls
 

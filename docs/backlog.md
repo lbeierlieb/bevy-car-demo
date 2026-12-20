@@ -10,6 +10,12 @@ limitation is left in; delete it when it's done.
 Picked by Claude while the user was away; true now and described in the notes, but not
 settled with the user.
 
+- Bindings by mode (Claude's choices): a Menus binding works outside a menu only where
+  its input does nothing else; the open map's arrows stay fixed keys like the menus';
+  back (Esc) still closes the map; an old `wheel.cfg`'s menu button also gets Close menu
+  (it toggled the menu); Close menu also stops nothing that isn't a menu (watching), ends
+  after `CLOSE_FRAMES`; the guide binds Open menu and the six, not Close; Steering and
+  pedals has the pedal dead zone and the wheel base ("Control profiles", "Navigation").
 - Fitting rework (every part optional, the tree in the shop, tuning shops that only
   sell, the fitting dialog's defaults, engine swaps and the gearbox, engine states in
   shops, cars lacking parts): "Shops" (the fitting window, "The parts list", "The

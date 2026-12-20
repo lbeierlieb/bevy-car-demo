@@ -93,7 +93,7 @@ fn keys(
     if menu.is_some_and(|menu| menu.is_open()) {
         return;
     }
-    if input.take_back() {
+    if input.take_pressed_back() {
         watch(&mut connection, None);
     } else if (input.left() || input.right())
         && let Some(other) = next(&connection, player, input.right())

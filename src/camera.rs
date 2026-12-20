@@ -1,5 +1,6 @@
 //! Camera on the active car: a chase view (drag with the left mouse button to orbit, scroll
-//! or hold the zoom buttons, `Action::ZoomIn`/`ZoomOut`, to zoom; not while the map is open) and a driver's view from the seat (drag to look around). C switches views,
+//! or hold the zoom buttons, `Action::ZoomIn`/`ZoomOut`, to zoom; the map takes the scroll
+//! wheel while it's open, and the zoom buttons it has bound, see `input::Mode`) and a driver's view from the seat (drag to look around). C switches views,
 //! facing forward again (the chase view keeps its zoom); B (or the wheel's look-back
 //! button) held looks backwards in either. A stick bound to looking around turns the head
 //! (or swings the chase camera round the car) as far as it's pushed, on top of the mouse's,
@@ -256,8 +257,8 @@ fn orbit(
     ),
     mut cameras: Query<&mut ChaseCamera>,
 ) {
-    // Lines scrolled towards the car this frame, and the zoom buttons (the map takes them
-    // both while it's open).
+    // Lines scrolled towards the car this frame (the map takes them while it's open), and
+    // the zoom buttons (`read_wheel` leaves out those the map has while it's open).
     let lines = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
@@ -265,12 +266,12 @@ fn orbit(
     let buttons_zoom = wheel.map_or(0.0, |w| {
         f32::from(u8::from(w.zoom_in)) - f32::from(u8::from(w.zoom_out))
     });
-    let zoom = if map.is_some_and(|m| m.open) {
+    let scrolled = if map.is_some_and(|m| m.open) {
         0.0
     } else {
         lines.clamp(-MOST_LINES, MOST_LINES) * SCROLL_ZOOM
-            + buttons_zoom * BUTTON_ZOOM * time.delta_secs().min(0.1)
     };
+    let zoom = scrolled + buttons_zoom * BUTTON_ZOOM * time.delta_secs().min(0.1);
     for mut camera in &mut cameras {
         if camera.driver {
             if buttons.pressed(MouseButton::Left) {

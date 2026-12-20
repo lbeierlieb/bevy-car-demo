@@ -132,14 +132,14 @@ impl Acks {
 #[derive(Resource, Default)]
 pub struct Opened {
     menu: Option<u16>,
-    path: Vec<u16>,
+    pub(crate) path: Vec<u16>,
     /// The egui ids of the submenu rows gone into, to focus again coming back.
     came_from: Vec<egui::Id>,
     refocus: Option<egui::Id>,
 }
 
 /// Back with a submenu open closes it (before the lobby takes back as leaving).
-fn close_submenu(mut opened: ResMut<Opened>, mut input: Option<ResMut<MenuInput>>) {
+pub(crate) fn close_submenu(mut opened: ResMut<Opened>, mut input: Option<ResMut<MenuInput>>) {
     if opened.path.is_empty() {
         return;
     }

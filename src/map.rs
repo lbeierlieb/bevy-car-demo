@@ -572,9 +572,10 @@ impl Layers {
     }
 }
 
-/// M (the view's key), the wheel's map button or (to close) Escape. Opening centres the
+/// The profile's "Open map" (M) opens it; its "Close map" (M too, the Map mode's) or
+/// "back" (Escape) closes it; in the editor the view's key does both. Opening centres the
 /// map on the car being driven (without one, where the camera is), at the last zoom.
-fn toggle(
+pub(crate) fn toggle(
     keys: Res<ButtonInput<KeyCode>>,
     mut menu_input: Option<ResMut<crate::menu::nav::MenuInput>>,
     wheel: Option<Res<WheelInput>>,
@@ -583,14 +584,15 @@ fn toggle(
     mut view: ResMut<MapView>,
 ) {
     let close = view.open
-        && match &mut menu_input {
-            Some(input) => input.take_back(),
-            None => keys.just_pressed(KeyCode::Escape),
-        };
-    // In the driving apps, the map's binding in the profile in use; else (the editor) its
-    // key.
+        && (wheel.as_ref().is_some_and(|wheel| wheel.map_close)
+            || match &mut menu_input {
+                Some(input) => input.take_back(),
+                None => keys.just_pressed(KeyCode::Escape),
+            });
+    // In the driving apps, the map's binding in the profile in use (opening; closing is
+    // the Map mode's); else (the editor) its key.
     let pressed = match &wheel {
-        Some(wheel) => wheel.map,
+        Some(wheel) => wheel.map && !view.open,
         None => keys.just_pressed(view.key),
     };
     if !(pressed || close) {
@@ -607,8 +609,9 @@ fn toggle(
     }
 }
 
-/// While the map is open, the arrow keys move it: it takes them before the driving reads
-/// the keys, so they don't steer the car (whatever else is bound still drives).
+/// While the map is open, the arrow keys always move it (whatever the bindings, as in the
+/// menus): it takes them before the driving reads the keys, so they don't drive the car
+/// (whatever else isn't bound in the Map mode still drives).
 fn take_arrows(mut view: ResMut<MapView>, mut keys: ResMut<ButtonInput<KeyCode>>) {
     view.arrows = Vec2::ZERO;
     if !view.open {
@@ -691,12 +694,14 @@ fn draw(
                     view.center = under - offset * view.scale;
                 }
             }
-            // The arrow keys, a pad's stick or D-pad (or the wheel's menu buttons) move, its
-            // triggers zoom, choose zooms in a step (from the closest back to the whole
-            // map); the zoom buttons held zoom too (`Action::ZoomIn`/`ZoomOut`, + and - on
-            // the keyboard by default).
+            // The arrow keys, a pad's D-pad (or the menu buttons) and the Map mode's move
+            // buttons move, a pad's triggers zoom, choose zooms in a step (from the closest
+            // back to the whole map); the Map mode's zoom buttons held zoom too
+            // (`Action::MapZoomIn`/`MapZoomOut`, + and - on the keyboard by default).
             let dt = time.delta_secs().min(0.1);
-            let arrows = view.arrows.clamp_length_max(1.0);
+            let moved = wheel.as_ref().map_or(Vec2::ZERO, |wheel| wheel.map_move);
+            let arrows = (view.arrows + moved).clamp(Vec2::NEG_ONE, Vec2::ONE);
+            let arrows = arrows.clamp_length_max(1.0);
             view.center += arrows * PAN * screen.height() * view.scale * dt;
             if let Some(nav) = &nav {
                 view.center += nav.pad_held * PAN * screen.height() * view.scale * dt;
@@ -710,7 +715,9 @@ fn draw(
                 }
             }
             let held = match &wheel {
-                Some(wheel) => f32::from(u8::from(wheel.zoom_in)) - f32::from(u8::from(wheel.zoom_out)),
+                Some(wheel) => {
+                    f32::from(u8::from(wheel.map_zoom_in)) - f32::from(u8::from(wheel.map_zoom_out))
+                }
                 // The editors have no controls: + and - held.
                 None => ui.input(|i| {
                     let down = |keys: &[egui::Key]| keys.iter().any(|&k| i.key_down(k));

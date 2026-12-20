@@ -13,7 +13,7 @@ Rules (user's decisions):
 - Sizes don't follow the display scaling: egui's zoom (`mod.rs`, `scale`) comes from the
   display's pixels (`graphics::display_pixels`), so on the web, where a render resolution
   below 100 % gives the canvas fewer, the menus keep their size on the screen (softer).
-- One central menu (Esc, a pad's Start, or a wheel button bound to "Menu") holds what a
+- One central menu (Esc, a pad's Start, or a button bound to "Open menu") holds what a
   driver needs, so someone who doesn't know the keys or lacks a button finds everything
   there. **No pause and no parking brake** while it's open (not even alone).
 - Font: Ubuntu Regular and Medium (`assets/fonts`, Ubuntu Font Licence; egui's own Light
@@ -36,9 +36,13 @@ car's ECU.
 ### Navigation (`nav.rs`)
 
 - `MenuInput` comes from every device: the keyboard's arrows, Enter and Esc; any pad's
-  D-pad, South, East and Start; the wheel's buttons bound to `Action::Menu`. A pad's
-  standard buttons work the menus while one has the focus even if the profile drives
-  with them; outside a menu only when it doesn't.
+  D-pad, South, East and Start; the buttons bound in the profile's Menus mode and its
+  "Open menu" (Driving's; which count when is `read_wheel`'s, see "Control profiles" in
+  `src/input/CLAUDE.md`). A pad's standard buttons work the menus while one has the focus
+  even if the profile drives with them; outside a menu only when it doesn't
+  (`Profile::drives_with`, the map's bindings counting while it's open).
+- Directions from pads and bindings go to egui as arrows (`MenuInput::pushed`, repeating),
+  the keyboard's own arrows are egui's already (`pressed` and `held` have both).
 - **No axes, not even the left stick**: pedals report as sticks, and a clutch would
   scroll the menus.
 - Pad and wheel directions and choose go into egui as arrow keys and Enter
@@ -73,8 +77,15 @@ car's ECU.
   the quick start), `Windows` (shops, scenes, lobbies, the map), `Open` (a back nobody
   took opens the central menu). In a scene `shops::SceneBack` hands back to the scene's
   window.
-- The map (M) moves with the arrow keys: `map::take_arrows` takes them before
-  `read_wheel`, so they don't steer while it's open.
+- **"Close menu"** (`Nav::Close`, unbound by default; user's decision) closes whatever is
+  open, fully: `MenuInput::closing` makes every `take_back` say yes, frame after frame,
+  while something takes it (at most `CLOSE_FRAMES`; `nav::end_closing` ends it once
+  nothing did), the central menu closes whole from any screen (`closed_one`), and it never
+  opens the central menu. Something that isn't a menu takes only a pressed back
+  (`take_pressed_back`: watching a player).
+- The map (M, "Open map"; closed by "Close map", also M, or back) moves with the arrow
+  keys, which `map::take_arrows` takes before `read_wheel`, and with the Map mode's move
+  buttons; its zoom buttons zoom it (`WheelInput::map_move`, `map_zoom_in`/`out`).
 - The map's ground is an image of the land use colours at `map::PIXEL` metres a pixel
   (roads, water and houses are drawn over it as lines), so Gerach's fits WebGL 2's 2048
   texture: a finer pixel passes it and four times the memory, barely sharper zoomed in.
@@ -148,9 +159,14 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   counts as a cut for motion blur (`skip_cuts` looks only at the camera's place and
   turn) or smears. The driver's view never widens. On by default at
   `camera::SPEED_FOV` (user's decision).
-- The bindings screen ("Bindings of …") holds the profile's settings beside its keys:
-  the throttle by gear, the curves, the stick's screen and the countersteer help's
-  switch (see "Keys and buttons" in `src/input/CLAUDE.md`).
+- Controls → "Bindings of …" (user's decision on the structure) is a hub: a screen per
+  mode (`Screen::Mode`; its rows by `sections`, Driving's in five: driving, brake and
+  gears, camera, car, other; the Menus screen ends with the guide, "Set up the menu
+  buttons, one by one", `Nav::GUIDE`), "Steering and pedals" (`Screen::Pedals`: the
+  throttle by gear, the curves, the stick's screen, the countersteer help's switch, the
+  pedals' dead zone and the wheel base; see "Keys and buttons" in `src/input/CLAUDE.md`),
+  and the whole profile's rows (the keyboard's defaults, clearing). What a binding took is
+  said under its row (scoped) until the mode's screen is left.
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.
 - "Quick travel" (Main, under the two submenus; only where the server has travel points
   and not in an event's round) opens the quick travel window and closes the menu.

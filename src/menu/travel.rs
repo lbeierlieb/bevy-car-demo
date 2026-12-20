@@ -69,7 +69,7 @@ impl QuickTravel {
 }
 
 /// "Back" closes the window.
-fn back(mut input: ResMut<MenuInput>, mut travel: ResMut<QuickTravel>) {
+pub(crate) fn back(mut input: ResMut<MenuInput>, mut travel: ResMut<QuickTravel>) {
     if travel.open && input.take_back() {
         travel.open = false;
     }

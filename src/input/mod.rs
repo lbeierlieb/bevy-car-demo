@@ -1,7 +1,10 @@
 //! The driver's controls: keys, and steering wheel, pedals, shifter and gamepads through
 //! Bevy's gamepad input. Bindings are kept in four profiles to switch between (the first
 //! is the keyboard's defaults, the others start empty: say one for a gamepad, one for a
-//! wheel); each control takes one input (a key, or an input on a device by name).
+//! wheel); each control takes one input (a key, or an input on a device by name). A
+//! profile's actions are in three modes (`Mode`: driving, the menus, the map), and an
+//! input belongs to one action per mode: a button can shift up while driving and move
+//! down in the menus.
 //! The profiles and the wheel's settings are saved to a small text file, so they only
 //! have to be set up once.
 
@@ -80,6 +83,7 @@ pub enum Action {
     /// when let go.
     LookSide,
     LookUp,
+    /// Opens the map (`MapClose` closes it).
     Map,
     /// Starts or stops recording an ECU log (see `logs`).
     Log,
@@ -89,15 +93,62 @@ pub enum Action {
     Hazards,
     /// The horn, held to honk (see `items::Horn`).
     Horn,
-    /// Held: the map, or the chase camera's distance, zooms in or out (as the scroll
-    /// wheel does).
+    /// Held: the chase camera's distance zooms in or out (as the scroll wheel does).
     ZoomIn,
     ZoomOut,
-    /// A menu button: opening the central menu, or moving and choosing in menus.
+    /// A menu button: opening the central menu (driving), or moving, choosing, going back
+    /// and closing in menus.
     Menu(Nav),
+    /// The map's own (`Mode::Map`, only while it's open): held zooms and moves, and
+    /// closing it.
+    MapZoomIn,
+    MapZoomOut,
+    MapUp,
+    MapDown,
+    MapLeft,
+    MapRight,
+    MapClose,
 }
 
-/// The menu buttons: open the central menu, move, choose, go back.
+/// Which bindings of a profile count when (see `read_wheel`): an input is bound to one
+/// action per mode.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Mode {
+    /// Always, except that keys and buttons don't drive while a menu has the focus, and
+    /// an input bound in the map's mode does only that while the map is open.
+    Driving,
+    /// While a menu has the focus; outside one, an input that does nothing else.
+    Menus,
+    /// While the map is open (and no menu has the focus).
+    Map,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Driving, Mode::Menus, Mode::Map];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Mode::Driving => "Driving",
+            Mode::Menus => "Menus",
+            Mode::Map => "Map",
+        }
+    }
+}
+
+/// The keyboard's keys that always work the menus, whatever the bindings (the keyboard
+/// profile shows them as its Menus mode's): read as they are (egui takes the arrows and
+/// Enter, `nav::read` Esc), so a binding to one of them does nothing more there.
+pub const MENU_KEYS: [KeyCode; 6] = [
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::Enter,
+    KeyCode::Escape,
+];
+
+/// The menu buttons: open the central menu (a driving action), move, choose, go back,
+/// close whatever is open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Nav {
     Open,
@@ -107,10 +158,24 @@ pub enum Nav {
     Right,
     Confirm,
     Back,
+    Close,
 }
 
 impl Nav {
-    pub const ALL: [Nav; 7] = [
+    pub const ALL: [Nav; 8] = [
+        Nav::Open,
+        Nav::Up,
+        Nav::Down,
+        Nav::Left,
+        Nav::Right,
+        Nav::Confirm,
+        Nav::Back,
+        Nav::Close,
+    ];
+
+    /// The buttons a controller needs for the menus, bound one after the other by the
+    /// menu's guide: the menu button and the six.
+    pub const GUIDE: [Nav; 7] = [
         Nav::Open,
         Nav::Up,
         Nav::Down,
@@ -119,6 +184,11 @@ impl Nav {
         Nav::Confirm,
         Nav::Back,
     ];
+
+    /// Its bit in `WheelInput`'s sets of menu buttons.
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
 
     fn key(self) -> &'static str {
         match self {
@@ -129,24 +199,26 @@ impl Nav {
             Nav::Right => "menu_right",
             Nav::Confirm => "menu_confirm",
             Nav::Back => "menu_back",
+            Nav::Close => "menu_close",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Nav::Open => "Menu",
-            Nav::Up => "Menu: up",
-            Nav::Down => "Menu: down",
-            Nav::Left => "Menu: left",
-            Nav::Right => "Menu: right",
-            Nav::Confirm => "Menu: choose",
-            Nav::Back => "Menu: back",
+            Nav::Open => "Open menu",
+            Nav::Up => "Up",
+            Nav::Down => "Down",
+            Nav::Left => "Left",
+            Nav::Right => "Right",
+            Nav::Confirm => "Choose",
+            Nav::Back => "Back",
+            Nav::Close => "Close menu",
         }
     }
 }
 
 impl Action {
-    pub const ALL: [Action; 38] = [
+    pub const ALL: [Action; 46] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -185,7 +257,32 @@ impl Action {
         Action::Menu(Nav::Right),
         Action::Menu(Nav::Confirm),
         Action::Menu(Nav::Back),
+        Action::Menu(Nav::Close),
+        Action::MapZoomIn,
+        Action::MapZoomOut,
+        Action::MapUp,
+        Action::MapDown,
+        Action::MapLeft,
+        Action::MapRight,
+        Action::MapClose,
     ];
+
+    /// The mode it belongs to: the menu button opening the menu and the map's button
+    /// opening it are driving's.
+    pub fn mode(self) -> Mode {
+        match self {
+            Action::Menu(Nav::Open) => Mode::Driving,
+            Action::Menu(_) => Mode::Menus,
+            Action::MapZoomIn
+            | Action::MapZoomOut
+            | Action::MapUp
+            | Action::MapDown
+            | Action::MapLeft
+            | Action::MapRight
+            | Action::MapClose => Mode::Map,
+            _ => Mode::Driving,
+        }
+    }
 
     /// Name in the config file.
     fn key(self) -> String {
@@ -217,6 +314,13 @@ impl Action {
             Action::ZoomIn => "zoom_in".into(),
             Action::ZoomOut => "zoom_out".into(),
             Action::Menu(nav) => nav.key().into(),
+            Action::MapZoomIn => "map_zoom_in".into(),
+            Action::MapZoomOut => "map_zoom_out".into(),
+            Action::MapUp => "map_up".into(),
+            Action::MapDown => "map_down".into(),
+            Action::MapLeft => "map_left".into(),
+            Action::MapRight => "map_right".into(),
+            Action::MapClose => "map_close".into(),
         }
     }
 
@@ -240,15 +344,22 @@ impl Action {
             Action::LookBack => "Look back".into(),
             Action::LookSide => "Look left/right (stick)".into(),
             Action::LookUp => "Look up/down (stick)".into(),
-            Action::Map => "Map".into(),
+            Action::Map => "Open map".into(),
             Action::Log => "ECU log start/stop".into(),
             Action::IndicateLeft => "Indicator left".into(),
             Action::IndicateRight => "Indicator right".into(),
             Action::Hazards => "Hazard lights".into(),
             Action::Horn => "Horn".into(),
-            Action::ZoomIn => "Zoom in (map, chase camera)".into(),
-            Action::ZoomOut => "Zoom out (map, chase camera)".into(),
+            Action::ZoomIn => "Zoom in (chase camera)".into(),
+            Action::ZoomOut => "Zoom out (chase camera)".into(),
             Action::Menu(nav) => nav.label().into(),
+            Action::MapZoomIn => "Zoom in".into(),
+            Action::MapZoomOut => "Zoom out".into(),
+            Action::MapUp => "Move up".into(),
+            Action::MapDown => "Move down".into(),
+            Action::MapLeft => "Move left".into(),
+            Action::MapRight => "Move right".into(),
+            Action::MapClose => "Close map".into(),
         }
     }
 
@@ -580,6 +691,23 @@ impl Profile {
             // + and - on a German keyboard.
             (Action::ZoomIn, BracketRight),
             (Action::ZoomOut, Slash),
+            // The menus' keys, which always work there (`MENU_KEYS`; "Close menu" is
+            // unbound, Esc backs out a screen at a time).
+            (Action::Menu(Nav::Up), ArrowUp),
+            (Action::Menu(Nav::Down), ArrowDown),
+            (Action::Menu(Nav::Left), ArrowLeft),
+            (Action::Menu(Nav::Right), ArrowRight),
+            (Action::Menu(Nav::Confirm), Enter),
+            (Action::Menu(Nav::Back), Escape),
+            // The map's: zoomed as the chase camera, moved by the arrows (which always
+            // move it, `map::take_arrows`), closed by the key that opens it.
+            (Action::MapZoomIn, BracketRight),
+            (Action::MapZoomOut, Slash),
+            (Action::MapUp, ArrowUp),
+            (Action::MapDown, ArrowDown),
+            (Action::MapLeft, ArrowLeft),
+            (Action::MapRight, ArrowRight),
+            (Action::MapClose, KeyM),
         ];
         Self {
             name: "Keyboard".into(),
@@ -610,7 +738,7 @@ impl Profile {
     }
 
     /// Binds an input to an action in place of what it had, taking the input away from
-    /// any other action (an axis's other half stays with a pedal: see
+    /// any other action of its mode (an axis's other half stays with a pedal: see
     /// `Binding::other_half`). Gives the actions it was taken from.
     pub fn bind(&mut self, action: Action, binding: Binding) -> Vec<Action> {
         let mut taken = Vec::new();
@@ -618,7 +746,8 @@ impl Profile {
             if *a == action {
                 return false;
             }
-            let same = (b.device.trim(), b.input) == (binding.device.trim(), binding.input);
+            let same = a.mode() == action.mode()
+                && (b.device.trim(), b.input) == (binding.device.trim(), binding.input);
             let half = pedal(*a) && pedal(action) && b.other_half(&binding);
             if same && !half && !taken.contains(a) {
                 taken.push(*a);
@@ -640,6 +769,7 @@ impl Profile {
             .map(|binding| {
                 let shared = self.bindings.iter().any(|(a, b)| {
                     *a != action
+                        && a.mode() == action.mode()
                         && (b.device.trim(), b.input) == (binding.device.trim(), binding.input)
                 });
                 match binding.half() {
@@ -648,6 +778,39 @@ impl Profile {
                 }
             })
             .collect()
+    }
+
+    /// Whether this input (on the device of this name) is bound to an action of `mode`.
+    pub fn uses(&self, mode: Mode, device: &str, input: Input) -> bool {
+        self.bindings
+            .iter()
+            .any(|(a, b)| a.mode() == mode && b.input == input && b.device.trim() == device.trim())
+    }
+
+    /// Whether this input does something outside the menus: it drives, or works the map
+    /// while it's open. A menu binding (and a pad's standard menu button) works outside a
+    /// menu only when it doesn't.
+    pub fn drives_with(&self, device: &str, input: Input, map_open: bool) -> bool {
+        self.uses(Mode::Driving, device, input) || (map_open && self.uses(Mode::Map, device, input))
+    }
+
+    /// A profile from before the modes (`wheel.cfg` without its `modes` line): the map's
+    /// zoom gets copies of the chase camera's buttons (they zoomed both), "Close map"
+    /// the map's button and "Close menu" the menu button (they opened and closed both).
+    fn give_modes(&mut self) {
+        for (from, to) in [
+            (Action::ZoomIn, Action::MapZoomIn),
+            (Action::ZoomOut, Action::MapZoomOut),
+            (Action::Map, Action::MapClose),
+            (Action::Menu(Nav::Open), Action::Menu(Nav::Close)),
+        ] {
+            let binding = self.bindings_of(from).next().cloned();
+            if let Some(binding) = binding
+                && self.bindings_of(to).next().is_none()
+            {
+                self.bind(to, binding);
+            }
+        }
     }
 }
 
@@ -683,8 +846,10 @@ impl WheelConfig {
     }
 
     fn to_text(&self) -> String {
+        // `modes`: the bindings are by mode (a file without it is from before them,
+        // `Profile::give_modes`).
         let mut text = format!(
-            "# car-sim wheel settings\nbase_range {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
+            "# car-sim wheel settings\nmodes 1\nbase_range {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
             self.base_range,
             self.deadzone,
             self.ffb_gain,
@@ -726,12 +891,15 @@ impl WheelConfig {
         text
     }
 
-    /// Reads settings written by `to_text`; unknown or broken lines are skipped.
+    /// Reads settings written by `to_text`; unknown or broken lines are skipped. A file
+    /// from before the modes (no `modes` line) is read as one with them, its bindings
+    /// copied where they did two things (`Profile::give_modes`).
     fn from_text(text: &str) -> Self {
         let mut config = Self::default();
         let mut profiles: Option<Vec<Profile>> = None;
         let mut current = 0;
         let mut active = None;
+        let mut by_mode = false;
         for line in text.lines() {
             let mut words = line.split_whitespace();
             let (Some(key), Some(value)) = (words.next(), words.next()) else {
@@ -744,6 +912,7 @@ impl WheelConfig {
                 "ffb_road" => config.ffb_road = value.parse().unwrap_or(config.ffb_road),
                 "ffb_enabled" => config.ffb_enabled = value.parse().unwrap_or(config.ffb_enabled),
                 "ffb_invert" => config.ffb_invert = value.parse().unwrap_or(config.ffb_invert),
+                "modes" => by_mode = true,
                 "active" => active = value.parse::<usize>().ok().filter(|&a| a < PROFILES),
                 "profile" => {
                     let Some(i) = value.parse::<usize>().ok().filter(|&i| i < PROFILES) else {
@@ -834,7 +1003,10 @@ impl WheelConfig {
                 _ => {}
             }
         }
-        if let Some(list) = profiles {
+        if let Some(mut list) = profiles {
+            if !by_mode {
+                list.iter_mut().for_each(Profile::give_modes);
+            }
             config.profiles = list;
             config.active = active.unwrap_or(0);
         }
@@ -1049,8 +1221,8 @@ fn parse_input(name: &str) -> Option<Input> {
         .and_then(|w| w.strip_suffix(')'))
         .and_then(|code| code.parse().ok());
     match kind {
-        "key" => KEYS
-            .into_iter()
+        // (Esc isn't bound by pressing it, but the keyboard's profile has it: "back".)
+        "key" => (KEYS.into_iter().chain([KeyCode::Escape]))
             .find(|k| format!("{k:?}") == which)
             .map(Input::Key),
         "axis" => other
@@ -1122,9 +1294,21 @@ pub struct WheelInput {
     pub hazards: bool,
     /// The horn's button held.
     pub horn: bool,
-    /// The zoom buttons held.
+    /// The chase camera's zoom buttons held.
     pub zoom_in: bool,
     pub zoom_out: bool,
+    /// The menu button (`Nav::Open`, driving's) pressed this frame.
+    pub menu: bool,
+    /// While the map is open: its zoom buttons held, its move buttons held (x right, y
+    /// down, each ±1), its close button pressed this frame.
+    pub map_zoom_in: bool,
+    pub map_zoom_out: bool,
+    pub map_move: Vec2,
+    pub map_close: bool,
+    /// The menu buttons of the Menus mode that count now (`Nav::bit`): held, and pressed
+    /// this frame. Not the keyboard's `MENU_KEYS`, which the menus read themselves.
+    nav_down: u8,
+    nav_pressed: u8,
     /// With an H-shifter bound: the gate the lever is in, or neutral (0) between gates.
     pub shifter: Option<i8>,
     /// Buttons held last frame, to find presses.
@@ -1153,6 +1337,14 @@ fn unfilter_gamepads(mut gamepads: Query<&mut GamepadSettings, Added<GamepadSett
 /// pressed).
 #[derive(Resource, Default)]
 pub struct Reported(HashMap<(Entity, GamepadInput), f32>);
+
+impl Reported {
+    /// As if this input had reported this value first (for tests).
+    #[cfg(test)]
+    pub(crate) fn insert(&mut self, pad: Entity, input: GamepadInput, value: f32) {
+        self.0.entry((pad, input)).or_insert(value);
+    }
+}
 
 fn track_reported(
     mut reported: ResMut<Reported>,
@@ -1301,24 +1493,49 @@ fn other_axis(binding: &Binding) -> Option<Binding> {
 /// The part of a look stick's travel around its centre that does nothing.
 const LOOK_DEADZONE: f32 = 0.12;
 
-fn read_wheel(
+/// Turns the profile in use into `WheelInput`, mode by mode (`Mode`):
+///
+/// - While a menu or any text field (the chat's) has the focus, keys and buttons only
+///   work that (the Menus mode): nothing of theirs reaches the driving, not even a pedal
+///   bound to a key. This runs before `ui::ShieldPlugin` clears the keys, so it must
+///   check itself. Axes go on (a held brake pedal must stay held, a wheel keeps
+///   steering), and so do the shifter's gates (where the lever is).
+/// - While the map is open its bindings come first: an input bound in the Map mode does
+///   only that, every other input keeps its driving job.
+/// - A Menus binding outside a menu works when its input does nothing else
+///   (`Profile::drives_with`): "back" opening the menu.
+///
+/// Presses are found on the inputs as held, whatever counts: a button that opens a
+/// layer (the menu, the map) and does something else there doesn't do that too as it's
+/// still held once the layer is open.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_wheel(
     config: Res<WheelConfig>,
     base: Res<WheelBase>,
     ffb: Option<Res<crate::wheel_base::ForceFeedback>>,
     gamepads: Gamepads,
     menu: Option<Res<crate::menu::nav::MenuFocus>>,
+    map: Option<Res<crate::map::MapView>>,
     mut wheel: ResMut<WheelInput>,
     mut spare: Local<Vec<Action>>,
 ) {
-    // While a menu or any text field (the chat's) has the focus, keys and buttons only
-    // work that: nothing of theirs reaches the driving, not even a pedal bound to a key.
-    // This runs before `ui::ShieldPlugin` clears the keys, so it must check itself. Axes
-    // go on (a held brake pedal must stay held, a wheel keeps steering), and so do the
-    // shifter's gates (where the lever is).
     let in_menu = menu.is_some_and(|menu| menu.active || menu.text);
+    let map_open = !in_menu && map.is_some_and(|map| map.open);
+    let profile = config.profile();
+    // The map's bindings take their inputs from the driving while it's open.
+    let shadowed = |b: &Binding| map_open && profile.uses(Mode::Map, &b.device, b.input);
+    let counts = |action: Action, b: &Binding| match action.mode() {
+        Mode::Driving => !in_menu && !shadowed(b),
+        Mode::Map => map_open,
+        Mode::Menus => {
+            !matches!(b.input, Input::Key(key) if MENU_KEYS.contains(&key))
+                && (in_menu || !profile.drives_with(&b.device, b.input, map_open))
+        }
+    };
+    let active = |action: Action| profile.bindings_of(action).any(|b| counts(action, b));
     let value = |action| {
         value_of(&config, &gamepads, action, |b| {
-            !in_menu || b.input.is_axis()
+            (!in_menu || b.input.is_axis()) && !shadowed(b)
         })
     };
     let axis = |action| value_of(&config, &gamepads, action, |b| b.input.is_axis());
@@ -1365,8 +1582,18 @@ fn read_wheel(
         }),
     );
     let was = std::mem::take(&mut wheel.held);
-    let pressed = |action| !in_menu && held.contains(&action) && !was.contains(&action);
-    let down = |action| !in_menu && held.contains(&action);
+    let pressed = |action| active(action) && held.contains(&action) && !was.contains(&action);
+    let down = |action| active(action) && held.contains(&action);
+    let (mut nav_down, mut nav_pressed) = (0, 0);
+    for nav in Nav::ALL.into_iter().filter(|&nav| nav != Nav::Open) {
+        if down(Action::Menu(nav)) {
+            nav_down |= nav.bit();
+        }
+        if pressed(Action::Menu(nav)) {
+            nav_pressed |= nav.bit();
+        }
+    }
+    let map_move = |action, to: Vec2| if down(action) { to } else { Vec2::ZERO };
     // Each gate is a button held while the lever is in it: the gear is whichever is held.
     // A shifter that isn't connected doesn't count, so the shift buttons work instead.
     let gates = (1..=6).chain([-1]);
@@ -1401,7 +1628,7 @@ fn read_wheel(
         throttle: value(Action::Throttle),
         brake: value(Action::Brake),
         throttle_keys: keys(Action::Throttle),
-        throttle_limits: (keys(Action::Throttle) && !held.contains(&Action::FullThrottle))
+        throttle_limits: (keys(Action::Throttle) && !down(Action::FullThrottle))
             .then_some(config.profile().throttle_by_gear),
         brake_keys: keys(Action::Brake),
         clutch: value(Action::Clutch),
@@ -1424,6 +1651,16 @@ fn read_wheel(
         horn: down(Action::Horn),
         zoom_in: down(Action::ZoomIn),
         zoom_out: down(Action::ZoomOut),
+        menu: pressed(Action::Menu(Nav::Open)),
+        map_zoom_in: down(Action::MapZoomIn),
+        map_zoom_out: down(Action::MapZoomOut),
+        map_move: map_move(Action::MapUp, Vec2::NEG_Y)
+            + map_move(Action::MapDown, Vec2::Y)
+            + map_move(Action::MapLeft, Vec2::NEG_X)
+            + map_move(Action::MapRight, Vec2::X),
+        map_close: pressed(Action::MapClose),
+        nav_down,
+        nav_pressed,
         shifter,
         held,
     };
@@ -1458,9 +1695,15 @@ fn press_from_menus(mut presses: ResMut<MenuPresses>, mut wheel: ResMut<WheelInp
 }
 
 impl WheelInput {
-    /// Whether the wheel's button bound to this menu action is held.
-    pub fn nav_held(&self, nav: Nav) -> bool {
-        self.held.contains(&Action::Menu(nav))
+    /// Whether the button bound to this menu action (of the Menus mode) is held and
+    /// counts now (see `read_wheel`).
+    pub fn nav_down(&self, nav: Nav) -> bool {
+        self.nav_down & nav.bit() != 0
+    }
+
+    /// Whether it was pressed this frame and counts.
+    pub fn nav_pressed(&self, nav: Nav) -> bool {
+        self.nav_pressed & nav.bit() != 0
     }
 }
 
@@ -1967,7 +2210,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         world.run_system_once(capture).unwrap();
         world.run_system_once(read_wheel).unwrap();
-        let back = world.resource::<WheelInput>().nav_held(Nav::Back);
+        let back = world.resource::<WheelInput>().nav_down(Nav::Back);
         // The frame's presses and releases are over.
         world.resource_mut::<ButtonInput<KeyCode>>().clear();
         world.resource_mut::<Messages<KeyboardInput>>().clear();
@@ -2456,5 +2699,328 @@ mod tests {
                 .unwrap()
                 .is_on("Fanatec FANATEC Wheel    ")
         );
+    }
+
+    /// The fake wheel's settings as they were before the modes (`wheel.cfg` without its
+    /// `modes` line).
+    const BEFORE_MODES: &str = "\
+# car-sim wheel settings\n\
+base_range 540\n\
+deadzone 0.02\n\
+ffb_gain 0.5\n\
+ffb_road 1.5\n\
+ffb_enabled true\n\
+ffb_invert false\n\
+active 0\n\
+profile 0 Fake wheel\n\
+curve steer 0,0 1,1\n\
+curve throttle 0,0 1,1\n\
+curve brake 0,0 1,1\n\
+max_throttle 1\n\
+bind full_throttle key:ShiftLeft 0 1\n\
+bind steer_left key:KeyA 0 1\n\
+bind steer_right key:KeyD 0 1\n\
+bind handbrake key:Space 0 1\n\
+bind shift_up key:KeyE 0 1\n\
+bind shift_down key:KeyQ 0 1\n\
+bind ignition key:KeyI 0 1\n\
+bind reset key:KeyR 0 1\n\
+bind view key:KeyC 0 1\n\
+bind look_back key:KeyB 0 1\n\
+bind map key:KeyM 0 1\n\
+bind log key:KeyL 0 1\n\
+bind indicate_left key:Comma 0 1\n\
+bind indicate_right key:Period 0 1\n\
+bind hazards key:Backslash 0 1\n\
+bind horn key:KeyN 0 1\n\
+bind zoom_in key:BracketRight 0 1\n\
+bind zoom_out key:Slash 0 1\n\
+bind steer axis:LeftStickX 0 1 Fake Wheel\n\
+bind throttle axis:LeftStickY 1 -1 Fake Wheel\n\
+bind brake axis:LeftZ -1 1 Fake Wheel\n\
+bind clutch axis:RightZ -1 1 Fake Wheel\n\
+bind gate_1 button:West 0 1 Fake Wheel\n\
+";
+
+    /// A world that reads the wheel as the game does, with the map (closed) and no menu
+    /// focus.
+    fn wheel_world(config: WheelConfig) -> World {
+        let mut world = World::new();
+        world.insert_resource(config);
+        world.init_resource::<WheelBase>();
+        world.init_resource::<Reported>();
+        world.init_resource::<WheelInput>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<crate::map::MapView>();
+        world
+    }
+
+    /// A frame: the wheel read, then the frame's presses over.
+    fn read_frame(world: &mut World) {
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(read_wheel).unwrap();
+        world.resource_mut::<ButtonInput<KeyCode>>().clear();
+        let mut pads = world.query::<&mut Gamepad>();
+        for mut pad in pads.iter_mut(world) {
+            pad.digital_mut().clear();
+        }
+    }
+
+    fn focus(world: &mut World, active: bool) {
+        world.insert_resource(crate::menu::nav::MenuFocus {
+            active,
+            text: false,
+        });
+    }
+
+    /// An input belongs to one action in each mode: binding it in one takes it from no
+    /// action of another, and its label there never says it's shared.
+    #[test]
+    fn an_input_takes_one_action_per_mode() {
+        let button = pad(GamepadInput::Button(GamepadButton::Other(5)), 0.0, 1.0);
+        let mut profile = Profile::default();
+        assert_eq!(profile.bind(Action::ShiftUp, button.clone()), []);
+        assert_eq!(profile.bind(Action::Menu(Nav::Down), button.clone()), []);
+        assert_eq!(profile.bind(Action::MapZoomIn, button.clone()), []);
+        assert_eq!(profile.bindings.len(), 3);
+        // In the same mode it's taken: the horn from the shift, the map's zoom out from its
+        // zoom in; the menus keep theirs.
+        assert_eq!(
+            profile.bind(Action::Horn, button.clone()),
+            [Action::ShiftUp]
+        );
+        assert_eq!(
+            profile.bind(Action::MapZoomOut, button.clone()),
+            [Action::MapZoomIn]
+        );
+        assert_eq!(profile.labels(Action::Menu(Nav::Down)), ["button 5"]);
+        // The menu button opening the menu is driving's, closing it the menus'.
+        assert_eq!(Action::Menu(Nav::Open).mode(), Mode::Driving);
+        assert_eq!(Action::Menu(Nav::Close).mode(), Mode::Menus);
+        assert_eq!(
+            profile.bind(Action::Menu(Nav::Open), button.clone()),
+            [Action::Horn]
+        );
+        assert_eq!(
+            profile.bind(Action::Menu(Nav::Close), button),
+            [Action::Menu(Nav::Down)]
+        );
+        // The keyboard's defaults: the arrows both the menus' and the map's, M opens and
+        // closes the map, + and - zoom the chase camera and the map.
+        let keys = Profile::keyboard();
+        let key = |action| keys.labels(action);
+        assert_eq!(key(Action::Menu(Nav::Up)), ["Up"]);
+        assert_eq!(key(Action::MapUp), ["Up"]);
+        assert_eq!(key(Action::Menu(Nav::Back)), ["Escape"]);
+        assert_eq!(key(Action::Map), key(Action::MapClose));
+        assert_eq!(key(Action::ZoomIn), key(Action::MapZoomIn));
+        assert_eq!(key(Action::Menu(Nav::Close)), Vec::<String>::new());
+        // Each mode on its own takes an input once.
+        for mode in Mode::ALL {
+            let mut seen = Vec::new();
+            for (action, b) in keys.bindings.iter().filter(|(a, _)| a.mode() == mode) {
+                assert!(!seen.contains(&b.input), "{action:?}");
+                seen.push(b.input);
+            }
+        }
+        // And they survive the file, Esc too.
+        let config = WheelConfig::default();
+        assert_eq!(WheelConfig::from_text(&config.to_text()), config);
+    }
+
+    /// While the map is open its bindings come first: + zooms the map, not the chase
+    /// camera, and M closes it; everything the map hasn't bound still drives (W). Closed, the
+    /// plus key is the chase camera's again. M pressed once opens it, and still held once it's
+    /// open doesn't close it.
+    #[test]
+    fn the_map_comes_first_and_the_rest_drives() {
+        let mut world = wheel_world(WheelConfig::default());
+        let press =
+            |world: &mut World, key| world.resource_mut::<ButtonInput<KeyCode>>().press(key);
+        let release =
+            |world: &mut World, key| world.resource_mut::<ButtonInput<KeyCode>>().release(key);
+        let open =
+            |world: &mut World, open| world.resource_mut::<crate::map::MapView>().open = open;
+        press(&mut world, KeyCode::KeyM);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(wheel.map && !wheel.map_close);
+        open(&mut world, true);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(!wheel.map && !wheel.map_close, "M still held");
+        release(&mut world, KeyCode::KeyM);
+        press(&mut world, KeyCode::BracketRight);
+        press(&mut world, KeyCode::KeyW);
+        press(&mut world, KeyCode::KeyL);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(wheel.map_zoom_in && !wheel.zoom_in);
+        assert_eq!(wheel.throttle, Some(1.0));
+        assert!(wheel.log, "a driving key the map hasn't");
+        // A map binding that's a key driving has too: the map's alone.
+        world
+            .resource_mut::<WheelConfig>()
+            .bind(Action::MapDown, Binding::key(KeyCode::KeyS));
+        press(&mut world, KeyCode::KeyS);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert_eq!((wheel.brake.unwrap_or(0.0), wheel.map_move), (0.0, Vec2::Y));
+        press(&mut world, KeyCode::KeyM);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(wheel.map_close && !wheel.map);
+        open(&mut world, false);
+        release(&mut world, KeyCode::KeyM);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(wheel.zoom_in && !wheel.map_zoom_in);
+        assert_eq!((wheel.brake, wheel.map_move), (Some(1.0), Vec2::ZERO));
+        // A menu with the focus over the map: neither the map nor the driving.
+        open(&mut world, true);
+        focus(&mut world, true);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(!wheel.zoom_in && !wheel.map_zoom_in);
+        assert_eq!(wheel.throttle, None);
+    }
+
+    /// One button for the menu: it opens it while driving and closes it in the menus
+    /// (Start, a pad's), and held as the menu takes the focus it doesn't close it again.
+    /// A menu button outside a menu works only if driving doesn't use its input.
+    #[test]
+    fn a_button_does_its_job_in_the_layer_in_use() {
+        let mut config = WheelConfig {
+            active: 1,
+            ..default()
+        };
+        let start = pad(GamepadInput::Button(GamepadButton::Other(9)), 0.0, 1.0);
+        let east = pad(GamepadInput::Button(GamepadButton::Other(1)), 0.0, 1.0);
+        config.bind(Action::Menu(Nav::Open), start.clone());
+        config.bind(Action::Menu(Nav::Close), start);
+        config.bind(Action::Menu(Nav::Back), east.clone());
+        config.bind(Action::ShiftDown, east);
+        let mut world = wheel_world(config);
+        let wheel_pad = world
+            .spawn((Name::new("FANATEC CSL DD"), Gamepad::default()))
+            .id();
+        let pressed = |world: &World| {
+            let wheel = world.resource::<WheelInput>();
+            (
+                wheel.menu,
+                wheel.nav_pressed(Nav::Close),
+                wheel.nav_pressed(Nav::Back),
+                wheel.shift_down,
+            )
+        };
+        set_button(&mut world, wheel_pad, GamepadButton::Other(9), true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (true, false, false, false));
+        focus(&mut world, true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (false, false, false, false), "still held");
+        set_button(&mut world, wheel_pad, GamepadButton::Other(9), false);
+        read_frame(&mut world);
+        set_button(&mut world, wheel_pad, GamepadButton::Other(9), true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (false, true, false, false));
+        set_button(&mut world, wheel_pad, GamepadButton::Other(9), false);
+        // Back in a menu, shift down while driving (never "back" there: driving has it).
+        set_button(&mut world, wheel_pad, GamepadButton::Other(1), true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (false, false, true, false));
+        set_button(&mut world, wheel_pad, GamepadButton::Other(1), false);
+        read_frame(&mut world);
+        focus(&mut world, false);
+        set_button(&mut world, wheel_pad, GamepadButton::Other(1), true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (false, false, false, true));
+        // Unbound from driving, it's "back" outside the menus too (which opens the menu).
+        set_button(&mut world, wheel_pad, GamepadButton::Other(1), false);
+        read_frame(&mut world);
+        world
+            .resource_mut::<WheelConfig>()
+            .unbind(Action::ShiftDown);
+        set_button(&mut world, wheel_pad, GamepadButton::Other(1), true);
+        read_frame(&mut world);
+        assert_eq!(pressed(&world), (false, false, true, false));
+    }
+
+    /// The keyboard's menu keys are the menus' own: bound in the Menus mode they press
+    /// nothing more (egui and `nav::read` read them), whatever the profile.
+    #[test]
+    fn the_menu_keys_are_read_as_they_are() {
+        let mut world = wheel_world(WheelConfig::default());
+        focus(&mut world, true);
+        for key in MENU_KEYS {
+            world.resource_mut::<ButtonInput<KeyCode>>().press(key);
+        }
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert_eq!((wheel.nav_down, wheel.nav_pressed), (0, 0));
+        // Another key bound to a menu action presses it.
+        for key in MENU_KEYS {
+            world.resource_mut::<ButtonInput<KeyCode>>().release(key);
+        }
+        read_frame(&mut world);
+        world
+            .resource_mut::<WheelConfig>()
+            .bind(Action::Menu(Nav::Confirm), Binding::key(KeyCode::KeyK));
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyK);
+        read_frame(&mut world);
+        assert!(world.resource::<WheelInput>().nav_pressed(Nav::Confirm));
+    }
+
+    /// A file from before the modes: the menu buttons stay the menus' (the menu button
+    /// opening it, driving's, and also closing it), the zoom buttons the chase camera's
+    /// with copies for the map, the map's button opens and closes it. A file with the
+    /// modes isn't changed (a "Close map" cleared stays clear).
+    #[test]
+    fn settings_from_before_the_modes_are_read_into_them() {
+        let config = WheelConfig::from_text(BEFORE_MODES);
+        let profile = config.profile();
+        let labels = |action| profile.labels(action);
+        assert_eq!(labels(Action::ZoomIn), ["BracketRight"]);
+        assert_eq!(labels(Action::MapZoomIn), ["BracketRight"]);
+        assert_eq!(labels(Action::MapZoomOut), ["Slash"]);
+        assert_eq!(labels(Action::MapClose), ["M"]);
+        assert_eq!(labels(Action::Map), ["M"]);
+        assert!(
+            profile
+                .bindings_of(Action::Steer)
+                .any(|b| b.device == "Fake Wheel")
+        );
+        let pad = "profile 0 Pad\nbind menu button:Start 0 1 Pad\nbind menu_back button:East 0 1 Pad\nbind handbrake button:South 0 1 Pad\n";
+        let config = WheelConfig::from_text(pad);
+        let profile = &config.profiles[0];
+        assert_eq!(profile.labels(Action::Menu(Nav::Open)), ["Start"]);
+        assert_eq!(profile.labels(Action::Menu(Nav::Close)), ["Start"]);
+        assert_eq!(profile.labels(Action::Menu(Nav::Back)), ["East"]);
+        assert_eq!(profile.labels(Action::Handbrake), ["South"]);
+        // Written again it has the modes, and nothing is copied any more.
+        let mut config = config;
+        config.profiles[0].unbind(Action::Menu(Nav::Close));
+        let text = config.to_text();
+        assert!(text.contains("\nmodes 1\n"), "{text}");
+        assert_eq!(WheelConfig::from_text(&text), config);
+        // The repo's fake wheel's, from before, reads as it does now.
+        let now = WheelConfig::from_text(include_str!(
+            "../../tools/dev/wheel-config/car-sim/wheel.cfg"
+        ));
+        let before = WheelConfig::from_text(BEFORE_MODES);
+        // (The arrows' rows of the menus and the map are new: they always worked.)
+        let kept = |a: &Action| {
+            a.mode() == Mode::Driving
+                || matches!(a, Action::MapZoomIn | Action::MapZoomOut | Action::MapClose)
+        };
+        for action in Action::ALL.into_iter().filter(kept) {
+            assert_eq!(
+                before.profile().labels(action),
+                now.profile().labels(action),
+                "{action:?}"
+            );
+        }
     }
 }

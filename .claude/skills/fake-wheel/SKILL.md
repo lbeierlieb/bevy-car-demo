@@ -28,8 +28,8 @@ sudo pkill -x fakewheel
 The `WHEEL` lines (the input and drivetrain twice a second) are in `$S/wheel.out`.
 
 `tools/dev/wheel-config` holds the settings for it: one profile, "Fake wheel", in use, with
-the keyboard's keys (not W and S: a control takes one input, gas and brake are the
-pedals) and the fake wheel's axes and gate 1, all curves linear
+the keyboard's keys of every mode (not W and S: gas and brake are the pedals; the file
+has the `modes` line, see "Control profiles") and the fake wheel's axes and gate 1, all curves linear
 (`the_fake_wheels_settings_are_read` checks the game reads it; note: the game saves
 changed settings back there). Gotchas found with it:
 

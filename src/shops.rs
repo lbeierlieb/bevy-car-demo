@@ -628,7 +628,7 @@ impl SceneBack {
     }
 }
 
-fn scene_back(
+pub(crate) fn scene_back(
     mut at: ResMut<AtShop>,
     away: Res<Away>,
     mut input: ResMut<MenuInput>,

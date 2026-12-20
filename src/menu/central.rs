@@ -22,7 +22,8 @@ use crate::graphics::{
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
-    LEAST_THROTTLE_LIMIT, MenuPresses, Nav, Preset, Profile, Taken, WheelConfig, action_value,
+    LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig,
+    action_value,
 };
 use crate::net::{Connection, Status};
 use crate::shops::ShopKind;
@@ -53,6 +54,10 @@ enum Screen {
     Aids,
     Controls,
     Bindings,
+    /// A mode's bindings.
+    Mode(Mode),
+    /// The profile's settings for steering and pedals.
+    Pedals,
     ForceFeedback,
     Sound,
     Display,
@@ -74,6 +79,8 @@ impl Screen {
             Screen::Aids => "Driving aids",
             Screen::Controls => "Controls",
             Screen::Bindings => "Bindings",
+            Screen::Mode(mode) => mode.title(),
+            Screen::Pedals => "Steering and pedals",
             Screen::ForceFeedback => "Force feedback",
             Screen::Sound => "Sound",
             Screen::Display => "Display",
@@ -147,7 +154,7 @@ struct OtherMenus<'w> {
 }
 
 /// The menu button opens or closes it; "back" goes back a screen (or cancels a
-/// binding).
+/// binding); "Close menu" closes it from any screen.
 fn open_and_back(
     mut menu: ResMut<CentralMenu>,
     mut input: ResMut<MenuInput>,
@@ -155,6 +162,14 @@ fn open_and_back(
     others: OtherMenus,
 ) {
     if others_open(&others) {
+        return;
+    }
+    if input.closing() {
+        if menu.is_open() {
+            menu.close();
+            capture.0 = None;
+            input.closed_one();
+        }
         return;
     }
     if input.take_open() {
@@ -180,9 +195,9 @@ fn open_and_back(
     }
 }
 
-/// "Back" that no window took opens the menu.
+/// "Back" that no window took opens the menu ("Close menu" never does).
 fn open_on_back(mut menu: ResMut<CentralMenu>, mut input: ResMut<MenuInput>, others: OtherMenus) {
-    if !menu.is_open() && !others_open(&others) && input.take_back() {
+    if !menu.is_open() && !others_open(&others) && !input.closing() && input.take_back() {
         menu.open();
     }
 }
@@ -195,8 +210,8 @@ fn follow_guide(mut menu: ResMut<CentralMenu>, mut capture: ResMut<Capture>) {
     if capture.0.is_some() {
         return;
     }
-    if next < Nav::ALL.len() {
-        capture.0 = Some(Capturing::new(Action::Menu(Nav::ALL[next])));
+    if next < Nav::GUIDE.len() {
+        capture.0 = Some(Capturing::new(Action::Menu(Nav::GUIDE[next])));
         menu.guide = Some(next + 1);
     } else {
         menu.guide = None;
@@ -256,8 +271,8 @@ fn show(
     mut online: Online,
     mut windows: Query<&mut Window>,
 ) -> Result {
-    // What a binding took from other controls is said until the bindings are left.
-    if !matches!(menu.stack.last(), Some((Screen::Bindings, _))) && wheel.taken.0.is_some() {
+    // What a binding took from other controls is said until the mode's screen is left.
+    if !matches!(menu.stack.last(), Some((Screen::Mode(_), _))) && wheel.taken.0.is_some() {
         wheel.taken.0 = None;
     }
     let Some(&(screen, _)) = menu.stack.last() else {
@@ -273,7 +288,7 @@ fn show(
         "Close"
     };
     let width = match screen {
-        Screen::Bindings => 560.0,
+        Screen::Bindings | Screen::Mode(_) | Screen::Pedals => 560.0,
         Screen::Controls | Screen::Curve(_) => 520.0,
         _ => 460.0,
     };
@@ -307,6 +322,8 @@ fn show(
             Screen::Aids => aids(ui, &mut settings),
             Screen::Controls => go = controls(ui, &mut wheel.config),
             Screen::Bindings => go = bindings(ui, &mut menu, &mut wheel),
+            Screen::Mode(mode) => mode_screen(ui, &mut menu, &mut wheel, mode),
+            Screen::Pedals => go = pedals(ui, &mut wheel.config, &wheel.base),
             Screen::ForceFeedback => force_feedback(ui, &mut wheel),
             Screen::Sound => sound(ui, &mut settings),
             Screen::Display => display(ui, &mut settings, &mut windows),
@@ -795,7 +812,8 @@ fn controls(ui: &mut egui::Ui, config: &mut WheelConfig) -> Option<Screen> {
     }
     kit::section(ui, "Always");
     for (keys, what) in [
-        ("Esc", "Menu"),
+        ("Esc", "Back, and the menu"),
+        ("Arrows, Enter", "Menus (the arrows move the map)"),
         ("H", "Quick start"),
         ("T", "Chat (on a server)"),
         ("1 / 2", "Gizmos / telemetry"),
@@ -807,104 +825,41 @@ fn controls(ui: &mut egui::Ui, config: &mut WheelConfig) -> Option<Screen> {
     kit::note(
         ui,
         "A gamepad works the menus as it is: the D-pad moves, A chooses, B goes back, \
-         Start opens this menu.",
+         Start opens and closes this menu.",
     );
     go
 }
 
+/// The bindings of the profile in use: a screen per mode, the profile's settings for
+/// steering and pedals, and the whole profile's rows.
 fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Option<Screen> {
     let mut go = None;
     let Wheel {
-        config,
-        capture,
-        taken,
-        gamepads,
-        base,
-        ..
+        config, gamepads, ..
     } = wheel;
-    let names = gamepads.names();
-    if names.is_empty() {
-        kit::note(ui, "No wheel or gamepad connected.");
-    } else {
-        kit::note(ui, &format!("Connected: {}", names.join(", ")));
+    connected(ui, gamepads);
+    for mode in Mode::ALL {
+        let actions = sections(mode)
+            .iter()
+            .flat_map(|(_, actions)| actions.iter());
+        let (count, bound) = actions.fold((0, 0), |(count, bound), &action| {
+            let has = config.profile().bindings_of(action).next().is_some();
+            (count + 1, bound + usize::from(has))
+        });
+        let shown = format!("{bound} of {count} bound");
+        if kit::submenu_with(ui, mode.title(), &shown).clicked() {
+            go = Some(Screen::Mode(mode));
+        }
+    }
+    if kit::submenu(ui, Screen::Pedals.title()).clicked() {
+        go = Some(Screen::Pedals);
     }
     kit::note(
         ui,
-        "Choose a row, then press the key or move the control: it replaces what the row had. \
-         Left or a right-click clears a row; back cancels.",
+        "One input does one thing in each: a button can shift up while driving and move \
+         down in the menus. While the map is open, what's bound for the map does only \
+         that; everything else still drives.",
     );
-    if kit::button(ui, "Set up the menu buttons, one by one").clicked() {
-        capture.0 = None;
-        menu.guide = Some(0);
-    }
-    let listening = capture.0.as_ref().map(|c| c.action);
-    let mut section = "";
-    for action in Action::ALL {
-        let group = match action {
-            Action::Steer
-            | Action::SteerLeft
-            | Action::SteerRight
-            | Action::Throttle
-            | Action::FullThrottle
-            | Action::Brake
-            | Action::Clutch => "Driving",
-            Action::Handbrake | Action::ShiftUp | Action::ShiftDown | Action::Gate(_) => {
-                "Brake and gears"
-            }
-            Action::Menu(_) => "Menus (the keyboard's arrows, Enter and Esc always work)",
-            _ => "Other",
-        };
-        if group != section {
-            section = group;
-            kit::section(ui, group);
-        }
-        let detail = if listening == Some(action) {
-            match action {
-                Action::Steer => "turn the wheel or push the stick left…".to_string(),
-                Action::LookSide => "push the stick fully left…".to_string(),
-                Action::LookUp => "push the stick fully up…".to_string(),
-                Action::Gate(_) => "move the lever into the gate and out…".to_string(),
-                _ if action.analog() => "press it fully, then release…".to_string(),
-                _ => "press and release it…".to_string(),
-            }
-        } else {
-            let names = bound(config, action);
-            if names.is_empty() {
-                "—".to_string()
-            } else {
-                let shown = match action_value(config, gamepads, action) {
-                    Some(v) if action.whole_axis() => format!("  {:+.0} %", v * 100.0),
-                    Some(v) if action.analog() && v > 0.0 => format!("  {:.0} %", v * 100.0),
-                    Some(v) if v > 0.5 => "  ●".to_string(),
-                    _ => String::new(),
-                };
-                format!("{names}{shown}")
-            }
-        };
-        let response = kit::button_with(ui, &action.label(), &detail);
-        if response.clicked() {
-            capture.0 = Some(Capturing::new(action));
-            menu.guide = None;
-        }
-        let left = kit::focused(ui, &response) && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft));
-        if (left || response.secondary_clicked()) && listening.is_none() {
-            config.unbind(action);
-        }
-        // Scoped: the note coming and going doesn't shift the ids of the rows below.
-        kit::scoped(ui, &format!("taken {action:?}"), |ui| {
-            if let Some((bound, input, from)) = &taken.0
-                && *bound == action
-            {
-                kit::warning(ui, &taken_note(input, from));
-            }
-        });
-        if action == Action::FullThrottle {
-            let shown = limits_shown(&config.profile().throttle_by_gear);
-            if kit::submenu_with(ui, Screen::ThrottleByGear.title(), &shown).clicked() {
-                go = Some(Screen::ThrottleByGear);
-            }
-        }
-    }
     kit::section(ui, "The whole profile");
     if kit::button(ui, "Fill it with the keyboard's defaults").clicked() {
         config.profile_mut().bindings = Profile::keyboard().bindings;
@@ -920,46 +875,213 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
         }
         menu.clearing ^= true;
     }
-    kit::section(ui, "Wheel");
-    kit::info(
-        ui,
-        "Rotation range",
-        &format!("{:.0}°, the car's", base.wheel),
-    );
-    match (base.applied, base.actual) {
-        (Some(range), _) => kit::note(
-            ui,
-            &format!("Wheel base set to {range:.0}° (restored on exit)"),
-        ),
-        (None, Some(actual)) => kit::note(
-            ui,
-            &format!(
-                "Wheel base is at {actual:.0}° and can't be changed: soft lock at the car's range"
+    go
+}
+
+/// The devices connected, as a note.
+fn connected(ui: &mut egui::Ui, gamepads: &Gamepads) {
+    let names = gamepads.names();
+    if names.is_empty() {
+        kit::note(ui, "No wheel or gamepad connected.");
+    } else {
+        kit::note(ui, &format!("Connected: {}", names.join(", ")));
+    }
+}
+
+/// A mode's actions in the sections its screen shows them in (no title: none).
+fn sections(mode: Mode) -> &'static [(&'static str, &'static [Action])] {
+    use Action::*;
+    match mode {
+        Mode::Driving => &[
+            (
+                "Driving",
+                &[
+                    Steer,
+                    SteerLeft,
+                    SteerRight,
+                    Throttle,
+                    FullThrottle,
+                    Brake,
+                    Clutch,
+                ],
             ),
-        ),
-        (None, None) => {
-            kit::slider(
-                ui,
-                "Wheel base set to",
-                &mut config.base_range,
-                180.0..=2880.0,
-                10.0,
-                |v| format!("{v:.0}°"),
-            );
-            kit::note(
-                ui,
-                "The game can't read the base's range: set it to what the base is set to. Past the car's range, force feedback holds the wheel (soft lock).",
-            );
+            (
+                "Brake and gears",
+                &[
+                    Handbrake,
+                    ShiftUp,
+                    ShiftDown,
+                    Gate(-1),
+                    Gate(1),
+                    Gate(2),
+                    Gate(3),
+                    Gate(4),
+                    Gate(5),
+                    Gate(6),
+                ],
+            ),
+            (
+                "Camera",
+                &[View, LookBack, LookSide, LookUp, ZoomIn, ZoomOut],
+            ),
+            (
+                "Car",
+                &[Ignition, Reset, IndicateLeft, IndicateRight, Hazards, Horn],
+            ),
+            ("Other", &[Menu(Nav::Open), Map, Log]),
+        ],
+        Mode::Menus => &[(
+            "",
+            &[
+                Menu(Nav::Up),
+                Menu(Nav::Down),
+                Menu(Nav::Left),
+                Menu(Nav::Right),
+                Menu(Nav::Confirm),
+                Menu(Nav::Back),
+                Menu(Nav::Close),
+            ],
+        )],
+        Mode::Map => &[(
+            "",
+            &[
+                MapZoomIn, MapZoomOut, MapUp, MapDown, MapLeft, MapRight, MapClose,
+            ],
+        )],
+    }
+}
+
+/// What a mode's screen did: a row chosen to bind, or the guide through the menu buttons.
+#[derive(Debug, PartialEq)]
+enum Picked {
+    Nothing,
+    Bind(Action),
+    Guide,
+}
+
+/// A mode's bindings, a row per action (see `rows`).
+fn mode_screen(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel, mode: Mode) {
+    let Wheel {
+        config,
+        capture,
+        taken,
+        gamepads,
+        ..
+    } = wheel;
+    connected(ui, gamepads);
+    let live = |config: &WheelConfig, action| action_value(config, gamepads, action);
+    match rows(ui, mode, config, capture, taken, &live) {
+        Picked::Bind(action) => {
+            capture.0 = Some(Capturing::new(action));
+            menu.guide = None;
+        }
+        Picked::Guide => {
+            capture.0 = None;
+            menu.guide = Some(0);
+        }
+        Picked::Nothing => {}
+    }
+}
+
+/// The rows of a mode's screen: each action with what it's bound to (and how far it's
+/// pushed now, `live`), choosing one binds it, left or a right-click clears it; what a
+/// binding took from another action is said under its row (in a scope of its own: rows
+/// below keep their ids). The menus' screen ends with the guide through the menu buttons.
+fn rows(
+    ui: &mut egui::Ui,
+    mode: Mode,
+    config: &mut WheelConfig,
+    capture: &Capture,
+    taken: &Taken,
+    live: &dyn Fn(&WheelConfig, Action) -> Option<f32>,
+) -> Picked {
+    let mut picked = Picked::Nothing;
+    kit::note(
+        ui,
+        "Choose a row, then press the key or move the control: it replaces what the row had. \
+         Left or a right-click clears a row; back cancels.",
+    );
+    let listening = capture.0.as_ref().map(|c| c.action);
+    for &(section, actions) in sections(mode) {
+        if !section.is_empty() {
+            kit::section(ui, section);
+        }
+        for &action in actions {
+            let detail = if listening == Some(action) {
+                match action {
+                    Action::Steer => "turn the wheel or push the stick left…".to_string(),
+                    Action::LookSide => "push the stick fully left…".to_string(),
+                    Action::LookUp => "push the stick fully up…".to_string(),
+                    Action::Gate(_) => "move the lever into the gate and out…".to_string(),
+                    _ if action.analog() => "press it fully, then release…".to_string(),
+                    _ => "press and release it…".to_string(),
+                }
+            } else {
+                let names = bound(config, action);
+                if names.is_empty() {
+                    "—".to_string()
+                } else {
+                    let shown = match live(config, action) {
+                        Some(v) if action.whole_axis() => format!("  {:+.0} %", v * 100.0),
+                        Some(v) if action.analog() && v > 0.0 => {
+                            format!("  {:.0} %", v * 100.0)
+                        }
+                        Some(v) if v > 0.5 => "  ●".to_string(),
+                        _ => String::new(),
+                    };
+                    format!("{names}{shown}")
+                }
+            };
+            let response = kit::button_with(ui, &action.label(), &detail);
+            if response.clicked() {
+                picked = Picked::Bind(action);
+            }
+            let left =
+                kit::focused(ui, &response) && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft));
+            if (left || response.secondary_clicked()) && listening.is_none() {
+                config.unbind(action);
+            }
+            // Scoped: the note coming and going doesn't shift the ids of the rows below.
+            kit::scoped(ui, &format!("taken {action:?}"), |ui| {
+                if let Some((bound, input, from)) = &taken.0
+                    && *bound == action
+                {
+                    kit::warning(ui, &taken_note(input, from));
+                }
+            });
         }
     }
-    kit::slider(
-        ui,
-        "Pedal dead zone",
-        &mut config.deadzone,
-        0.0..=0.15,
-        0.01,
-        |v| format!("{:.0} %", v * 100.0),
-    );
+    match mode {
+        Mode::Menus => {
+            if kit::button(ui, "Set up the menu buttons, one by one").clicked() {
+                picked = Picked::Guide;
+            }
+            kit::note(
+                ui,
+                "Whatever is bound, the keyboard's arrows, Enter and Esc always work the \
+                 menus, and a gamepad's D-pad, A, B and Start. The menu button to open the \
+                 menu is the driving's (the guide starts with it). Close menu backs out of \
+                 everything open at once: the menu, a shop, a lobby, the map.",
+            );
+        }
+        Mode::Map => kit::note(
+            ui,
+            "Only while the map is open: these do nothing else then, everything else still \
+             drives. The keyboard's arrows always move the map, and back closes it.",
+        ),
+        Mode::Driving => {}
+    }
+    picked
+}
+
+/// The profile's settings for steering and pedals: the throttle on keys by gear, the
+/// curves, the stick, the countersteer help, the pedals' dead zone and the wheel base.
+fn pedals(ui: &mut egui::Ui, config: &mut WheelConfig, base: &WheelBase) -> Option<Screen> {
+    let mut go = None;
+    let shown = limits_shown(&config.profile().throttle_by_gear);
+    if kit::submenu_with(ui, Screen::ThrottleByGear.title(), &shown).clicked() {
+        go = Some(Screen::ThrottleByGear);
+    }
     kit::section(ui, "Curves");
     for kind in CurveKind::ALL {
         let shown = Preset::of(config.profile().curves.get(kind)).map_or("Your own", Preset::name);
@@ -992,6 +1114,48 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
          steady the car, so it doesn't swing the other way. Hold on and it turns that \
          way as usual. Never for a wheel.",
     );
+    kit::section(ui, "Pedals and wheel");
+    kit::slider(
+        ui,
+        "Pedal dead zone",
+        &mut config.deadzone,
+        0.0..=0.15,
+        0.01,
+        |v| format!("{:.0} %", v * 100.0),
+    );
+    kit::info(
+        ui,
+        "Rotation range",
+        &format!("{:.0}°, the car's", base.wheel),
+    );
+    // Scoped: what the base says changes with the car and the base (a slider comes and
+    // goes).
+    kit::scoped(ui, "wheel base", |ui| match (base.applied, base.actual) {
+        (Some(range), _) => kit::note(
+            ui,
+            &format!("Wheel base set to {range:.0}° (restored on exit)"),
+        ),
+        (None, Some(actual)) => kit::note(
+            ui,
+            &format!(
+                "Wheel base is at {actual:.0}° and can't be changed: soft lock at the car's range"
+            ),
+        ),
+        (None, None) => {
+            kit::slider(
+                ui,
+                "Wheel base set to",
+                &mut config.base_range,
+                180.0..=2880.0,
+                10.0,
+                |v| format!("{v:.0}°"),
+            );
+            kit::note(
+                ui,
+                "The game can't read the base's range: set it to what the base is set to. Past the car's range, force feedback holds the wheel (soft lock).",
+            );
+        }
+    });
     go
 }
 
@@ -1332,4 +1496,291 @@ fn online_screen(
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// A lobby with its submenus (`events::menus::Opened`), left on a "back" once they're
+    /// closed (as `events::lobby` does).
+    #[derive(Resource)]
+    struct Lobby(bool);
+
+    fn lobby_leaves(
+        mut lobby: ResMut<Lobby>,
+        opened: Res<crate::events::menus::Opened>,
+        mut input: ResMut<MenuInput>,
+    ) {
+        if lobby.0 && opened.path.is_empty() && input.take_back() {
+            lobby.0 = false;
+        }
+    }
+
+    /// A shop's scene: it leaves the shop when it's told "back" (as the scenes do).
+    fn scene_leaves(
+        mut back: ResMut<crate::shops::SceneBack>,
+        mut at: ResMut<crate::shops::AtShop>,
+        mut away: ResMut<crate::car::Away>,
+    ) {
+        if back.take() {
+            at.shop = None;
+            away.0 = false;
+        }
+    }
+
+    /// The central menu, a shop's scene with the trunk's screens over it, a lobby with a
+    /// submenu, the quick travel window and the map, taking "back" in their sets.
+    fn windows() -> App {
+        use crate::menu::nav::MenuSet;
+        let mut app = App::new();
+        app.init_resource::<MenuInput>()
+            .init_resource::<CentralMenu>()
+            .init_resource::<Capture>()
+            .init_resource::<crate::shops::AtShop>()
+            .init_resource::<crate::shops::SceneBack>()
+            .init_resource::<Away>()
+            .init_resource::<crate::events::menus::Opened>()
+            .insert_resource(Lobby(false))
+            .init_resource::<super::super::travel::QuickTravel>()
+            .init_resource::<crate::map::MapView>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .configure_sets(
+                Update,
+                (MenuSet::Top, MenuSet::Windows, MenuSet::Open).chain(),
+            )
+            .add_systems(
+                Update,
+                (
+                    (open_and_back, follow_guide).chain().in_set(MenuSet::Top),
+                    (
+                        (crate::shops::scene_back, scene_leaves).chain(),
+                        (crate::events::menus::close_submenu, lobby_leaves).chain(),
+                        super::super::travel::back,
+                        crate::map::toggle,
+                    )
+                        .in_set(MenuSet::Windows),
+                    open_on_back.in_set(MenuSet::Open),
+                    crate::menu::nav::end_closing.after(MenuSet::Open),
+                ),
+            );
+        app
+    }
+
+    fn open_everything(app: &mut App) {
+        let world = app.world_mut();
+        let mut menu = world.resource_mut::<CentralMenu>();
+        menu.open();
+        menu.push(Screen::Settings, None);
+        menu.push(Screen::Controls, None);
+        menu.push(Screen::Mode(Mode::Menus), None);
+        let mut at = world.resource_mut::<crate::shops::AtShop>();
+        at.shop = Some(0);
+        at.stash = vec![crate::trunk::Screen::List, crate::trunk::Screen::List];
+        world.resource_mut::<Away>().0 = true;
+        world.resource_mut::<crate::events::menus::Opened>().path = vec![1, 2];
+        world.resource_mut::<Lobby>().0 = true;
+        world
+            .resource_mut::<super::super::travel::QuickTravel>()
+            .show();
+        world.resource_mut::<crate::map::MapView>().open = true;
+    }
+
+    /// What's still open: the central menu's screens, the shop, the lobby's submenus and
+    /// the lobby, the quick travel window, the map.
+    fn open(app: &App) -> (usize, bool, usize, bool, bool, bool) {
+        let world = app.world();
+        (
+            world.resource::<CentralMenu>().stack.len(),
+            world.resource::<crate::shops::AtShop>().shop.is_some(),
+            world.resource::<crate::events::menus::Opened>().path.len(),
+            world.resource::<Lobby>().0,
+            world.resource::<super::super::travel::QuickTravel>().open,
+            world.resource::<crate::map::MapView>().open,
+        )
+    }
+
+    /// "Close menu" closes the central menu from a screen deep in it, the shop's scene
+    /// (its trunk's screens first), the lobby (its submenus first), the quick travel
+    /// window and the map, as if backing out all the way, and then the menu doesn't
+    /// open; "back" goes back one at a time.
+    #[test]
+    fn close_menu_closes_everything_open() {
+        let mut app = windows();
+        open_everything(&mut app);
+        app.world_mut().resource_mut::<MenuInput>().close_all();
+        app.update();
+        // The central menu whole at once, every window a step.
+        assert_eq!(open(&app), (0, true, 1, true, false, false));
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(open(&app), (0, false, 0, false, false, false));
+        assert!(!app.world().resource::<MenuInput>().closing());
+        app.update();
+        assert_eq!(open(&app).0, 0, "the menu stays closed");
+        // From the menu alone, deep in it.
+        open_everything(&mut app);
+        let world = app.world_mut();
+        world.resource_mut::<Away>().0 = false;
+        world.resource_mut::<crate::shops::AtShop>().shop = None;
+        world.resource_mut::<crate::shops::AtShop>().stash.clear();
+        world
+            .resource_mut::<crate::events::menus::Opened>()
+            .path
+            .clear();
+        world.resource_mut::<Lobby>().0 = false;
+        world
+            .resource_mut::<super::super::travel::QuickTravel>()
+            .open = false;
+        world.resource_mut::<crate::map::MapView>().open = false;
+        world.resource_mut::<MenuInput>().close_all();
+        app.update();
+        app.update();
+        assert_eq!(open(&app), (0, false, 0, false, false, false));
+        // "Back" (Esc) is a screen at a time, the central menu's first.
+        open_everything(&mut app);
+        app.world_mut().resource_mut::<MenuInput>().press_back();
+        app.update();
+        assert_eq!(open(&app), (3, true, 2, true, true, true));
+    }
+
+    /// Runs a pass with these keys pressed (and released), drawing `ui` in a panel.
+    fn pass(ctx: &egui::Context, keys: &[egui::Key], ui: &dyn Fn(&mut egui::Ui)) {
+        let mut input = egui::RawInput::default();
+        for &key in keys {
+            for pressed in [true, false] {
+                input.events.push(egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+        }
+        let _ = ctx.run_ui(input, |root| {
+            Panel::new("test", "Test").show(root.ctx(), ui);
+        });
+    }
+
+    fn context() -> egui::Context {
+        let ctx = egui::Context::default();
+        super::super::style(&ctx);
+        super::super::nav::hook(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        ctx
+    }
+
+    /// Down through a mode's rows to the nth, then Enter: what was chosen. `between` runs
+    /// after each pass (a note coming and going under a row above).
+    fn choose(mode: Mode, nth: usize, between: &dyn Fn(usize) -> Option<Action>) -> Picked {
+        let ctx = context();
+        let config = RefCell::new(WheelConfig::default());
+        let capture = Capture::default();
+        let taken = RefCell::new(Taken::default());
+        let picked = RefCell::new(Picked::Nothing);
+        let passes = Cell::new(0_usize);
+        let draw = |ui: &mut egui::Ui| {
+            let n = passes.get();
+            passes.set(n + 1);
+            taken.borrow_mut().0 = between(n).map(|a| (a, "X".into(), vec![Action::Horn]));
+            let done = rows(
+                ui,
+                mode,
+                &mut config.borrow_mut(),
+                &capture,
+                &taken.borrow(),
+                &|_, _| None,
+            );
+            if done != Picked::Nothing {
+                *picked.borrow_mut() = done;
+            }
+        };
+        for _ in 0..3 {
+            pass(&ctx, &[], &draw);
+        }
+        for _ in 0..nth {
+            pass(&ctx, &[egui::Key::ArrowDown], &draw);
+            pass(&ctx, &[], &draw);
+        }
+        pass(&ctx, &[egui::Key::Enter], &draw);
+        picked.into_inner()
+    }
+
+    /// Every action of a mode is a row of its screen once, and nothing else is.
+    #[test]
+    fn every_action_has_a_row_in_its_modes_screen() {
+        for action in Action::ALL {
+            let rows: Vec<_> = Mode::ALL
+                .into_iter()
+                .flat_map(|mode| sections(mode).iter().map(move |s| (mode, s)))
+                .flat_map(|(mode, (_, actions))| actions.iter().map(move |a| (mode, *a)))
+                .filter(|(_, a)| *a == action)
+                .collect();
+            assert_eq!(rows, [(action.mode(), action)], "{action:?}");
+        }
+    }
+
+    /// The rows are reached with the arrows and chosen with Enter; a note of what a
+    /// binding took, coming and going under a row above, keeps the focus on its row.
+    /// The menus' screen ends with the guide.
+    #[test]
+    fn the_arrows_reach_every_row_while_notes_come_and_go() {
+        let driving = sections(Mode::Driving);
+        let all: Vec<Action> = driving
+            .iter()
+            .flat_map(|(_, a)| a.iter().copied())
+            .collect();
+        let horn = all.iter().position(|&a| a == Action::Horn).unwrap();
+        assert_eq!(
+            choose(Mode::Driving, horn, &|_| None),
+            Picked::Bind(Action::Horn)
+        );
+        let flicker = |n: usize| n.is_multiple_of(2).then_some(Action::View);
+        assert_eq!(
+            choose(Mode::Driving, horn, &flicker),
+            Picked::Bind(Action::Horn)
+        );
+        assert_eq!(
+            choose(Mode::Menus, 6, &|n| n
+                .is_multiple_of(3)
+                .then_some(Action::Menu(Nav::Up))),
+            Picked::Bind(Action::Menu(Nav::Close))
+        );
+        assert_eq!(choose(Mode::Menus, 7, &|_| None), Picked::Guide);
+        assert_eq!(
+            choose(Mode::Map, 6, &|_| None),
+            Picked::Bind(Action::MapClose)
+        );
+    }
+
+    /// Steering and pedals: the rows are reached with the arrows while what the wheel base
+    /// says changes (a slider coming and going at the end).
+    #[test]
+    fn the_pedals_screen_keeps_its_rows_as_the_base_changes() {
+        let ctx = context();
+        let config = RefCell::new(WheelConfig::default());
+        let passes = Cell::new(0_usize);
+        let went = Cell::new(None);
+        let draw = |ui: &mut egui::Ui| {
+            let n = passes.get();
+            passes.set(n + 1);
+            let mut base = WheelBase::default();
+            base.applied = n.is_multiple_of(2).then_some(540.0);
+            if let Some(screen) = pedals(ui, &mut config.borrow_mut(), &base) {
+                went.set(Some(screen));
+            }
+        };
+        for _ in 0..3 {
+            pass(&ctx, &[], &draw);
+        }
+        for _ in 0..4 {
+            pass(&ctx, &[egui::Key::ArrowDown], &draw);
+            pass(&ctx, &[], &draw);
+        }
+        pass(&ctx, &[egui::Key::Enter], &draw);
+        assert_eq!(went.get(), Some(Screen::StickSteering));
+    }
 }
