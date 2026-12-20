@@ -173,6 +173,11 @@ impl Default for MapView {
 }
 
 impl MapView {
+    /// The map point in the middle of the screen and the metres per screen point.
+    pub fn center_scale(&self) -> (Vec2, f32) {
+        (self.center, self.scale)
+    }
+
     /// Forgets the drawn layers, so they're built again from the map (after a re-bake).
     pub fn rebuild(&mut self) {
         self.ground = None;

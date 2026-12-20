@@ -46,6 +46,7 @@ impl Plugin for ShotPlugin {
             app.add_systems(First, frame_start);
             app.add_systems(PreUpdate, drive.after(place_car));
             app.add_systems(PreUpdate, rejoin);
+            app.add_systems(Last, bind_log);
             app.add_systems(PreStartup, turbine)
                 .add_systems(Startup, lookouts);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
@@ -559,6 +560,40 @@ fn click<const UI: bool>(
     }
 }
 
+/// `BINDLOG=every`: every that many frames a warning line "BINDLOG …": whether the map
+/// is open, its middle and scale, the car's speed and what the bindings ask for (the
+/// throttle, the chase camera's and the map's zoom, the map's moves), and whether the
+/// central menu is open.
+fn bind_log(
+    mut frame: Local<u32>,
+    map: Option<Res<crate::map::MapView>>,
+    wheel: Option<Res<crate::input::WheelInput>>,
+    menu: Option<Res<crate::menu::central::CentralMenu>>,
+    cars: Query<&crate::car::Car>,
+) {
+    *frame += 1;
+    let Some(every) = std::env::var("BINDLOG")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+    else {
+        return;
+    };
+    if !(*frame).is_multiple_of(every.max(1)) {
+        return;
+    }
+    let (open, (center, scale)) =
+        map.map_or((false, (Vec2::ZERO, 0.0)), |m| (m.open, m.center_scale()));
+    let speed = cars.single().map_or(0.0, |car| car.body.velocity.length());
+    let (throttle, zoom, map_zoom, moved) = wheel.map_or((None, false, false, Vec2::ZERO), |w| {
+        (w.throttle, w.zoom_in, w.map_zoom_in, w.map_move)
+    });
+    let menu = menu.is_some_and(|m| m.is_open());
+    warn!(
+        "BINDLOG frame {} map {open} center {center:.0} scale {scale:.2} speed {speed:.1} throttle {throttle:?} zoom {zoom} map_zoom {map_zoom} map_move {moved} menu {menu}",
+        *frame
+    );
+}
+
 fn key(c: char) -> KeyCode {
     match c {
         'w' => KeyCode::KeyW,
@@ -578,6 +613,8 @@ fn key(c: char) -> KeyCode {
         '5' => KeyCode::Digit5,
         '6' => KeyCode::Digit6,
         'E' => KeyCode::Enter,
+        '+' => KeyCode::BracketRight,
+        '-' => KeyCode::Slash,
         _ => KeyCode::Space,
     }
 }

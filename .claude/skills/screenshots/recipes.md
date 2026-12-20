@@ -95,10 +95,17 @@ and the cockpit recipe above (the view out must stay clear).
 ## The central menu
 
 The menu opens on its first row and each screen gone into starts at its first row, so
-arrows count rows. Controls, Bindings, down to "Throttle on keys by gear" and into it
+arrows count rows; back focuses the row gone into. Controls, Bindings, Driving
 (`XDG_CONFIG_HOME` fresh for the keyboard profile's rows): `TRAFFIC=0
-TAPS="Escape@100;ArrowDown@110;Enter@115;ArrowDown@125;Enter@130;ArrowDown@140;Enter@145;ArrowDown*6@155;Enter@175"
-bash tools/dev/shot.sh out.png 200`.
+TAPS="Escape@100;ArrowDown@110;Enter@115;ArrowDown@125;Enter@130;ArrowDown@140;Enter@145;Enter@160"
+bash tools/dev/shot.sh out.png 200`. The hub's rows are Driving, Menus, Map, Steering
+and pedals: all four in one shot with `ALSO`, back and down between them, e.g.
+`ALSO="200;265;330"` and `Escape@210;ArrowDown@220;Enter@225;Escape@275;ArrowDown@285;Enter@290;Escape@340;ArrowDown@350;Enter@355`
+(the last screen at 395). `BINDLOG=every` logs the map's middle and scale, the car's
+speed, what the bindings ask for and whether the central menu is open ("BINDLOG …");
+the keys argument's `+` and `-` are + and - of a German keyboard (the zoom keys).
+Close menu: bind it in a config of the shot's own (a `bind menu_close key:KeyQ 0 1`
+line in its `wheel.cfg`) and tap `KeyQ`.
 
 ## Shops
 
