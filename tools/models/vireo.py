@@ -892,6 +892,43 @@ def mirror(pieces):
     interior_mirror(pieces)
 
 
+def side_at(s, z):
+    """How far out the side is at station s, height z (on the ring's side points)."""
+    points = [(a, zz) for _, a, zz in ring(s)[SILL : FOOT + 1]]
+    if z <= points[0][1]:
+        return points[0][0]
+    for (a0, z0), (a1, z1) in zip(points, points[1:]):
+        if z0 <= z <= z1 and z1 > z0:
+            return lerp(a0, a1, (z - z0) / (z1 - z0))
+    return points[-1][0]
+
+
+# The widebody flares: bolt-on, as tuned hatches of the nineties wore them, a lip round
+# each arch standing out for wider tires, its flange screwed to the body. The section (out
+# from the arch's edge, out from the body), round from the flange's top edge on the body
+# to the lip and back under it; the flange's foot sits a little inside the body, so no gap
+# shows.
+FLARE = [(0.058, -0.004), (0.054, 0.008), (0.032, 0.028), (0.012, 0.042), (0.0, 0.045), (-0.008, 0.040), (-0.008, -0.004)]
+FLARE_UNDER = 4  # the bands from this point on face the wheel: dark
+FLARE_FOOT = 0.23  # the flares run down to here at the arch's ends
+FLARE_SCREWS = 9
+
+
+def flare(mesh, axle):
+    """A bolt-on flare round `axle`'s arch (a solid on its own, see `FLARE`), with dark
+    screw heads along its flange."""
+    car.flare(mesh, P, side_at, (AXLES[axle], RADIUS[axle]), ARCH_R[axle] + 0.004, FLARE, FLARE_UNDER, FLARE_FOOT, (FLARE_SCREWS, 0.047, 0.016, 0.008, "Dark"))
+
+
+def wide(pieces):
+    """The widebody pieces: the widebody fender is the stock fender's welded skin as it is
+    (`Pieces.stand_in`, so swapping fenders never opens a seam) with a bolt-on flare on
+    its arch; the rear flares are the same flares on their own, over the shell's rear
+    arches. Made after the decals, so none is cast onto them."""
+    flare(pieces.stand_in("WideFender.R", "Fender.R"), 0)
+    flare(pieces.mesh("RearFlare.R"), 1)
+
+
 def low_outline(s):
     """The bumpers' and the sills' outline in plan at station s: (x, a)."""
     a = min(NOSE.half(0, s), TAIL.half(0, LENGTH - s))
@@ -962,6 +999,7 @@ def build():
     pieces = car.Pieces()
     body(pieces)
     decals(pieces)
+    wide(pieces)
     mirror(pieces)
     add_ons(pieces)
     pieces.objects()
@@ -974,4 +1012,4 @@ if __name__ == "__main__":
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=SMOOTH)
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)

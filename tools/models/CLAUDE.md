@@ -228,14 +228,14 @@ per part). What they don't say, or what is easy to get wrong:
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
-- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's and the Corwin's; every
+- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's, the Corwin's and the Vireo's; every
   car's catalogue sells widebody fenders and rear flares, the wide trims come with them):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
   one, and `RearFlare.L`/`.R`, drawn over the shell when flares are welded on. Without
   them a widebody fender is drawn as the stock one. Make them after the decals: the
   decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
   --render DIR --wide` renders them (the Pipit's on its wide trim's wheels).
-  - The blueprint (the Corwin's, `corwin.py`'s `wide`): the widebody fender is a stand-in
+  - The blueprint (the Corwin's and the Vireo's, `corwin.py`'s `wide`): the widebody fender is a stand-in
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of

@@ -940,13 +940,21 @@ mod tests {
                 {
                     continue;
                 }
-                let sum = |tones: &[u8]| -> f32 {
+                let sum = |piece: &Piece, tones: &[u8]| -> f32 {
                     (piece.triangles.iter())
                         .filter(|(_, tone)| tones.contains(tone))
                         .map(|(t, _)| area(t))
                         .sum()
                 };
-                let (paint, inside) = (sum(&[0]), sum(&[1, 7, 9]));
+                // (A widebody fender is the stock one's skin with a bolt-on flare, a solid
+                // of its own with no inside: its inside is as large as the stock one's.)
+                let skin = match piece.part {
+                    Part::Panel(panel, side, true) => (model.pieces.iter())
+                        .find(|p| p.part == Part::Panel(panel, side, false))
+                        .unwrap_or(piece),
+                    _ => piece,
+                };
+                let (paint, inside) = (sum(skin, &[0]), sum(piece, &[1, 7, 9]));
                 assert!(paint > 0.0, "{name} {:?}: no paint", piece.part);
                 assert!(
                     inside > 0.8 * paint,
