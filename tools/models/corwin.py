@@ -491,16 +491,7 @@ RINGS = [ring(s) for s in XS]
 WRAP = car.Wrap(P, lambda: (XS, RINGS))
 
 
-def solid(mesh, rings, tone):
-    """`Mesh.solid`, the rings turned so its faces point out."""
-    centre = [sum(p[i] for r in rings for p in r) / sum(len(r) for r in rings) for i in range(3)]
-    a, b = rings[0], rings[1]
-    quad = [a[0], a[1], b[1], b[0]]
-    mid = [sum(p[i] for p in quad) / 4 for i in range(3)]
-    n = car.normal(quad)
-    if sum(n[i] * (mid[i] - centre[i]) for i in range(3)) < 0:
-        rings = [list(reversed(r)) for r in rings]
-    mesh.solid(rings, tone)
+solid = car.solid
 
 
 def fillet(a, c, b, r, n=6):
@@ -700,21 +691,15 @@ CONVEX = (35, 70)
 
 def aimed(m, view):
     """The normal of glass at `m` that shows the eye what lies along `view` from it."""
-    return ((EYE - m).normalized() + view.normalized()).normalized()
+    return car.aimed(EYE, m, view)
 
 
-def across(n):
-    """Two directions in a glass facing `n`: up it, and across it."""
-    v = (Vector((0.0, 0.0, 1.0)) - n * n.z).normalized()
-    return v, n.cross(v)
+across = car.across
 
 
 def glass_face(mesh, points, n, tone):
     """A face through `points` (build coordinates) turned to face `n`."""
-    points = [P(*p) for p in points]
-    if car.normal(points).dot(Vector(P(*n)) - Vector(P(0, 0, 0))) < 0:
-        points = list(reversed(points))
-    mesh.face(points, tone)
+    car.glass_face(P, mesh, points, n, tone)
 
 
 def door_mirror(pieces, side):
@@ -809,41 +794,7 @@ def flare(mesh, axle):
     """A bolt-on flare round `axle`'s arch (a solid on its own, see `FLARE`), with bright
     rivets along its flange."""
     r = RADIUS[axle] + ARCH_CLEARANCE + 0.004
-    cx, cz = AXLES[axle], RADIUS[axle]
-    # Its path round the arch (station, height, out from the arch's middle), front foot to
-    # rear foot.
-    path = [(cx - r, FLARE_FOOT, (-1.0, 0.0))]
-    for i in range(25):
-        t = math.pi * (1 - i / 24)
-        path.append((cx + r * math.cos(t), cz + r * math.sin(t), (math.cos(t), math.sin(t))))
-    path.append((cx + r, FLARE_FOOT, (1.0, 0.0)))
-
-    def point(s, z, n, out, side):
-        ps, pz = s + n[0] * out, z + n[1] * out
-        return P(ps, side_at(ps, pz) + side, pz)
-
-    rings = [[point(s, z, n, out, side) for out, side in FLARE] for s, z, n in path]
-    for a, b in zip(rings, rings[1:]):
-        middle = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
-        for k in range(len(FLARE)):
-            j = (k + 1) % len(FLARE)
-            quad = [a[k], a[j], b[j], b[k]]
-            centre = Vector([sum(p[i] for p in quad) / 4 for i in range(3)])
-            if car.normal(quad).dot(centre - middle) < 0:
-                quad.reverse()
-            mesh.face(quad, "Dark" if k >= FLARE_UNDER else "Paint")
-    for ring_, ahead in ((rings[0], rings[1]), (rings[-1], rings[-2])):
-        cap = list(ring_)
-        if car.normal(cap).dot(Vector(cap[0]) - Vector(ahead[0])) < 0:
-            cap.reverse()
-        mesh.face(cap, "Paint")
-    # The rivets: small bright heads along the flange.
-    for i in range(FLARE_RIVETS):
-        t = math.pi * (0.04 + 0.92 * i / (FLARE_RIVETS - 1))
-        n = (-math.cos(t), math.sin(t))
-        s, z = cx + r * n[0], cz + r * n[1]
-        head = point(s, z, n, 0.05, 0.018)
-        mesh.box(head, (0.009, 0.009, 0.009), "Metal")
+    car.flare(mesh, P, side_at, (AXLES[axle], RADIUS[axle]), r, FLARE, FLARE_UNDER, FLARE_FOOT, (FLARE_RIVETS, 0.05, 0.018, 0.009, "Metal"))
 
 
 def wide(pieces):

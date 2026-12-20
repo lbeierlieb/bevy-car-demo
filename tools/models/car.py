@@ -436,6 +436,83 @@ class Frame:
         return [self.P(x + dx, a, z + dz) for dx, dz in profile]
 
 
+def solid(mesh, rings, tone):
+    """`Mesh.solid`, the rings turned so its faces point out."""
+    centre = [sum(p[i] for r in rings for p in r) / sum(len(r) for r in rings) for i in range(3)]
+    a, b = rings[0], rings[1]
+    quad = [a[0], a[1], b[1], b[0]]
+    mid = [sum(p[i] for p in quad) / 4 for i in range(3)]
+    n = normal(quad)
+    if sum(n[i] * (mid[i] - centre[i]) for i in range(3)) < 0:
+        rings = [list(reversed(r)) for r in rings]
+    mesh.solid(rings, tone)
+
+
+def aimed(eye, m, view):
+    """The normal of a mirror's glass at `m` that shows `eye` what lies along `view` from
+    it (building coordinates; see "Mirrors" in CLAUDE.md)."""
+    return ((eye - m).normalized() + view.normalized()).normalized()
+
+
+def across(n):
+    """Two directions in a glass facing `n`: up it, and across it."""
+    v = (Vector((0.0, 0.0, 1.0)) - n * n.z).normalized()
+    return v, n.cross(v)
+
+
+def glass_face(P, mesh, points, n, tone):
+    """A face through `points` (building coordinates, `P` turning them into Blender's)
+    turned to face `n`."""
+    points = [P(*p) for p in points]
+    if normal(points).dot(Vector(P(*n)) - Vector(P(0, 0, 0))) < 0:
+        points = list(reversed(points))
+    mesh.face(points, tone)
+
+
+def flare(mesh, P, side_at, centre, r, section, under, foot, rivets):
+    """A bolt-on widebody flare round a wheel arch (see "Widebody pieces" in CLAUDE.md): a
+    solid of its own lofted round the arch of radius `r` about `centre` (station, height),
+    down to height `foot` at its ends. `section`: (out from the arch's edge, out from the
+    body) points round from the flange's top edge on the body to the lip and back under
+    it, the bands from point `under` on dark (they face the wheel); `side_at(s, z)`: how
+    far out the body's side is there. `rivets`: (how many, out from the arch's edge, out
+    from the body, size, tone) of the heads along the flange."""
+    cx, cz = centre
+    # Its path round the arch (station, height, out from the arch's middle), front foot to
+    # rear foot.
+    path = [(cx - r, foot, (-1.0, 0.0))]
+    for i in range(25):
+        t = math.pi * (1 - i / 24)
+        path.append((cx + r * math.cos(t), cz + r * math.sin(t), (math.cos(t), math.sin(t))))
+    path.append((cx + r, foot, (1.0, 0.0)))
+
+    def point(s, z, n, out, side):
+        ps, pz = s + n[0] * out, z + n[1] * out
+        return P(ps, side_at(ps, pz) + side, pz)
+
+    rings = [[point(s, z, n, out, side) for out, side in section] for s, z, n in path]
+    for a, b in zip(rings, rings[1:]):
+        middle = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
+        for k in range(len(section)):
+            j = (k + 1) % len(section)
+            quad = [a[k], a[j], b[j], b[k]]
+            centre_ = Vector([sum(p[i] for p in quad) / 4 for i in range(3)])
+            if normal(quad).dot(centre_ - middle) < 0:
+                quad.reverse()
+            mesh.face(quad, "Dark" if k >= under else "Paint")
+    for ring_, ahead in ((rings[0], rings[1]), (rings[-1], rings[-2])):
+        cap = list(ring_)
+        if normal(cap).dot(Vector(cap[0]) - Vector(ahead[0])) < 0:
+            cap.reverse()
+        mesh.face(cap, "Paint")
+    count, out, side, size, tone = rivets
+    for i in range(count):
+        t = math.pi * (0.04 + 0.92 * i / (count - 1))
+        n = (-math.cos(t), math.sin(t))
+        s, z = cx + r * n[0], cz + r * n[1]
+        mesh.box(point(s, z, n, out, side), (size, size, size), tone)
+
+
 def loft(pieces, rings, xs, classify, weld=False, patches=()):
     """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
     `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says

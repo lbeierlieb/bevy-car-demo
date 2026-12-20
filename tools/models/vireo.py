@@ -809,35 +809,20 @@ DOOR_GLASS = (0.078, 0.046)
 CONVEX = (20, 50)
 
 
-def solid(mesh, rings, tone):
-    """`Mesh.solid`, the rings turned so its faces point out."""
-    centre = [sum(p[i] for r in rings for p in r) / sum(len(r) for r in rings) for i in range(3)]
-    a, b = rings[0], rings[1]
-    quad = [a[0], a[1], b[1], b[0]]
-    mid = [sum(p[i] for p in quad) / 4 for i in range(3)]
-    n = car.normal(quad)
-    if sum(n[i] * (mid[i] - centre[i]) for i in range(3)) < 0:
-        rings = [list(reversed(r)) for r in rings]
-    mesh.solid(rings, tone)
+solid = car.solid
 
 
 def aimed(m, view):
     """The normal of glass at `m` that shows the eye what lies along `view` from it."""
-    return ((EYE - m).normalized() + view.normalized()).normalized()
+    return car.aimed(EYE, m, view)
 
 
-def across(n):
-    """Two directions in a glass facing `n`: up it, and across it."""
-    v = (Vector((0.0, 0.0, 1.0)) - n * n.z).normalized()
-    return v, n.cross(v)
+across = car.across
 
 
 def glass_face(mesh, points, n, tone):
     """A face through `points` (build coordinates) turned to face `n`."""
-    points = [P(*p) for p in points]
-    if car.normal(points).dot(Vector(P(*n)) - Vector(P(0, 0, 0))) < 0:
-        points = list(reversed(points))
-    mesh.face(points, tone)
+    car.glass_face(P, mesh, points, n, tone)
 
 
 def oblong(c, v, w, half_w, half_h, cut):

@@ -240,7 +240,7 @@ per part). What they don't say, or what is easy to get wrong:
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
     their own on the body (bolt-on, their flange's foot a few mm inside it), the rear
-    ones the same as the front's.
+    ones the same as the front's (`car.flare`).
   - The Pipit's and the Shrike's (not welded): the arches lofted again standing out, the
     rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
     two flicker).
@@ -286,7 +286,7 @@ per part). What they don't say, or what is easy to get wrong:
     any shape: the picture spans its rectangle). Single-sided, and nothing between it
     and the eye: a door mirror's stalk meets the cup's back (under the glass it hid the
     flank's view from the seat).
-  - The aim is the model's, fixed per car design: `corwin.py`'s `aimed` turns the glass
+  - The aim is the model's, fixed per car design: `car.aimed` turns the glass
     halfway between the direction to the chassis' eye (`EYE`) and the view wanted. So
     the door mirrors are made per side (`pieces.whole`, not mirrored) for a driver on
     the left. Door mirrors: behind and a little out, the car's flank just in view at
