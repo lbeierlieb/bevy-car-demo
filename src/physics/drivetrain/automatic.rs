@@ -239,6 +239,18 @@ impl Drivetrain {
         }
     }
 
+    /// The shift presses (positive up) that put the gearbox into forward drive to race:
+    /// a dual-clutch gearbox's lever in S, as a driver racing one would; anything else as
+    /// `presses_to` first gear.
+    pub fn presses_to_race(&self, engine: &EngineSetup) -> i8 {
+        match engine.automatic {
+            Some(automatic) if automatic.dual_clutch && self.selector != Selector::Manual => {
+                Selector::Sport.place() - self.selector.place()
+            }
+            _ => self.presses_to(engine, 1),
+        }
+    }
+
     /// The lever moved `steps` (positive: shift up, towards D and S) one position at a time, the
     /// car at `speed` (m/s, forward) with the driven wheels at `wheel_omega`. P only goes
     /// in (nearly) standing, R not while rolling forward; a refused move stops the lever

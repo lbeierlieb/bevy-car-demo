@@ -267,9 +267,9 @@ impl Driver {
         }
         match self.phase {
             Phase::Staged => {
-                // In gear (an automatic in D), held; a manual's clutch down and the revs up.
+                // In gear (an automatic in D, a dual-clutch one in S), held; a manual's clutch down and the revs up.
                 if gear <= 0 && car.hold <= 0.0 && self.since_shift >= SHIFT_AGAIN {
-                    input = input.shifting(car.drivetrain.presses_to(engine, 1));
+                    input = input.shifting(car.drivetrain.presses_to_race(engine));
                     self.since_shift = 0.0;
                 }
                 if automatic {

@@ -228,3 +228,24 @@ fn the_clutches_heat_up_slipping() {
     run(&mut car, &terrain, 120.0);
     assert!(car.drivetrain.clutch_heat < heat / 2.0);
 }
+
+/// A racer's presses put a dual-clutch gearbox in S from N, P or D (user's decision), a
+/// converter automatic's in D.
+#[test]
+fn racers_put_a_dual_clutch_gearbox_in_s() {
+    for from in [Selector::Neutral, Selector::Park, Selector::Drive] {
+        let (mut car, _) = standing(from);
+        let engine = car.setup.engine.clone();
+        let presses = car.drivetrain.presses_to_race(&engine);
+        assert!(!car.drivetrain.move_lever(&engine, presses, 0.0, 0.0));
+        assert_eq!(car.drivetrain.selector(), Selector::Sport, "from {from:?}");
+    }
+    let setup = CarSetup::of_trim(&crate::catalogue::builtin(), "harlow.5-0-auto").unwrap();
+    let car = Car::standing(setup, &Terrain::flat());
+    assert!(car.setup.engine.automatic.is_some_and(|a| !a.dual_clutch));
+    let engine = car.setup.engine.clone();
+    assert_eq!(
+        car.drivetrain.presses_to_race(&engine),
+        car.drivetrain.presses_to(&engine, 1)
+    );
+}

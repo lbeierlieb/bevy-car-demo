@@ -240,8 +240,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     rolling (`ReverseRefused`). The starter only cranks in P or N. An H-shifter's gates do
     nothing.
   - `shift_to` of a forward gear holds it in D (`held`: the dyno and tests); `presses_to`
-    gives the presses to a gear for either kind of gearbox (the AI); `gear_label` is what
-    the HUD, telemetry and dyno show.
+    gives the presses to a gear for either kind of gearbox (the AI; `presses_to_race`
+    puts a dual-clutch gearbox in S, user's decision); `gear_label` is what the HUD,
+    telemetry and dyno show.
   - The turbine side reaches the wheels as `WheelDrive::damping`, which the corners take
     implicitly (explicitly a spinning wheel chattered and broke the prop shaft). Manuals
     have 0 and must stay bit-identical to having none.

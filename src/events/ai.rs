@@ -1991,7 +1991,7 @@ impl Brain {
             && car.hold < IN_GEAR_BEFORE
             && self.since_shift >= SHIFT_AGAIN
         {
-            input = input.shifting(car.drivetrain.presses_to(&car.setup.engine, 1));
+            input = input.shifting(car.drivetrain.presses_to_race(&car.setup.engine));
             self.since_shift = 0.0;
         }
         if !car.drivetrain.running {

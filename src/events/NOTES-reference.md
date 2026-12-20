@@ -124,7 +124,8 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   it steers for (`YAW_EASE`: the Merrow spun on the power); ABS and traction control
   on. `Brain::prepare(&mut car)` every step (the robot clutch; an automatic's lever in
   D; `Car::place` builds the car afresh after a rescue). Shift presses for the start and
-  for backing out come from `Drivetrain::presses_to` (an automatic's lever goes N → R by
+  for backing out come from `Drivetrain::presses_to_race` and `presses_to` (a dual-clutch
+  gearbox races in S (user's decision), a converter automatic in D; the lever goes N → R by
   shifting up). In gear in the countdown's last `IN_GEAR_BEFORE`, off a reaction time
   after the green; it restarts a stalled engine.
 - **Skill and reaction** (`ai::skill`, `DIFFICULTY`): 0.78/0.88/0.96 with a small spread,
