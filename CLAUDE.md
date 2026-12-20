@@ -108,6 +108,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Wheel support | `src/input/CLAUDE.md` | `wheel_base.rs`, `rumble.rs` |
 | Events, Race editor | `src/events/CLAUDE.md` | `race_editor/` |
 | Helicopters | `src/heli/CLAUDE.md` | |
+| Quick travel (the rocket) | `src/travel/CLAUDE.md` | |
 | Railway | `src/rail/CLAUDE.md` | |
 | Traffic | `src/traffic/CLAUDE.md` | |
 | Weather, the forecast | `src/weather/CLAUDE.md` | |
@@ -228,7 +229,8 @@ essentials) and the hints over the road (`Hint::ALL`).
 - R puts the car, as it is, on the nearest road for cars inside the map's edge
   barricades, never a path, carried there by the rescue helicopter (see "Helicopters" in
   `src/heli/CLAUDE.md`, "The map's edge"). No map teleport (user's decision): quick travel
-  (the central menu) has the helicopter fly the car to a village (see "Quick travel" there).
+  (the central menu) has a rocket fly the car to a village (see "Quick travel" in
+  `src/travel/CLAUDE.md`).
 - The drive spot (`Terrain::drive_spot_along`): the right-hand lane, some way along the
   road either way (`rescue::ALONG_ROAD`), so a car stuck on a road isn't put back into
   the trap. On a one-way road it faces the legal way: on the motorway's carriageways on

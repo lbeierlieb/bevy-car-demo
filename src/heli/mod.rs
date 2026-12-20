@@ -22,7 +22,6 @@ use crate::net::Connection;
 use crate::net::client::RemoteCar;
 
 pub mod rescue;
-pub mod travel;
 
 /// The hook under the belly, in the helicopter's frame.
 pub const HOOK: Vec3 = Vec3::new(0.0, -1.3, 0.0);

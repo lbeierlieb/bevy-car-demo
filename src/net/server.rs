@@ -42,7 +42,6 @@ use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::events::view::Rgba;
-use crate::heli::travel::TravelPoint;
 use crate::looks::{Looks, Motion, Rig};
 use crate::owned::Owned;
 use crate::physics::collision::Obb;
@@ -54,6 +53,7 @@ use crate::spec::CarSpec;
 use crate::terrain::{Spawn, Terrain};
 use crate::traffic::network::Network;
 use crate::traffic::{Anchor, CarNumbers, Realm, Traffic, TrafficCar, Visitor};
+use crate::travel::TravelPoint;
 use crate::weather::Climate;
 
 /// A player not heard from for this long is frozen for the others (s). One whose link is
@@ -216,6 +216,10 @@ pub struct Server {
     /// screenshots (`CAR_SIM_TRUST_PLACEMENTS=1` where the server is made, which
     /// `tools/dev/shot.sh` sets) and tests.
     pub trust_placements: bool,
+    /// How fast a quick travel's rocket flies (its clock against real time): 1, but slower
+    /// for the screenshots (`CAR_SIM_TRIP_PACE`, which `tools/dev/shot.sh` passes on), so
+    /// lavapipe's slow frames catch its phases.
+    pub trip_pace: f32,
     /// The most AI drivers racing at once, in all rounds (0: none).
     ai_cars: usize,
     /// Where the map's split files are fetched from over HTTP (`--map-url`; told in
@@ -242,6 +246,10 @@ impl Server {
             travel: Vec::new(),
             spawn: Spawn::DEFAULT,
             trust_placements: std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok(),
+            trip_pace: (std::env::var("CAR_SIM_TRIP_PACE").ok())
+                .and_then(|pace| pace.parse::<f32>().ok())
+                .filter(|pace| (0.01..=1.0).contains(pace))
+                .unwrap_or(1.0),
             accounts: None,
             saved: 0.0,
             refreshed: 0.0,
@@ -1086,6 +1094,7 @@ fn receive(
                 ToServer::Here => {}
                 ToServer::Follow { player } => peer.follow_asked = Some(player),
                 ToServer::Travel { to } => peer.travel_asked = Some(to),
+                ToServer::TripReady => peer.shadow.trip_ready(),
                 ToServer::LaptopTune(ecu) => {
                     super::stash::laptop_tune(&mut peer, *ecu, &catalogue.0, now);
                 }
@@ -1342,7 +1351,10 @@ fn admit(
     peer.tell(&ToClient::Events(
         server.events.iter().map(Event::listed).collect(),
     ));
-    peer.tell(&ToClient::Travel(server.travel.clone()));
+    peer.tell(&ToClient::Travel {
+        points: server.travel.clone(),
+        rocket: crate::catalogue::models::fingerprint("rocket"),
+    });
     peer.account = account;
     peer.name = Some(name.clone());
     if let Some(home) = home {
@@ -1923,8 +1935,9 @@ fn run_shadows(
         }
         peer.state = state_of(peer, stamp);
         if let Some(car) = peer.shadow.latest() {
-            let at =
-                Transform::from_translation(car.body.position).with_rotation(car.body.rotation);
+            // (On a quick travel, traffic drives round the nearer end, not the sky.)
+            let position = peer.shadow.interest().unwrap_or(car.body.position);
+            let at = Transform::from_translation(position).with_rotation(car.body.rotation);
             match transform {
                 Some(mut transform) => {
                     transform.set_if_neq(at);
@@ -1975,6 +1988,7 @@ fn state_of(peer: &Peer, stamp: f64) -> Option<CarState> {
         // (Where players collide is `send`'s to say.)
         wake: !peer.ghost && peer.shadow.car().is_some(),
         heli: peer.shadow.heli(stamp),
+        rocket: peer.shadow.rocket(),
     })
 }
 
@@ -2139,6 +2153,7 @@ fn send(
                 scripted: false,
                 wake: true,
                 heli: None,
+                rocket: None,
             },
             looks,
             sent: OnceCell::new(),
@@ -2177,7 +2192,7 @@ fn send(
         let (own_position, realm) = match peer.following.and_then(|(p, _)| watched.get(&p)) {
             Some(&(position, realm)) => (position, realm),
             None => (
-                peer.shadow.position().unwrap_or(own.position),
+                peer.shadow.interest().unwrap_or(own.position),
                 Realm::of(realm),
             ),
         };

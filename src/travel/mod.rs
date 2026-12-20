@@ -1,9 +1,15 @@
-//! Quick travel: the rescue helicopter flies a player's car to one of the server's travel
-//! points, high and fast (`Rescue::travel`), seen by everyone as any rescue is. The points
-//! are a list of the server's own (`server --travel FILE`, the repo's `assets/travel.cfg`),
-//! sent to the game after the shops (`ToClient::Travel`); a trip is asked for by the
-//! point's place in it (`ToServer::Travel`), and the server decides (`net::travel`). Not
-//! shown in the world; the game's window to pick one is `menu::travel`.
+//! Quick travel: a rocket flies a player's car to one of the server's travel points
+//! (`flight`), seen by everyone. The shell grows round the car, it launches, flies over a
+//! cloud sea and comes down under a parachute on the point, in the same time from anywhere
+//! (`flight::TRIP`). The points are a list of the server's own (`server --travel FILE`,
+//! the repo's `assets/travel.cfg`), sent to the game after the shops (`ToClient::Travel`);
+//! a trip is asked for by the point's place in it (`ToServer::Travel`), and the server
+//! decides (`net::travel`). Not shown in the world; the game's window to pick one is
+//! `menu::travel`. The game draws the rocket (`show`), the cloud sea for our own flight
+//! (`clouds`) and hears it (`audio::rocket`).
+
+pub mod flight;
+pub mod shell;
 
 use bevy::prelude::*;
 

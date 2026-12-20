@@ -1,0 +1,66 @@
+# Notes: Quick travel
+
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
+working in `src/travel/`; keep it up to date.
+Screenshot recipes: the `screenshots` skill's `recipes.md`.
+
+## Quick travel
+
+User's decisions: no teleport; a rocket flies the car (seen by everyone, a scripted car
+as a rescue is); free, no cooldown, no cancelling once started; only to the server's
+travel points, which aren't shown in the world (no marker, no label). The rescue (R)
+stays the helicopter's (see "Helicopters" in `src/heli/CLAUDE.md`).
+
+`src/travel/`: `mod.rs` the points, `flight.rs` the flight (the server's), `shell.rs` how
+the shell is fitted round a car.
+
+- **The points** are a list of the server's own, like the shops' (`server --travel
+  FILE`, `services.car-sim.travel`; none without one), sent after the events
+  (`ToClient::Travel`, with the rocket model's fingerprint). The repo's is
+  `assets/travel.cfg` (its header gives the format, `x z heading name`; `mod.rs` reads
+  it), one per village on the map, named by the village (real names: the made-up rule is
+  for cars, shops and events). A point is exactly where the list puts it, facing its
+  heading (compass degrees, as the gizmos show them): place one by driving there,
+  stopping facing the way out, pressing 1 and copying x, z and heading.
+  `every_travel_point_is_on_paved_ground` checks the repo's: inside the barricades, on a
+  parking lot or a paved road for cars (no track) facing along it, `CLEAR` from anything
+  standing (parked cars too) and `MARKER_CLEAR` from every shop's and event's marker (on
+  one, the car would be offered it and a ghost).
+- **The flight** (`flight::Trip`, the server's only): a pure function of the trip's clock,
+  the same `flight::TRIP` from anywhere to anywhere (`flight.rs`' constants give the
+  phases): the shell grows round the car (it stands, the engine as it is), the rocket
+  rears up about its tail, launches straight up, flies an arc up through a cloud sea,
+  along above it and down over the point, opens its parachute over the clouds, sinks
+  level, fires its retro rockets, lands, opens its petals, and `Car::place` sets the car
+  on the point (neutral, parking brake on, the engine as it was). The arc's height
+  clears the land and what stands on it between (`every_trip_takes_the_same_time_and_clears_the_land`
+  over the repo's points). The shadow flies it after each step (`Trip::fly`, as the
+  rescue's carry), the car's body on the path, its velocities the path's; it holds on to
+  the car while the driver's away.
+- **Waiting for the map**: the clock holds at `flight::HOLD` (hanging under the
+  parachute, above the clouds) until the player's game says it has the map round the
+  point (`ToServer::TripReady`, sent once by `client::follow_trip` when the ground there
+  is `settled`), at most `flight::MOST_HOLD`. The notice says so meanwhile. The game
+  fetches the map round the point from the ask on (`Connection::trip`, a lookout of the
+  fetcher) until refused or set down.
+- **On the wire**: each `CarState` of a car on a trip carries a `RocketState` (the clock,
+  the cloud sea's base, whether it holds), so every game can draw the rocket by the
+  clock. The server's interest and the traffic round a travelling player centre on the
+  trip's nearer end (`Shadow::interest`), never on the sky.
+- **The server decides** (`src/net/travel.rs`, `Shadow::travel`): `ToServer::Travel`
+  names a point by its place in the list; refused with the reason
+  (`ToClient::TravelRefused`, shown as `Connection::refusal`) in an event (lobby or
+  round, so the hunted too), while watching another player, without a car, for a car
+  moving faster than `TRAVEL_STOPPED`, one the server has already (rescued, travelling,
+  held), in a shop's scene or on a dyno. The notice (`Yours::notice`) says "Flying to …"
+  and the seconds left.
+- **Screenshots**: `CAR_SIM_TRIP_PACE` (0.01 to 1, where the server is made:
+  `Server::trip_pace`) slows the rocket's clock, so lavapipe's slow frames catch each
+  phase.
+- **The model** (`tools/models/rocket.py`, `src/catalogue/models/rocket.model`, listed in
+  `catalogue/models.rs`' `ROCKETS`): one shell for every car, built round
+  `shell::REFERENCE` and stretched to each car's box (`shell::Fit`); its pieces are
+  `body::model::ROCKET_PIECES` besides the `Shell`.
+- The window is `src/menu/travel.rs` (see "Menus"). Tests: `flight.rs`' (the path, the
+  hold, the engine), `src/net/tests/travel.rs` (the server's word, what others see),
+  `a_quick_travel_holds_under_the_parachute_until_the_map_is_here` (streamed).

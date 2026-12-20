@@ -1,6 +1,6 @@
-//! Quick travel, the server's side (see `heli::travel`): a player asks to be flown to a
-//! travel point (`ToServer::Travel`); the server checks they may and has the rescue
-//! helicopter fly their car there (`Shadow::travel`), or says why not
+//! Quick travel, the server's side (see `travel`): a player asks to be flown to a travel
+//! point (`ToServer::Travel`); the server checks they may and has the rocket fly their
+//! car there (`Shadow::travel`, `travel::flight`), or says why not
 //! (`ToClient::TravelRefused`). Never in an event (its lobby or round, a car hunt's
 //! hunted too) or while watching another player; the car's own checks are the shadow's.
 
@@ -42,7 +42,11 @@ pub fn run(
             }
             Some(_) if peer.following.is_some() => Err(WATCHING),
             Some(point) => (peer.shadow)
-                .travel(&terrain, (point.at, point.yaw()), &point.name)
+                .travel(
+                    &terrain,
+                    (point.at, point.yaw()),
+                    (&point.name, server.trip_pace),
+                )
                 .map(|()| &point.name),
         };
         match done {

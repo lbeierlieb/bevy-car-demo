@@ -1,4 +1,4 @@
-//! The quick travel window (see `heli::travel`), opened from the central menu: the map on
+//! The quick travel window (see `travel`), opened from the central menu: the map on
 //! the left (drawn as the map (M) draws it, `MapView::paint_land`; drag to move, scroll to
 //! zoom) with the server's travel points, and on the right a button per point. A point
 //! clicked on the map or a button chosen asks the server to fly the car there

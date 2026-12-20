@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::car::Spectating;
-use crate::heli::rescue::{CRUISE_ACCELERATION, CRUISE_SPEED};
-use crate::heli::travel::TravelPoint;
+use crate::travel::TravelPoint;
+use crate::travel::flight::TRIP;
 
 /// The one travel point of the tests' server: 1 km east of the start, facing east.
 const FAR: Vec2 = Vec2::new(1000.0, 0.0);
@@ -31,11 +31,10 @@ fn notice(app: &App) -> Option<String> {
     spectating.notice().map(str::to_string)
 }
 
-/// Anna, stopped, asks to go to the travel point: the rescue helicopter flies her car
-/// there (Ben sees it carried, scripted, and the helicopter), at `CRUISE_SPEED` across
-/// (the time across is the distance at that speed, and speeding up and slowing down),
-/// and sets it down on the point facing its way, in neutral with the parking brake on.
-/// Asked again while it flies, she's told it has her car already.
+/// Anna, stopped, asks to go to the travel point: a rocket flies her car there in
+/// `flight::TRIP` (Ben sees it scripted, with the rocket's clock, up over the clouds), and
+/// sets it down on the point facing its way, in neutral with the parking brake on, the
+/// engine as it was. Asked again while it flies, she's told it has her car already.
 #[test]
 fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     let listener = LoopbackListener::default();
@@ -44,59 +43,50 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     let mut ben = player(&listener, "Ben", 30.0);
     run(&mut [&mut server, &mut anna, &mut ben], 60);
     assert_eq!(connection(&anna).travel.len(), 1, "told where travel goes");
-    let start = on_server(&mut server, "Anna").unwrap();
+    assert_ne!(connection(&anna).rocket, 0, "told the rocket's model");
+    let running = car(&mut anna).drivetrain.running;
     anna.world_mut().resource_mut::<Connection>().travel_to(0);
-    run(&mut [&mut server, &mut anna, &mut ben], 30);
+    let mut frames = 0;
+    while notice(&anna).is_none() {
+        run(&mut [&mut server, &mut anna, &mut ben], 1);
+        frames += 1;
+        assert!(frames < 30, "not taken up");
+    }
     assert_eq!(refused(&anna), None);
-    let told = notice(&anna).expect("no notice");
+    let told = notice(&anna).unwrap();
     assert!(told.starts_with("Flying to Faraway\nLanding in "), "{told}");
-    // Ben sees her car carried by the helicopter.
-    let carried = |app: &mut App| {
+    // Ben sees her car flown by the rocket, high up.
+    let (mut seen, mut highest) = (false, f32::MIN);
+    let flown = |app: &mut App, highest: &mut f32| {
         (app.world_mut().query::<&RemoteCar>())
             .iter(app.world())
-            .any(|car| {
-                car.latest()
-                    .is_some_and(|state| state.scripted && state.heli.is_some())
-            })
+            .filter_map(RemoteCar::latest)
+            .filter(|state| state.scripted && state.rocket.is_some())
+            .inspect(|state| *highest = highest.max(state.position.y))
+            .count()
+            > 0
     };
     run(&mut [&mut server, &mut anna, &mut ben], 120);
-    assert!(carried(&mut ben), "Ben doesn't see her carried");
     // Asked again: it has her car already.
     anna.world_mut().resource_mut::<Connection>().travel_to(0);
     run(&mut [&mut server, &mut anna, &mut ben], 5);
     let why = refused(&anna).expect("not refused");
     assert!(why.contains("already"), "{why}");
-    // The server's car across: when it left its place and when it got over the point.
-    let (mut left, mut came, mut frames) = (None, None, 150);
-    let mut fastest = 0.0f32;
-    let mut last = start;
+    frames += 125;
     while notice(&anna).is_some() {
         run(&mut [&mut server, &mut anna, &mut ben], 1);
+        seen |= flown(&mut ben, &mut highest);
         frames += 1;
-        let at = on_server(&mut server, "Anna").unwrap();
-        fastest = fastest.max(at.xz().distance(last.xz()) / FRAME as f32);
-        last = at;
-        if left.is_none() && at.xz().distance(start.xz()) > 0.5 {
-            left = Some(frames);
-        }
-        if came.is_none() && at.xz().distance(FAR) < 0.5 {
-            came = Some(frames);
-        }
-        assert!(frames < 60 * 120, "never set down");
+        assert!(frames < 60 * 30, "never set down");
     }
-    let across = (came.unwrap() - left.unwrap()) as f32 * FRAME as f32;
-    let distance = FAR.distance(start.xz());
-    // (Less the first and last half metre, flown speeding up and slowing down.)
-    let ends = 2.0 * (2.0 * 0.5 / CRUISE_ACCELERATION).sqrt();
-    let wanted = distance / CRUISE_SPEED + CRUISE_SPEED / CRUISE_ACCELERATION - ends;
-    println!("{across:.2} s across {distance:.0} m ({wanted:.2} s wanted), {fastest:.1} m/s");
-    assert!(
-        (across - wanted).abs() < 0.1,
-        "{across} s across, {wanted} s wanted"
-    );
-    assert!(fastest < CRUISE_SPEED + 2.0, "{fastest} m/s");
-    // Set down: on the point facing east, in neutral with the parking brake on, here as
-    // on the server.
+    assert!(seen, "Ben doesn't see her flown");
+    assert!(highest > 100.0, "flown only {highest} m up");
+    // (The notice goes a round trip after the server sets the car down.)
+    let took = frames as f32 * FRAME as f32;
+    println!("{took:.2} s with the notice");
+    assert!((took - TRIP).abs() < 0.3, "{took} s, {TRIP} s wanted");
+    // Set down: on the point facing east, in neutral with the parking brake on, the
+    // engine as it was, here as on the server.
     run(&mut [&mut server, &mut anna, &mut ben], 60);
     let ours = car(&mut anna);
     assert!(
@@ -107,6 +97,7 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     let heading = (-crate::car::heading(ours.body.rotation).to_degrees()).rem_euclid(360.0);
     assert!((heading - 90.0).abs() < 1.0, "facing {heading}°");
     assert!(ours.parking_brake && ours.drivetrain.gear == 0);
+    assert_eq!(ours.drivetrain.running, running);
     let there = on_server(&mut server, "Anna").unwrap();
     assert!(car(&mut anna).body.position.distance(there) < 0.2);
 }

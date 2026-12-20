@@ -124,12 +124,21 @@ pub(crate) enum Part {
     Shell,
     Panel(Panel, Side, bool),
     Flare(Side),
+    /// A piece of the quick travel rocket (`travel::show`), by its name's place in
+    /// `ROCKET_PIECES`: drawn in the shell's paint.
+    Rocket(u8),
 }
+
+/// The quick travel rocket's pieces besides the shell (`tools/models/rocket.py`).
+pub(crate) const ROCKET_PIECES: [&str; 5] = ["Petal.L", "Petal.R", "Petal.TL", "Petal.TR", "Chute"];
 
 impl Part {
     fn from_name(name: &str) -> Option<Self> {
         if name == "Shell" {
             return Some(Part::Shell);
+        }
+        if let Some(i) = ROCKET_PIECES.iter().position(|&piece| piece == name) {
+            return Some(Part::Rocket(i as u8));
         }
         let (base, side) = match name.rsplit_once('.') {
             Some((base, "L")) => (base, Side::Left),
@@ -160,7 +169,7 @@ impl Part {
     /// are on the shell); `wide` says whether the model has widebody fenders.
     fn paint(self, dress: &Dress, has: impl Fn(Panel) -> bool, wide: bool) -> Option<[f32; 3]> {
         let (panel, side, wing) = match self {
-            Part::Shell => return Some(dress.shell),
+            Part::Shell | Part::Rocket(_) => return Some(dress.shell),
             Part::Flare(_) => return dress.flares,
             Part::Panel(panel, side, other) => (panel, side, other),
         };

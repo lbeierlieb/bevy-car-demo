@@ -106,6 +106,7 @@ fn traffic_lights_its_brake_lamps_braking_for_a_car_ahead() {
                 scripted: false,
                 wake: true,
                 heli: None,
+                rocket: None,
             };
             let sent: CarState = decode(&encode(&state)).unwrap();
             assert!(sent.motion.lamps.braking && !sent.motion.lamps.reversing);

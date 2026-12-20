@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 234;
+pub const PROTOCOL: u32 = 235;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -163,9 +163,12 @@ pub enum ToServer {
     /// the round we're in.
     EventAct(crate::events::view::MenuAct),
     /// Quick travel: our car flown to the travel point `to` (its place in the list,
-    /// `ToClient::Travel`) by the rescue helicopter. Refused with `TravelRefused`; taken
-    /// up, the server has our car (`Yours::taken`) until it's set down there.
+    /// `ToClient::Travel`) by rocket. Refused with `TravelRefused`; taken up, the server
+    /// has our car (`Yours::taken`) until it's set down there.
     Travel { to: u16 },
+    /// We have the map round the travel point our car flies to: the rocket may land
+    /// (it holds under its parachute until then, `travel::flight::HOLD`).
+    TripReady,
 }
 
 /// Server to client.
@@ -251,8 +254,12 @@ pub enum ToClient {
     Shops(Vec<Shop>),
     /// The events on the map, told after the shops: their markers.
     Events(Vec<Listed>),
-    /// Where quick travel goes (`heli::travel`), told after the events.
-    Travel(Vec<crate::heli::travel::TravelPoint>),
+    /// Where quick travel goes (`travel`), told after the events, and the rocket's model
+    /// (its fingerprint, `ToServer::Model`).
+    Travel {
+        points: Vec<crate::travel::TravelPoint>,
+        rocket: u64,
+    },
     /// Why quick travel (`ToServer::Travel`) was refused.
     TravelRefused(String),
     /// Who's in which event's round (its place in the list), everyone; whenever it changes.
@@ -430,6 +437,7 @@ const CARS_HEADER: usize = 1 + 4 + 8 + 1;
 /// without a helicopter; one adds `HELI_BYTES`.
 const STATE_BYTES: usize = 4 + 12 + 8 + 8 + 8 + 4 * 6 + 10 + 2;
 const HELI_BYTES: usize = 12 + 12 + 8 + 4;
+const ROCKET_BYTES: usize = 4 + 4;
 
 /// Where a car is and how it moves, at `time` on the server's clock (s). The server keeps
 /// it exact; on the wire it's packed (see its encoding), so what a game has of another car
@@ -455,6 +463,19 @@ pub struct CarState {
     /// The rescue helicopter that's coming for the car, carrying it or flying off (its
     /// time on the same clock as the state's).
     pub heli: Option<HeliPose>,
+    /// The rocket flying it on a quick travel (see `travel::flight`).
+    pub rocket: Option<RocketState>,
+}
+
+/// A quick travel's rocket as of a car's state: how far on its flight is (the trip's
+/// clock, s), the cloud sea's base under it (m: the clouds are drawn for the flight by
+/// the traveller's game), whether it holds under its parachute for the map round the
+/// point (the clock stands still).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RocketState {
+    pub clock: f32,
+    pub clouds: f32,
+    pub held: bool,
 }
 
 /// Another player's car on the map: where it is and goes (xz, on the ground), which way
@@ -523,6 +544,7 @@ tagged!(ToServer {
     26 => LeaveEvent,
     27 => LaptopTune(ecu),
     28 => Travel { to },
+    29 => TripReady,
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -567,7 +589,7 @@ tagged!(ToClient {
     43 => Rig { car, rig },
     44 => Train(looks),
     45 => Tint { car, tint },
-    46 => Travel(points),
+    46 => Travel { points, rocket },
     47 => TravelRefused(why),
     48 => Weather(told),
 });
@@ -664,7 +686,8 @@ const GHOST_BIT: u16 = 12;
 const SCRIPTED_BIT: u16 = 13;
 const HELI_BIT: u16 = 14;
 const HOOKED_BIT: u16 = 15;
-const UNUSED_BITS: u16 = 0b1100_0000;
+const ROCKET_BIT: u16 = 6;
+const HELD_BIT: u16 = 7;
 
 impl CarState {
     /// As a game reads it from a `Cars` message (at the resolutions of `put_packed`): what
@@ -679,7 +702,13 @@ impl CarState {
 
     /// Its bytes in a `Cars` message, its car's id's with them.
     pub fn wire_len(&self) -> usize {
-        STATE_BYTES + if self.heli.is_some() { HELI_BYTES } else { 0 }
+        STATE_BYTES
+            + if self.heli.is_some() { HELI_BYTES } else { 0 }
+            + if self.rocket.is_some() {
+                ROCKET_BYTES
+            } else {
+                0
+            }
     }
 
     /// Without its time (a `Cars` message's, its helicopter's the same): the position
@@ -688,7 +717,8 @@ impl CarState {
     /// (a `u16`), the engine's speed, fill, turbo speed and diverted air (`u16`s), its
     /// bits (the dead cylinders', whether it runs, whether its ignition is cut), the
     /// state's flags (a `u16`, see `GHOST_BIT`), then the helicopter if there's one
-    /// (position, velocity, rotation, cable). Each resolution is at its step's constant.
+    /// (position, velocity, rotation, cable) and the rocket if there's one (its clock and
+    /// clouds, `f32`s). Each resolution is at its step's constant.
     fn put_packed(&self, out: &mut Vec<u8>) {
         use super::wire::{put_rotation, put_signed, put_unsigned, put_vector};
         self.position.put(out);
@@ -716,13 +746,19 @@ impl CarState {
             | u16::from(self.scripted) << SCRIPTED_BIT
             | u16::from(self.wake) << WAKE_BIT
             | u16::from(self.heli.is_some()) << HELI_BIT
-            | u16::from(self.heli.is_some_and(|heli| heli.hooked)) << HOOKED_BIT;
+            | u16::from(self.heli.is_some_and(|heli| heli.hooked)) << HOOKED_BIT
+            | u16::from(self.rocket.is_some()) << ROCKET_BIT
+            | u16::from(self.rocket.is_some_and(|rocket| rocket.held)) << HELD_BIT;
         flags.put(out);
         if let Some(heli) = &self.heli {
             heli.position.put(out);
             heli.velocity.put(out);
             put_rotation(heli.rotation, out);
             heli.cable.put(out);
+        }
+        if let Some(rocket) = &self.rocket {
+            rocket.clock.put(out);
+            rocket.clouds.put(out);
         }
     }
 
@@ -746,7 +782,6 @@ impl CarState {
         let bits: u16 = r.get()?;
         (bits & !(DEAD_BITS | 1 << RUNNING_BIT | 1 << CUT_BIT) == 0).then_some(())?;
         let flags: u16 = r.get()?;
-        (flags & UNUSED_BITS == 0).then_some(())?;
         let flag = |bit: u16| flags & 1 << bit != 0;
         for (i, wheel) in wheels.iter_mut().enumerate() {
             wheel.flat = flag(FLAT_BIT + i as u16);
@@ -763,6 +798,17 @@ impl CarState {
                 hooked: flag(HOOKED_BIT),
             }),
             false if flag(HOOKED_BIT) => return None,
+            false => None,
+        };
+        let rocket = match flag(ROCKET_BIT) {
+            true => Some(RocketState {
+                clock: r
+                    .get::<f32>()
+                    .filter(|clock| (0.0..=crate::travel::flight::TRIP).contains(clock))?,
+                clouds: r.get::<f32>().filter(|clouds| clouds.is_finite())?,
+                held: flag(HELD_BIT),
+            }),
+            false if flag(HELD_BIT) => return None,
             false => None,
         };
         Some(Self {
@@ -788,6 +834,7 @@ impl CarState {
             scripted: flag(SCRIPTED_BIT),
             wake: flag(WAKE_BIT),
             heli,
+            rocket,
         })
     }
 }
@@ -1121,6 +1168,11 @@ mod tests {
                 cable: 10.0 + x(5.0),
                 hooked: x(1.0) > 0.0,
             }),
+            rocket: (n % 4 == 1).then(|| RocketState {
+                clock: (x(15.0) + 15.0) / 2.0,
+                clouds: 300.0 + x(200.0),
+                held: x(1.0) > 0.0,
+            }),
         }
     }
 
@@ -1185,6 +1237,7 @@ mod tests {
             assert_eq!((a.time, a.hooked), (b.time, b.hooked));
             assert!(turned(a.rotation, b.rotation) < 5e-6);
         }
+        assert_eq!(sent.rocket, read.rocket);
     }
 
     #[test]
@@ -1226,6 +1279,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         };
         assert_eq!(decode::<CarState>(&encode(&state)), Some(state));
     }
@@ -1325,6 +1379,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         };
         let cars = |cars| encode(&ToClient::Cars { step: 0, cars }).len();
         let header = cars(vec![]);

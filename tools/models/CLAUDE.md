@@ -89,6 +89,11 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   the `Shell` alone in the paint the server gives, its bogies and wheels part of it
   (nothing turns), listed in `catalogue/models.rs`' `TRAINS`; its origin on the rails at
   its middle, its size `rail::LENGTH`, `WIDTH`, `HEIGHT` (`the_trains_model_reads_and_fits_its_box`).
+- **The quick travel rocket** (`rocket.py`, see "Quick travel" in `src/travel/CLAUDE.md`):
+  pieces of its own (`rocket.PIECES`, passed to `car.export`'s `pieces`; the game's
+  `body::model::ROCKET_PIECES`), drawn one by one in the white paint the game gives, red
+  in `TailLamp`. Built round the reference box of `travel::shell` (the same numbers in
+  the script: change both together), listed in `catalogue/models.rs`' `ROCKETS`.
 - **In the game**: the `screenshots` skill and its `recipes.md` (the cars' `CAR`,
   `TRIM` and `CARCAM` values). Shoot with a fresh `XDG_CACHE_HOME`, so the model
   comes from the shot's server.

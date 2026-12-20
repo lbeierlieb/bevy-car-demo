@@ -135,6 +135,7 @@ mod tests {
             scripted: false,
             wake,
             heli: None,
+            rocket: None,
         }
     }
 

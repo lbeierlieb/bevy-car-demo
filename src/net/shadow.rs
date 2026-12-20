@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
-use super::protocol::Yours;
+use super::protocol::{RocketState, Yours};
 use super::steps_after;
 use crate::car::{Button, Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
@@ -58,6 +58,7 @@ use crate::sim::{Air, STEP, slipstream, step_car_in};
 use crate::snapshot;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
+use crate::travel::flight::Trip;
 
 /// Inputs kept after they're driven, for the guesses of the steps after them (steps).
 const KEPT: u32 = 240;
@@ -99,7 +100,9 @@ const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
 pub const TRAVEL_STOPPED: f32 = 1.0;
 /// Why quick travel was refused (`Shadow::travel`).
 const TRAVEL_MOVING: &str = "Stop the car first.";
-const TRAVEL_BUSY: &str = "The helicopter has your car already.";
+const TRAVEL_BUSY: &str = "The server has your car already.";
+/// The notice's second line while the rocket holds for the map round the point.
+const WAITING: &str = "Waiting for the ground below";
 const TRAVEL_NO_CAR: &str = "You have no car to fly.";
 const TRAVEL_SHOP: &str = "Not from inside a shop.";
 
@@ -214,8 +217,9 @@ pub struct Shadow {
     /// off), so the game's prediction steps through it too.
     pub climate: Option<crate::weather::Climate>,
     rescue: Rescue,
-    /// The name of the place a quick travel flies the car to, while it does.
-    trip: Option<String>,
+    /// A quick travel's rocket under way: its flight, the name of the place it flies to,
+    /// and how fast its clock runs (1 but in shots, `Server::trip_pace`).
+    trip: Option<(Trip, String, f32)>,
     /// Whether the player was last told the server has their car.
     taken: bool,
     /// The server holds the car while its player watches another (`hold`).
@@ -467,12 +471,13 @@ impl Shadow {
     /// The player's game put its car somewhere: its whole state (screenshots only, see
     /// `Server::trust_placements`), taken up as a move.
     pub fn put_state(&mut self, state: &[u8]) {
+        let taken = self.taken();
         let Some(car) = self.car.as_mut() else {
             // It starts so.
             self.put = Some(state.to_vec());
             return;
         };
-        if !self.rescue.has_car() && snapshot::load(car, state) {
+        if !taken && snapshot::load(car, state) {
             self.moved = self.moved.wrapping_add(1);
             self.tell(self.done);
         }
@@ -553,7 +558,7 @@ impl Shadow {
         let built = self.pending.is_none() && self.baking.is_none() && self.built.is_none();
         if let (Some(car), true, Some(hold)) = (&mut self.car, built, self.wanted) {
             self.wanted = None;
-            let why = if !away || self.rescue.busy() {
+            let why = if !away || self.rescue.busy() || self.trip.is_some() {
                 Some("Nobody may sit in the car on the rollers.")
             } else {
                 rollers::cannot_run(car)
@@ -623,6 +628,7 @@ impl Shadow {
         // (Maybe another car, lent or given back: the state checked was the old one's.)
         self.sound.clear();
         self.rescue.let_go();
+        self.trip = None;
         self.moved = self.moved.wrapping_add(1);
         self.tell(self.done);
     }
@@ -642,13 +648,16 @@ impl Shadow {
             step,
             time: self.time,
             moved: self.moved,
-            taken: (self.taken).then(|| match (self.rescue.has_car(), &self.trip) {
-                (true, Some(name)) if self.rescue.travelling() => {
-                    let left = self.rescue.time_left().unwrap_or(0.0).max(0.0);
+            taken: (self.taken).then(|| match &self.trip {
+                Some((trip, name, _)) if trip.holding() => {
+                    Taken::Rescued(format!("Flying to {name}\n{WAITING}"))
+                }
+                Some((trip, name, pace)) => {
+                    let left = trip.time_left().max(0.0) / pace.max(1e-3);
                     Taken::Rescued(format!("Flying to {name}\nLanding in {:.0} s", left.ceil()))
                 }
-                (true, _) => Taken::Rescued(RESCUED.to_string()),
-                (false, _) => Taken::Held,
+                None if self.rescue.has_car() => Taken::Rescued(RESCUED.to_string()),
+                None => Taken::Held,
             }),
             state: snapshot::save(car),
         });
@@ -683,27 +692,29 @@ impl Shadow {
         if let Some(car) = &self.car
             && car.stranded()
             && !self.rescue.busy()
+            && self.trip.is_none()
             && self.own.is_none()
         {
             self.rescue.call(car, terrain, at, yaw);
         }
     }
 
-    /// Quick travel: the rescue helicopter flies the car to `at` (map x, z), facing `yaw`,
-    /// the place called `name` (told the player while it flies). Refused (why) without a
-    /// car, for one moving (faster than `TRAVEL_STOPPED`), one the server has already
-    /// (rescued, travelling, held while its player watches another), in a shop's scene or
-    /// on a dyno's rollers. Whether the player is in an event is `net::travel`'s to check.
+    /// Quick travel: the rocket flies the car to `at` (map x, z), facing `yaw`, the place
+    /// called `name` (told the player while it flies), its clock running at `pace` (1 but
+    /// in shots). Refused (why) without a car, for one moving (faster than
+    /// `TRAVEL_STOPPED`), one the server has already (rescued, travelling, held while its
+    /// player watches another), in a shop's scene or on a dyno's rollers. Whether the
+    /// player is in an event is `net::travel`'s to check.
     pub fn travel(
         &mut self,
         terrain: &Terrain,
         (at, yaw): (Vec2, f32),
-        name: &str,
+        (name, pace): (&str, f32),
     ) -> Result<(), &'static str> {
         let Some(car) = &self.car else {
             return Err(TRAVEL_NO_CAR);
         };
-        if self.rescue.busy() || self.held {
+        if self.rescue.busy() || self.held || self.trip.is_some() {
             return Err(TRAVEL_BUSY);
         }
         if self.scene || self.run.is_some() || self.wanted.is_some() {
@@ -712,21 +723,48 @@ impl Shadow {
         if car.body.velocity.length() > TRAVEL_STOPPED {
             return Err(TRAVEL_MOVING);
         }
-        self.rescue.travel(car, terrain, at, yaw);
-        self.trip = Some(name.to_string());
+        let trip = Trip::new(car, terrain, at, yaw);
+        self.trip = Some((trip, name.to_string(), pace));
         Ok(())
     }
 
-    /// Whether the helicopter flies the car on a quick travel (on its way to it or
-    /// carrying it).
+    /// The player's game has the map round where the rocket flies the car: it may land.
+    pub fn trip_ready(&mut self) {
+        if let Some((trip, ..)) = &mut self.trip {
+            trip.ready();
+        }
+    }
+
+    /// The rocket's flight, while it flies the car on a quick travel.
+    pub fn trip(&self) -> Option<&Trip> {
+        self.trip.as_ref().map(|(trip, ..)| trip)
+    }
+
+    /// Whether the rocket flies the car on a quick travel.
     pub fn travelling(&self) -> bool {
-        self.rescue.travelling()
+        self.trip.is_some()
     }
 
     /// Whether the server has the car (the rescue helicopter is coming for it or carrying
-    /// it): the player's input does nothing.
+    /// it, or the rocket flies it): the player's input does nothing.
     pub fn taken(&self) -> bool {
-        self.rescue.has_car()
+        self.rescue.has_car() || self.trip.is_some()
+    }
+
+    /// Where what's sent to the player and what traffic drives round centre: their car,
+    /// but on a quick travel the nearer end of the trip (not the sky in between).
+    pub fn interest(&self) -> Option<Vec3> {
+        let at = self.position()?;
+        let Some(trip) = self.trip() else {
+            return Some(at);
+        };
+        let (from, (to, _)) = (trip.from(), trip.to());
+        let end = if at.xz().distance(from) <= at.xz().distance(to) {
+            from
+        } else {
+            to
+        };
+        Some(Vec3::new(end.x, at.y.min(trip.clouds_now()), end.y))
     }
 
     /// Holds the car (or lets it go) while its player watches another: nobody at the wheel,
@@ -745,12 +783,22 @@ impl Shadow {
     /// Whether the server has the car, either way (`taken`, `held`): the player's input
     /// does nothing, and their game only shows the car as the server sends it.
     pub fn has_car(&self) -> bool {
-        self.rescue.has_car() || self.held
+        self.taken() || self.held
     }
 
     /// The rescue helicopter's pose, while there is one, as of `time`.
     pub fn heli(&self, time: f64) -> Option<HeliPose> {
         self.rescue.pose(time)
+    }
+
+    /// The rocket's state for the games, while it flies the car.
+    pub fn rocket(&self) -> Option<RocketState> {
+        let trip = self.trip()?;
+        Some(RocketState {
+            clock: trip.clock(),
+            clouds: trip.clouds_now(),
+            held: trip.holding(),
+        })
     }
 
     /// Lends the player a car of `spec` (a factory build) at `spot`, keeping theirs until
@@ -923,6 +971,7 @@ impl Shadow {
             self.recover(terrain);
             return true;
         }
+        let has_car = self.has_car();
         let Some(car) = &mut self.car else {
             return false;
         };
@@ -932,11 +981,8 @@ impl Shadow {
         let pressed = car.pressed(&input).any(Button::Reset);
         let position = car.body.position;
         if input.away {
-            // (A quick travel holds on to it: let go of high up, the car would fall.)
-            if !self.rescue.travelling() {
-                self.rescue.let_go();
-            }
-        } else if !self.rescue.busy() && !self.held {
+            self.rescue.let_go();
+        } else if !self.rescue.busy() && !self.held && self.trip.is_none() {
             if pressed {
                 self.rescue.press(self.rule, car, terrain, step as u64);
             } else if !terrain.inside(position.x, position.z) && !terrain.roads.is_empty() {
@@ -950,7 +996,7 @@ impl Shadow {
         // While the server has the car, the player's input does nothing (held, it parks
         // once it's slow).
         let input = DriverInput {
-            away: input.away || self.rescue.has_car() || self.held,
+            away: input.away || has_car,
             ..input
         };
         car.in_scene(self.scene);
@@ -994,7 +1040,11 @@ impl Shadow {
         let (was, yaw) = (car.body.position.xz(), heading(car.body.rotation));
         warn!("A car's simulation blew up at {was}: put back on the road");
         let facing = Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
-        let (at, yaw) = terrain.drive_spot(was, facing).unwrap_or((was, yaw));
+        // (On a quick travel, on the point it was flying to.)
+        let (at, yaw) = match self.trip.take() {
+            Some((trip, ..)) => trip.to(),
+            None => terrain.drive_spot(was, facing).unwrap_or((was, yaw)),
+        };
         car.place(terrain, at, yaw);
         car.hold = 0.0;
         self.rescue.let_go();
@@ -1010,7 +1060,9 @@ impl Shadow {
         };
         let step = self.done;
         fly(&mut self.rescue, car, terrain, STEP);
-        if !self.rescue.travelling() {
+        if let Some((trip, _, pace)) = &mut self.trip
+            && trip.fly(car, terrain, STEP, *pace)
+        {
             self.trip = None;
         }
         self.recover(terrain);

@@ -138,6 +138,7 @@ pub mod things;
 pub mod tire_marks;
 pub mod trade;
 pub mod traffic;
+pub mod travel;
 pub mod trees;
 pub mod trunk;
 pub mod tunes;

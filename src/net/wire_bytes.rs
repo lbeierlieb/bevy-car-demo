@@ -124,6 +124,7 @@ fn state(heli: Option<HeliPose>) -> CarState {
         scripted: false,
         wake: false,
         heli,
+        rocket: None,
     }
 }
 
@@ -496,6 +497,7 @@ fn samples() -> Vec<Sample> {
     }
     up("Rescue", ToServer::Rescue { to: 513 });
     up("Travel", ToServer::Travel { to: 514 });
+    up("TripReady", ToServer::TripReady);
     for (name, trade) in [
         ("Look", Trade::Look),
         ("BuyPart", Trade::BuyPart { ware: 70_001 }),
@@ -669,7 +671,22 @@ fn samples() -> Vec<Sample> {
         "Cars",
         ToClient::Cars {
             step: 1234,
-            cars: vec![(7, state(None)), (8, state(Some(heli())))],
+            cars: vec![
+                (7, state(None)),
+                (8, state(Some(heli()))),
+                (
+                    9,
+                    CarState {
+                        scripted: true,
+                        rocket: Some(crate::net::protocol::RocketState {
+                            clock: 11.3,
+                            clouds: 412.5,
+                            held: true,
+                        }),
+                        ..state(None)
+                    },
+                ),
+            ],
         },
     );
     down(
@@ -779,11 +796,14 @@ fn samples() -> Vec<Sample> {
     );
     down(
         "Travel",
-        ToClient::Travel(vec![crate::heli::travel::TravelPoint {
-            name: "Breitengüßbach".into(),
-            at: Vec2::new(2228.25, 4175.5),
-            heading: 356.0,
-        }]),
+        ToClient::Travel {
+            points: vec![crate::travel::TravelPoint {
+                name: "Breitengüßbach".into(),
+                at: Vec2::new(2228.25, 4175.5),
+                heading: 356.0,
+            }],
+            rocket: 0x1234_5678_9abc_def0,
+        },
     );
     down(
         "TravelRefused",

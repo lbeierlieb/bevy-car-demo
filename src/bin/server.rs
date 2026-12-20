@@ -176,7 +176,7 @@ struct Options {
     name_tags: bool,
     shops: Vec<car_sim::shops::Shop>,
     events: Vec<car_sim::events::Event>,
-    travel: Vec<car_sim::heli::travel::TravelPoint>,
+    travel: Vec<car_sim::travel::TravelPoint>,
     ai_cars: usize,
     clock: car_sim::net::daytime::GameClock,
     weather: car_sim::weather::Source,
@@ -359,8 +359,7 @@ impl Options {
         if let Some(file) = &travel {
             let text = std::fs::read_to_string(file)
                 .map_err(|e| format!("--travel: {}: {e}", file.display()))?;
-            options.travel =
-                car_sim::heli::travel::parse(&text).map_err(|e| format!("--travel: {e}"))?;
+            options.travel = car_sim::travel::parse(&text).map_err(|e| format!("--travel: {e}"))?;
         }
         // The server never draws: the ground's tint goes (after the races are resolved on
         // the map; `split` reads the map on its own, tint and all).

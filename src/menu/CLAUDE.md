@@ -173,7 +173,7 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
 
 ### The quick travel window (`travel.rs`)
 
-The trip itself is the server's (see "Quick travel" in `src/heli/CLAUDE.md`).
+The trip itself is the server's (see "Quick travel" in `src/travel/CLAUDE.md`).
 
 - The map fills the screen left of the kit's panel (`Place::Right`), drawn by
   `MapView::paint_land` (the map's own layers, built from startup), dragged and zoomed

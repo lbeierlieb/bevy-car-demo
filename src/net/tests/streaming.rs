@@ -715,3 +715,81 @@ fn drive_without_long_frames(name: &str, path: &[Vec2], speed: f32) {
         longest.0
     );
 }
+
+/// A quick travel to where the map isn't here: the rocket hangs under its parachute
+/// (its clock held, "Waiting for the ground below") while the groups round the point
+/// don't come, and lands once they have, the car on the point.
+#[test]
+fn a_quick_travel_holds_under_the_parachute_until_the_map_is_here() {
+    use crate::travel::{TravelPoint, flight};
+    let (gerach, split) = crate::terrain::stream::tests::gerach();
+    let path = motorway(gerach);
+    let along = |m: usize| (path[m], yaw(path[m], path[m + 10]));
+    let listener = LoopbackListener::default();
+    let mut server = streaming_server(&listener, gerach.clone(), along(50).0);
+    let (far, far_yaw) = along(2550);
+    let point = TravelPoint {
+        name: "Far".into(),
+        at: far,
+        heading: (-far_yaw.to_degrees()).rem_euclid(360.0),
+    };
+    let taken = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(taken.with_travel(vec![point]));
+    let open = Arc::new(AtomicBool::new(true));
+    let files = gated(files_of(split), open.clone(), Arc::new(AtomicUsize::new(0)));
+    let mut ben = streamed_player(&listener, "Ben", files, along(50));
+    ben.insert_resource(Rings {
+        load: 300.0,
+        evict: 500.0,
+        hold: 50.0,
+    });
+    let mut all = [&mut server, &mut ben];
+    let waited = std::time::Instant::now();
+    while our_car(all[1]).is_none() || connection(all[1]).your_car.is_some() {
+        run(&mut all, 1);
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(waited.elapsed().as_secs() < 30, "Ben's car wasn't placed");
+    }
+    run(&mut all, 60);
+    // Shut, and off.
+    open.store(false, Ordering::Relaxed);
+    assert!(!all[1].world().resource::<Terrain>().settled(far, 50.0));
+    all[1].world_mut().resource_mut::<Connection>().travel_to(0);
+    let rocket = |app: &mut App| {
+        let ours = connection(app).car;
+        (app.world_mut().query::<&RemoteCar>())
+            .iter(app.world())
+            .filter(|car| Some(car.id) == ours)
+            .find_map(|car| car.latest().and_then(|state| state.rocket))
+    };
+    let notice = |app: &App| {
+        (app.world().resource::<crate::car::Spectating>())
+            .notice()
+            .map(str::to_string)
+    };
+    let frames = ((flight::TRIP + 3.0) / FRAME as f32) as usize;
+    run(&mut all, frames);
+    let held = rocket(all[1]).expect("not flying");
+    assert!(held.held && held.clock == flight::HOLD, "{held:?}");
+    let told = notice(all[1]).unwrap();
+    assert!(told.contains("Waiting for the ground"), "{told}");
+    assert!(!connection(all[1]).trip_ready);
+    // Open: the groups come, it lands on the point.
+    open.store(true, Ordering::Relaxed);
+    let mut frames = 0;
+    while notice(all[1]).is_some() {
+        run(&mut all, 1);
+        frames += 1;
+        assert!(frames < 3000, "still flying");
+    }
+    println!("landed {frames} frames after the groups were let through");
+    assert!(connection(all[1]).trip_ready);
+    run(&mut all, 60);
+    let car = our_car(all[1]).unwrap();
+    assert!(
+        car.body.position.xz().distance(far) < 0.5,
+        "{}",
+        car.body.position
+    );
+    assert!(!holding(all[1]));
+}

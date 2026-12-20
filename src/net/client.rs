@@ -173,6 +173,7 @@ impl Plugin for ClientPlugin {
                 remove_cars,
                 tint_cars,
                 spectate,
+                follow_trip,
             )
                 .chain()
                 .after(crate::looks::show_cars)
@@ -463,8 +464,14 @@ pub struct Connection {
     /// Where quick travel goes, likewise; and where we asked it to fly our car, until
     /// refused or set down there (the map is fetched round it meanwhile, as round a
     /// `map_stream::Lookouts` place; `menu::travel` lets go of it).
-    pub travel: Vec<crate::heli::travel::TravelPoint>,
+    pub travel: Vec<crate::travel::TravelPoint>,
     pub trip: Option<Vec2>,
+    /// Where our car stood when the trip started (`travel::show::follow_trip` sets it), and
+    /// whether we've told the server we have the map round the point (`ToServer::TripReady`).
+    pub trip_from: Option<Vec2>,
+    pub trip_ready: bool,
+    /// The rocket's model (its fingerprint, told with the travel points; 0 before).
+    pub rocket: u64,
     /// What we're shown of the round we're in (`events::view`), as the server last told.
     pub view: Option<crate::events::view::View>,
     /// Our acts on the view's menus and the edits they keep shown until acked.
@@ -672,6 +679,7 @@ impl Connection {
     pub fn travel_to(&mut self, to: u16) {
         self.refused = None;
         self.trip = self.travel.get(usize::from(to)).map(|point| point.at);
+        (self.trip_from, self.trip_ready) = (None, false);
         self.say(&ToServer::Travel { to });
     }
 
@@ -745,6 +753,9 @@ impl Connection {
             events: Vec::new(),
             travel: Vec::new(),
             trip: None,
+            trip_from: None,
+            trip_ready: false,
+            rocket: 0,
             view: None,
             acks: default(),
             following: None,
@@ -1444,7 +1455,15 @@ fn receive(
             }
             ToClient::Shops(shops) => connection.shops = shops,
             ToClient::Events(events) => connection.events = events,
-            ToClient::Travel(points) => connection.travel = points,
+            ToClient::Travel { points, rocket } => {
+                connection.travel = points;
+                if rocket != 0 && crate::body::Model::get(rocket).is_none() {
+                    connection.say(&ToServer::Model {
+                        fingerprint: rocket,
+                    });
+                }
+                connection.rocket = rocket;
+            }
             ToClient::TravelRefused(why) => {
                 connection.refused = Some((why, now));
                 connection.trip = None;
@@ -1698,6 +1717,34 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>) {
         let inputs = inputs.map(|&(_, input)| input).collect();
         connection.inputs_sent = Some(last);
         connection.say(&ToServer::Inputs { last, inputs });
+    }
+}
+
+/// On a quick travel (`Connection::trip`) once the server's rocket has our car: keeps where
+/// it started (`Connection::trip_from`, for the map's focus) and tells the server, once,
+/// when the map round the point is here (`ToServer::TripReady`: it lands only then).
+fn follow_trip(
+    mut connection: ResMut<Connection>,
+    (terrain, rings): (Res<Terrain>, Option<Res<super::map_stream::Rings>>),
+    remote: Query<&RemoteCar>,
+) {
+    let Some(to) = connection.trip else {
+        return;
+    };
+    let ours = (remote.iter()).find(|car| Some(car.id) == connection.car);
+    let Some(state) = ours.and_then(RemoteCar::latest) else {
+        return;
+    };
+    if state.rocket.is_none() {
+        return;
+    }
+    if connection.trip_from.is_none() {
+        connection.trip_from = Some(state.position.xz());
+    }
+    let hold = rings.map_or(super::map_stream::HOLD, |rings| rings.hold);
+    if !connection.trip_ready && terrain.settled(to, hold) {
+        connection.trip_ready = true;
+        connection.say(&ToServer::TripReady);
     }
 }
 
@@ -2526,6 +2573,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         }
     }
 
@@ -2567,6 +2615,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         };
         let pitch = |at: &Kinematics| maths::asin((at.rotation * Vec3::NEG_Z).y);
         let (diving, _) = predict(&VecDeque::from([state(0.4)]), 0.27);
@@ -2647,6 +2696,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         };
         // In the air or on its roof, a car doesn't stand on its wheels.
         assert!(stance(&terrain, &looks, &state(0.0, car.body.rotation)).is_some());
@@ -2712,6 +2762,7 @@ mod tests {
                     scripted: false,
                     wake: true,
                     heli: None,
+                    rocket: None,
                 }
             })
             .collect()
@@ -2822,6 +2873,7 @@ mod tests {
             scripted: false,
             wake: true,
             heli: None,
+            rocket: None,
         };
         // 2 m/s, braking at 6 m/s²: stopped after 1/3 s, 0.33 m on.
         let states = VecDeque::from([state(0.0, 3.0), state(1.0 / 6.0, 2.0)]);

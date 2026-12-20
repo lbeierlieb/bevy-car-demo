@@ -1,7 +1,8 @@
 //! The built-in catalogue's body models (`tools/models/`, see "Car models"): the server
 //! has them and sends them to players who ask (`ToServer::Model`); the game has none of
 //! its own. Besides the chassis' bodies, the models of what isn't a catalogue car (the
-//! lorry, the tractors, `looks::Rig`; the train, `crate::rail`).
+//! lorry, the tractors, `looks::Rig`; the train, `crate::rail`; the quick travel rocket,
+//! `crate::travel`).
 
 use std::sync::LazyLock;
 
@@ -39,10 +40,13 @@ const RIGS: &[(&str, &str)] = &[
 /// The railway's train (`crate::rail`), drawn whole as a rig is.
 const TRAINS: &[(&str, &str)] = &[("train", include_str!("models/train.model"))];
 
+/// Quick travel's rocket (`crate::travel`), drawn piece by piece.
+const ROCKETS: &[(&str, &str)] = &[("rocket", include_str!("models/rocket.model"))];
+
 /// Every model's name, text and fingerprint, worked out once (hashing them all, 2.5 MB,
 /// took milliseconds of the server's thread at each ask for one).
 static ALL: LazyLock<Vec<(&str, &str, u64)>> = LazyLock::new(|| {
-    (MODELS.iter().chain(RIGS).chain(TRAINS))
+    (MODELS.iter().chain(RIGS).chain(TRAINS).chain(ROCKETS))
         .map(|&(name, text)| (name, text, model::fingerprint(text)))
         .collect()
 });
@@ -57,7 +61,7 @@ static PACKED: LazyLock<HashMap<u64, Vec<u8>>> = LazyLock::new(|| {
 });
 
 /// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`,
-/// `rail::TrainLooks::model`).
+/// `rail::TrainLooks::model`, the rocket's in `ToClient::Travel`).
 pub fn fingerprint(name: &str) -> u64 {
     (ALL.iter())
         .find(|m| m.0 == name)
