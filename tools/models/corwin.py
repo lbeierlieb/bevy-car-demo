@@ -737,10 +737,12 @@ def door_mirror(pieces, side):
         return [c + (w * math.cos(2 * math.pi * i / k) + v * math.sin(2 * math.pi * i / k)) * r for i in range(k)]
 
     # The stalk meets the cup's back, ahead of the glass: from the seat it stays out of the
-    # glass's way (under the glass it hid the flank's view).
+    # glass's way (under the glass it hid the flank's view). It rises out of the door's
+    # top, its root sunk into the paint under the glass's foot, so it's bolted on rather
+    # than hanging beside the glass.
     stalk = [(0.012, -0.03), (-0.012, -0.03), (-0.01, 0.0), (0.01, 0.0)]
     xs = m.x - n.x * 0.05
-    solid(mesh, [section(xs, side * (base + 0.02), m.z - 0.02, stalk), section(xs, side * (base + 0.16), m.z, stalk)], "Metal")
+    solid(mesh, [section(xs, side * (base - 0.01), foot - 0.005, stalk), section(xs, side * (base + 0.16), m.z, stalk)], "Metal")
     cup = [disc(m - n * 0.004, DOOR_GLASS + 0.007), disc(m - n * 0.035, DOOR_GLASS + 0.002), disc(m - n * 0.06, 0.035)]
     solid(mesh, [[P(*p) for p in ring] for ring in cup], "Metal")
     glass_face(mesh, disc(m, DOOR_GLASS), n, "Mirror")
