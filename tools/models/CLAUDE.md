@@ -59,8 +59,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   under). It works on copies of the meshes after `export`, so the file stays the same.
   A smooth model's script renders smooth always (as the game draws it). Send the
   renders to the user for review.
-- **Smooth shading** (user's decision): a model made for it (the Corwin and the
-  Vireo: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+- **Smooth shading** (user's decision): a model made for it (the Corwin, the
+  Vireo and the Shrike: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -102,8 +102,12 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch (remade on the Corwin's blueprint as far as its skin: welded, smooth, the window
-frames and the raked B pillar bands and patches of the loft, its ends' plan an `End`; its
-lamps still `Lamp` and `TailLamp`, its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
+frames and the raked B pillar bands and patches of the loft, its ends' plan a `car.End`; its
+lamps still `Lamp` and `TailLamp`, its mirrors without `Mirror` glass), `shrike.py` a
+rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
+outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
+of the loft, the quarter window tapering to a point as a band; its lamps plain `Lamp` and
+`TailLamp` too, its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
 recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
@@ -118,7 +122,7 @@ per part). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (`car.loft`'s `weld`; the Corwin and the Vireo so far, the blueprint for
+- **A welded skin** (`car.loft`'s `weld`; the Corwin, the Vireo and the Shrike so far, the blueprint for
   new models): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
@@ -235,13 +239,13 @@ per part). What they don't say, or what is easy to get wrong:
   them a widebody fender is drawn as the stock one. Make them after the decals: the
   decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
   --render DIR --wide` renders them (the Pipit's on its wide trim's wheels).
-  - The blueprint (the Corwin's and the Vireo's, `corwin.py`'s `wide`): the widebody fender is a stand-in
+  - The blueprint (the Corwin's, the Vireo's and the Shrike's, `corwin.py`'s `wide`): the widebody fender is a stand-in
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
     their own on the body (bolt-on, their flange's foot a few mm inside it), the rear
     ones the same as the front's (`car.flare`).
-  - The Pipit's and the Shrike's (not welded): the arches lofted again standing out, the
+  - The Pipit's (not welded): the arches lofted again standing out, the
     rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
     two flicker).
 - **Tones** are the materials (`car.TONES`, their order is the file's; a new one goes

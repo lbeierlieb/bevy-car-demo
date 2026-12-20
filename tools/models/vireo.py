@@ -69,12 +69,8 @@ FLOOR = 0.14
 
 FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
 P, side_y, outline, section = FRAME.P, FRAME.side_y, FRAME.outline, FRAME.section
-clamp, lerp, strip = car.clamp, car.lerp, car.strip
-
-
-def smooth(t):
-    t = clamp(t)
-    return t * t * (3 - 2 * t)
+clamp, lerp, strip, smooth = car.clamp, car.lerp, car.strip, car.smooth
+End, rounded, cut = car.End, car.rounded, car.cut
 
 
 ARCH_R = tuple(r + ARCH_CLEARANCE for r in RADIUS)
@@ -88,89 +84,17 @@ def arch_station(axle, i):
     return round(AXLES[axle] - (ARCH_R[axle] - 1e-4) * math.cos(math.pi * i / ARCH_N), 5)
 
 
-class End:
-    """An end of the car in plan (see the head): `low` and `top`, the outlines of the
-    bumper and of the body over it (how far behind the tip the outline is at a across; the
-    top's starts `ledge` behind, the bumper's top between), each followed by the rings' bow
-    out to `a0`; beyond, the bow goes on at `slope` and the rings are cut to the outline.
-    The bow fades out over `reach` behind the ledge's station. Top points change from the
-    bumper's bow to the body's over the bumper's top, from `blend` behind the tip."""
-
-    def __init__(self, low, top, ledge, blend, reach):
-        self.ledge, self.blend = ledge, blend
-        self.levels = []
-        for (points, a0, slope), far in zip((low, top), reach):
-            plan = car.Curve(points)
-            self.levels.append((plan, a0, slope, far, self._outline(plan, a0, slope, far)))
-
-    def _bow(self, level, a):
-        plan, a0, slope, _, _ = self.levels[level][:5]
-        return plan(min(a, a0)) - plan(0.0) + slope * max(a - a0, 0.0)
-
-    def fade(self, level, d):
-        far = self.levels[level][3]
-        return 1.0 if d <= self.ledge else clamp(1 - (d - self.ledge) / far) ** 2
-
-    def _outline(self, plan, a0, slope, far):
-        """(behind the tip, half-width) of the rings' cut, from a0 out."""
-        bow = lambda a: plan(min(a, a0)) - plan(0.0) + slope * max(a - a0, 0.0)  # noqa: E731
-        fade = lambda d: 1.0 if d <= self.ledge else clamp(1 - (d - self.ledge) / far) ** 2  # noqa: E731
-        table = []
-        for i in range(201):
-            a = lerp(a0, HALF, i / 200)
-            lo, hi = 0.0, 3.0
-            for _ in range(60):
-                mid = (lo + hi) / 2
-                lo, hi = (mid, hi) if mid + bow(a) * fade(mid) < plan(a) else (lo, mid)
-            table.append((max(lo, table[-1][0] if table else 0.0), a))
-        return table
-
-    def half(self, level, d):
-        """The half-width of the rings' cut at `d` behind the tip."""
-        table = self.levels[level][4]
-        if d <= table[0][0]:
-            return table[0][1]
-        for (d0, a0), (d1, a1) in zip(table, table[1:]):
-            if d <= d1:
-                return a0 if d1 <= d0 else lerp(a0, a1, (d - d0) / (d1 - d0))
-        return HALF
-
-    def shear(self, level, d, a):
-        """How far behind its station a side point at `a` across sits."""
-        return self._bow(level, a) * self.fade(level, d)
-
-    def lam(self, d):
-        """0 on the bumper's face and top, 1 from the ledge's inner edge."""
-        return smooth((d - self.blend) / (self.ledge - self.blend))
-
-    def top_half(self, d):
-        """The half-width the top's points span."""
-        if d >= self.ledge:
-            return self.half(1, d)
-        return lerp(self.half(0, d), self.levels[1][1], self.lam(d))
-
-    def top_shear(self, d, a):
-        """As `shear`, for the top's points."""
-        if d >= self.ledge:
-            return self.shear(1, d, a)
-        return lerp(self._bow(0, a), self._bow(1, a), self.lam(d))
-
-    def plan(self, level, a):
-        """How far behind the tip the outline is at `a` across."""
-        return self.levels[level][0](a)
-
-
 # The ends' reaches stop short of the arches (the lower side's) and of where the bumper
 # is flush with the side again (the upper side's), so the arches stay where the axles are.
 NOSE = End(
     low=([(0.0, 0.0), (0.28, 0.003), (0.40, 0.027), (0.50, 0.063), (0.62, 0.115), (0.70, 0.165), (0.75, 0.215), (0.795, 0.315), (0.825, 0.415), (0.840, 0.51), (HALF, 0.62)], 0.70, 0.35),
     top=([(0.0, 0.035), (0.28, 0.038), (0.40, 0.064), (0.50, 0.103), (0.62, 0.165), (0.70, 0.22), (0.75, 0.275), (0.795, 0.375), (0.825, 0.47), (HALF, 0.62)], 0.70, 0.35),
-    ledge=0.035, blend=0.015, reach=(0.42, 0.585),
+    ledge=0.035, blend=0.015, reach=(0.42, 0.585), half=HALF,
 )
 TAIL = End(
     low=([(0.0, 0.0), (0.30, 0.004), (0.50, 0.022), (0.64, 0.05), (0.73, 0.10), (0.775, 0.15), (0.815, 0.25), (0.84, 0.35), (HALF, 0.47)], 0.64, 0.4),
     top=([(0.0, 0.07), (0.30, 0.076), (0.50, 0.10), (0.60, 0.135), (0.68, 0.185), (0.72, 0.225), (0.74, 0.25), (0.79, 0.34), (0.825, 0.44), (HALF, 0.56)], 0.72, 0.6),
-    ledge=0.07, blend=0.045, reach=(0.28, 0.49),
+    ledge=0.07, blend=0.045, reach=(0.28, 0.49), half=HALF,
 )
 
 RIM = 0.02  # the dark frames round the side glass
@@ -635,37 +559,6 @@ def u_across(s, a):
 
 
 FRONT, REAR_VIEW, SIDE = car.FRONT, car.REAR, car.SIDE
-
-
-def rounded(x0, x1, z0, z1, radii, n=4):
-    """A rectangle in a view's plane with rounded corners: `radii` at (x0, z0), (x1, z0),
-    (x1, z1), (x0, z1); counter-clockwise."""
-    out = []
-    corners = ((x0, z0, 1, 1, 180), (x1, z0, -1, 1, 270), (x1, z1, -1, -1, 0), (x0, z1, 1, -1, 90))
-    for (x, z, sx, sz, start), r in zip(corners, radii):
-        if r <= 0:
-            out.append((x, z))
-            continue
-        cx, cz = x + sx * r, z + sz * r
-        for i in range(n + 1):
-            t = math.radians(start + 90 * i / n)
-            out.append((cx + r * math.cos(t), cz + r * math.sin(t)))
-    return out
-
-
-def cut(polygon, p, q, left):
-    """`polygon` (2D) cut along the line from p to q: its part on the line's left (seen
-    going from p to q), or on its right."""
-    side = lambda m: ((q[0] - p[0]) * (m[1] - p[1]) - (q[1] - p[1]) * (m[0] - p[0])) * (1 if left else -1)  # noqa: E731
-    out = []
-    for m, n in zip(polygon, polygon[1:] + polygon[:1]):
-        dm, dn = side(m), side(n)
-        if dm >= 0:
-            out.append(m)
-        if (dm >= 0) != (dn >= 0):
-            t = dm / (dm - dn)
-            out.append((m[0] + t * (n[0] - m[0]), m[1] + t * (n[1] - m[1])))
-    return out
 
 
 def decals(pieces):

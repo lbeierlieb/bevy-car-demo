@@ -867,10 +867,13 @@ fn engine_bay(
     // The air filter: the stock box (a panel filter in it, red if it flows more than
     // stock) over the gearbox with a pipe to the throttle or each turbo's compressor (ahead
     // of a longitudinal V, at the front of its intake), or, flowing much more, an open cone
-    // on each pipe's end.
+    // on each pipe's end. At the rear the box sits lower and further in: the body's
+    // hips beside the engine lid are lower than the lid.
     let filter = if vee {
         let ahead = x - along / 2.0 - 0.22;
         frame.at(ahead, body.deck_height(ahead) - 0.16, 0.0)
+    } else if rear {
+        frame.at(x - 0.1, under_bonnet - 0.2, -0.27 * body.width)
     } else {
         frame.at(x - 0.1, under_bonnet - 0.09, -0.34 * body.width)
     };

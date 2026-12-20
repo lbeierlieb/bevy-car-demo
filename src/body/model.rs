@@ -1323,7 +1323,7 @@ mod tests {
             ("linnet", 0xf0b6bf8e7621712a),
             ("skerry", 0xf4e3bacb41191dff),
             ("pipit", 0xf4e6b48ad6e47eba),
-            ("shrike", 0x07d3d80f9e8f5aad),
+            ("shrike", 0x8567da872b45c981),
             ("lorry", 0x0ea769e1025c554c),
             ("tractor", 0xfc72558dcf3c2ba0),
             ("tractor_cultivator", 0xe2607c5b85386276),
