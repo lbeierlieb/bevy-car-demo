@@ -62,8 +62,10 @@ check on the real wheel is in `docs/backlog.md`.
   to two pedals (`Binding::other_half`). Binding an input another action of the mode has
   takes it from that one, and the row says so (`input::Taken`, from `Profile::bind`'s
   return); another mode's keep it.
-- **Which mode counts** (`read_wheel`'s header; user's decisions): a menu with the focus:
-  Menus (keys and buttons don't drive, axes and the gates go on). The map open (no pause):
+- **Which mode counts** (`read_wheel`'s header; user's decisions): a menu shown,
+  whether or not a widget of it has the focus (`MenuFocus::active`: a screen with nothing
+  to choose, the weather's, still takes back): Menus (keys and buttons don't drive, axes
+  and the gates go on). The map open (no pause):
   its bindings first; an input bound in Map does only that, every other input keeps its
   driving job (falls through). A Menus binding outside a menu works only where its input
   does nothing else (`Profile::drives_with`, also the pads' standard buttons' rule).
@@ -78,7 +80,7 @@ check on the real wheel is in `docs/backlog.md`.
 - **Going in** (`Action::GoIn`, Driving's, Enter in the keyboard profile, unbound in
   others; user's wish): into the shop or event whose marker the car is stopped on
   (`shops::DiscChoice::chosen`; the prompt names its input). Enter is also the menus'
-  choose, which is safe because a Driving binding never counts while a menu has the focus
+  choose, which is safe because a Driving binding never counts while a menu is shown
   and presses are edges: the Enter that chose a row closing a menu doesn't go in too
   (`enter_goes_in_only_outside_the_menus`). The menus' choose still goes in where its
   input does nothing in Driving (a pad's A; the keyboard's Enter in a `wheel.cfg` from

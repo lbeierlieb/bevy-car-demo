@@ -117,12 +117,12 @@ pub enum Action {
 /// action per mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Mode {
-    /// Always, except that keys and buttons don't drive while a menu has the focus, and
+    /// Always, except that keys and buttons don't drive while a menu is shown, and
     /// an input bound in the map's mode does only that while the map is open.
     Driving,
-    /// While a menu has the focus; outside one, an input that does nothing else.
+    /// While a menu is shown; outside one, an input that does nothing else.
     Menus,
-    /// While the map is open (and no menu has the focus).
+    /// While the map is open (and no menu is shown).
     Map,
 }
 
@@ -1507,9 +1507,9 @@ const LOOK_DEADZONE: f32 = 0.12;
 
 /// Turns the profile in use into `WheelInput`, mode by mode (`Mode`):
 ///
-/// - While a menu or any text field (the chat's) has the focus, keys and buttons only
-///   work that (the Menus mode): nothing of theirs reaches the driving, not even a pedal
-///   bound to a key. This runs before `ui::ShieldPlugin` clears the keys, so it must
+/// - While a menu is shown (focused or not: `MenuFocus::active`) or any text field (the
+///   chat's) has the focus, keys and buttons only work that (the Menus mode): nothing of
+///   theirs reaches the driving, not even a pedal bound to a key. This runs before `ui::ShieldPlugin` clears the keys, so it must
 ///   check itself. Axes go on (a held brake pedal must stay held, a wheel keeps
 ///   steering), and so do the shifter's gates (where the lever is).
 /// - While the map is open its bindings come first: an input bound in the Map mode does

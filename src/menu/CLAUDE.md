@@ -38,7 +38,7 @@ car's ECU.
 - `MenuInput` comes from every device: the keyboard's arrows, Enter and Esc; any pad's
   D-pad, South, East and Start; the buttons bound in the profile's Menus mode and its
   "Open menu" (Driving's; which count when is `read_wheel`'s, see "Control profiles" in
-  `src/input/CLAUDE.md`). A pad's standard buttons work the menus while one has the focus
+  `src/input/CLAUDE.md`). A pad's standard buttons work the menus while one is shown
   even if the profile drives with them; outside a menu only when it doesn't
   (`Profile::drives_with`, the map's bindings counting while it's open).
 - Directions from pads and bindings go to egui as arrows (`MenuInput::pushed`, repeating),
@@ -70,9 +70,11 @@ car's ECU.
   there, not thrown to the top).
 - Lists scroll to a newly focused widget from inside their scroll area (`follow_focus`:
   a scroll area ignores targets set before it).
-- While a menu has the focus, `ShieldPlugin` keeps keys from the game, and `read_wheel`
-  (which runs before the shield) takes nothing from keys or pad and wheel buttons, pedal
-  actions included. Axes and the shifter's gates go on.
+- While a menu has the focus, `ShieldPlugin` keeps keys from the game. While one is
+  shown (`MenuFocus::active`: any menu that claimed in the last pass, **focused or not**;
+  a screen with nothing focusable, the central menu's Weather, still takes back),
+  `read_wheel` (which runs before the shield) takes nothing from keys or pad and wheel
+  buttons, pedal actions included. Axes and the shifter's gates go on.
 - "Back" and the menu button are taken in order (`MenuSet`): `Top` (the central menu,
   the quick start), `Windows` (shops, scenes, lobbies, the map), `Open` (a back nobody
   took opens the central menu). In a scene `shops::SceneBack` hands back to the scene's

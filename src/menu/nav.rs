@@ -7,8 +7,8 @@
 //! The directions and "choose" go to egui as arrow keys and Enter, so egui's own focus
 //! moves between the widgets (sliders take left and right) and the focused one is
 //! clicked. A menu claims the focus with `claim` (the highest rank shown wins), the
-//! focused widget gets a ring and is scrolled into view, and while a menu holds the
-//! focus no key or wheel button reaches the driving. "Back" and the menu button are
+//! focused widget gets a ring and is scrolled into view, and while a menu is shown
+//! (focus or not) no key or wheel button reaches the driving. "Back" and the menu button are
 //! `MenuInput`'s, taken by whichever menu is on top (see `MenuSet`). "Close menu" backs
 //! out of everything open at once (`MenuInput::closing`).
 
@@ -177,8 +177,9 @@ impl MenuInput {
     }
 }
 
-/// Whether a menu holds the focus (then keys and wheel buttons don't drive), and whether
-/// a text field has it (then Esc is the field's, not "back"). From the last egui pass.
+/// Whether a menu is shown (then keys and wheel buttons work it and don't drive, even
+/// with nothing in it focused), and whether a text field has the focus (then Esc is the
+/// field's, not "back"). From the last egui pass.
 #[derive(Resource, Default, Debug)]
 pub struct MenuFocus {
     pub active: bool,
@@ -410,21 +411,28 @@ pub fn follow_focus(ui: &egui::Ui) {
     }
 }
 
-/// Whether a menu holds the focus and whether it's a text field, from the last pass.
+/// Whether a menu is shown and whether a text field has the focus, from the last pass.
 fn focus_state(mut contexts: EguiContexts, mut state: ResMut<MenuFocus>) -> Result {
     let Ok(ctx) = contexts.ctx_mut() else {
         return Ok(());
     };
-    let scopes: Scopes = ctx.data_mut(|d| d.get_temp(scopes_id()).unwrap_or_default());
-    let focused = ctx
-        .memory(|m| m.focused())
-        .and_then(|id| ctx.read_response(id));
-    let active = focused.is_some_and(|r| scopes.this.iter().any(|(_, l)| *l == r.layer_id));
-    let text = ctx.text_edit_focused();
-    if (state.active, state.text) != (active, text) {
-        *state = MenuFocus { active, text };
+    let focus = focus_of(ctx);
+    if (state.active, state.text) != (focus.active, focus.text) {
+        *state = focus;
     }
     Ok(())
+}
+
+/// The menus' hold on the input after the last pass: a menu shown (one that claimed)
+/// takes the buttons whether or not a widget of it has the focus. A screen with nothing
+/// to choose (the weather) has none, and its "back" must still be back, not the driving
+/// job of the same button.
+fn focus_of(ctx: &egui::Context) -> MenuFocus {
+    let scopes: Scopes = ctx.data_mut(|d| d.get_temp(scopes_id()).unwrap_or_default());
+    MenuFocus {
+        active: !scopes.this.is_empty(),
+        text: ctx.text_edit_focused(),
+    }
 }
 
 /// The menu buttons of every device into `MenuInput`.
@@ -762,6 +770,57 @@ mod tests {
         tap(&mut world, wheel, other(7));
         let input = world.resource::<MenuInput>();
         assert!(!input.pushed[0] && !input.back);
+        assert!(world.resource::<WheelInput>().handbrake_toggle);
+    }
+
+    /// A menu shown with nothing in it to focus (the central menu's weather screen): a
+    /// pad's button that is both the handbrake and "back" goes back, and doesn't pull the
+    /// handbrake. With no menu shown it's the handbrake again.
+    #[test]
+    fn back_works_in_a_menu_with_nothing_focused() {
+        let mut config = WheelConfig {
+            active: 2,
+            ..default()
+        };
+        let east = Binding {
+            device: "Pad".into(),
+            input: Input::Pad(GamepadInput::Button(GamepadButton::East)),
+            rest: 0.0,
+            full: 1.0,
+        };
+        config.bind(Action::Handbrake, east.clone());
+        config.bind(Action::Menu(Nav::Back), east);
+        let mut world = world(config);
+        let pad = world.spawn((Name::new("Pad"), Gamepad::default())).id();
+        let ctx = egui::Context::default();
+        super::super::style(&ctx);
+        hook(&ctx);
+        let pass = |menu: bool| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |root| {
+                if menu {
+                    crate::menu::kit::Panel::new("test", "Weather").show(root.ctx(), |ui| {
+                        crate::menu::kit::note(ui, "Nothing to choose here.");
+                    });
+                }
+            });
+            focus_of(&ctx)
+        };
+        for _ in 0..3 {
+            pass(true);
+        }
+        let focus = pass(true);
+        assert!(ctx.memory(|m| m.focused()).is_none(), "nothing to focus");
+        assert!(focus.active && !focus.text);
+        world.insert_resource(focus);
+        tap(&mut world, pad, GamepadButton::East);
+        assert!(world.resource_mut::<MenuInput>().take_back());
+        assert!(!world.resource::<WheelInput>().handbrake_toggle);
+        button(&mut world, pad, GamepadButton::East, false);
+        frame(&mut world);
+        // The menu gone (back closed it), the same button pulls the handbrake.
+        world.insert_resource(pass(false));
+        tap(&mut world, pad, GamepadButton::East);
+        assert!(!world.resource_mut::<MenuInput>().take_back());
         assert!(world.resource::<WheelInput>().handbrake_toggle);
     }
 
