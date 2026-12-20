@@ -1984,7 +1984,7 @@ fn tessel() -> Car {
 
 /// The Vireo's: an early-nineties hatch's, our own. Two large plain dials close together
 /// behind hair-thin dark rims, the rev counter on the left; matt black faces, crisp white
-/// numerals at every twenty with fine half-step ticks, slim orange-red needles on black
+/// numerals at every twenty with fine half-step ticks, slim orange-red needles on dark
 /// hub caps, a red band; the two green arrows between the dials' tops.
 fn vireo_cluster() -> ClusterDesign {
     ClusterDesign {
@@ -2001,8 +2001,8 @@ fn vireo_cluster() -> ClusterDesign {
             minor_ticks: true,
             needle_width: 0.002,
             needle_tail: 0.2,
-            arrows: [0.012, 0.05],
-            arrow_size: 0.008,
+            arrows: [0.013, 0.049],
+            arrow_size: 0.01,
             panel: [12, 12, 13],
             bezel: [40, 40, 42],
             bezel_inner: [20, 20, 22],
@@ -2010,7 +2010,7 @@ fn vireo_cluster() -> ClusterDesign {
             marks: [248, 248, 244],
             red: [226, 30, 20],
             needle: [255, 74, 20],
-            cap: [10, 10, 11],
+            cap: [46, 46, 48],
             arrow: [50, 230, 80],
         },
     }
