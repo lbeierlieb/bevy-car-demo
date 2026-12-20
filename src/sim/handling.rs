@@ -1063,8 +1063,17 @@ fn zero_to_hundred() {
 /// A car's time from standing to 100 km/h (s), flat out with traction control and the
 /// automatic gearbox, on warm tires (at most 30).
 pub(super) fn time_to_hundred(setup: CarSetup) -> f32 {
+    time_to_hundred_in(setup, false)
+}
+
+/// The same, an automatic in S if `sport` (else D).
+pub(super) fn time_to_hundred_in(setup: CarSetup, sport: bool) -> f32 {
     let terrain = Terrain::flat();
     let mut car = Car::standing(setup, &terrain);
+    if sport {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.move_lever(&engine, 2, 0.0, 0.0);
+    }
     car.drivetrain.automatic = true;
     car.traction_control = true;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -2068,7 +2077,9 @@ fn road_car_balance() {
 
 /// The Shrike's trims as the real cars of their kind (Claude's targets):
 /// the 3.6 to 100 km/h in about 4.5 s (the manual a little slower), the R about 4, the
-/// TT, all four wheels driven, well under 3.5; all stop from 100 in 31 to 36 m; the 3.6
+/// TT, all four wheels driven, well under 3.5, the dual-clutch ones in S (D shifts as a
+/// converter automatic's does, early: much slower; user's decision); all stop from 100
+/// in 31 to 36 m; the 3.6
 /// and the R run out near 300 km/h (the R's 9000 rpm in seventh), the TT past 330
 /// (faster than its kind's 330: its drag would have to be far over the body's).
 #[test]
@@ -2082,10 +2093,19 @@ fn the_shrike_goes_and_stops_in_its_time() {
     ];
     for (trim, go, tops) in limits {
         let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
-        let hundred = time_to_hundred(setup());
+        let dual = setup().engine.automatic.is_some();
+        let hundred = time_to_hundred_in(setup(), dual);
         let stop = stopping_distance(setup());
         let top = top_speed(setup());
-        println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+        let d = dual.then(|| time_to_hundred(setup()));
+        println!(
+            "{trim}: 0-100 in {hundred:.1} s (in D {d:.1?}), 100-0 in {stop:.1} m, top speed \
+             {top:.0} km/h"
+        );
+        assert!(
+            d.is_none_or(|d| (hundred..10.0).contains(&d)),
+            "{trim}: D {d:?}"
+        );
         assert!(go.contains(&hundred), "{trim}: {hundred} s");
         assert!((30.0..37.0).contains(&stop), "{trim}: {stop} m");
         assert!(tops.contains(&top), "{trim}: {top} km/h");

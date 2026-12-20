@@ -129,8 +129,9 @@ How the drivetrain takes these is in "Cars"; here is what the input side must kn
   reset, the rescue, a round's start or end, a car built anew), the gate the lever is
   still in counts as neutral until the lever moves (`Drivetrain::parked`, `lever`), or
   the car goes straight back into gear. These are snapshot fields.
-- An automatic gearbox: shift up and down move its lever (up: P → R → N → D → S, user's
-  decision); the gates and the clutch pedal do nothing. `Drivetrain::automatic`
+- An automatic gearbox: shift up and down move its lever (up: P → R → N → D → S → M,
+  user's decision), in M they shift gears (down in first back to S); the gates and the
+  clutch pedal do nothing. `Drivetrain::automatic`
   (rpm-based shifting on a manual) is only for the test drivers and the AI.
 - Parking brake, no hill hold (`car::parking_brake_rule`): pressed while on, it comes
   off; pressed standing (under `PARKING_SPEED`), it goes on; pressed while driving it

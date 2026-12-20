@@ -24,7 +24,7 @@ use super::engine::{Engine, EngineBuild};
 
 mod automatic;
 mod dual_clutch;
-pub use automatic::{BRAKING, Selector, converter};
+pub use automatic::{BRAKING, Selector, converter, sport_points};
 pub use dual_clutch::HOT as DUAL_CLUTCH_HOT;
 
 /// Engine speed to rpm.
@@ -818,16 +818,21 @@ impl Drivetrain {
     /// A manual shift `steps` gears up (or down if negative), within R..=top gear.
     /// Reverse only engages when the car is (nearly) stopped (`speed` in m/s), and
     /// downshifts that would over-rev the engine are refused. An automatic's lever moves
-    /// instead (`move_lever`).
-    pub fn shift_by(&mut self, engine: &EngineSetup, steps: i8, wheel_omega: f32, speed: f32) {
+    /// instead (`move_lever`), in M its gears (`manual_shift`): says whether the lever
+    /// refused to move (P or R while rolling; never for a manual gearbox).
+    pub fn shift_by(
+        &mut self,
+        engine: &EngineSetup,
+        steps: i8,
+        wheel_omega: f32,
+        speed: f32,
+    ) -> bool {
         if engine.automatic.is_some() {
-            // A dual-clutch gearbox's M: the gears.
             if self.selector == Selector::Manual {
                 self.manual_shift(engine, steps, wheel_omega);
-            } else {
-                self.move_lever(engine, steps, speed, wheel_omega);
+                return false;
             }
-            return;
+            return self.move_lever(engine, steps, speed, wheel_omega);
         }
         let gear = self.selected_gear();
         let target = (gear + steps).clamp(-1, engine.top_gear());
@@ -835,6 +840,7 @@ impl Drivetrain {
         if target != gear && !over_rev && (target >= 0 || speed.abs() < REVERSE_SPEED) {
             self.shift_to(engine, target);
         }
+        false
     }
 
     /// An H-shifter's lever in `gate` (0 between gates): the gear follows the lever. With a

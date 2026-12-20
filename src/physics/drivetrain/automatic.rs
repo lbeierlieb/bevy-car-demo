@@ -1,6 +1,7 @@
 //! An automatic gearbox: a torque converter between the engine and the gears, a lock-up
 //! clutch across it, gears shifted clutch to clutch without a break in the drive, and a
-//! lever with P, R, N, D and S that the shift controls move.
+//! lever with P, R, N, D, S and M that the shift controls move. The lever, the controller
+//! and M are a dual-clutch gearbox's too (`dual_clutch.rs`), at the same shift points.
 //!
 //! The converter's impeller loads the engine by (engine rpm / capacity)² while the turbine
 //! (turned by the wheels through the gear) is well behind it, less as it catches up, and
@@ -14,14 +15,20 @@
 //! (the driven wheels' speed times the ratio) and the pedal: up where the engine passes a
 //! pedal-dependent speed, as long as the next gear lands above where it would shift down
 //! again (so a steady speed and pedal never make it hunt); down below that, to the
-//! nearest gear that lands above it.
+//! nearest gear that lands above it. D shifts early and calmly, kicking down past
+//! `KICKDOWN`; S keeps the engine between a down and an up point that rise with the
+//! pedal, holding its gear for a while after a lift (`LIFT_HOLD`).
+//!
+//! In M the driver picks the gear with shift up and down (`manual_shift`): it holds it to
+//! the limiter and shifts down by itself only where the engine would stall; down in
+//! first puts the lever back in S. A converter's lock-up closes there from second gear.
 
 use super::*;
 use crate::maths;
 
-/// The lever's positions, from the front: P, R, N, D, S, and M on a dual-clutch gearbox.
-/// Shift up moves it one towards S (M), shift down one towards P (user's decision: up is
-/// like pulling a console lever back); in M they shift gears (`dual_clutch.rs`).
+/// The lever's positions, from the front: P, R, N, D, S and M. Shift up moves it one
+/// towards M, shift down one towards P (user's decision: up is like pulling a console
+/// lever back); in M they shift gears instead (`manual_shift`), down in first back to S.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Selector {
     Park,
@@ -116,12 +123,18 @@ const KICK_BACK: f32 = 0.1;
 const CRUISE: f32 = 0.3;
 const D_KICK: f32 = 3000.0;
 /// S's: up from `S_UP` with the pedal barely pressed to `S_REDLINE` under the redline
-/// floored; down below `S_DOWN.0` to the share `S_DOWN.1` of the redline as the driver
-/// asks for more (the pedal, plus `RATE_GAIN` of its rate a second pressing it further),
-/// into the lowest gear that keeps under `S_POWER.0` to `S_POWER.1` under the redline.
+/// floored; down below `S_SPAN` of the up point (at most `S_DOWN_MOST` of the redline)
+/// for what the driver asks (the pedal, plus `RATE_GAIN` of its rate a second pressing it
+/// further), into the lowest gear that keeps under `S_POWER.0` to `S_POWER.1` under the
+/// redline and `S_ROOM` under the up point for the pedal (`sport_points`). So S keeps the
+/// engine between its down and up points for the pedal: pressed again after a lift has
+/// taken it up the gears, it always comes down, and not so far that it shifts straight
+/// back up.
 const S_UP: f32 = 2500.0;
 const S_REDLINE: f32 = 300.0;
-const S_DOWN: (f32, f32) = (1500.0, 0.5);
+const S_SPAN: f32 = 0.6;
+const S_DOWN_MOST: f32 = 0.5;
+const S_ROOM: f32 = 400.0;
 const RATE_GAIN: f32 = 0.25;
 const S_POWER: (f32, f32) = (2500.0, 600.0);
 /// S holds its gear this long after a lift (s): lifting faster than `LIFT_RATE` a
@@ -137,6 +150,14 @@ const UP_LANDING: f32 = 250.0;
 const DOWN_LANDING: f32 = 150.0;
 /// Put into D or S at a speed, it takes the highest gear with the turbine above this.
 const ENGAGE_RPM: f32 = 1200.0;
+
+/// S's down and up points with the pedal at `pedal` (rpm: the turbine's under the first it
+/// shifts down, past the second up).
+pub fn sport_points(engine: &EngineSetup, pedal: f32) -> (f32, f32) {
+    let redline = engine.redline_rpm();
+    let up = S_UP + (redline - S_REDLINE - S_UP) * pedal.clamp(0.0, 1.0);
+    ((S_SPAN * up).min(S_DOWN_MOST * redline), up)
+}
 
 /// The torque converter with the engine at `we` and the turbine at `wt` (rad/s): the
 /// torque the impeller takes from the engine and the torque the turbine gives the gear
@@ -229,12 +250,7 @@ impl Drivetrain {
         speed: f32,
         wheel_omega: f32,
     ) -> bool {
-        // M only on a dual-clutch gearbox.
-        let last = if engine.automatic.is_some_and(|a| a.dual_clutch) {
-            5
-        } else {
-            4
-        };
+        let last = Selector::ALL.len() as i8 - 1;
         for _ in 0..steps.unsigned_abs() {
             let place = (self.selector.place() + steps.signum()).clamp(0, last);
             let next = Selector::ALL[place as usize];
@@ -299,6 +315,22 @@ impl Drivetrain {
                     self.engage(gear);
                 }
             }
+        }
+    }
+
+    /// In M: `steps` gears up (positive) or down, refusing a downshift that would over-rev;
+    /// down in first puts the lever back in S. The lever moving from S into M shifts no
+    /// gear.
+    pub(super) fn manual_shift(&mut self, engine: &EngineSetup, steps: i8, wheel_omega: f32) {
+        let gear = self.selected_gear();
+        if steps < 0 && gear <= 1 {
+            self.select(engine, Selector::Sport, wheel_omega);
+            return;
+        }
+        let target = (gear + steps).clamp(1, engine.top_gear());
+        let over_rev = engine.rpm_in(target, wheel_omega) > engine.redline_rpm();
+        if target != gear && !(steps < 0 && over_rev) {
+            self.powershift(engine, target);
         }
     }
 
@@ -512,11 +544,18 @@ impl Drivetrain {
             return false;
         }
         let sport = self.selector == Selector::Sport;
+        let manual = self.selector == Selector::Manual;
         let turbine = rpm_in(self.gear);
         let steady = self.pedal_rate.abs() < STEADY;
+        // M locks up as S does, from second gear.
+        let from = if manual {
+            2
+        } else {
+            LOCKUP_GEAR[usize::from(sport)]
+        };
         let lockup = turbine >= LOCKUP_RPM
-            && self.gear >= LOCKUP_GEAR[usize::from(sport)]
-            && pedal < LOCKUP_PEDAL[usize::from(sport)]
+            && self.gear >= from
+            && pedal < LOCKUP_PEDAL[usize::from(sport || manual)]
             && (steady || self.lockup > 0.0);
         if self.held {
             return self.gear >= 2 && turbine >= LOCKUP_RPM;
@@ -525,7 +564,7 @@ impl Drivetrain {
             return lockup;
         }
         // M: the driver's gears, down by itself only where the engine would stall.
-        if self.selector == Selector::Manual {
+        if manual {
             if turbine < D_DOWN.0 && self.gear > 1 {
                 self.powershift(engine, self.gear - 1);
             }
@@ -536,14 +575,8 @@ impl Drivetrain {
         let lerp = |(a, b): (f32, f32), t: f32| a + (b - a) * t.clamp(0.0, 1.0);
         let asked = (pedal + RATE_GAIN * self.pedal_rate.max(0.0)).min(1.0);
         let (up, down, asked_down) = if sport {
-            let up = lerp((S_UP, redline - S_REDLINE), pedal);
-            let down = |p| lerp((S_DOWN.0, S_DOWN.1 * redline), p);
-            (up, down(pedal), down(asked))
-        } else if engine.automatic.is_some_and(|a| a.dual_clutch) {
-            // A dual-clutch's D revs out floored (no converter to multiply the torque).
-            let up = lerp((D_UP.0, redline - S_REDLINE), pedal * pedal);
-            let down = lerp(D_DOWN, pedal);
-            (up, down, down)
+            let (down, up) = sport_points(engine, pedal);
+            (up, down, sport_points(engine, asked).0)
         } else {
             let up = lerp(D_UP, pedal).min(redline - S_REDLINE);
             let down = lerp(D_DOWN, pedal);
@@ -584,9 +617,11 @@ impl Drivetrain {
                 return false;
             }
         }
-        // S asked for more: down into the gear with the most power for the speed.
+        // S asked for more: down into the gear with the most power for the speed, as far
+        // as stays under the up point for the pedal as it is (or it shifts straight back
+        // up once the pedal stops moving).
         if sport && turbine < asked_down {
-            let most = lerp((S_POWER.0, redline - S_POWER.1), asked);
+            let most = lerp((S_POWER.0, redline - S_POWER.1), asked).min(up - S_ROOM);
             if let Some(gear) = (1..self.gear).find(|&g| rpm_in(g) <= most) {
                 self.powershift(engine, gear);
                 return false;

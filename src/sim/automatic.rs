@@ -1,6 +1,8 @@
 //! The automatic gearbox in a car (the Harlow's 10-speed): the converter's stall speed and
 //! creep, how quickly D and S pull against the manual, D's calm shift points, S's
-//! kickdown, P on a slope, the lever's refusals, no hunting, a drift in S.
+//! kickdown, P on a slope, the lever's refusals, no hunting, a drift in S; on both kinds
+//! (with the Shrike 3.6's dual-clutch), M's gears from the shift buttons and S coming down
+//! when pressed again after a lift.
 
 use crate::maths;
 use bevy::prelude::*;
@@ -347,6 +349,170 @@ fn a_car_started_afresh_idles_in_n_and_p() {
                 "{trim} in {selector:?}: {rpm} rpm, idle {idle}"
             );
             assert!(car.body.velocity.length() < 0.05, "{trim} in {selector:?}");
+        }
+    }
+}
+
+/// Both kinds of automatic: the Harlow V8's converter and the Shrike 3.6's two clutches.
+const KINDS: [&str; 2] = ["harlow.5-0-auto", "shrike.3-6"];
+
+/// A step of `car` driven through the driver's input as a player's car is (`Car::drive`):
+/// the pedals, straight on along `ahead`, and `press` pressed once.
+fn drive_step(
+    car: &mut Car,
+    terrain: &Terrain,
+    (throttle, brake): (f32, f32),
+    press: Option<crate::car::Button>,
+    ahead: f32,
+) {
+    let mut input = crate::car::DriverInput::for_car(car);
+    input.throttle = throttle;
+    input.brake = brake;
+    input.steer = crate::sim::steer_straight(car, ahead);
+    input.traction_control = true;
+    input.abs = true;
+    if let Some(button) = press {
+        input = input.pressing(button, 1);
+    }
+    car.drive(&input, DT);
+    step_car(car, terrain, DT);
+}
+
+/// M on both kinds, through the shift buttons: up from S in fourth puts the lever in M
+/// still in fourth (the lever's move shifts nothing), there up and down shift gears (a
+/// downshift that would over-rev refused); held floored it keeps its gear on the limiter;
+/// braking to a stop it comes down by itself (only where the engine would stall); down
+/// in first goes back to S.
+#[test]
+fn m_shifts_the_gears_from_the_shift_buttons() {
+    use crate::car::Button::{ShiftDown, ShiftUp};
+    for trim in KINDS {
+        let (mut car, terrain) = standing(trim, Selector::Sport);
+        let ahead = crate::car::heading(car.body.rotation);
+        let label = |car: &Car| car.drivetrain.gear_label(&car.setup.engine);
+        let gear = |car: &Car| car.drivetrain.selected_gear();
+        let redline = car.setup.engine.redline_rpm();
+        let mut time = 0.0;
+        while gear(&car) < 4 && time < 30.0 {
+            drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+            time += DT;
+        }
+        assert_eq!(label(&car), "S4", "{trim}");
+        drive_step(&mut car, &terrain, (1.0, 0.0), Some(ShiftUp), ahead);
+        assert_eq!(car.drivetrain.selector(), Selector::Manual, "{trim}");
+        assert_eq!(label(&car), "M4", "{trim}");
+        for _ in 0..60 {
+            drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+        }
+        drive_step(&mut car, &terrain, (1.0, 0.0), Some(ShiftUp), ahead);
+        assert_eq!(label(&car), "M5", "{trim}");
+        for _ in 0..60 {
+            drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+        }
+        drive_step(&mut car, &terrain, (1.0, 0.0), Some(ShiftDown), ahead);
+        assert_eq!(label(&car), "M4", "{trim}");
+        for _ in 0..60 {
+            drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+        }
+        // Third would over-rev now (fourth went in near the redline in third).
+        drive_step(&mut car, &terrain, (1.0, 0.0), Some(ShiftDown), ahead);
+        assert_eq!(
+            label(&car),
+            "M4",
+            "{trim}: third at {:.0} km/h",
+            car.forward_speed() * 3.6
+        );
+        // Floored in fourth it runs to the limiter and stays in fourth.
+        let mut highest = 0.0f32;
+        for _ in 0..(8.0 / DT) as usize {
+            drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+            assert_eq!(gear(&car), 4, "{trim}");
+            highest = highest.max(car.drivetrain.rpm);
+        }
+        println!(
+            "{trim}: M4 up to {highest:.0} rpm at {:.0} km/h",
+            car.forward_speed() * 3.6
+        );
+        assert!(highest > redline - 200.0, "{trim}: up to {highest} rpm");
+        // Braking to a stop: down by itself, never up, and the engine runs on.
+        let mut last = gear(&car);
+        for _ in 0..(12.0 / DT) as usize {
+            drive_step(&mut car, &terrain, (0.0, 1.0), None, ahead);
+            assert!(gear(&car) <= last, "{trim}");
+            last = gear(&car);
+        }
+        assert!(car.forward_speed().abs() < 0.1, "{trim}");
+        assert!(car.drivetrain.running, "{trim}");
+        assert_eq!(label(&car), "M1", "{trim}");
+        drive_step(&mut car, &terrain, (0.0, 1.0), Some(ShiftDown), ahead);
+        assert_eq!(label(&car), "S1", "{trim}");
+        // And on from S as before: D, N.
+        drive_step(&mut car, &terrain, (0.0, 1.0), Some(ShiftDown), ahead);
+        assert_eq!(label(&car), "D1", "{trim}");
+    }
+}
+
+/// Pressed again after a lift has taken S up the gears, on both kinds, quickly or slowly
+/// pressed: it comes down within a second and a half into S's range for the pedal
+/// (`sport_points`) and pulls there, not shifting back up for 2 s (it stayed up pressed
+/// slowly to a quarter of the pedal; pressed quickly it came down for the pedal's rate
+/// and went straight back up once the pedal stopped).
+#[test]
+fn s_comes_down_when_pressed_again_after_a_lift() {
+    for trim in KINDS {
+        for (pedal, ramp) in [(0.25, 1.0), (0.4, 0.5), (0.5, 0.0), (0.7, 0.0)] {
+            let (mut car, terrain) = standing(trim, Selector::Sport);
+            let ahead = crate::car::heading(car.body.rotation);
+            let top = car.setup.engine.top_gear();
+            let mut time = 0.0;
+            while car.forward_speed() < 170.0 / 3.6 && time < 30.0 {
+                drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
+                time += DT;
+            }
+            for _ in 0..(10.0 / DT) as usize {
+                drive_step(&mut car, &terrain, (0.0, 0.0), None, ahead);
+            }
+            let lifted = car.drivetrain.selected_gear();
+            assert!(lifted >= top - 1, "{trim}: S{lifted} after the lift");
+            let (mut lowest, mut down_at, mut up_at) = (lifted, None, None);
+            let speed = car.forward_speed();
+            for step in 0..(4.0 / DT) as usize {
+                let t = step as f32 * DT;
+                let pressed = if ramp > 0.0 {
+                    pedal * (t / ramp).min(1.0)
+                } else {
+                    pedal
+                };
+                let before = car.drivetrain.selected_gear();
+                drive_step(&mut car, &terrain, (pressed, 0.0), None, ahead);
+                let now = car.drivetrain.selected_gear();
+                if now < before {
+                    lowest = now;
+                    down_at = Some(t);
+                }
+                if now > before && up_at.is_none() {
+                    up_at = Some(t);
+                }
+            }
+            let gained = (car.forward_speed() - speed) * 3.6;
+            let rpm = super::dual_clutch::turbine(&car);
+            let (down, up) = crate::physics::drivetrain::sport_points(&car.setup.engine, pedal);
+            println!(
+                "{trim} at {pedal}: S{lifted} down to S{lowest} at {down_at:.2?} s, up at \
+                 {up_at:.2?} s; {gained:.1} km/h gained in 4 s, at {rpm:.0} rpm in \
+                 {down:.0}..{up:.0}"
+            );
+            let down_at = down_at.unwrap_or(f32::INFINITY);
+            assert!(lowest < lifted && down_at < 1.5, "{trim} at {pedal}");
+            assert!(
+                up_at.is_none_or(|up| up > down_at + 2.0),
+                "{trim} at {pedal}"
+            );
+            assert!(
+                (down..up + 100.0).contains(&rpm),
+                "{trim} at {pedal}: {rpm} rpm"
+            );
+            assert!(gained > 0.0, "{trim} at {pedal}");
         }
     }
 }

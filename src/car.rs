@@ -2097,10 +2097,11 @@ impl Car {
         let shares = setup.engine.drive.shares();
         let wheel_omega = (0..4).map(|i| shares[i] * corners[i].omega).sum();
         let refused = if setup.engine.automatic.is_some() {
-            // An automatic's lever: shift up and down move it (an H-shifter's gates do
-            // nothing; its sequential buttons and the paddles are shift up and down).
+            // An automatic's lever: shift up and down move it, in M they shift gears (an
+            // H-shifter's gates do nothing; its sequential buttons and the paddles are
+            // shift up and down).
             drivetrain.grinding = None;
-            shift != 0 && drivetrain.move_lever(&setup.engine, shift, speed, wheel_omega)
+            shift != 0 && drivetrain.shift_by(&setup.engine, shift, wheel_omega, speed)
         } else {
             if let Some(gate) = input.shifter {
                 drivetrain.select_gate(&setup.engine, gate, speed, wheel_omega);

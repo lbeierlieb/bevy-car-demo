@@ -10,6 +10,12 @@ limitation is left in; delete it when it's done.
 Picked by Claude while the user was away; true now and described in the notes, but not
 settled with the user.
 
+- Automatics' S and M (Claude's choices): S's down point is `S_SPAN` of its up point
+  for the pedal (at most `S_DOWN_MOST` of the redline, as floored before), and a
+  downshift for more stays `S_ROOM` under the up point; M on a converter locks up from
+  second gear by S's pedal rules; the Shrike's 0-100 target is timed in S (D took the
+  3.6 7.7 s, the R 6.5, the TT 4.1); "Automatic gearboxes" in "Cars".
+
 - Bindings by mode (Claude's choices): a Menus binding works outside a menu only where
   its input does nothing else; the open map's arrows stay fixed keys like the menus';
   back (Esc) still closes the map; an old `wheel.cfg`'s menu button also gets Close menu
@@ -541,8 +547,10 @@ Cars and handling:
 - Brakes: the Corwin's drums fade like the other brakes ("Parts with physics").
 - Cars: axle tramp doesn't emerge from the live axle's leaf wind-up (`LEAF_WINDUP`); the
   live axle is drawn as arms (`visuals.rs`) ("Cars").
-- Automatic gearbox: no manual mode in S, no high-stall converters, no transmission
-  temperature, no launch control or line lock; only the Harlow and the Corwin have one;
+- Automatic gearbox: no high-stall converters, no transmission temperature, no launch
+  control or line lock on a converter; only the Harlow and the Corwin have one; S could
+  hold its gear off the pedal for longer than `LIFT_HOLD` (it climbs to the top coasting);
+  AI drivers and drag racers keep dual-clutch cars in D, now much slower than S;
   one converter for both Harlows stalls the D23T too low off boost ("Cars").
 - Dog boxes: worn dogs never jump out of gear ("Cars", dog boxes).
 - Drive shafts: `SHAFT_WEAR` isn't tuned to the pedal clutch (a clutch dump wears them

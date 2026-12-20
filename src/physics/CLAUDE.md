@@ -228,8 +228,14 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     ignition, with a hint. Tests: `sim/shifting.rs`.
 - **Automatic gearboxes** (`drivetrain/automatic.rs`; `Gearbox::automatic`,
   `EngineSetup::automatic`; numbers: the reference's "Automatic gearbox: measured").
-  - The lever (`Selector`, `Drivetrain::selector`): shift up moves it P → R → N → D → S,
-    shift down back (user's decision). N by default: `Drivetrain::new` and `neutral`
+  - The lever (`Selector`, `Drivetrain::selector`): shift up moves it P → R → N → D → S
+    → M, shift down back (user's decision). In M shift up and down change gears instead
+    (`manual_shift`, through `shift_by`, which `Car::drive` calls for every gearbox:
+    never `move_lever` straight from the input, or M's presses move the lever); down in
+    first goes back to S (user's decision). M holds its gear to the limiter and shifts
+    down by itself only near a stall; a converter's lock-up closes there from second
+    gear (Claude's choice). No help text or hint mentions the automatics (user's
+    decision: the starter car is a manual). N by default: `Drivetrain::new` and `neutral`
     (every teleport) put it there (user's decision). `move_lever` refuses P and R while
     rolling (`ReverseRefused`). The starter only cranks in P or N. An H-shifter's gates do
     nothing.
@@ -240,17 +246,23 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     implicitly (explicitly a spinning wheel chattered and broke the prop shaft). Manuals
     have 0 and must stay bit-identical to having none.
   - The controller shifts up only if the gear lands `UP_LANDING` above its own down
-    point: that is what stops hunting.
+    point: that is what stops hunting. S keeps the engine between `sport_points` for
+    the pedal: its down point rises with the up point, so pressed again after a lift
+    has taken it up the gears it comes down; and the gear it comes down into stays
+    `S_ROOM` under the up point for the pedal as it is (the driver's ask counts the
+    pedal's rate too, which fades: a lower gear then shifted straight back up).
 - **Dual-clutch gearboxes** (`Automatic::dual_clutch`, `drivetrain/dual_clutch.rs`;
-  the Shrike's): the automatic's lever, controller and shifts without the converter, so
+  the Shrike's): the automatic's lever, controller, shift points and M without the
+  converter (user's decision: D and S exactly as a converter's; D floored shifts early,
+  so a Shrike is much slower in D than in S), so
   everything that asks `EngineSetup::automatic` treats one as an automatic (the lever,
   the starter in P or N, traffic, the AI). Its clutch bites by the pedal pulling away
   and creeps off the brake; slipping it never passes more than the engine makes and a
   little (`limit`: a clutch dump's spike broke the rear shafts and, matching a
-  downshift's revs, locked a rear wheel braking). D floored revs out (a converter's D
-  shifts early). M past S on the lever (dual-clutch only) shifts by up and down. Launch
+  downshift's revs, locked a rear wheel braking). Launch
   control: standing, braking, the pedal floored. `clutch_heat` (state) and
-  `clutch_wear` as a manual's. Tests: `sim/dual_clutch.rs`.
+  `clutch_wear` as a manual's. Tests: `sim/dual_clutch.rs`; M and S after a lift on both
+  kinds: `sim/automatic.rs`, M over the net: `net/tests/authority.rs`.
 - **Dog boxes** (`Gearbox::dogs`): any forward gear goes in without the clutch (reverse
   still wants it), so a gear put in standing with the pedal up stalls the engine. Up a
   gear the ECU cuts the ignition (`Drivetrain::spark_cut`, state). A gear always goes in;

@@ -17,13 +17,8 @@
 //! The clutches heat up slipping and cool in the gearbox's oil (`clutch_heat`); hot, the
 //! gearbox protects them, pulling away from lower down (`HOT`), and they wear faster.
 //!
-//! D floored shifts up near the redline as S does (a converter's D shifts early, the
-//! converter's torque multiplication making up for it): its up point rises with the
-//! square of the pedal (`controller`).
-//!
-//! M (manual) is past S on the lever: there up and down shift gears (a downshift that
-//! would over-rev is refused, down in first goes back to S); it shifts down by itself only
-//! where the engine would stall.
+//! D, S and M shift as a converter automatic's do, at the same points (`controller`,
+//! `manual_shift`).
 
 use super::*;
 
@@ -161,20 +156,5 @@ impl Drivetrain {
         let hot = 1.0 + (self.clutch_heat - HOT).max(0.0) / HOT;
         let life = CLUTCH_LIFE * engine.clutch_torque;
         self.clutch_wear = (self.clutch_wear + work * hot / life).min(1.0);
-    }
-
-    /// In M: `steps` gears up (positive) or down, refusing a downshift that would over-rev;
-    /// down in first puts the lever back in S.
-    pub(super) fn manual_shift(&mut self, engine: &EngineSetup, steps: i8, wheel_omega: f32) {
-        let gear = self.selected_gear();
-        if steps < 0 && gear <= 1 {
-            self.select(engine, Selector::Sport, wheel_omega);
-            return;
-        }
-        let target = (gear + steps).clamp(1, engine.top_gear());
-        let over_rev = engine.rpm_in(target, wheel_omega) > engine.redline_rpm();
-        if target != gear && !(steps < 0 && over_rev) {
-            self.powershift(engine, target);
-        }
     }
 }

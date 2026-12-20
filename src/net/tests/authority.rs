@@ -1119,3 +1119,76 @@ fn a_car_driven_into_the_train_stops_here_and_on_the_server() {
     assert!(compared >= 5, "{compared} compared");
     assert_eq!(corrected, 0, "the server's copy went its own way");
 }
+
+/// An automatic's lever and M's gears from the shift buttons, here and on the server
+/// alike (each press once, never lost or doubled in the prediction's replays): in a
+/// dual-clutch Shrike, up twice from N to S, floored to fourth, up into M (still fourth),
+/// up to fifth, down to fourth.
+#[test]
+fn m_shifts_gears_on_the_server_as_in_the_game() {
+    use crate::physics::drivetrain::Selector;
+    use crate::spec::CarSpec;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let shrike = CarSetup::of_trim(&crate::catalogue::builtin(), "shrike.3-6").unwrap();
+    let spec = Box::new(CarSpec::of(&shrike));
+    (anna.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::PutSpec { spec });
+    run(&mut [&mut server, &mut anna], 60);
+    assert!(car(&mut anna).setup.engine.automatic.is_some());
+    let set = |anna: &mut App, throttle: f32, up: bool, down: bool| {
+        let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(throttle);
+        wheel.steer = Some(0.0);
+        wheel.shift_up = up;
+        wheel.shift_down = down;
+    };
+    let label = |app: &mut App| {
+        let car = car(app);
+        car.drivetrain.gear_label(&car.setup.engine)
+    };
+    let theirs = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        (peers.iter(server.world()))
+            .find(|peer| peer.name.as_deref() == Some("Anna"))
+            .and_then(|peer| {
+                let car = peer.shadow.car()?;
+                Some(car.drivetrain.gear_label(&car.setup.engine))
+            })
+    };
+    // A press: one frame down, then a few up.
+    let press = |all: &mut [&mut App; 2], throttle: f32, up: bool| {
+        set(all[1], throttle, up, !up);
+        run(all, 1);
+        set(all[1], throttle, false, false);
+        run(all, 30);
+    };
+    let mut all = [&mut server, &mut anna];
+    press(&mut all, 0.0, true);
+    press(&mut all, 0.0, true);
+    assert_eq!(car(all[1]).drivetrain.selector(), Selector::Sport);
+    set(all[1], 1.0, false, false);
+    for _ in 0..1200 {
+        run(&mut all, 1);
+        if car(all[1]).drivetrain.selected_gear() == 4 {
+            break;
+        }
+    }
+    assert_eq!(label(all[1]), "S4");
+    press(&mut all, 1.0, true);
+    assert_eq!(label(all[1]), "M4");
+    press(&mut all, 1.0, true);
+    assert_eq!(label(all[1]), "M5");
+    press(&mut all, 1.0, false);
+    assert_eq!(label(all[1]), "M4");
+    set(all[1], 0.3, false, false);
+    run(&mut all, 60);
+    assert_eq!(label(all[1]), "M4");
+    assert_eq!(theirs(all[0]).as_deref(), Some("M4"));
+    let prediction = all[1].world().resource::<crate::net::predict::Prediction>();
+    let (corrected, compared) = prediction.corrections();
+    println!("{corrected} of {compared} of the server's states corrected Anna's car");
+    assert!(compared >= 10, "{compared} compared");
+    assert_eq!(corrected, 0, "the server's copy went its own way");
+}
