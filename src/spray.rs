@@ -79,6 +79,27 @@ const WET_DROPS: f32 = 0.4;
 
 pub struct SprayPlugin;
 
+/// Smoke from somewhere else than a wheel this frame (the quick travel rocket's,
+/// `travel::show`): pushed before `emit`, which takes it up as the tires' (the particles
+/// setting's rate and limits) and clears it.
+#[derive(Resource, Default)]
+pub struct Plumes(pub Vec<Plume>);
+
+/// Puffs coming from `at` (spread round it, m) at `rate` a second, moving at `velocity`
+/// (m/s), each living `life` (s), growing between `size`'s (m), in `color` (linear, with
+/// opacity), rising by `lift` (m/s²).
+#[derive(Clone, Copy, Debug)]
+pub struct Plume {
+    pub at: Vec3,
+    pub velocity: Vec3,
+    pub spread: f32,
+    pub rate: f32,
+    pub life: f32,
+    pub size: (f32, f32),
+    pub color: [f32; 4],
+    pub lift: f32,
+}
+
 impl Plugin for SprayPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "shot")]
@@ -86,6 +107,7 @@ impl Plugin for SprayPlugin {
         bevy::asset::embedded_asset!(app, "shaders/puffs.wesl");
         app.add_plugins(MaterialPlugin::<PuffMaterial>::default())
             .init_resource::<Spray>()
+            .init_resource::<Plumes>()
             .init_resource::<Wheels>()
             .add_systems(Startup, setup)
             .add_systems(
@@ -622,6 +644,7 @@ fn emit(
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut spray: ResMut<Spray>,
+    mut plumes: ResMut<Plumes>,
     wheels: Res<Wheels>,
     wet: Option<Res<crate::weather::look::Wet>>,
     cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
@@ -645,6 +668,7 @@ fn emit(
     for track in spray.tracks.values_mut() {
         track.seen = false;
     }
+    let plumes = std::mem::take(&mut plumes.0);
     let (Some(_), Ok(_)) = (terrain, cameras.single()) else {
         spray.tracks.clear();
         return;
@@ -658,6 +682,36 @@ fn emit(
         Particles::Low => (MOST[0], LOW_RATE),
         Particles::High => (MOST[1], 1.0),
     };
+    for plume in plumes {
+        let owed = plume.rate * scale * dt + spray.dice.random();
+        for _ in 0..owed as usize {
+            if spray.particles.len() >= most {
+                break;
+            }
+            let at = plume.at + spray.around(plume.spread);
+            let velocity = plume.velocity + spray.around(plume.spread * 0.8);
+            let (angle, turn, rank) = (
+                spray.dice.random() * TAU,
+                spray.dice.signed() * 0.6,
+                spray.dice.random(),
+            );
+            spray.particles.push(Particle {
+                shape: Shape::Puff,
+                position: at,
+                velocity,
+                color: plume.color,
+                age: 0.0,
+                life: plume.life * (0.8 + 0.4 * spray.dice.random()),
+                size: plume.size,
+                angle,
+                turn,
+                drag: 0.8,
+                lift: plume.lift,
+                floor: f32::NEG_INFINITY,
+                rank,
+            });
+        }
+    }
     for (entity, .., wade) in &cars {
         let Some(wheels) = wheels.cars.get(&entity) else {
             continue;

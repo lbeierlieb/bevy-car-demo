@@ -47,6 +47,7 @@ pub use list::{
     start_spot,
 };
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
@@ -197,7 +198,7 @@ fn labels(
     mut contexts: EguiContexts,
     events: Res<Events>,
     terrain: Res<Terrain>,
-    cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+    cameras: Query<(&Camera, &GlobalTransform, &RenderLayers), With<ChaseCamera>>,
 ) -> Result {
     if events.list.is_empty() {
         return Ok(());

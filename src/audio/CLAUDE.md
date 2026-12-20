@@ -19,7 +19,9 @@ by ear, and levels are measured from renders (see "Listening offline").
   since `Motion` has no slip.
   Heard from every car, ours and others', nothing sent for them: water
   (`audio/water.rs`, from `wading::Wade`), helicopters (`audio/heli.rs`, every `Heli` on
-  screen), tires bursting (`audio/flats.rs`, from `Motion`'s wheels' `flat`) and horns
+  screen), quick travel's rockets (`audio/rocket.rs`, every `travel::show::Rocket`: the roar, the
+  retros, the petals' motors, the chute's pop), tires bursting (`audio/flats.rs`, from
+  `Motion`'s wheels' `flat`) and horns
   (`audio/horns.rs`, from `Motion::lamps.horn`, the kind `items::Horn::of` the car's
   `Looks`; a rig honking is a lorry, heard as its air horn, `horns::Kind::Lorry`, no
   part in the catalogue). The sting (`audio/sting.rs`): a car newly tinted by an event's round

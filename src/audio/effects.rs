@@ -28,6 +28,7 @@
 //! - **Horns**: every car honking around, ours too (`horns`).
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
 //! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
+//! - **Rockets**: quick travel's, roaring, firing retros, popping their chutes (`rocket`).
 //! - **The wind's rush**: the air past our car, growing with speed (`rush`).
 //! - **Tyres hissing** on a wet road: ours, with the speed and the wetness (`hiss`).
 //!
@@ -239,6 +240,8 @@ pub(super) struct Cues {
     water: super::water::Cues,
     /// The helicopters around.
     heli: super::heli::Cues,
+    /// The quick travel rockets around.
+    rocket: super::rocket::Cues,
     /// Tires bursting, our flats flapping.
     flats: super::flats::Cues,
     /// The horns honking around.
@@ -253,7 +256,7 @@ pub(super) struct Cues {
 
 super::mixer::words!(Cues:
     squeal, grind, call, crash, scrape, relay, starter, volume, water, heli, flats, horns,
-    stings, rush, hiss
+    stings, rush, hiss, rocket
 );
 
 impl Cues {
@@ -350,6 +353,10 @@ impl Effects {
         &self.cues.heli
     }
 
+    pub(super) fn rocket(&self) -> &super::rocket::Cues {
+        &self.cues.rocket
+    }
+
     pub(super) fn water(&self) -> &super::water::Cues {
         &self.cues.water
     }
@@ -389,6 +396,7 @@ pub(super) fn build(app: &mut App) {
             relay,
             super::water::cue,
             super::heli::cue,
+            super::rocket::cue,
             super::flats::cue,
             super::horns::cue,
             super::sting::cue,
@@ -825,6 +833,7 @@ pub(super) struct EffectsVoice {
     relay: Relay,
     water: super::water::WaterVoice,
     heli: super::heli::HeliVoice,
+    rocket: super::rocket::RocketVoice,
     flats: super::flats::FlatsVoice,
     horns: super::horns::HornsVoice,
     sting: super::sting::StingVoice,
@@ -942,6 +951,7 @@ impl EffectsVoice {
             water: super::water::WaterVoice::new(&cues.water),
             relay: Relay::new(cues.relay.load(Ordering::Relaxed)),
             heli: super::heli::HeliVoice::new(),
+            rocket: super::rocket::RocketVoice::new(),
             flats: super::flats::FlatsVoice::new(&cues.flats),
             horns: super::horns::HornsVoice::new(),
             sting: super::sting::StingVoice::new(&cues.stings),
@@ -1272,6 +1282,9 @@ impl EffectsVoice {
         let (heli_left, heli_right) = self.heli.frame(&self.cues.heli);
         left += heli_left;
         right += heli_right;
+        let (rocket_left, rocket_right) = self.rocket.frame(&self.cues.rocket);
+        left += rocket_left;
+        right += rocket_right;
         let (flats_left, flats_right) = self.flats.frame(&self.cues.flats);
         left += flats_left;
         right += flats_right;

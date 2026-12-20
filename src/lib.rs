@@ -244,7 +244,7 @@ impl Plugin for CorePlugin {
             looks::LooksPlugin,
             net::ClientPlugin,
             visuals::VisualsPlugin,
-            heli::HeliPlugin,
+            (heli::HeliPlugin, travel::TravelPlugin),
             (cockpit::CockpitPlugin, mirrors::MirrorsPlugin),
             camera::CameraPlugin,
             ui::UiPlugin,
@@ -278,8 +278,13 @@ fn setup(mut commands: Commands) {
         camera::ChaseCamera::default(),
         fog(),
         bevy::camera::ShadowLodOrigin,
-        bevy::camera::visibility::RenderLayers::from_layers(&[0, mirrors::MAIN_ONLY]),
+        main_layers(),
     ));
+}
+
+/// What the main camera sees (but above a quick travel's clouds, `travel::clouds`).
+pub fn main_layers() -> bevy::camera::visibility::RenderLayers {
+    bevy::camera::visibility::RenderLayers::from_layers(&[0, mirrors::MAIN_ONLY])
 }
 
 /// The sun, with shadows near the camera (the high setting's, until the graphics
@@ -292,7 +297,12 @@ pub fn spawn_sun(commands: &mut Commands) {
             shadow_maps_enabled: true,
             ..default()
         },
-        bevy::camera::visibility::RenderLayers::from_layers(&[0, scenery::SHADOW_LAYER]),
+        // (Above a quick travel's clouds too.)
+        bevy::camera::visibility::RenderLayers::from_layers(&[
+            0,
+            scenery::SHADOW_LAYER,
+            travel::show::ALOFT,
+        ]),
         Transform::from_translation(sky::SUN).looking_at(Vec3::ZERO, Vec3::Y),
         graphics::cascades(graphics::Shadows::High),
     ));

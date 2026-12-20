@@ -2209,63 +2209,70 @@ fn send(
         let mut states = Vec::new();
         let mut messages = Vec::new();
         let mut near = HashSet::new();
-        for x in cx - reach..=cx + reach {
-            for z in cz - reach..=cz + reach {
-                for &i in grid.get(&(x, z)).into_iter().flatten() {
-                    let car = &cars[i];
-                    let distance = car.state.position.distance(own_position);
-                    let ours = car.id == peer.car;
-                    if (ours && !taken) || car.realm != realm || distance > NEAR {
-                        continue;
-                    }
-                    near.insert(car.id);
-                    let told = peer.told.entry(car.id).or_insert(Told {
-                        revision: 0,
-                        tag: None,
-                        tint: None,
-                        due: 0.0,
-                    });
-                    if told.revision != car.revision {
-                        told.revision = car.revision;
-                        messages.push(match car.looks.get() {
-                            Ok(looks) => ToClient::Looks {
-                                car: car.id,
-                                looks: Box::new(looks.clone()),
-                            },
-                            Err(rig) => ToClient::Rig {
-                                car: car.id,
-                                rig: Box::new(rig.clone()),
-                            },
-                        });
-                    }
-                    let tag = if ours { None } else { car.tag.clone() };
-                    if told.tag != tag {
-                        told.tag.clone_from(&tag);
-                        messages.push(ToClient::Tag { car: car.id, tag });
-                    }
-                    // (Our own car's tint is told whether it's near or not, below.)
-                    if !ours && told.tint != car.tint {
-                        told.tint = car.tint;
-                        messages.push(ToClient::Tint {
-                            car: car.id,
-                            tint: car.tint,
-                        });
-                    }
-                    if now >= told.due {
-                        states.push((car.id, car.state));
-                        told.due = due_after(distance);
-                        // What their game will have of it for their wakes.
-                        let hull = match car.looks.get() {
-                            Ok(looks) => looks.hull,
-                            Err(rig) => rig.hull,
-                        };
-                        if !ours
-                            && peer.bot.is_none()
-                            && let Some(sent) = car.sent.get_or_init(|| car.state.as_sent())
-                        {
-                            peer.wakes.keep(step, car.id, sent, Some(hull));
-                        }
-                    }
+        // (Their own car while we have it wherever it is: a quick travel's rocket flies
+        // it far from where their interest is.)
+        let far_own = (taken.then(|| cars.iter().position(|car| car.id == peer.car)))
+            .flatten()
+            .filter(|&i| {
+                let (x, z) = cell(cars[i].state.position);
+                (x - cx).abs() > reach || (z - cz).abs() > reach
+            });
+        let cells = (cx - reach..=cx + reach)
+            .flat_map(|x| (cz - reach..=cz + reach).map(move |z| (x, z)))
+            .flat_map(|key| grid.get(&key).into_iter().flatten().copied());
+        for i in cells.chain(far_own) {
+            let car = &cars[i];
+            let distance = car.state.position.distance(own_position);
+            let ours = car.id == peer.car;
+            if (ours && !taken) || car.realm != realm || (distance > NEAR && !ours) {
+                continue;
+            }
+            near.insert(car.id);
+            let told = peer.told.entry(car.id).or_insert(Told {
+                revision: 0,
+                tag: None,
+                tint: None,
+                due: 0.0,
+            });
+            if told.revision != car.revision {
+                told.revision = car.revision;
+                messages.push(match car.looks.get() {
+                    Ok(looks) => ToClient::Looks {
+                        car: car.id,
+                        looks: Box::new(looks.clone()),
+                    },
+                    Err(rig) => ToClient::Rig {
+                        car: car.id,
+                        rig: Box::new(rig.clone()),
+                    },
+                });
+            }
+            let tag = if ours { None } else { car.tag.clone() };
+            if told.tag != tag {
+                told.tag.clone_from(&tag);
+                messages.push(ToClient::Tag { car: car.id, tag });
+            }
+            // (Our own car's tint is told whether it's near or not, below.)
+            if !ours && told.tint != car.tint {
+                told.tint = car.tint;
+                messages.push(ToClient::Tint {
+                    car: car.id,
+                    tint: car.tint,
+                });
+            }
+            if now >= told.due {
+                states.push((car.id, car.state));
+                told.due = due_after(if ours { 0.0 } else { distance });
+                // What their game will have of it for their wakes.
+                let hull = match car.looks.get() {
+                    Ok(looks) => looks.hull,
+                    Err(rig) => rig.hull,
+                };
+                if !ours
+                    && peer.bot.is_none()
+                    && let Some(sent) = car.sent.get_or_init(|| car.state.as_sent())
+                {
+                    peer.wakes.keep(step, car.id, sent, Some(hull));
                 }
             }
         }

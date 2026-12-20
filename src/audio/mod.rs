@@ -55,6 +55,7 @@ mod mixer;
 mod output;
 mod paths;
 mod placing;
+mod rocket;
 mod rush;
 pub(crate) mod sting;
 mod water;
@@ -1778,6 +1779,9 @@ fn placed(distance: f32, closing: f32) -> (f32, f32, f32) {
     )
 }
 
+/// How much of a car's engine is heard while it's shut in a quick travel's rocket.
+const SHUT_IN: f32 = 0.08;
+
 /// The engines of the cars around (other players' and traffic: any car seen but not
 /// driven here), the nearest few, heard from the camera.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -1788,7 +1792,13 @@ fn hear_others(
     cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     listening: Res<Listening>,
     cars: Query<
-        (Entity, &GlobalTransform, AnyOf<(&Looks, &Rig)>, &Motion),
+        (
+            Entity,
+            &GlobalTransform,
+            AnyOf<(&Looks, &Rig)>,
+            &Motion,
+            Has<crate::travel::show::ShutIn>,
+        ),
         (Without<Car>, Without<crate::traffic::parked::Parked>),
     >,
     mut voices: Query<(Entity, &mut Voice)>,
@@ -1837,9 +1847,11 @@ fn hear_others(
 
     let master = sound.master();
     for &(distance, car) in heard.iter() {
-        let Ok((_, transform, shown, motion)) = cars.get(car) else {
+        let Ok((_, transform, shown, motion, shut)) = cars.get(car) else {
             continue;
         };
+        // (Shut in a quick travel's rocket, its engine dies down behind the shell.)
+        let master = if shut { master * SHUT_IN } else { master };
         // (A rig, a lorry, sounds as its own says.)
         let engine = match shown {
             (Some(looks), _) => &looks.engine,

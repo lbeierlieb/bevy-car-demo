@@ -8,8 +8,19 @@
 //! `menu::travel`. The game draws the rocket (`show`), the cloud sea for our own flight
 //! (`clouds`) and hears it (`audio::rocket`).
 
+pub mod clouds;
 pub mod flight;
 pub mod shell;
+pub mod show;
+
+/// The game's side: the rockets drawn, our flight's clouds.
+pub struct TravelPlugin;
+
+impl bevy::app::Plugin for TravelPlugin {
+    fn build(&self, app: &mut bevy::app::App) {
+        app.add_plugins((show::ShowPlugin, clouds::CloudsPlugin));
+    }
+}
 
 use bevy::prelude::*;
 

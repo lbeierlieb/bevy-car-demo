@@ -82,6 +82,18 @@ type OtherCars<'w, 's> = Query<'w, 's, &'static Transform, (Without<ChaseCamera>
 #[derive(Resource, Default)]
 pub struct Watched(pub Option<Entity>);
 
+/// Our car flown on a quick travel (`travel::clouds` sets it): the chase view, whatever
+/// the camera was, from behind along the trip's `course` (a yaw, once known), farther
+/// out; the driver's view comes back when it's over.
+#[derive(Resource, Default, Clone, Copy, PartialEq)]
+pub struct TripView {
+    pub on: bool,
+    pub course: Option<f32>,
+}
+
+/// How far behind the rocket the chase view is at least (m).
+const TRIP_DISTANCE: f32 = 16.0;
+
 #[derive(Component)]
 pub struct ChaseCamera {
     driver: bool,
@@ -297,7 +309,9 @@ pub fn follow(
     mut cameras: Query<(&mut ChaseCamera, &mut Transform)>,
     mut idle: Local<Option<(u64, Transform)>>,
     (watched, others): (Res<Watched>, OtherCars),
+    trip: Option<Res<TripView>>,
 ) {
+    let trip = trip.map_or(TripView::default(), |trip| *trip);
     let watched = watched.0.and_then(|entity| others.get(entity).ok());
     // Where the car is drawn (see `car::Correction`).
     let ours = cars.single().ok();
@@ -333,12 +347,12 @@ pub fn follow(
     let target = drawn.translation + Vec3::Y * 0.5;
     for (mut camera, mut transform) in &mut cameras {
         // Trail the car's heading with a little lag, taking the short way around.
-        let delta = (heading(drawn.rotation) - camera.yaw + std::f32::consts::PI)
-            .rem_euclid(std::f32::consts::TAU)
+        let wanted = trip.course.unwrap_or_else(|| heading(drawn.rotation));
+        let delta = (wanted - camera.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
         camera.yaw += delta * (1.0 - (-3.0 * time.delta_secs()).exp());
 
-        if let (Some(car), true, None) = (car, camera.driver, watched) {
+        if let (Some(car), true, None, false) = (car, camera.driver, watched, trip.on) {
             // Fixed to the seat: the view moves with every bump and roll of the body.
             // Looking back, the head turns all the way round, level, and leans over to the
             // centreline to see out between the seats.
@@ -373,7 +387,12 @@ pub fn follow(
             )
         };
         let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
-        let mut position = target + rotation * Vec3::new(0.0, 0.0, camera.distance);
+        let distance = if trip.on {
+            camera.distance.max(TRIP_DISTANCE)
+        } else {
+            camera.distance
+        };
+        let mut position = target + rotation * Vec3::new(0.0, 0.0, distance);
         position.y = position
             .y
             .max(terrain.sample(position.x, position.z).0 + 0.5);

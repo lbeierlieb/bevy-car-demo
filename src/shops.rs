@@ -8,6 +8,7 @@
 //! Each has a glowing marker exactly where the server's list puts it (on the road in front
 //! of it), and its name floats above it when near.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -850,7 +851,7 @@ fn labels(
     mut contexts: EguiContexts,
     shops: Res<Shops>,
     terrain: Res<Terrain>,
-    cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+    cameras: Query<(&Camera, &GlobalTransform, &RenderLayers), With<ChaseCamera>>,
 ) -> Result {
     if shops.list.is_empty() {
         return Ok(());
@@ -871,13 +872,17 @@ fn labels(
 /// the farthest first.
 pub fn float_labels<'a>(
     contexts: &mut EguiContexts,
-    cameras: &Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+    cameras: &Query<(&Camera, &GlobalTransform, &RenderLayers), With<ChaseCamera>>,
     terrain: &Terrain,
     labels: impl Iterator<Item = (Vec2, &'a str, &'a str, [u8; 3])>,
 ) -> Result {
-    let Ok((camera, view)) = cameras.single() else {
+    let Ok((camera, view, layers)) = cameras.single() else {
         return Ok(());
     };
+    // (Not over a quick travel's clouds, where the ground isn't drawn.)
+    if !layers.intersects(&RenderLayers::layer(0)) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::background());
     let eye = view.translation().xz();

@@ -728,6 +728,20 @@ impl Stream {
             self.stats.placed = Some((self.stats.handed, self.stats.groups));
         }
         let holding = world.resource::<Prediction>().holding();
+        // On a quick travel, round the nearer end, not under the flight (nothing's fetched
+        // or dropped along the way; the far end is a lookout).
+        let trip = {
+            let connection = world.resource::<Connection>();
+            connection.trip.zip(connection.trip_from)
+        };
+        let flown = trip.zip(car).map(|((to, from), at)| {
+            if at.distance(from) < at.distance(to) {
+                from
+            } else {
+                to
+            }
+        });
+        let car = flown.or(car);
         let Some(focus) = focus(world, car) else {
             self.waiting = Some((0, 0));
             return;
@@ -738,7 +752,11 @@ impl Stream {
         }
         // (Where quick travel flies our car, ahead of it.)
         s.lookouts.extend(world.resource::<Connection>().trip);
-        let velocity = ours.map_or(Vec2::ZERO, |(_, velocity)| velocity);
+        s.lookouts.extend(trip.map(|(_, from)| from));
+        let velocity = match flown {
+            Some(_) => Vec2::ZERO,
+            None => ours.map_or(Vec2::ZERO, |(_, velocity)| velocity),
+        };
         self.keep_boxes(world, (focus, velocity), rings, s);
         let Scratch {
             lookouts,

@@ -401,8 +401,14 @@ the road) is sent as a `Put`, which the shot's server takes.
 
 The window (the central menu's third row; its list starts at the first point):
 `TRAFFIC=0 TAPS="Escape@100;ArrowDown*2@110;Enter@116" bash tools/dev/shot.sh out.png 170`.
-The flight: choose the focused point too (`Enter@135`) and shoot some 80 frames later with
-`HELICAM="-40,15,-35"` (the server flies in real time). A travel point from a car standing
+The rocket's flight (see "Quick travel" in `src/travel/CLAUDE.md`): the server flies it
+in real time, so slow its clock with `CAR_SIM_TRIP_PACE` (0.1: the 15 s trip takes 150 s,
+some 600 frames) and take a shot every few frames with `ALSO`; choose the point after
+`PARKED`'s placing: `CAR_SIM_TRIP_PACE=0.1 PARKED=1 TRIM=6,0 CARCAM="-9,3.5,7"
+TAPS="Escape@170;ArrowDown*2@180;Enter@186;Enter@200" ALSO="205;215;…"` (the shell
+growing round the Corwin, the launch from beside it); without `PARKED` and `CARCAM` the
+chase view follows it over the clouds and down under the chute (`TRAFFIC=0`, 700
+frames at a pace of 0.15). A travel point from a car standing
 on it: `PLACE="x,z,150,yaw" PLACE_EXACT=1` with the list's x, z and minus its heading
 (`PLACE`'s angle is `car::heading`'s, not the compass), 230 frames.
 

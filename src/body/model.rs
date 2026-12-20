@@ -354,6 +354,18 @@ impl Model {
         })
     }
 
+    /// The piece called `name` alone in `paint` (the rocket's), if the model has it.
+    pub(crate) fn piece_mesh(&self, name: &str, paint: [f32; 3]) -> Option<Mesh> {
+        let part = Part::from_name(name)?;
+        let piece = self.pieces.iter().find(|p| p.part == part)?;
+        let mut builder = Builder::with_capacity(piece.triangles.len());
+        let tones: [[f32; 4]; TONES] = std::array::from_fn(|tone| mesh_color(tone as u8, paint));
+        for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
+            builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
+        }
+        Some(builder.build())
+    }
+
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
         let mut builder = Builder::with_capacity(self.triangles(dress));
         self.fill(dress, &mut builder);

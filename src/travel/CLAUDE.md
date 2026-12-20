@@ -12,7 +12,8 @@ travel points, which aren't shown in the world (no marker, no label). The rescue
 stays the helicopter's (see "Helicopters" in `src/heli/CLAUDE.md`).
 
 `src/travel/`: `mod.rs` the points, `flight.rs` the flight (the server's), `shell.rs` how
-the shell is fitted round a car.
+the shell is fitted round a car, `show.rs` the rockets drawn, `clouds.rs` our flight's
+cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`.
 
 - **The points** are a list of the server's own, like the shops' (`server --travel
   FILE`, `services.car-sim.travel`; none without one), sent after the events
@@ -54,6 +55,24 @@ the shell is fitted round a car.
   moving faster than `TRAVEL_STOPPED`, one the server has already (rescued, travelling,
   held), in a shop's scene or on a dyno. The notice (`Yours::notice`) says "Flying to …"
   and the seconds left.
+- **What everyone sees** (`show.rs`): every remote car whose states carry a rocket gets the
+  shell round it (`Fit` from its `Looks`), posed by the clock as of when the car is shown
+  (`RemoteCar::rocket_at`): the floor rising and the petals folding up round it, the
+  flame, the parachute, the retros, the petals opening and the shell sinking into the
+  ground. Our own trip is drawn the same way (the remote copy of our car is what's seen
+  while the server has it). Smoke goes into the tires' particles (`spray::Plumes`), so it
+  follows the particles setting; a scorch mark is left where it took off, fading by
+  stepped materials' handles (no material written). The car's engine is heard faintly
+  while it's shut in (`show::ShutIn`).
+- **Above the clouds nothing heavy is drawn or built** (`clouds.rs`): the cloud sea is
+  drawn only for our own flight (its top and underside following the camera, white round
+  the eye inside it). Above its middle (`clouds::Aloft`) the main camera sees only the
+  render layer `show::ALOFT` (the sky dome, the sun, the clouds, the rockets and the car
+  in one, by `Propagate`), and the scenery's chunks aren't streamed. The map's fetcher
+  centres on the trip's nearer end, with no boxes looked for ahead, and keeps the start
+  as a lookout (`Connection::trip_from`), so nothing is fetched or dropped under the
+  flight. The camera is the chase view from behind along the course while we fly
+  (`camera::TripView`); the driver's view comes back after landing.
 - **Screenshots**: `CAR_SIM_TRIP_PACE` (0.01 to 1, where the server is made:
   `Server::trip_pace`) slows the rocket's clock, so lavapipe's slow frames catch each
   phase.

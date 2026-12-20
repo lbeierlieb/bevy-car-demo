@@ -10,6 +10,12 @@ limitation is left in; delete it when it's done.
 Picked by Claude while the user was away; true now and described in the notes, but not
 settled with the user.
 
+- Quick travel by rocket (Claude's choices): the trip's phases (15 s, the arc 7.5 s and
+  the landing 4.5 s rather than about 9 and 3); the cloud sea 35 m over the ground at
+  each end, 20 m thick, the chute opening and the hold above it; the shell grows by its
+  floor rising and its petals folding up; the engine left running inside, heard faintly;
+  the hold for the map at most 60 s, then it lands anyway; the travel notes in a topic
+  note of their own (`src/travel/CLAUDE.md`, not the helicopters'); see "Quick travel".
 - Automatics' S and M (Claude's choices): S's down point is `S_SPAN` of its up point
   for the pedal (at most `S_DOWN_MOST` of the redline, as floored before), and a
   downshift for more stays `S_ROOM` under the up point; M on a converter locks up from
@@ -326,6 +332,14 @@ settled with the user.
   ("The cars and engines", Skerry).
 
 ## Not done yet, limitations
+
+Quick travel's rocket (see "Quick travel" in `src/travel/CLAUDE.md`):
+
+- Its sounds (`audio/rocket.rs`) aren't tuned by ear yet, and have no WAV render test.
+- The cloud sea doesn't drift; the petals shear a little on a car far from the reference
+  box (their hinges turn inside the shell's stretch).
+- Others see another player's rocket climb into a clear sky (the cloud sea is drawn only
+  for the one flying); it isn't shrunk to stay in view as a far helicopter is.
 
 Streaming, networking and tools (limitations left after the map streams; not yet
 decided with the user):

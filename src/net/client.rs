@@ -1033,6 +1033,40 @@ impl RemoteCar {
         self.met
     }
 
+    /// Its quick travel's rocket at `time` (the server's clock), as `at` has the car: the
+    /// clock between the states around it, carried on from the latest (not while it holds).
+    pub fn rocket_at(&self, time: f64) -> Option<super::protocol::RocketState> {
+        let latest = self.states.back()?;
+        let rocket = latest.rocket?;
+        let after = self.states.iter().position(|state| state.time > time);
+        match after {
+            Some(0) => self.states.front()?.rocket.or(Some(rocket)),
+            Some(after) => {
+                let (a, b) = (&self.states[after - 1], &self.states[after]);
+                match (a.rocket, b.rocket) {
+                    (Some(ra), Some(rb)) => {
+                        let u = ((time - a.time) / (b.time - a.time)) as f32;
+                        Some(super::protocol::RocketState {
+                            clock: ra.clock + (rb.clock - ra.clock) * u,
+                            clouds: ra.clouds + (rb.clouds - ra.clouds) * u,
+                            held: ra.held,
+                        })
+                    }
+                    (ra, rb) => ra.or(rb),
+                }
+            }
+            None => {
+                let ahead = (time - latest.time).clamp(0.0, SCRIPTED_AHEAD) as f32;
+                let clock = if rocket.held {
+                    rocket.clock
+                } else {
+                    (rocket.clock + ahead).min(crate::travel::flight::TRIP)
+                };
+                Some(super::protocol::RocketState { clock, ..rocket })
+            }
+        }
+    }
+
     /// Where its rescue helicopter is at `time` (the server's clock), as `at` has the car:
     /// between the poses around it if the car is scripted (each pose's time is its
     /// state's), else carried on from the latest.

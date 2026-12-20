@@ -125,7 +125,16 @@ impl Plugin for SceneryPlugin {
         // visibility are worked out, so the new chunks are drawn in this frame.
         .add_systems(
             PostUpdate,
-            (reload, stream, ground::assign, wet)
+            (
+                reload,
+                // (Not above a quick travel's clouds: the ground isn't drawn there, and
+                // the chunks under the flight would be built for nothing.)
+                stream.run_if(|aloft: Option<Res<crate::travel::clouds::Aloft>>| {
+                    !aloft.is_some_and(|aloft| aloft.0)
+                }),
+                ground::assign,
+                wet,
+            )
                 .chain()
                 .after(TransformSystems::Propagate)
                 .before(AssetEventSystems)

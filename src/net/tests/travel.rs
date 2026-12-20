@@ -5,8 +5,9 @@ use crate::car::Spectating;
 use crate::travel::TravelPoint;
 use crate::travel::flight::TRIP;
 
-/// The one travel point of the tests' server: 1 km east of the start, facing east.
-const FAR: Vec2 = Vec2::new(1000.0, 0.0);
+/// The one travel point of the tests' server: 4 km east of the start (far beyond `NEAR`
+/// of either end at the trip's middle), facing east.
+const FAR: Vec2 = Vec2::new(4000.0, 0.0);
 
 /// A server whose one travel point is `FAR`.
 fn travel_server(listener: &LoopbackListener) -> App {
@@ -56,7 +57,7 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     let told = notice(&anna).unwrap();
     assert!(told.starts_with("Flying to Faraway\nLanding in "), "{told}");
     // Ben sees her car flown by the rocket, high up.
-    let (mut seen, mut highest) = (false, f32::MIN);
+    let (mut seen, mut highest, mut own_middle) = (false, f32::MIN, false);
     let flown = |app: &mut App, highest: &mut f32| {
         (app.world_mut().query::<&RemoteCar>())
             .iter(app.world())
@@ -76,11 +77,22 @@ fn quick_travel_flies_the_car_to_the_point_for_everyone_to_see() {
     while notice(&anna).is_some() {
         run(&mut [&mut server, &mut anna, &mut ben], 1);
         seen |= flown(&mut ben, &mut highest);
+        // She sees her own car all the way too (the server sends it wherever it is).
+        let ours = connection(&anna).car;
+        own_middle |= (anna.world_mut().query::<&RemoteCar>())
+            .iter(anna.world())
+            .filter(|car| Some(car.id) == ours)
+            .filter_map(RemoteCar::latest)
+            .any(|state| state.rocket.is_some() && (1500.0..2500.0).contains(&state.position.x));
         frames += 1;
         assert!(frames < 60 * 30, "never set down");
     }
     assert!(seen, "Ben doesn't see her flown");
     assert!(highest > 100.0, "flown only {highest} m up");
+    assert!(
+        own_middle,
+        "Anna doesn't see her car in the middle of its way"
+    );
     // (The notice goes a round trip after the server sets the car down.)
     let took = frames as f32 * FRAME as f32;
     println!("{took:.2} s with the notice");

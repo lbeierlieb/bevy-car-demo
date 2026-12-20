@@ -135,6 +135,8 @@ fn spawn(
         Mesh3d(meshes.add(dome())),
         MeshMaterial3d(material),
         Transform::default(),
+        // (Seen above a quick travel's clouds too.)
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::travel::show::ALOFT]),
         NotShadowCaster,
         NotShadowReceiver,
     ));
