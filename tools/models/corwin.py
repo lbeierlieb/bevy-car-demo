@@ -734,31 +734,10 @@ def door_mirror(pieces, side):
 
 
 def interior_mirror(pieces):
-    """The rear-view mirror under the roof's front edge: a dark housing on a stem, its
-    glass aimed for the driver at the rear glass's middle as seen from it (its upper
-    half: the fastback's glass slopes far)."""
-    mesh = pieces.whole("Shell")
-    x = SCREEN[1] + 0.09
-    top = UP(x)
-    m = Vector((x, 0.0, top - 0.115))
-    n = aimed(m, Vector((3.5, 0.0, UP(3.5) + 0.04)) - m)
-    v, w = across(n)
-
-    def rounded(c, half_w, half_h, cut):
-        """An oblong with its corners cut, round its middle `c` in the glass's plane."""
-        hw, hh = half_w, half_h
-        corners = [(hw, cut - hh), (hw, hh - cut), (hw - cut, hh), (cut - hw, hh), (-hw, hh - cut), (-hw, cut - hh), (cut - hw, -hh), (hw - cut, -hh)]
-        return [c + w * a + v * b for a, b in corners]
-
-    housing = [rounded(m - n * 0.004, 0.122, 0.037, 0.014), rounded(m - n * 0.03, 0.112, 0.03, 0.012)]
-    solid(mesh, [[P(*p) for p in ring] for ring in housing], "Dark")
-    foot = m - n * 0.02 + v * 0.03
-
-    def square(c):
-        return [c + Vector((dx, da, 0.0)) for dx, da in ((0.006, 0.006), (-0.006, 0.006), (-0.006, -0.006), (0.006, -0.006))]
-
-    solid(mesh, [[P(*p) for p in square(foot)], [P(*p) for p in square(Vector((x - 0.01, 0.0, top + 0.004)))]], "Dark")
-    glass_face(mesh, rounded(m, 0.115, 0.03, 0.012), n, "Mirror")
+    """The rear-view mirror hung from the windscreen, its glass aimed for the driver at
+    the rear glass's middle as seen from it (its upper half: the fastback's glass slopes
+    far)."""
+    car.interior_mirror(pieces.whole("Shell"), P, UP, EYE, 2.04, Vector((3.5, 0.0, UP(3.5) + 0.04)), (0.115, 0.03), (0.014, 0.012, 0.012))
 
 
 def mirror(pieces):

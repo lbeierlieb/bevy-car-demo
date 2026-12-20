@@ -469,6 +469,55 @@ def glass_face(P, mesh, points, n, tone):
     mesh.face(points, tone)
 
 
+def cut_oblong(c, v, w, half_w, half_h, cut):
+    """An oblong with its corners cut, round its middle `c` in the plane of `v` (up) and
+    `w` (across)."""
+    hw, hh = half_w, half_h
+    corners = [(hw, cut - hh), (hw, hh - cut), (hw - cut, hh), (cut - hw, hh), (-hw, hh - cut), (-hw, cut - hh), (cut - hw, -hh), (hw - cut, -hh)]
+    return [c + w * a + v * b for a, b in corners]
+
+
+def interior_mirror(mesh, P, up, eye, x, target, glass, cuts):
+    """The rear-view mirror hung from the windscreen's upper glass on the `mesh` (the
+    `Shell`): a dark housing on a stem from a pad stuck to the glass's inside, its glass
+    (half width and height `glass`, its middle at station `x` in the middle of the car)
+    aimed for `eye` at `target`; `cuts`: its housing's corners cut, outer and inner, and
+    the glass's. `up(x)`: the windscreen's height in the middle. The mirror hangs as high
+    as its housing goes a gap under the glass. Its station is the car's: far enough ahead
+    of the eye that the whole mirror shows in the driver's view at the default field of
+    view (`camera::DRIVER_FOV`, a 16:9 window)."""
+    hw, hh = glass
+    z = up(x)
+    while True:
+        m = Vector((x, 0.0, z))
+        n = aimed(eye, m, target - m)
+        v, w = across(n)
+        housing = [cut_oblong(m - n * 0.004, v, w, hw + 0.007, hh + 0.007, cuts[0]), cut_oblong(m - n * 0.028, v, w, hw - 0.003, hh, cuts[1])]
+        if all(p.z <= up(p.x) - 0.018 for ring in housing for p in ring):
+            break
+        z -= 0.001
+    solid(mesh, [[P(*p) for p in ring] for ring in housing], "Dark")
+    # The stem: from the housing's back near its top straight up to the glass (across
+    # it), to a pad whose top lies just under the glass.
+    foot = m - n * 0.018 + v * 0.016
+    slope = (up(foot.x + 0.05) - up(foot.x - 0.05)) / 0.1
+    off = Vector((-slope, 0.0, 1.0)).normalized()  # off the glass, into it
+    along = Vector((1.0, 0.0, slope)).normalized()  # up the glass
+    t = 0.0
+    while (foot + off * t).z < up((foot + off * t).x) - 0.012:
+        t += 0.001
+    pad = foot + off * t
+    car_across = Vector((0.0, 1.0, 0.0))
+
+    def ring(c, d):
+        return [c + along * (sa * d[0]) + car_across * (sb * d[1]) for sa, sb in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+
+    solid(mesh, [[P(*p) for p in ring(foot, (0.006, 0.006))], [P(*p) for p in ring(pad, (0.006, 0.006))]], "Dark")
+    plate = ring(pad, (0.025, 0.017))
+    solid(mesh, [[P(p.x, p.y, up(p.x) - under) for p in plate] for under in (0.012, 0.006)], "Dark")
+    glass_face(P, mesh, cut_oblong(m, v, w, hw, hh, cuts[2]), n, "Mirror")
+
+
 def flare(mesh, P, side_at, centre, r, section, under, foot, rivets):
     """A bolt-on widebody flare round a wheel arch (see "Widebody pieces" in CLAUDE.md): a
     solid of its own lofted round the arch of radius `r` about `centre` (station, height),

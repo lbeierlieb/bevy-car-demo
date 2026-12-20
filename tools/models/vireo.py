@@ -825,12 +825,7 @@ def glass_face(mesh, points, n, tone):
     car.glass_face(P, mesh, points, n, tone)
 
 
-def oblong(c, v, w, half_w, half_h, cut):
-    """An oblong with its corners cut, round its middle `c` in the plane of `v` (up) and
-    `w` (across)."""
-    hw, hh = half_w, half_h
-    corners = [(hw, cut - hh), (hw, hh - cut), (hw - cut, hh), (cut - hw, hh), (-hw, hh - cut), (-hw, cut - hh), (cut - hw, -hh), (hw - cut, -hh)]
-    return [c + w * a + v * b for a, b in corners]
+oblong = car.cut_oblong
 
 
 def door_mirror(pieces, side):
@@ -866,23 +861,10 @@ def door_mirror(pieces, side):
 
 
 def interior_mirror(pieces):
-    """The rear-view mirror under the roof's front edge: a dark housing on a stem, its
-    glass aimed for the driver at the rear glass's middle."""
-    mesh = pieces.whole("Shell")
-    x = SCREEN[1] - 0.01
-    top = UP(x)
-    m = Vector((x, 0.0, top - 0.10))
-    n = aimed(m, Vector(((REAR[0] + REAR[1]) / 2, 0.0, (UP(REAR[0]) + UP(REAR[1])) / 2)) - m)
-    v, w = across(n)
-    housing = [oblong(m - n * 0.004, v, w, 0.118, 0.034, 0.012), oblong(m - n * 0.028, v, w, 0.108, 0.027, 0.01)]
-    solid(mesh, [[P(*p) for p in ring] for ring in housing], "Dark")
-    foot = m - n * 0.018 + v * 0.026
-
-    def square(c):
-        return [c + Vector((dx, da, 0.0)) for dx, da in ((0.006, 0.006), (-0.006, 0.006), (-0.006, -0.006), (0.006, -0.006))]
-
-    solid(mesh, [[P(*p) for p in square(foot)], [P(*p) for p in square(Vector((x - 0.02, 0.0, UP(x - 0.02) - 0.004)))]], "Dark")
-    glass_face(mesh, oblong(m, v, w, 0.111, 0.027, 0.01), n, "Mirror")
+    """The rear-view mirror hung from the windscreen, its glass aimed for the driver at
+    the rear glass's middle."""
+    rear = Vector(((REAR[0] + REAR[1]) / 2, 0.0, (UP(REAR[0]) + UP(REAR[1])) / 2))
+    car.interior_mirror(pieces.whole("Shell"), P, UP, EYE, 1.67, rear, (0.111, 0.027), (0.012, 0.01, 0.01))
 
 
 def mirror(pieces):
