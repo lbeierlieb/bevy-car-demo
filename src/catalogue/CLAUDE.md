@@ -474,8 +474,8 @@ indicators) whatever the engine; it shows only the rev counter, the speedometer 
 indicator arrows (the HUD has the rest); km/h only; its scales are its own: the factory
 one matches its trim, and an engine swapped in keeps it (a stale red band, the needle
 stopping at the scale's end); a look per car, trims with other scales other parts of it;
-the Corwin a late-sixties design of its own, the other cars a plain standard one until
-they're remade; the HUD stays neutral (`hud.rs` reads the engine, never the cluster).
+the Corwin a late-sixties design of its own, the Vireo an early-nineties one, the
+other cars a plain standard one until they're remade; the HUD stays neutral (`hud.rs` reads the engine, never the cluster).
 A programmable digital cluster is for later (the backlog).
 - `cluster.rs`: `Cluster` (`Does::Cluster`, on the wire in `catalogue/wire.rs`): the
   speedometer's top, the rev counter's top and the red band's start, and its `Look`

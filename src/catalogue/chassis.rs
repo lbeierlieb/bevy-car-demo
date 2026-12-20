@@ -1982,6 +1982,40 @@ fn tessel() -> Car {
     }
 }
 
+/// The Vireo's: an early-nineties hatch's, our own. Two large plain dials close together
+/// behind hair-thin dark rims, the rev counter on the left; matt black faces, crisp white
+/// numerals at every twenty with fine half-step ticks, slim orange-red needles on black
+/// hub caps, a red band; the two green arrows between the dials' tops.
+fn vireo_cluster() -> ClusterDesign {
+    ClusterDesign {
+        slug: "white-twin",
+        name: "White-numeral twin-dial cluster",
+        dials: Dials {
+            radius: 0.054,
+            spread: 0.058,
+            bezel_width: 0.0015,
+            sweep: 250.0,
+            speedo_left: false,
+            speedo_ticks: 20,
+            speedo_numbers: 20,
+            minor_ticks: true,
+            needle_width: 0.002,
+            needle_tail: 0.2,
+            arrows: [0.012, 0.05],
+            arrow_size: 0.008,
+            panel: [12, 12, 13],
+            bezel: [40, 40, 42],
+            bezel_inner: [20, 20, 22],
+            face: [3, 3, 4],
+            marks: [248, 248, 244],
+            red: [226, 30, 20],
+            needle: [255, 74, 20],
+            cap: [10, 10, 11],
+            arrow: [50, 230, 80],
+        },
+    }
+}
+
 /// The hot hatch.
 fn vireo() -> Car {
     let chassis = Chassis {
@@ -2198,7 +2232,7 @@ fn vireo() -> Car {
         chassis,
         layout: Layout::HATCH,
         horn: Horn::Single,
-        cluster: standard_cluster(),
+        cluster: vireo_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
         engine_subframe: true,
