@@ -406,9 +406,15 @@ in real time, so slow its clock with `CAR_SIM_TRIP_PACE` (0.1: the 15 s trip tak
 some 600 frames) and take a shot every few frames with `ALSO`; choose the point after
 `PARKED`'s placing: `CAR_SIM_TRIP_PACE=0.1 PARKED=1 TRIM=6,0 CARCAM="-9,3.5,7"
 TAPS="Escape@170;ArrowDown*2@180;Enter@186;Enter@200" ALSO="205;215;…"` (the shell
-growing round the Corwin, the launch from beside it); without `PARKED` and `CARCAM` the
-chase view follows it over the clouds and down under the chute (`TRAFFIC=0`, 700
-frames at a pace of 0.15). A travel point from a car standing
+growing round the Corwin, the launch from beside it; at a pace of 0.05 `ALSO` every 3
+frames from 200 catches the shell closing); without `PARKED` and `CARCAM` the chase view
+follows it over the clouds and down under the chute (`TRAFFIC=0`, a pace of 0.2: about
+700 frames to the landing, the descent through the clouds near frame 550). Another
+player watching it go (see "Two players"; the server started with `CAR_SIM_TRIP_PACE=0.1`
+in its environment): Anna `PLACE="-2986,-1954,150"`
+`TAPS="Escape@260;ArrowDown*2@270;Enter@276;Enter@290"`, 900 frames; Ben 25 s later
+`PLACE="-2986,-1975,150,180" PROXYCAM="70,12,200,1"`, `ALSO` every frame from 330 to
+420 (the rocket climbing away from a fixed eye, fading into the haze). A travel point from a car standing
 on it: `PLACE="x,z,150,yaw" PLACE_EXACT=1` with the list's x, z and minus its heading
 (`PLACE`'s angle is `car::heading`'s, not the compass), 230 frames.
 

@@ -1084,10 +1084,16 @@ fn wheel_log(
     );
 }
 
-/// PROXYCAM="distance,height,bearing": look at the other player's car nearest to ours
-/// from `distance` m away towards `bearing` (degrees from north, clockwise), `height` m up.
+/// PROXYCAM="distance,height,bearing[,1]": look at the other player's car (the first
+/// named remote car) from `distance` m away towards `bearing` (degrees from north,
+/// clockwise), `height` m up; with a fourth value `1` the eye stays where it was first put,
+/// still looking at the car (watching it drive or fly away). Once it's been seen, the view
+/// stays as it was last while the car isn't there (out of range, `ToClient::Gone`): else
+/// the game's own camera would show in between.
 #[allow(clippy::type_complexity)]
 fn proxy_cam(
+    mut fixed: Local<Option<Vec3>>,
+    mut last: Local<Option<Transform>>,
     mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     // The named remote cars: the other players'.
     proxies: Query<
@@ -1103,14 +1109,23 @@ fn proxy_cam(
         return;
     };
     let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    let Some(car) = proxies.iter().next() else {
-        return;
+    let view = match proxies.iter().next() {
+        Some(car) => {
+            let target = car.translation;
+            let bearing = v[2].to_radians();
+            let mut eye = target + Vec3::new(bearing.sin() * v[0], v[1], -bearing.cos() * v[0]);
+            if v.get(3) == Some(&1.0) {
+                eye = *fixed.get_or_insert(eye);
+            }
+            *last.insert(Transform::from_translation(eye).looking_at(target, Vec3::Y))
+        }
+        None => match *last {
+            Some(view) => view,
+            None => return,
+        },
     };
-    let target = car.translation;
-    let bearing = v[2].to_radians();
-    let eye = target + Vec3::new(bearing.sin() * v[0], v[1], -bearing.cos() * v[0]);
     for mut t in &mut cams {
-        *t = Transform::from_translation(eye).looking_at(target, Vec3::Y);
+        *t = view;
     }
 }
 

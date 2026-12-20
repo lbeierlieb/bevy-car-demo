@@ -220,8 +220,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   (negative: left), up and ahead of its middle.
 - `HELICAM="side,height,back"`: a camera at that offset from the car (turned with its
   heading) looking between the car and the nearest helicopter.
-- `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote
-  car) from that far towards the bearing (degrees from north).
+- `PROXYCAM="distance,height,bearing[,1]"` looks at the other player's car (a named remote
+  car) from that far towards the bearing (degrees from north); with `1` the eye stays
+  where it was first put (watching a car drive or a rocket fly away).
 
 ## Editors
 
