@@ -235,6 +235,9 @@ settled with the user.
 
 ## Known bugs
 
+- The map (M): the first time it opens in a session it centres on the map's middle, not
+  the car; a held arrow key moves it once, then only with the system's key repeat (check
+  the Map mode's held move buttons too) ("Navigation" in `src/menu/CLAUDE.md`).
 - Autobahn corridor, the map: the carriageways come under 1 m apart at one spot; the
   paint lies under the ground at two vertices; one two-way `highway=motorway` piece;
   short carriageway pieces fade a lane in fast ("Map editing").
