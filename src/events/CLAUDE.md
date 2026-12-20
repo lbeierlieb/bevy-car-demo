@@ -79,6 +79,10 @@ builds. Shops aren't done this way yet (user's decision).
   switch on the client's clocks, not when the view comes (`HudLine::shown`); live values
   (timers, distances, arrows) are counted on the client. A cue plays once, only within
   `CUE_LATE` of its time.
+- The bar (`bar.rs`, `View::hud`) is in the top left corner, off the road ahead in the
+  chase view, and has no buttons (user's decision: the central menu has them): a time
+  trial's start again is a `View::central` row, leaving the central menu's row named by
+  `Rules::leave`. Every running game sets `leave`.
 
 ### The server's side: what each game shows
 
@@ -390,9 +394,9 @@ wish: where the roadside fences and the bend out of town end).
   normal road, nothing to fix (user's decision).
 - The tree in the world is only drawn: cars pass through it. A lane without a car stays
   dark.
-- The bar at the top keeps clear of the tree: where the tree's lamps would be under it on
-  the screen, it moves a quarter of the window's width away from the tree
-  (`bar::bar_offset`; any event with a lamp tree).
+- The event bar keeps clear of the tree: where the tree's lamps would be under it in the
+  top left corner, it goes to the top right (`bar::bar_place`; any event with a lamp
+  tree).
 
 ## Race editor
 

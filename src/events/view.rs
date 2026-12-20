@@ -1,5 +1,5 @@
 //! What a player is shown of the event round they're in, as the server sends it
-//! (`ToClient::EventView`): a window of rows, lines of the bar at the top, things in the
+//! (`ToClient::EventView`): a window of rows, lines of the bar (top left), things in the
 //! world, marks on the map, sounds at times, the round's rules for the game and rows for
 //! the central menu. All of it generic pieces, no game's words: the server builds a view
 //! per player from its rules (`rounds`, `views`), the game shows whatever comes. It's
@@ -44,7 +44,7 @@ pub const LEAVE: u16 = u16::MAX;
 pub struct View {
     /// The window (a lobby, a question, the results), if any.
     pub menu: Option<Menu>,
-    /// The bar at the top, a line each, top first.
+    /// The bar (top left), a line each, top first.
     pub hud: Vec<HudLine>,
     /// Things in the world (only ours: the round's realm has them).
     pub objects: Vec<Object>,
@@ -413,7 +413,7 @@ pub enum Act {
     Down,
 }
 
-/// A line of the bar at the top: pieces side by side (text, timers and distances run on as
+/// A line of the bar: pieces side by side (text, timers and distances run on as
 /// one text), shown from `from` until `until` (each if given).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudLine {
@@ -461,8 +461,7 @@ impl HudLine {
     }
 
     /// Its text as shown with every clock at `now`, if it's shown then (a distance is
-    /// "? m", an arrow, lamps and a meter nothing, a button its label in brackets): for
-    /// tests of what a bar says.
+    /// "? m", an arrow, lamps and a meter nothing): for tests of what a bar says.
     #[cfg(test)]
     pub fn text_at(&self, now: f64) -> Option<String> {
         self.shown(|_| Some(now)).then(|| {
@@ -473,7 +472,6 @@ impl HudLine {
                         format.text(if *down { at.at - now } else { now - at.at }, *down)
                     }
                     PieceKind::Distance { .. } => "? m".into(),
-                    PieceKind::Button { label, .. } => format!("[{label}]"),
                     PieceKind::Arrow { .. } | PieceKind::Meter { .. } | PieceKind::Lamps(_) => {
                         String::new()
                     }
@@ -503,13 +501,6 @@ impl Piece {
     /// A clock counting up from `at` (or down to it), shown as `format` says.
     pub fn timer(at: Time, down: bool, format: TimerFormat, color: Rgba, size: f32) -> Self {
         Self::new(PieceKind::Timer { at, down, format }, color, size)
-    }
-
-    /// A small button (`row` pressed is acted on as the central menu's row, `LEAVE`
-    /// leaves).
-    pub fn button(row: u16, label: impl Into<String>) -> Self {
-        let label = label.into();
-        Self::new(PieceKind::Button { row, label }, Rgba::WHITE, 14.0)
     }
 }
 
@@ -543,12 +534,6 @@ pub enum PieceKind {
     },
     /// Lamps in a row, each `size` across (dim while not lit).
     Lamps(Vec<Lamp>),
-    /// A small button: pressed, the central menu's row `row` is pressed (`LEAVE`: we
-    /// leave, the game's own leaving).
-    Button {
-        row: u16,
-        label: String,
-    },
 }
 
 /// How a timer shows its seconds.
@@ -850,7 +835,6 @@ tagged!(PieceKind {
     3 => Arrow { to },
     4 => Meter { from, to },
     5 => Lamps(lamps),
-    6 => Button { row, label },
 });
 listed!(TimerFormat, TimerFormat::ALL);
 fields!(Lamp { color, on, off });

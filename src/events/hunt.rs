@@ -478,8 +478,8 @@ pub mod shown {
     const HUNTER_CLOSE: f32 = 50.0;
     const HUNTER_NEAR: f32 = 200.0;
 
-    /// The bar at the top while it runs: who's hunted, the head start or the time left,
-    /// the nearest hunter (to the hunted), the hunted too slow, and leaving.
+    /// The bar while it runs: who's hunted, the head start or the time left,
+    /// the nearest hunter (to the hunted), and the hunted too slow.
     pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
         use crate::events::round::{Phase, Play};
         let (
@@ -550,7 +550,6 @@ pub mod shown {
                 Piece::text(" s", color, SIZE),
             ]));
         }
-        lines.push(HudLine::new(vec![Piece::button(LEAVE, "Leave the hunt")]));
         lines
     }
 
@@ -617,13 +616,9 @@ mod bar_tests {
                 "You're hunted: get away!",
                 "The hunters go in 5 s",
                 "Nearest hunter: ? m",
-                "[Leave the hunt]"
             ]
         );
-        assert_eq!(
-            bar(&round, 2, 4.2),
-            ["Hunt Anna!", "You go in 1 s", "[Leave the hunt]"]
-        );
+        assert_eq!(bar(&round, 2, 4.2), ["Hunt Anna!", "You go in 1 s"]);
         assert_eq!(bar(&round, 2, 65.5)[1], "8:59 left");
         let lines = viewing(&round, 1, &events, &names, &catalogue, hud);
         assert!(matches!(

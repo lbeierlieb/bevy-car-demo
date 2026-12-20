@@ -369,7 +369,7 @@ pub fn claim(ui: &egui::Ui, rank: u8) {
 /// A widget of the menu holding the focus takes it when the mouse is pressed on it. egui
 /// gives the focus to nothing on a click (only text fields take it), so a click left the
 /// menu without a focus and `claim` gave it to the first row, scrolling the list to the
-/// top. Widgets outside a menu that claimed (the race bar while driving) never take it:
+/// top. Widgets outside a menu that claimed (watching's bar) never take it:
 /// a focus there would keep the keys from the driving.
 pub fn take_pressed(ui: &egui::Ui, response: &egui::Response) {
     let ctx = ui.ctx();

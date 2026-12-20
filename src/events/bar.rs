@@ -1,19 +1,19 @@
-//! The event view's bar at the top (`View::hud`) and its sounds (`View::cues`), whatever
-//! the game: lines of pieces as the server sends them, live values (timers, distances,
-//! arrows, lamps, meters) counted here from the times and targets in them, each on its
-//! clock (`objects::clock_now`). A cue plays only within `CUE_LATE` of its time. A
-//! button pressed presses the central menu's row it names (`view::LEAVE` leaves, the
-//! game's own leaving). The bar stays clear of a lamp tree in the world
-//! (`bar_offset`).
+//! The event view's bar (`View::hud`) and its sounds (`View::cues`), whatever the game:
+//! lines of pieces as the server sends them, live values (timers, distances, arrows,
+//! lamps, meters) counted here from the times and targets in them, each on its clock
+//! (`objects::clock_now`). A cue plays only within `CUE_LATE` of its time. The bar is in
+//! the top left corner, off the road ahead, and has no buttons (restarting and leaving
+//! are the central menu's rows); it stays clear of a lamp tree in the world
+//! (`bar_place`).
 
 use crate::maths;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, text::LayoutJob};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use super::lobby::{EventState, leave, you};
+use super::lobby::you;
 use super::objects::{Lit, clock_now};
-use super::view::{self, Act, CENTRAL, Clock, Cue, HudLine, Lamp, Piece, PieceKind, Rgba};
+use super::view::{self, Clock, Cue, HudLine, Lamp, Piece, PieceKind, Rgba};
 use crate::audio::effects::{Call, Effects};
 use crate::camera::ChaseCamera;
 use crate::car::Car;
@@ -29,9 +29,9 @@ const LAMP_LINE: f32 = 6.0;
 /// A meter's length and thickness for its size.
 const METER_LENGTH: f32 = 8.0;
 const METER_THICKNESS: f32 = 0.5;
-/// The bar's gap to the window's top, and the room it keeps around a lamp tree's lamps
+/// The bar's gap to the window's edges, and the room it keeps around a lamp tree's lamps
 /// (points).
-const BAR_TOP: f32 = 8.0;
+const BAR_EDGE: f32 = 12.0;
 const TREE_ROOM: f32 = 16.0;
 
 pub struct BarPlugin;
@@ -139,10 +139,7 @@ fn words(scene: &Scene, piece: &Piece) -> Option<(String, Rgba)> {
                 .map_or(piece.color, |&(_, color)| color);
             Some((format!("{shown:.0} m"), color))
         }
-        PieceKind::Arrow { .. }
-        | PieceKind::Meter { .. }
-        | PieceKind::Lamps(_)
-        | PieceKind::Button { .. } => None,
+        PieceKind::Arrow { .. } | PieceKind::Meter { .. } | PieceKind::Lamps(_) => None,
     }
 }
 
@@ -161,18 +158,10 @@ pub(crate) fn words_now(connection: &Connection, now: f64, line: &HudLine) -> St
         .collect()
 }
 
-/// Draws a line's pieces left to right (text pieces running on as one text), the row of
-/// a button pressed, if one was.
-fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
-    let between_buttons = ui.spacing().item_spacing.x;
+/// Draws a line's pieces left to right (text pieces running on as one text).
+fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) {
     ui.spacing_mut().item_spacing.x = 0.0;
-    // A line of buttons as tall as a line of widgets.
-    if (line.pieces.iter()).any(|piece| matches!(piece.kind, PieceKind::Button { .. })) {
-        ui.set_min_height(ui.spacing().interact_size.y);
-    }
-    let mut pressed = None;
     let mut job = LayoutJob::default();
-    let mut after_button = false;
     let flush = |ui: &mut egui::Ui, job: &mut LayoutJob| {
         if !job.sections.is_empty() {
             ui.label(std::mem::take(job));
@@ -186,7 +175,6 @@ fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
                 ..default()
             };
             job.append(&text, 0.0, format);
-            after_button = false;
             continue;
         }
         flush(ui, &mut job);
@@ -230,22 +218,10 @@ fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {
                 filled.set_width(rect.width() * full);
                 painter.rect_filled(filled, 2.0, color(piece.color));
             }
-            PieceKind::Button { row, label } => {
-                if after_button {
-                    ui.add_space(between_buttons);
-                }
-                if crate::menu::kit::mouse_button(ui, label).clicked() {
-                    pressed = Some(*row);
-                }
-                after_button = true;
-                continue;
-            }
             PieceKind::Text(_) | PieceKind::Timer { .. } | PieceKind::Distance { .. } => {}
         }
-        after_button = false;
     }
     flush(ui, &mut job);
-    pressed
 }
 
 /// An arrow in `rect`, turned `angle` clockwise from straight up (rad).
@@ -267,42 +243,39 @@ fn arrow(ui: &egui::Ui, rect: egui::Rect, angle: f32, color: Color32) {
     ));
 }
 
-/// Where the bar goes (`Align2::CENTER_TOP`'s offset), `bar` big, on a `screen`: at the
-/// top in the middle, unless it would cover `tree` (a lamp tree's lamps on the screen):
-/// then a quarter of the screen's width over, away from the tree, so a drag racer sees
-/// the tree in the world over the car from the chase camera.
-fn bar_offset(screen: egui::Rect, bar: egui::Vec2, tree: Option<egui::Rect>) -> egui::Vec2 {
-    let middle = egui::Rect::from_min_size(
-        egui::pos2(screen.center().x - bar.x / 2.0, screen.top() + BAR_TOP),
-        bar,
-    );
-    let over = |tree: &egui::Rect| tree.expand(TREE_ROOM).intersects(middle);
-    let side = match tree.filter(over) {
-        Some(tree) if tree.center().x > screen.center().x => -screen.width() / 4.0,
-        Some(_) => screen.width() / 4.0,
-        None => 0.0,
-    };
-    egui::vec2(side, BAR_TOP)
+/// Where the bar goes (its anchor and offset), `bar` big, on a `screen`: in the top left
+/// corner, off the road ahead in the chase view (the gauges are bottom right, the chat
+/// bottom left, the hints top middle), unless it would cover `tree` (a lamp tree's lamps
+/// on the screen): then in the top right corner, under the frame rate's place, so a drag
+/// racer sees the tree in the world over the car.
+fn bar_place(
+    screen: egui::Rect,
+    bar: egui::Vec2,
+    tree: Option<egui::Rect>,
+) -> (Align2, egui::Vec2) {
+    let left = egui::Rect::from_min_size(screen.left_top() + egui::vec2(BAR_EDGE, BAR_EDGE), bar);
+    let over = |tree: &egui::Rect| tree.expand(TREE_ROOM).intersects(left);
+    if tree.as_ref().is_some_and(over) {
+        let down = BAR_EDGE + crate::graphics::FPS_HEIGHT;
+        (Align2::RIGHT_TOP, egui::vec2(-BAR_EDGE, down))
+    } else {
+        (Align2::LEFT_TOP, egui::vec2(BAR_EDGE, BAR_EDGE))
+    }
 }
 
-/// The bar at the top, while the view has one: its lines shown now, each centred.
+/// The bar in a corner, while the view has one: its lines shown now, each from the left.
 fn window(
     mut contexts: EguiContexts,
-    connection: Option<ResMut<Connection>>,
-    state: Option<ResMut<EventState>>,
+    connection: Option<Res<Connection>>,
     time: Res<Time<Real>>,
     cars: Query<&Car>,
     cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
     lamps: Query<&GlobalTransform, With<Lit>>,
 ) -> Result {
-    let (Some(mut connection), Some(mut state)) = (connection, state) else {
+    let Some(connection) = connection else {
         return Ok(());
     };
-    let Some(view) = connection
-        .view
-        .clone()
-        .filter(|_| you(&connection).is_some())
-    else {
+    let Some(view) = (connection.view.as_ref()).filter(|_| you(&connection).is_some()) else {
         return Ok(());
     };
     if view.hud.is_empty() {
@@ -333,39 +306,29 @@ fn window(
     let size = ctx
         .memory(|memory| memory.area_rect(id))
         .map(|rect| rect.size());
-    let offset = bar_offset(ctx.content_rect(), size.unwrap_or_default(), tree);
-    let mut pressed = None;
+    let (anchor, offset) = bar_place(ctx.content_rect(), size.unwrap_or_default(), tree);
     egui::Area::new(id)
-        .anchor(Align2::CENTER_TOP, offset)
+        .anchor(anchor, offset)
+        .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .fill(Color32::from_black_alpha(180))
                 .show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        for line in &lines {
-                            // How wide it is, drawn unseen first, so it's centred.
-                            let mut sizing = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .layout(Layout::left_to_right(Align::Center))
-                                    .sizing_pass()
-                                    .invisible(),
-                            );
-                            draw_line(&mut sizing, &scene, line);
-                            let size = sizing.min_rect().size();
-                            let layout = Layout::left_to_right(Align::Center);
-                            let drawn = ui.allocate_ui_with_layout(size, layout, |ui| {
-                                draw_line(ui, &scene, line)
-                            });
-                            pressed = pressed.or(drawn.inner);
-                        }
-                    });
+                    for line in &lines {
+                        // How wide it is, drawn unseen first, so it takes only its room.
+                        let mut sizing = ui.new_child(
+                            egui::UiBuilder::new()
+                                .layout(Layout::left_to_right(Align::Center))
+                                .sizing_pass()
+                                .invisible(),
+                        );
+                        draw_line(&mut sizing, &scene, line);
+                        let size = sizing.min_rect().size();
+                        let layout = Layout::left_to_right(Align::Center);
+                        ui.allocate_ui_with_layout(size, layout, |ui| draw_line(ui, &scene, line));
+                    }
                 });
         });
-    match pressed {
-        Some(view::LEAVE) => leave(&mut connection, &mut state),
-        Some(row) => connection.menu_act(CENTRAL, 0, row, Act::Press),
-        None => {}
-    }
     Ok(())
 }
 
@@ -376,20 +339,23 @@ mod tests {
     #[test]
     fn the_bar_keeps_clear_of_a_tree() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
-        let bar = egui::vec2(160.0, 150.0);
+        let bar = egui::vec2(220.0, 150.0);
         let tree = |x, y| {
             Some(egui::Rect::from_center_size(
                 egui::pos2(x, y),
                 egui::vec2(20.0, 60.0),
             ))
         };
-        let at = |x| egui::vec2(x, BAR_TOP);
-        // No tree, or one clear of the bar: in the middle.
-        assert_eq!(bar_offset(screen, bar, None), at(0.0));
-        assert_eq!(bar_offset(screen, bar, tree(705.0, 400.0)), at(0.0));
-        assert_eq!(bar_offset(screen, bar, tree(950.0, 100.0)), at(0.0));
-        // Under it: a quarter of the width over, away from the tree.
-        assert_eq!(bar_offset(screen, bar, tree(705.0, 130.0)), at(-320.0));
-        assert_eq!(bar_offset(screen, bar, tree(575.0, 130.0)), at(320.0));
+        let left = (Align2::LEFT_TOP, egui::vec2(BAR_EDGE, BAR_EDGE));
+        let right = (
+            Align2::RIGHT_TOP,
+            egui::vec2(-BAR_EDGE, BAR_EDGE + crate::graphics::FPS_HEIGHT),
+        );
+        // No tree, or one clear of the bar: top left.
+        assert_eq!(bar_place(screen, bar, None), left);
+        assert_eq!(bar_place(screen, bar, tree(640.0, 130.0)), left);
+        assert_eq!(bar_place(screen, bar, tree(150.0, 400.0)), left);
+        // Under it: top right.
+        assert_eq!(bar_place(screen, bar, tree(200.0, 130.0)), right);
     }
 }

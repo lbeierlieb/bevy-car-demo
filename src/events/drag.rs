@@ -939,8 +939,8 @@ pub mod shown {
             .collect()
     }
 
-    /// The bar at the top while a run is on: the tree, what to do (staging, staged, go),
-    /// then our reaction and times as they come, and who won once that's known; leaving.
+    /// The bar while a run is on: the tree, what to do (staging, staged, go),
+    /// then our reaction and times as they come, and who won once that's known.
     pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
         use super::{MARK_NAMES, SETTLE, SPEED_MARKS, Verdict, judge};
         let (Some(start), Some(run)) = (viewer.start(), viewer.round.run()) else {
@@ -1004,8 +1004,6 @@ pub mod shown {
                 lines.push(HudLine::text(text, GOLD, 24.0));
             }
         }
-        let leave = Piece::button(LEAVE, "Leave the drag race");
-        lines.push(HudLine::new(vec![leave]));
         lines
     }
 
@@ -1665,7 +1663,6 @@ pub(crate) mod tests {
                 "Reaction 0.412 s",
                 "1/4 mile 17.171 s at 131 km/h",
                 "You win: they left early",
-                "[Leave the drag race]"
             ]
         );
         let lost = view(
@@ -1682,7 +1679,6 @@ pub(crate) mod tests {
                 "60 ft 2.700 s",
                 "3.0 s",
                 "You lose: you left early",
-                "[Leave the drag race]"
             ]
         );
         assert_eq!(
@@ -1715,15 +1711,12 @@ pub(crate) mod tests {
             [true, false, true, false, false, false]
         );
         let say = |t| text(&staged, t);
-        assert_eq!(say(start + 0.5), ["Staging…", "[Leave the drag race]"]);
+        assert_eq!(say(start + 0.5), ["Staging…"]);
         assert_eq!(
             say(green - 2.0),
-            [
-                "Staged: first gear, and go on the green",
-                "[Leave the drag race]"
-            ]
+            ["Staged: first gear, and go on the green",]
         );
-        assert_eq!(say(green + 0.2), ["Go!", "[Leave the drag race]"]);
+        assert_eq!(say(green + 0.2), ["Go!"]);
         let cues: Vec<(f64, Clock, Sound)> = (staged.cues.iter())
             .map(|cue| (cue.at.at - green, cue.at.clock, cue.sound))
             .collect();

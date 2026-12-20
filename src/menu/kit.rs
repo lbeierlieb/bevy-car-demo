@@ -206,7 +206,7 @@ pub fn allocate(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response)
     (rect, response)
 }
 
-/// A small button for the mouse alone, outside the menus (the race bar's, watching's). It
+/// A small button for the mouse alone, outside the menus (watching's bar). It
 /// never takes the focus: egui's arrows look for the next widget in every layer, so a
 /// focusable one under an open menu took the focus from the menu's rows (it was the
 /// nearest below the first row) and the menu could no longer be worked.
@@ -1227,7 +1227,7 @@ mod tests {
     }
 
     /// A menu of `ROWS` buttons, a note above them that comes and goes every pass, and a
-    /// small button of another layer (the race bar's) just under its row `under`: the
+    /// small button of another layer (watching's bar) just under its row `under`: the
     /// rows the focus is on, from the start and after each press of down. `focusable`
     /// makes that button egui's own (focusable) small button.
     fn walk_down_beside_a_bar(focusable: bool, under: usize) -> Vec<usize> {

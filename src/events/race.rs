@@ -1583,13 +1583,11 @@ pub mod shown {
     const WRONG_RED: Rgba = Rgba::rgb(255, 0, 0);
     /// "Go!" stays this long after the countdown (s).
     const GO_SHOWN: f64 = 1.5;
-    /// The bar's row ids for the central menu's rows it presses (as `central`'s).
-    const START_AGAIN: u16 = menus::rows::START;
 
-    /// The bar at the top while it runs: the countdown and "Go!", the route, then a
-    /// finish and the wait for the others, or the lap, place and clock, the laps' times,
-    /// the gap to the one ahead, the next gate (an arrow, how far), "Wrong way!"; the
-    /// buttons (a time trial's start again; leaving).
+    /// The bar while it runs: the countdown and "Go!", the route, then a finish and the
+    /// wait for the others, or the lap, place and clock, the laps' times, the gap to the
+    /// one ahead, the next gate (an arrow, how far), "Wrong way!". (Starting a time trial
+    /// again and leaving are the central menu's rows.)
     pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
         use crate::events::race::{COUNTDOWN, clock};
         use crate::events::round::Game;
@@ -1707,13 +1705,6 @@ pub mod shown {
                 lines.push(HudLine::text("Wrong way!", WRONG_RED, 28.0));
             }
         }
-        let mut buttons = Vec::new();
-        if trial {
-            buttons.push(Piece::button(START_AGAIN, "Start again"));
-        }
-        let leave = if trial { "Stop" } else { "Leave the race" };
-        buttons.push(Piece::button(LEAVE, leave));
-        lines.push(HudLine::new(buttons));
         lines
     }
 
@@ -2254,7 +2245,7 @@ mod shown_tests {
 
     /// The bar through a race: the countdown and "Go!" (on the server's clock), the lap,
     /// place and clock, the next gate, the gap to the one ahead, the wrong way, a finish
-    /// and the wait for the others; a time trial's buttons; the countdown's sounds.
+    /// and the wait for the others; a time trial's; the countdown's sounds.
     #[test]
     fn the_bar_says_how_the_race_goes() {
         use crate::events::view::{Clock, Sound};
@@ -2265,15 +2256,13 @@ mod shown_tests {
         let at = |now, t| bar_at(&round, &course, (now, t), &none, false);
         let top = |clock: &str| format!("Lap 1/2    1. of 1    {clock}");
         let gate = "Next gate ? m    Gates 1/4".to_string();
-        let leave = "[Leave the race]".to_string();
         assert_eq!(
             at(101.0, 101.0),
             [
                 "Get ready".into(),
                 "Square".into(),
                 top("0:00.0"),
-                gate.clone(),
-                leave.clone()
+                gate.clone()
             ]
         );
         assert_eq!(at(101.0, 103.0)[0], "2");
@@ -2281,10 +2270,7 @@ mod shown_tests {
             at(101.0, 105.5)[..3],
             ["Go!".into(), "Square".into(), top("0:00.5")]
         );
-        assert_eq!(
-            at(110.0, 110.0),
-            ["Square".into(), top("0:05.0"), gate, leave.clone()]
-        );
+        assert_eq!(at(110.0, 110.0), ["Square".into(), top("0:05.0"), gate]);
         let wrong = bar_at(&round, &course, (110.0, 110.0), &none, true);
         assert_eq!(wrong[3], "Wrong way!");
         // Behind Ben at the second gate.
@@ -2322,15 +2308,18 @@ mod shown_tests {
                 "Square",
                 "Finished 1. in 1:23.4",
                 "Waiting for the others: 0:50",
-                "[Leave the race]"
             ]
         );
-        // A time trial: no place; start again, or stop.
+        // A time trial: no place, and no buttons: starting again and stopping are the
+        // central menu's rows.
         let mut trial = running(2, 1);
         trial.game = Game::Trial(trial.game.race().unwrap().clone());
         let said = bar_at(&trial, &course, (110.0, 110.0), &none, false);
         assert_eq!(said[1], "Lap 1/2    0:05.0");
-        assert_eq!(said.last().unwrap(), "[Start again][Stop]");
+        assert_eq!(said.last().unwrap(), "Next gate ? m    Gates 1/4");
+        let shown = view(&trial, &events, Some(&course));
+        assert!(shown.central.iter().any(|row| row.id == menus::rows::START));
+        assert_eq!(shown.rules.leave.as_deref(), Some("Stop the time trial"));
         let cues: Vec<(f64, Clock, Sound)> = (view(&round, &events, Some(&course)).cues.iter())
             .map(|cue| (cue.at.at, cue.at.clock, cue.sound))
             .collect();

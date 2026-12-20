@@ -645,9 +645,9 @@ pub mod shown {
     const CLOSE: f32 = 50.0;
     const NEAR: f32 = 200.0;
 
-    /// The bar at the top while it runs: the spread time counted down, then who we are
+    /// The bar while it runs: the spread time counted down, then who we are
     /// (infected or clean), how many are infected and the time left, the nearest infected
-    /// car (or clean one, to the infected), who infected whom just now, and leaving.
+    /// car (or clean one, to the infected), and who infected whom just now.
     pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
         let (Some((start, spread)), Some(settings)) = (running(viewer), viewer.round.infected())
         else {
@@ -731,7 +731,6 @@ pub mod shown {
             let until = Time::server(news.at + super::NEWS);
             lines.push(HudLine::text(text, YELLOW, SIZE).until(until));
         }
-        lines.push(HudLine::new(vec![Piece::button(LEAVE, "Leave the round")]));
         lines
     }
 
@@ -981,11 +980,7 @@ mod tests {
         });
         assert_eq!(
             bar(&spreading, 2, 0.0),
-            [
-                "Spread out!",
-                "Someone is infected in 20 s",
-                "[Leave the round]"
-            ]
+            ["Spread out!", "Someone is infected in 20 s",]
         );
         let caught = round(Phase::Running {
             start: -40.0,
@@ -1003,7 +998,6 @@ mod tests {
                 "2 of 3 infected, 4:50 left",
                 "Nearest clean car: ? m",
                 "You infected Cara",
-                "[Leave the round]"
             ]
         );
         assert_eq!(
@@ -1013,11 +1007,10 @@ mod tests {
                 "2 of 3 infected, 4:50 left",
                 "Nearest infected: ? m",
                 "Ben infected Cara",
-                "[Leave the round]"
             ]
         );
         // The news goes once it's old.
-        assert_eq!(bar(&caught, 1, 4.5).len(), 4);
+        assert_eq!(bar(&caught, 1, 4.5).len(), 3);
     }
 
     /// The lobby shows the area on the map; running, the fence is in the world and the

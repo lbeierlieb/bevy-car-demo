@@ -311,10 +311,6 @@ fn event_view() -> View {
                         to: server(30.0),
                     }),
                     piece(PieceKind::Lamps(vec![lamp])),
-                    piece(PieceKind::Button {
-                        row: 7,
-                        label: "Start again".into(),
-                    }),
                 ],
                 from: None,
                 until: Some(car(3.0)),

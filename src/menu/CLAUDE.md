@@ -57,12 +57,12 @@ car's ECU.
   the focus on a click elsewhere is off (`SurrenderFocusOn::Never`): a menu left without
   a focus has `claim` give it to the first row, which scrolls the list to the top.
 - Text fields end typing on a press outside themselves (`drop_on_press_outside`).
-- Widgets outside a claiming menu never take the focus (the race bar while driving: its
+- Widgets outside a claiming menu never take the focus (watching's bar while driving: its
   buttons are for the mouse, the menu has the same). egui wants the keyboard while
   anything has the focus, and the shield would then keep the keys from the driving.
 - **Nothing outside a claiming menu is focusable**: egui's arrows pick the nearest
   widget in the pressed direction among every layer's focusable widgets, drawn or
-  covered: one under a menu's row (the race bar's buttons under the central menu) takes
+  covered: one under a menu's row (a bar's buttons under the central menu) takes
   the focus from the menu's rows and the arrows stop working the menu. Buttons there are
   `kit::mouse_button`, clicks and drags `kit::MOUSE_ONLY` (egui's `Sense::click()` and
   `drag()` are focusable); `kit::tests::the_arrows_walk_every_row_beside_the_race_bar`.
