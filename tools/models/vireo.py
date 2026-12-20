@@ -636,6 +636,37 @@ def u_across(s, a):
 FRONT, REAR_VIEW, SIDE = car.FRONT, car.REAR, car.SIDE
 
 
+def rounded(x0, x1, z0, z1, radii, n=4):
+    """A rectangle in a view's plane with rounded corners: `radii` at (x0, z0), (x1, z0),
+    (x1, z1), (x0, z1); counter-clockwise."""
+    out = []
+    corners = ((x0, z0, 1, 1, 180), (x1, z0, -1, 1, 270), (x1, z1, -1, -1, 0), (x0, z1, 1, -1, 90))
+    for (x, z, sx, sz, start), r in zip(corners, radii):
+        if r <= 0:
+            out.append((x, z))
+            continue
+        cx, cz = x + sx * r, z + sz * r
+        for i in range(n + 1):
+            t = math.radians(start + 90 * i / n)
+            out.append((cx + r * math.cos(t), cz + r * math.sin(t)))
+    return out
+
+
+def cut(polygon, p, q, left):
+    """`polygon` (2D) cut along the line from p to q: its part on the line's left (seen
+    going from p to q), or on its right."""
+    side = lambda m: ((q[0] - p[0]) * (m[1] - p[1]) - (q[1] - p[1]) * (m[0] - p[0])) * (1 if left else -1)  # noqa: E731
+    out = []
+    for m, n in zip(polygon, polygon[1:] + polygon[:1]):
+        dm, dn = side(m), side(n)
+        if dm >= 0:
+            out.append(m)
+        if (dm >= 0) != (dn >= 0):
+            t = dm / (dm - dn)
+            out.append((m[0] + t * (n[0] - m[0]), m[1] + t * (n[1] - m[1])))
+    return out
+
+
 def decals(pieces):
     bvh = pieces.bvh()
     on = WRAP.paint
@@ -643,31 +674,59 @@ def decals(pieces):
     def paint(name, polygon, view, tone, lift=0.004, cell=0.04):
         car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
 
+    def left_only(name, polygon, view, tone, other, lift, cell):
+        """A decal in `tone` on the left half only and in `other` on the right (on a whole
+        piece): cast on the right, where the BVH is, and mirrored."""
+        cast = car.Mesh()
+        car.decal(cast, bvh, polygon, *view, tone, cell=cell, lift=lift)
+        for face in cast.faces:
+            pieces.whole(name).face([cast.verts[i] for i in face], other)
+            pieces.whole(name).face([(-cast.verts[i].x, cast.verts[i].y, cast.verts[i].z) for i in reversed(face)], tone)
+
     shell, hatch = pieces.mesh("Shell"), pieces.mesh("Hatch")
 
-    # The head lamps (the old way for now: `Lamp`, cut by the game): slim, on the panel
-    # under the bonnet's lip and on round the corners, in dark housings.
+    # The lamps, each lens in the tone of its job (see "Lamps" in CLAUDE.md), on a dark
+    # housing lifted less.
+    # The head lamps: slim, on the panel under the bonnet's lip, and on round the corners
+    # as the amber indicators.
     s0, s1 = NOSE.ledge + 0.006, BONNET[0] - 0.006
-    for tone, grow, lift in (("Dark", 0.0, 0.003), ("Lamp", -0.008, 0.006)):
+    for tone, grow, lift in (("Dark", 0.0, 0.003), ("HeadLamp", -0.008, 0.006)):
         t0, t1 = s0 - grow * 0.6, s1 + grow * 0.6
         inner = 0.31 - grow
-        on(shell, [(t0, u_across(t0, inner)), (t0, FOOT), (t1, FOOT), (t1, u_across(t1, inner + 0.03))], tone, lift, (0.03, 1.0))
+        outer = FOOT if tone == "Dark" else FOOT + 0.12
+        on(shell, [(t0, u_across(t0, inner)), (t0, outer), (t1, outer), (t1, u_across(t1, inner + 0.03))], tone, lift, (0.03, 1.0))
         # Round the corner: on the side, from under the fender's round down to the bumper.
         c1 = 0.24 + grow
         up = lambda s: lerp(FOOT - 0.25, SH - 0.2, smooth((s - s1) / (c1 - s1)))  # noqa: E731
-        low = LEDGE + (0.12 if tone == "Lamp" else 0.04)
+        low = LEDGE + (0.12 if grow else 0.04)
         xs = [lerp(t0, c1, i / 6) for i in range(7)]
-        on(shell, [(x, low) for x in xs] + [(x, FOOT if x <= t1 else up(x)) for x in reversed(xs)], tone, lift, (0.03, 1.0))
-    # The slot between the lamps, with a small badge.
+        top = lambda x: (FOOT if x <= t1 else up(x)) - (0.12 if grow else 0.0)  # noqa: E731
+        on(shell, [(x, low) for x in xs] + [(x, top(x)) for x in reversed(xs)], "Indicator" if grow else tone, lift, (0.03, 1.0))
+    # The slot between the lamps: a dark mouth with a body-coloured bar, and a small badge.
     on(shell, [(s0 + 0.012, u_across(s0, 0.27)), (s1 - 0.014, u_across(s1, 0.27)), (s1 - 0.014, MID), (s0 + 0.012, MID)], "Dark", 0.003, (0.03, 1.0))
     paint("Shell", [(0.0, 0.535), (-0.022, 0.541), (-0.03, 0.550), (-0.022, 0.559), (0.0, 0.565)], FRONT, "Metal", 0.008)
-    # The front bumper: the plate's recess, a wide intake low in it, a vent each side.
+    paint("Shell", strip([(-0.045, 0.550), (-0.25, 0.551)], 0.006), FRONT, "Trim", 0.006, 0.12)
+    # The front bumper: the plate's recess; a wide intake low in it, sunk behind a shadowed
+    # lip, with a grid of slats; a fog lamp each side in a housing of its own.
     paint("FrontBumper", [(0.0, 0.40), (-0.255, 0.40), (-0.26, 0.405), (-0.26, 0.485), (-0.255, 0.49), (0.0, 0.49)], FRONT, "Inside", 0.003)
-    paint("FrontBumper", [(0.0, 0.305), (-0.31, 0.305), (-0.325, 0.318), (-0.325, 0.372), (-0.31, 0.385), (0.0, 0.385)], FRONT, "Dark", 0.004)
-    paint("FrontBumper", [(-0.38, 0.312), (-0.535, 0.318), (-0.555, 0.335), (-0.555, 0.37), (-0.535, 0.385), (-0.38, 0.385)], FRONT, "Dark", 0.004)
+    paint("FrontBumper", rounded(-0.335, 0.0, 0.297, 0.393, (0.03, 0.0, 0.0, 0.03)), FRONT, "Inside", 0.003, 0.09)
+    paint("FrontBumper", rounded(-0.325, 0.0, 0.303, 0.383, (0.024, 0.0, 0.0, 0.024)), FRONT, "Dark", 0.005, 0.09)
+    for z in (0.330, 0.357):
+        paint("FrontBumper", strip([(0.0, z), (-0.318, z)], 0.007), FRONT, "Trim", 0.007, 0.11)
+    for a in (0.0, 0.105, 0.21):
+        paint("FrontBumper", [(-a - 0.004, 0.306), (-a + (0.004 if a else 0.0), 0.306), (-a + (0.004 if a else 0.0), 0.381), (-a - 0.004, 0.381)], FRONT, "Trim", 0.008, 0.2)
+    paint("FrontBumper", rounded(-0.565, -0.39, 0.303, 0.387, (0.03, 0.012, 0.012, 0.03)), FRONT, "Dark", 0.004, 0.06)
+    paint("FrontBumper", rounded(-0.545, -0.445, 0.318, 0.372, (0.022, 0.008, 0.008, 0.022)), FRONT, "Metal", 0.006, 0.06)
+    paint("FrontBumper", rounded(-0.538, -0.452, 0.324, 0.366, (0.018, 0.005, 0.005, 0.018)), FRONT, "FogLamp", 0.008, 0.06)
+    # A side repeater on each front fender, behind the arch.
+    fender = pieces.mesh("Fender.R")
+    for tone, grow, lift in (("Dark", 0.004, 0.003), ("Indicator", 0.0, 0.006)):
+        r0, r1 = 1.235 - grow, 1.275 + grow
+        on(fender, [(r0, u_at(r0, 0.588 - grow)), (r1, u_at(r1, 0.588 - grow)), (r1, u_at(r1, 0.608 + grow)), (r0, u_at(r0, 0.608 + grow))], tone, lift, (0.3, 1.0))
 
-    # The tail lamps (`TailLamp`, cut by the game): across the panel's corners and the
-    # hatch's ends, and on round onto the sides, in dark housings.
+    # The tail clusters: a rounded unit across each corner, on the hatch's end and on round
+    # onto the side, split by the hatch's edge. On the side the tail and brake lamp over an
+    # amber indicator; on the hatch the same red, and the reverse lamp inside it.
     def panel_at(z):
         """The station on the tail panel at height z (the panel's stations are heights)."""
         lo, hi = REAR[1], PANEL
@@ -688,14 +747,37 @@ def decals(pieces):
     # Seen from the rear corner, half way between the rear's view and the side's, so the
     # lens lies round the corner in one piece with clean edges.
     corner = ((0, 0, 0), (1 / math.sqrt(2), 1 / math.sqrt(2), 0), (0, 0, 1))
-    for tone, grow, lift in (("Dark", 0.0, 0.003), ("TailLamp", -0.008, 0.006)):
-        z0, z1 = 0.675 - grow, 0.835 + grow
-        (a0, s0), (a1, s1) = seam(z0), seam(z1)
-        gap = 0.004 - grow
-        # On the hatch, in to the plate; on the shell, round the corner onto the side.
-        paint("Hatch", [(0.40 - grow, z0), (a0 - gap, z0), (a1 - gap, z1), (0.40 - grow, z1)], REAR_VIEW, tone, lift, 0.03)
-        far = corner_s(3.80, at(3.80, SH)[1]) + grow
-        paint("Shell", [(s0 + gap, z0), (far, z0), (far, z1), (s1 + gap, z1)], corner, tone, lift, 0.015)
+    z0, z1 = 0.672, 0.838
+    (a0, s0), (a1, s1) = seam(z0), seam(z1)
+    far = corner_s(3.79, at(3.79, SH)[1])
+    split, inner, band, gap = 0.505, 0.385, z0 + 0.058, 0.004
+    for tone, grow, lift in (("Dark", 0.0, 0.003), (None, -0.007, 0.006)):
+        g = gap - grow
+        # On the hatch: in to the plate, its inner end rounded.
+        unit = rounded(inner - grow, a1 + 0.05, z0 - grow, z1 + grow, (0.035 + grow, 0.0, 0.0, 0.035 + grow))
+        unit = cut(unit, (a0 - g, z0), (a1 - g, z1), True)
+        if tone:
+            paint("Hatch", unit, REAR_VIEW, tone, lift, 0.05)
+        else:
+            paint("Hatch", car._clip(unit, 0, split - g / 2, False), REAR_VIEW, "ReverseLamp", lift, 0.05)
+            paint("Hatch", car._clip(unit, 0, split + g / 2, True), REAR_VIEW, "TailBrake", lift, 0.05)
+        # On the shell: round the corner onto the side, its outer end rounded.
+        unit = rounded(s0 - 0.05, far + grow, z0 - grow, z1 + grow, (0.0, 0.03 + grow, 0.065 + grow, 0.0))
+        unit = cut(unit, (s0 + g, z0), (s1 + g, z1), False)
+        if tone:
+            paint("Shell", unit, corner, tone, lift, 0.025)
+        else:
+            paint("Shell", car._clip(unit, 1, band - g / 2, False), corner, "Indicator", lift, 0.025)
+            paint("Shell", car._clip(unit, 1, band + g / 2, True), corner, "TailBrake", lift, 0.025)
+    # The third brake lamp: a strip inside the rear glass's top edge.
+    for tone, grow, lift in (("Dark", 0.004, 0.003), ("BrakeLamp", 0.0, 0.006)):
+        b0, b1 = REAR[0] + 0.022 - grow, REAR[0] + 0.044 + grow
+        on(hatch, [(b0, u_across(b0, 0.15 + grow)), (b1, u_across(b1, 0.15 + grow)), (b1, MID), (b0, MID)], tone, lift, (0.3, 1.0))
+    # The rear fog lamp: one, low in the bumper on the driver's side (the left), and a
+    # reflector like it on the other (`TailLamp`: only a colour here).
+    fog = lambda grow: rounded(0.40 - grow, 0.52 + grow, 0.405 - grow, 0.45 + grow, (0.012,) * 4)  # noqa: E731
+    paint("RearBumper", fog(0.006), REAR_VIEW, "Dark", 0.003, 0.03)
+    left_only("RearBumper", fog(0.0), REAR_VIEW, "RearFog", "TailLamp", 0.008, 0.03)
     # The plate's recess in the hatch.
     paint("Hatch", [(0.0, 0.64), (0.255, 0.64), (0.26, 0.645), (0.26, 0.765), (0.255, 0.77), (0.0, 0.77)], REAR_VIEW, "Inside", 0.003)
 

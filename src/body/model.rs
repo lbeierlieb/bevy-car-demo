@@ -1307,7 +1307,6 @@ mod tests {
     #[test]
     fn old_models_lamps_are_cut_as_they_always_were() {
         const DIGESTS: &[(&str, u64)] = &[
-            ("vireo", 0x42ee742c7738839e),
             ("tessel", 0x759438d2818d06e9),
             ("merrow", 0x363e1f6357d37d09),
             ("aldine", 0xeff83a003039b2a0),

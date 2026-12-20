@@ -264,8 +264,12 @@ per part). What they don't say, or what is easy to get wrong:
   Any number of pieces per kind, on any piece (a lens is drawn whether or not its piece
   is fitted). A lamp's side is its triangles' centres', so a lens across the middle (a
   third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
-  lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does.
-  - Models with none of these tones (all but the Corwin, until remade) mark only `Lamp`
+  lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does. A lamp
+  on one side only (a rear fog lamp) is cast on the right, where the decals' BVH is, and
+  mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
+  (`vireo.py`'s `left_only`): the model stays mirrored, as
+  `bodies_are_closed_and_within_their_size` wants it.
+  - Models with none of these tones (all but the Corwin and the Vireo, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;
