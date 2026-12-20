@@ -68,12 +68,17 @@
           };
           # The dependencies' builds (`buildDepsOnly`) get crane's dummy sources, but the
           # vendored crates (`vendor/`, a `[patch]` in `Cargo.toml`) are dependencies:
-          # their real sources.
+          # their real sources. Copied from a source of `vendor/` alone: from `src` the
+          # dependencies would be built again for any change to the game's code or assets.
+          vendorSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = ./vendor;
+          };
           dummySrc = craneLib.mkDummySrc {
             inherit src;
             extraDummyScript = ''
               rm -rf $out/vendor
-              cp -r --no-preserve=mode ${src}/vendor $out/vendor
+              cp -r --no-preserve=mode ${vendorSrc}/vendor $out/vendor
             '';
           };
 
