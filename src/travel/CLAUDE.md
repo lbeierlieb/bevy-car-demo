@@ -34,7 +34,7 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
   stretch: up through a cloud sea to its apex, `flight::APEX` over the higher end's
   ground, and straight down over the point, its nose along the way it goes), opens its
   parachute over the clouds, sinks level through them, fires its retro rockets, lands,
-  opens its petals, and `Car::place` sets the car on the point (neutral, parking brake
+  opens its shell, and `Car::place` sets the car on the point (neutral, parking brake
   on, the engine as it was). The cloud sea is `flight::CLOUD_BASE` over the ground at
   each end (lerped across), `CLOUD_THICKNESS` thick. The apex clears the land and what
   stands on it between (`every_trip_takes_the_same_time_and_clears_the_land` over the
@@ -64,9 +64,11 @@ cloud sea (the game's, `TravelPlugin` in `CorePlugin`). Heard: `audio/rocket.rs`
   and the seconds left.
 - **What everyone sees** (`show.rs`): every remote car whose states carry a rocket gets the
   shell round it (`Fit` from its `Looks`), posed by the clock as of when the car is shown
-  (`RemoteCar::rocket_at`): the floor rising and the petals folding up round it, the
-  flame, the parachute, the retros, the petals opening and the shell sinking into the
-  ground. Its meshes end in the fog as a car's do (`graphics::EndsInFog`), so others
+  (`RemoteCar::rocket_at`): growing, the base (floor, tail cone) rises out of the ground
+  with the shell's two halves open beside the car, and they close over it like a
+  clamshell's (each side's two petals turned as one: folded apart they read as two
+  bodies), then it rears up; the flame, the parachute, the retros, the halves opening and
+  the shell sinking into the ground. Its meshes end in the fog as a car's do (`graphics::EndsInFog`), so others
   see it climb into the haze and go. Our own trip is drawn the same way (the remote copy
   of our car is what's seen while the server has it). Smoke goes into the tires' particles (`spray::Plumes`), so it
   follows the particles setting; a scorch mark is left where it took off, fading by

@@ -1,9 +1,9 @@
 //! The rocket drawn (the game's, cosmetic): every car whose states carry a rocket
 //! (`CarState::rocket`, see `flight`) gets the shell round it, posed by the trip's clock as
 //! of when the car is shown (`RemoteCar::rocket_at`), so the shell moves with the car
-//! along the server's path: the shell growing round it from the ground up (the floor
-//! rising, the petals folding up and closed), the flame, the parachute, the retro
-//! rockets, the petals opening and the shell sinking away. Smoke goes into the tires'
+//! along the server's path: the shell growing round it from the ground up (the base
+//! rising, its two halves closing over the car), the flame, the parachute, the retro
+//! rockets, the halves opening and the shell sinking away. Smoke goes into the tires'
 //! particles (`spray::Plumes`, so it follows the particles setting), a scorch mark is
 //! left where it took off (fading over `SCORCH_LIFE`, by handles of stepped materials,
 //! never a material written).
@@ -34,10 +34,14 @@ pub const ALOFT: usize = 3;
 
 /// The paint of the shell (linear: white), the red is the model's `TailLamp`.
 const PAINT: [f32; 3] = [0.86, 0.87, 0.88];
-/// How far the petals open (rad): the lower ones about their hinges on the floor, the top
-/// ones about theirs on the lower ones' tops, lying out on the ground.
-const LOWER_OPEN: f32 = 1.75;
-const UPPER_OPEN: f32 = 1.3;
+/// How far the shell's halves open (rad), each about its hinge on the floor's edge (a
+/// side's lower and top petals as one, a clamshell's half).
+const OPEN_ANGLE: f32 = 1.75;
+/// Growing round the car: the base and the open halves rise from this far under the
+/// ground (reference) over the first `RISE` s; the halves close between these (s).
+const DEPTH: f32 = 2.6;
+const RISE: f32 = 0.45 * GROW;
+const CLOSE: (f32, f32) = (0.3 * GROW, 0.9 * GROW);
 /// How far down the shell sinks into the ground falling away (its heights, reference).
 const SINK: f32 = 2.6;
 /// The flame: its length behind the nozzle and its radius at the nozzle (reference), how
@@ -433,9 +437,17 @@ fn pose(
         };
         root.set_if_neq(at);
         shown.set_if_neq(Visibility::Inherited);
-        // Growing: the floor rises from the ground, then the petals fold up, the lower
-        // ones first; landed, the top ones open first and the lower ones lie down.
-        let rise = smooth(clock / (0.35 * GROW));
+        // Growing: the base (floor, tail cone, nozzle) rises out of the ground with the
+        // shell's two halves open beside the car, then they swing up together and close
+        // over it into one body, a clamshell's (a half in two pieces would read as two
+        // bodies while it folds). Landed, the same backwards.
+        let rise = smooth(clock / RISE);
+        let apart = if clock < LANDED {
+            1.0 - smooth((clock - CLOSE.0) / (CLOSE.1 - CLOSE.0))
+        } else {
+            smooth((clock - LANDED) / (0.8 * OPEN))
+        };
+        let below = Vec3::Y * (-DEPTH * (1.0 - rise));
         let mut set = |entity: Entity, transform: Transform, visible: bool| {
             if let Ok((mut t, mut v)) = parts.get_mut(entity) {
                 t.set_if_neq(transform);
@@ -446,38 +458,16 @@ fn pose(
                 });
             }
         };
-        let floor = Transform::from_translation(Vec3::Y * (-REFERENCE.y * (1.0 - rise)))
-            .with_scale(Vec3::new(1.0, rise.max(0.02), 1.0));
-        set(rocket.parts.shell, floor, true);
-        let (lower, upper) = if clock < LANDED {
-            (
-                1.0 - smooth((clock - 0.3 * GROW) / (0.4 * GROW)),
-                1.0 - smooth((clock - 0.6 * GROW) / (0.4 * GROW)),
-            )
-        } else {
-            (
-                smooth((clock - LANDED - 0.3 * OPEN) / (0.7 * OPEN)),
-                smooth((clock - LANDED) / (0.6 * OPEN)),
-            )
-        };
+        set(rocket.parts.shell, Transform::from_translation(below), true);
         let [ll, lr, ul, ur] = rocket.parts.hinges;
         let [ll_at, lr_at, ul_at, ur_at] = hinges();
         let turned = |at: Vec3, angle: f32| {
             Transform::from_translation(at).with_rotation(Quat::from_rotation_z(angle))
         };
-        let shut = rise > 0.98;
-        set(
-            ll,
-            turned(ll_at, LOWER_OPEN * lower),
-            shut || clock > 0.5 * GROW,
-        );
-        set(
-            lr,
-            turned(lr_at, -LOWER_OPEN * lower),
-            shut || clock > 0.5 * GROW,
-        );
-        set(ul, turned(ul_at, UPPER_OPEN * upper), true);
-        set(ur, turned(ur_at, -UPPER_OPEN * upper), true);
+        set(ll, turned(ll_at + below, OPEN_ANGLE * apart), true);
+        set(lr, turned(lr_at + below, -OPEN_ANGLE * apart), true);
+        set(ul, turned(ul_at, 0.0), true);
+        set(ur, turned(ur_at, 0.0), true);
         // The chute: it opens over the rocket as it's caught, hangs, and folds as it lands.
         let opened = smooth((clock - CAUGHT) / CATCH);
         let folded = 1.0 - smooth((clock - LANDED) / 0.6);

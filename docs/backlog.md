@@ -16,10 +16,10 @@ settled with the user.
   400 m over the ground at each end, 120 m thick, the chute opening 80 m over its top
   and the hold above it, the drop through it at some 150 m/s before the retros (cartoon
   physics to keep 15 s); hanging level under the chute (not nose up: it lands on its
-  floor); the shell grows by its floor rising and its petals folding up; the engine left
-  running inside, heard faintly; the hold for the map at most 60 s, then it lands
-  anyway; the travel notes in a topic note of their own (`src/travel/CLAUDE.md`, not the
-  helicopters'); see "Quick travel".
+  floor); the shell grows by its base rising from the ground and its halves closing over
+  the car as a clamshell; the engine left running inside, heard faintly; the hold for
+  the map at most 60 s, then it lands anyway; the travel notes in a topic note of their
+  own (`src/travel/CLAUDE.md`, not the helicopters'); see "Quick travel".
 - Automatics' S and M (Claude's choices): S's down point is `S_SPAN` of its up point
   for the pedal (at most `S_DOWN_MOST` of the redline, as floored before), and a
   downshift for more stays `S_ROOM` under the up point; M on a converter locks up from
