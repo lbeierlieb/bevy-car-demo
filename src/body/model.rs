@@ -6,7 +6,8 @@
 //! drawn; the outlines say where everything is for what isn't drawing.
 //!
 //! The file is text: "carmodel 1", optionally "smooth <degrees>" (the model's smoothing
-//! angle, `shade`; without it, or 0, flat shaded), then per piece "piece <name>"
+//! angle, `shade`; without it, or 0, flat shaded) and "convex <left> <right>" (how much
+//! wider the door mirrors show, %: `Model::convex`), then per piece "piece <name>"
 //! ("Shell", a `Panel`'s name with ".L"/".R" for paired ones, "RearWing" for the rear
 //! spoiler as a wing, "WideFender" for a fender as a widebody one, "RearFlare" for the
 //! welded rear flares), its vertices "v x y z" (millimetres) and triangles "t a b c tone"
@@ -48,7 +49,7 @@ static MODELS: Mutex<Option<HashMap<u64, Option<Arc<Model>>>>> = Mutex::new(None
 static CAME: AtomicU32 = AtomicU32::new(0);
 
 /// How many tones there are.
-const TONES: usize = 19;
+const TONES: usize = 20;
 
 /// The lamps' tones (`car.py`'s `TONES`): the older models' head lamps (in the front
 /// half) and tail lamps, cut by the game (`Model::cut_lamps`), then one per job, each
@@ -64,6 +65,13 @@ const INDICATOR: u8 = 15;
 const REVERSE_LAMP: u8 = 16;
 const FOG_LAMP: u8 = 17;
 const REAR_FOG: u8 = 18;
+/// A mirror's reflecting glass (`Model::mirrors`).
+const MIRROR_TONE: u8 = 19;
+/// The mirrors' glass where no view is drawn on it: a dull silver.
+const MIRROR_GLASS: [f32; 3] = [0.3, 0.32, 0.35];
+
+/// How far from the middle a mirror on the shell is still the interior one (m).
+const INTERIOR_HALF: f32 = 0.3;
 
 /// The amber of the indicators' lenses and the white of the reverse lamps' (the body's
 /// faces under the lenses).
@@ -85,6 +93,7 @@ fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
         8 => CARPET,
         INDICATOR => AMBER,
         REVERSE_LAMP => REVERSE_WHITE,
+        MIRROR_TONE => MIRROR_GLASS,
         _ => HEADLINER,
     }
 }
@@ -186,6 +195,18 @@ pub(crate) struct Piece {
 
 pub(crate) struct Model {
     pub(crate) pieces: Vec<Piece>,
+    /// How much wider the door mirrors (left, right) show than flat glass of their
+    /// outline would (a share: 0.3 is 30 % wider), as convex mirrors do.
+    pub(crate) convex: [f32; 2],
+}
+
+/// Which of a car's mirrors a glass is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MirrorKind {
+    Left,
+    Right,
+    /// The rear-view mirror inside.
+    Interior,
 }
 
 impl Model {
@@ -198,6 +219,7 @@ impl Model {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut vertices: Vec<Vec3> = Vec::new();
         let mut smooth = 0;
+        let mut convex = [0.0; 2];
         for (n, line) in lines {
             let fail = || format!("line {}: {line}", n + 1);
             let mut words = line.split_ascii_whitespace();
@@ -214,6 +236,13 @@ impl Model {
                     if !(0..=180).contains(&smooth) {
                         return Err(fail());
                     }
+                }
+                Some("convex") if pieces.is_empty() => {
+                    let shares = numbers(2)?;
+                    if shares.iter().any(|share| !(0..=300).contains(share)) {
+                        return Err(fail());
+                    }
+                    convex = [0, 1].map(|side| shares[side] as f32 / 100.0);
                 }
                 Some("piece") => {
                     let name = line[5..].trim();
@@ -251,7 +280,7 @@ impl Model {
         for piece in &mut pieces {
             piece.normals = shade(&piece.triangles, (smooth as f32).to_radians());
         }
-        Ok(Self { pieces })
+        Ok(Self { pieces, convex })
     }
 
     /// The model with `fingerprint`, if the game has it (or has it in its cache).
@@ -353,11 +382,51 @@ impl Model {
         }
     }
 
-    /// Whether the model marks its lamps by job (any face in a tone from `HEAD_LAMP` on).
+    /// Whether the model marks its lamps by job (any face in a tone from `HEAD_LAMP` to
+    /// `REAR_FOG`).
     pub(crate) fn marks_lamps(&self) -> bool {
         (self.pieces.iter())
             .flat_map(|p| &p.triangles)
-            .any(|&(_, tone)| tone >= HEAD_LAMP)
+            .any(|&(_, tone)| (HEAD_LAMP..=REAR_FOG).contains(&tone))
+    }
+
+    /// Whether the shell has an interior mirror (glass in the `Mirror` tone near its
+    /// middle), drawn in place of the cockpit's stand-in.
+    pub(crate) fn has_interior_mirror(&self) -> bool {
+        (self.pieces.iter().filter(|p| p.part == Part::Shell))
+            .flat_map(|p| &p.triangles)
+            .any(|(t, tone)| {
+                *tone == MIRROR_TONE && ((t[0].x + t[1].x + t[2].x) / 3.0).abs() < INTERIOR_HALF
+            })
+    }
+
+    /// The glass of each mirror `dress` has (the `Mirror` tone's triangles, in the design
+    /// frame): a door mirror's where it's fitted (with its door), the shell's always; one
+    /// on the shell is the interior mirror near the middle, else a door mirror by its side.
+    /// Each kind once at most, in the order left, right, interior.
+    pub(crate) fn mirrors(&self, dress: &Dress) -> Vec<(MirrorKind, Vec<[Vec3; 3]>)> {
+        let mut glass: Vec<(MirrorKind, Vec<[Vec3; 3]>)> = Vec::new();
+        for (piece, _) in self.dressed(dress) {
+            for &(t, tone) in &piece.triangles {
+                if tone != MIRROR_TONE {
+                    continue;
+                }
+                let x = (t[0].x + t[1].x + t[2].x) / 3.0;
+                let kind = match piece.part {
+                    Part::Panel(_, Side::Left, _) => MirrorKind::Left,
+                    Part::Panel(_, Side::Right, _) => MirrorKind::Right,
+                    _ if x.abs() < INTERIOR_HALF => MirrorKind::Interior,
+                    _ if x < 0.0 => MirrorKind::Left,
+                    _ => MirrorKind::Right,
+                };
+                match glass.iter_mut().find(|(k, _)| *k == kind) {
+                    Some((_, triangles)) => triangles.push(t),
+                    None => glass.push((kind, vec![t])),
+                }
+            }
+        }
+        glass.sort_by_key(|(kind, _)| *kind as u8);
+        glass
     }
 
     /// The lenses of a model marking its lamps by job: each lamp tone's faces a lens
@@ -1394,6 +1463,53 @@ mod tests {
     /// The Corwin (the blueprint) marks each lamp's job: round head lamps, fog lamps and
     /// amber indicators in front, red tail-and-turn lamps and reverse lamps behind, on
     /// both sides; the beams and reverse lights from them; nothing cut.
+    #[test]
+    fn the_corwins_mirrors_face_its_driver() {
+        for chassis in &crate::catalogue::builtin().chassis {
+            let model = Model::get(chassis.body.model).unwrap();
+            let mirrors = model.mirrors(&Dress::stock([1.0; 3]));
+            if chassis.name != "Corwin" {
+                assert!(mirrors.is_empty() && !model.has_interior_mirror());
+                assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
+                continue;
+            }
+            assert!(model.has_interior_mirror());
+            assert_eq!(model.convex, [0.35, 0.7]);
+            let kinds: Vec<MirrorKind> = mirrors.iter().map(|m| m.0).collect();
+            use MirrorKind::*;
+            assert_eq!(kinds, [Left, Right, Interior]);
+            // The driver's eye in the design frame.
+            let [x, height, left] = chassis.eye;
+            let eye = Vec3::new(-left, height, chassis.body.z(x, &chassis.wheels()));
+            for (kind, triangles) in &mirrors {
+                let glass = crate::mirrors::Glass::of(*kind, triangles, 1.0).unwrap();
+                // Flat, facing the eye, a hand's width or more across.
+                for p in triangles.iter().flatten() {
+                    assert!(
+                        (*p - glass.centre).dot(glass.normal).abs() < 0.002,
+                        "{kind:?}"
+                    );
+                }
+                let to_eye = eye - glass.centre;
+                assert!(to_eye.normalize().dot(glass.normal) > 0.3, "{kind:?}");
+                assert!(glass.half.max_element() > 0.05, "{kind:?}");
+                // Each on its side, the interior one in the middle ahead of the eye.
+                match kind {
+                    Left => assert!(glass.centre.x < -0.8),
+                    Right => assert!(glass.centre.x > 0.8),
+                    Interior => assert!(glass.centre.x.abs() < 0.05 && glass.centre.z < eye.z),
+                }
+            }
+            // A door mirror taken off: its glass is gone.
+            let mut dress = Dress::stock([1.0; 3]);
+            dress
+                .pieces
+                .retain(|&(panel, side, _)| (panel, side) != (Panel::Mirror, Side::Left));
+            let kinds: Vec<MirrorKind> = model.mirrors(&dress).iter().map(|m| m.0).collect();
+            assert_eq!(kinds, [Right, Interior]);
+        }
+    }
+
     #[test]
     fn the_corwins_lamps_are_where_its_model_puts_them() {
         let (_, text) = (crate::catalogue::models::all())

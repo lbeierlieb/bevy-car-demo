@@ -199,7 +199,7 @@ pub(super) fn heard(distance: f32) -> (f32, f32) {
 pub(super) fn cue(
     effects: Res<super::effects::Effects>,
     (engine, sound): (Res<super::EngineAudio>, Res<super::SoundSettings>),
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<(Entity, AnyOf<(&Looks, &Rig)>, &Motion, &GlobalTransform)>,
     mut playing: Local<[Option<Entity>; SLOTS]>,
 ) {

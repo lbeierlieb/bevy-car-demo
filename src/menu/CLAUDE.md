@@ -139,6 +139,9 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   fields of view on the lens unless a shop's scene has it), graphics in the `visuals`
   skill. No time of day among them: the game always shows the server's (user's
   decision; "Server time" in the `visuals` skill).
+- The Graphics screen: "Mirrors" and "Mirror resolution" come after the crops (what they do: "Mirrors"
+  in the `visuals` skill). A row whose setting only matters with another (the mirrors'
+  resolution) stays shown, so the screen's rows don't move.
 - "Wider with speed (chase)" (Display, beside the fields of view; user's decision on
   the place): the chase view widens from town to motorway speed (`camera::widening`),
   following the followed car's speed with a lag (`WIDEN_RATE`), so no frame's change

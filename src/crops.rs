@@ -1487,7 +1487,7 @@ impl TuftRing {
 
 fn follow_camera(
     time: Res<Time>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut ring: ResMut<TuftRing>,
 ) {
     if let Some(camera) = camera.iter().next() {
@@ -1646,7 +1646,7 @@ fn stream_tufts(
     terrain: Res<Terrain>,
     mut tiles: ResMut<TuftTiles>,
     mut meshes: ResMut<Assets<Mesh>>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     graphics: Option<Res<Graphics>>,
     material: Option<Res<CropMaterialHandle>>,
     builders: Option<Res<Builders>>,
@@ -1752,6 +1752,10 @@ fn stream_tufts(
                             Mesh3d(meshes.add(mesh)),
                             MeshMaterial3d(material.0.clone()),
                             NotShadowCaster,
+                            // Not in the mirrors.
+                            bevy::camera::visibility::RenderLayers::layer(
+                                crate::mirrors::MAIN_ONLY,
+                            ),
                         ))
                         .id()
                 });
@@ -2403,7 +2407,7 @@ mod tests {
         for _ in 0..(3.0 / dt) as usize {
             let world = app.world_mut();
             let camera = world
-                .query_filtered::<Entity, With<Camera3d>>()
+                .query_filtered::<Entity, crate::mirrors::MainView>()
                 .single(world)
                 .unwrap();
             let mut at = world.get_mut::<GlobalTransform>(camera).unwrap();

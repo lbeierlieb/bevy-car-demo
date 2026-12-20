@@ -126,7 +126,7 @@ fn volume(distance: f32) -> f32 {
 /// The wading cars heard from the camera: their splashes and the nearest few's rush.
 pub(super) fn cue(
     effects: Res<super::effects::Effects>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<(&Wade, &GlobalTransform)>,
 ) {
     let cues = effects.water();

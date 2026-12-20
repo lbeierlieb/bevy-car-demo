@@ -689,25 +689,96 @@ def decals(pieces):
     door.box((centre.x + 0.008, centre.y, centre.z), (0.022, 0.13, 0.022), "Metal")
 
 
-def mirror(pieces):
-    """The door mirror: a small round chrome pod on a stalk at the door's front corner,
-    its glass facing back."""
-    mesh = pieces.mesh("Mirror.R")
+# The driver's eye (the chassis' `eye`, `catalogue/chassis.rs`): x, a, z; the driver sits
+# on the left. The mirrors are aimed for it (see "Mirrors" in CLAUDE.md).
+EYE = Vector((2.64, -0.36, 1.05))
+# The door mirrors: the glass's radius, and how much wider each (left, right) shows than flat
+# glass would (convex mirrors; the file's "convex" line).
+DOOR_GLASS = 0.06
+CONVEX = (35, 70)
+
+
+def aimed(m, view):
+    """The normal of glass at `m` that shows the eye what lies along `view` from it."""
+    return ((EYE - m).normalized() + view.normalized()).normalized()
+
+
+def across(n):
+    """Two directions in a glass facing `n`: up it, and across it."""
+    v = (Vector((0.0, 0.0, 1.0)) - n * n.z).normalized()
+    return v, n.cross(v)
+
+
+def glass_face(mesh, points, n, tone):
+    """A face through `points` (build coordinates) turned to face `n`."""
+    points = [P(*p) for p in points]
+    if car.normal(points).dot(Vector(P(*n)) - Vector(P(0, 0, 0))) < 0:
+        points = list(reversed(points))
+    mesh.face(points, tone)
+
+
+def door_mirror(pieces, side):
+    """A door mirror (`side` -1 the left, 1 the right): a round chrome cup on a stalk at
+    the door's front corner, its round glass aimed for the driver: behind and a little out,
+    the car's flank just in view at its inner edge."""
+    mesh = pieces.whole("Mirror.L" if side < 0 else "Mirror.R")
     x = DOOR[0] + 0.24
     _, base, foot = at(x, FOOT)
-    z = foot + 0.075
+    m = Vector((x, side * (base + 0.2), foot + 0.085))
+    # The view's half-width (rad) as the eye sees it, widened, and the flank behind (in).
+    half = (1 + CONVEX[side > 0] / 100) * DOOR_GLASS / (m - EYE).length
+    flank = math.atan2(abs(m.y) - HALF, 4.0 - x)
+    out, down = 0.7 * half - flank, -0.02
+    view = Vector((math.cos(out) * math.cos(down), side * math.sin(out) * math.cos(down), math.sin(down)))
+    n = aimed(m, view)
+    v, w = across(n)
 
-    def pod(s):
-        r = 0.045 * (1 - 0.2 * s * s)
-        return [(r * math.cos(2 * math.pi * i / 10), r * math.sin(2 * math.pi * i / 10)) for i in range(10)]
+    def disc(c, r, k=12):
+        return [c + (w * math.cos(2 * math.pi * i / k) + v * math.sin(2 * math.pi * i / k)) * r for i in range(k)]
 
-    stalk = [(0.015, -0.085), (-0.015, -0.085), (-0.012, -0.03), (0.012, -0.03)]
-    solid(mesh, [section(x, base + 0.02, z, stalk), section(x, base + 0.075, z + 0.012, stalk)], "Metal")
-    solid(mesh, [section(x, base + 0.06 + 0.07 * s, z, pod(s)) for s in (0.0, 0.5, 1.0)], "Metal")
-    back = x + 0.045 + 0.003
-    a0, a1 = base + 0.07, base + 0.12
-    glass = [P(back, a0, z - 0.028), P(back, a1, z - 0.028), P(back, a1, z + 0.028), P(back, a0, z + 0.028)]
-    pieces.face("Mirror.R", glass, (0, -1, 0), "Glass")
+    # The stalk meets the cup's back, ahead of the glass: from the seat it stays out of the
+    # glass's way (under the glass it hid the flank's view).
+    stalk = [(0.012, -0.03), (-0.012, -0.03), (-0.01, 0.0), (0.01, 0.0)]
+    xs = m.x - n.x * 0.05
+    solid(mesh, [section(xs, side * (base + 0.02), m.z - 0.02, stalk), section(xs, side * (base + 0.16), m.z, stalk)], "Metal")
+    cup = [disc(m - n * 0.004, DOOR_GLASS + 0.007), disc(m - n * 0.035, DOOR_GLASS + 0.002), disc(m - n * 0.06, 0.035)]
+    solid(mesh, [[P(*p) for p in ring] for ring in cup], "Metal")
+    glass_face(mesh, disc(m, DOOR_GLASS), n, "Mirror")
+
+
+def interior_mirror(pieces):
+    """The rear-view mirror under the roof's front edge: a dark housing on a stem, its
+    glass aimed for the driver at the rear glass's middle as seen from it (its upper
+    half: the fastback's glass slopes far)."""
+    mesh = pieces.whole("Shell")
+    x = SCREEN[1] + 0.09
+    top = UP(x)
+    m = Vector((x, 0.0, top - 0.115))
+    n = aimed(m, Vector((3.5, 0.0, UP(3.5) + 0.04)) - m)
+    v, w = across(n)
+
+    def rounded(c, half_w, half_h, cut):
+        """An oblong with its corners cut, round its middle `c` in the glass's plane."""
+        hw, hh = half_w, half_h
+        corners = [(hw, cut - hh), (hw, hh - cut), (hw - cut, hh), (cut - hw, hh), (-hw, hh - cut), (-hw, cut - hh), (cut - hw, -hh), (hw - cut, -hh)]
+        return [c + w * a + v * b for a, b in corners]
+
+    housing = [rounded(m - n * 0.004, 0.122, 0.037, 0.014), rounded(m - n * 0.03, 0.112, 0.03, 0.012)]
+    solid(mesh, [[P(*p) for p in ring] for ring in housing], "Dark")
+    foot = m - n * 0.02 + v * 0.03
+
+    def square(c):
+        return [c + Vector((dx, da, 0.0)) for dx, da in ((0.006, 0.006), (-0.006, 0.006), (-0.006, -0.006), (0.006, -0.006))]
+
+    solid(mesh, [[P(*p) for p in square(foot)], [P(*p) for p in square(Vector((x - 0.01, 0.0, top + 0.004)))]], "Dark")
+    glass_face(mesh, rounded(m, 0.115, 0.03, 0.012), n, "Mirror")
+
+
+def mirror(pieces):
+    """The mirrors (`Mirror` their glass): a door mirror each side and the interior one."""
+    door_mirror(pieces, -1)
+    door_mirror(pieces, 1)
+    interior_mirror(pieces)
 
 
 def side_at(s, z):
@@ -841,6 +912,6 @@ if __name__ == "__main__":
     args = car.args()
     build()
     if args["out"]:
-        car.export(args["out"], smooth=SMOOTH)
+        car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:
         car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)

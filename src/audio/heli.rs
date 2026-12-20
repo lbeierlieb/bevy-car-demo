@@ -135,7 +135,7 @@ pub(super) struct Track {
 pub(super) fn cue(
     effects: Res<super::effects::Effects>,
     time: Res<Time>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     helis: Query<(Entity, &Heli, &GlobalTransform)>,
     mut tracks: Local<HashMap<Entity, Track>>,
     mut slots: Local<[Option<Entity>; SLOTS]>,

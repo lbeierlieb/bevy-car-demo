@@ -96,6 +96,9 @@ pub struct ChaseCamera {
     back: bool,
     /// The look stick's push, smoothed.
     stick: Vec2,
+    /// Where the eye is in our car's frame while in its driver's seat (set by `follow`;
+    /// none in the chase view or watching another).
+    seat: Option<Vec3>,
     /// Vertical fields of view (radians), from the display settings.
     chase_fov: f32,
     driver_fov: f32,
@@ -117,6 +120,7 @@ impl Default for ChaseCamera {
             look_pitch: DRIVER_PITCH,
             back: false,
             stick: Vec2::ZERO,
+            seat: None,
             chase_fov: CHASE_FOV,
             driver_fov: DRIVER_FOV,
             speed_fov: SPEED_FOV,
@@ -129,6 +133,23 @@ impl ChaseCamera {
     /// Whether the camera is in the driver's seat.
     pub fn driver(&self) -> bool {
         self.driver
+    }
+
+    /// Where the eye is in our car's frame while it's in the driver's seat (none in the
+    /// chase view, watching another, or without a car).
+    pub fn seat_eye(&self) -> Option<Vec3> {
+        self.seat
+    }
+
+    /// A camera in the driver's seat with its eye at `eye` in the car's frame (none: in
+    /// the chase view), for tests.
+    #[cfg(test)]
+    pub(crate) fn seated(eye: Option<Vec3>) -> Self {
+        Self {
+            driver: eye.is_some(),
+            seat: eye,
+            ..default()
+        }
     }
 
     /// Turns the driver's head (radians: yaw to the left, pitch up), for shots.
@@ -302,7 +323,8 @@ pub fn follow(
             let view = Transform::from_translation(eye).looking_at(target, Vec3::Y);
             (terrain.fingerprint, view)
         });
-        for (_, mut transform) in &mut cameras {
+        for (mut camera, mut transform) in &mut cameras {
+            camera.seat = None;
             transform.set_if_neq(*view);
         }
         return;
@@ -332,12 +354,14 @@ pub fn follow(
                     (camera.look_pitch + stick.y * up).clamp(-0.9, 0.7),
                 )
             };
+            camera.seat = Some(eye);
             *transform = Transform::from_translation(drawn.translation + rotation * eye)
                 .with_rotation(
                     rotation * Quat::from_rotation_y(look_yaw) * Quat::from_rotation_x(look_pitch),
                 );
             continue;
         }
+        camera.seat = None;
         // Looking back, from ahead of the car.
         let (yaw, pitch) = if camera.back {
             (camera.yaw + std::f32::consts::PI, camera.pitch)

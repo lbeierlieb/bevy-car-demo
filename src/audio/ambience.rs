@@ -517,7 +517,7 @@ fn cue(
     wind: Option<Res<crate::wind::Wind>>,
     weather: Option<Res<crate::weather::look::Shown>>,
     mut places: ResMut<Places>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     trains: Query<(&GlobalTransform, &crate::rail::show::Shown)>,
     mut state: Local<(f32, Option<Around>, Around)>,
     mut struck: Local<Option<f64>>,

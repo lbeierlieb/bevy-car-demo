@@ -42,6 +42,10 @@ TONES = {
     "ReverseLamp": (0.92, 0.92, 0.9),
     "FogLamp": (0.95, 0.93, 0.7),  # in front, lit in fog
     "RearFog": (0.75, 0.04, 0.03),  # behind, lit in fog
+    # A mirror's reflecting glass (see "Mirrors" in CLAUDE.md): the game finds the mirrors
+    # by it (on `Mirror.L`/`.R` the door mirrors, on the `Shell` the interior one) and
+    # shows what each sees on it.
+    "Mirror": (0.55, 0.58, 0.62),
 }
 TONE_INDEX = {name: i for i, name in enumerate(TONES)}
 # The tones that glow in the renders (how much).
@@ -1059,11 +1063,13 @@ class Wrap:
                         mesh.face(corners, tone)
 
 
-def export(path, smooth=0):
+def export(path, smooth=0, convex=None):
     """Writes every piece object (modifiers applied) to the game's model file: text,
     "carmodel 1", with `smooth` (whole degrees, a car made for it: `SMOOTH_ANGLE`) a line
     "smooth <degrees>" (the game shades it smooth as `shade_smooth` does; without, flat),
-    then per piece "piece <name>", its vertices "v x y z" (the game's design frame,
+    with `convex` (left, right: whole percent) a line "convex <left> <right>" (how much
+    wider the door mirrors show than flat glass of their outline would, see "Mirrors" in
+    CLAUDE.md), then per piece "piece <name>", its vertices "v x y z" (the game's design frame,
     millimetres) and triangles "t a b c tone" (vertex numbers within the piece, the tone's
     place in `TONES`)."""
     check_skin()
@@ -1097,6 +1103,7 @@ def export(path, smooth=0):
         pieces.append((obj.name, verts, triangles))
     pieces.sort(key=lambda piece: PIECES.index(piece[0]))
     lines = [HEADER] + ([f"smooth {round(smooth)}"] if smooth else [])
+    lines += [f"convex {round(convex[0])} {round(convex[1])}"] if convex else []
     for name, verts, triangles in pieces:
         lines.append(f"piece {name}")
         lines.extend("v %d %d %d" % v for v in verts)

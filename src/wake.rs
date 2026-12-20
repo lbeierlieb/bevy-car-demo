@@ -443,7 +443,7 @@ fn draw(
     wakes: Res<Wakes>,
     graphics: Res<Graphics>,
     darkness: Option<Res<crate::grade::Darkness>>,
-    cameras: Query<&Transform, (With<Camera3d>, Without<Foam>)>,
+    cameras: Query<&Transform, (crate::mirrors::MainView, Without<Foam>)>,
     mut foams: Query<(&Mesh3d, &mut Visibility, &mut Transform), With<Foam>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {

@@ -99,6 +99,7 @@ pub mod maths;
 pub mod mechanicals;
 #[allow(clippy::disallowed_methods)]
 pub mod menu;
+pub mod mirrors;
 pub mod name_tags;
 pub mod net;
 pub mod night;
@@ -243,7 +244,7 @@ impl Plugin for CorePlugin {
             net::ClientPlugin,
             visuals::VisualsPlugin,
             heli::HeliPlugin,
-            cockpit::CockpitPlugin,
+            (cockpit::CockpitPlugin, mirrors::MirrorsPlugin),
             camera::CameraPlugin,
             ui::UiPlugin,
             (hud::HudPlugin, logs::view::LogsPlugin),
@@ -270,11 +271,13 @@ fn setup(mut commands: Commands) {
     spawn_sun(&mut commands);
     // Natively it draws into an image, not the window: without the mark bevy would judge
     // ranges (`VisibilityRange`) in the sun's cascades from the window's camera (egui's).
+    // It sees what the mirrors leave out too (`mirrors::MAIN_ONLY`).
     commands.spawn((
         Camera3d::default(),
         camera::ChaseCamera::default(),
         fog(),
         bevy::camera::ShadowLodOrigin,
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, mirrors::MAIN_ONLY]),
     ));
 }
 

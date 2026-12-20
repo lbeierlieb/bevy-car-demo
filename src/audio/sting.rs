@@ -84,7 +84,7 @@ impl Cues {
 pub(crate) fn cue(
     effects: Res<super::effects::Effects>,
     (engine, sound): (Option<Res<super::EngineAudio>>, Res<super::SoundSettings>),
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<(Entity, Has<Tint>, Has<Car>, &GlobalTransform), With<Looks>>,
     mut seen: Local<[HashMap<Entity, bool>; 2]>,
 ) {

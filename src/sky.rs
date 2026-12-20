@@ -142,7 +142,7 @@ fn spawn(
 
 /// Keeps the dome centred on the camera, so it's always as far away.
 fn follow_camera(
-    cameras: Query<&Transform, (With<Camera3d>, Without<SkyDome>)>,
+    cameras: Query<&Transform, (crate::mirrors::MainView, Without<SkyDome>)>,
     mut domes: Query<&mut Transform, With<SkyDome>>,
 ) {
     let Some(camera) = cameras.iter().next() else {

@@ -25,6 +25,10 @@ settled with the user.
 - Tire smoke's bound on the GPU: `COVERAGE` screens a frame on each setting, picked from
   shots on lavapipe and judged loosely by eye, not measured on a real GPU; heavier smoke
   is thinned past it, a little coarser ("Tire smoke and dirt" in the `visuals` skill).
+- Mirrors (Claude's choices): no shadows in them (bevy can't keep a camera out of the
+  sun's cascades); presets (Low off, Medium all at low, High all at medium); drawn to
+  `mirrors::FAR` without the chunks' fine layer and the crops; the Corwin's aims
+  ("Mirrors" in the `visuals` skill, in `tools/models/CLAUDE.md`).
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
 - Instrument clusters (Claude's choices): one required slot on every shell, the
@@ -434,6 +438,11 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
+- Mirrors: only the Corwin has them (others keep the cockpit's grey block, no view) until
+  each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
+  `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
+- Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
+  the boot's floor through the gap); other players' cars show the glass's flat tone.
 - Car glass mirrors one colour of sky (the fog's): no houses, trees, other cars or the
   blue overhead, and the sky also inside tunnels or under bridges (visuals skill, "Cars' meshes").
 - Water: no wheel term in the wading drag (physics notes, "Wading").
@@ -792,6 +801,8 @@ Never measured:
 
 ## Ideas and wishes
 
+- Mirrors adjustable in the game (their aim is fixed per car design now; "Mirrors" in
+  `tools/models/CLAUDE.md`).
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
   later): another `cluster::Look` variant, its scales or layout set at a shop
   ("Instrument clusters").

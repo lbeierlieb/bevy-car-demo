@@ -75,6 +75,8 @@ fn spawn(mut commands: Commands, terrain: Res<Terrain>, start: Res<Spawn>) {
         Transform::from_translation(position).with_rotation(camera.rotation()),
         camera,
         crate::fog(),
+        // What only the driving view's camera sees (not the mirrors') too.
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::mirrors::MAIN_ONLY]),
     ));
 }
 

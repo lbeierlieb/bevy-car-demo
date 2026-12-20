@@ -265,6 +265,28 @@ per part). What they don't say, or what is easy to get wrong:
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
+- **Mirrors** (part of the blueprint; only the Corwin's so far): the reflecting glass of
+  each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
+  draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
+  door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a
+  model with no `Mirror` faces shows no mirror and costs nothing). Without a picture
+  (mirrors switched off, another player's car) the tone's own colour shows.
+  - One flat glass per mirror (its faces in one plane, facing the driver; the outline
+    any shape: the picture spans its rectangle). Single-sided, and nothing between it
+    and the eye: a door mirror's stalk meets the cup's back (under the glass it hid the
+    flank's view from the seat).
+  - The aim is the model's, fixed per car design: `corwin.py`'s `aimed` turns the glass
+    halfway between the direction to the chassis' eye (`EYE`) and the view wanted. So
+    the door mirrors are made per side (`pieces.whole`, not mirrored) for a driver on
+    the left. Door mirrors: behind and a little out, the car's flank just in view at
+    the inner edge; the interior one at the rear glass's middle as the mirror sees it.
+    Check the views in the game (the `screenshots` skill's mirror recipes).
+  - Door mirrors are slightly convex: `car.export(convex=(left %, right %))` writes
+    the line "convex <left> <right>" after the header, how much wider each side's
+    picture is than flat glass of its outline would show (`Model::convex`).
+  - An interior mirror hides the cockpit's stand-in block (`cockpit::StandIn`).
+  - Old games can't read the tone or the line: a model's first mirrors go with a
+    `PROTOCOL` bump.
 - **Hollow**: painted panels have inside faces (`Inside` in the bay, `Trim` in the
   cabin), the floor `Carpet` on top, so a missing piece shows the bay or cabin
   (`the_shell_is_open_where_a_piece_is_missing`). Faces point out

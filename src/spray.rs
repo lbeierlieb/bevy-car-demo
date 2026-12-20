@@ -562,7 +562,7 @@ pub(crate) fn follow_wheels(
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut wheels: ResMut<Wheels>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<
         (
             Entity,
@@ -624,7 +624,7 @@ fn emit(
     mut spray: ResMut<Spray>,
     wheels: Res<Wheels>,
     wet: Option<Res<crate::weather::look::Wet>>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     // (Taken in the query's order, as the particles' dice are thrown.)
     cars: Query<
         (
@@ -770,7 +770,7 @@ fn draw(
     spray: Res<Spray>,
     graphics: Res<Graphics>,
     darkness: Option<Res<crate::grade::Darkness>>,
-    cameras: Query<(&Transform, &Projection), (With<Camera3d>, Without<Cloud>)>,
+    cameras: Query<(&Transform, &Projection), (crate::mirrors::MainView, Without<Cloud>)>,
     mut clouds: Query<(&Mesh3d, &mut Visibility, &mut Transform), With<Cloud>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut drawn: Local<Vec<Drawn>>,

@@ -457,7 +457,7 @@ fn spin(time: Res<Time>, mut parts: Query<(&Spin, &mut Transform)>) {
 /// pixels across.
 fn flash(
     time: Res<Time>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     parts: Res<Parts>,
     helis: Query<&GlobalTransform, With<Heli>>,
     mut beacons: Query<(
@@ -535,7 +535,7 @@ fn hang_cables(
 /// to look as big as it would. (Its `Transform` is put back where it is first thing next
 /// frame by whoever flies it: `fly_flown` or the rescue.)
 fn keep_in_view(
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut helis: Query<&mut Transform, With<Heli>>,
 ) {
     let Some(eye) = cameras.iter().next().map(|c| c.translation()) else {

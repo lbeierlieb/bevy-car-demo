@@ -1181,7 +1181,7 @@ fn fade_at(distance: f32, fog_end: f32) -> f32 {
 
 /// The far copies' and rotors' fade, and the far copies' range, by the view distance.
 fn fade(
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     graphics: Option<Res<Graphics>>,
     mut copies: Query<(&FarCopy, Option<&mut VisibilityRange>)>,
     rotors: Query<&Rotor>,

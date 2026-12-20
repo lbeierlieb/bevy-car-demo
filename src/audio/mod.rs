@@ -1737,7 +1737,7 @@ pub(super) fn inside(chase: &Query<&ChaseCamera>) -> bool {
 fn update_engine(
     sound: Res<SoundSettings>,
     cars: Query<(&Car, &Looks, &Motion, &GlobalTransform)>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     chase: Query<&ChaseCamera>,
     (engine, spectating): (Res<EngineAudio>, Option<Res<crate::car::Spectating>>),
     listening: Res<Listening>,
@@ -1785,7 +1785,7 @@ fn hear_others(
     mut commands: Commands,
     time: Res<Time>,
     sound: Res<SoundSettings>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     listening: Res<Listening>,
     cars: Query<
         (Entity, &GlobalTransform, AnyOf<(&Looks, &Rig)>, &Motion),

@@ -245,7 +245,7 @@ fn spawn_pool(mut commands: Commands) {
 fn light_nearest(
     terrain: Res<Terrain>,
     darkness: Res<Darkness>,
-    cameras: Query<(&GlobalTransform, Option<&Frustum>), With<Camera3d>>,
+    cameras: Query<(&GlobalTransform, Option<&Frustum>), crate::mirrors::MainView>,
     mut lights: Query<(
         &mut StreetLight,
         &mut SpotLight,

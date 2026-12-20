@@ -615,7 +615,7 @@ fn stream(
     mut commands: Commands,
     mut scenery: ResMut<Scenery>,
     mut meshes: ResMut<Assets<Mesh>>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     graphics: Option<Res<Graphics>>,
     water: Option<Res<crate::water::Water>>,
     trees: Option<Res<crate::wind::TreeMaterial>>,
@@ -1147,12 +1147,14 @@ fn spawn_chunk(
             Layer::Small => {
                 commands.spawn((mesh, standard(&scenery.object_material), NotShadowCaster))
             }
+            // Not in the mirrors (`mirrors::MAIN_ONLY`).
             Layer::Fine => commands.spawn((
                 mesh,
                 standard(&scenery.object_material),
                 placed,
                 fine_range.clone(),
                 NotShadowCaster,
+                RenderLayers::layer(crate::mirrors::MAIN_ONLY),
             )),
             Layer::Windows => {
                 commands.spawn((mesh, standard(&scenery.window_material), NotShadowCaster))
@@ -1202,10 +1204,14 @@ fn spawn_chunk(
             },
             // The crops' canopy, waving in the wind; it casts no shadows (its own would
             // flicker with the waves and darken the fields), but it receives them.
+            // (Not in the mirrors.)
             Layer::Canopy => match materials.crops {
-                Some(material) => {
-                    commands.spawn((mesh, MeshMaterial3d(material.clone()), NotShadowCaster))
-                }
+                Some(material) => commands.spawn((
+                    mesh,
+                    MeshMaterial3d(material.clone()),
+                    NotShadowCaster,
+                    RenderLayers::layer(crate::mirrors::MAIN_ONLY),
+                )),
                 None => continue,
             },
             // The water's surface: blended, drawn before everything else that is

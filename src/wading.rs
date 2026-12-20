@@ -204,7 +204,7 @@ fn track(
     time: Res<Time>,
     terrain: Option<Res<Terrain>>,
     wheels: Option<Res<crate::spray::Wheels>>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut cars: Query<
         (
             Entity,

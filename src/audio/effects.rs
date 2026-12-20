@@ -484,7 +484,7 @@ fn cue(
     sound: Res<super::SoundSettings>,
     spectating: Res<Spectating>,
     mut cars: Query<(&mut Car, &GlobalTransform)>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut refused: MessageReader<ReverseRefused>,
     (mut burst, mut crashes): (Local<f32>, Local<Crashes>),
 ) {

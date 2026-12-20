@@ -579,7 +579,7 @@ fn toggle(
     mut menu_input: Option<ResMut<crate::menu::nav::MenuInput>>,
     wheel: Option<Res<WheelInput>>,
     cars: Query<&Car>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut view: ResMut<MapView>,
 ) {
     let close = view.open

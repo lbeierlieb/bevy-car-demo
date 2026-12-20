@@ -585,7 +585,7 @@ fn show_parked(
     parked: Res<ParkedCars>,
     catalogue: Option<Res<Current>>,
     mut factory: ResMut<super::FactoryLooks>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut shown: ResMut<Shown>,
 ) {
     if shown.generation != parked.generation {

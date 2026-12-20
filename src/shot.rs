@@ -938,7 +938,7 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
 /// its right (negative: left), `height` m up and `along` m ahead of it.
 #[allow(clippy::type_complexity)]
 fn car_cam(
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     car: Query<&Transform, (With<crate::car::Car>, Without<Camera3d>)>,
     row: Query<&Transform, (With<LinedUp>, Without<Camera3d>)>,
 ) {
@@ -965,7 +965,7 @@ fn car_cam(
 /// `EYE` and `CAMAT`: the camera stands at a map point.
 pub fn map_cam(
     terrain: Res<crate::terrain::Terrain>,
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
 ) {
     if let Ok(spec) = std::env::var("EYE") {
         // EYE="x,z,height,tx,tz": from (x, z), `height` m above the ground there, look at
@@ -1051,7 +1051,7 @@ fn wheel_log(
 /// from `distance` m away towards `bearing` (degrees from north, clockwise), `height` m up.
 #[allow(clippy::type_complexity)]
 fn proxy_cam(
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     // The named remote cars: the other players'.
     proxies: Query<
         &Transform,
@@ -1090,7 +1090,7 @@ fn proxy_cam(
 /// tractor works near the player as soon as it may: `traffic::spawn`).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
         (
@@ -1164,7 +1164,7 @@ fn traffic_cam(
 /// TRAINCAM="side,height,ahead": look at the first line's train from that far to its
 /// right (negative: left), up and ahead of its middle (along the line's way).
 fn train_cam(
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     trains: Query<&Transform, (With<crate::rail::show::Shown>, Without<Camera3d>)>,
 ) {
     let Ok(spec) = std::env::var("TRAINCAM") else {
@@ -1495,7 +1495,7 @@ fn topple(
 /// between it and the nearest helicopter (at the car while there's none).
 #[allow(clippy::type_complexity)]
 fn heli_cam(
-    mut cams: Query<&mut Transform, With<Camera3d>>,
+    mut cams: Query<&mut Transform, crate::mirrors::MainView>,
     cars: Query<(&crate::car::Car, &Transform), Without<Camera3d>>,
     helis: Query<
         &Transform,

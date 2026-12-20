@@ -214,7 +214,7 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
 fn fog(
     graphics: Res<Graphics>,
     shown: Res<Shown>,
-    mut fogs: Query<&mut DistanceFog, With<crate::camera::ChaseCamera>>,
+    mut fogs: Query<&mut DistanceFog, crate::mirrors::Fogged>,
 ) {
     let (start, end) = graphics.view.fog();
     let c = &shown.0;

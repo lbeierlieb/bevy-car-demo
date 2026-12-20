@@ -103,7 +103,7 @@ pub(super) fn cue(
         Res<super::SoundSettings>,
         Res<Spectating>,
     ),
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<(Entity, &Motion, &GlobalTransform)>,
     ours: Query<(&Car, &GlobalTransform)>,
     mut seen: Local<[HashMap<Entity, [bool; 4]>; 2]>,

@@ -262,7 +262,8 @@ config dir (the High preset), `PARKED=1 STEP=0.05`, 480 frames, `GRAPHICS` 8 fra
 from 100: `post off`, `post on` (twice), `shadows off|low|medium|high`, `antialiasing
 off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
 `buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
-off|canopy|tufts`, `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
+off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medium`
+(in the Corwin's seat: `TRIM=6,0`, keys `c`, `KEYSHELD=80,121`), `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
 `motion_blur low|off`, `antialiasing msaa`, `fps on|off`, `vsync off|on`, `frame_cap
 30|off`; beside it `TIME="night@…;server@…"`. Lavapipe is Vulkan:
 WebGL 2's limits aren't tried.
@@ -327,6 +328,17 @@ on the motorway at 120 km/h, coasting: `STEP=0.03 TRAFFIC=0
 PLACE="4695.18,1486.42,100,0,33"`, 140 frames (placed earlier, the car isn't there yet):
 the guard rail and the lane dashes blur, the car stays sharp. Frame times without
 `STEP`, with `PRESET` and `FRAMETIMES`.
+
+## Mirrors
+
+What the mirrors show (see "Mirrors" in the `visuals` skill), in the Corwin's seat:
+the cockpit recipe (`PARKED=1 TRIM=6,0 KEYSHELD=80,121`, keys `c`), `LOOK=-35,8` the
+interior mirror and the right door mirror. Closer: a config dir whose
+`display.cfg` (in its settings folder) says `driver_fov 30` (the least). A car behind: two
+players (`SKILL.md`), Anna in the Corwin's seat at `PLACE="-2986,-1954,150"`, Ben at
+`"-2986,-1975,150"` behind her; `TIME=night` for his lamps. The setting off: `GRAPHICS="mirrors
+off@100"` with a config dir of its own. To see what a mirror's camera sees, copy its
+transform and projection onto the main camera for a shot (a scratch change, not kept).
 
 ## Crops
 

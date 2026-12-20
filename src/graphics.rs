@@ -302,9 +302,76 @@ impl Crops {
     }
 }
 
+/// Which mirrors show the world (`mirrors`): each a camera of its own drawing every frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mirrors {
+    Off,
+    /// The interior rear-view mirror only.
+    RearView,
+    /// The door mirrors too.
+    All,
+}
+
+impl Mirrors {
+    pub const ALL: [Self; 3] = [Self::Off, Self::RearView, Self::All];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::RearView => "Rear-view only",
+            Self::All => "All",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::RearView => "rear-view",
+            Self::All => "all",
+        }
+    }
+}
+
+/// How sharp the mirrors' pictures are: pixels along a glass's longer side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MirrorResolution {
+    Low,
+    Medium,
+    High,
+}
+
+impl MirrorResolution {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    /// Pixels along a glass's longer side.
+    pub fn pixels(self) -> u32 {
+        match self {
+            Self::Low => 256,
+            Self::Medium => 512,
+            Self::High => 1024,
+        }
+    }
+}
+
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// in the wind), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// in the wind, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
 /// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
@@ -383,12 +450,19 @@ impl Preset {
                 true,
             ),
         };
+        let (mirrors, mirror_resolution) = match self {
+            Self::Lowest | Self::Low => (Mirrors::Off, MirrorResolution::Low),
+            Self::Medium => (Mirrors::All, MirrorResolution::Low),
+            Self::High => (Mirrors::All, MirrorResolution::Medium),
+        };
         Graphics {
             shadows,
             antialiasing,
             view,
             resolution,
             post,
+            mirrors,
+            mirror_resolution,
             particles,
             buildings,
             water,
@@ -465,6 +539,9 @@ pub struct Graphics {
     pub crops: Crops,
     /// Motion blur (taste: no preset sets it, user's decision).
     pub motion_blur: Blur,
+    /// Which mirrors show the world from the driver's seat, and how sharp.
+    pub mirrors: Mirrors,
+    pub mirror_resolution: MirrorResolution,
 }
 
 impl Default for Graphics {
@@ -495,6 +572,8 @@ impl Graphics {
         trees_sway: true,
         crops: Crops::Tufts,
         motion_blur: Blur::Off,
+        mirrors: Mirrors::All,
+        mirror_resolution: MirrorResolution::Medium,
     };
 
     fn load() -> Self {
@@ -553,6 +632,16 @@ impl Graphics {
                         graphics.motion_blur = b;
                     }
                 }
+                ("mirrors", key) => {
+                    if let Some(&m) = Mirrors::ALL.iter().find(|m| m.key() == key) {
+                        graphics.mirrors = m;
+                    }
+                }
+                ("mirror_resolution", key) => {
+                    if let Some(&r) = MirrorResolution::ALL.iter().find(|r| r.key() == key) {
+                        graphics.mirror_resolution = r;
+                    }
+                }
                 ("trees_sway", "on") => graphics.trees_sway = true,
                 ("trees_sway", "off") => graphics.trees_sway = false,
                 ("vsync", "on") => graphics.vsync = true,
@@ -604,13 +693,16 @@ impl Graphics {
         let sway = if self.trees_sway { "on" } else { "off" };
         let crops = self.crops.key();
         let blur = self.motion_blur.key();
+        let mirrors = self.mirrors.key();
+        let mirror_resolution = self.mirror_resolution.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self.resolution.map_or("display".into(), |p| p.to_string());
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
              particles {particles}\nbuildings {buildings}\n\
-             water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n"
+             water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
+             mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n"
         )
     }
 }
@@ -1113,8 +1205,21 @@ mod tests {
             trees_sway: false,
             crops: Crops::Off,
             motion_blur: Blur::Low,
+            mirrors: Mirrors::RearView,
+            mirror_resolution: MirrorResolution::High,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        // Every choice of the mirrors reads back.
+        for mirrors in Mirrors::ALL {
+            for mirror_resolution in MirrorResolution::ALL {
+                let graphics = Graphics {
+                    mirrors,
+                    mirror_resolution,
+                    ..graphics
+                };
+                assert_eq!(Graphics::parse(&graphics.text()), graphics);
+            }
+        }
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);
         // Every level of the crops reads back; natively the default is all of it.
         assert_eq!(Graphics::NICEST.crops, Crops::Tufts);
@@ -1229,6 +1334,30 @@ mod tests {
             (false, Particles::Off, Buildings::Simple, Buildings::Simple)
         );
         assert_eq!((lowest.crops, lowest.trees_sway), (Crops::Off, false));
+        // The mirrors: off on Lowest and Low (so on the web by default), all of them from
+        // Medium on, sharper on High.
+        let mirrors = |preset: Preset| {
+            let g = preset.applied(taste);
+            (g.mirrors, g.mirror_resolution)
+        };
+        assert_eq!(mirrors(Preset::Lowest).0, Mirrors::Off);
+        assert_eq!(mirrors(Preset::Low).0, Mirrors::Off);
+        assert_eq!(
+            mirrors(Preset::Medium),
+            (Mirrors::All, MirrorResolution::Low)
+        );
+        assert_eq!(
+            mirrors(Preset::High),
+            (Mirrors::All, MirrorResolution::Medium)
+        );
+        assert_eq!(
+            Graphics::default().mirrors,
+            if cfg!(target_arch = "wasm32") {
+                Mirrors::Off
+            } else {
+                Mirrors::All
+            }
+        );
         // The presets are all different.
         for (i, a) in Preset::ALL.iter().enumerate() {
             for b in &Preset::ALL[i + 1..] {

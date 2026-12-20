@@ -1,9 +1,10 @@
 //! Low-poly interior for the driver view: dashboard, a steering wheel that turns with the
 //! front wheels, and the instrument cluster fitted (`cluster.rs`: a part, drawn here from
 //! its look) in the standard slot (`SLOT`), its needles live and its indicator arrows
-//! blinking, all placed by the driver's eyes; under a roof, its lining and a mirror. It
-//! sits inside the opaque body, so it's only seen from the driver's seat (as are the
-//! body's pillars).
+//! blinking, all placed by the driver's eyes; under a roof, its lining and a stand-in
+//! rear-view mirror (a block, hidden once the car's model shows it has one of its own:
+//! `mirrors`). It sits inside the opaque body, so it's only seen from the driver's seat
+//! (as are the body's pillars).
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -45,6 +46,8 @@ impl Plugin for CockpitPlugin {
             (
                 add_interior.after(crate::car::Placed),
                 fit_cluster.after(crate::car::Placed),
+                // (After the stand-in is spawned.)
+                hide_stand_in.after(add_interior),
                 (move_dials, light_arrows),
             ),
         );
@@ -75,6 +78,37 @@ struct DialPart {
 struct Arrow {
     car: Entity,
     side: usize,
+}
+
+/// The stand-in rear-view mirror of the car `0` (for a model without one of its own).
+#[derive(Component)]
+struct StandIn(Entity);
+
+/// Our car's model has been looked at for a rear-view mirror of its own.
+#[derive(Component)]
+struct ModelLooked;
+
+/// Hides the stand-in rear-view mirror of a car whose model has one of its own, once its
+/// model has come (looked at once a car).
+fn hide_stand_in(
+    mut commands: Commands,
+    cars: Query<(Entity, &Car), Without<ModelLooked>>,
+    mut stand_ins: Query<(&StandIn, &mut Visibility)>,
+) {
+    for (entity, car) in &cars {
+        let fingerprint = car.setup.build.chassis().body.model;
+        let Some(model) = crate::body::model::Model::get(fingerprint) else {
+            continue;
+        };
+        if model.has_interior_mirror() {
+            for (stand_in, mut visibility) in &mut stand_ins {
+                if stand_in.0 == entity {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
+            }
+        }
+        commands.entity(entity).try_insert(ModelLooked);
+    }
 }
 
 /// The cluster drawn in a car's slot: its part's definition (none: the slot is empty) and
@@ -222,14 +256,16 @@ fn add_interior(
                 &cube,
                 &plastic,
             );
-            // Under a roof: its lining and the rear-view mirror.
+            // Under a roof: its lining and the stand-in rear-view mirror.
             if let Some((lining, mirror_at)) = &roof {
                 fixed(Transform::IDENTITY, lining, &headliner);
-                fixed(
+                parent.spawn((
                     block(*mirror_at, Vec3::new(0.12, 0.035, 0.012)),
-                    &cube,
-                    &mirror,
-                );
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(mirror.clone()),
+                    NotShadowCaster,
+                    StandIn(entity),
+                ));
             }
             // Steering wheel: rim, hub, and three spokes.
             let wheel = wheel_mount(eye);

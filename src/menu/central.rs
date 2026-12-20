@@ -17,8 +17,8 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES, SPEED_FOVS};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, Particles,
-    Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
+    Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, MirrorResolution, Mirrors,
+    Particles, Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
@@ -1246,6 +1246,16 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     kit::pick(ui, "Crops", &mut new.crops, &Crops::ALL, |c| {
         c.name().into()
     });
+    kit::pick(ui, "Mirrors", &mut new.mirrors, &Mirrors::ALL, |m| {
+        m.name().into()
+    });
+    kit::pick(
+        ui,
+        "Mirror resolution",
+        &mut new.mirror_resolution,
+        &MirrorResolution::ALL,
+        |r| r.name().into(),
+    );
     // In the browser not with MSAA (`Blur::drawn`).
     if !(cfg!(target_arch = "wasm32") && new.antialiasing == Antialiasing::Msaa) {
         kit::pick(ui, "Motion blur", &mut new.motion_blur, &Blur::ALL, |b| {
@@ -1257,7 +1267,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         ui,
         "Shadows, multisampling, a far view and a high resolution cost the most. FXAA \
          smooths edges cheaply. Post-processing (the colour grade and the lamps' glow) \
-         is one cheap pass; switch it off if the browser struggles. Motion blur blurs what moves past fast; in the browser not with MSAA.",
+         is one cheap pass; switch it off if the browser struggles. Each mirror draws the \
+         world once more from the driver's seat. Motion blur blurs what moves past fast; in the browser not with MSAA.",
     );
     if new != **graphics {
         **graphics = new;

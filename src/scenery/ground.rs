@@ -202,7 +202,7 @@ fn tag(slot: Option<usize>, index: usize) -> u32 {
 /// the material and the array again for another map's grid.
 pub(super) fn assign(
     scenery: Res<Scenery>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     mut grounds: Query<(Entity, &VillageGround, &mut MeshTag)>,
     mut layers: ResMut<Layers>,
     mut uploads: ResMut<Uploads>,

@@ -412,7 +412,7 @@ fn lay(
     terrain: Option<Res<Terrain>>,
     mut marks: ResMut<Marks>,
     wheels: Res<Wheels>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, crate::mirrors::MainView>,
     cars: Query<
         (
             Entity,

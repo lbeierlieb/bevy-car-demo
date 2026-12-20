@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -153,7 +153,8 @@ has it, two cells a texel: no unpacking), a chunk's slot and index in its ground
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing, tire smoke, dirt, spray, the rain's drops and
-tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, motion blur,
+tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, the
+mirrors and their resolution (`mirrors`, `mirror_resolution`: "Mirrors"), motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
 - Vsync, the limit and "Show frame rate" are on the central menu's Display screen but
@@ -472,6 +473,41 @@ before a server has told its weather, there's none of it.
 - What a moving car still costs every frame: its other meshes (body, lamps, tires,
   rims) moved, so extracted and prepared again, and near, its small parts. Count them
   with the shots' `MESHES`.
+
+## Mirrors (`src/mirrors.rs`)
+
+Our car's door mirrors and interior mirror show the world in the driver's view; the
+module's header says how (a camera at the eye reflected in each glass, an off-axis
+`MirrorProjection`, its picture on the glass) and what it costs. A model marks its
+glass with the `Mirror` tone (see "Mirrors" in `tools/models/CLAUDE.md`; only the
+Corwin has any, every other car keeps the cockpit's grey stand-in and no mirror
+camera).
+
+- Settings: "Mirrors" (`graphics::Mirrors`: off, the rear-view mirror only, all) and
+  "Mirror resolution" (`MirrorResolution`: the picture's pixels along the glass's
+  longer side). Presets (user's decision): Lowest and Low off (so the web's default
+  is off; it can be switched on there), Medium all at low resolution, High all at
+  medium.
+- **Every other 3D camera query leaves the mirrors out**: a system that looks for "the"
+  `Camera3d` (sky dome, scenery streaming, sounds, crops, name tags, …) filters by
+  `mirrors::MainView` (a `Camera3d` without `MirrorCamera`), or it finds several
+  cameras (or follows a mirror's). A new one must too. The fog is the one thing a
+  mirror camera takes from the weather (`weather/look.rs` writes both: `mirrors::Fogged`).
+- **What mirrors leave out**: `mirrors::MAIN_ONLY` is a render layer only the main 3D
+  camera (and the editors' `FlyCamera`) has besides layer 0; the chunks' `Fine` layer
+  and the crops' canopy and tufts are on it alone. Small things a mirror wouldn't show
+  go there; a new main 3D camera needs both layers.
+- **No shadows in mirrors** (Claude's choice: no way to keep a camera out of the sun's
+  cascades without patching bevy): the projection's cascade corners are a box far up,
+  so its shadow passes draw nothing and everything in a mirror is lit. Under a low sun
+  the reflection is a little brighter than the view out of the window. Each mirror
+  still costs one pass of the casters' culling a frame for its empty cascades.
+- The cameras and pictures are made by `fit` only when the car, its looks, the settings
+  or the models change; `aim` writes a camera's transform and projection only when they
+  changed, the picture's visibility with `set_if_neq`, and no material while driving.
+- A mirror's image is the camera's own `Rgba16Float` target, its glass an unlit
+  material (`REFLECTANCE`): no exposure scaling, so it matches the view only while the
+  main camera's exposure is bevy's default.
 
 ## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
 

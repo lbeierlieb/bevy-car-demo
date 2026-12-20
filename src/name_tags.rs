@@ -118,7 +118,7 @@ fn spawn(
 
 /// Puts each tag over its car, facing the camera at a size for its distance.
 fn place(
-    cameras: Query<&Transform, (With<Camera3d>, Without<Label>)>,
+    cameras: Query<&Transform, (crate::mirrors::MainView, Without<Label>)>,
     cars: Query<&Transform, (With<RemoteCar>, Without<Label>)>,
     mut labels: Query<(&Label, &mut Transform, &mut Visibility)>,
 ) {
