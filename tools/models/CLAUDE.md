@@ -59,8 +59,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   under). It works on copies of the meshes after `export`, so the file stays the same.
   A smooth model's script renders smooth always (as the game draws it). Send the
   renders to the user for review.
-- **Smooth shading** (user's decision): a model made for it (only the Corwin:
-  `corwin.py`'s `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+- **Smooth shading** (user's decision): a model made for it (the Corwin and the
+  Vireo: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -101,7 +101,9 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 ## How a model is built
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
-hatch, `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
+hatch (remade on the Corwin's blueprint as far as its skin: welded, smooth, the window
+frames and the raked B pillar bands and patches of the loft, its ends' plan an `End`; its
+lamps still `Lamp` and `TailLamp`, its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
 recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
@@ -116,8 +118,8 @@ per part). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (`car.loft`'s `weld`; only the Corwin so far, the blueprint for new
-  models): the loft's faces of every piece and tone are one closed skin, welded at the
+- **A welded skin** (`car.loft`'s `weld`; the Corwin and the Vireo so far, the blueprint for
+  new models): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
   dropped on both sides at once, its own triangulation, each corner's inside along its

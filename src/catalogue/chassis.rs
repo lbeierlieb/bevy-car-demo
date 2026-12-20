@@ -2079,68 +2079,96 @@ fn vireo() -> Car {
             front_overhang: 0.85,
             floor: 0.14,
             // As its model (`tools/models/vireo.py`): an upright bumper under slim lamps,
-            // the bonnet rising to the cowl, then the belt along the greenhouse rising a
-            // little to the rear and dipping into the tail; the tailgate falls nearly
-            // upright from the rear glass's foot to the bumper.
+            // the bonnet rising in a long curve to the cowl, then the belt along the
+            // greenhouse, low at the doors and rising over the rear arch; the tail panel
+            // falls nearly upright from the rear glass's foot to the bumper.
             deck: vec![
-                [0.0, 0.29],
-                [0.004, 0.38],
-                [0.012, 0.455],
-                [0.03, 0.5],
-                [0.06, 0.525],
-                [0.1, 0.588],
-                [0.145, 0.645],
-                [0.25, 0.68],
-                [0.45, 0.722],
-                [0.7, 0.77],
-                [0.95, 0.811],
-                [1.15, 0.845],
-                [1.3, 0.872],
-                [1.34, 0.859],
-                [1.6, 0.88],
-                [1.8, 0.894],
-                [2.1, 0.907],
-                [2.5, 0.917],
-                [2.9, 0.927],
-                [3.3, 0.933],
-                [3.6, 0.934],
-                [3.75, 0.915],
-                [3.88, 0.89],
-                [3.92, 0.885],
-                [3.95, 0.8],
-                [3.975, 0.68],
-                [3.99, 0.605],
-                [4.03, 0.59],
-                [4.055, 0.566],
-                [4.065, 0.523],
-                [4.07, 0.33],
+                [0.0, 0.43],
+                [0.001, 0.497],
+                [0.004, 0.503],
+                [0.035, 0.513],
+                [0.075, 0.548],
+                [0.115, 0.58],
+                [0.15, 0.612],
+                [0.2, 0.648],
+                [0.3, 0.692],
+                [0.45, 0.74],
+                [0.6, 0.777],
+                [0.8, 0.818],
+                [1.0, 0.852],
+                [1.12, 0.868],
+                [1.3, 0.85],
+                [1.5, 0.832],
+                [2.0, 0.845],
+                [2.4, 0.86],
+                [2.6, 0.868],
+                [3.0, 0.903],
+                [3.3, 0.935],
+                [3.45, 0.95],
+                [3.71, 0.945],
+                [3.86, 0.93],
+                [3.991, 0.905],
+                [3.995, 0.85],
+                [3.998, 0.7],
+                [4.0, 0.586],
+                [4.066, 0.566],
+                [4.069, 0.558],
+                [4.07, 0.48],
             ],
-            // A long, fast windscreen, a nearly flat roof falling a little to the rear,
-            // long door glass and a quarter window raked at its rear edge, then a painted
-            // C pillar beside the steep rear glass in the hatch.
+            // A long, fast windscreen (its foot in the middle, ahead of the corners), a roof
+            // highest over the doors and falling a little to the rear, then the steep rear
+            // glass in the hatch, down to the tail panel.
             cabin: vec![
-                [1.34, 0.884],
-                [1.47, 0.958],
-                [1.6, 1.04],
-                [1.73, 1.114],
-                [1.85, 1.18],
-                [1.98, 1.249],
-                [2.12, 1.3],
-                [2.3, 1.333],
-                [2.6, 1.345],
-                [3.0, 1.339],
-                [3.3, 1.323],
-                [3.5, 1.302],
-                [3.62, 1.285],
-                [3.67, 1.22],
-                [3.73, 1.143],
-                [3.78, 1.075],
-                [3.83, 0.991],
-                [3.88, 0.915],
+                [1.12, 0.868],
+                [1.2, 0.91],
+                [1.3, 0.967],
+                [1.4, 1.024],
+                [1.5, 1.08],
+                [1.6, 1.133],
+                [1.7, 1.185],
+                [1.8, 1.232],
+                [1.88, 1.268],
+                [1.95, 1.292],
+                [2.0, 1.305],
+                [2.1, 1.322],
+                [2.2, 1.333],
+                [2.3, 1.34],
+                [2.5, 1.345],
+                [2.7, 1.3445],
+                [3.0, 1.338],
+                [3.3, 1.317],
+                [3.5, 1.297],
+                [3.6, 1.283],
+                [3.66, 1.268],
+                [3.71, 1.243],
+                [3.76, 1.195],
+                [3.8, 1.152],
+                [3.85, 1.102],
+                [3.9, 1.05],
+                [3.94, 1.005],
+                [3.975, 0.95],
+                [3.991, 0.905],
             ],
             nose: 0.8,
             tail: 0.9,
-            plan: vec![],
+            // The model's half-width under the deck: a nose round in plan, straight sides,
+            // the tail drawn in.
+            plan: vec![
+                [0.0, 0.55],
+                [0.1, 0.66],
+                [0.2, 0.736],
+                [0.3, 0.789],
+                [0.407, 0.823],
+                [0.5, 0.839],
+                [0.62, 0.846],
+                [0.814, 0.848],
+                [3.5, 0.848],
+                [3.663, 0.844],
+                [3.8, 0.823],
+                [3.9, 0.785],
+                [3.97, 0.728],
+                [4.07, 0.62],
+            ],
             tumblehome: 0.87,
             openings: vec![],
             // Bumpers wrapping round the ends, their tops along the side's crease.
@@ -4042,12 +4070,13 @@ mod harlow {
         let c = catalogue.find_chassis("Harlow").expect("the coupé");
         let made = &catalogue.chassis[c];
         // Its sides have a waist: a road car's body with a plan outline of its own, as the
-        // Shrike's hips (the formula car's narrow tub and sidepods have one too).
+        // Shrike's hips (the formula car's narrow tub and sidepods have one too, and the
+        // Vireo's nose, round in plan).
         let planned: Vec<&str> = (catalogue.chassis.iter())
             .filter(|c| !c.body.plan.is_empty())
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(planned, ["Harlow", "Skerry", "Shrike"]);
+        assert_eq!(planned, ["Vireo", "Harlow", "Skerry", "Shrike"]);
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
             (
