@@ -490,7 +490,7 @@ tagged!(Effect {
 });
 
 fields!(Part { name as LongText, effects });
-fields!(Slot { name as LongText, about as LongText, parts, readout, needs, mounted });
+fields!(Slot { role, name as LongText, about as LongText, parts, stock, readout, needs, mounted });
 
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);
@@ -675,7 +675,7 @@ fields!(Aero {
     wing
 });
 fields!(Knob { name as LongText, low, high, default });
-fields!(SlotDef { name as LongText, kind, required, mount, trades });
+fields!(SlotDef { name as LongText, kind, required, mount, trades, stock });
 impl Wire for Trades {
     fn put(&self, out: &mut Vec<u8>) {
         self.0.put(out);
@@ -703,7 +703,7 @@ fields!(PartDef {
     knobs,
     slots,
 });
-fields!(Trim { id as LongText, name as LongText, car });
+fields!(Trim { id as LongText, name as LongText, base, stock, car });
 fields!(Assembly { id as LongText, name as LongText, item });
 
 /// How deep a tree of items goes at most (a car, its engine, its long block, a part).
@@ -833,8 +833,8 @@ impl Wire for Catalogue {
             r.get()?,
             r.get()?,
             r.get()?,
-            r.get()?,
         );
+        catalogue.start = r.get()?;
         catalogue.ecus = r.get()?;
         catalogue.defs = r.get()?;
         catalogue.trims = r.get()?;
@@ -845,6 +845,19 @@ impl Wire for Catalogue {
 }
 
 impl Catalogue {
+    /// Whether the trims of the chassis `c` say which is its base car (with its first engine)
+    /// and which its stock car with each of its engines: one, and only one.
+    fn stock_cars_stated(&self, c: usize) -> bool {
+        let trims = crate::items::trims_of(self, c);
+        let engines = &self.chassis[c].engines;
+        let base = crate::items::base_trim(self, c);
+        base.is_some()
+            && trims.iter().filter(|trim| trim.base).count() == 1
+            && trims.iter().filter(|trim| trim.stock).count() == engines.len()
+            && (0..engines.len()).all(|o| crate::items::trim_of(self, c, o).is_some())
+            && crate::items::trim_of(self, c, 0) == base
+    }
+
     /// Whether every place it refers to is in it, and the lists cars need have something.
     pub fn holds_together(&self) -> bool {
         let wheels = |wheels: &[crate::wheels::Wheel; 2]| {
@@ -880,7 +893,7 @@ impl Catalogue {
                         && (0.0..=90.0).contains(&head.exhaust_phasing)
                 })
         };
-        let slot = |slot: &Slot| !slot.parts.is_empty();
+        let slot = |slot: &Slot| slot.stock < slot.parts.len();
         let does = |def: &PartDef| match def.does {
             Does::Chassis(c) => c < self.chassis.len(),
             Does::Tire(c) => c < self.compounds.len(),
@@ -922,7 +935,7 @@ impl Catalogue {
             assembly.item.fine(self) && assembly.item.def(self).kind != Kind::Chassis
         };
         let gearbox = |gearbox: &Gearbox| (1..=MAX_GEARS).contains(&gearbox.gears.len());
-        self.start < self.chassis.len()
+        self.start < self.trims.len()
             && !self.clutches.is_empty()
             && !self.suspensions.is_empty()
             && self.chassis.iter().all(chassis)
@@ -931,11 +944,7 @@ impl Catalogue {
             && self.families.iter().all(family)
             && self.defs.iter().all(def)
             && self.trims.iter().all(trim)
-            // Every factory engine of every chassis has its trim (the stock car).
-            && (self.chassis.iter().enumerate()).all(|(c, chassis)| {
-                (0..chassis.engines.len())
-                    .all(|option| crate::items::trim_of(self, c, option).is_some())
-            })
+            && (0..self.chassis.len()).all(|c| self.stock_cars_stated(c))
             && self.assemblies.iter().all(assembly)
     }
 }

@@ -119,7 +119,7 @@ fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Resul
     if !peer.owned.cars.is_empty() {
         return Err("You have cars in your garage".into());
     }
-    let setup = CarSetup::factory_in(catalogue, catalogue.start, 0);
+    let setup = CarSetup::start_car(catalogue);
     peer.shadow.anchor(Spot {
         at,
         yaw,

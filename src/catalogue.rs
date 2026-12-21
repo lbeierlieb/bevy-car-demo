@@ -44,8 +44,6 @@ mod fixtures;
 mod parts;
 mod wire;
 
-#[cfg(any(test, server))]
-pub use chassis::DEFAULT_CHASSIS;
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
 pub const INTERCOOLER: usize = 12;
@@ -83,9 +81,9 @@ pub struct Catalogue {
     pub paints: Vec<Paint>,
     pub compounds: Vec<TireCompound>,
     pub families: Vec<Family>,
-    /// The kinds of engine part, each with the parts there are of it (the first stock).
+    /// The kinds of engine part, each with the parts there are of it.
     pub slots: Vec<Slot>,
-    /// The chassis a player starts in (with its base engine).
+    /// The trim a player starts in (its place in `trims`).
     pub start: usize,
     /// Every part there is (see `items`), and the stock cars built of them.
     /// The ECUs there are (each version's factory one its preset's).
@@ -167,7 +165,6 @@ impl Catalogue {
         compounds: Vec<TireCompound>,
         families: Vec<Family>,
         slots: Vec<Slot>,
-        start: usize,
     ) -> Self {
         let mut catalogue = Self {
             chassis,
@@ -178,7 +175,7 @@ impl Catalogue {
             compounds,
             families,
             slots,
-            start,
+            start: 0,
             ecus: Vec::new(),
             defs: Vec::new(),
             trims: Vec::new(),
@@ -297,7 +294,6 @@ fn builtin_parts(cars: &[chassis::Car]) -> Catalogue {
         parts::compounds(),
         engines::families(),
         parts::slots(),
-        DEFAULT_CHASSIS,
     );
     catalogue.ecus = engines::ecus(&mut catalogue);
     catalogue.rehash();

@@ -151,6 +151,13 @@ The game is about tuning every aspect of a car.
   coming off. **Don't add refusals for what a car merely lacks.**
 - `PartDef::absent` (the "None" turbo, intercooler, catalyst, diverter valve) stands for
   nothing: put in when the part is taken off, never kept.
+- **No order means anything** (`docs/parts.md`): what's special is said, not first: the
+  start car (`Catalogue::start`, a trim), a chassis' base trim and the stock car with
+  each engine (`Trim::base`, `Trim::stock`; `Catalogue::holds_together` checks there's one
+  each, the base one with the chassis' base engine), an engine slot's stock part
+  (`Slot::stock`), what goes into a gearbox's empty slots (`SlotDef::stock`). Engine slots
+  are known by their `Slot::role`; the constants the code uses for their places
+  (`catalogue/parts.rs`) are checked against the roles as the slots are made.
 - A factory car is its trim's tree (`items::trim_of`), always complete: the start car,
   showroom and lent cars, traffic. Only what players do to their cars leaves parts out.
 - **Wear** is on items: `PartDef::wear` lists the kinds (`items::Wear`), whose values
@@ -206,7 +213,7 @@ Read the reference's "The body in pieces" before changing either file.
   converting of older versions (user's decision).
 - What a saved car survives without a bump: a definition gone or renamed takes its item
   and what's in it; a part with no slot for it goes; a new required engine part slot in
-  a long block gets the version's factory part and a new horn slot the chassis' first
+  a long block gets the version's factory part and a new horn slot the chassis' base
   trim's horn (`fill_new_slots`); no other slot is filled (knuckles aren't), and a
   required slot saved empty stays empty. A stock diverter valve in a car with no turbo
   becomes "None" (`drop_idle_charge_parts`).
@@ -295,8 +302,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   decision: a part not there weighs nothing). `Chassis::mass` is the bare shell's,
   without seats and every part on it. `car::hung_masses` sums the tree by group
   (`Hung`): a fitted group adds to the body as much as the factory's group weighs (the
-  chassis' first trim, `items::factory_car`, found by kind, never by id), and what it
-  weighs more or less at its own place (`car::hung_at`). So each chassis' first trim
+  chassis' base trim, `items::factory_car`, found by kind, never by id), and what it
+  weighs more or less at its own place (`car::hung_at`). So each chassis' base trim
   carries everything in its body, and trims that differ from it in such parts weigh
   differently. **Two tests hold this, keep both passing**:
   `factory_bodies_weigh_what_the_shells_did` and the fixtures' fingerprint. Counted
@@ -424,7 +431,7 @@ Its numbers are assumptions.
 - `Kind::Deadening`, `Does::Deadening` with its share of the full lining, made per
   chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`, `LIGHT_DEADENING`),
   in a required slot after the horn, so trims and cars saved before it have it (the
-  chassis' first trim's); taken out, a car is saved with it empty and stays so.
+  chassis' base trim's); taken out, a car is saved with it empty and stays so.
 - The full one's mass is `deadening_mass` (bigger and quieter shells carry more), the
   light one's its share of it; `Chassis::mass` is without it: the fitted one carries its
   mass. It hangs at the shell's centre.
@@ -567,9 +574,9 @@ their numbers are there and in the tests that hold them, not here.
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
   automatic; the Drift on the track kit), the Shrike 4.0 R and 3.7 TT, and the Pipit 1.6 R4, which also has the sport silencer
   (`TrimSpec::suspension`, `TrimSpec::fitted`).
-- `items::trim_of` is the first trim with an engine, so automatic trims are listed
-  after the manuals. The K20S is listed last in its family so the other versions keep
-  their places.
+- A chassis with several trims on one engine says which is the stock car with it
+  (`TrimSpec::stock`, `Trim::stock`: what `items::trim_of` gives), and which trim is
+  its factory car (`Car::base`, `items::base_trim`).
 - Everything factory goes through `Parts::hardware` of the preset, not the block alone
   (the D23T's block is naturally aspirated; its preset fits the turbo).
 - **The D23T misses its torque and spool targets** (power is met): it's knock-limited

@@ -1409,7 +1409,7 @@ pub(crate) mod tests {
                 "{s}: {along} {off}"
             );
         }
-        let setup = crate::car::CarSetup::factory(crate::catalogue::builtin().start, 0);
+        let setup = crate::car::CarSetup::start_car(&crate::catalogue::builtin());
         for lane in 0..LANES {
             let (at, yaw) = strip.stage(lane, setup.front_z);
             let car = Car::spawn_at(setup.clone(), &terrain, at.x, at.y, yaw);

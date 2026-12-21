@@ -483,8 +483,8 @@ pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound
     }
 }
 
-/// The hot hatch (with its base engine, the B16), which the game starts with.
-pub const DEFAULT_CHASSIS: usize = 0;
+/// The trim (its id) a player starts in: the hot hatch with its base engine.
+pub const START: &str = "vireo.1-6";
 
 /// A car of the built-in catalogue: its chassis and what `items` makes its parts and
 /// trims from. Everything the catalogue knows of one car by name is in its constructor
@@ -512,7 +512,9 @@ pub(super) struct Car {
     /// Its brakes (`<id>.brake.<part>`): those its trims have are made as parts (the others
     /// are what the hot trims' brakes are worked out from, `scaled_brakes`).
     pub(super) brakes: Vec<BrakeDef>,
-    /// Its stock cars, the first the one a factory car of the chassis is.
+    /// The trim a factory car of the chassis is (its id after the chassis': `Trim::base`).
+    pub(super) base: &'static str,
+    /// Its stock cars, in the order they're shown.
     pub(super) trims: Vec<TrimSpec>,
     /// Its instrument clusters' design (`ClusterDesign`), every trim's.
     pub(super) cluster: ClusterDesign,
@@ -868,6 +870,7 @@ fn harlow() -> Car {
     // but oversteered on the road).
     let drift = || TrimSpec {
         name: "5.0 Drift".into(),
+        stock: false,
         suspension: TRACK_KIT,
         knuckle: "knuckle.modified",
         bucket_seats: true,
@@ -880,6 +883,7 @@ fn harlow() -> Car {
         gearbox: Some(HARLOW_AUTOMATIC),
         final_drive: Some(3.15),
         id: Some(id),
+        stock: false,
         ..trim
     };
     Car {
@@ -925,12 +929,12 @@ fn harlow() -> Car {
                 brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ],
+        base: "2-3t",
         trims: vec![
             four().speedo(280),
             eight().speedo(320),
             automatic(four(), "2-3t-auto").speedo(300),
             automatic(eight(), "5-0-auto").speedo(340),
-            // Last, so the others keep their places.
             drift().speedo(320),
         ],
     }
@@ -1219,6 +1223,7 @@ fn corwin() -> Car {
                 brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
             ),
         ],
+        base: "4-7",
         trims: vec![
             manual().speedo(220),
             TrimSpec {
@@ -1226,6 +1231,7 @@ fn corwin() -> Car {
                 gearbox: Some(CORWIN_AUTOMATIC),
                 final_drive: Some(2.8),
                 id: Some("4-7-auto"),
+                stock: false,
                 ..manual()
             }
             .speedo(220),
@@ -1439,6 +1445,7 @@ fn bothy() -> Car {
         shafts: [2100.0, 2100.0, 1050.0],
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
+        base: "2-4",
         trims: vec![
             TrimSpec::new(
                 "K24",
@@ -1453,6 +1460,7 @@ fn bothy() -> Car {
             TrimSpec {
                 gearbox: Some("K 5-speed AWD (transverse)"),
                 awd: true,
+                stock: false,
                 ..TrimSpec::new(
                     "K24",
                     "2.4 AWD",
@@ -1669,6 +1677,7 @@ fn aldine() -> Car {
         shafts: [1800.0, 1800.0, 900.0],
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
+        base: "2-0",
         trims: vec![
             TrimSpec::new(
                 "K20",
@@ -1897,6 +1906,7 @@ fn tessel() -> Car {
         shafts: [1850.0, 1850.0, 925.0],
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
+        base: "2-0",
         trims: vec![
             TrimSpec::new(
                 "K20",
@@ -2211,6 +2221,7 @@ fn vireo() -> Car {
         shafts: [1400.0; 3],
         wide: None,
         brakes: hatch_brakes(),
+        base: "1-6",
         trims: vec![
             TrimSpec::new(
                 "B16",
@@ -2460,6 +2471,7 @@ fn pipit() -> Car {
             arches: 80,
         }),
         brakes: scaled_brakes(&hatch_brakes(), 1.2, 15),
+        base: "1-5",
         trims: vec![
             TrimSpec::new(
                 "T15",
@@ -2482,7 +2494,7 @@ fn pipit() -> Car {
                 gearbox: Some(PIPIT_AWD_GEARBOX),
                 final_drive: Some(3.94),
                 suspension: SPORT_KIT,
-                fitted: &[("Silencer", "Sport")],
+                fitted: &[("silencer", "Sport")],
                 ..TrimSpec::new(
                     "T16T",
                     "1.6 R4",
@@ -2815,6 +2827,7 @@ fn shrike() -> Car {
     // The 3.6 with the six-speed manual (user's decision: the only one with a choice).
     let manual = TrimSpec {
         name: "3.6 manual".into(),
+        stock: false,
         gearbox: Some(SHRIKE_GEARBOX),
         final_drive: Some(3.44),
         ..base.clone()
@@ -2867,6 +2880,7 @@ fn shrike() -> Car {
                 brake(1100.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
             ),
         ],
+        base: "3-6",
         trims: vec![
             base.speedo(300),
             r.speedo(320),
@@ -3107,6 +3121,7 @@ fn merrow() -> Car {
                 brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ],
+        base: "r80",
         trims: vec![
             TrimSpec {
                 wheels: [
@@ -3339,6 +3354,7 @@ fn skerry() -> Car {
                 brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
             ),
         ],
+        base: "2-0",
         trims: vec![two_litre.speedo(240), supercharged.speedo(280)],
     }
 }
@@ -3533,6 +3549,7 @@ fn linnet() -> Car {
             ),
         ],
         // The 1.6 on 14" alloys, discs all round, an open differential.
+        base: "1-6",
         trims: vec![
             TrimSpec::new(
                 "N16",
@@ -3558,7 +3575,7 @@ fn area(along: [u8; 2], across: [u8; 2], floor: u8, ceiling: u8, seat: Option<&s
 
 #[cfg(test)]
 mod tests {
-    use crate::catalogue::{DEFAULT_CHASSIS, builtin};
+    use crate::catalogue::builtin;
     use crate::chassis::{CarBuild, Misfit};
     use crate::physics::engine::maps::EngineMaps;
     use crate::physics::engine::parts::Parts;
@@ -3568,10 +3585,17 @@ mod tests {
         builtin().find_engine(code).expect("an engine").0
     }
 
+    /// The place of the hot hatch.
+    fn hatch() -> usize {
+        builtin().find_chassis("Vireo").expect("the hatch")
+    }
+
     #[test]
     fn factory_cars_are_complete() {
         let catalogue = builtin();
-        assert_eq!(catalogue.chassis[DEFAULT_CHASSIS].name, "Vireo");
+        let start = &catalogue.trims[catalogue.start];
+        assert_eq!(start.car.def(&catalogue).name, "Vireo");
+        assert!(start.base && start.stock);
         for (index, made) in catalogue.chassis.iter().enumerate() {
             let build = CarBuild::factory(index);
             assert!(
@@ -3612,7 +3636,7 @@ mod tests {
 
     /// The hot hatch with its bay `by` metres narrower (across the car).
     fn narrowed(by: f32) -> crate::chassis::Chassis {
-        let mut made = builtin().chassis[DEFAULT_CHASSIS].clone();
+        let mut made = builtin().chassis[hatch()].clone();
         made.bay.width -= by;
         made
     }
@@ -3621,11 +3645,11 @@ mod tests {
     fn space_decides_what_fits() {
         let catalogue = builtin();
         let four = family("B16");
-        let fit = catalogue.chassis[DEFAULT_CHASSIS].fit(&catalogue, four);
+        let fit = catalogue.chassis[hatch()].fit(&catalogue, four);
         assert!(!fit.expect("its own engine fits").swap);
         // A K-series four goes in too (the swap needs a subframe), its headers shorter
         // than the K20R's long tubes: a K20R swapped in needs its maps worked out.
-        let k = catalogue.chassis[DEFAULT_CHASSIS]
+        let k = catalogue.chassis[hatch()]
             .fit(&catalogue, family("K20R"))
             .expect("a K fits the hatch");
         assert!(k.swap && k.header_room < 0.96, "{k:?}");
@@ -3645,10 +3669,8 @@ mod tests {
         // the cylinder side.
         let catalogue = builtin();
         let four = family("B16");
-        let roomy = catalogue.chassis[DEFAULT_CHASSIS]
-            .fit(&catalogue, four)
-            .unwrap();
-        let mut tight = builtin().chassis[DEFAULT_CHASSIS].clone();
+        let roomy = catalogue.chassis[hatch()].fit(&catalogue, four).unwrap();
+        let mut tight = builtin().chassis[hatch()].clone();
         tight.bay.length = catalogue.families[four].width;
         let tight = tight.fit(&catalogue, four).unwrap();
         assert!(tight.header_room < roomy.header_room);
@@ -3711,11 +3733,7 @@ mod tests {
         );
         // The V10 goes into the roadster, not into the hatch.
         let vee = family("R80");
-        assert!(
-            catalogue.chassis[DEFAULT_CHASSIS]
-                .fit(&catalogue, vee)
-                .is_err()
-        );
+        assert!(catalogue.chassis[hatch()].fit(&catalogue, vee).is_err());
         assert!(made.fit(&catalogue, vee).is_ok());
         // Rare in traffic: one car in 40 to 80.
         let all: f32 = catalogue.chassis.iter().map(|c| c.traffic).sum();
@@ -3763,7 +3781,7 @@ mod tests {
     #[test]
     fn gearboxes_bolt_to_their_engines() {
         let catalogue = builtin();
-        let hatch = &catalogue.chassis[DEFAULT_CHASSIS];
+        let hatch = &catalogue.chassis[hatch()];
         let boxes: Vec<&str> = (catalogue.gearboxes_for(hatch))
             .map(|g| catalogue.gearboxes[g].name.as_str())
             .collect();

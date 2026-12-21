@@ -686,6 +686,9 @@ pub struct SlotDef {
     pub mount: Option<String>,
     /// Which shops fit parts into it.
     pub trades: Trades,
+    /// The part (its id) that goes in where nothing says which (`assemble`: a gearbox's
+    /// differential).
+    pub stock: Option<String>,
 }
 
 impl SlotDef {
@@ -771,6 +774,10 @@ pub struct PartDef {
 pub struct Trim {
     pub id: String,
     pub name: String,
+    /// What its chassis is as it leaves the factory, unless a trim is named (`base_trim`).
+    pub base: bool,
+    /// Its chassis' stock car with its engine (`trim_of`).
+    pub stock: bool,
     pub car: Item,
 }
 
@@ -1129,13 +1136,13 @@ impl Item {
         let turbo = (manifold.and_then(|manifold| manifold.find(catalogue, Kind::Turbo)))
             .map(|turbo| &turbo.def(catalogue).does);
         // Engine parts sit wherever they hang, on the engine or in the car (the engine's
-        // first), turbos on the manifold's mounts (none: the slot's first part, which
+        // first), turbos on the manifold's mounts (none: the slot's stock part, which
         // stands for none). A part missing leaves the factory's (the engine lacks it).
         for (slot, chosen) in parts.chosen.iter_mut().enumerate() {
             if catalogue.slots[slot].mounted {
                 *chosen = match turbo {
                     Some(&Does::EnginePart { slot: s, part }) if s == slot => part,
-                    _ => 0,
+                    _ => catalogue.slots[slot].stock,
                 };
                 continue;
             }
@@ -1623,9 +1630,9 @@ pub fn shafts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [Option<&'a Item>;
     ]
 }
 
-/// The tree `chassis` leaves the factory with: its first trim's.
+/// The tree `chassis` leaves the factory with: its base trim's.
 pub fn factory_car(catalogue: &Catalogue, chassis: usize) -> Option<&Item> {
-    trims_of(catalogue, chassis).first().map(|trim| &trim.car)
+    base_trim(catalogue, chassis).map(|trim| &trim.car)
 }
 
 /// The first part of `kind` in `item`'s tree below it (depth first), to change.
@@ -1928,7 +1935,8 @@ pub fn trim_of(catalogue: &Catalogue, chassis: usize, option: usize) -> Option<&
     catalogue.trims.iter().find(|trim| {
         let car = &trim.car;
         let block = car.find(catalogue, Kind::LongBlock);
-        car.def(catalogue).does == Does::Chassis(chassis)
+        trim.stock
+            && car.def(catalogue).does == Does::Chassis(chassis)
             && block.is_some_and(|block| match block.def(catalogue).does {
                 Does::Block { family, version } => {
                     catalogue.families[family].versions[version].code == *code
@@ -1938,7 +1946,12 @@ pub fn trim_of(catalogue: &Catalogue, chassis: usize, option: usize) -> Option<&
     })
 }
 
-/// The stock cars of `catalogue`'s `chassis`, in the catalogue's order.
+/// The trim `catalogue`'s `chassis` is as it leaves the factory, unless one is named.
+pub fn base_trim(catalogue: &Catalogue, chassis: usize) -> Option<&Trim> {
+    (trims_of(catalogue, chassis).into_iter()).find(|trim| trim.base)
+}
+
+/// The stock cars of `catalogue`'s `chassis`, in the order they're shown.
 pub fn trims_of(catalogue: &Catalogue, chassis: usize) -> Vec<&Trim> {
     (catalogue.trims.iter())
         .filter(|trim| trim.car.def(catalogue).does == Does::Chassis(chassis))
@@ -2000,10 +2013,8 @@ fn assemble_into(
     let fresh = fill || car.filter(same).is_none();
     let mut car = match car.filter(same) {
         Some(car) => car.clone(),
-        None => (catalogue.trims.iter())
-            .find(|trim| trim.car.def(catalogue).does == Does::Chassis(build.chassis))
+        None => factory_car(catalogue, build.chassis)
             .ok_or_else(|| Unfit(format!("no trim of the {chassis}")))?
-            .car
             .clone(),
     };
     let repaint = car.paint != Some(build.paint);
@@ -2172,8 +2183,8 @@ impl Settle<'_> {
         // The turbo on every mount of a manifold (the same items if they're the same), or
         // on none.
         if catalogue.defs[holder_def].kind == Kind::Manifold {
-            let turbo = (0..catalogue.slots.len())
-                .find(|&slot| catalogue.slots[slot].mounted && self.parts.chosen[slot] != 0);
+            let turbo = (catalogue.slots.iter().zip(&self.parts.chosen))
+                .position(|(slot, &part)| slot.mounted && part != slot.stock);
             let mut mounted = false;
             for (slot, place) in slots.iter().zip(&mut holder.slots) {
                 if slot.kind != Kind::Turbo {
@@ -2212,18 +2223,17 @@ impl Settle<'_> {
             }
             let place = &mut holder.slots[s];
             // The gearbox's own differential and centre coupling: kept (into another
-            // gearbox too), else an open differential and the first coupling.
+            // gearbox too), else the slot's stock ones.
             let does = match slot.kind {
                 Kind::Differential | Kind::Centre
                     if catalogue.defs[holder_def].kind == Kind::Gearbox =>
                 {
                     let kept = (self.kept.iter().find(|(k, _)| *k == slot.kind)).map(|(_, d)| *d);
-                    let first =
-                        (catalogue.defs.iter()).position(|d| d.kind == slot.kind && !d.absent);
+                    let stock = (slot.stock.as_ref()).and_then(|id| by_id(catalogue, id));
                     let made = (place.as_ref().map(|item| item.def))
                         .or(kept)
-                        .or(first)
-                        .ok_or_else(|| Unfit(format!("no {:?} in the catalogue", slot.kind)))?;
+                        .or(stock)
+                        .ok_or_else(|| Unfit(format!("no stock part for the {}", slot.name)))?;
                     Some(catalogue.defs[made].does.clone())
                 }
                 kind => {

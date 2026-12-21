@@ -1,6 +1,6 @@
 //! The built-in catalogue's engine parts and tire compounds.
 
-use super::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
+use super::{CENTRIFUGAL, EXHAUST, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
 use crate::physics::engine::hardware::{Injectors, Intercooler};
 use crate::physics::engine::parts::{
     Change, Effect, Field, Needs, Part, Porting, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
@@ -20,7 +20,13 @@ pub const HEAD_GASKET: usize = 3;
 pub const FORGED_PISTONS: [usize; 4] = [4, 5, 6, 3];
 /// The connecting rods' parts are cast and forged.
 pub const FORGED_RODS: usize = 1;
-/// The air filter's and the throttle body's slots.
+/// The head's: the camshafts, the valve springs, the cam phasers and the porting.
+pub const CAMSHAFTS: usize = 4;
+pub const VALVE_SPRINGS: usize = 5;
+pub const CAM_PHASERS: usize = 6;
+pub const PORTING: usize = 18;
+/// The intake manifold's, the air filter's and the throttle body's slots.
+pub const INTAKE_MANIFOLD: usize = 7;
 pub const AIR_FILTER: usize = 8;
 pub const THROTTLE_BODY: usize = 9;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
@@ -70,6 +76,10 @@ pub fn radiator_part(area: f32) -> usize {
         .min_by(|&a, &b| off(&RADIATORS[a]).total_cmp(&off(&RADIATORS[b])))
         .unwrap_or(0)
 }
+/// The flywheel's slot (on the block).
+pub const FLYWHEEL: usize = 17;
+/// The lambda sensor's slot (on the exhaust manifold).
+pub const LAMBDA_SENSOR: usize = 19;
 /// The injectors' slot (on the intake manifold).
 pub const INJECTORS: usize = 21;
 /// The knock sensor's slot (on the block).
@@ -78,8 +88,35 @@ pub const KNOCK_SENSOR: usize = 22;
 pub const ROOTS_BLOWER: usize = 23;
 /// The EGT probe's slot (on the exhaust manifold).
 pub const EGT_PROBE: usize = 24;
-/// How many slots there are.
-pub const SLOTS: usize = 25;
+/// Where the slots stand in `slots`, by their roles (checked as they're made): the code
+/// names them by the constants above, everything else by their roles.
+const PLACES: [(usize, &str); 25] = [
+    (PISTONS, "pistons"),
+    (CRANKSHAFT, "crankshaft"),
+    (CONNECTING_RODS, "connecting-rods"),
+    (HEAD_GASKET, "head-gasket"),
+    (CAMSHAFTS, "camshafts"),
+    (VALVE_SPRINGS, "valve-springs"),
+    (CAM_PHASERS, "cam-phasers"),
+    (INTAKE_MANIFOLD, "intake-manifold"),
+    (AIR_FILTER, "air-filter"),
+    (THROTTLE_BODY, "throttle-body"),
+    (TURBO, "turbo"),
+    (SUPERCHARGER, "supercharger"),
+    (INTERCOOLER, "intercooler"),
+    (EXHAUST[0], "catalyst"),
+    (EXHAUST[1], "silencer"),
+    (EXHAUST[2], "exhaust-pipe"),
+    (RADIATOR, "radiator"),
+    (FLYWHEEL, "flywheel"),
+    (PORTING, "porting"),
+    (LAMBDA_SENSOR, "lambda-sensor"),
+    (DIVERTER, "diverter-valve"),
+    (INJECTORS, "injectors"),
+    (KNOCK_SENSOR, "knock-sensor"),
+    (ROOTS_BLOWER, "roots-blower"),
+    (EGT_PROBE, "egt-probe"),
+];
 /// The intake manifold a Roots blower sits on (each family's own), in its slot.
 pub const BLOWER_MANIFOLD: usize = 3;
 
@@ -208,10 +245,21 @@ fn stock() -> Part {
     part("Stock", &[])
 }
 
-fn slot(name: &str, about: &str, readout: Readout, parts: Vec<Part>) -> Slot {
+/// The slot known as `role`, whose stock part is the one of `parts` called `stock`.
+fn slot(
+    role: &str,
+    name: &str,
+    about: &str,
+    readout: Readout,
+    stock: &str,
+    parts: Vec<Part>,
+) -> Slot {
     Slot {
+        role: role.into(),
         name: name.into(),
         about: about.into(),
+        stock: (parts.iter().position(|part| part.name == stock))
+            .unwrap_or_else(|| panic!("no {stock} among the {role} parts")),
         parts,
         readout,
         needs: Needs::Nothing,
@@ -315,11 +363,13 @@ pub fn slots() -> Vec<Slot> {
     use Field::*;
     let slots = vec![
         slot(
+            "pistons",
             "Pistons",
             "Made for their engine and its bore. Compression ratio: more is more \
              efficient, but knocks earlier. Forged pistons are lighter (easing the rods), \
              take more knock and a higher piston speed",
             Readout::Compression,
+            "Stock (cast)",
             vec![
                 part("Stock (cast)", &[]),
                 part("Low compression (cast)", &[compression(-1.7)]),
@@ -355,10 +405,12 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "crankshaft",
             "Crankshaft",
             "Stroke: a longer one makes a bigger engine; the pistons move faster, so it \
              revs less, and its rods are shorter (they pull harder at high rpm)",
             Readout::Crank,
+            "Stock",
             vec![
                 stock(),
                 part("Short stroke", &[times(Stroke, 0.93, 1e-4)]),
@@ -366,27 +418,33 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "connecting-rods",
             "Connecting rods",
             "Made for their crank, as long as lets the pistons reach the deck. Forged rods \
              take more pull at high rpm and more push under boost",
             Readout::RodLength,
+            "Cast",
             vec![part("Cast", &[]), part("Forged", &FORGED_RODS_EFFECTS)],
         ),
         slot(
+            "head-gasket",
             "Head gasket",
             "Seals the cylinder pressure: boost and knock lift a weak one",
             Readout::HeadGasket,
+            "Stock",
             vec![
                 stock(),
                 part("Multi-layer steel, head studs", &[set(HeadGasket, 180e5)]),
             ],
         ),
         slot(
+            "camshafts",
             "Camshafts",
             "Longer duration and more lift breathe better high up, worse low down and at \
              idle (more lift needs stiffer valve springs). A switching cam has a mild and a \
              wild profile, and needs an ECU to switch between them",
             Readout::Cams,
+            "Stock",
             vec![
                 stock(),
                 part("Sport", &[Effect::Regrind(regrind(16.0, -2.0, 1.105))]),
@@ -402,10 +460,12 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "valve-springs",
             "Valve springs",
             "Stiffer springs keep the valves on the cams to higher rpm (where they'd float \
              and could meet the pistons), at a little more friction",
             Readout::ValveFloat,
+            "Stock",
             vec![
                 stock(),
                 part("Uprated", &springs(1.33, 1.4, 1.0)),
@@ -413,10 +473,12 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "cam-phasers",
             "Cam phasers",
             "Turn the cams against the crank while running: more overlap and earlier \
              intake closing where they help",
             Readout::Phasers,
+            "Stock",
             vec![
                 stock(),
                 part("Intake", &[at_least(IntakePhasing, 40.0)]),
@@ -430,9 +492,11 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "intake-manifold",
             "Intake manifold",
             "Runner length tunes the intake: long runners fill best low, short ones high",
             Readout::Runners,
+            "Stock",
             vec![
                 stock(),
                 part("Long runners", &[times(RunnerLength, 1.43, 0.01)]),
@@ -442,9 +506,11 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "air-filter",
             "Air filter",
             "Less restriction ahead of the throttle (or the compressor)",
             Readout::Nothing,
+            "Stock",
             vec![
                 stock(),
                 part("Sport panel", &[times(FilterArea, 1.28, 0.0)]),
@@ -452,9 +518,11 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "throttle-body",
             "Throttle body",
             "A bigger throttle flows more when wide open, and is touchier part-open",
             Readout::Throttle,
+            "Stock",
             vec![
                 stock(),
                 part("Bigger", &[times(ThrottleDiameter, 1.09, 1e-3)]),
@@ -464,19 +532,23 @@ pub fn slots() -> Vec<Slot> {
         Slot {
             mounted: true,
             ..slot(
+                "turbo",
                 TURBO_SLOT,
                 "Named by its compressor wheel: a small turbo spools early; a big one can \
                  hold more boost at high rpm. A turbo is the same on any engine, on a turbo \
                  manifold's mounts (the same on each)",
                 Readout::Nothing,
+                "None",
                 turbos(),
             )
         },
         slot(
+            "supercharger",
             SUPERCHARGER_SLOT,
             "A centrifugal supercharger on the block, belt-driven: its boost rises with \
              the revs. Not with a turbo or a Roots blower",
             Readout::Nothing,
+            "None",
             vec![
                 part("None", &[]),
                 part(
@@ -495,11 +567,13 @@ pub fn slots() -> Vec<Slot> {
         Slot {
             needs: Needs::Compressor,
             ..slot(
+                "intercooler",
                 "Intercooler",
                 "Cools the charge after the compressor (only with a turbo or a \
                  supercharger): a bigger one cools more and holds the boost better, but \
                  needs more room in the car's nose",
                 Readout::Nothing,
+                "None",
                 std::iter::once(part("None", &[]))
                     .chain(INTERCOOLERS.iter().map(|&(name, effectiveness, area)| {
                         part(
@@ -514,9 +588,11 @@ pub fn slots() -> Vec<Slot> {
             )
         },
         slot(
+            "catalyst",
             "Catalyst",
             "The catalytic converter's restriction",
             Readout::Nothing,
+            "Stock",
             vec![
                 stock(),
                 part("High-flow", &[times(CatArea, 1.5, 0.0)]),
@@ -524,9 +600,11 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "silencer",
             "Silencer",
             "The silencer's restriction",
             Readout::Nothing,
+            "Stock",
             vec![
                 stock(),
                 part("Sport", &[times(SilencerArea, 1.5, 0.0)]),
@@ -534,16 +612,20 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "exhaust-pipe",
             "Exhaust pipe",
             "Pipe diameter after the manifold",
             Readout::Pipe,
+            "Stock",
             vec![stock(), part("Big bore", &[times(PipeArea, 1.37, 0.0)])],
         ),
         slot(
+            "radiator",
             "Radiator",
             "How much heat the cooling system can get rid of: a bigger one more, but it \
              needs more room in the car's nose",
             Readout::Nothing,
+            "Small",
             (RADIATORS.iter())
                 .map(|&(name, area, effectiveness)| {
                     part(
@@ -557,9 +639,11 @@ pub fn slots() -> Vec<Slot> {
                 .collect(),
         ),
         slot(
+            "flywheel",
             "Flywheel",
             "A lighter flywheel revs up and down quicker",
             Readout::Flywheel,
+            "Stock",
             vec![
                 stock(),
                 part(
@@ -573,10 +657,12 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "porting",
             "Porting",
             "Ported throats and smoother ports flow more air at high rpm, bigger valves more \
              still; the air comes in slower, so less torque low down",
             Readout::FlowBench,
+            "Stock",
             vec![
                 stock(),
                 part(
@@ -602,11 +688,13 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "lambda-sensor",
             "Lambda sensor",
             "What the ECU knows of the mixture: a narrowband sensor only says rich or lean \
              of the ideal, which is enough to hold it there at part load; a wideband one \
              reads it, so an ECU that can use it holds any target at part throttle",
             Readout::Nothing,
+            "Narrowband",
             vec![
                 part("Narrowband", &[]),
                 part("Wideband", &[Effect::Wideband]),
@@ -615,11 +703,13 @@ pub fn slots() -> Vec<Slot> {
         Slot {
             needs: Needs::Turbo,
             ..slot(
+                "diverter-valve",
                 "Diverter valve",
                 "Lets the boost out when the throttle shuts on it (only with a turbo): a \
                  recirculating one back to the compressor's inlet with a quiet whoosh, a \
                  vented blow-off valve to the open air with a loud hiss",
                 Readout::Nothing,
+                "Recirculating",
                 vec![
                     part("Recirculating", &[]),
                     part("Vented blow-off", &[Effect::Vented]),
@@ -629,6 +719,7 @@ pub fn slots() -> Vec<Slot> {
             )
         },
         slot(
+            "injectors",
             "Injectors",
             "The fuel injectors, a set for all cylinders: each flows so much held open \
              (cc/min) and takes so long to open (dead time). Past a whole cycle open they \
@@ -636,23 +727,28 @@ pub fn slots() -> Vec<Slot> {
              the injectors it's told of: a stock ECU always thinks its engine's factory set \
              is fitted, a programmable one is told in its tune",
             Readout::Injectors,
+            "None",
             injectors(),
         ),
         slot(
+            "knock-sensor",
             "Knock sensor",
             "A piezo sensor on the block that hears the engine knock, so an ECU that can \
              read it pulls the spark back until it stops. It hears only knock louder than \
              the engine's own clatter, which grows with the revs",
             Readout::Nothing,
+            "None",
             vec![part("None", &[]), part("Piezo", &[Effect::KnockSensor])],
         ),
         slot(
+            "roots-blower",
             ROOTS,
             "A Roots blower made for its engine family, on the family's blower manifold in \
              place of the plenum: it boosts from idle, takes power off the crank and heats \
              the charge, and sticks up through a bonnet with a cut-out. Not with a turbo or \
              another supercharger",
             Readout::Nothing,
+            "None",
             vec![
                 part("None", &[]),
                 part(
@@ -669,6 +765,7 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         slot(
+            "egt-probe",
             "EGT probe",
             "A thermocouple where the exhaust leaves the manifold, at the turbine's inlet or \
              the headers' collector: it reads the gas's temperature a moment late. A gauge \
@@ -676,9 +773,11 @@ pub fn slots() -> Vec<Slot> {
              a turbo engine's own) richens and then trims the boost when the turbine gets \
              too hot",
             Readout::Nothing,
+            "None",
             vec![part("None", &[]), part("Thermocouple", &[Effect::EgtProbe])],
         ),
     ];
-    debug_assert_eq!(slots.len(), SLOTS);
+    let places = slots.iter().map(|slot| slot.role.as_str()).enumerate();
+    assert!(places.eq(PLACES), "a slot isn't where its constant says");
     slots
 }

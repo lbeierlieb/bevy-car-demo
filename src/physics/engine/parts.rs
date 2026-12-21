@@ -16,18 +16,23 @@ use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
 use crate::maths;
 
-/// A kind of part, and the parts there are of it (the first is stock).
+/// A kind of part, and the parts there are of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
+    /// What it's known by, whatever it's called and wherever it stands (`intake-manifold`).
+    pub role: String,
     pub name: String,
     pub about: String,
     pub parts: Vec<Part>,
+    /// The part (in `parts`) a slot has where nothing says otherwise: the plain one, or
+    /// the one standing for none.
+    pub stock: usize,
     /// What the slot's part comes to on an engine, e.g. "92 mm, 2.1 l" for a crank.
     pub readout: Readout,
     /// What its parts need to do anything (an intercooler a compressor).
     pub needs: Needs,
     /// Its parts go on the exhaust manifold's turbo mounts, one on each (turbos), not into
-    /// a slot of the engine's; the first stands for none.
+    /// a slot of the engine's; the stock one stands for none.
     pub mounted: bool,
 }
 
@@ -554,10 +559,11 @@ pub struct Preset {
 }
 
 impl Preset {
-    /// The stock part in every one of `slots` slots.
-    pub fn stock(slots: usize) -> Self {
+    /// The stock part in every one of `slots`.
+    #[cfg(any(test, server))]
+    pub fn stock(slots: &[Slot]) -> Self {
         Self {
-            chosen: vec![0; slots],
+            chosen: slots.iter().map(|slot| slot.stock).collect(),
             manifold: 0,
             head: 0,
             boost: 0.6,

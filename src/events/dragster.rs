@@ -409,7 +409,7 @@ pub(crate) mod tests {
     /// mean.
     #[test]
     fn the_ai_runs_the_quarter_mile_in_its_lane() {
-        let setup = CarSetup::factory(crate::catalogue::builtin().start, 0);
+        let setup = CarSetup::start_car(&crate::catalogue::builtin());
         let mut times = Vec::new();
         for level in 0..3u8 {
             // (Seeds whose hard run isn't one of its red lights.)

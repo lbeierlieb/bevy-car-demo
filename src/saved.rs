@@ -491,8 +491,8 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
 /// the engine version `engine` (family, version) if it's in one) that must be filled and
 /// isn't, unless saved empty (named in `empty`: one added since the car was saved),
 /// filled: an engine part slot inside a long block with that engine version's factory
-/// part (its own injectors), one elsewhere with its first part (the stock one), a horn
-/// or sound deadening slot with its chassis' first trim's; each part put in filled so all through. Its
+/// part (its own injectors), one elsewhere with its stock part, a horn
+/// or sound deadening slot with its chassis' base trim's; each part put in filled so all through. Its
 /// parts already fitted were seen to as they were read.
 fn fill_new_slots(
     catalogue: &Catalogue,
@@ -520,7 +520,8 @@ fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
             continue;
         };
         let idle = s == DIVERTER && !turbo;
-        let stock = Does::EnginePart { slot: s, part: 0 };
+        let part = catalogue.slots[s].stock;
+        let stock = Does::EnginePart { slot: s, part };
         if !idle
             || !place
                 .as_ref()
@@ -574,7 +575,7 @@ fn fill_slots_in(
                 });
                 let does = Does::EnginePart {
                     slot: s,
-                    part: factory.unwrap_or(0),
+                    part: factory.unwrap_or(catalogue.slots[s].stock),
                 };
                 // Pistons made for the block.
                 let block = engine.and_then(|(family, version)| {
@@ -588,11 +589,11 @@ fn fill_slots_in(
                             .is_none_or(|block| crate::items::made_for_block(catalogue, def, block))
                 })
             }
-            // The horn and the sound deadening the chassis' first trim has (any that
+            // The horn and the sound deadening the chassis' base trim has (any that
             // fits otherwise).
             (None, kind @ (Kind::Horn | Kind::Deadening | Kind::Bushings)) if slot.required => {
                 let stock = (catalogue.trims.iter())
-                    .find(|trim| trim.car.def == item.def)
+                    .find(|trim| trim.base && trim.car.def == item.def)
                     .and_then(|trim| {
                         let slots = &catalogue.defs[trim.car.def].slots;
                         (slots.iter().zip(&trim.car.slots))

@@ -181,16 +181,14 @@ impl Cluster {
                     })
                     .count();
                 let engine = usize::from(ours.is_some() && version(&trim.car) == ours);
-                Some(((engine, alike), cluster_of(&trim.car)?))
+                let score = (engine, alike, trim.base, trim.stock);
+                Some((score, cluster_of(&trim.car)?))
             })
-            // The first trim of the best.
-            .fold(
-                None,
-                |best: Option<((usize, usize), usize)>, (score, def)| match best {
-                    Some((top, _)) if top >= score => best,
-                    _ => Some((score, def)),
-                },
-            )
+            // The best (as good, the base trim's, then a stock one's).
+            .fold(None, |best: Option<(_, usize)>, (score, def)| match best {
+                Some((top, _)) if top >= score => best,
+                _ => Some((score, def)),
+            })
             .map(|(_, def)| def)
     }
 }

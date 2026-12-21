@@ -101,7 +101,8 @@ impl Room for Gift {
 
 /// The start car to look at (blank engine maps: the game never bakes in a scene).
 fn start_car(catalogue: &Current) -> CarSetup {
-    CarSetup::to_look_at(&catalogue.0, catalogue.start, 0)
+    let start = &catalogue.trims[catalogue.start];
+    CarSetup::looked_at(&catalogue.0, &start.car, &[]).expect("a trim makes a car")
 }
 
 /// Into the scene when the hall asks for it, at the garage park we're at.

@@ -1337,7 +1337,7 @@ fn admit(
                 spec
             }
             None => {
-                let spec = CarSpec::of(&CarSetup::factory_in(catalogue, catalogue.start, 0));
+                let spec = CarSpec::of(&CarSetup::start_car(catalogue));
                 peer.shadow
                     .set_condition(super::stash::new_condition(catalogue, &spec));
                 spec

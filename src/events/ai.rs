@@ -2737,10 +2737,7 @@ pub fn widest(catalogue: &crate::catalogue::Shared) -> f32 {
 
 /// The trim a new AI driver drives (its place in `catalogue`'s): the start car's.
 pub fn start_trim(catalogue: &crate::catalogue::Catalogue) -> u16 {
-    let start = crate::items::trim_of(catalogue, catalogue.start, 0);
-    (catalogue.trims.iter())
-        .position(|trim| Some(trim) == start)
-        .unwrap_or(0) as u16
+    catalogue.start as u16
 }
 
 /// What the AI driver in `slot` of a lobby's list is called.
@@ -2865,8 +2862,7 @@ mod tests {
     #[test]
     fn an_ai_driver_laps_the_ring() {
         let catalogue = crate::catalogue::builtin();
-        let start = catalogue.start;
-        laps("Vireo B16", CarSetup::factory(start, 0), 1.0);
+        laps("Vireo B16", CarSetup::start_car(&catalogue), 1.0);
     }
 
     /// In heavy rain, the road soaked, a bot still gets round the ring cleanly, counting on
@@ -2881,7 +2877,7 @@ mod tests {
         };
         let rain = crate::weather::Climate::at(timeline, 48.0, 14.0 * 3600.0);
         let catalogue = crate::catalogue::builtin();
-        let setup = CarSetup::factory(catalogue.start, 0);
+        let setup = CarSetup::start_car(&catalogue);
         let cars = [("Vireo B16".to_string(), setup, 1.0)];
         let field = drive_in(&terrain, &course, "RING", &cars, Some(rain));
         for ((name, ..), racer) in cars.iter().zip(&field) {

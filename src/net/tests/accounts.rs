@@ -659,8 +659,10 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
     run(&mut [&mut server, &mut ben], 120);
     assert_eq!(connection(&ben).carless, None);
     assert!(has_car(&mut ben));
-    let start = server.world().resource::<crate::catalogue::Current>().start;
-    assert_eq!(car(&mut ben).setup.build.chassis, start);
+    let catalogue = (server.world().resource::<crate::catalogue::Current>().0).clone();
+    let start = crate::items::Does::Chassis(car(&mut ben).setup.build.chassis);
+    let given = catalogue.trims[catalogue.start].car.def(&catalogue);
+    assert_eq!(given.does, start);
     assert!(car(&mut ben).body.position.xz().distance(garage.at) < 1.0);
     let there = on_server(&mut server, "Ben").expect("no car on the server");
     assert!(there.xz().distance(garage.at) < 1.0, "{there}");

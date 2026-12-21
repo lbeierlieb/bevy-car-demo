@@ -394,6 +394,7 @@ pub fn wares_of(catalogue: &Catalogue, shop: &Shop, kind: Kind) -> Vec<Supply> {
         required: false,
         mount: None,
         trades: Trades::default(),
+        stock: None,
     };
     wares(catalogue, shop, &slot)
 }

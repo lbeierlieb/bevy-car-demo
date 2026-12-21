@@ -7,11 +7,13 @@ use crate::cluster::{Cluster, Look};
 use crate::physics::engine::parts::Parts;
 
 use super::chassis::{Car, Wide};
+pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
-    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, EGT_PROBE, HEAD_GASKET, INJECTORS,
-    KNOCK_SENSOR, PISTONS, ROOTS_BLOWER,
+    AIR_FILTER, BLOWER_MANIFOLD, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE,
+    FLYWHEEL, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, ROOTS_BLOWER,
+    SUPERCHARGER, THROTTLE_BODY, VALVE_SPRINGS,
 };
-use super::{Catalogue, Shared};
+use super::{Catalogue, DIVERTER, EXHAUST, INTERCOOLER, RADIATOR, Shared};
 use crate::chassis::{CarBuild, Chassis, Gearbox, GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
@@ -33,14 +35,16 @@ use crate::wheels::Wheel;
 /// in the car (the exhaust from the catalyst back, cooling, the intercooler and the
 /// diverter valve).
 pub const LONG_BLOCK_SLOTS: [usize; 2] = [CRANKSHAFT, HEAD_GASKET];
-pub const HEAD_SLOTS: [usize; 4] = [18, 4, 5, 6];
-pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, 11];
-pub const INTAKE_MANIFOLD: usize = 7;
-pub const THROTTLE_BODY: usize = 9;
-pub const AIR_FILTER: usize = 8;
-pub const LAMBDA_SENSOR: usize = 19;
-pub const FLYWHEEL: usize = 17;
-pub const CAR_SLOTS: [usize; 6] = [15, 13, 14, 16, 12, DIVERTER];
+pub const HEAD_SLOTS: [usize; 4] = [PORTING, CAMSHAFTS, VALVE_SPRINGS, CAM_PHASERS];
+pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, SUPERCHARGER];
+pub const CAR_SLOTS: [usize; 6] = [
+    EXHAUST[2],
+    EXHAUST[0],
+    EXHAUST[1],
+    RADIATOR,
+    INTERCOOLER,
+    DIVERTER,
+];
 
 /// `catalogue` with its part definitions and trims.
 pub(super) fn with_items(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
@@ -60,6 +64,9 @@ fn with_items_of(catalogue: Catalogue, cars: &[Car], all: bool) -> Catalogue {
     catalogue.defs = defs(&catalogue, cars, all);
     let shared: Shared = Arc::new(catalogue.clone());
     catalogue.trims = trims(&shared, cars);
+    catalogue.start = (catalogue.trims.iter())
+        .position(|trim| trim.id == super::chassis::START)
+        .expect("the start car's trim");
     catalogue.assemblies = engines(&catalogue);
     catalogue.rehash();
     catalogue
@@ -197,6 +204,7 @@ fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
         required,
         mount: None,
         trades: Trades::WORKSHOP,
+        stock: None,
     }
 }
 
@@ -204,6 +212,14 @@ fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
 fn on(slot: SlotDef, mount: &str) -> SlotDef {
     SlotDef {
         mount: Some(mount.into()),
+        ..slot
+    }
+}
+
+/// `slot` whose stock part is `part` (its id: see `SlotDef::stock`).
+fn stocked(slot: SlotDef, part: &str) -> SlotDef {
+    SlotDef {
+        stock: Some(part.into()),
         ..slot
     }
 }
@@ -899,7 +915,8 @@ fn insides(
                 continue;
             }
             let id = format!("crankshaft.{code}.{}", slug(&crank.name));
-            let made = if c == 0 {
+            let stock = c == catalogue.slots[CRANKSHAFT].stock;
+            let made = if stock {
                 String::new()
             } else {
                 format!("{} ", crank.name.to_lowercase())
@@ -922,7 +939,7 @@ fn insides(
                 .for_cylinders(cylinders)
                 .slots(vec![rods]),
             );
-            let made_for = if c == 0 {
+            let made_for = if stock {
                 String::new()
             } else {
                 format!(" for the {} crank", crank.name.to_lowercase())
@@ -1150,7 +1167,7 @@ impl Factory {
             gearboxes.push(car.chassis.gearbox);
             for spec in &car.trims {
                 for &(slot, part) in spec.fitted {
-                    let s = (catalogue.slots.iter()).position(|kind| kind.name == slot);
+                    let s = (catalogue.slots.iter()).position(|kind| kind.role == slot);
                     let p = s.and_then(|s| {
                         (catalogue.slots[s].parts.iter()).position(|made| made.name == part)
                     });
@@ -1674,10 +1691,12 @@ fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
         // axle, in the rear subframe), and a centre coupling with a transfer output.
         let mut slots = vec![slot("Final drive", Kind::FinalDrive, true)];
         if gearbox.kind != GearboxKind::Inline {
-            slots.push(slot("Differential", Kind::Differential, true));
+            let differential = slot("Differential", Kind::Differential, true);
+            slots.push(stocked(differential, "differential.open"));
         }
         if gearbox.transfer {
-            slots.push(slot("Centre coupling", Kind::Centre, false));
+            let coupling = slot("Centre coupling", Kind::Centre, false);
+            slots.push(stocked(coupling, "centre.reactive"));
         }
         // A transverse gearbox on its engine's bellhousing (it stays with its engine
         // family: they don't all turn the same way), the others on the shell.
@@ -1713,7 +1732,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
             6.0,
         ));
     }
-    // Centre couplings, the reactive one first (the AWD gearbox's stock one).
+    // Centre couplings (the reactive one is the AWD gearboxes' stock one).
     for (id, title, front, coupling) in CENTRES {
         add(Def::new(
             id,
@@ -1907,7 +1926,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
         let (size, mass) = engine_part_size(&kind.name);
         for (p, part) in kind.parts.iter().enumerate() {
             // Nothing on a mount is an empty mount.
-            if kind.mounted && p == 0 {
+            if kind.mounted && p == kind.stock {
                 continue;
             }
             // What the factory fits, the sensors (universal), and "None" (standing for
@@ -2072,6 +2091,9 @@ fn moves_overhead_cams(part: &crate::physics::engine::parts::Part) -> bool {
 #[derive(Clone)]
 pub(super) struct TrimSpec {
     pub(super) engine: String,
+    /// The chassis' stock car with its engine (`Trim::stock`): each engine of a chassis has
+    /// one, its others (an automatic, all-wheel drive) say `false`.
+    pub(super) stock: bool,
     pub(super) name: String,
     pub(super) wheels: [Wheel; 2],
     pub(super) rim: &'static str,
@@ -2096,8 +2118,8 @@ pub(super) struct TrimSpec {
     /// The suspension kit it leaves the factory on (in `suspensions`), aligned and set
     /// to the kit's ride height as it comes.
     pub(super) suspension: usize,
-    /// Engine parts the factory fits in place of the version's own, as (slot, part)
-    /// names in the catalogue's `slots` (the car's exhaust, say).
+    /// Engine parts the factory fits in place of the version's own, as (slot's role, part's
+    /// name) in the catalogue's `slots` (the car's exhaust, say).
     pub(super) fitted: &'static [(&'static str, &'static str)],
     /// It leaves the factory with the light sound deadening in place of the full one.
     pub(super) light_deadening: bool,
@@ -2132,6 +2154,7 @@ impl TrimSpec {
     ) -> Self {
         Self {
             engine: engine.into(),
+            stock: true,
             name: name.into(),
             wheels: [wheel; 2],
             rim,
@@ -2377,7 +2400,7 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             let mut parts = build.factory_engine(option);
             for &(slot, part) in spec.fitted {
                 let s = (catalogue.slots.iter())
-                    .position(|s| s.name == slot)
+                    .position(|s| s.role == slot)
                     .unwrap_or_else(|| panic!("no slot {slot}"));
                 parts.chosen[s] = (catalogue.slots[s].parts.iter())
                     .position(|p| p.name == part)
@@ -2443,11 +2466,11 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     *item = Some(made(centre));
                 }
             }
+            let own = spec.id.map_or_else(|| slug(&spec.name), String::from);
             trims.push(Trim {
-                id: format!(
-                    "{id}.{}",
-                    spec.id.map_or_else(|| slug(&spec.name), String::from)
-                ),
+                id: format!("{id}.{own}"),
+                base: own == model.base,
+                stock: spec.stock,
                 name: format!("{} {}", chassis.name, spec.name),
                 car,
             });
@@ -2512,8 +2535,7 @@ mod tests {
     /// gauges and laptop, and what stands for nothing (put in when a part comes off).
     #[test]
     fn every_part_is_the_factorys() {
-        use super::super::parts::{EGT_PROBE, KNOCK_SENSOR};
-        use super::LAMBDA_SENSOR;
+        use super::super::parts::{EGT_PROBE, KNOCK_SENSOR, LAMBDA_SENSOR};
         let catalogue = crate::catalogue::builtin();
         let mut fitted = vec![false; catalogue.defs.len()];
         fn walk(item: &Item, fitted: &mut [bool]) {

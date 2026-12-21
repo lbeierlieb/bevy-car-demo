@@ -6,8 +6,7 @@ use std::f32::consts::PI;
 
 use super::parts::{
     AIR_FILTER, DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, LARGE_INTERCOOLER,
-    NO_DIVERTER, RADIATOR, SLOTS, SUPERCHARGER, THROTTLE_BODY, TURBO, injectors_part,
-    radiator_part,
+    NO_DIVERTER, RADIATOR, SUPERCHARGER, THROTTLE_BODY, TURBO, injectors_part, radiator_part,
 };
 use super::{Catalogue, EXHAUST, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
@@ -405,7 +404,7 @@ fn version(
     block: fn() -> EngineHardware,
     preset: fn(&mut Preset),
 ) -> Version {
-    let mut parts = Preset::stock(SLOTS);
+    let mut parts = Preset::stock(&super::parts::slots());
     preset(&mut parts);
     Version {
         code: code.into(),

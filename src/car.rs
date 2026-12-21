@@ -289,7 +289,7 @@ fn seat_at(chassis: &Chassis, seat: Seat) -> f32 {
 /// The masses of the parts hung on `car`'s shell (a car's tree of `build`'s chassis; see
 /// `hung`): what the body carries, and the rest where it is. The body is the shell (the
 /// chassis' mass) and, for each group fitted, as much as the factory's group weighs (its
-/// first trim's, `items::factory_car`): where the shell's mass is and in its box, as the
+/// base trim's, `items::factory_car`): where the shell's mass is and in its box, as the
 /// chassis' mass had them before the parts carried their own, so a stock car's masses
 /// are exactly as they were. What a group weighs more or less than the factory's counts
 /// at its place (`hung_at`); a centre coupling at the gearbox. A group not fitted counts
@@ -771,6 +771,13 @@ impl CarSetup {
         Some(Self::with_car(build, parts, engine, trim.car.clone()))
     }
 
+    /// The car a player starts in (`Catalogue::start`), as it leaves the factory.
+    #[cfg(any(test, server))]
+    pub fn start_car(catalogue: &Shared) -> Self {
+        let trim = &catalogue.trims[catalogue.start];
+        Self::of_trim(catalogue, &trim.id).expect("a trim makes a car")
+    }
+
     /// `catalogue`'s trim `id` as it leaves the factory, if there's one and its engine's
     /// maps come with the game (a factory engine's do, see `store`; none on the web):
     /// never baked, so the server's traffic is built without a bake on any target.
@@ -943,9 +950,9 @@ pub fn body_box(chassis: &Chassis, track: [f32; 2], fitted: &[Wheel; 2]) -> Obb 
 
 #[cfg(test)]
 impl Default for CarSetup {
-    /// The built-in catalogue's first car, with its base engine.
+    /// The built-in catalogue's start car.
     fn default() -> Self {
-        Self::factory(crate::catalogue::DEFAULT_CHASSIS, 0)
+        Self::start_car(&crate::catalogue::builtin())
     }
 }
 
@@ -2469,7 +2476,7 @@ mod tests {
         let car = crate::items::assemble(&catalogue, Some(&trim.car), &build, &parts).unwrap();
         let looked = CarSetup::looked_at(&catalogue, &car, &[]).expect("a car");
         assert_eq!(looked.engine.build.hardware, hardware);
-        let shown = CarSetup::to_look_at(&catalogue, catalogue.start, 0);
+        let shown = CarSetup::to_look_at(&catalogue, 0, 0);
         assert!(shown.hull.half.x > 0.0);
         assert_eq!(stray_bakes(), 0);
         // A bake started here is counted (and an error; a panic in debug builds).
