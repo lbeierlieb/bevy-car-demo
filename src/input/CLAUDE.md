@@ -43,15 +43,38 @@ check on the real wheel is in `docs/backlog.md`.
   no guessing what's a stick: a wheel profile sets them to linear. The steering curve
   never applies to the force feedback wheel's axis.
 - Gamepad rumble on crashes (`rumble.rs`, no settings, native only): on the gamepads the
-  profile in use binds, never the force feedback wheel. The crash rule is the crash
+  profile in use binds (by name, or every standard pad for `ANY_PAD` bindings), never
+  the force feedback wheel. The crash rule is the crash
   sound's (`effects::CrashGate`), read in `Update` before `effects::cue` clears the
   knocks.
 
 ### Control profiles
 
 `input/mod.rs`. Keys are bindings like pad inputs (`Input::Key`, `Input::Pad`).
-`WheelConfig` holds `PROFILES` profiles and which is `active`; the first starts as
-`Profile::keyboard()` (which is the list of default keys), the others empty.
+`WheelConfig` holds `PROFILES` profiles and which is `active`; a fresh one has
+`Profile::keyboard()` first (which is the list of default keys), `Profile::xbox()`
+second ("Xbox controller", the user's mapping), the others empty. An existing
+`wheel.cfg` keeps its profiles; the bindings menu's whole-profile rows fill the profile
+being edited with the keyboard's bindings or with the Xbox controller's profile (its
+bindings, curves and stick settings; the name stays).
+
+- **Any standard pad** (`input::ANY_PAD`, `*` as a binding's device, written to
+  `wheel.cfg` as it is; Claude's choice): the ready-made pad profile can't know the
+  pad's name (Xbox pads report several), so its bindings read any gamepad with the
+  standard layout (`Binding::reads`). Bindings by name match exactly as ever
+  (`Binding::is_on`). `input::StandardPads` keeps out what isn't a pad, found as each
+  connects (`wheel_base::standard_pad`, Linux only: a device that can play a constant
+  force or has no `BTN_SOUTH` is a wheel base, pedals or a shifter); elsewhere, or a
+  device that can't be looked at, every gamepad counts (Claude's choice). Of several
+  pads, an any-pad input reads the one farthest from its rest. Steering on any pad is
+  always a stick (`WheelBase::axis_range`), never the force feedback device.
+  `Profile::uses` (so `drives_with`, the menus' rule for a pad's standard buttons)
+  counts an any-pad binding for a pad of any name.
+- The Xbox profile is bound as the capture would bind it (see the capture's bullets
+  below: whole axes with `full` the way pushed left or up, the triggers `LeftTrigger2`
+  and `RightTrigger2` as analogue pedals from 0 to 1) with `Profile::default`'s gamepad
+  settings; `the_xbox_profile_is_complete_and_takes_an_input_once_a_mode` holds it to
+  the modes' rule.
 
 - **Modes** (user's decision): a profile's actions are in three modes (`input::Mode`,
   `Action::mode`): Driving, Menus and Map. "Open menu" (`Nav::Open`) and "Open map"

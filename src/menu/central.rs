@@ -864,6 +864,15 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
     if kit::button(ui, "Fill it with the keyboard's defaults").clicked() {
         config.profile_mut().bindings = Profile::keyboard().bindings;
     }
+    // The bindings and a gamepad's curves and stick settings; the name stays.
+    if kit::button(ui, "Fill it with the Xbox controller's defaults").clicked() {
+        let profile = config.profile_mut();
+        let name = std::mem::take(&mut profile.name);
+        *profile = Profile {
+            name,
+            ..Profile::xbox()
+        };
+    }
     let clear = if menu.clearing {
         "Really clear every binding?"
     } else {

@@ -167,7 +167,7 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   buttons, one by one", `Nav::GUIDE`), "Steering and pedals" (`Screen::Pedals`: the
   throttle by gear, the curves, the stick's screen, the countersteer help's switch, the
   pedals' dead zone and the wheel base; see "Keys and buttons" in `src/input/CLAUDE.md`),
-  and the whole profile's rows (the keyboard's defaults, clearing). What a binding took is
+  and the whole profile's rows (the keyboard's defaults, the Xbox controller's, clearing). What a binding took is
   said under its row (scoped) until the mode's screen is left.
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.
 - "Quick travel" (Main, under the two submenus; only where the server has travel points

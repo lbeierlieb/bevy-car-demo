@@ -1,7 +1,8 @@
 //! The driver's controls: keys, and steering wheel, pedals, shifter and gamepads through
 //! Bevy's gamepad input. Bindings are kept in four profiles to switch between (the first
-//! is the keyboard's defaults, the others start empty: say one for a gamepad, one for a
-//! wheel); each control takes one input (a key, or an input on a device by name). A
+//! is the keyboard's defaults, the second an Xbox controller's, the others start empty:
+//! say one for a wheel); each control takes one input (a key, or an input on a device by
+//! name, or on any standard gamepad: `ANY_PAD`). A
 //! profile's actions are in three modes (`Mode`: driving, the menus, the map), and an
 //! input belongs to one action per mode: a button can shift up while driving and move
 //! down in the menus.
@@ -35,10 +36,12 @@ impl Plugin for InputPlugin {
             .init_resource::<Taken>()
             .init_resource::<MenuPresses>()
             .init_resource::<Reported>()
+            .init_resource::<StandardPads>()
             .add_systems(
                 PreUpdate,
                 (
                     unfilter_gamepads,
+                    sort_pads,
                     track_reported,
                     capture,
                     (read_wheel, press_from_menus).chain().in_set(ReadWheel),
@@ -414,10 +417,15 @@ impl Input {
     }
 }
 
+/// A pad binding's device that stands for any gamepad with the standard layout, whatever
+/// its name (`StandardPads`: not a wheel base or pedals), as the ready-made profiles have
+/// (`Profile::xbox`). Written to `wheel.cfg` as it is.
+pub const ANY_PAD: &str = "*";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Binding {
-    /// The gamepad's name, as reported by the system (without padding spaces); empty for a
-    /// key.
+    /// The gamepad's name, as reported by the system (without padding spaces), or
+    /// `ANY_PAD`; empty for a key.
     pub device: String,
     pub input: Input,
     /// Raw value at rest and fully applied. Pedals map linearly from one to the other,
@@ -446,6 +454,31 @@ impl Binding {
     /// with spaces, which the config file doesn't keep.
     pub fn is_on(&self, device: &str) -> bool {
         device.trim() == self.device.trim()
+    }
+
+    /// A pad input on any standard gamepad (`ANY_PAD`), not on a device by name.
+    pub fn any_pad(&self) -> bool {
+        matches!(self.input, Input::Pad(_)) && self.device.trim() == ANY_PAD
+    }
+
+    /// Whether this binding reads the gamepad with this name: by name (`is_on`), or for
+    /// `ANY_PAD` when it has the standard layout (`standard`, see `StandardPads`).
+    pub fn reads(&self, device: &str, standard: bool) -> bool {
+        if self.any_pad() {
+            standard
+        } else {
+            self.is_on(device)
+        }
+    }
+
+    /// A pad binding of the ready-made profiles: on any standard gamepad.
+    fn on_any_pad(input: GamepadInput, rest: f32, full: f32) -> Self {
+        Self {
+            device: ANY_PAD.into(),
+            input: Input::Pad(input),
+            rest,
+            full,
+        }
     }
     /// Whether this is the other half of the same axis as `other`: both resting at about
     /// the same value (a stick's centre) and pushed the opposite way, so a stick can be
@@ -729,10 +762,62 @@ impl Profile {
         }
     }
 
-    /// The keyboard's, then empty ones.
+    /// An Xbox controller's (the user's mapping), on any standard gamepad (`ANY_PAD`), with a
+    /// gamepad's curves and stick steering (`Profile::default`'s). Bound as the capture
+    /// would bind them: steering and the looks by their whole axes, `full` the way pushed
+    /// left or up; the triggers as analogue pedals from 0 at rest to 1. The menus' and the
+    /// map's moves are the D-pad, as a pad's standard buttons are (see `menu::nav`).
+    pub fn xbox() -> Self {
+        use GamepadAxis::*;
+        use GamepadButton::*;
+        let axis = |axis, full| Binding::on_any_pad(GamepadInput::Axis(axis), 0.0, full);
+        let button = |button| Binding::on_any_pad(GamepadInput::Button(button), 0.0, 1.0);
+        let mut bindings = vec![
+            (Action::Steer, axis(LeftStickX, -1.0)),
+            (Action::LookSide, axis(RightStickX, -1.0)),
+            (Action::LookUp, axis(RightStickY, 1.0)),
+        ];
+        let buttons = [
+            (Action::Throttle, RightTrigger2),
+            (Action::Brake, LeftTrigger2),
+            (Action::Handbrake, East),
+            (Action::ShiftUp, RightTrigger),
+            (Action::ShiftDown, LeftTrigger),
+            (Action::Ignition, North),
+            (Action::Reset, DPadUp),
+            (Action::View, DPadLeft),
+            (Action::LookBack, West),
+            (Action::Map, South),
+            (Action::GoIn, DPadRight),
+            (Action::Horn, RightThumb),
+            (Action::Menu(Nav::Open), Start),
+            (Action::Menu(Nav::Up), DPadUp),
+            (Action::Menu(Nav::Down), DPadDown),
+            (Action::Menu(Nav::Left), DPadLeft),
+            (Action::Menu(Nav::Right), DPadRight),
+            (Action::Menu(Nav::Confirm), South),
+            (Action::Menu(Nav::Back), East),
+            (Action::Menu(Nav::Close), Start),
+            (Action::MapZoomIn, RightTrigger),
+            (Action::MapZoomOut, LeftTrigger),
+            (Action::MapUp, DPadUp),
+            (Action::MapDown, DPadDown),
+            (Action::MapLeft, DPadLeft),
+            (Action::MapRight, DPadRight),
+            (Action::MapClose, South),
+        ];
+        bindings.extend((buttons.into_iter()).map(|(action, input)| (action, button(input))));
+        Self {
+            name: "Xbox controller".into(),
+            bindings,
+            ..default()
+        }
+    }
+
+    /// The keyboard's, the Xbox controller's, then empty ones.
     pub fn defaults() -> Vec<Self> {
-        let mut profiles = vec![Self::keyboard()];
-        profiles.extend((2..=PROFILES).map(|n| Self {
+        let mut profiles = vec![Self::keyboard(), Self::xbox()];
+        profiles.extend((3..=PROFILES).map(|n| Self {
             name: format!("Profile {n}"),
             ..default()
         }));
@@ -790,11 +875,16 @@ impl Profile {
             .collect()
     }
 
-    /// Whether this input (on the device of this name) is bound to an action of `mode`.
+    /// Whether this input (on the device of this name) is bound to an action of `mode`. A
+    /// binding on `ANY_PAD` counts for a pad of any name (and asked for `ANY_PAD`, any
+    /// binding of the input does).
     pub fn uses(&self, mode: Mode, device: &str, input: Input) -> bool {
-        self.bindings
-            .iter()
-            .any(|(a, b)| a.mode() == mode && b.input == input && b.device.trim() == device.trim())
+        let any = |name: &str| name.trim() == ANY_PAD;
+        self.bindings.iter().any(|(a, b)| {
+            a.mode() == mode
+                && b.input == input
+                && (b.device.trim() == device.trim() || any(&b.device) || any(device))
+        })
     }
 
     /// Whether this input does something outside the menus: it drives, or works the map
@@ -1375,15 +1465,69 @@ fn track_reported(
     }
 }
 
+/// The connected gamepads that don't have a gamepad's standard layout, which `ANY_PAD`
+/// bindings leave alone: on Linux, a device that can play a constant force (a wheel base)
+/// or has no `BTN_SOUTH` (wheels, pedals and shifters report joystick buttons;
+/// `wheel_base::standard_pad`). Found once as each connects. Elsewhere, and where the
+/// device can't be looked at, every gamepad counts as standard (Claude's choice: rather a
+/// pad that works than one left out).
+#[derive(Resource, Default)]
+pub struct StandardPads {
+    not: bevy::platform::collections::HashSet<Entity>,
+}
+
+impl StandardPads {
+    /// Whether this gamepad has the standard layout (without the resource, every one has).
+    pub fn standard(pads: Option<&Self>, gamepad: Entity) -> bool {
+        pads.is_none_or(|pads| !pads.not.contains(&gamepad))
+    }
+
+    /// As if this gamepad were or weren't standard (for tests).
+    #[cfg(test)]
+    pub(crate) fn set(&mut self, gamepad: Entity, standard: bool) {
+        if standard {
+            self.not.remove(&gamepad);
+        } else {
+            self.not.insert(gamepad);
+        }
+    }
+}
+
+fn sort_pads(
+    mut pads: ResMut<StandardPads>,
+    added: Query<(Entity, &Name, &Gamepad), Added<Gamepad>>,
+    mut removed: RemovedComponents<Gamepad>,
+) {
+    for gamepad in removed.read() {
+        pads.not.remove(&gamepad);
+    }
+    for (gamepad, name, pad) in &added {
+        let ids = pad.vendor_id().zip(pad.product_id());
+        if !crate::wheel_base::standard_pad(name, ids) {
+            info!("{name}: not a standard gamepad, the ready-made profiles leave it alone");
+            pads.not.insert(gamepad);
+        }
+    }
+}
+
 /// The connected gamepads, with the inputs that have reported a value.
 #[derive(SystemParam)]
 pub struct Gamepads<'w, 's> {
     gamepads: Query<'w, 's, (Entity, &'static Name, &'static Gamepad)>,
     reported: Res<'w, Reported>,
     keys: Res<'w, ButtonInput<KeyCode>>,
+    standard: Option<Res<'w, StandardPads>>,
 }
 
 impl Gamepads<'_, '_> {
+    /// Whether the binding reads this gamepad (see `Binding::reads`).
+    fn reads(&self, binding: &Binding, gamepad: Entity, name: &str) -> bool {
+        binding.reads(
+            name,
+            StandardPads::standard(self.standard.as_deref(), gamepad),
+        )
+    }
+
     pub fn names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self
             .gamepads
@@ -1412,23 +1556,33 @@ impl Gamepads<'_, '_> {
     fn connected(&self, binding: &Binding) -> bool {
         match binding.input {
             Input::Key(_) => true,
-            Input::Pad(_) => self.gamepads.iter().any(|(_, name, _)| binding.is_on(name)),
+            Input::Pad(_) => {
+                (self.gamepads.iter()).any(|(e, name, _)| self.reads(binding, e, name))
+            }
         }
     }
 
     /// Raw value of a bound input: from the first device with that name that has reported
-    /// it (some wheel bases register a second, silent device under the same name).
+    /// it (some wheel bases register a second, silent device under the same name); on
+    /// `ANY_PAD`, of the standard pads that have, the one farthest from the binding's rest
+    /// (so a second pad lying still doesn't hold the one in use back).
     fn raw(&self, binding: &Binding) -> Option<f32> {
         let input = match binding.input {
             Input::Key(key) => return Some(f32::from(u8::from(self.keys.pressed(key)))),
             Input::Pad(input) => input,
         };
-        self.gamepads
-            .iter()
+        let mut values = (self.gamepads.iter())
             .filter(|(entity, name, _)| {
-                binding.is_on(name) && self.reported.0.contains_key(&(*entity, input))
+                self.reads(binding, *entity, name)
+                    && self.reported.0.contains_key(&(*entity, input))
             })
-            .find_map(|(_, _, gamepad)| gamepad.get_unclamped(input))
+            .filter_map(|(_, _, gamepad)| gamepad.get_unclamped(input));
+        if binding.any_pad() {
+            let off = |v: f32| (v - binding.rest).abs();
+            values.reduce(|a, b| if off(b) > off(a) { b } else { a })
+        } else {
+            values.next()
+        }
     }
 }
 
@@ -2699,6 +2853,210 @@ mod tests {
         assert_eq!(world.resource::<WheelInput>().shifter, None);
     }
 
+    /// The Xbox controller's profile is the user's mapping, every binding on any standard
+    /// pad, bound as the capture would (whole axes pushed left or up, the triggers as
+    /// analogue pedals), with a gamepad's settings; bound one by one, no binding takes an
+    /// input from another of its mode.
+    #[test]
+    fn the_xbox_profile_is_complete_and_takes_an_input_once_a_mode() {
+        use GamepadButton::*;
+        let xbox = Profile::xbox();
+        assert_eq!(xbox.name, "Xbox controller");
+        let axis = |axis| Input::Pad(GamepadInput::Axis(axis));
+        let button = |button| Input::Pad(GamepadInput::Button(button));
+        let expected = [
+            (Action::Steer, axis(GamepadAxis::LeftStickX), -1.0),
+            (Action::LookSide, axis(GamepadAxis::RightStickX), -1.0),
+            (Action::LookUp, axis(GamepadAxis::RightStickY), 1.0),
+            (Action::Throttle, button(RightTrigger2), 1.0),
+            (Action::Brake, button(LeftTrigger2), 1.0),
+            (Action::Handbrake, button(East), 1.0),
+            (Action::ShiftUp, button(RightTrigger), 1.0),
+            (Action::ShiftDown, button(LeftTrigger), 1.0),
+            (Action::Ignition, button(North), 1.0),
+            (Action::Reset, button(DPadUp), 1.0),
+            (Action::View, button(DPadLeft), 1.0),
+            (Action::LookBack, button(West), 1.0),
+            (Action::Map, button(South), 1.0),
+            (Action::GoIn, button(DPadRight), 1.0),
+            (Action::Horn, button(RightThumb), 1.0),
+            (Action::Menu(Nav::Open), button(Start), 1.0),
+            (Action::Menu(Nav::Up), button(DPadUp), 1.0),
+            (Action::Menu(Nav::Down), button(DPadDown), 1.0),
+            (Action::Menu(Nav::Left), button(DPadLeft), 1.0),
+            (Action::Menu(Nav::Right), button(DPadRight), 1.0),
+            (Action::Menu(Nav::Confirm), button(South), 1.0),
+            (Action::Menu(Nav::Back), button(East), 1.0),
+            (Action::Menu(Nav::Close), button(Start), 1.0),
+            (Action::MapZoomIn, button(RightTrigger), 1.0),
+            (Action::MapZoomOut, button(LeftTrigger), 1.0),
+            (Action::MapUp, button(DPadUp), 1.0),
+            (Action::MapDown, button(DPadDown), 1.0),
+            (Action::MapLeft, button(DPadLeft), 1.0),
+            (Action::MapRight, button(DPadRight), 1.0),
+            (Action::MapClose, button(South), 1.0),
+        ];
+        for action in Action::ALL {
+            let bound: Vec<_> = xbox.bindings_of(action).collect();
+            match expected.iter().find(|(a, _, _)| *a == action) {
+                Some(&(_, input, full)) => {
+                    assert_eq!(bound.len(), 1, "{action:?}");
+                    let b = bound[0];
+                    assert_eq!((b.input, b.rest, b.full), (input, 0.0, full), "{action:?}");
+                    assert!(b.any_pad(), "{action:?}");
+                }
+                None => assert!(bound.is_empty(), "{action:?} is bound"),
+            }
+        }
+        assert_eq!(xbox.bindings.len(), expected.len());
+        // Steering left and looking left and up read positive, the other way negative.
+        let steer = xbox.bindings_of(Action::Steer).next().unwrap();
+        assert_eq!((steer.steer(-0.5), steer.steer(0.5)), (0.5, -0.5));
+        let up = xbox.bindings_of(Action::LookUp).next().unwrap();
+        assert_eq!(up.steer(0.5), 0.5);
+        // The triggers are analogue pedals, as the capture prefers them (`pedal_rank`).
+        for action in [Action::Throttle, Action::Brake] {
+            let b = xbox.bindings_of(action).next().unwrap();
+            let Input::Pad(input) = b.input else {
+                panic!("{action:?} on a key")
+            };
+            assert!(
+                !b.input.is_digital() && pedal_rank(input) == 1,
+                "{action:?}"
+            );
+            assert_eq!((b.travel(0.0, 0.0), b.travel(1.0, 0.0)), (0.0, 1.0));
+        }
+        // No input twice in a mode: bound one by one, nothing is taken.
+        let mut again = Profile::default();
+        for (action, binding) in &xbox.bindings {
+            assert_eq!(again.bind(*action, binding.clone()), [], "{action:?}");
+        }
+        assert_eq!(again.bindings, xbox.bindings);
+        // A gamepad's settings.
+        let pad = Profile::default();
+        assert_eq!(xbox.curves, Curves::default());
+        assert_eq!(xbox.stick, pad.stick);
+        assert_eq!(xbox.throttle_by_gear, pad.throttle_by_gear);
+        assert!(xbox.countersteer_help && !xbox.plain_wheel);
+    }
+
+    /// A fresh config has the Xbox controller's profile second, the others empty, and it
+    /// is written and read back as it is.
+    #[test]
+    fn a_fresh_config_has_the_xbox_profile_second() {
+        let config = WheelConfig::default();
+        assert_eq!(config.profiles.len(), PROFILES);
+        assert_eq!(config.profiles[0], Profile::keyboard());
+        assert_eq!(config.profiles[1], Profile::xbox());
+        for (i, profile) in config.profiles.iter().enumerate().skip(2) {
+            assert_eq!(profile.name, format!("Profile {}", i + 1));
+            assert!(profile.bindings.is_empty());
+        }
+        let text = config.to_text();
+        assert!(
+            text.contains("bind steer axis:LeftStickX 0 -1 *\n"),
+            "{text}"
+        );
+        assert!(text.contains("bind throttle button:RightTrigger2 0 1 *\n"));
+        let read = WheelConfig::from_text(&text);
+        assert_eq!(read, config);
+        assert_eq!(read.profiles[1], Profile::xbox());
+    }
+
+    /// A binding on any pad reads a standard pad of any name, never one that isn't (a wheel
+    /// base, pedals); a binding by name only its device, as ever.
+    #[test]
+    fn an_any_pad_binding_matches_a_pad_of_any_name() {
+        let any = Binding::on_any_pad(GamepadInput::Button(GamepadButton::South), 0.0, 1.0);
+        for name in [
+            "Xbox Wireless Controller",
+            "Microsoft X-Box 360 pad",
+            "Xbox Series X Controller  ",
+        ] {
+            assert!(any.reads(name, true), "{name}");
+            assert!(!any.reads(name, false), "{name}");
+        }
+        let named = pad(GamepadInput::Button(GamepadButton::South), 0.0, 1.0);
+        assert!(!named.any_pad());
+        assert!(named.reads("FANATEC CSL DD", true) && named.reads("FANATEC CSL DD", false));
+        assert!(!named.reads("Xbox Wireless Controller", true));
+        assert!(!Binding::key(KeyCode::KeyW).any_pad());
+        // The menus' rule for a pad's standard buttons sees the binding on any pad.
+        let xbox = Profile::xbox();
+        let start = Input::Pad(GamepadInput::Button(GamepadButton::Start));
+        assert!(xbox.drives_with("Xbox Wireless Controller", start, false));
+        let down = Input::Pad(GamepadInput::Button(GamepadButton::DPadDown));
+        assert!(!xbox.drives_with("Xbox Wireless Controller", down, false));
+        assert!(xbox.drives_with("Xbox Wireless Controller", down, true));
+        // A pad is never a wheel base: its stick steers as a stick.
+        let base = WheelBase::default();
+        assert_eq!(
+            base.axis_range(&WheelConfig::default(), None, ANY_PAD),
+            None
+        );
+    }
+
+    /// With the Xbox controller's profile in use, a pad of any name drives: its right
+    /// trigger is gas, its left the brake, its left stick steers (as a stick). A wheel
+    /// base connected beside it, turned, doesn't steer, nor does a second pad lying still
+    /// hold the first back.
+    #[test]
+    fn an_xbox_pad_drives_through_its_profile() {
+        let mut world = wheel_world(WheelConfig {
+            active: 1,
+            ..default()
+        });
+        world.init_resource::<StandardPads>();
+        let set = |world: &mut World, pad: Entity, input: GamepadInput, value: f32| {
+            let mut gamepad = world.get_mut::<Gamepad>(pad).unwrap();
+            gamepad.analog_mut().set(input, value);
+            world.resource_mut::<Reported>().insert(pad, input, value);
+        };
+        let trigger = |button| GamepadInput::Button(button);
+        let stick_x = GamepadInput::Axis(GamepadAxis::LeftStickX);
+        let wheel_base = (world.spawn((Name::new("FANATEC CSL DD"), Gamepad::default()))).id();
+        (world.resource_mut::<StandardPads>()).set(wheel_base, false);
+        set(&mut world, wheel_base, stick_x, -1.0);
+        let idle = (world.spawn((Name::new("Microsoft X-Box 360 pad"), Gamepad::default()))).id();
+        set(&mut world, idle, stick_x, 0.0);
+        set(&mut world, idle, trigger(GamepadButton::RightTrigger2), 0.0);
+        let pad = (world.spawn((Name::new("Xbox Wireless Controller"), Gamepad::default()))).id();
+        set(&mut world, pad, trigger(GamepadButton::RightTrigger2), 0.0);
+        set(&mut world, pad, trigger(GamepadButton::LeftTrigger2), 0.0);
+        set(&mut world, pad, stick_x, 0.0);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert_eq!((wheel.throttle, wheel.brake), (Some(0.0), Some(0.0)));
+        assert_eq!(
+            wheel.steer,
+            Some(0.0),
+            "the wheel base turned doesn't steer"
+        );
+        assert!(!wheel.throttle_keys && !wheel.brake_keys, "analogue pedals");
+        // Gas and steering left.
+        set(&mut world, pad, trigger(GamepadButton::RightTrigger2), 0.8);
+        set(&mut world, pad, stick_x, -0.7);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert!(
+            wheel.throttle.is_some_and(|t| t > 0.3),
+            "{:?}",
+            wheel.throttle
+        );
+        assert_eq!(wheel.brake, Some(0.0));
+        assert!(wheel.steer.is_some_and(|s| s > 0.3), "{:?}", wheel.steer);
+        assert!(wheel.stick.is_some(), "steers as a stick");
+        // Off the gas, braking and steering right.
+        set(&mut world, pad, trigger(GamepadButton::RightTrigger2), 0.0);
+        set(&mut world, pad, trigger(GamepadButton::LeftTrigger2), 1.0);
+        set(&mut world, pad, stick_x, 1.0);
+        read_frame(&mut world);
+        let wheel = world.resource::<WheelInput>();
+        assert_eq!(wheel.throttle, Some(0.0));
+        assert!(wheel.brake.is_some_and(|b| b > 0.99), "{:?}", wheel.brake);
+        assert!(wheel.steer.is_some_and(|s| s < -0.9), "{:?}", wheel.steer);
+    }
+
     #[test]
     fn device_names_match_without_padding() {
         let mut config = WheelConfig::default();
@@ -2904,7 +3262,7 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
     #[test]
     fn a_button_does_its_job_in_the_layer_in_use() {
         let mut config = WheelConfig {
-            active: 1,
+            active: 3,
             ..default()
         };
         let start = pad(GamepadInput::Button(GamepadButton::Other(9)), 0.0, 1.0);

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use crate::car::Car;
-use crate::input::{Action, WheelConfig, WheelInput};
+use crate::input::{ANY_PAD, Action, WheelConfig, WheelInput};
 use crate::sim::steering;
 
 /// Where hid-fanatecff lists its devices; each has a `range` file in degrees.
@@ -132,7 +132,10 @@ impl WheelBase {
         ffb: Option<&ForceFeedback>,
         device: &str,
     ) -> Option<f32> {
-        let base = if cfg!(target_os = "linux") {
+        // Any standard pad is a pad (`input::ANY_PAD`), never a wheel base.
+        let base = if device.trim() == ANY_PAD {
+            false
+        } else if cfg!(target_os = "linux") {
             ffb.and_then(|ffb| ffb.device.as_deref())
                 .is_some_and(|wheel| wheel.trim() == device.trim())
         } else {
@@ -148,6 +151,19 @@ impl Drop for WheelBase {
             let _ = std::fs::write(path, old);
         }
     }
+}
+
+/// Whether the gamepad of this name and these USB ids (vendor, product) has a gamepad's
+/// standard layout (see `input::StandardPads`): on Linux by its input devices, not a wheel
+/// base, pedals or a shifter; elsewhere, or where its devices can't be looked at, yes.
+#[cfg(target_os = "linux")]
+pub fn standard_pad(name: &str, ids: Option<(u16, u16)>) -> bool {
+    linux::standard_pad(name, ids).unwrap_or(true)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn standard_pad(_name: &str, _ids: Option<(u16, u16)>) -> bool {
+    true
 }
 
 /// Takes the rotation range from the driven car, and sets the base to it when it changes
@@ -281,7 +297,10 @@ fn force_feedback(
     mut ffb: ResMut<ForceFeedback>,
 ) {
     let dt = time.delta_secs();
-    let device = config.binding(Action::Steer).map(|b| b.device.clone());
+    // (Steering on any standard pad is no wheel's.)
+    let device = (config.binding(Action::Steer))
+        .filter(|b| !b.any_pad())
+        .map(|b| b.device.clone());
     if ffb.device != device {
         ffb.retry -= dt;
         if ffb.retry <= 0.0 {
@@ -451,6 +470,46 @@ mod linux {
                 },
             },
         }
+    }
+
+    /// Whether the input devices of this gamepad (by its name, or its USB ids where the
+    /// name is a mapping's) have a gamepad's standard layout: none can play a constant
+    /// force (a wheel base) and one has `BTN_SOUTH` (wheels, pedals and shifters report
+    /// joystick buttons). `None` when none of them can be looked at.
+    pub fn standard_pad(name: &str, ids: Option<(u16, u16)>) -> Option<bool> {
+        let read = |dir: &Path, file: &str| std::fs::read_to_string(dir.join(file)).ok();
+        let hex = |text: Option<String>| text.and_then(|t| u16::from_str_radix(t.trim(), 16).ok());
+        let nodes = std::fs::read_dir("/sys/class/input")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("event"))
+            .filter(|entry| {
+                let device = entry.path().join("device");
+                let named = read(&device, "name").is_some_and(|n| n.trim() == name.trim());
+                let same_ids = ids.is_some_and(|ids| {
+                    let vendor = hex(read(&device, "id/vendor"));
+                    let product = hex(read(&device, "id/product"));
+                    (vendor, product) == (Some(ids.0), Some(ids.1))
+                });
+                named || same_ids
+            });
+        let mut seen = None;
+        for entry in nodes {
+            let path = Path::new("/dev/input").join(entry.file_name());
+            let Ok(device) = evdev::Device::open(&path) else {
+                continue;
+            };
+            let constant =
+                (device.supported_ff()).is_some_and(|ff| ff.contains(FFEffectCode::FF_CONSTANT));
+            if constant {
+                return Some(false);
+            }
+            let south = (device.supported_keys())
+                .is_some_and(|keys| keys.contains(evdev::KeyCode::BTN_SOUTH));
+            seen = Some(seen.unwrap_or(false) || south);
+        }
+        seen
     }
 }
 

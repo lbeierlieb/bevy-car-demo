@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use crate::audio::effects::CrashGate;
 use crate::car::{Away, Held, Spectating};
-use crate::input::{Input, WheelConfig};
+use crate::input::{Input, StandardPads, WheelConfig};
 use crate::wheel_base::ForceFeedback;
 
 /// The weak (quick) motor's share of the strong one.
@@ -45,6 +45,7 @@ fn rumble(
     time: Res<Time>,
     config: Res<WheelConfig>,
     ffb: Option<Res<ForceFeedback>>,
+    standard: Option<Res<StandardPads>>,
     (away, held, spectating): (Res<Away>, Res<Held>, Res<Spectating>),
     cars: Query<&crate::car::Car>,
     gamepads: Query<(Entity, &Name), With<Gamepad>>,
@@ -67,8 +68,10 @@ fn rumble(
     let wheel = ffb.as_ref().and_then(|ffb| ffb.device.as_deref());
     let (intensity, duration) = rumble_for(strength);
     for (gamepad, name) in &gamepads {
+        // By name, or any standard pad for a binding on `input::ANY_PAD`.
+        let standard = StandardPads::standard(standard.as_deref(), gamepad);
         let drives = (config.profile().bindings.iter())
-            .any(|(_, b)| matches!(b.input, Input::Pad(_)) && b.is_on(name));
+            .any(|(_, b)| matches!(b.input, Input::Pad(_)) && b.reads(name, standard));
         let is_wheel = wheel.is_some_and(|wheel| wheel.trim() == name.trim());
         if drives && !is_wheel {
             requests.write(GamepadRumbleRequest::Add {
