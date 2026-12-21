@@ -563,11 +563,10 @@ fn standard_cluster() -> ClusterDesign {
         slug: "standard",
         name: "Standard cluster",
         dials: Dials {
-            radius: 0.045,
-            spread: 0.055,
+            rev_dial: [-0.055, 0.045],
+            speed_dial: [0.055, 0.045],
             bezel_width: 0.004,
             sweep: 270.0,
-            speedo_left: false,
             speedo_ticks: 20,
             speedo_numbers: 40,
             minor_ticks: false,
@@ -979,11 +978,10 @@ fn corwin_cluster() -> ClusterDesign {
         slug: "chrome-twin",
         name: "Chrome twin-dial cluster",
         dials: Dials {
-            radius: 0.05,
-            spread: 0.062,
+            rev_dial: [0.062, 0.05],
+            speed_dial: [-0.062, 0.05],
             bezel_width: 0.007,
             sweep: 240.0,
-            speedo_left: true,
             speedo_ticks: 20,
             speedo_numbers: 40,
             minor_ticks: true,
@@ -1991,11 +1989,10 @@ fn vireo_cluster() -> ClusterDesign {
         slug: "white-twin",
         name: "White-numeral twin-dial cluster",
         dials: Dials {
-            radius: 0.054,
-            spread: 0.058,
+            rev_dial: [-0.058, 0.054],
+            speed_dial: [0.058, 0.054],
             bezel_width: 0.0015,
             sweep: 250.0,
-            speedo_left: false,
             speedo_ticks: 20,
             speedo_numbers: 20,
             minor_ticks: true,
@@ -2011,6 +2008,40 @@ fn vireo_cluster() -> ClusterDesign {
             red: [226, 30, 20],
             needle: [255, 74, 20],
             cap: [46, 46, 48],
+            arrow: [50, 230, 80],
+        },
+    }
+}
+
+/// The Shrike's: a rear-engined sports car's of the twenty-twenties, our own. A large rev
+/// counter in the middle, the speedometer smaller on its right; thin dark rims, black
+/// faces, crisp white ticks and numerals with fine half-steps (the small speedometer's
+/// sparser), a red band, slim yellow needles on grey hub caps; the green arrows high in
+/// the slot's corners, clear of the steering wheel.
+fn shrike_cluster() -> ClusterDesign {
+    ClusterDesign {
+        slug: "sport-centre",
+        name: "Centre rev counter cluster",
+        dials: Dials {
+            rev_dial: [-0.022, 0.058],
+            speed_dial: [0.081, 0.04],
+            bezel_width: 0.0018,
+            sweep: 270.0,
+            speedo_ticks: 40,
+            speedo_numbers: 80,
+            minor_ticks: true,
+            needle_width: 0.0022,
+            needle_tail: 0.18,
+            arrows: [0.1, 0.052],
+            arrow_size: 0.0095,
+            panel: [10, 10, 11],
+            bezel: [64, 64, 68],
+            bezel_inner: [24, 24, 26],
+            face: [3, 3, 4],
+            marks: [248, 248, 246],
+            red: [228, 32, 22],
+            needle: [255, 208, 24],
+            cap: [62, 62, 66],
             arrow: [50, 230, 80],
         },
     }
@@ -2864,7 +2895,7 @@ fn shrike() -> Car {
             ..Layout::HATCH
         },
         horn: Horn::Dual,
-        cluster: standard_cluster(),
+        cluster: shrike_cluster(),
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [5800.0, 7600.0, 4800.0],

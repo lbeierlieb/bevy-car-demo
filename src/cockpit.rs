@@ -405,28 +405,36 @@ fn draw(
         at(0.0, 0.0, -2.0 * LAYER - THIN / 2.0),
     ));
 
-    let radius = dials.radius;
     let sweep = dials.sweep.to_radians();
-    let disc = meshes.add(Circle::new(radius).mesh().resolution(32));
-    let split = radius + 0.45 * dials.bezel_width;
-    let inner_ring = meshes.add(Annulus::new(radius - 0.002, split).mesh().resolution(32));
-    let outer_ring = meshes.add(
-        Annulus::new(split, radius + dials.bezel_width.max(0.001))
-            .mesh()
-            .resolution(32),
-    );
     let cap_disc = meshes.add(
         Circle::new((2.0 * dials.needle_width).max(0.004))
             .mesh()
             .resolution(12),
     );
-    let speedo_x = if dials.speedo_left { -1.0 } else { 1.0 } * dials.spread;
     for speedo in [false, true] {
-        let x = if speedo { speedo_x } else { -speedo_x };
-        slot.spawn(piece(outer_ring.clone(), bezel.clone(), at(x, 0.0, -LAYER)));
-        slot.spawn(piece(inner_ring.clone(), inner.clone(), at(x, 0.0, -LAYER)));
-        slot.spawn(piece(disc.clone(), face.clone(), at(x, 0.0, 0.0)));
-        let (white, reds) = scale(&dials, cluster, speedo);
+        let [x, radius] = if speedo {
+            dials.speed_dial
+        } else {
+            dials.rev_dial
+        };
+        let split = radius + 0.45 * dials.bezel_width;
+        let inner_ring = Annulus::new(radius - 0.002, split).mesh().resolution(32);
+        let outer_ring = (Annulus::new(split, radius + dials.bezel_width.max(0.001)))
+            .mesh()
+            .resolution(32);
+        let disc = Circle::new(radius).mesh().resolution(32);
+        slot.spawn(piece(
+            meshes.add(outer_ring),
+            bezel.clone(),
+            at(x, 0.0, -LAYER),
+        ));
+        slot.spawn(piece(
+            meshes.add(inner_ring),
+            inner.clone(),
+            at(x, 0.0, -LAYER),
+        ));
+        slot.spawn(piece(meshes.add(disc), face.clone(), at(x, 0.0, 0.0)));
+        let (white, reds) = scale(&dials, cluster, speedo, radius);
         slot.spawn(piece(meshes.add(white), marks.clone(), at(x, 0.0, LAYER)));
         slot.spawn(piece(meshes.add(reds), red.clone(), at(x, 0.0, LAYER)));
         // The needle, from behind the hub (its tail) to near the scale.
@@ -520,9 +528,9 @@ fn arrow_mesh(size: f32, mirror: f32) -> Mesh {
 }
 
 /// A dial's ticks and numerals (in its marks' colour) and its red band with the ticks in
-/// it (red), about its centre: the speedometer's (`speedo`) or the rev counter's.
-fn scale(dials: &Dials, cluster: &Cluster, speedo: bool) -> (Mesh, Mesh) {
-    let radius = dials.radius;
+/// it (red), about its centre: the speedometer's (`speedo`) or the rev counter's, of
+/// `radius`.
+fn scale(dials: &Dials, cluster: &Cluster, speedo: bool, radius: f32) -> (Mesh, Mesh) {
     let sweep = dials.sweep.to_radians();
     // The steps: ticks, numerals, the top; the red band's start (a share).
     let (tick, number, top, red) = if speedo {

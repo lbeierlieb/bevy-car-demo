@@ -31,29 +31,29 @@ pub enum Look {
 /// sRGB, 0–255.
 pub type Rgb = [u8; 3];
 
-/// Two round dials, the rev counter and the speedometer, side by side in the slot, and
-/// the indicator arrows. Lengths in metres on the slot's face, from its middle (x right,
-/// y up).
+/// Two round dials, the rev counter and the speedometer, side by side in the slot (each
+/// where and as large as its design says), and the indicator arrows. Lengths in metres on
+/// the slot's face, from its middle (x right, y up).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dials {
-    /// Each dial's radius, to the bezel's inner edge.
-    pub radius: f32,
-    /// How far each dial's centre is from the slot's middle, sideways.
-    pub spread: f32,
+    /// The rev counter's and the speedometer's place and size: each dial's centre
+    /// sideways from the slot's middle, and its radius to the bezel's inner edge. Twin
+    /// dials stand side by side alike; a sports car's large rev counter in the middle has a
+    /// smaller speedometer beside it.
+    pub rev_dial: [f32; 2],
+    pub speed_dial: [f32; 2],
     /// The bezel's width, round each dial.
     pub bezel_width: f32,
     /// How far the needle sweeps from 0 to the scale's top (degrees), the middle of the
     /// sweep straight up.
     pub sweep: f32,
-    /// The speedometer on the left (else the rev counter).
-    pub speedo_left: bool,
     /// The speedometer's ticks and numerals every so many km/h.
     pub speedo_ticks: u16,
     pub speedo_numbers: u16,
     /// Half-way ticks between the ticks, on both dials (the rev counter's ticks are every
     /// thousand, numbered in thousands).
     pub minor_ticks: bool,
-    /// The needle's width, and how far it reaches back past the hub (a share of the
+    /// The needle's width, and how far it reaches back past the hub (a share of its dial's
     /// radius).
     pub needle_width: f32,
     pub needle_tail: f32,
@@ -83,10 +83,12 @@ impl Dials {
     pub fn within_slot(mut self) -> Self {
         let finite = |x: f32| if x.is_finite() { x } else { 0.0 };
         self.bezel_width = finite(self.bezel_width).clamp(0.0, 0.01);
-        let half_height = SLOT_HEIGHT / 2.0 - self.bezel_width;
-        self.radius = finite(self.radius).clamp(0.02, half_height);
-        let reach = SLOT_WIDTH / 2.0 - self.bezel_width - self.radius;
-        self.spread = finite(self.spread).clamp(self.radius, reach.max(self.radius));
+        let bezel = self.bezel_width;
+        for dial in [&mut self.rev_dial, &mut self.speed_dial] {
+            let radius = finite(dial[1]).clamp(0.02, SLOT_HEIGHT / 2.0 - bezel);
+            let reach = SLOT_WIDTH / 2.0 - bezel - radius;
+            *dial = [finite(dial[0]).clamp(-reach, reach), radius];
+        }
         self.sweep = finite(self.sweep).clamp(90.0, 320.0);
         self.speedo_ticks = self.speedo_ticks.clamp(5, 100);
         self.speedo_numbers = self.speedo_numbers.clamp(self.speedo_ticks, 200);

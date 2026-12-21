@@ -595,11 +595,10 @@ tagged!(Look {
     0 => Dials(dials),
 });
 fields!(Dials {
-    radius,
-    spread,
+    rev_dial,
+    speed_dial,
     bezel_width,
     sweep,
-    speedo_left,
     speedo_ticks,
     speedo_numbers,
     minor_ticks,
@@ -617,8 +616,10 @@ fields!(Dials {
     cap,
     arrow
 } check |d| {
-    [d.radius, d.spread, d.bezel_width, d.sweep, d.needle_width, d.needle_tail, d.arrow_size]
+    [d.bezel_width, d.sweep, d.needle_width, d.needle_tail, d.arrow_size]
         .into_iter()
+        .chain(d.rev_dial)
+        .chain(d.speed_dial)
         .chain(d.arrows)
         .all(f32::is_finite)
         && d.speedo_ticks > 0
