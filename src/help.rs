@@ -12,6 +12,7 @@ use crate::items::CORNERS;
 use crate::menu::kit::{self, Panel, rank};
 use crate::menu::nav::{MenuInput, MenuSet};
 use crate::physics::drivetrain::{FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
+use crate::physics::engine::damage;
 use crate::physics::engine::parts::Fitted;
 use crate::terrain::{EDGE_BARRICADES, Terrain};
 use crate::wheels::Rim;
@@ -127,10 +128,12 @@ enum Hint {
     Pads,
     Slipping,
     Synchro,
+    TurboHot,
+    TurboFast,
 }
 
 impl Hint {
-    const ALL: [Hint; 23] = [
+    const ALL: [Hint; 25] = [
         Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
@@ -154,6 +157,8 @@ impl Hint {
         Hint::Pads,
         Hint::Slipping,
         Hint::Synchro,
+        Hint::TurboHot,
+        Hint::TurboFast,
     ];
 
     /// How long the situation must last before the hint shows (s).
@@ -189,6 +194,10 @@ struct Hints {
 /// (m/s).
 const GAS: f32 = 0.2;
 const STANDING: f32 = 1.0;
+/// The turbo hints: the turbine's metal this close under its limit (K), the shaft past this
+/// share of its speed limit.
+const TURBO_HOT_MARGIN: f32 = 30.0;
+const TURBO_FAST_SHARE: f32 = 0.98;
 /// The rev limiter counts from this far below its limit (rpm): it cuts and lets the revs
 /// drop a little each time.
 const LIMITER_BAND: f32 = 250.0;
@@ -263,6 +272,12 @@ fn hints(
                 .get(gear as usize - 1)
                 .is_some_and(|&w| w > 0.5)
     });
+    // The turbo near where it starts to wear: the turbine's metal hot, or its shaft fast.
+    let turbo = engine.build.hardware.turbo.filter(|_| running);
+    let turbo_hot = turbo.is_some()
+        && drivetrain.engine.exhaust_metal > damage::TURBINE_LIMIT - TURBO_HOT_MARGIN;
+    let turbo_fast = turbo
+        .is_some_and(|turbo| drivetrain.engine.turbo_speed > TURBO_FAST_SHARE * turbo.max_speed());
     // A broken shaft on the way to an axle the car drives.
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
@@ -307,6 +322,8 @@ fn hints(
         Hint::Pads => pads,
         Hint::Slipping => slipping,
         Hint::Synchro => synchro,
+        Hint::TurboHot => turbo_hot,
+        Hint::TurboFast => turbo_fast,
     };
     let mut due = None;
     for (i, hint) in Hint::ALL.into_iter().enumerate() {
@@ -607,6 +624,17 @@ fn text(
         Hint::Pads => (
             "The brake pads are worn".into(),
             "Worn through, the brakes barely stop the car.".into(),
+        ),
+        Hint::TurboHot => (
+            "The turbo is nearly too hot".into(),
+            "Ease off: past its limit the turbine wears. A richer mixture or less boost \
+             keeps it cooler."
+                .into(),
+        ),
+        Hint::TurboFast => (
+            "The turbo is spinning nearly too fast".into(),
+            "Ease off or lower the boost: past its limit it wears, and well past it it bursts."
+                .into(),
         ),
         Hint::Slipping => (
             "The clutch is slipping".into(),

@@ -40,7 +40,11 @@ switching).
   programmable ones) the ECU's `EgtProtection` steps in over its limit (a tune's
   `egt_limit`, `egt_protection` on/off; the factory's a little under `TURBINE_LIMIT`):
   first richer, then `Actuators::boost_cut` opens the wastegate early;
-  `Actuators::protecting` is its lamp.
+  `Actuators::protecting` is its lamp. It is logged (channels `Egt`, `EgtProtection`,
+  `TurboShare`) and shown by the EGT gauge (`hud.rs`); the dyno's screen has an EGT
+  probe of its own (the collector's gas) and a turbo's speed and wear. Every turbo car
+  gets beginner hints before its turbo wears (`help.rs`: the metal near
+  `TURBINE_LIMIT`, the shaft near its speed limit).
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,

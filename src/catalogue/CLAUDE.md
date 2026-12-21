@@ -385,8 +385,9 @@ manifolds on it are workshops'.
 Only their masses count, and no factory car has one, so they aren't in the fixtures'
 fingerprint. Every chassis has optional slots for them (`gadget_slots`).
 `items::Gadgets::of` says what a car has; the HUD (`hud::instruments`) shows each gauge
-only when fitted, and the λ gauge and knock light also need the wideband sensor and the
-knock sensor. The laptop opens the ECU tuning while driving (`laptop.rs`, see "Menus").
+only when fitted, and the λ gauge, knock light and EGT gauge also need the wideband
+sensor, the knock sensor and the EGT probe (without the probe the EGT gauge reads a
+dash; its lamp is the ECU's EGT protection). The laptop opens the ECU tuning while driving (`laptop.rs`, see "Menus").
 
 ## Horns
 

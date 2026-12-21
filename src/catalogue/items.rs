@@ -530,6 +530,7 @@ fn gadget_slots() -> Vec<SlotDef> {
         slot("Knock light", Kind::Gadget(Gadget::KnockLight), false),
         slot("Laptop", Kind::Gadget(Gadget::Laptop), false),
         slot("Boost gauge", Kind::Gadget(Gadget::BoostGauge), false),
+        slot("EGT gauge", Kind::Gadget(Gadget::EgtGauge), false),
     ]);
     slots
 }
@@ -1659,6 +1660,13 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             "gauge.boost",
             "Boost gauge",
             Gadget::BoostGauge,
+            [0.06, 0.06, 0.08],
+            0.2,
+        ),
+        (
+            "gauge.egt",
+            "EGT gauge",
+            Gadget::EgtGauge,
             [0.06, 0.06, 0.08],
             0.2,
         ),

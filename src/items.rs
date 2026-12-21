@@ -135,16 +135,18 @@ pub enum Gadget {
     KnockLight,
     Laptop,
     BoostGauge,
+    EgtGauge,
 }
 
 impl Gadget {
-    pub const ALL: [Gadget; 6] = [
+    pub const ALL: [Gadget; 7] = [
         Gadget::TireSensor,
         Gadget::TireGauge,
         Gadget::LambdaGauge,
         Gadget::KnockLight,
         Gadget::Laptop,
         Gadget::BoostGauge,
+        Gadget::EgtGauge,
     ];
 }
 
@@ -157,6 +159,7 @@ pub struct Gadgets {
     pub lambda_gauge: bool,
     pub knock_light: bool,
     pub boost_gauge: bool,
+    pub egt_gauge: bool,
     pub laptop: bool,
 }
 
@@ -185,6 +188,7 @@ impl Gadgets {
                 Gadget::KnockLight => gadgets.knock_light |= fitted,
                 Gadget::Laptop => gadgets.laptop |= fitted,
                 Gadget::BoostGauge => gadgets.boost_gauge |= fitted,
+                Gadget::EgtGauge => gadgets.egt_gauge |= fitted,
             }
         }
         gadgets
@@ -2702,6 +2706,7 @@ mod tests {
                 }
                 Kind::Gadget(Gadget::LambdaGauge) => "gauge.lambda",
                 Kind::Gadget(Gadget::Laptop) => "laptop.tuning",
+                Kind::Gadget(Gadget::EgtGauge) => "gauge.egt",
                 _ => continue,
             };
             assert!(slot.takes(&catalogue.defs[def(id)]));
@@ -2709,7 +2714,7 @@ mod tests {
         }
         let gadgets = Gadgets::of(&catalogue, &car);
         assert_eq!(gadgets.tire_sensors, [true, false, false, true]);
-        assert!(gadgets.lambda_gauge && gadgets.laptop);
+        assert!(gadgets.lambda_gauge && gadgets.laptop && gadgets.egt_gauge);
         assert!(!gadgets.tire_gauge && !gadgets.knock_light && !gadgets.boost_gauge);
     }
 }

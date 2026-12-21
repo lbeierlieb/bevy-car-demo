@@ -310,11 +310,18 @@ const KNOCK_COLUMN: f32 = 22.0;
 /// The boost gauge's column and scale (bar over the air outside: vacuum below 0).
 const BOOST_COLUMN: f32 = 36.0;
 const BOOST_SCALE: (f32, f32) = (-1.0, 2.0);
+/// The EGT gauge's column and scale (K, 200 to 1100 °C): amber from `EGT_AMBER` under
+/// the turbine's limit, red over it.
+const EGT_COLUMN: f32 = 36.0;
+const EGT_SCALE: (f32, f32) = (473.15, 1373.15);
+const EGT_AMBER: f32 = 50.0;
 
 /// The instruments left of the rev counter, in one box: with a tire temperature gauge the
 /// four tires seen from above (`tire_panel`), with a lambda gauge the wideband λ
-/// (`lambda_gauge`), with a knock light the lamp (`knock_lamp`), and always the coolant
-/// and fuel gauges (`coolant_gauge`, `fuel_gauge`).
+/// (`lambda_gauge`), with a knock light the lamp (`knock_lamp`), with a boost gauge the
+/// boost (`boost_gauge`), with an EGT gauge the EGT probe's reading and the ECU's EGT
+/// lamp (`egt_gauge`), and always the coolant and fuel gauges (`coolant_gauge`,
+/// `fuel_gauge`).
 fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needles) {
     let tires = 2.0 * TIRE.x + TIRE_GAP.x + GAUGES_GAP;
     let width = 16.0
@@ -334,7 +341,8 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
             BOOST_COLUMN
         } else {
             0.0
-        };
+        }
+        + if gadgets.egt_gauge { EGT_COLUMN } else { 0.0 };
     let size = vec2(width, 2.0 * TIRE.y + TIRE_GAP.y + 16.0 + PRESSURE_ROW);
     egui::Area::new(egui::Id::new("tires"))
         .anchor(
@@ -373,6 +381,17 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
                     painter,
                     column(BOOST_COLUMN),
                     (pressure - AMBIENT_PRESSURE) / 1e5,
+                );
+            }
+            if gadgets.egt_gauge {
+                let engine = &car.drivetrain.engine;
+                let probe = car.setup.engine.build.hardware.egt_probe;
+                let lamp = engine.actuators.protecting > 0.0;
+                egt_gauge(
+                    painter,
+                    column(EGT_COLUMN),
+                    probe.then_some(engine.egt),
+                    lamp,
                 );
             }
             if gadgets.tire_gauge {
@@ -528,6 +547,68 @@ fn boost_gauge(painter: &egui::Painter, column: egui::Rect, bar_over: f32) {
         symbol,
         Align2::CENTER_CENTER,
         format!("{bar_over:+.1}"),
+        FontId::proportional(11.0),
+        color,
+    );
+}
+
+/// What the EGT probe reads (K; `None` without one: a dash) as a number in °C on top and a
+/// pointer on a bar over `EGT_SCALE`: dim in its normal range, amber near the turbine's
+/// limit, red over it; and the ECU's EGT lamp, `lamp` lit while it protects the turbine.
+fn egt_gauge(painter: &egui::Painter, column: egui::Rect, reading: Option<f32>, lamp: bool) {
+    use crate::physics::engine::damage::TURBINE_LIMIT;
+    let (low, high) = EGT_SCALE;
+    let (symbol, bar) = gauge_layout(
+        painter,
+        column,
+        (
+            &format!("{:.0}", (high - 273.15) / 100.0),
+            &format!("{:.0}", (low - 273.15) / 100.0),
+        ),
+    );
+    painter.rect_filled(bar, 1.5, TRACK);
+    let y = |value: f32| {
+        let share = ((value - low) / (high - low)).clamp(0.0, 1.0);
+        bar.bottom() - share * bar.height()
+    };
+    for mark in [TURBINE_LIMIT - EGT_AMBER, TURBINE_LIMIT] {
+        painter.line_segment(
+            [
+                pos2(bar.right() + 1.0, y(mark)),
+                pos2(bar.right() + 5.0, y(mark)),
+            ],
+            Stroke::new(1.0, if mark == TURBINE_LIMIT { RED } else { ORANGE }),
+        );
+    }
+    let lamp_at = pos2(column.left() + 4.0, column.bottom() - 4.0);
+    painter.circle_filled(lamp_at, 3.5, if lamp { ORANGE } else { TRACK });
+    let Some(reading) = reading else {
+        painter.text(
+            symbol,
+            Align2::CENTER_CENTER,
+            "-",
+            FontId::proportional(11.0),
+            DIM,
+        );
+        return;
+    };
+    let color = if reading > TURBINE_LIMIT {
+        RED
+    } else if reading > TURBINE_LIMIT - EGT_AMBER {
+        ORANGE
+    } else {
+        BAR
+    };
+    let at = y(reading);
+    let pointer = egui::Rect::from_min_max(
+        pos2(bar.left() - 2.0, at - 1.5),
+        pos2(bar.right() + 2.0, at + 1.5),
+    );
+    painter.rect_filled(pointer, 1.0, color);
+    painter.text(
+        symbol,
+        Align2::CENTER_CENTER,
+        format!("{:.0}", reading - 273.15),
         FontId::proportional(11.0),
         color,
     );

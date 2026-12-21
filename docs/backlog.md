@@ -860,6 +860,8 @@ Never measured:
 
 ## Ideas and wishes
 
+- EGT probes per cylinder (one in each primary), to spot a dead or lean cylinder: the
+  probe now reads the collector's gas, one for the engine ("Engine model").
 - Mirrors adjustable in the game (their aim is fixed per car design now; "Mirrors" in
   `tools/models/CLAUDE.md`).
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
