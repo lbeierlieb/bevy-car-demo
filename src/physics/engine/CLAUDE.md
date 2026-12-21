@@ -23,13 +23,17 @@ switching).
     (`retard_heat`, measured 10° retarded: it falls with rpm, about twice as much at
     idle as at the redline); `EngineMaps::burnt_temperature` is the one way the engine
     and the ECU's calibration read the exhaust temperature for a spark and λ.
-- **Two exhaust temperatures** (Claude's choice): `Cycle::exhaust_temperature` is the
-  gas leaving the ports (the baked map, shifted); `Cycle::collector_temperature` is that
-  gas at the end of the manifold (`manifold.rs`, live: the walls take more of its heat
-  the less of it flows, so idling and light load run far cooler there than at the port).
-  Everything downstream goes by the collector's: the turbine's drive, the exhaust's
-  pressure, the turbo's wear, the ECU calibration's estimate of both, the driving UI.
-  The manifold's walls hold no heat of their own (steady state).
+- **Exhaust temperatures** (Claude's choice): `Cycle::exhaust_temperature` is the gas
+  leaving the ports (the baked map, shifted); `Cycle::collector_temperature` is that gas
+  at the end of the manifold, steady (`manifold.rs`, live: the walls take more of its
+  heat the less of it flows, so idling and light load run far cooler there than at the
+  port); the turbine's drive, the exhaust's pressure, the ECU calibration's estimate and
+  the driving UI go by it. The metal (manifold and turbine housings, one lump:
+  `Engine::exhaust_metal`, in the snapshot) follows it, the quicker the more flows, and
+  the turbo's heat wear goes by the metal, so a step's spike barely counts and the fuel
+  cut doesn't drop it to the air's. The metal doesn't warm or cool the gas back (the
+  turbine's drive would lag a pull by up to a minute). A car comes with its metal warm
+  (`manifold::WARM_METAL`).
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,
@@ -62,10 +66,10 @@ switching).
     (`maps::game_side_here`, `stray_bakes`).
   - `cycle.rs` is in the game crate, not `tools/bake`: parts are swapped in the game, so
     any build may need baking.
-- **Model limits to know**: there is no exhaust thermal mass, so the turbine sees each
-  step's gas (a gear change's spike too) and its limit is set high for it. The port's
-  temperature at light load runs hot (the bake's port loss is a fixed share); the
-  manifold's loss makes up for it by the collector. Friction is a correlation. The cams
+- **Model limits to know**: `TURBINE_LIMIT` sits above a real turbine's limit (the wear
+  law isn't the gentle one yet). The port's temperature at light load runs hot (the
+  bake's port loss is a fixed share); the manifold's loss makes up for it by the
+  collector. Friction is a correlation. The cams
   are abstract (shorter than real ones): a real mild cam makes far too much torque low
   down, which is why the pushrod engines have long cams on wide lobe separations (the
   R80, the F47). Header tuning is a small effect on mild cams. The dyno's curves are

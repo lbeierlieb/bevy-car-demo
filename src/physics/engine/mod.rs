@@ -225,6 +225,9 @@ pub struct Engine {
     pub charge_lambda: f32,
     /// The knock in the last step (degrees past the knock limit), for the knock sensor.
     pub knock: f32,
+    /// The exhaust manifold's and turbine housings' metal (K, `manifold`): what the
+    /// turbine's heat wear goes by.
+    pub exhaust_metal: f32,
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
@@ -251,8 +254,9 @@ pub struct Cycle {
     pub losses: f32,
     /// Gas leaving through the exhaust valves (kg) and its temperature (K) as it leaves
     /// the ports, and as it reaches the end of the manifold, cooled by its walls (the
-    /// turbine's inlet, or the headers' collector: `manifold`), which is what the turbine,
-    /// the exhaust's pressure and the turbo's wear go by.
+    /// turbine's inlet, or the headers' collector: `manifold`), which is what the turbine's
+    /// drive and the exhaust's pressure go by (the turbo's wear by the metal it heats,
+    /// `Engine::exhaust_metal`).
     pub exhaust: f32,
     pub exhaust_temperature: f32,
     pub collector_temperature: f32,
@@ -289,6 +293,7 @@ impl Default for Engine {
             charge_lambda: 1.0,
             air: AMBIENT_TEMPERATURE,
             knock: 0.0,
+            exhaust_metal: manifold::WARM_METAL,
             diverted: 0.0,
             throttle: 0.0,
         }
@@ -399,6 +404,7 @@ impl Engine {
         }
         let flow = cycle.exhaust * cycles;
         let gas = cycle.collector_temperature;
+        self.exhaust_metal = manifold::step_metal(hardware, flow, gas, self.exhaust_metal, dt);
         self.exhaust_pressure = exhaust_pressure(hardware, flow, gas, self.wastegate);
         if let Some(turbo) = &hardware.turbo {
             self.step_turbo(turbo, hardware, flow, gas, dt);
@@ -436,7 +442,7 @@ impl Engine {
             turbo_speed: hardware
                 .turbo
                 .map_or(0.0, |turbo| self.turbo_speed / turbo.max_speed()),
-            turbine_temperature: gas,
+            turbine_temperature: self.exhaust_metal,
             knock: cycle.knock,
             load: cycle.load,
             coolant: self.thermal.coolant,
@@ -798,6 +804,7 @@ crate::snapshot::snapshot!(Engine {
     throttle,
     charge_lambda,
     knock,
+    exhaust_metal,
     air,
 } unbounded { exhaust_lambda });
 

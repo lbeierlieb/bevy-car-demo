@@ -95,8 +95,8 @@ pub struct Strain {
     pub gasket: f32,
     /// Mean piston speed relative to what the pistons take (`BottomEnd::piston_speed`).
     pub piston_speed: f32,
-    /// Turbo shaft speed relative to its limit, and the exhaust temperature at the turbine
-    /// (K).
+    /// Turbo shaft speed relative to its limit, and the turbine housing's metal (K, with
+    /// the manifold's: `Engine::exhaust_metal`).
     pub turbo_speed: f32,
     pub turbine_temperature: f32,
     /// Spark advance past the knock limit (degrees) and load (air relative to filling the
