@@ -2,7 +2,7 @@
 //! changed ones) drives the same, and cars saved before still load as the same cars.
 //!
 //! - `testdata/fingerprint.txt`: what the simulation is given for each car (masses,
-//!   axles, engine, drivetrain, brakes, aero), as text. A change to the tree's shape
+//!   axles, engine, drivetrain, brakes, aero), as text, its parts by id. A change to the tree's shape
 //!   mustn't change it; a change meant to change physics re-blesses it
 //!   (`CAR_SIM_BLESS=1`, then look at the diff).
 //! - `testdata/saved/<name>.car`: the same cars as saved (`saved::write`) some time ago.
@@ -10,6 +10,7 @@
 
 use crate::car::CarSetup;
 use crate::catalogue::{Shared, builtin};
+use crate::items::Does;
 use crate::physics::engine::EngineBuild;
 use crate::spec::CarSpec;
 
@@ -85,6 +86,39 @@ const SAVED: [(&str, &str); 27] = [
     ),
 ];
 
+/// The id of the part on the car doing `does`, if there's one: a place in one of the
+/// catalogue's lists prints as what stands there, so a reorder of them changes nothing here.
+fn fitted(setup: &CarSetup, does: Does) -> Option<&str> {
+    let catalogue = &setup.build.catalogue;
+    (setup.car.all().into_iter())
+        .map(|item| item.def(catalogue))
+        .find(|def| def.does == does)
+        .map(|def| def.id.as_str())
+}
+
+/// `fitted`, of a part the car must have.
+fn id(setup: &CarSetup, does: Does) -> &str {
+    let what = format!("{does:?}");
+    fitted(setup, does).unwrap_or_else(|| panic!("no part doing {what} on the car"))
+}
+
+/// The parts chosen of the catalogue's engine slots, by id, sorted; an empty mount and a
+/// slot no part on the car has ("None" is chosen for both) aren't among them.
+fn engine_parts(setup: &CarSetup) -> Vec<&str> {
+    let slots = &setup.build.catalogue.slots;
+    let chosen = &setup.engine.parts.chosen;
+    let mut ids: Vec<&str> = (chosen.iter().enumerate())
+        .filter_map(|(slot, &part)| {
+            let name = &slots[slot].parts[part].name;
+            let id = fitted(setup, Does::EnginePart { slot, part });
+            assert!(id.is_some() || name == "None", "{name} isn't on the car");
+            id
+        })
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
 /// What the simulation is given for a car, as text (floats exact).
 pub fn fingerprint(setup: &CarSetup) -> String {
     let engine = &setup.engine;
@@ -138,15 +172,25 @@ pub fn fingerprint(setup: &CarSetup) -> String {
     line(
         "build",
         format!(
-            "chassis {} gearbox {} clutch {} final {:?} suspension {} bars {:?} wheels {:?} \
+            "chassis {} gearbox {} clutch {} final {:?} suspension {} {} bars {} wheels {} \
              camber {:?} pressure {:?} toe {:?} brakes {:?} {:?} ride {:?} wing {:?}",
-            build.chassis,
-            build.gearbox,
-            build.clutch,
+            id(setup, Does::Chassis(build.chassis)),
+            id(setup, Does::Gearbox(build.gearbox)),
+            id(setup, Does::Clutch(build.clutch)),
             build.final_drive,
-            build.suspension,
-            build.bars,
-            build.wheels,
+            id(setup, Does::Spring(build.suspension)),
+            id(setup, Does::Damper(build.suspension)),
+            [0, 1]
+                .map(|axle| build.chassis().bars[axle].label(build.bars[axle]))
+                .join(" "),
+            (build.wheels)
+                .map(|wheel| format!(
+                    "{} {} {}",
+                    wheel.rim.label(),
+                    wheel.tire.label(),
+                    id(setup, Does::Tire(wheel.compound))
+                ))
+                .join(", "),
             build.camber,
             build.pressure,
             build.toe,
@@ -156,21 +200,39 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             build.wing
         ),
     );
+    let family = parts.family;
     line(
         "parts",
         format!(
-            "family {} version {} chosen {:?} manifold {} head {} bore {} timing {:?} {:?} \
+            "engine {} chosen {} manifold {} head {} bore {:?} timing {:?} {:?} \
              boost {:?} ecu {} header room {:?}",
-            parts.family,
-            parts.version,
-            parts.chosen,
-            parts.manifold,
-            parts.head,
-            parts.bore,
+            id(
+                setup,
+                Does::Block {
+                    family,
+                    version: parts.version
+                }
+            ),
+            engine_parts(setup).join(" "),
+            id(
+                setup,
+                Does::Manifold {
+                    family,
+                    manifold: parts.manifold
+                }
+            ),
+            id(
+                setup,
+                Does::Head {
+                    family,
+                    head: parts.head
+                }
+            ),
+            crate::items::OVERSIZES[parts.bore],
             parts.intake_timing,
             parts.exhaust_timing,
             parts.boost,
-            parts.ecu,
+            id(setup, Does::Ecu(parts.ecu)),
             parts.header_room
         ),
     );
