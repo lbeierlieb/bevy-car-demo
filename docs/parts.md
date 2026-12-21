@@ -1,8 +1,9 @@
 # Plan: parts as real parts
 
-Discussed and agreed with the user; **nothing of it is built before the user says so**.
-It is built on a branch of its own in a git worktree (user's decision), so `main` stays
-free for quick fixes; those are merged into the branch as they come.
+Discussed and agreed with the user, who has approved building all of it. It is built on a
+branch of its own in a git worktree (user's decision), so `main` stays free for quick
+fixes; those are merged into the branch as they come. The branch isn't deployed before
+the rework is done (user's decision), so no saves have to survive between its steps.
 
 ## The aim
 
@@ -27,10 +28,43 @@ with options:
      subframe with engine mounts, camber plates, the modified knuckles.
    - Tests built on aftermarket parts either test the physics directly or go with their
      part.
-2. **The catalogue as files:** the format, then the factory parts as files.
-3. **A catalogue viewer.**
-4. **Geometric fit.**
-5. **Tuning parts added back one at a time,** each tested by the user for fit and function.
+2. **The catalogue as files,** in its final structure from the start (products with their
+   own variants, joints and ports, room for geometry), so no file is written twice:
+   first the format, loader, makers and interfaces, with one kind of part as the proof;
+   then the other factory parts. Factory cars stay identical.
+3. **The catalogue viewer,** browsing only; what fits where comes with step 4.
+4. **Geometry and fit:** connection points, collision shapes, keep-out spaces, the check
+   and its view in the viewer and the shops. Factory cars stay identical.
+5. **The systems, a step each,** every one with its parts' geometry, its factory parts
+   and its physics:
+   1. wheels, hubs, knuckles and tyres;
+   2. brakes;
+   3. suspension;
+   4. drivetrain and engine mounting;
+   5. shops as data, with the generic blocks;
+   6. exhaust, its missing parts and the fabrication shop;
+   7. intake and its missing parts;
+   8. cooling and the fuel system;
+   9. ECUs, pressure sensors, boost control and flashing;
+   10. direct injection;
+   11. E85 and flex fuel;
+   12. body, aero, seats and mirrors.
+6. **Tuning parts added back one at a time,** each tested by the user for fit and function.
+
+**What a step may change:** the factory cars' fingerprints (`catalogue/fixtures.rs`) stay
+the same where the step says "identical". In step 5 they may change where the new model
+computes a figure another way, but the agreed numbers and the handling tests hold as they
+are. A test that would need a looser bound or another scenario is a question for the user.
+
+**Rules for every step:**
+- New physics state (charge pipe pressure, popped couplers, the bay's temperature, the
+  tank's ethanol share) goes into the `snapshot!` lists, and what lasts into the car's
+  saved condition.
+- The exhaust and intake graphs are reduced to a fixed set of figures when the car is
+  built (per bank: restriction, volumes, where it's open), never solved each step.
+- The fit code is shared with the game and uses only `+ - * /`, `sqrt` or `maths`, so
+  the shop's list and the server agree. A car's fit is worked out once per change of
+  the car, not each frame.
 
 ## The catalogue as files
 
@@ -43,7 +77,9 @@ with options:
   - One file per product. The id comes from the path. The path is neutral and
     descriptive, never a maker or product name (for example
     `wheels/cast-six-spoke-a.ron`), so names can change freely; they live inside the
-    file. Chassis folders are named after the cars.
+    file. Chassis folders are named after the cars. A file may state its id itself, so
+    moving it doesn't change what its items are.
+  - Files load in sorted order, so the catalogue is the same on every machine.
   - Models sit next to their part's file, made by Blender scripts in `tools/models/`.
     Parts drawn from their numbers have no model file.
 - **Product, variant and item:**
@@ -55,6 +91,16 @@ with options:
   - **Item:** an owned piece: product plus variant, with its own wear, paint, knob
     settings and, for a fabricated part, its shape.
   - A part that exists in one form is a product with one variant.
+  - Variants belong to their product and are saved by name, never as a position in a
+    list shared by all parts.
+- **Assemblies:** a car is a tree of places, each part under one parent, except for the
+  exhaust and the intake. A Y-pipe has two inlets, so a tree can't hold them. Each of
+  the two is one assembly on the car: a list of its items, and a list of joints from
+  one part's port to another's. The engine's and turbo's ports are the assembly's outer
+  ends. An engine swap that moves them leaves gaps where the joints no longer meet.
+- **An outside catalogue's engines:** the stock maps shipped with the game are baked from
+  the repo's catalogue, which the tests embed. The server bakes and sends the maps of
+  any other factory engine before it takes players.
 - **Makers** (`makers/*.ron`, neutral ids, the name inside):
   - Each product has exactly one maker, the company that makes it. Which car a factory
     part comes on shows from the trims that list it.
@@ -92,6 +138,11 @@ with options:
   - engine mounts, with mount kits as adapters;
   - subframes with two sides (to the shell, and offering engine and suspension points);
   - the hub.
+- **Swaps** that need mounts or shafts no factory part gives simply don't fit; that's fine
+  until such parts come back (user's decision). Every factory trim must fit with no
+  collision, which a test checks.
+- **Geometry goes to the game only when needed** (shops, the viewer), like the body
+  models, not with the catalogue on joining.
 - **The check runs on the server when parts are fitted.** Shops show what collides in
   3D, in red, with a sentence such as "the compressor housing hits the left strut tower
   by 2 cm".
@@ -109,10 +160,15 @@ with options:
 - **Later:** spacers and bolt-pattern adapters as parts.
 - **First:** stock wheels only, each chassis' factory designs in exactly its trims'
   sizes. Aftermarket wheels in many sizes later.
-- **The hub is a property of the corner,** not a part: bolt pattern, centre bore, face
-  position. The front's comes from the knuckle, the rear's from the chassis or
-  subframe.
-  - Hub conversions later.
+- **Knuckles and hubs are parts** (user's decision; replaces the two knuckles for any
+  car):
+  - **Knuckle:** a product for a chassis' corner. It joins the arms, the strut and the
+    steering arm, carries the caliper's mount, and sets the steering lock and Ackermann.
+  - **Hub:** a product that bolts into a knuckle (or the rear carrier), with the bolt
+    pattern, centre bore and face position, and the splines for a drive shaft. A
+    conversion to another bolt pattern is another hub.
+  - Each factory car gets its own of both. The Harlow 5.0 Drift's modified knuckles
+    become Harlow parts.
   - Left out: bearings, hub rings, studs against bolts.
 
 ## Tyres
@@ -214,7 +270,8 @@ with options:
 - **Arms and linkage:** the geometry stays with the chassis or subframe. Adjustable
   camber and toe arms later.
 - **Bushings:** sets made for each car; the factory's are rubber.
-- **Alignment** stays a shop setting. Camber, toe and caster plates add range.
+- **Alignment** stays a shop setting. Its range is the chassis' own; camber, toe and caster
+  plates add to it.
 
 ## Exhaust
 
@@ -246,6 +303,12 @@ with options:
   - Each is an item of a shared definition per kind (a custom header, a custom
     downpipe), carrying its own fixed shape: the route, diameters, primary lengths,
     collector and material.
+  - **Any shape is allowed, and each header gets its own baked maps** (user's decision),
+    nothing rounded. The server's baking threads bake it when it's ordered, and the part
+    is ready once its maps are. The geometric fit replaces the bay's `header_room`.
+  - The shape is a bounded field of the item: a fixed most points, ranges the server
+    checks, its own text form in the saves. The game only asks for a shape; the server
+    makes it.
   - Everything that's more than a tube is a bought product: cats, silencers,
     resonators, tips, turbos, cast manifolds. Ready-made tube products for popular
     engine and car pairs exist too.
@@ -287,7 +350,8 @@ with options:
     - the supply comes in stages: the tank's lift pump, then a high-pressure pump on
       the head driven by the cam (100–350 bar), which is where DI runs out of fuel;
     - DI injectors are their own kind;
-    - an ECU must support DI.
+    - an ECU must support DI; with one that doesn't, a DI engine can't run, and the
+      shop says so.
   - **Adding port injection to a DI engine** is supported: an intake manifold with
     injector bosses (or a spacer), an ECU that drives both (or an extra controller),
     and both rails fed. Taking DI out entirely isn't modelled.
@@ -300,10 +364,14 @@ with options:
   - **Factory engines with DI only:** the Pipit 1.6 R4, the Shrike, and the Harlow
     2.3 T and 5.0. The others stay port-injected. Port injection on top of DI comes only
     as an aftermarket addition, since the factory high-pressure pump is sized for its
-    trims. These engines' agreed numbers must hold.
+    trims. The engines may be adjusted (user's decision): several were left below their
+    planned power for want of DI, and go back up to those targets.
 
 ## E85 and flex fuel
 
+- **Counting the fuel right:** torque follows from the air and λ, never from the fuel's
+  mass, or the extra E85 counts twice. λ is relative to the mixture ratio of the fuel
+  really in the cylinder, while the ECU injects for the fuel it assumes.
 - **E85 needs no new baked maps.** A fuel is a few properties, applied live:
   - **Octane:** E85 behaves like roughly 100–105. The knock limit already follows the
     fuel's octane live.
@@ -337,7 +405,7 @@ with options:
   by itself to what it supports.
 - **Aftermarket ECUs are universal,** for any engine, within their features (cylinders,
   injector kinds).
-- **Factory ECUs can be flashed** at a tuning shop: the same box with new maps, within
+- **Factory ECUs can be flashed** at the dyno (user's decision): the same box with new maps, within
   its own features; it gains no new ones. Changing the tune on the road needs an
   aftermarket ECU and the laptop.
 - **Intake pressure sensors (MAP, user)** are parts with a range, for example 1 bar
@@ -392,7 +460,8 @@ with options:
   parts where the lengths don't match. It fits what it makes.
 - **Tuning shops** only sell, as now. **The engine shop** keeps the engine's insides;
   headers are fitted at a workshop.
-- **Shops are data from the server:** scene, trades, views and prices.
+- **Parts-fitting shops are data from the server** (the dyno, pumps and paint shop stay
+  code for now): scene, trades, views and prices.
   - They're put together from generic blocks in the game: zoom to the selected part,
     collisions in red, a route view, the parts list, a fabrication form.
   - No scripting for now. Scripts could come later, on top of the same blocks.

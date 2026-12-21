@@ -549,7 +549,7 @@ Engines and parts:
   (user's decision), as the D23T; its boost ripples a little where the wastegate just
   opens ("The cars and engines", `the_triples_make_their_numbers`).
 - Engines: the D23T is knock-limited below the real one's torque, accepted (user's
-  decision; no direct injection, ever). A twin-scroll turbo that spools early without
+  decision) until it gets direct injection (`docs/parts.md`). A twin-scroll turbo that spools early without
   hunting is still open ("The cars and engines", the D23T).
 - Engines: the D23T's numbers are to be settled again (by trimming its boost if needed)
   once the exhaust work is done (flow-dependent heat loss to the turbine, thermal mass,
