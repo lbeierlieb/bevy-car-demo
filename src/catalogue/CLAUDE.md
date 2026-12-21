@@ -7,22 +7,25 @@ skill's `recipes.md`.
 Reference in `src/catalogue/NOTES-reference.md`, read on demand: the ignored printers
 and measuring tests; the server binary's account options; and what to know before
 changing trading, accounts and saving, the drawing of the body and what's under it, or
-the superchargers. The cars' and engines' data is the code's
-(`catalogue/chassis.rs`, `engines.rs`, `parts.rs`, `items.rs`), not the notes'.
+the superchargers. The cars' and engines' data is in the files (`catalogue/`, "The
+catalogue's files") and, until it moves there, the code (`catalogue/chassis.rs`,
+`engines.rs`, `parts.rs`, `items.rs`), not the notes'.
 
 ## Server catalogue
 
 The game knows no cars or parts by itself: the server defines which exist and sends them
 on joining, like shops and events (user's decisions: car changes are requests to the
-server; the server sends engine maps; the catalogue is Rust data in the server).
+server; the server sends engine maps; the catalogue is files the server reads).
 
 - `src/catalogue.rs`: `Catalogue`, compared by a fingerprint; the resource
-  `catalogue::Current`. `builtin()` is the server's default, **built only with the
-  server's side** (`cfg(any(test, server))`: not in the packaged game, native or web).
+  `catalogue::Current`. The server makes it as it starts (`catalogue::load`, **built only
+  with the server's side**, `cfg(any(test, server))`: not in the packaged game, native or
+  web) and hands it to `net::server_app`. `builtin()` is the repo's, only for tests (read
+  once for all of them), so nothing of the server's can use it by mistake past a
+  `--catalogue`.
   The baked maps (`engine/store.rs`) ship with the native game, not the web's.
 - `CarSetup::factory`, `CarBuild::factory`, `Parts::factory`/`stock` are the built-in
-  catalogue's (tests, server, dev tools); game code uses the `_in` versions with a
-  catalogue. The `Default` impls of `CarSetup`, `EngineSetup` and `EngineBuild` exist
+  catalogue's, for tests; all other code uses the `_in` versions with a catalogue. The `Default` impls of `CarSetup`, `EngineSetup` and `EngineBuild` exist
   only under `cfg(test)`.
 - `CarBuild` and `Parts` carry their catalogue (`Shared`) and refer to entries by place,
   so nothing reads a global. Cars only read from the wire with a catalogue
@@ -36,6 +39,55 @@ server; the server sends engine maps; the catalogue is Rust data in the server).
   models").
 - `CarSetup::to_look_at` and `looked_at` (blank maps and ECU) are for cars only looked
   at: the showroom's, traffic's, the garage's.
+
+## The catalogue's files
+
+`catalogue/` in the repo (`src/catalogue/files.rs` reads them, `load.rs` makes the
+catalogue): RON, only the server parses it. What's in files so far is marked in
+`docs/parts.md`; the rest is Rust data the same stages take in.
+
+- **Where the server looks**: `--catalogue DIR`; else the packaged server's own
+  (share/car-sim/catalogue beside its bin folder), `catalogue/` in the working directory, the
+  source tree's. The NixOS module's `services.car-sim.catalogue` gives another. A change
+  needs a restarted server, no compile. The race editor reads it too (its cars' size).
+- **The files**: `catalogue.ron` (the start car, a trim's id); `makers/*.ron`;
+  `interfaces/*.ron`; any other `.ron` file is a product (other types are left alone).
+- **Ids** come from the path: `tire/street.ron` is `tire.street`. Neutral and
+  descriptive, never a maker's or product's name; lower case, digits, dashes. A file may
+  state its `id`, to be moved without its items changing. The shops file's `sells` lines
+  and saved cars name them, so moving a file without that changes the game's data.
+- **A product** is its kind around one envelope (`files::Product`), the same for every
+  kind: `Tire(maker, name, packed, mass, price, interfaces, geometry, data, variants)`.
+  `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
+  what a size is called, which interface it needs, what's wrong with either). A variant
+  may have its own `name`, `mass` and `price`; it's saved by its name (a tire's is its
+  size's label), and an `Item::variant` is its place in `PartDef::variants`. `mass` is
+  what a part weighs loose; a tire on a car still weighs what its size says
+  (`TireSize::mass`).
+- **`geometry`** has only named points with an interface yet (checked, not sent): any
+  number of them, so a Y-pipe's ports have their place.
+- **Makers**: one to a product and to a car (`Car::maker`), its id neutral
+  (`cars-everyday`), its name inside, made up. Parts still in Rust have none
+  (`PartDef::maker`); no menu shows them yet.
+- **Interfaces**: `interfaces/*.ron` lists names with what each is (`files::Meets`): a rim's
+  bead seat of a diameter, or a pattern that's only a name. Using one that isn't declared
+  is an error. A product's `interfaces` become its `PartDef::mounts`.
+- **An error stops the server**, naming the file and the problem. Loading goes in stages
+  (`load.rs`): the hardware, the engines' maps (one without shipped maps is refused by
+  its code: `load::shipped`), the ECUs (tuned on the maps), the items and stock cars;
+  then it's checked as a game checks it, and held to `net::MAX_MESSAGE` (the receivers
+  drop a longer message). The server logs its size as it starts.
+- **Files are read in the order of their paths, which means nothing**
+  (`the_files_order_means_nothing`): a test finds a tire's compound by name
+  (`catalogue::tire`, `physics::tire::rubber`), never by a number.
+- **To add a product** of a kind there is: a file, and its new maker or interface. A tire
+  no factory car has fails `every_part_is_the_factorys` until tuning parts come back.
+  **To move a kind**: a `Sort` with its `data` and `Size`, a `files::Part` variant, its
+  list in `Contents`, the function making its `PartDef`s in `catalogue/items.rs`, and
+  `items::Size` where it has sizes.
+- Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
+  `testdata/parts` (the touring tire) and has tires in every size. The web's one test has
+  no folders to read: `build.rs` puts the files into its build.
 
 ## Owning cars and parts
 
@@ -94,11 +146,12 @@ The game is about tuning every aspect of a car.
 
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 
-- **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`):
+- **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`),
+  a tire in the usual sizes of its kind besides the factory's:
   what the trims and factory engines are built of, engine mounts for swaps between
   factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts. The
   lists parts are made from (the engine slots' parts, `Family::manifolds`, gearboxes,
-  clutches, suspension kits, compounds, `Catalogue::ecus` with the programmable ones)
+  clutches, suspension kits, `Catalogue::ecus` with the programmable ones)
   stay whole as the engine model's and the simulation's data; only what the factory
   fits is made a part (`Factory` in `catalogue/items.rs`; `every_part_is_the_factorys`
   holds it). The physics of other hardware stays, so a part can come back as data:
@@ -211,8 +264,8 @@ Read the reference's "The body in pieces" before changing either file.
   it**, and a car saved in another version is refused (the player gets the start car,
   or none if they own others; a garage car or offer that doesn't read is left out). No
   converting of older versions (user's decision).
-- What a saved car survives without a bump: a definition gone or renamed takes its item
-  and what's in it; a part with no slot for it goes; a new required engine part slot in
+- What a saved car survives without a bump: a definition gone or renamed, or a variant
+  of one, takes its item and what's in it; a part with no slot for it goes; a new required engine part slot in
   a long block gets the version's factory part and a new horn slot the chassis' base
   trim's horn (`fill_new_slots`); no other slot is filled (knuckles aren't), and a
   required slot saved empty stays empty. A stock diverter valve in a car with no turbo

@@ -305,7 +305,7 @@ fn fitted_name(catalogue: &Catalogue, item: Option<&Item>) -> String {
         Does::Wheel => {
             let rim = item.fitted(catalogue, Kind::Rim).next();
             let tire = item.fitted(catalogue, Kind::Tire).next();
-            let size = tire.and_then(|t| TireSize::all().nth(t.variant));
+            let size = tire.and_then(|t| t.tire(catalogue));
             match (rim, size) {
                 (Some(rim), Some(size)) => {
                     let rim = rim.def(catalogue).name.to_lowercase();
@@ -1223,7 +1223,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
     match made.does {
         Does::Rim => {
             let tire = wheel.and_then(|w| w.fitted(catalogue, Kind::Tire).next());
-            let tire = tire.and_then(|t| TireSize::all().nth(t.variant));
+            let tire = tire.and_then(|t| t.tire(catalogue));
             (Rim::all().enumerate())
                 .filter(|(_, rim)| tire.is_none_or(|tire| tire.fits(rim)))
                 .filter(|(_, rim)| rim.diameter >= room.min_rim)
@@ -1233,7 +1233,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
         Does::Tire(compound) => {
             let rim = wheel.and_then(|w| w.fitted(catalogue, Kind::Rim).next());
             let rim = rim.and_then(|r| Rim::all().nth(r.variant));
-            (TireSize::all().enumerate())
+            made.tires()
                 .filter(|(_, tire)| {
                     rim.is_none_or(|rim| {
                         room.misfit(&Wheel {
@@ -1248,7 +1248,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
                 .collect()
         }
         _ => (0..made
-            .variants(catalogue, Some(bench.car.setup.build.chassis))
+            .variant_count(catalogue, Some(bench.car.setup.build.chassis))
             .max(1))
             .collect(),
     }
@@ -1264,9 +1264,8 @@ fn size_name(bench: &Bench, def: usize, variant: usize) -> String {
         Does::Rim => Rim::all()
             .nth(variant)
             .map_or_else(String::new, |r| r.label()),
-        Does::Tire(_) => TireSize::all()
-            .nth(variant)
-            .map_or_else(String::new, |t| t.label()),
+        Does::Tire(_) => (catalogue.defs[def].variants.get(variant))
+            .map_or_else(String::new, |variant| variant.name.clone()),
         Does::AntiRollBar(a) => bench.car.setup.build.chassis().bars[a.min(1)].label(variant),
         _ => String::new(),
     }
@@ -1398,7 +1397,11 @@ fn ware_screen(
                     catalogue.paints[p].name.clone()
                 });
             }
-            kit::info(ui, "Mass", &format!("{:.1} kg", made.mass));
+            kit::info(
+                ui,
+                "Mass",
+                &format!("{:.1} kg", made.mass_of(fitter.variant)),
+            );
             match made.does {
                 Does::Gearbox(g) => {
                     let gearbox = &catalogue.gearboxes[g];
@@ -2722,7 +2725,9 @@ fn new_wheel_screen(
     let Does::Tire(compound) = catalogue.defs[fitter.tire.0].does else {
         return;
     };
-    let fitting: Vec<TireSize> = TireSize::all()
+    let made = &catalogue.defs[fitter.tire.0];
+    let fitting: Vec<TireSize> = (made.tires())
+        .map(|(_, tire)| tire)
         .filter(|&tire| {
             room.misfit(&Wheel {
                 rim,
@@ -2736,14 +2741,18 @@ fn new_wheel_screen(
         kit::warning(ui, "No tire goes on that rim in this wheel well.");
         return;
     }
+    // Not made in the size picked, or it doesn't go on: the one rolling the nearest size.
     if !fitting.contains(&fitter.tire.1) {
-        fitter.tire.1 = fitting[0];
+        let off = |tire: &TireSize| (tire.radius() - fitter.tire.1.radius()).abs();
+        fitter.tire.1 = (fitting.iter().copied())
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .unwrap_or(fitting[0]);
     }
     kit::pick(ui, "Size", &mut fitter.tire.1, &fitting, |t| t.label());
     kit::note(ui, &catalogue.compounds[compound].about);
     let (Some(r), Some(t)) = (
         Rim::all().position(|r| r == rim),
-        TireSize::all().position(|t| t == fitter.tire.1),
+        made.tire_variant(fitter.tire.1),
     ) else {
         return;
     };
@@ -2796,9 +2805,7 @@ fn make_wheel_screen(
     };
     kit::section(ui, "Tire");
     for (supply, tire) in of(Kind::Tire) {
-        let fits = TireSize::all()
-            .nth(tire.variant)
-            .is_some_and(|t| t.fits(&rim));
+        let fits = tire.tire(catalogue).is_some_and(|t| t.fits(&rim));
         if fits && kit::button_with(ui, "With this tire", &name(catalogue, tire)).clicked() {
             *ask = Some(Work::MakeWheel(Supply::Wheel(
                 Box::new(rim_supply.clone()),
@@ -2821,7 +2828,8 @@ fn make_wheel_screen(
     kit::pick(ui, "New tire", &mut fitter.tire.0, &tires, |d| {
         catalogue.defs[d].name.clone()
     });
-    let fitting: Vec<usize> = (TireSize::all().enumerate())
+    let made = &catalogue.defs[fitter.tire.0];
+    let fitting: Vec<usize> = (made.tires())
         .filter(|(_, t)| t.fits(&rim))
         .map(|(i, _)| i)
         .collect();
@@ -2832,9 +2840,7 @@ fn make_wheel_screen(
         fitter.variant = fitting[0];
     }
     kit::pick(ui, "Size", &mut fitter.variant, &fitting, |v| {
-        TireSize::all()
-            .nth(v)
-            .map_or_else(String::new, |t| t.label())
+        (made.variants.get(v)).map_or_else(String::new, |variant| variant.name.clone())
     });
     if kit::button(ui, "Make it, with a new tire").clicked() {
         *ask = Some(Work::MakeWheel(Supply::Wheel(

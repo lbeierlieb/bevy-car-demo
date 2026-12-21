@@ -1,0 +1,5 @@
+// Sport tires and slicks.
+(
+    name: "Kordane",
+    kinds: [Supplier, Aftermarket],
+)

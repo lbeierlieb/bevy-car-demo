@@ -15,10 +15,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use wtransport::endpoint::IncomingSession;
 use wtransport::{ClientConfig, Endpoint, Identity, RecvStream, SendStream, ServerConfig};
 
+use super::MAX_MESSAGE;
 use super::link::{Link, Listener};
 
-/// The longest message taken off the stream (bytes).
-const MAX_MESSAGE: usize = 1 << 20;
 /// A datagram is never larger than this (bytes), whatever the path allows.
 const MAX_DATAGRAM: usize = 1200;
 /// Keep-alives, and how long a silent connection lasts.

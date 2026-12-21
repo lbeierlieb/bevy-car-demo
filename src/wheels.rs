@@ -117,7 +117,7 @@ impl Rim {
             rolling: ROLLING * RIM_ROLLING,
             relaxation: RELAXATION * RIM_RELAXATION,
             rim: 0.0,
-            ..TireParams::default()
+            ..TireParams::of(*compound)
         }
     }
 
@@ -143,6 +143,11 @@ impl Rim {
 /// A tire's size: its width (mm), its sidewall's height (% of the width), and the rim
 /// diameter it goes on (inches).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct TireSize {
     pub width: u16,
     pub aspect: u8,
@@ -178,7 +183,6 @@ impl TireSize {
 
     /// The tire of this size in `compound`.
     pub fn params(&self, compound: &Compound) -> TireParams {
-        let compound = *compound;
         let wider = self.width_m() / REFERENCE_WIDTH;
         let taller = f32::from(self.aspect) / REFERENCE_ASPECT;
         let stiffer = wider.sqrt() * maths::powf(taller, -SIDEWALL_STIFFNESS);
@@ -187,7 +191,7 @@ impl TireSize {
             width: self.width_m(),
             stiffness: STIFFNESS * stiffer,
             damping: DAMPING * stiffer,
-            compound,
+            compound: *compound,
             mu: GRIP * compound.grip,
             nominal_load: self.design_load(),
             sidewall: maths::powf(taller, SIDEWALL_PEAK),
@@ -195,7 +199,7 @@ impl TireSize {
             rolling: ROLLING * compound.rolling * wider.sqrt(),
             relaxation: RELAXATION * maths::powf(taller, SIDEWALL_RELAXATION),
             rim: self.rim_radius(),
-            ..TireParams::default()
+            ..TireParams::of(*compound)
         }
     }
 
@@ -257,7 +261,8 @@ impl TireSize {
             .unwrap_or(width)
     }
 
-    /// Every tire on offer.
+    /// Every size there might be (what's made is the catalogue's: `PartDef::tires`).
+    #[cfg(any(test, server))]
     pub fn all() -> impl Iterator<Item = TireSize> {
         RIM_DIAMETERS.flat_map(|rim| {
             (TIRE_WIDTHS.step_by(TIRE_WIDTH_STEP)).flat_map(move |width| {
@@ -359,12 +364,9 @@ mod tests {
 
     #[test]
     fn wider_tires_grip_more_but_roll_heavier() {
-        use crate::physics::tire::{COMPOUNDS, STREET};
+        let street = crate::physics::tire::rubber("street");
         let (narrow, wide) = (size(205, 45, 17), size(245, 40, 17));
-        let (n, w) = (
-            narrow.params(&COMPOUNDS[STREET]),
-            wide.params(&COMPOUNDS[STREET]),
-        );
+        let (n, w) = (narrow.params(&street), wide.params(&street));
         // About 5 % more grip under the same load for a fifth more width.
         let more = w.friction(3500.0) / n.friction(3500.0);
         assert!(more > 1.04 && more < 1.07, "{more}");

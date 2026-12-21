@@ -2,9 +2,14 @@
 //! only (the web has none of them, whatever the features say). And puts the icon
 //! (`assets/icon/car-sim.ico`, see `src/icon.rs`) into the Windows executable, with
 //! mingw's `windres` (the Nix package's cross toolchain has it); no icon for any other
-//! target.
+//! target. For the web's tests, which have no folders to read, it lists the catalogue's
+//! files as Rust (`catalogue_files.rs`; nothing else builds it in).
 
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 const ICON: &str = "assets/icon/car-sim.ico";
 
@@ -18,6 +23,9 @@ fn main() {
         if native && env::var_os(format!("CARGO_FEATURE_{feature}")).is_some() {
             println!("cargo::rustc-cfg={cfg}");
         }
+    }
+    if !native {
+        embed_catalogue();
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -47,4 +55,43 @@ fn main() {
     // Only the game has the icon; an object given to the linker is linked whole, so the
     // resource section goes in although nothing refers to it.
     println!("cargo:rustc-link-arg-bin=car-sim={}", object.display());
+}
+
+/// Writes `catalogue_files.rs`: the `.ron` files of the catalogue and of the tests' own
+/// parts, each as (path in its folder, `include_str!`), in the order of their paths (none
+/// where the folder isn't there, as in the Nix packages).
+fn embed_catalogue() {
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let mut text = String::new();
+    for (name, folder) in [
+        ("CATALOGUE", "catalogue"),
+        ("TEST_PARTS", "src/catalogue/testdata/parts"),
+    ] {
+        let dir = root.join(folder);
+        if dir.is_dir() {
+            println!("cargo:rerun-if-changed={folder}");
+        }
+        let mut files = Vec::new();
+        ron_files(&dir, "", &mut files);
+        files.sort();
+        text += &format!("pub const {name}: &[(&str, &str)] = &[\n");
+        for file in files {
+            text += &format!("    ({file:?}, include_str!({:?})),\n", dir.join(&file));
+        }
+        text += "];\n";
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    fs::write(out.join("catalogue_files.rs"), text).expect("writing catalogue_files.rs");
+}
+
+/// The paths of the `.ron` files in `dir` (at `at` in the folder asked for), with `/`.
+fn ron_files(dir: &Path, at: &str, files: &mut Vec<String>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().into_string().expect("a UTF-8 name");
+        if entry.path().is_dir() {
+            ron_files(&entry.path(), &format!("{at}{name}/"), files);
+        } else if name.ends_with(".ron") {
+            files.push(format!("{at}{name}"));
+        }
+    }
 }

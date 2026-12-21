@@ -100,8 +100,8 @@ pub struct ServerPlugin;
 
 impl Plugin for ServerPlugin {
     fn build(&self, app: &mut App) {
-        // The built-in catalogue, unless the server was given another.
-        #[cfg(not(target_arch = "wasm32"))]
+        // The repo's catalogue in the tests (the server's own is in before: `server_app`).
+        #[cfg(test)]
         if !app.world().contains_resource::<Current>() {
             app.insert_resource(Current(crate::catalogue::builtin()));
         }

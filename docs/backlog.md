@@ -583,8 +583,6 @@ Engines and parts:
 - Catalogue: engine parts' masses are placeholders, one per slot (`engine_part_size`),
   so `car::lacking_mass` splits roughly; what's in a gearbox isn't counted ("Parts with
   physics").
-- Catalogue: a catalogue file for the server (`--catalogue FILE`; it's Rust data now);
-  the race editor uses the built-in catalogue ("Server catalogue").
 - Car tree: ports for drive and exhaust (`items::driveline` walks known places), arms
   as a slot, unsprung masses from subframes and arms (`Chassis::hub`), rim offset in the
   arch check, factory gearbox and engines only in the trims ("Owning cars and parts").

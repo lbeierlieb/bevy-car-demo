@@ -7,6 +7,7 @@ use crate::cluster::{Cluster, Look};
 use crate::physics::engine::parts::Parts;
 
 use super::chassis::{Car, Wide};
+use super::files::{self, Contents, Product};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
     AIR_FILTER, BLOWER_MANIFOLD, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE,
@@ -17,13 +18,13 @@ use super::{Catalogue, DIVERTER, EXHAUST, INTERCOOLER, RADIATOR, Shared};
 use crate::chassis::{CarBuild, Chassis, Gearbox, GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
-    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs, damper_knobs,
-    engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
+    Size, SlotDef, TUNNEL, Trades, Trim, Variant, Wear, assemble, carburettor_knobs, chassis_knobs,
+    damper_knobs, engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
-use crate::wheels::Wheel;
+use crate::wheels::{TireSize, Wheel};
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
 /// (the crankshaft, with the connecting rods on it and the pistons on them, and the head
@@ -46,30 +47,73 @@ pub const CAR_SLOTS: [usize; 6] = [
     DIVERTER,
 ];
 
-/// `catalogue` with its part definitions and trims.
-pub(super) fn with_items(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
-    with_items_of(catalogue, cars, false)
-}
-
-/// `with_items`, with parts made for every entry of the catalogue's lists of hardware
-/// besides (`Factory::all`): for tests of what the physics does with hardware the factory
-/// doesn't fit (`catalogue::with_every_variant`).
-#[cfg(test)]
-pub(super) fn with_every_item(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
-    with_items_of(catalogue, cars, true)
-}
-
-fn with_items_of(catalogue: Catalogue, cars: &[Car], all: bool) -> Catalogue {
+/// `catalogue` with its part definitions (those of the products in `contents` among them),
+/// the stock cars and the engines sold whole. `all`: with parts made for every entry of the
+/// catalogue's lists of hardware besides, and tires in every size, for tests of what the
+/// physics does with hardware the factory doesn't fit (`catalogue::with_every_variant`).
+pub(super) fn with_items(
+    catalogue: Catalogue,
+    cars: &[Car],
+    contents: &Contents,
+    all: bool,
+) -> Result<Catalogue, String> {
     let mut catalogue = catalogue;
-    catalogue.defs = defs(&catalogue, cars, all);
+    catalogue.defs = defs(&catalogue, cars, contents, all);
+    // A product with the id of a part from the code.
+    for tire in &contents.tires {
+        if catalogue
+            .defs
+            .iter()
+            .filter(|def| def.id == tire.id)
+            .count()
+            > 1
+        {
+            return Err(format!("{}: there's another part {}", tire.file, tire.id));
+        }
+    }
     let shared: Shared = Arc::new(catalogue.clone());
     catalogue.trims = trims(&shared, cars);
-    catalogue.start = (catalogue.trims.iter())
-        .position(|trim| trim.id == super::chassis::START)
-        .expect("the start car's trim");
     catalogue.assemblies = engines(&catalogue);
-    catalogue.rehash();
-    catalogue
+    Ok(catalogue)
+}
+
+/// The part a tire's file makes: its rubber is the catalogue's compound `c`.
+fn tire(catalogue: &Catalogue, c: usize, product: &Product<files::Tire>, all: bool) -> Def {
+    let mut variants: Vec<Variant> = (product.variants.iter())
+        .map(|variant| Variant {
+            name: variant.name.clone().unwrap_or_default(),
+            size: Size::Tire(variant.size),
+            mass: variant.mass,
+            price: variant.price,
+        })
+        .collect();
+    if all {
+        let more = TireSize::all().filter(|size| product.variants.iter().all(|v| v.size != *size));
+        variants.extend(more.map(|size| Variant {
+            name: size.label(),
+            size: Size::Tire(size),
+            mass: None,
+            price: None,
+        }));
+    }
+    let maker = (catalogue.makers.iter()).position(|maker| maker.id == product.maker);
+    Def {
+        maker,
+        mounts: product.interfaces.clone(),
+        price: product.price,
+        variants,
+        ..Def::new(
+            &product.id,
+            &product.name,
+            Kind::Tire,
+            Does::Tire(c),
+            product.packed,
+            product.mass,
+        )
+    }
+    .wears(Wear::Tread)
+    .wears(Wear::Cords)
+    .knobs(tire_knobs())
 }
 
 /// Lower case with dashes, for ids: "Low compression" is "low-compression".
@@ -87,6 +131,9 @@ fn slug(name: &str) -> String {
 
 struct Def {
     id: String,
+    maker: Option<usize>,
+    price: u32,
+    variants: Vec<Variant>,
     name: String,
     kind: Kind,
     does: Does,
@@ -108,6 +155,9 @@ impl Def {
     fn new(id: &str, name: &str, kind: Kind, does: Does, size: [f32; 3], mass: f32) -> Self {
         Self {
             id: id.into(),
+            maker: None,
+            price: 0,
+            variants: Vec::new(),
             name: name.into(),
             kind,
             does,
@@ -176,13 +226,15 @@ impl Def {
     fn done(self) -> PartDef {
         PartDef {
             id: self.id,
+            maker: self.maker,
+            variants: self.variants,
             name: self.name,
             kind: self.kind,
             does: self.does,
             mounts: self.mounts,
             size: self.size,
             mass: self.mass,
-            price: 0,
+            price: self.price,
             painted: self.painted,
             absent: self.absent,
             wear: self.wear,
@@ -1206,7 +1258,7 @@ impl Factory {
 /// Every part there is: the factory's (what the trims and factory engines are built of,
 /// with engine mounts for swaps between the factory engines), and the universal sensors,
 /// gauges and the laptop.
-fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
+fn defs(catalogue: &Catalogue, cars: &[Car], contents: &Contents, all: bool) -> Vec<PartDef> {
     let factory = Factory::of(catalogue, cars, all);
     let mut defs = Vec::new();
     let mut add = |def: Def| defs.push(def.done());
@@ -1230,6 +1282,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
         if chassis.tunnel == Tunnel::Factory {
             shell = shell.provides(TUNNEL);
         }
+        shell.maker = (catalogue.makers.iter()).position(|maker| maker.id == car.maker);
         add(shell);
         front_defs(catalogue, car, &mut add);
         rear_defs(car, &catalogue.gearboxes, &mut add);
@@ -1647,24 +1700,8 @@ fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
         [0.5, 0.5, 0.22],
         10.0,
     ));
-    // Tires of the compounds the trims have.
-    for (c, compound) in catalogue.compounds.iter().enumerate() {
-        let fitted = (cars.iter().flat_map(|car| &car.trims))
-            .any(|spec| spec.wheels.iter().any(|wheel| wheel.compound == c));
-        if !fitted && !factory.all {
-            continue;
-        }
-        add(Def::new(
-            &format!("tire.{}", slug(&compound.name)),
-            &format!("{} tire", compound.name),
-            Kind::Tire,
-            Does::Tire(c),
-            [0.65, 0.65, 0.22],
-            8.0,
-        )
-        .wears(Wear::Tread)
-        .wears(Wear::Cords)
-        .knobs(tire_knobs()));
+    for (c, product) in contents.tires.iter().enumerate() {
+        add(tire(catalogue, c, product, all));
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
         if !factory.fits_gearbox(g) {

@@ -5,8 +5,9 @@
 use super::handling::cornering_heat_with;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
+use crate::catalogue::tire;
 use crate::maths;
-use crate::physics::tire::{BURST, RACE, STREET};
+use crate::physics::tire::BURST;
 use crate::terrain::Terrain;
 
 /// The Vireo as it leaves the factory on `compound` set to `pressure` (bar cold) all round.
@@ -46,20 +47,20 @@ fn hard_cornering(setup: CarSetup, share: f32, seconds: f32) -> (f32, Option<f32
 /// hotter than driving gets them.
 #[test]
 fn over_pressure_pops_a_normal_pressure_never() {
-    let (highest, popped, car) = hard_cornering(hatch(RACE, 3.5), 0.8, 400.0);
+    let (highest, popped, car) = hard_cornering(hatch(tire("race"), 3.5), 0.8, 400.0);
     println!("3.5 bar: {highest:.2} bar, popped at {popped:?} s");
     let at = popped.expect("pumped up hard and run hot, a tire pops");
     assert!(at > 60.0, "not at once: {at} s");
     assert!(highest > BURST - 0.05, "{highest}");
     assert!(car.corners.iter().any(|c| c.tread.popped()));
     crate::snapshot::assert_drives_on(&car, &Terrain::flat());
-    for compound in [STREET, RACE] {
+    for compound in [tire("street"), tire("race")] {
         let (highest, popped, _) = hard_cornering(hatch(compound, 2.5), 0.8, 300.0);
         println!("2.5 bar: {highest:.2} bar");
         assert!(popped.is_none() && highest < BURST - 0.8, "{highest}");
     }
     // Cooked far past anything driving does, a normal pressure stays under.
-    let setup = hatch(STREET, 2.5);
+    let setup = hatch(tire("street"), 2.5);
     let cooked = |carcass| crate::physics::tire::Tread {
         carcass,
         ..Default::default()
@@ -80,16 +81,23 @@ fn worn_through_pops() {
         }
     };
     // Driven hard round the circle from nearly worn through.
-    let car = cornering_heat_with(hatch(STREET, 2.2), 40.0, 0.85, 300.0, start, |t, car| {
-        for corner in &car.corners {
-            if corner.tread.wear.iter().any(|&w| w >= 1.0) {
-                worn = worn.or(Some(t));
+    let car = cornering_heat_with(
+        hatch(tire("street"), 2.2),
+        40.0,
+        0.85,
+        300.0,
+        start,
+        |t, car| {
+            for corner in &car.corners {
+                if corner.tread.wear.iter().any(|&w| w >= 1.0) {
+                    worn = worn.or(Some(t));
+                }
+                if corner.tread.popped() {
+                    popped = popped.or(Some(t));
+                }
             }
-            if corner.tread.popped() {
-                popped = popped.or(Some(t));
-            }
-        }
-    });
+        },
+    );
     println!("worn through at {worn:?} s, popped at {popped:?} s");
     let (worn, popped) = (worn.expect("worn through"), popped.expect("popped"));
     assert!(
@@ -164,7 +172,7 @@ fn a_flat_grips_between_a_tire_and_a_rim() {
 /// `flats` popped.
 fn coast(flats: &[usize]) -> (f32, f32) {
     let terrain = Terrain::flat();
-    let mut car = Car::standing(hatch(STREET, 2.2), &terrain);
+    let mut car = Car::standing(hatch(tire("street"), 2.2), &terrain);
     flat_at(&mut car, flats);
     car.drivetrain.gear = 0;
     car.rolling(20.0);

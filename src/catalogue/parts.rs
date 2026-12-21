@@ -1,12 +1,11 @@
-//! The built-in catalogue's engine parts and tire compounds.
+//! The built-in catalogue's engine parts.
 
-use super::{CENTRIFUGAL, EXHAUST, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
+use super::{CENTRIFUGAL, EXHAUST, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT};
 use crate::physics::engine::hardware::{Injectors, Intercooler};
 use crate::physics::engine::parts::{
     Change, Effect, Field, Needs, Part, Porting, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
 use crate::physics::engine::ports::Finish;
-use crate::physics::tire::{CLASSIC, COMPOUNDS, RACE, SPORT, STREET, TOURING};
 
 /// The engine's insides: the pistons (on the rods), the crankshaft (in the block), the
 /// connecting rods (on the crank) and the head gasket (on the block).
@@ -193,45 +192,6 @@ pub fn injectors_part(name: &str) -> usize {
     (injectors().iter())
         .position(|part| part.name == name)
         .unwrap_or(0)
-}
-
-pub fn compounds() -> Vec<TireCompound> {
-    let compound = |rubber: usize, name: &str, about: &str| TireCompound {
-        name: name.into(),
-        about: about.into(),
-        rubber: COMPOUNDS[rubber],
-    };
-    vec![
-        compound(
-            TOURING,
-            "Touring",
-            "Made to last and to roll easily: grips from cold and never overheats on the \
-             road, but has the least grip and lets go early",
-        ),
-        compound(
-            STREET,
-            "Street",
-            "Grips from cold and lasts, and lets go gently past the limit, but overheats \
-             when driven hard for long",
-        ),
-        compound(
-            SPORT,
-            "Sport",
-            "More grip and sharper, with a higher working temperature and faster wear",
-        ),
-        compound(
-            RACE,
-            "Race",
-            "The most grip once hot, little when cold; peaks early and drops off past \
-             it, and wears fast",
-        ),
-        compound(
-            CLASSIC,
-            "Classic",
-            "A sixties car's tire in today's sizes: a hard compound with little grip that \
-             lets go early and softly, easy to feel; lasts long",
-        ),
-    ]
 }
 
 fn part(name: &str, effects: &[Effect]) -> Part {

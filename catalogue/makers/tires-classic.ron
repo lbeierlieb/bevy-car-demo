@@ -1,0 +1,5 @@
+// Tires for old cars.
+(
+    name: "Oldenby",
+    kinds: [Supplier],
+)

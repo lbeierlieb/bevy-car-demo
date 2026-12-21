@@ -23,7 +23,7 @@
 //! instance of it (`db`).
 
 use crate::catalogue::Catalogue;
-use crate::items::{Item, Kind, Panel, Wear};
+use crate::items::{Item, Kind, Panel, PartDef, Wear};
 use crate::net::wire::{Reader, fields, listed, tagged};
 use crate::owned::{ParkedView, Source};
 use crate::shops::Shop;
@@ -359,14 +359,20 @@ pub fn wear_out(catalogue: &Catalogue, item: &mut Item, level: f32, dice: &mut D
     }
 }
 
-/// The sizes the catalogue's trims have of a kind of part (rims, tires): what a used part
-/// of that kind comes in.
-fn trim_sizes(catalogue: &Catalogue, kind: Kind) -> Vec<usize> {
-    let mut sizes: Vec<usize> = (catalogue.trims.iter())
+/// The variants of `made` (a rim or a tire) in sizes a stock car has.
+fn trim_sizes(catalogue: &Catalogue, made: &PartDef) -> Vec<usize> {
+    let fitted: Vec<&Item> = (catalogue.trims.iter())
         .flat_map(|trim| trim.car.all())
-        .filter(|item| item.def(catalogue).kind == kind)
-        .map(|item| item.variant)
+        .filter(|item| item.def(catalogue).kind == made.kind)
         .collect();
+    if made.kind == Kind::Tire {
+        let sizes: Vec<_> = (fitted.iter()).map(|item| item.tire(catalogue)).collect();
+        return (made.tires())
+            .filter(|(_, size)| sizes.contains(&Some(*size)))
+            .map(|(at, _)| at)
+            .collect();
+    }
+    let mut sizes: Vec<usize> = fitted.iter().map(|item| item.variant).collect();
     sizes.sort_unstable();
     sizes.dedup();
     sizes
@@ -380,12 +386,12 @@ fn made_up(catalogue: &Catalogue, def: usize, dice: &mut Dice) -> Item {
     let mut item = Item::new(catalogue, def, paint);
     item.variant = match made.kind {
         Kind::Rim | Kind::Tire => {
-            let sizes = trim_sizes(catalogue, made.kind);
+            let sizes = trim_sizes(catalogue, made);
             sizes.get(dice.below(sizes.len())).copied().unwrap_or(0)
         }
         Kind::AntiRollBar => {
             let chassis = crate::items::chassis_for(catalogue, made);
-            dice.below(made.variants(catalogue, chassis).max(1))
+            dice.below(made.variant_count(catalogue, chassis).max(1))
         }
         _ => 0,
     };

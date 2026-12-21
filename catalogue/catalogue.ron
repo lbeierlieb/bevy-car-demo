@@ -1,0 +1,4 @@
+// What's true of the whole catalogue. The start car is a trim, by its id.
+(
+    start: "vireo.1-6",
+)

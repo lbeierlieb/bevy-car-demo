@@ -1,0 +1,388 @@
+//! The catalogue's files: `catalogue/` in the repo, or the folder the server is given. RON,
+//! read only by the server (and the tests): the game gets the catalogue over the wire.
+//!
+//! - `catalogue.ron`: what's true of the whole catalogue (`Root`).
+//! - `makers/*.ron`: a company each (`super::Maker`).
+//! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
+//! - Every other `.ron` file, in whatever folders: a product (`Part`), its id its path
+//!   (`tire/street.ron` is `tire.street`) unless it states another. Files of other types are
+//!   left alone (models beside their parts, notes).
+//!
+//! The files are read in the order of their paths, so a catalogue is the same on every
+//! machine; no order means anything. An error names the file and what's wrong with it.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use super::Maker;
+use crate::physics::tire::Compound;
+use crate::wheels::TireSize;
+
+/// A file of the catalogue: its path in the folder (with `/` between folders), and its text.
+#[derive(Clone, Debug)]
+pub struct File {
+    pub path: String,
+    pub text: String,
+}
+
+const ROOT: &str = "catalogue.ron";
+const MAKERS: &str = "makers/";
+const INTERFACES: &str = "interfaces/";
+
+/// The `.ron` files in `dir` and its folders, in the order of their paths.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read(dir: &std::path::Path) -> Result<Vec<File>, String> {
+    fn walk(dir: &std::path::Path, at: &str, files: &mut Vec<File>) -> Result<(), String> {
+        let fail = |path: &std::path::Path, e| format!("{}: {e}", path.display());
+        for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e))? {
+            let path = entry.map_err(|e| fail(dir, e))?.path();
+            let name = (path.file_name().and_then(|name| name.to_str()))
+                .ok_or_else(|| format!("{}: not a UTF-8 name", path.display()))?;
+            if name.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                walk(&path, &format!("{at}{name}/"), files)?;
+            } else if name.ends_with(".ron") {
+                files.push(File {
+                    path: format!("{at}{name}"),
+                    text: std::fs::read_to_string(&path).map_err(|e| fail(&path, e))?,
+                });
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    walk(dir, "", &mut files)?;
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// `catalogue.ron`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Root {
+    /// The trim (its id) a player starts with.
+    start: String,
+}
+
+/// A name parts meet at (a bolt pattern, a flange…), and what it is. Two parts go together
+/// where both name the same one. A name that isn't declared is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Interface {
+    name: String,
+    is: Meets,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub enum Meets {
+    /// A rim's bead seats and a tire's beads, of this diameter (inches).
+    Bead { diameter: u8 },
+    /// Only its name: made for each other (a car's door hinges, an engine family's head).
+    Pattern,
+}
+
+/// A product's file: what kind of part it is, in the one envelope all kinds share.
+#[derive(Deserialize)]
+enum Part {
+    Tire(Product<Tire>),
+}
+
+/// The envelope: what a file says of a product of any kind.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    bound(deserialize = "K: Deserialize<'de>, K::Size: Deserialize<'de>")
+)]
+pub struct Product<K: Sort> {
+    /// The file it's from (its path in the catalogue's folder), for errors.
+    #[serde(skip)]
+    pub file: String,
+    /// Its id, where it isn't the file's path's (a file moved keeps its items so).
+    #[serde(default)]
+    pub id: String,
+    /// The company that makes it (its id: `makers/<id>.ron`).
+    pub maker: String,
+    /// What it's called, for people.
+    pub name: String,
+    /// The box it's packed in: length, width, height (m).
+    pub packed: [f32; 3],
+    /// What it weighs in a trunk (kg) and costs (cents), unless a variant says otherwise.
+    pub mass: f32,
+    #[serde(default)]
+    pub price: u32,
+    /// The interfaces it goes on (any one of them; none: any place for its kind).
+    #[serde(default)]
+    pub interfaces: Vec<String>,
+    /// Its own geometry, if it has any yet.
+    #[serde(default)]
+    pub geometry: Option<Geometry>,
+    /// What its kind of part says of itself.
+    pub data: K,
+    /// The sizes and versions it's sold in.
+    pub variants: Vec<Variant<K::Size>>,
+}
+
+/// One buyable size or version of a product: only what makes it itself.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variant<S> {
+    /// What it's called and saved by; none: as sizes of its kind are written (`Sort::name`).
+    #[serde(default)]
+    pub name: Option<String>,
+    pub size: S,
+    /// Its own mass (kg) and price (cents), where they aren't the product's.
+    #[serde(default)]
+    pub mass: Option<f32>,
+    #[serde(default)]
+    pub price: Option<u32>,
+}
+
+/// A part's geometry in its own frame (x right, y up, z back, m): where it connects. A part
+/// may have any number of points (a Y-pipe's two inlets and an outlet).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Geometry {
+    pub points: Vec<Point>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Point {
+    pub name: String,
+    pub at: [f32; 3],
+    /// The interface it offers there.
+    pub interface: String,
+}
+
+/// A kind of part's own block in a product's file, and the size its variants have.
+pub trait Sort {
+    type Size;
+    /// How such a size is written, if there's a usual way.
+    fn name(size: &Self::Size) -> Option<String>;
+    /// The interface a part has by its size: its name, and what it must be declared as.
+    fn interface(size: &Self::Size) -> Option<(String, Meets)>;
+    /// What's wrong with the block, if anything.
+    fn wrong(&self) -> Option<String>;
+    /// What's wrong with a size, if anything.
+    fn wrong_size(size: &Self::Size) -> Option<String>;
+}
+
+/// A tire: its compound (each tire has its own), in sizes that go on rims of their diameter
+/// (`bead.<inches>`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tire {
+    /// The compound's short name, for a wheel's label ("205/55 R16 street").
+    pub compound: String,
+    pub about: String,
+    pub rubber: Compound,
+}
+
+impl Sort for Tire {
+    type Size = TireSize;
+
+    fn name(size: &TireSize) -> Option<String> {
+        Some(size.label())
+    }
+
+    fn interface(size: &TireSize) -> Option<(String, Meets)> {
+        let diameter = size.rim;
+        Some((format!("bead.{diameter}"), Meets::Bead { diameter }))
+    }
+
+    fn wrong(&self) -> Option<String> {
+        let r = &self.rubber;
+        let figures = [
+            r.grip,
+            r.peak_angle,
+            r.peak_ratio,
+            r.c_lat,
+            r.c_long,
+            r.best,
+            r.cold,
+            r.overheat,
+            r.life,
+            r.rolling,
+            r.wet,
+        ];
+        (figures.iter().any(|x| !x.is_finite() || *x <= 0.0))
+            .then(|| "every figure of a rubber is above 0".into())
+    }
+
+    fn wrong_size(size: &TireSize) -> Option<String> {
+        let fine = (100..=400).contains(&size.width)
+            && (20..=90).contains(&size.aspect)
+            && (10..=24).contains(&size.rim);
+        (!fine).then(|| format!("{} isn't a tire's size", size.label()))
+    }
+}
+
+/// What the files say, checked as far as they can be on their own: every name of a maker
+/// or an interface is declared, every id and every product's variants are there once.
+#[derive(Clone, Debug, Default)]
+pub struct Contents {
+    /// The trim (its id) a player starts with.
+    pub start: String,
+    pub makers: Vec<Maker>,
+    pub tires: Vec<Product<Tire>>,
+}
+
+/// What `files` say.
+pub fn parse(files: &[File]) -> Result<Contents, String> {
+    let mut contents = Contents::default();
+    let mut start = None;
+    let mut interfaces = BTreeMap::new();
+    let mut parts = Vec::new();
+    for file in files {
+        let at = |why: String| format!("{}: {why}", file.path);
+        if file.path == ROOT {
+            start = Some(ron_of::<Root>(file)?.start);
+        } else if let Some(name) = file.path.strip_prefix(MAKERS) {
+            let maker = Maker {
+                id: id_of(name).map_err(at)?,
+                ..ron_of(file)?
+            };
+            if maker.kinds.is_empty() {
+                return Err(at("a maker makes something (`kinds`)".into()));
+            }
+            contents.makers.push(maker);
+        } else if file.path.starts_with(INTERFACES) {
+            for Interface { name, is } in ron_of::<Vec<Interface>>(file)? {
+                if interfaces.insert(name.clone(), is).is_some() {
+                    return Err(at(format!("the interface {name} is declared twice")));
+                }
+            }
+        } else {
+            parts.push((file, ron_of::<Part>(file)?));
+        }
+    }
+    contents.start = start.ok_or_else(|| format!("no {ROOT}"))?;
+    let known = Known {
+        makers: &contents.makers,
+        interfaces: &interfaces,
+    };
+    let mut ids = BTreeMap::new();
+    for (file, part) in parts {
+        let id = match part {
+            Part::Tire(tire) => {
+                let tire = known.product(file, tire)?;
+                let id = tire.id.clone();
+                contents.tires.push(tire);
+                id
+            }
+        };
+        if let Some(other) = ids.insert(id, &file.path) {
+            return Err(format!("{}: the same id as {other}", file.path));
+        }
+    }
+    Ok(contents)
+}
+
+/// The names declared, that a product may use.
+struct Known<'a> {
+    makers: &'a [Maker],
+    interfaces: &'a BTreeMap<String, Meets>,
+}
+
+impl Known<'_> {
+    /// `product` from `file`, its id and its variants' names settled, if it's sound.
+    fn product<K: Sort>(&self, file: &File, product: Product<K>) -> Result<Product<K>, String> {
+        let at = |why: String| format!("{}: {why}", file.path);
+        let mut product = product;
+        product.file = file.path.clone();
+        if product.id.is_empty() {
+            product.id = id_of(&file.path).map_err(at)?;
+        } else if !fine_id(&product.id) {
+            return Err(at(format!("{:?} is no id ({ID})", product.id)));
+        }
+        if !self.makers.iter().any(|maker| maker.id == product.maker) {
+            return Err(at(format!("there's no maker {:?}", product.maker)));
+        }
+        let points = (product.geometry.iter()).flat_map(|geometry| &geometry.points);
+        for name in (product.interfaces.iter()).chain(points.clone().map(|point| &point.interface))
+        {
+            if !self.interfaces.contains_key(name) {
+                return Err(at(format!("the interface {name:?} isn't declared")));
+            }
+        }
+        let mut names = Vec::new();
+        for point in points {
+            if names.contains(&&point.name) || !point.at.iter().all(|x| x.is_finite()) {
+                return Err(at(format!(
+                    "the point {:?} is there twice, or nowhere",
+                    point.name
+                )));
+            }
+            names.push(&point.name);
+        }
+        if let Some(why) = product.data.wrong() {
+            return Err(at(why));
+        }
+        let weighs = |mass: f32| mass.is_finite() && mass >= 0.0;
+        if !weighs(product.mass) || !(product.packed.iter()).all(|x| x.is_finite() && *x > 0.0) {
+            return Err(at("a part has a size and a mass".into()));
+        }
+        if product.variants.is_empty() {
+            return Err(at("a product comes in one variant at least".into()));
+        }
+        let mut names: Vec<String> = Vec::new();
+        for variant in &mut product.variants {
+            let name = (variant.name.take().or_else(|| K::name(&variant.size)))
+                .ok_or_else(|| at("a variant has no name".into()))?;
+            if names.contains(&name) {
+                return Err(at(format!("the variant {name} is there twice")));
+            }
+            if let Some(why) = K::wrong_size(&variant.size) {
+                return Err(at(why));
+            }
+            if variant.mass.is_some_and(|mass| !weighs(mass)) {
+                return Err(at(format!("the variant {name} has no mass")));
+            }
+            if let Some((interface, meets)) = K::interface(&variant.size)
+                && self.interfaces.get(&interface) != Some(&meets)
+            {
+                return Err(at(format!(
+                    "the variant {name} needs the interface {interface:?}, declared as {meets:?}"
+                )));
+            }
+            variant.name = Some(name.clone());
+            names.push(name);
+        }
+        Ok(product)
+    }
+}
+
+/// What an id is made of.
+const ID: &str = "lower case letters, digits, dashes, and dots between its words";
+
+fn fine_id(id: &str) -> bool {
+    id.split('.').all(|word| {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    })
+}
+
+/// The id a file's path makes: `tire/street.ron` is `tire.street`.
+fn id_of(path: &str) -> Result<String, String> {
+    let id = path.trim_end_matches(".ron").replace('/', ".");
+    if fine_id(&id) {
+        Ok(id)
+    } else {
+        Err(format!("the path makes no id ({ID})"))
+    }
+}
+
+/// What `file` holds, or where it doesn't.
+fn ron_of<T: for<'de> Deserialize<'de>>(file: &File) -> Result<T, String> {
+    use ron::extensions::Extensions;
+    // `Tire(maker: …)` for a product, and an override's value without `Some`.
+    ron::Options::default()
+        .with_default_extension(Extensions::UNWRAP_VARIANT_NEWTYPES | Extensions::IMPLICIT_SOME)
+        .from_str(&file.text)
+        .map_err(|e| format!("{}:{e}", file.path))
+}

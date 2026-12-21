@@ -7,10 +7,11 @@
 //! entries in it by their place, which is also how they go over the network: both ends
 //! have the same catalogue.
 //!
-//! The catalogue made with the game is `builtin`: the server's, unless it's given another
-//! (see `chassis`, `engines` and `parts` for its entries). It isn't in the web build: a
-//! browser only ever joins a server, so it has no use for it, and leaving it out shows
-//! that the game's code needs no catalogue of its own.
+//! The server reads it from files (`load`: the repo's `catalogue/`, or the folder it's
+//! given) and, for what isn't moved there yet, from the code (`chassis`, `engines`,
+//! `parts`, `items`). None of that is in the packaged game or the web build: they only ever
+//! join a server, so they have no use for it, and leaving it out shows that the game's
+//! code needs no catalogue of its own.
 
 use std::sync::Arc;
 
@@ -24,7 +25,11 @@ mod chassis;
 #[cfg(any(test, server))]
 mod engines;
 #[cfg(any(test, server))]
+mod files;
+#[cfg(any(test, server))]
 pub mod items;
+#[cfg(any(test, server))]
+mod load;
 #[cfg(any(test, server))]
 pub mod models;
 /// None on the web, which has no built-in catalogue (its server serves no models).
@@ -43,6 +48,9 @@ mod fixtures;
 #[cfg(any(test, server))]
 mod parts;
 mod wire;
+
+#[cfg(server)]
+pub use load::{load, message};
 
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
@@ -71,8 +79,10 @@ pub const CENTRIFUGAL: &str = "Centrifugal supercharger";
 /// A catalogue shared by the cars built from it.
 pub type Shared = Arc<Catalogue>;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Catalogue {
+    /// The companies that make the cars and parts.
+    pub makers: Vec<Maker>,
     pub chassis: Vec<Chassis>,
     pub gearboxes: Vec<Gearbox>,
     pub clutches: Vec<Clutch>,
@@ -145,47 +155,55 @@ pub struct Paint {
     pub shop: bool,
 }
 
-/// A tire compound as it's offered, and its rubber.
+/// A company that makes cars or parts: its id, neutral (`cars-everyday`), and its name,
+/// made up.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct Maker {
+    /// The file's name (`makers/<id>.ron`).
+    #[cfg_attr(any(test, server), serde(skip))]
+    pub id: String,
+    pub name: String,
+    pub kinds: Vec<MakerKind>,
+    /// How dear its things are, from 1 to 5, if that's said.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub price_level: Option<u8>,
+    /// Where it's from (made up), if that's said.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub origin: Option<String>,
+}
+
+/// What a maker does: one or several of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum MakerKind {
+    /// Whole cars.
+    Cars,
+    /// Parts the car makers fit.
+    Supplier,
+    /// Parts people buy for their cars.
+    Aftermarket,
+}
+
+impl MakerKind {
+    pub const ALL: [MakerKind; 3] = [MakerKind::Cars, MakerKind::Supplier, MakerKind::Aftermarket];
+}
+
+/// A tire's compound as it's offered, and its rubber: each tire product has its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TireCompound {
+    /// The tire's (`tire.street`).
+    pub id: String,
     pub name: String,
     pub about: String,
     pub rubber: Compound,
 }
 
 impl Catalogue {
-    /// A catalogue of these entries.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        chassis: Vec<Chassis>,
-        gearboxes: Vec<Gearbox>,
-        clutches: Vec<Clutch>,
-        suspensions: Vec<Suspension>,
-        paints: Vec<Paint>,
-        compounds: Vec<TireCompound>,
-        families: Vec<Family>,
-        slots: Vec<Slot>,
-    ) -> Self {
-        let mut catalogue = Self {
-            chassis,
-            gearboxes,
-            clutches,
-            suspensions,
-            paints,
-            compounds,
-            families,
-            slots,
-            start: 0,
-            ecus: Vec::new(),
-            defs: Vec::new(),
-            trims: Vec::new(),
-            assemblies: Vec::new(),
-            fingerprint: 0,
-        };
-        catalogue.rehash();
-        catalogue
-    }
-
     /// Works the fingerprint out again, after a change.
     pub fn rehash(&mut self) {
         self.fingerprint = self.hash();
@@ -194,7 +212,8 @@ impl Catalogue {
     /// FNV-1a over everything in it.
     fn hash(&self) -> u64 {
         let text = format!(
-            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
+            self.makers,
             self.chassis,
             self.gearboxes,
             self.clutches,
@@ -270,48 +289,33 @@ impl std::fmt::Debug for Catalogue {
     }
 }
 
-/// The catalogue made with the game.
-#[cfg(any(test, server))]
+/// The repo's catalogue (`catalogue/`), read once for all the tests.
+#[cfg(test)]
 pub fn builtin() -> Shared {
     use std::sync::LazyLock;
-    static BUILTIN: LazyLock<Shared> = LazyLock::new(|| {
-        let cars = chassis::cars();
-        Arc::new(items::with_items(builtin_parts(&cars), &cars))
-    });
+    static BUILTIN: LazyLock<Shared> = LazyLock::new(|| Arc::new(load::repo()));
     BUILTIN.clone()
 }
 
-/// The built-in catalogue before its items: its engines' presets fitting their factory
-/// ECUs.
-#[cfg(any(test, server))]
-fn builtin_parts(cars: &[chassis::Car]) -> Catalogue {
-    let mut catalogue = Catalogue::new(
-        cars.iter().map(|car| car.chassis.clone()).collect(),
-        chassis::gearboxes(),
-        chassis::clutches(),
-        chassis::suspensions(),
-        chassis::paints(),
-        parts::compounds(),
-        engines::families(),
-        parts::slots(),
-    );
-    catalogue.ecus = engines::ecus(&mut catalogue);
-    catalogue.rehash();
-    catalogue
-}
-
 /// The built-in catalogue with parts made for every entry of its lists of hardware
-/// (springs, dampers, tires, brakes, gearboxes, clutches, ECUs, engine parts, manifolds)
-/// besides the factory's, as the parts are made for those (`items::with_every_item`):
-/// for tests of what the physics does with hardware the factory doesn't fit.
+/// (springs, dampers, brakes, gearboxes, clutches, ECUs, engine parts, manifolds) besides
+/// the factory's, tires in every size, and the parts in `testdata/parts`: for tests of
+/// what the physics does with hardware the factory doesn't fit.
 #[cfg(test)]
 pub fn with_every_variant() -> Shared {
     use std::sync::LazyLock;
-    static EVERY: LazyLock<Shared> = LazyLock::new(|| {
-        let cars = chassis::cars();
-        Arc::new(items::with_every_item(builtin_parts(&cars), &cars))
-    });
+    static EVERY: LazyLock<Shared> = LazyLock::new(|| Arc::new(load::repo_with_every_variant()));
     EVERY.clone()
+}
+
+/// The place in the catalogue's `compounds` of the tire `tire.<name>` (`builtin`'s, and
+/// `with_every_variant`'s, which has the touring tire besides): for tests of the physics.
+#[cfg(test)]
+pub fn tire(name: &str) -> usize {
+    let id = format!("tire.{name}");
+    (with_every_variant().compounds.iter())
+        .position(|compound| compound.id == id)
+        .unwrap_or_else(|| panic!("no {id}"))
 }
 
 /// The built-in catalogue with `parts` added (made for tests: `items::test_part`).

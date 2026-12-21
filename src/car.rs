@@ -746,7 +746,7 @@ impl CarSetup {
 
     /// A chassis of the built-in catalogue as it leaves the factory, with the factory's
     /// engine `option` for it.
-    #[cfg(any(test, server))]
+    #[cfg(test)]
     pub fn factory(chassis: usize, option: usize) -> Self {
         Self::factory_in(&crate::catalogue::builtin(), chassis, option)
     }

@@ -93,6 +93,7 @@ pub fn connect(address: &str) -> Box<dyn link::Link> {
 pub fn server_app(
     server: Server,
     terrain: crate::terrain::Terrain,
+    catalogue: crate::catalogue::Shared,
     cars: usize,
     log: bool,
 ) -> bevy::app::App {
@@ -107,6 +108,7 @@ pub fn server_app(
     }
     // The map goes in first, so `TerrainPlugin` doesn't put in an empty one.
     app.insert_resource(terrain)
+        .insert_resource(crate::catalogue::Current(catalogue))
         .add_plugins((
             crate::WorldPlugin,
             crate::traffic::TrafficPlugin,
@@ -132,6 +134,11 @@ pub fn run_server(mut app: bevy::app::App) -> bevy::app::AppExit {
     }
     app.run()
 }
+
+/// The longest message either side takes off the stream (bytes); a longer one ends the
+/// connection. The catalogue is the longest there is, so it's held to this as it's loaded
+/// (`catalogue::load`).
+pub const MAX_MESSAGE: usize = 1 << 20;
 
 /// How often the server sends the cars' states to the players (per second, at the most:
 /// `RATES` by distance).

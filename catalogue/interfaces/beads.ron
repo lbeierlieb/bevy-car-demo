@@ -1,0 +1,11 @@
+// Rims' bead seats and tires' beads, by the rim's diameter (inches).
+[
+    (name: "bead.13", is: Bead(diameter: 13)),
+    (name: "bead.14", is: Bead(diameter: 14)),
+    (name: "bead.15", is: Bead(diameter: 15)),
+    (name: "bead.16", is: Bead(diameter: 16)),
+    (name: "bead.17", is: Bead(diameter: 17)),
+    (name: "bead.18", is: Bead(diameter: 18)),
+    (name: "bead.19", is: Bead(diameter: 19)),
+    (name: "bead.20", is: Bead(diameter: 20)),
+]

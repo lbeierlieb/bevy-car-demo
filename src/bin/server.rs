@@ -17,7 +17,10 @@
 //! seed each start) or one state held (`clear`, `cloudy`, `overcast`, `fog`, `drizzle`,
 //! `rain`, `heavy-rain`; see `crate::weather`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else in the source tree
-//! it was built from); the shops, events and spawn are on that map. `--map-url` is where
+//! it was built from); the shops, events and spawn are on that map. `--catalogue` is the
+//! folder with the cars' and parts' files (without it, the packaged server's own
+//! `share/car-sim/catalogue`, else `catalogue/` in the working directory or the source
+//! tree); a mistake in one stops the start, saying which. `--map-url` is where
 //! the game (which has no map of its own) fetches the map's split files
 //! from over HTTP (`split DIR`'s folder served as they are, the fingerprint's folder under
 //! that URL: `URL/<fingerprint>-<version>/layer.bin`; see `net::map_stream`): absolute
@@ -58,7 +61,7 @@ const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--travel travel.cfg]\n       \
     [--ai-cars 24] [--day-minutes 120] [--day-start 9:00] [--weather cycle|clear|fog|rain|…]\n       \
-    [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
+    [--catalogue DIR] [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off] [--alone alone.db]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
     server [--map map.terrain] split DIR";
@@ -118,6 +121,13 @@ fn main() {
         },
         (None, None) => None,
     };
+    let catalogue = match catalogue::load(options.catalogue.as_deref()) {
+        Ok(catalogue) => catalogue,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
     let listener = match QuicListener::bind(options.port, certificate) {
         Ok(listener) => listener,
         Err(e) => {
@@ -145,6 +155,7 @@ fn main() {
             .with_weather(options.weather)
             .with_map_url(options.map_url),
         options.terrain.expect("parsed with the map"),
+        catalogue.clone(),
         options.traffic,
         true,
     );
@@ -160,6 +171,12 @@ fn main() {
              native game joins, with CAR_SIM_INSECURE=1"
         );
     }
+    info!(
+        "The catalogue: {} cars, {} parts, {} bytes to send",
+        catalogue.trims.len(),
+        catalogue.defs.len(),
+        catalogue::message(&catalogue).len()
+    );
     info!("Listening on UDP port {}", options.port);
     net::run_server(app);
 }
@@ -183,6 +200,8 @@ struct Options {
     spawn: car_sim::terrain::Spawn,
     /// The map (always there once parsed).
     terrain: Option<car_sim::terrain::Terrain>,
+    /// The folder of the cars' and parts' files (none: `catalogue::load`'s own).
+    catalogue: Option<std::path::PathBuf>,
     /// Where the game fetches the map's split files (empty: none).
     map_url: String,
     telegram_token_file: Option<std::path::PathBuf>,
@@ -213,6 +232,7 @@ impl Options {
             weather: Default::default(),
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
+            catalogue: None,
             map_url: String::new(),
             telegram_token_file: None,
             telegram_chat_file: None,
@@ -264,6 +284,10 @@ impl Options {
                     let text = args.next().ok_or("--weather needs cycle or a state")?;
                     options.weather = car_sim::weather::Source::parse(&text)
                         .map_err(|e| format!("--weather: {e}"))?;
+                }
+                "--catalogue" => {
+                    options.catalogue =
+                        Some(args.next().ok_or("--catalogue needs a folder")?.into())
                 }
                 "--map" => map = Some(args.next().ok_or("--map needs a file")?.into()),
                 "--map-url" => {

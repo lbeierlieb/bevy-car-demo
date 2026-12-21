@@ -1,0 +1,5 @@
+// The formula car's constructor.
+(
+    name: "Skelbray",
+    kinds: [Cars],
+)

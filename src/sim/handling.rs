@@ -602,11 +602,11 @@ pub(super) fn cornering_heat_with(
 #[test]
 fn tires_are_sized_for_their_cars() {
     // A heavier hatch runs its tires hotter at the same share of its grip, wider ones less.
-    use crate::physics::tire::STREET;
+    use crate::catalogue::tire;
     let catalogue = crate::catalogue::builtin_changed(|c| c.chassis[0].mass += 450.0);
     let hottest = |wide: bool| {
         let factory = CarSetup::factory_in(&catalogue, 0, 0);
-        let mut build = factory.build.clone().on_compound(STREET);
+        let mut build = factory.build.clone().on_compound(tire("street"));
         if wide {
             let wheel = crate::wheels::Wheel {
                 rim: crate::wheels::Rim {
@@ -618,7 +618,7 @@ fn tires_are_sized_for_their_cars() {
                     aspect: 40,
                     rim: 17,
                 },
-                compound: STREET,
+                compound: tire("street"),
             };
             build.wheels = [wheel; 2];
         }
@@ -2228,8 +2228,8 @@ fn drift_variant(change: &dyn Fn(&mut crate::chassis::CarBuild)) -> CarSetup {
 fn drift_setups() {
     use super::Air;
     use super::aero::{circling, gear_for, grip_at, throttle_step};
+    use crate::catalogue::tire;
     use crate::chassis::CarBuild;
-    use crate::physics::tire::{RACE, SPORT, STREET};
     type Change = Box<dyn Fn(&mut CarBuild) + Send + Sync>;
     let tires = |f: usize, r: usize| -> Change {
         Box::new(move |b: &mut CarBuild| {
@@ -2270,10 +2270,10 @@ fn drift_setups() {
         ("plates cam -6.6 caster +1", plated(-6.6, 1.0)),
         ("plates cam -6.6 caster +3", plated(-6.6, 3.0)),
         ("plates cam -4.5 caster +3", plated(-4.5, 3.0)),
-        ("tires sport/street", tires(SPORT, STREET)),
-        ("tires street/street", tires(STREET, STREET)),
-        ("tires race/sport", tires(RACE, SPORT)),
-        ("tires race/race", tires(RACE, RACE)),
+        ("tires sport/street", tires(tire("sport"), tire("street"))),
+        ("tires street/street", tires(tire("street"), tire("street"))),
+        ("tires race/sport", tires(tire("race"), tire("sport"))),
+        ("tires race/race", tires(tire("race"), tire("race"))),
         ("sport kit cam -2.6/-1.8", sport(-2.6, -1.8, [0.0, 0.25])),
         ("sport kit cam -1.6/-0.8", sport(-1.6, -0.8, [0.0, 0.25])),
         ("track kit as aligned", track(-2.6, -2.8, [0.0, 0.25])),

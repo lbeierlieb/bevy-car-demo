@@ -2,14 +2,14 @@
 //! checks that it holds together (every place it refers to is in it, every list that must
 //! have something does), so a car built from it can't index out of it.
 
-use super::{Catalogue, Clutch, EcuDef, Paint, Suspension, TireCompound};
+use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, Suspension, TireCompound};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::cluster::{Cluster, Dials, Look};
 use crate::items::{
-    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades,
-    Trim, Wear,
+    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
+    Trades, Trim, Variant, Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
@@ -155,7 +155,9 @@ fields!(Compound {
     rolling,
     wet,
 });
-fields!(TireCompound { name as LongText, about as LongText, rubber });
+listed!(MakerKind, MakerKind::ALL);
+fields!(Maker { id as LongText, name as LongText, kinds, price_level, origin });
+fields!(TireCompound { id as LongText, name as LongText, about as LongText, rubber });
 fields!(Chassis {
     name as LongText,
     class as LongText,
@@ -684,9 +686,17 @@ impl Wire for Trades {
         Some(Trades(r.get()?))
     }
 }
+tagged!(Size {
+    0 => Tire(size),
+});
+fields!(Variant { name as LongText, size, mass, price } check |v| {
+    v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
+});
 fields!(PartDef {
     id as LongText,
+    maker,
     name as LongText,
+    variants,
     kind,
     does,
     mounts,
@@ -803,12 +813,17 @@ impl Item {
             });
         let needs = !(whole && def.kind == Kind::Chassis)
             || crate::items::unmet_need(catalogue, self).is_none();
-        knobs && paint && slots && needs && self.variant < def.variants(catalogue, chassis).max(1)
+        knobs
+            && paint
+            && slots
+            && needs
+            && self.variant < def.variant_count(catalogue, chassis).max(1)
     }
 }
 
 impl Wire for Catalogue {
     fn put(&self, out: &mut Vec<u8>) {
+        self.makers.put(out);
         self.chassis.put(out);
         self.gearboxes.put(out);
         self.clutches.put(out);
@@ -824,21 +839,23 @@ impl Wire for Catalogue {
         self.assemblies.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        let mut catalogue = Catalogue::new(
-            r.get()?,
-            r.get()?,
-            r.get()?,
-            r.get()?,
-            r.get()?,
-            r.get()?,
-            r.get()?,
-            r.get()?,
-        );
-        catalogue.start = r.get()?;
-        catalogue.ecus = r.get()?;
-        catalogue.defs = r.get()?;
-        catalogue.trims = r.get()?;
-        catalogue.assemblies = r.get()?;
+        let mut catalogue = Catalogue {
+            makers: r.get()?,
+            chassis: r.get()?,
+            gearboxes: r.get()?,
+            clutches: r.get()?,
+            suspensions: r.get()?,
+            paints: r.get()?,
+            compounds: r.get()?,
+            families: r.get()?,
+            slots: r.get()?,
+            start: r.get()?,
+            ecus: r.get()?,
+            defs: r.get()?,
+            trims: r.get()?,
+            assemblies: r.get()?,
+            ..Self::default()
+        };
         catalogue.rehash();
         catalogue.holds_together().then_some(catalogue)
     }
@@ -919,8 +936,14 @@ impl Catalogue {
             Kind::EnginePart(slot) => *slot < self.slots.len(),
             _ => true,
         };
+        let sizes = |def: &PartDef| match def.does {
+            Does::Tire(_) => def.tires().count() == def.variants.len() && !def.variants.is_empty(),
+            _ => def.variants.is_empty(),
+        };
         let def = |def: &PartDef| {
             does(def)
+                && sizes(def)
+                && def.maker.is_none_or(|maker| maker < self.makers.len())
                 && kind(&def.kind)
                 && def.slots.iter().all(|slot| kind(&slot.kind))
                 && def

@@ -1,0 +1,5 @@
+// The small roadster.
+(
+    name: "Penhallam",
+    kinds: [Cars],
+)

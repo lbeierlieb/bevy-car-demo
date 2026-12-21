@@ -39,7 +39,7 @@ use crate::physics::engine::ecu::Ecu;
 use crate::physics::fuel::Fuel;
 use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
-use crate::wheels::{Rim, TireSize};
+use crate::wheels::Rim;
 
 /// The format's version.
 const VERSION: u32 = 5;
@@ -404,12 +404,20 @@ impl Parts {
             return Ok(());
         };
         let made = &catalogue.defs[def];
+        // A size not made any more goes as a part does; a place in a list of the code's
+        // that isn't one is the first.
+        let size = variant_of(made, variant);
+        if size.is_none() && !made.variants.is_empty() {
+            bevy::log::warn!("A saved part {id} isn't made in {variant} any more");
+            self.stack.push(read);
+            return Ok(());
+        }
         let mut item = Item::new(catalogue, def, 0);
         item.paint = made.painted.then(|| {
             (catalogue.paints.iter().position(|p| p.name == *paint))
                 .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
         });
-        item.variant = variant_of(made, variant).unwrap_or(0);
+        item.variant = size.unwrap_or(0);
         for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
             if name == EMPTY {
                 read.empty.push(value.to_string());
@@ -615,20 +623,25 @@ fn fill_slots_in(
     }
 }
 
-/// What a size is saved as: rims' and tires' labels (their lists may grow), else its place.
+/// What a size is saved as: a variant's name, a rim's label (their lists may grow), else
+/// its place.
 fn variant_text(def: &crate::items::PartDef, variant: usize) -> String {
+    if let Some(variant) = def.variants.get(variant) {
+        return variant.name.clone();
+    }
     match def.does {
         Does::Rim => Rim::all().nth(variant).map(|rim| rim.label()),
-        Does::Tire(_) => TireSize::all().nth(variant).map(|size| size.label()),
         _ => None,
     }
     .unwrap_or_else(|| variant.to_string())
 }
 
 fn variant_of(def: &crate::items::PartDef, text: &str) -> Option<usize> {
+    if !def.variants.is_empty() {
+        return def.variants.iter().position(|variant| variant.name == text);
+    }
     match def.does {
         Does::Rim => Rim::all().position(|rim| rim.label() == text),
-        Does::Tire(_) => TireSize::all().position(|size| size.label() == text),
         _ => text.parse().ok(),
     }
 }
@@ -1120,5 +1133,11 @@ mod tests {
         let gone = text.replacen(&format!("\t{id}\t"), "\twheel.gone\t", 1);
         assert_ne!(gone, text);
         assert!(read_items(&catalogue, &gone).is_empty());
+        // A tire of a size not made any more goes alone, its rim stays.
+        let size = wheel.find(&catalogue, Kind::Tire).unwrap().tire(&catalogue);
+        let gone = text.replacen(&size.unwrap().label(), "95/90 R9", 1);
+        let read = read_items(&catalogue, &gone);
+        assert!(read[0].find(&catalogue, Kind::Tire).is_none());
+        assert!(read[0].find(&catalogue, Kind::Rim).is_some());
     }
 }

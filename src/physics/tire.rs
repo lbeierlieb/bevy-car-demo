@@ -134,6 +134,11 @@ pub const RIM_GRIP: f32 = 0.3;
 
 /// A tire's rubber and construction.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Compound {
     /// Grip at its best temperature, relative to the chassis' street tires.
     pub grip: f32,
@@ -178,84 +183,6 @@ impl Compound {
     }
 }
 
-/// The built-in catalogue's rubbers by their place in `COMPOUNDS` (see `catalogue`).
-pub const TOURING: usize = 0;
-pub const STREET: usize = 1;
-pub const SPORT: usize = 2;
-pub const RACE: usize = 3;
-pub const CLASSIC: usize = 4;
-
-/// The rubber of the built-in catalogue's compounds (named there), by their place.
-pub const COMPOUNDS: [Compound; 5] = [
-    Compound {
-        grip: 0.9,
-        peak_angle: 0.2,
-        peak_ratio: 0.13,
-        c_lat: 1.3,
-        c_long: 1.45,
-        best: 55.0,
-        cold: 0.95,
-        overheat: 35.0,
-        life: 100e6,
-        rolling: 0.8,
-        wet: 1.05,
-    },
-    Compound {
-        grip: 1.0,
-        peak_angle: 0.183,
-        peak_ratio: 0.12,
-        c_lat: 1.35,
-        c_long: 1.5,
-        best: 65.0,
-        cold: 0.93,
-        overheat: 30.0,
-        life: 60e6,
-        rolling: 1.0,
-        wet: 1.0,
-    },
-    Compound {
-        grip: 1.1,
-        peak_angle: 0.131,
-        peak_ratio: 0.11,
-        c_lat: 1.45,
-        c_long: 1.6,
-        best: 80.0,
-        cold: 0.82,
-        overheat: 30.0,
-        life: 25e6,
-        rolling: 1.1,
-        wet: 0.9,
-    },
-    Compound {
-        grip: 1.25,
-        peak_angle: 0.105,
-        peak_ratio: 0.09,
-        c_lat: 1.65,
-        c_long: 1.75,
-        best: 95.0,
-        cold: 0.68,
-        overheat: 35.0,
-        life: 8e6,
-        rolling: 1.25,
-        wet: 0.6,
-    },
-    // A sixties car's: modern sizes standing in for the period's bias-plies, a hard
-    // compound (about 0.85 of street grip), peaking late and letting go softly.
-    Compound {
-        grip: 0.85,
-        peak_angle: 0.22,
-        peak_ratio: 0.14,
-        c_lat: 1.25,
-        c_long: 1.4,
-        best: 60.0,
-        cold: 0.95,
-        overheat: 35.0,
-        life: 80e6,
-        rolling: 0.9,
-        wet: 0.85,
-    },
-];
-
 #[derive(Clone, Copy, Debug)]
 pub struct TireParams {
     pub radius: f32,
@@ -293,14 +220,30 @@ pub struct TireParams {
     pub rim: f32,
 }
 
+/// A street tire, for tests.
+#[cfg(test)]
 impl Default for TireParams {
     fn default() -> Self {
+        Self::of(rubber("street"))
+    }
+}
+
+/// The rubber of the catalogue's tire `tire.<name>`, for tests.
+#[cfg(test)]
+pub fn rubber(name: &str) -> Compound {
+    crate::catalogue::with_every_variant().compounds[crate::catalogue::tire(name)].rubber
+}
+
+impl TireParams {
+    /// A tire of `compound` in the middle of the sizes: what a size (or a bare rim) says
+    /// nothing of stays so.
+    pub fn of(compound: Compound) -> Self {
         Self {
             radius: 0.33,
             width: 0.215,
             stiffness: 200_000.0,
             damping: 1_500.0,
-            compound: COMPOUNDS[STREET],
+            compound,
             mu: GRIP,
             nominal_load: 3000.0,
             load_sensitivity: 0.27,
@@ -1033,7 +976,7 @@ mod tests {
 
     #[test]
     fn peak_force_equals_mu_times_load() {
-        for compound in COMPOUNDS {
+        for compound in compounds() {
             let tire = TireParams {
                 compound,
                 ..TireParams::default()
@@ -1066,6 +1009,11 @@ mod tests {
         assert!(axle(light, heavy) < 0.99 * level);
     }
 
+    /// The rubbers there are, the touring tire's (made for tests) first.
+    fn compounds() -> [Compound; 5] {
+        ["touring", "street", "sport", "race", "classic"].map(rubber)
+    }
+
     /// Sideways grip at `angle` (rad) relative to the peak's.
     fn lateral(compound: Compound, angle: f32) -> f32 {
         let tire = TireParams {
@@ -1081,7 +1029,7 @@ mod tests {
 
     #[test]
     fn street_tires_let_go_gently_and_race_tires_drop_off() {
-        let [touring, street, sport, race, classic] = COMPOUNDS;
+        let [touring, street, sport, race, classic] = compounds();
         assert!(touring.grip < street.grip && touring.peak_angle > street.peak_angle);
         // Twice the peak slip angle, and sliding at 45°.
         for angle in [2.0, 0.0] {
@@ -1107,10 +1055,10 @@ mod tests {
 
     #[test]
     fn grip_by_temperature() {
-        let [touring, street, sport, race, _] = COMPOUNDS;
+        let [touring, street, sport, race, _] = compounds();
         // Touring tires are at their best soonest.
         assert!(touring.best < street.best && touring.cold > street.cold);
-        for compound in COMPOUNDS {
+        for compound in compounds() {
             assert_eq!(compound.warmth(compound.best), 1.0);
             assert!((compound.warmth(AMBIENT) - compound.cold).abs() < 1e-6);
             // A tenth less at `overheat` past the best, and more beyond.

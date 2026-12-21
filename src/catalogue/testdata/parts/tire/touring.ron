@@ -1,0 +1,27 @@
+// A tire no factory car has: for tests (`catalogue::with_every_variant`).
+Tire(
+    maker: "tires-road",
+    name: "Touring tire",
+    packed: (0.65, 0.65, 0.22),
+    mass: 8.0,
+    data: (
+        compound: "Touring",
+        about: "Made to last and to roll easily: grips from cold and never overheats on the road, but has the least grip and lets go early",
+        rubber: (
+            grip: 0.9,
+            peak_angle: 0.2,
+            peak_ratio: 0.13,
+            c_lat: 1.3,
+            c_long: 1.45,
+            best: 55.0,
+            cold: 0.95,
+            overheat: 35.0,
+            life: 100e6,
+            rolling: 0.8,
+            wet: 1.05,
+        ),
+    ),
+    variants: [
+        (size: (width: 185, aspect: 60, rim: 14)),
+    ],
+)

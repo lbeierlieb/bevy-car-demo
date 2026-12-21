@@ -625,7 +625,7 @@ pub(crate) fn steer_straight(car: &Car, heading: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::car::{CarSetup, Controls, heading};
-    use crate::physics::tire::RACE;
+    use crate::catalogue::tire;
     use crate::terrain::Spawn;
     use std::f32::consts::{PI, TAU};
 
@@ -1224,7 +1224,11 @@ mod tests {
             if stock.build.chassis().body.open_wheels {
                 return None;
             }
-            let build = stock.build.clone().with_suspension(2).on_compound(RACE);
+            let build = stock
+                .build
+                .clone()
+                .with_suspension(2)
+                .on_compound(tire("race"));
             Some(CarSetup::new(build, stock.engine.parts, stock.engine.build))
         });
         for setup in factory.chain(track) {
@@ -1671,7 +1675,7 @@ mod shafts {
             .find(|t| t.id == trim)
             .expect("the trim");
         let (mut build, mut parts) = trim.car.resolve(&catalogue).expect("a car");
-        build.wheels[0].compound = crate::physics::tire::RACE;
+        build.wheels[0].compound = crate::catalogue::tire("race");
         build.clutch = clutch;
         if trim.id.starts_with("vireo") {
             parts = build

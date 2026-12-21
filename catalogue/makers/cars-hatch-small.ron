@@ -1,0 +1,5 @@
+// The small hatch and its hot four-wheel-drive version.
+(
+    name: "Yarrowby",
+    kinds: [Cars],
+)

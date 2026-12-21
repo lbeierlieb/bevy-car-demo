@@ -41,14 +41,14 @@ required-features = ["server"]
 # `allocs`: the heap's allocations counted and logged a frame (`src/allocs.rs`), also on
 # the web.
 # `server`: the server's side (`net::server` and the rest it runs, the accounts' database,
-# the built-in catalogue, the events' games, baking engine maps), for the `server` app.
+# the catalogue's making from its files, the events' games, baking engine maps), for the `server` app.
 # `editors`: the map and race editors (`editor`, `race_editor`).
 # The dev shell, `check.sh` and the tests have them both (default); the Nix packages pick
 # (the game: none, the server: `server`). Both mean nothing on the web (`build.rs`
 # makes the cfgs of the same names that the code asks, native only).
 [features]
 default = ["server", "editors"]
-server = ["dep:sqlx", "dep:argon2", "dep:rpassword"]
+server = ["dep:sqlx", "dep:argon2", "dep:rpassword", "dep:ron", "dep:serde"]
 editors = ["server"]
 shot = []
 profile = ["bevy/trace_tracy", "dep:tracy-client-sys", "allocs"]
@@ -167,6 +167,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite-bundled", "mysql", "postgres", "tls-rustls-ring-webpki"], optional = true }
 # Passwords are kept as argon2 hashes.
 argon2 = { version = "0.6", optional = true }
+# The server reads the catalogue's files (`catalogue/files.rs`); bevy brings both already.
+ron = { version = "0.12", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 # The server's `user` commands ask for passwords without showing them.
 rpassword = { version = "7", optional = true }
 # The window's icon (`icon.rs`): bevy doesn't set one, so through winit (bevy's own).
@@ -183,6 +186,9 @@ rodio = { version = "0.22", default-features = false, features = ["playback"] }
 # with wasm-bindgen's (the dev shell's wasm-bindgen-cli).
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.80"
+# That test drives a car of the catalogue's files (put into its build by `build.rs`).
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
 
 # Fast-ish debug builds: optimize dependencies, keep our own crate quick to compile.
 [profile.dev]

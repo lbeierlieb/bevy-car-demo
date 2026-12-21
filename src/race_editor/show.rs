@@ -13,6 +13,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Draft;
 use super::edit::{EditSet, Pointer, Selected, Target, found, on_ground};
+use crate::catalogue::Catalogue;
 use crate::editor::camera::FlyCamera;
 use crate::events::barriers::{BarrierParts, spawn_barrier};
 use crate::events::race::{self, GridSpot};
@@ -48,7 +49,12 @@ pub struct ShowPlugin;
 
 impl Plugin for ShowPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(CarBox::largest())
+        // The cars of the repo's catalogue, as the server reads it.
+        let catalogue = crate::catalogue::load(None).unwrap_or_else(|why| {
+            eprintln!("{why}");
+            std::process::exit(1);
+        });
+        app.insert_resource(CarBox::largest(&catalogue))
             .init_resource::<Shown>()
             .add_systems(Startup, make_looks)
             .add_systems(
@@ -67,8 +73,8 @@ pub struct CarBox {
 }
 
 impl CarBox {
-    fn largest() -> Self {
-        let half = (crate::catalogue::builtin().chassis.iter())
+    fn largest(catalogue: &Catalogue) -> Self {
+        let half = (catalogue.chassis.iter())
             .map(|chassis| crate::car::body_box(chassis, chassis.track, &chassis.wheels).half)
             .fold(Vec3::ZERO, Vec3::max);
         Self { half }
@@ -556,7 +562,7 @@ mod tests {
 
     #[test]
     fn grid_boxes_overlap_when_they_touch() {
-        let car = CarBox::largest();
+        let car = CarBox::largest(&crate::catalogue::builtin());
         assert!(
             car.half.z > 2.0 && car.half.x > 0.8 && car.half.z < 3.5,
             "{car:?}"

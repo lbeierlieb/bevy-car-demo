@@ -29,8 +29,11 @@ with options:
    - Tests built on aftermarket parts either test the physics directly or go with their
      part.
 2. **The catalogue as files.** Factory cars stay identical.
-   - First the fixtures print ids instead of places in lists, so a reorder shows as none.
-   - Then the format, loader, makers and interfaces, with one kind of part as the proof.
+   - First the fixtures print ids instead of places in lists, so a reorder shows as none
+     (built).
+   - Then the format, loader, makers and interfaces, with one kind of part as the proof
+     (built: the tires, in `catalogue/tire/`; "The catalogue's files" in
+     `src/catalogue/CLAUDE.md`).
    - Then the other factory parts. The engines' parts become absolute values here, with
      the resolved engine the same to the bit.
 3. **The catalogue viewer,** browsing only; what fits where comes with step 4.

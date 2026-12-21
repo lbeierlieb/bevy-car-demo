@@ -285,8 +285,7 @@ pub enum Does {
     Wheel,
     /// A rim in any of the sizes there are (`Rim::all`, the item's `variant`).
     Rim,
-    /// A tire of the catalogue's compound (by its place), in any of the sizes there are
-    /// (`TireSize::all`, the item's `variant`).
+    /// A tire of the catalogue's compound (by its place), in the sizes its variants are.
     Tire(usize),
     Brake(crate::physics::brakes::Brake),
     /// A spring and a damper from the catalogue's suspension kits (by its place).
@@ -479,8 +478,8 @@ impl CornerParts<'_> {
         };
         let rim =
             (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| Rim::all().nth(rim.variant));
-        let tire = (wheel.fitted(catalogue, Kind::Tire).next())
-            .and_then(|tire| TireSize::all().nth(tire.variant));
+        let tire =
+            (wheel.fitted(catalogue, Kind::Tire).next()).and_then(|tire| tire.tire(catalogue));
         (rim, tire)
     }
 }
@@ -738,11 +737,16 @@ impl std::ops::BitOr for Trades {
 pub struct PartDef {
     /// Stable, for saved cars and items: e.g. `vireo.bonnet`, `pistons.forged`.
     pub id: String,
+    /// Who makes it (its place in the catalogue's `makers`; none: not said yet).
+    pub maker: Option<usize>,
     pub name: String,
     pub kind: Kind,
     pub does: Does,
     /// The mounts it goes on (see `SlotDef::mount`); none: any slot of its kind.
     pub mounts: Vec<String>,
+    /// The sizes and versions it's sold in (an item's `variant` is one's place here, and
+    /// it's saved by the name); empty: one, or the lists `variant_count` counts.
+    pub variants: Vec<Variant>,
     /// The box it's packed in: length, width, height (m).
     pub size: [f32; 3],
     pub mass: f32,
@@ -767,6 +771,22 @@ pub struct PartDef {
     pub provides: Vec<String>,
     pub knobs: Vec<Knob>,
     pub slots: Vec<SlotDef>,
+}
+
+/// A size or version of a part: what makes it itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variant {
+    pub name: String,
+    pub size: Size,
+    /// Its own mass (kg) and price (cents), where they aren't its part's.
+    pub mass: Option<f32>,
+    pub price: Option<u32>,
+}
+
+/// What a variant's size is, by the kind of part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    Tire(TireSize),
 }
 
 /// A stock car: a chassis as the factory builds it, the showrooms' wares.
@@ -822,14 +842,35 @@ impl From<Misfit> for Unfit {
 pub const CORNERS: [&str; 4] = ["front left", "front right", "rear left", "rear right"];
 
 impl PartDef {
+    /// The sizes it comes in, with their places, if it's a tire.
+    pub fn tires(&self) -> impl Iterator<Item = (usize, TireSize)> {
+        (self.variants.iter().enumerate()).map(|(at, variant)| {
+            let Size::Tire(size) = variant.size;
+            (at, size)
+        })
+    }
+
+    /// The place among its variants of the tire of `size`, if it comes in it.
+    pub fn tire_variant(&self, size: TireSize) -> Option<usize> {
+        self.tires()
+            .find(|(_, tire)| *tire == size)
+            .map(|(at, _)| at)
+    }
+
+    /// What `variant` of it weighs (kg): its own mass, else the part's.
+    pub fn mass_of(&self, variant: usize) -> f32 {
+        let own = self.variants.get(variant).and_then(|variant| variant.mass);
+        own.unwrap_or(self.mass)
+    }
+
     /// How many sizes it comes in (one for most parts).
-    pub fn variants(&self, catalogue: &Catalogue, chassis: Option<usize>) -> usize {
+    pub fn variant_count(&self, catalogue: &Catalogue, chassis: Option<usize>) -> usize {
         if self.bores {
             return OVERSIZES.len();
         }
         match self.does {
             Does::Rim => Rim::all().count(),
-            Does::Tire(_) => TireSize::all().count(),
+            Does::Tire(_) => self.variants.len(),
             Does::AntiRollBar(axle) => {
                 chassis.map_or(0, |c| catalogue.chassis[c].bars[axle].sizes.len())
             }
@@ -900,6 +941,17 @@ impl Item {
 
     pub fn def<'a>(&self, catalogue: &'a Catalogue) -> &'a PartDef {
         &catalogue.defs[self.def]
+    }
+
+    /// What it weighs on its own (kg).
+    pub fn mass(&self, catalogue: &Catalogue) -> f32 {
+        self.def(catalogue).mass_of(self.variant)
+    }
+
+    /// Its size, if it's a tire.
+    pub fn tire(&self, catalogue: &Catalogue) -> Option<TireSize> {
+        let mut tires = self.def(catalogue).tires();
+        tires.nth(self.variant).map(|(_, size)| size)
     }
 
     /// The parts in the slots of `kind`, in order (empty slots skipped).
@@ -990,8 +1042,7 @@ impl Item {
                     rim: Rim::all()
                         .nth(rim.variant)
                         .ok_or(Unfit("no such rim".into()))?,
-                    tire: (TireSize::all().nth(tire.variant))
-                        .ok_or(Unfit("no such tire".into()))?,
+                    tire: (tire.tire(catalogue)).ok_or(Unfit("no such tire".into()))?,
                     compound,
                 };
                 build.pressure[axle] = tire.knobs[0];
@@ -2123,8 +2174,10 @@ impl Settle<'_> {
             Kind::Tire => {
                 let wheel = self.wheel();
                 let size = build.wheels[wheel].tire;
-                item.variant = (TireSize::all().position(|t| t == size))
-                    .ok_or(Unfit("no such tire".into()))?;
+                let def = item.def(catalogue);
+                item.variant = (def.tire_variant(size)).ok_or_else(|| {
+                    Unfit(format!("the {} isn't made in {}", def.name, size.label()))
+                })?;
                 if let Some(pressure) = item.knobs.first_mut() {
                     *pressure = build.pressure[wheel];
                 }

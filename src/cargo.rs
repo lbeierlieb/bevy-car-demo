@@ -235,7 +235,7 @@ pub fn grid(catalogue: &Catalogue, car: &Item) -> Option<Grid> {
 
 /// An item's mass with everything fitted to it (kg).
 pub fn mass(catalogue: &Catalogue, item: &Item) -> f32 {
-    item.all().iter().map(|item| item.def(catalogue).mass).sum()
+    item.all().iter().map(|item| item.mass(catalogue)).sum()
 }
 
 /// The box a part is packed in with what's on it: each of its sides (longest first) as

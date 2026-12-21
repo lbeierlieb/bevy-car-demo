@@ -162,15 +162,17 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   `net::server_app` (`WorldPlugin`, traffic, `net::ServerPlugin`: players, accounts, the
   catalogue, shops and events). It and the editors read the whole map
   (`Terrain::load`: `assets/gerach.terrain` from the working directory or the source
-  tree, or `--map`); only the tests have Gerach built in (`Terrain::baked`).
+  tree, or `--map`); only the tests have Gerach built in (`Terrain::baked`). The server
+  and the race editor read the cars and parts from `catalogue/` ("The catalogue's files"
+  in `src/catalogue/CLAUDE.md`).
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
   native only (`editors` feature), have no `CorePlugin` (no cars):
   `editor::EditorPlugin` and `race_editor::RaceEditorPlugin` both stand on
   `editor::BasePlugin` (see "Race editor").
 
 Cargo features (user's decision): `server`, the server's side (the server app and all
-only it runs: `net::server` and the rest, the accounts' database, the built-in
-catalogue, the events' games, the engine maps' bake); `editors`, the two editors (needs
+only it runs: `net::server` and the rest, the accounts' database, the catalogue's
+making from its files, the events' games, the engine maps' bake); `editors`, the two editors (needs
 `server`). Both are default (so the dev shell's game is built beside the server's side
 it doesn't use): the dev shell, `check.sh`, the tests. The Nix game and Windows
 packages are built without any (they only join servers, as the web build does), the

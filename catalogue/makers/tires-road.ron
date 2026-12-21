@@ -1,0 +1,5 @@
+// Everyday tires.
+(
+    name: "Marlough",
+    kinds: [Supplier, Aftermarket],
+)

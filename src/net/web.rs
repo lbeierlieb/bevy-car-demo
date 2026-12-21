@@ -16,10 +16,10 @@ use web_sys::{
     ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter,
 };
 
+use super::MAX_MESSAGE;
 use super::link::Link;
 
-/// The longest message taken off the stream (bytes), and the largest datagram sent.
-const MAX_MESSAGE: usize = 1 << 20;
+/// The largest datagram sent (bytes).
 const MAX_DATAGRAM: usize = 1200;
 
 #[wasm_bindgen]

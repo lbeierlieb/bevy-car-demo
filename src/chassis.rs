@@ -382,7 +382,7 @@ pub struct CarBuild {
 
 impl CarBuild {
     /// The chassis as it leaves the factory (of the built-in catalogue).
-    #[cfg(any(test, server))]
+    #[cfg(test)]
     pub fn factory(chassis: usize) -> Self {
         Self::factory_in(&crate::catalogue::builtin(), chassis)
     }

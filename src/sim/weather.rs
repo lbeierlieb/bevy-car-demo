@@ -5,7 +5,7 @@
 use super::handling::{cornering_heat_with, stopping_distance_in};
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
-use crate::physics::tire::{RACE, SPORT, STREET, TOURING};
+use crate::catalogue::tire;
 use crate::terrain::Terrain;
 use crate::weather::{Climate, Kind, Source, Timeline};
 
@@ -52,16 +52,16 @@ fn wet_roads_stop_further_and_race_tires_worst() {
         );
         wet / dry
     };
-    let touring = ratio(TOURING, "touring");
-    let street = ratio(STREET, "street");
-    let sport = ratio(SPORT, "sport");
-    let race = ratio(RACE, "race");
+    let touring = ratio(tire("touring"), "touring");
+    let street = ratio(tire("street"), "street");
+    let sport = ratio(tire("sport"), "sport");
+    let race = ratio(tire("race"), "race");
     assert!((1.2..1.45).contains(&street), "{street}");
     assert!(touring < street && sport > street && race > sport + 0.2);
     assert!(race > 1.6, "{race}");
     // In a climate with dry roads, as at the reference.
-    let reference = stopping_distance_in(hatch(STREET), 100.0, None);
-    let clear = stopping_distance_in(hatch(STREET), 100.0, Some(dry));
+    let reference = stopping_distance_in(hatch(tire("street")), 100.0, None);
+    let clear = stopping_distance_in(hatch(tire("street")), 100.0, Some(dry));
     assert!(
         (clear / reference - 1.0).abs() < 0.03,
         "{clear} {reference}"
@@ -105,7 +105,7 @@ fn cold_mornings_and_wet_roads_keep_tires_cool() {
         (warmed_at.unwrap_or(f32::INFINITY), grip_at, core)
     };
     let drive = |compound: usize, climate: Climate| drive_at(compound, climate, 0.6);
-    for (compound, name) in [(STREET, "street"), (RACE, "race")] {
+    for (compound, name) in [(tire("street"), "street"), (tire("race"), "race")] {
         let (cold_at, cold_grip, cold_core) = drive(compound, cold);
         let (warm_at, warm_grip, warm_core) = drive(compound, warm);
         println!(
@@ -118,13 +118,13 @@ fn cold_mornings_and_wet_roads_keep_tires_cool() {
     // A race tire on a soaked road, gently enough that it doesn't slide more than on a dry
     // one: cooler after a minute than in the dry, the same air.
     let soaked = held(Kind::HeavyRain, false);
-    let (_, _, wet_core) = drive_at(RACE, soaked, 0.3);
+    let (_, _, wet_core) = drive_at(tire("race"), soaked, 0.3);
     let overcast = Timeline {
         source: Source::Fixed(Kind::Overcast),
         ..soaked.timeline
     };
     let dry = Climate::at(overcast, soaked.rate, soaked.game);
-    let (_, _, dry_core) = drive_at(RACE, dry, 0.3);
+    let (_, _, dry_core) = drive_at(tire("race"), dry, 0.3);
     println!("race: core after a minute {wet_core:.1} °C soaked, {dry_core:.1} °C dry");
     assert!(wet_core < dry_core - 2.0);
 }
@@ -134,7 +134,7 @@ fn cold_mornings_and_wet_roads_keep_tires_cool() {
 #[test]
 fn a_car_in_the_rain_drives_on_from_its_saved_state() {
     let terrain = Terrain::flat();
-    let mut car = Car::standing(hatch(STREET), &terrain);
+    let mut car = Car::standing(hatch(tire("street")), &terrain);
     car.into_climate(held(Kind::Rain, true), true);
     car.controls.throttle = 0.6;
     car.drivetrain.shift_to(&car.setup.engine, 1);
