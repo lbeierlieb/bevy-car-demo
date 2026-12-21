@@ -1,7 +1,6 @@
 # Plan: parts as real parts
 
-Being discussed with the user; **nothing of it is built before the user says so**. The
-decisions here are the user's unless marked as open.
+Discussed and agreed with the user; **nothing of it is built before the user says so**.
 
 ## The aim
 
@@ -260,7 +259,7 @@ with options:
 - **A bumper's openings have an area:** more opening lets more air through the cores, at
   a little more drag.
 - **Intercooler layouts:**
-  - front-mount, with pipes to the turbo and the throttle (see "Open");
+  - front-mount, with pipes to the turbo and the throttle (see "Intake");
   - top-mount, which needs a bonnet scoop;
   - side-mount, in a bumper's corner.
 - **Electric fans** are a part, for cooling when standing.
@@ -355,7 +354,53 @@ A native app beside the editors:
 - it uses the server's fitting code;
 - a command-line report that a test can use.
 
-## Open
+## Intake
 
-- **Intake piping** (the user is thinking about it): intercooler pipes and the inlet from
-  the filter to the turbo. Fabrication would work as for the exhaust.
+- **A graph of separate parts, like the exhaust,** from where the air comes in to the
+  intake manifold:
+  - naturally aspirated: filter (airbox or cone), inlet pipe, throttle body, manifold;
+  - turbo: filter, inlet pipe, compressor, hot charge pipe, intercooler, cold charge
+    pipe, throttle body, manifold;
+  - twin turbos: two inlets and two hot pipes, joined before the throttle or through
+    their own intercooler sides;
+  - a supercharger on the manifold, or a centrifugal one in the charge path.
+- **Joints:** silicone couplers with clamps, which allow a little misalignment, and
+  flanges where parts bolt on (throttle body, compressor).
+- **Parts:**
+  - the throttle body is a part of its own, its bore a limit on the air;
+  - a diverter or blow-off valve sits on a flange in the charge pipe;
+  - sensor bosses: intake air temperature, boost reference.
+- **Fit:** the same geometric check as everything else, with fabrication for pipes that
+  aren't sold ready-made.
+- **Physics:**
+  - each pipe's length, diameter and bends cost a little pressure;
+  - **where the air comes from sets the intake air temperature:** a pipe drawing in
+    the bay gets warm bay air, a pipe to a bumper opening, scoop or arch gets outside
+    air;
+  - the volume between turbo and throttle (pipes and intercooler) slows the boost's
+    build-up, so a huge intercooler costs response;
+  - couplers and factory plastic pipes can pop off far over the boost they were made
+    for. Boost is then lost until the part is put back.
+
+## Missing parts in the intake and exhaust
+
+An open end in either graph is where the gas leaves, or the air comes in.
+- **Exhaust:**
+  - **No header or manifold:** the engine runs with its exhaust straight out of the
+    ports, into the bay: very loud, no turbo, no λ reading. The bay heats up, and so
+    does intake air drawn from it. Such a build gets its own maps, baked as "open
+    ports", like any other build.
+  - **A gap along the line:** the exhaust leaves there, loud, from that spot. Nothing
+    after the gap restricts anything. A gap after the turbo leaves the turbo working.
+  - **No cat, silencer or tips:** less restriction and more noise, as now.
+- **Intake:**
+  - **No filter:** runs on unfiltered air, with a little less restriction. Dust wearing
+    the engine could come later.
+  - **No inlet pipe on a turbo car:** the compressor draws straight from the bay.
+  - **No charge pipe, or a popped coupler:** the throttle draws unfiltered bay air, and
+    the engine runs naturally aspirated. The compressor blows into the open, so the
+    wastegate never sees boost and never opens, and the turbo can overspeed: the
+    realistic danger of a boost leak.
+  - **No throttle body or intake manifold:** the engine can't run; the shop says why.
+- **Sound:** a gap is louder and heard from where it is. That's a later audio job; the
+  physics comes with the rework.
