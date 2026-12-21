@@ -183,9 +183,10 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   the size; there is no per-chassis grip. `tires_are_sized_for_their_cars` holds the
   cars to their tires.
 - **Anti-roll bars** (user's decision: a part, never adjustable; each chassis has its own
-  sizes per axle, its parts' variants; `CarBuild::bars` has the bars themselves, `RollBar`; suspension kits are only springs, dampers and camber).
-  The bar's force (`bar_force`) is set every substep, so the substep loop runs over
-  substeps outside and corners inside.
+  sizes per axle, its parts' variants; `CarBuild::bars` has the bars themselves,
+  `RollBar`; suspension kits are only springs, dampers and camber). The bar's force
+  (`bar_force`) is set every substep, so the substep loop runs over substeps outside and
+  corners inside.
 - **What fits** (`Chassis::fit`): the engine's size against the bay's, nothing else. A
   gearbox must be of the chassis' kind and bolt to the engine (`Catalogue::bolts`: the
   same bellhousing pattern; transverse gearboxes never cross families). One that
