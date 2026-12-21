@@ -8,6 +8,11 @@ pub struct ShotPlugin;
 impl Plugin for ShotPlugin {
     fn build(&self, app: &mut App) {
         if std::env::var("SHOT").is_ok() {
+            // Everything drawn as of the last step, not carried on to the frame's time
+            // (`car::Ahead`), so a shot shows the same whatever the frames' overstep;
+            // `AHEAD=1` draws as the game does.
+            let off = std::env::var("AHEAD").as_deref() != Ok("1");
+            app.insert_resource(crate::car::Ahead::switched(off));
             app.add_systems(PreUpdate, shot.after(bevy::input::InputSystems));
             app.add_systems(PreUpdate, click::<false>.before(bevy::input::InputSystems));
             app.add_systems(

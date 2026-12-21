@@ -1192,3 +1192,99 @@ fn m_shifts_gears_on_the_server_as_in_the_game() {
     assert!(compared >= 10, "{compared} compared");
     assert_eq!(corrected, 0, "the server's copy went its own way");
 }
+
+/// Our car and another player's driving side by side at the same speed are drawn the
+/// same way apart frame after frame, however far past a step each frame is (no shake
+/// between them: both are carried on to the frame's time, `car::Ahead`), and both move on
+/// with every frame, as far as its time says (none shows a step twice).
+#[test]
+fn a_car_alongside_is_drawn_beside_ours_at_every_frames_time() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    let width = 2.0 * CarSetup::default().hull.half.x;
+    let mut ben = driver_at(&listener, "Ben", Vec2::new(width + 2.0, 0.0));
+    run(&mut [&mut server, &mut anna, &mut ben], 240);
+    let speed = 100.0 / 3.6;
+    for app in [&mut anna, &mut ben] {
+        teleport(app, move |car| {
+            let engine = car.setup.engine.clone();
+            car.drivetrain.shift_to(&engine, 4);
+            car.rolling(speed);
+        });
+    }
+    let hold = |app: &mut App| {
+        let car = car(app);
+        let throttle = (0.4 + 0.5 * (speed - car.forward_speed())).clamp(0.0, 1.0);
+        let steer = crate::sim::steer_straight(&car, 0.0);
+        let mut wheel = app.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(throttle);
+        wheel.steer = Some(steer);
+    };
+    // Frames of a screen at 144, 165, 240 Hz and a slow one or two, all over a step's
+    // overstep.
+    let frames = [
+        1.0 / 144.0,
+        1.0 / 165.0,
+        1.0 / 240.0,
+        1.0 / 240.0,
+        1.0 / 90.0,
+    ];
+    // Where Anna's game draws her car and Ben's.
+    let drawn = |app: &mut App| {
+        let mut ours = app.world_mut().query_filtered::<&Transform, With<Car>>();
+        let ours = ours.single(app.world()).unwrap().translation;
+        let mut remote = app.world_mut().query::<(&Transform, &RemoteCar)>();
+        let mut others = remote.iter(app.world()).map(|(at, _)| at.translation);
+        let ben = others.next().unwrap();
+        assert!(others.next().is_none());
+        (ours, ben)
+    };
+    let mut seen = Vec::new();
+    for frame in 0..600 {
+        let dt = if frame < 300 {
+            FRAME
+        } else {
+            frames[frame % frames.len()]
+        };
+        for app in [&mut server, &mut anna, &mut ben] {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                dt,
+            )));
+        }
+        hold(&mut anna);
+        hold(&mut ben);
+        run(&mut [&mut server, &mut anna, &mut ben], 1);
+        if frame >= 300 {
+            seen.push((dt as f32, drawn(&mut anna)));
+        }
+    }
+    let forward = car(&mut anna).body.rotation * Vec3::NEG_Z;
+    let corrections = anna
+        .world()
+        .resource::<crate::net::predict::Prediction>()
+        .corrections();
+    let (mut shake, mut worst_pace) = (0.0_f32, 1.0_f32);
+    for pair in seen.windows(2) {
+        let [(_, (anna_was, ben_was)), (dt, (anna_at, ben_at))] = pair else {
+            unreachable!()
+        };
+        let apart = |anna: Vec3, ben: Vec3| (ben - anna).dot(forward);
+        shake = shake.max((apart(*anna_at, *ben_at) - apart(*anna_was, *ben_was)).abs());
+        let pace = (*anna_at - *anna_was).dot(forward) / (speed * dt);
+        if (pace - 1.0).abs() > (worst_pace - 1.0).abs() {
+            worst_pace = pace;
+        }
+    }
+    println!(
+        "shaking {:.1} mm a frame at most, our car moving on at {worst_pace:.3} of its \
+         speed's pace at the farthest; {corrections:?} states corrected",
+        shake * 1000.0
+    );
+    // A step at speed is 23 cm: one car carried on and not the other shook by up to that.
+    assert!(shake < 0.02, "shaking {shake} m");
+    assert!(
+        (worst_pace - 1.0).abs() < 0.1,
+        "moving on at {worst_pace} of its pace"
+    );
+}

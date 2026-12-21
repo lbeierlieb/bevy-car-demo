@@ -160,7 +160,10 @@ fn a_watched_car_is_shown_a_little_late_and_never_corrected() {
     }
     let delay = connection(&anna).following.as_ref().unwrap().delay;
     let (shown, there, speed) = *way.last().unwrap();
-    let behind = shown.distance(there) / speed.abs();
+    // (Behind the server's step by the delay, drawn carried on past it to the frame's
+    // time: `car::Ahead`.)
+    let ahead = anna.world().resource::<crate::car::Ahead>().time();
+    let behind = shown.distance(there) / speed.abs() + ahead;
     println!("{speed:.1} m/s, shown {behind:.3} s behind the server, delay {delay:.3} s");
     assert!(speed.abs() > 5.0, "Ben doesn't drive: {speed}");
     assert!(

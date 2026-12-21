@@ -1005,6 +1005,8 @@ pub struct RemoteCar {
     /// when (the server's clock).
     pub body: Option<RigidBody>,
     met: f64,
+    /// How far past `met` it was last drawn (s, see `car::Ahead`).
+    ahead: f32,
     /// How our car pushed it, which the server's word doesn't show yet.
     kicks: Vec<Kick>,
     drawn: Drawn,
@@ -1028,9 +1030,11 @@ impl RemoteCar {
         self.states.back()
     }
 
-    /// As of when (the server's clock) it was last drawn.
+    /// As of when (the server's clock) it was last drawn: the time it's met at in our
+    /// latest step, carried on to the frame's time (`car::Ahead`), as what goes with it
+    /// (its helicopter, its rocket) is drawn.
     pub fn shown_at(&self) -> f64 {
-        self.met
+        self.met + f64::from(self.ahead)
     }
 
     /// Its quick travel's rocket at `time` (the server's clock), as `at` has the car: the
@@ -1608,6 +1612,7 @@ fn receive(
                 heard: now,
                 body: None,
                 met: 0.0,
+                ahead: 0.0,
                 kicks: Vec::new(),
                 drawn: Drawn::default(),
                 stance: None,
@@ -1872,11 +1877,14 @@ fn follow_timeline(
 
 /// Shows each remote car where it's predicted to be by the end of the last simulation
 /// step (as the server has it when it drives that step of ours: `Connection::meet_time`),
-/// and keeps its body there. That's when our own car is drawn (and the camera placed):
-/// drawn at now instead, a car keeping pace with ours would shake by its speed times the
-/// step's overstep, which changes from frame to frame.
+/// and keeps its body there, then draws it carried on from there to the frame's time at
+/// the velocity and turn it's carried on with (`car::Ahead`), as our own car is drawn
+/// (and the camera placed): drawn at another time than ours, a car keeping pace with ours
+/// would shake by its speed times the step's overstep, which changes from frame to frame.
+/// Only the drawing is carried on: its `body` (what our car runs into) and the time it's
+/// met at stay the step's.
 fn move_cars(
-    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
+    (time, fixed, ahead): (Res<Time<Real>>, Res<Time<Fixed>>, Res<crate::car::Ahead>),
     mut connection: ResMut<Connection>,
     (ghost_players, terrain): (Res<GhostPlayers>, Res<Terrain>),
     mut drawn_at: Local<Option<f64>>,
@@ -1898,6 +1906,7 @@ fn move_cars(
     let dt = drawn_at.map_or(0.0, |before| (at - before).max(0.0) as f32);
     *drawn_at = Some(at);
     let step = connection.last_step();
+    let past_step = ahead.time();
     for (
         entity,
         mut car,
@@ -1971,9 +1980,13 @@ fn move_cars(
         });
         let seen = sighted.saw(children);
         let pose = (car.drawn).stand(&terrain, pose, &mut motion.wheels, stance, seen, dt);
+        let pose = crate::car::carried_on(pose, by_now.velocity, by_now.turning, past_step);
         (transform.translation, transform.rotation) = pose;
+        for (wheel, rate) in motion.wheels.iter_mut().zip(rolling) {
+            wheel.spin += rate * past_step;
+        }
         car.body = bulk.map(|bulk| body_of(&by_now, bulk));
-        car.met = time;
+        (car.met, car.ahead) = (time, past_step);
     }
 }
 
@@ -2754,6 +2767,7 @@ mod tests {
             heard: 0.0,
             body: None,
             met: 0.0,
+            ahead: 0.0,
             kicks: Vec::new(),
             drawn: Drawn::default(),
             stance: None,

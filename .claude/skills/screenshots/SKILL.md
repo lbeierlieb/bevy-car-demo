@@ -80,6 +80,9 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames); each
   takes hold at its frame (applied before bevy's time update), so time held still
   (`STEP="0.1,0@300"`) stops at the same moment in every shot.
+- Shots draw everything as of the last simulation step, not carried on to the frame's
+  time as the game does (`car::Ahead`), so a shot doesn't hang on the frames' overstep;
+  `AHEAD=1` draws as the game does.
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
 - `GHOST=1`: the driven car is a ghost (as stopped at a shop: half transparent).

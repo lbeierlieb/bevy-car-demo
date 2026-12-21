@@ -1363,14 +1363,18 @@ fn traffic_drawn_after_a_hiccup() {
             (truth.entry(car.id).or_default()).push((stamp, at.translation, at.rotation));
         }
         offsets.push(offset(&mut server) - start_offset);
-        // How far past what's heard the cars are shown as of (any car's: they all are).
+        // How far past what's heard the cars are shown as of (any car's: they all are),
+        // both as of the frame's time (the cars are drawn carried on to it, `car::Ahead`).
         let heard = {
             let world = anna.world();
             let at = crate::net::stamp(
                 world.resource::<Time<Real>>(),
                 world.resource::<Time<Fixed>>(),
             );
-            connection(&anna).server_time(at)
+            let ahead = world.resource::<crate::car::Ahead>().time();
+            connection(&anna)
+                .server_time(at)
+                .map(|t| t + f64::from(ahead))
         };
         let ours = car(&mut anna).body.position;
         let mut remote = anna.world_mut().query::<(&RemoteCar, &Transform)>();

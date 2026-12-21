@@ -739,8 +739,8 @@ Performance:
 - A soak test: the game run for an hour (idle, and a scripted drive) with memory,
   entities, cache sizes and frame times logged each minute, for leaks and slow growth.
 - Frame pacing: frame-to-frame variance and the steps a frame takes (one, two, three)
-  rather than averages; whether our car is drawn between steps, and how the web's frames
-  line up with requestAnimationFrame (the 1 % lows the user saw).
+  rather than averages, and how the web's frames line up with requestAnimationFrame
+  (the 1 % lows the user saw).
 - Power on laptops: little or nothing drawn while the tab is hidden or the window
   minimised, a lower rate with a menu open, an optional frame cap.
 - Performance regression tests: a fixed benchmark scene and the cost tests against a

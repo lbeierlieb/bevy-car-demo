@@ -268,6 +268,16 @@ impl Motion {
         }
     }
 
+    /// As drawn `ahead` s past the car's last step (see `car::Ahead`): its wheels spun on
+    /// as fast as they turn.
+    pub fn drawn(car: &Car, ahead: f32) -> Self {
+        let mut motion = Self::of(car);
+        for (wheel, corner) in motion.wheels.iter_mut().zip(&car.corners) {
+            wheel.spin += corner.omega * ahead;
+        }
+        motion
+    }
+
     /// As it stands parked in a shop's scene: no lamps lit.
     pub fn parked(car: &Car) -> Self {
         Self {
@@ -335,10 +345,12 @@ impl LooksMadeOf {
 }
 
 /// Every simulated car shows what it's like and how it moves. Its `Looks` are made again
-/// only when what they're made of changed (`LooksMadeOf::still`).
+/// only when what they're made of changed (`LooksMadeOf::still`). Its `Motion` is as drawn
+/// at the frame's time (`car::Ahead`).
 #[allow(clippy::type_complexity)]
 pub fn show_cars(
     mut commands: Commands,
+    ahead: Res<crate::car::Ahead>,
     mut cars: Query<(
         Entity,
         &Car,
@@ -364,13 +376,13 @@ pub fn show_cars(
                             .try_insert(LooksMadeOf::of(&car.setup));
                     }
                 }
-                *motion = Motion::of(car);
+                *motion = Motion::drawn(car, ahead.time());
                 *moving = Moving::of(car);
             }
             _ => {
                 commands.entity(entity).insert((
                     Looks::of(&car.setup),
-                    Motion::of(car),
+                    Motion::drawn(car, ahead.time()),
                     Moving::of(car),
                     LooksMadeOf::of(&car.setup),
                 ));

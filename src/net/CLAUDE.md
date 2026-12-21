@@ -318,8 +318,14 @@ server's map").
     known only from the first `Cars` on, so `Connection::server_time` is none for a
     player who saw no other car (alone without traffic); an event view's times then
     count on our car's timeline (`events::objects::clock_now`).
-  - Remote cars are dead reckoned (`predict`, `Drawn` closing on it), drawn as of the
-    last simulation step's end (`net::stamp`). A car is carried on turning about its
+  - Remote cars are dead reckoned (`predict`, `Drawn` closing on it) to the last
+    simulation step's end (`net::stamp`, `meet_time`), then drawn carried on from there
+    to the frame's time at the velocity and turn they're carried on with
+    (`car::carried_on`, `car::Ahead`), as our car is: one carried on and not the other,
+    a car keeping pace with ours shakes by its speed times the overstep
+    (`a_car_alongside_is_drawn_beside_ours_at_every_frames_time`). Only the drawing
+    (`Transform`, the wheels' spin, `RemoteCar::shown_at` for its helicopter and rocket):
+    `RemoteCar::body` and the time it's met at stay the step's. A car is carried on turning about its
     upright axis, moving sideways and speeding up as it did over its last few states
     (`yaw_between`, `sideways_between`, `TURN_SPAN`), not at its latest's sent rates:
     traffic sends one step's turn, a pulse at each corner of its lane's line (its centre

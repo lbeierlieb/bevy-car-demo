@@ -1674,10 +1674,15 @@ impl Plugin for CarPlugin {
             .init_resource::<Presses>()
             .init_resource::<StepInput>()
             .init_resource::<Correction>()
+            .init_resource::<Ahead>()
             .add_systems(PreUpdate, gather_presses.after(crate::input::ReadWheel))
             .add_systems(
                 FixedUpdate,
                 (take_input, drive).chain().before(crate::sim::simulate),
+            )
+            .add_systems(
+                RunFixedMainLoop,
+                measure_ahead.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
             )
             .add_systems(Update, sync_transforms.in_set(Placed));
     }
@@ -2197,9 +2202,70 @@ impl Correction {
     }
 }
 
-/// The car's entity where the car is drawn (see `Correction`).
+/// How far past the last simulation step's end each frame is drawn (s of simulated time:
+/// the fixed step's overstep as a share of the step, times `sim::STEP`, so the server's
+/// clock and ours agree on it). Everything moving by the steps is drawn carried on by it
+/// from where the step left it, so it moves with the frame's own time, not in the steps'
+/// (on a 144 Hz screen a step shows one frame or two, unevenly): our car
+/// (`sync_transforms`), its wheels' spin (`looks::show_cars`), the remote cars and their
+/// helicopters and rockets (`net::client`'s `move_cars`, `RemoteCar::shown_at`) and the
+/// trains (`rail::show`). Carried on from the step's own velocities only, so nothing is
+/// carried across a jump (a move, a rescue, a rebuild). Drawing only: the physics, sound
+/// and force feedback stay on the steps. `off` (the screenshots, unless `AHEAD=1`) draws
+/// everything as of the step, as before the frame's time counted.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Ahead {
+    time: f32,
+    pub off: bool,
+}
+
+impl Ahead {
+    /// How far past the last step this frame is drawn (s; 0 while `off`).
+    pub fn time(&self) -> f32 {
+        if self.off { 0.0 } else { self.time }
+    }
+
+    /// Nothing carried on while `off`.
+    pub fn switched(off: bool) -> Self {
+        Self { time: 0.0, off }
+    }
+
+    /// Drawn `time` past the step (a test's).
+    #[cfg(test)]
+    pub fn at(time: f32) -> Self {
+        Self { time, off: false }
+    }
+}
+
+/// After the frame's steps: how far past the last one the frame is (`Ahead`).
+fn measure_ahead(fixed: Res<Time<Fixed>>, mut ahead: ResMut<Ahead>) {
+    let time = fixed.overstep_fraction() * crate::sim::STEP;
+    if ahead.time != time {
+        ahead.time = time;
+    }
+}
+
+/// A pose as of a step (`position`, `rotation`) carried on `ahead` s at its own
+/// `velocity` and `turning` (rad/s, world): where it's drawn (see `Ahead`).
+pub fn carried_on(
+    (position, rotation): (Vec3, Quat),
+    velocity: Vec3,
+    turning: Vec3,
+    ahead: f32,
+) -> (Vec3, Quat) {
+    if ahead == 0.0 {
+        return (position, rotation);
+    }
+    (
+        position + velocity * ahead,
+        (Quat::from_scaled_axis(turning * ahead) * rotation).normalize(),
+    )
+}
+
+/// The car's entity where the car is drawn: carried on from its last step to the frame's
+/// time (`Ahead`), and off it by the `Correction` gliding away.
 pub fn sync_transforms(
-    time: Res<Time>,
+    (time, ahead): (Res<Time>, Res<Ahead>),
     mut correction: ResMut<Correction>,
     mut cars: Query<(&Car, &mut Transform)>,
 ) {
@@ -2207,14 +2273,95 @@ pub fn sync_transforms(
     correction.offset *= fade;
     correction.turn = Quat::IDENTITY.slerp(correction.turn, fade);
     if let Ok((car, mut transform)) = cars.single_mut() {
-        transform.translation = car.body.position + correction.offset;
-        transform.rotation = correction.turn * car.body.rotation;
+        let body = &car.body;
+        let (position, rotation) = carried_on(
+            (body.position, body.rotation),
+            body.velocity,
+            body.angular_velocity,
+            ahead.time(),
+        );
+        transform.translation = position + correction.offset;
+        transform.rotation = correction.turn * rotation;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pose carried on is moved at its velocity and turned at its turn for the time
+    /// past the step, and not at all at none.
+    #[test]
+    fn a_pose_is_carried_on_at_its_own_velocity_and_turn() {
+        let pose = (Vec3::new(10.0, 1.0, -5.0), Quat::from_rotation_y(0.3));
+        let (velocity, turning) = (Vec3::new(0.0, 0.5, -30.0), Vec3::new(0.0, 0.8, 0.0));
+        let ahead = 0.25 * crate::sim::STEP;
+        let (position, rotation) = carried_on(pose, velocity, turning, ahead);
+        assert!(position.distance(pose.0 + velocity * ahead) < 1e-6);
+        let turned = Quat::from_rotation_y(0.3 + 0.8 * ahead);
+        assert!(same_turn(rotation, turned), "{rotation} for {turned}");
+        assert_eq!(carried_on(pose, velocity, turning, 0.0), pose);
+    }
+
+    /// Whether two rotations are the same (either sign).
+    fn same_turn(a: Quat, b: Quat) -> bool {
+        a.abs_diff_eq(b, 1e-6) || a.abs_diff_eq(-b, 1e-6)
+    }
+
+    /// Our car's entity, drawn `ahead` past its step (`sync_transforms`).
+    fn drawn(world: &mut World, ahead: f32) -> Transform {
+        use bevy::ecs::system::RunSystemOnce;
+        world.insert_resource(Ahead::at(ahead));
+        world.run_system_once(sync_transforms).unwrap();
+        *world.query::<&Transform>().single(world).unwrap()
+    }
+
+    /// Our car is drawn where its step left it carried on to the frame's time, so it
+    /// moves with each frame however far past a step it is; put somewhere else (a move, a
+    /// rescue set down, a rebuild), it's drawn carried on at the velocity it has there,
+    /// never at the one it had before the jump.
+    #[test]
+    fn our_car_is_drawn_at_the_frames_time_and_never_carried_across_a_jump() {
+        let terrain = Terrain::flat();
+        let mut car = Car::standing(CarSetup::default(), &terrain);
+        car.rolling(30.0);
+        car.body.angular_velocity = Vec3::new(0.0, 0.6, 0.0);
+        let body = car.body.clone();
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Correction>();
+        let entity = world.spawn((car, Transform::default())).id();
+        let mut last = None;
+        for share in [0.0, 0.3, 0.7, 0.95] {
+            let ahead = share * crate::sim::STEP;
+            let at = drawn(&mut world, ahead);
+            assert!(
+                at.translation
+                    .distance(body.position + body.velocity * ahead)
+                    < 1e-5
+            );
+            let turned = Quat::from_rotation_y(0.6 * ahead) * body.rotation;
+            assert!(
+                same_turn(at.rotation, turned),
+                "{} for {turned}",
+                at.rotation
+            );
+            if let Some(last) = last {
+                assert!(at.translation.distance(last) > 0.05, "moved on");
+            }
+            last = Some(at.translation);
+        }
+        // Moved by the server, standing.
+        let mut car = world.get_mut::<Car>(entity).unwrap();
+        car.place(&terrain, Vec2::new(200.0, 40.0), 1.0);
+        let placed = car.body.clone();
+        assert_eq!(placed.velocity, Vec3::ZERO);
+        for share in [0.0, 0.5, 0.9] {
+            let at = drawn(&mut world, share * crate::sim::STEP);
+            assert_eq!(at.translation, placed.position);
+            assert!(same_turn(at.rotation, placed.rotation));
+        }
+    }
 
     /// A subframe with wider pickup points moves its axle's wheels out by half of what it
     /// adds, each side: the linkage, the bar's leverage, the hull and the room left in the

@@ -1,6 +1,7 @@
 //! The trains drawn in the game: each line's train where the server's clock puts it
 //! (`Railway::trains`), at our car's step's time on the server's clock as the remote cars
-//! are (`Connection::step_time`), so what's seen is what our car runs into. Its model
+//! are (`Connection::step_time`), so what's seen is what our car runs into, drawn as of
+//! the frame's time past it as everything moving is (`car::Ahead`). Its model
 //! and paint come from the server (`ToClient::Train`); until the model has come nothing
 //! is drawn.
 
@@ -47,7 +48,7 @@ pub fn now_on_server(
 fn show(
     mut commands: Commands,
     (connection, terrain, railway): (Res<Connection>, Res<Terrain>, Res<Railway>),
-    (real, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
+    (real, fixed, ahead): (Res<Time<Real>>, Res<Time<Fixed>>, Res<crate::car::Ahead>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut made: Local<Option<(u64, [u8; 3], usize)>>,
@@ -55,7 +56,7 @@ fn show(
 ) {
     let looks = connection.train.filter(|t| t.model != 0);
     let clock = connection.server_clock;
-    let time = now_on_server(&connection, &real, &fixed);
+    let time = now_on_server(&connection, &real, &fixed).map(|t| t + f64::from(ahead.time()));
     let (Some(looks), Some(clock), Some(time)) = (looks, clock, time) else {
         return;
     };

@@ -38,7 +38,8 @@ level crossings without barriers, the rails flush with the road.
 - **Nothing is sent but the clock**: `ToClient::Clock`'s `Reading` carries the server's
   time it was read at, so the game has the clock on the server's timeline
   (`Connection::server_clock`, `GameClock::read_off`) and places the train at the
-  server's time of our car's step (`show::now_on_server`, as the remote cars). What it
+  server's time of our car's step (`show::now_on_server`, as the remote cars), drawn
+  `car::Ahead` past it as they are. What it
   looks like comes with the clock (`ToClient::Train`, `TrainLooks`: the model's
   fingerprint, asked for as any model, and its paint); the server has the model
   (`catalogue/models.rs`' `TRAINS`). `show.rs` draws it once the model has come.

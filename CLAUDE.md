@@ -79,6 +79,13 @@ belongs here.
   can't miss, and it saves a lot every time.
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
+- Everything drawn from the simulation's steps is drawn at the frame's time, not the
+  last step's: carried on from where the step left it by `car::Ahead` (the overstep in
+  simulated time) at the step's own velocity and turn (`car::carried_on`): our car and
+  its wheels' spin, the remote cars (traffic too) with their helicopters and rockets
+  (`RemoteCar::shown_at`), the trains. Something new that moves by the steps does the
+  same, or it shakes against our car; the physics, sound and force feedback stay on
+  the steps. Shots draw as of the step unless `AHEAD=1` (the `screenshots` skill).
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
 - No pedestrians, ever (user's decision): sidewalks, paths and front gardens stay empty.
 - Never `pkill -f` anything matching your own command line, and never wait with
