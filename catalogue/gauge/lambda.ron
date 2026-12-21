@@ -1,0 +1,7 @@
+Gadget(
+    maker: "electrics",
+    name: "Wideband lambda gauge",
+    packed: (0.06, 0.06, 0.08),
+    mass: 0.2,
+    data: (does: LambdaGauge),
+)

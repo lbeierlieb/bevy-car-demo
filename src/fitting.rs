@@ -1802,12 +1802,12 @@ mod tests {
     }
 
     /// Camber and caster plates fitted at a car workshop let the alignment shop set the
-    /// front camber `PLATE_CAMBER` past the kit's reach and the caster within `CASTERS`;
+    /// front camber their part's (`plate_camber`) past the kit's reach and the caster within `CASTERS`;
     /// without them it refuses both. Taken off, the camber comes back within the kit's
     /// and the caster to the chassis'.
     #[test]
     fn camber_plates_allow_more_camber_and_caster() {
-        use crate::catalogue::items::PLATE_CAMBER;
+        let plate_camber = crate::catalogue::plate_camber();
         use crate::chassis::CASTERS;
         let catalogue = builtin();
         let aligner = shop(ShopKind::Alignment, &[]);
@@ -1822,7 +1822,7 @@ mod tests {
             value,
         };
         let kit = before.build.camber_range(0);
-        let past = *kit.start() - 0.8 * PLATE_CAMBER;
+        let past = *kit.start() - 0.8 * plate_camber;
         assert_eq!((before.build.plates, before.build.caster), (None, 0.0));
         assert!(run(&catalogue, &aligner, &before, &[knob(damper, past)]).is_err());
         let fit = Work::Fit {
@@ -1831,7 +1831,7 @@ mod tests {
             keep: Vec::new(),
         };
         let fitted = run(&catalogue, &workshop, &before, &[fit]).unwrap().spec;
-        assert_eq!(fitted.build.plates, Some(PLATE_CAMBER));
+        assert_eq!(fitted.build.plates, Some(plate_camber));
         assert_eq!(fitted.build.caster, 0.0);
         // The rear's camber stays the kit's.
         assert_eq!(fitted.build.camber_range(1), before.build.camber_range(1));
@@ -1843,7 +1843,7 @@ mod tests {
         let caster = done.build.chassis().caster + CASTERS.end();
         assert!((setup.front.geometry.caster - caster.to_radians()).abs() < 1e-6);
         // Not past the plates' either.
-        let far = *kit.start() - PLATE_CAMBER - 0.3;
+        let far = *kit.start() - plate_camber - 0.3;
         assert!(run(&catalogue, &aligner, &fitted, &[knob(damper, far)]).is_err());
         let too_much = knob(plates[0], CASTERS.end() + 0.5);
         assert!(run(&catalogue, &aligner, &fitted, &[too_much]).is_err());

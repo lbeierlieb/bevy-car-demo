@@ -1,0 +1,8 @@
+// A light shell.
+Seat(
+    maker: "seats",
+    name: "Bucket seat",
+    packed: (0.6, 0.5, 1.0),
+    mass: 6.0,
+    data: (place: Front),
+)

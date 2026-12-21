@@ -1,0 +1,5 @@
+// Horns, instrument clusters, gauges, sensors and the tuning laptop.
+(
+    name: "Lumbrick",
+    kinds: [Supplier, Aftermarket],
+)

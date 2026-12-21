@@ -1,0 +1,24 @@
+// The plain cluster every car has until its own is made: two black dials in thin grey
+// rims, white ticks and numerals, orange needles, green arrows between the dials' tops.
+(
+    rev_dial: (-0.055, 0.045),
+    speed_dial: (0.055, 0.045),
+    bezel_width: 0.004,
+    sweep: 270.0,
+    speedo_ticks: 20,
+    speedo_numbers: 40,
+    minor_ticks: false,
+    needle_width: 0.003,
+    needle_tail: 0.12,
+    arrows: (0.011, 0.04),
+    arrow_size: 0.009,
+    panel: (16, 16, 18),
+    bezel: (92, 94, 98),
+    bezel_inner: (58, 59, 62),
+    face: (8, 8, 10),
+    marks: (230, 230, 225),
+    red: (230, 38, 26),
+    needle: (255, 112, 24),
+    cap: (34, 34, 36),
+    arrow: (40, 230, 70),
+)

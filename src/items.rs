@@ -57,6 +57,7 @@ impl Panel {
 
 /// Seats: the driver's (a slot that must have one) and the passenger's are front seats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Seat {
     Front,
     RearBench,
@@ -68,6 +69,7 @@ impl Seat {
 
 /// The kinds of horn (`Does::Horn`): how each sounds is `audio::horns`'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Horn {
     /// One disc horn, bright.
     Single,
@@ -128,6 +130,7 @@ impl Horn {
 /// know: tire temperature sensors (one a corner, infrared, on the body), gauges on the
 /// dashboard (each showing what its sensor reads), and the tuning laptop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Gadget {
     TireSensor,
     TireGauge,
@@ -786,6 +789,16 @@ pub struct Variant {
 pub enum Size {
     Tire(TireSize),
     Rim(Rim),
+}
+
+impl Size {
+    /// How it's written.
+    pub fn label(&self) -> String {
+        match self {
+            Size::Tire(size) => size.label(),
+            Size::Rim(size) => size.label(),
+        }
+    }
 }
 
 /// A stock car: a chassis as the factory builds it, the showrooms' wares.

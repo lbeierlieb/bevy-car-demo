@@ -1,0 +1,26 @@
+// The Corwin's: a late-sixties fastback's. Two big round dials side by side, the
+// speedometer on the left, in wide chrome bezels on a dark panel; black faces, white
+// needles with counterweight tails and chrome hub caps, white ticks with half-steps, a
+// red band; the two green arrows between the dials' tops.
+(
+    rev_dial: (0.062, 0.05),
+    speed_dial: (-0.062, 0.05),
+    bezel_width: 0.007,
+    sweep: 240.0,
+    speedo_ticks: 20,
+    speedo_numbers: 40,
+    minor_ticks: true,
+    needle_width: 0.0025,
+    needle_tail: 0.25,
+    arrows: (0.01, 0.046),
+    arrow_size: 0.01,
+    panel: (30, 27, 25),
+    bezel: (218, 220, 224),
+    bezel_inner: (132, 134, 140),
+    face: (5, 5, 6),
+    marks: (242, 240, 232),
+    red: (214, 34, 22),
+    needle: (248, 246, 238),
+    cap: (196, 198, 204),
+    arrow: (70, 235, 90),
+)

@@ -1,0 +1,7 @@
+Seat(
+    maker: "seats",
+    name: "Stock seat",
+    packed: (0.6, 0.55, 1.0),
+    mass: 16.0,
+    data: (place: Front),
+)

@@ -2255,7 +2255,7 @@ fn drift_setups() {
     let plated = |front: f32, caster: f32| -> Change {
         Box::new(move |b: &mut CarBuild| {
             b.set_suspension(2);
-            b.plates = Some(crate::catalogue::items::PLATE_CAMBER);
+            b.plates = Some(crate::catalogue::plate_camber());
             b.camber = [front, -1.0];
             b.toe = [0.0, 0.25];
             b.caster = caster;

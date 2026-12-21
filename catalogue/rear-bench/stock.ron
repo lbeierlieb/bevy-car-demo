@@ -1,0 +1,7 @@
+Seat(
+    maker: "seats",
+    name: "Stock rear bench",
+    packed: (1.3, 0.6, 0.9),
+    mass: 18.0,
+    data: (place: RearBench),
+)

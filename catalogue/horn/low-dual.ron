@@ -1,0 +1,7 @@
+Horn(
+    maker: "electrics",
+    name: "Low dual-tone horn",
+    packed: (0.3, 0.16, 0.12),
+    mass: 1.2,
+    data: (sound: LowDual),
+)

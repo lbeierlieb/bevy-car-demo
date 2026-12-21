@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use crate::cluster::{Cluster, Look};
-use crate::physics::engine::parts::Parts;
 
 use super::chassis::{Car, Wide};
 use super::files::{self, Contents, Product, Sort};
@@ -17,8 +16,8 @@ use super::parts::{
 use super::{Catalogue, DIVERTER, EXHAUST, INTERCOOLER, RADIATOR, Shared};
 use crate::chassis::{CarBuild, Chassis, Gearbox, GearboxKind, Tunnel};
 use crate::items::{
-    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
-    Size, SlotDef, TUNNEL, Trades, Trim, Variant, Wear, assemble, carburettor_knobs, chassis_knobs,
+    Aero, Assembly, Does, Gadget, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat, Size,
+    SlotDef, TUNNEL, Trades, Trim, Variant, Wear, assemble, carburettor_knobs, chassis_knobs,
     damper_knobs, engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
@@ -65,10 +64,64 @@ pub(super) fn with_items(
             return Err(format!("{file}: there's another part {id}"));
         }
     }
+    for car in cars {
+        for spec in &car.trims {
+            all_made(&catalogue, contents, car, spec)?;
+        }
+    }
     let shared: Shared = Arc::new(catalogue.clone());
     catalogue.trims = trims(&shared, cars);
     catalogue.assemblies = engines(&catalogue);
     Ok(catalogue)
+}
+
+/// What trim `spec` of `car` has that's in files: each part's id, and the size it's in.
+fn fitted(car: &Car, spec: &TrimSpec) -> Vec<(String, Option<Size>)> {
+    let mut parts: Vec<(String, Option<Size>)> = (spec.wheels.iter())
+        .map(|wheel| (spec.rim.into(), Some(Size::Rim(wheel.rim))))
+        .collect();
+    let mut one = |id: &str| parts.push((id.into(), None));
+    one(match spec.bucket_seats {
+        true => "seat.bucket",
+        false => "seat.stock",
+    });
+    one(spec.cluster);
+    one(spec.knuckle);
+    if !car.layout.formula {
+        one(car.horn);
+        one("bushings.rubber");
+    }
+    if car.layout.rear_bench {
+        one("rear-bench.stock");
+    }
+    if spec.plates.is_some() {
+        one("plates.camber-caster");
+    }
+    parts
+}
+
+/// Refuses trim `spec` of `car` if a part it has isn't made, or not in its size.
+fn all_made(
+    catalogue: &Catalogue,
+    contents: &Contents,
+    car: &Car,
+    spec: &TrimSpec,
+) -> Result<(), String> {
+    let whose = format!("the {} {}", car.chassis.name, spec.name);
+    for (id, size) in fitted(car, spec) {
+        let def = (catalogue.defs.iter().find(|def| def.id == id))
+            .ok_or_else(|| format!("there's no {id}, which {whose} has"))?;
+        if let Some(size) = size
+            && def.variant_of(size).is_none()
+        {
+            let file = contents.file(&id);
+            let size = size.label();
+            return Err(format!(
+                "{file}: {whose} has it in {size}, which isn't a variant"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The part a product's file makes: of `kind`, doing `does`, the rest as its envelope says.
@@ -128,6 +181,53 @@ fn rim(catalogue: &Catalogue, product: &Product<files::Rim>, all: bool) -> Def {
     let def = made(catalogue, product, Kind::Rim, Does::Rim);
     let sizes = Rim::all().map(|size| (size.label(), Size::Rim(size)));
     if all { in_every_size(def, sizes) } else { def }
+}
+
+/// The simple universal parts' (seats, horns, knuckles, bushings, plates, gadgets, instrument
+/// clusters): each a product in one form.
+fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+    for product in &contents.seats {
+        let kind = Kind::Seat(product.data.place);
+        add(made(catalogue, product, kind, Does::Nothing));
+    }
+    for product in &contents.horns {
+        let does = Does::Horn(product.data.sound);
+        add(made(catalogue, product, Kind::Horn, does));
+    }
+    for product in &contents.knuckles {
+        let files::Knuckle { lock, ackermann } = product.data;
+        let does = Does::Knuckle { lock, ackermann };
+        add(made(catalogue, product, Kind::Knuckle, does));
+    }
+    for product in &contents.bushings {
+        let does = Does::Bushings(product.data.give);
+        add(made(catalogue, product, Kind::Bushings, does));
+    }
+    for product in &contents.plates {
+        let does = Does::Plates(product.data.camber);
+        add(made(catalogue, product, Kind::Plates, does).knobs(plate_knobs()));
+    }
+    for product in &contents.gadgets {
+        let kind = Kind::Gadget(product.data.does);
+        add(made(catalogue, product, kind, Does::Nothing));
+    }
+    for product in &contents.clusters {
+        let files::Cluster {
+            speedo, revs, red, ..
+        } = product.data;
+        let cluster = Cluster {
+            speedo,
+            revs,
+            red,
+            look: Look::Dials(contents.dials[&product.data.dials].clone()),
+        };
+        add(made(
+            catalogue,
+            product,
+            Kind::Cluster,
+            Does::Cluster(cluster),
+        ));
+    }
 }
 
 /// Lower case with dashes, for ids: "Low compression" is "low-compression".
@@ -761,11 +861,6 @@ pub const CENTRES: [(&str, &str, f32, Differential); 2] = [
     ),
 ];
 const CENTRE_MASS: f32 = 8.0;
-
-/// How much further either way than the suspension kit's reach camber plates let the
-/// front camber go (degrees): enough for the track kit's to stand the Harlow 5.0 Drift's
-/// loaded outside front upright at opposite lock.
-pub const PLATE_CAMBER: f32 = 2.5;
 
 /// Sound deadening's mass (kg) per square metre of a shell's floor (its wheelbase times
 /// its width) at the most insulation (`Chassis::insulation`).
@@ -1498,194 +1593,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car], contents: &Contents, all: bool) -> 
             .knobs(damper_knobs(suspension.adjustable)));
         }
     }
-    add(Def::new(
-        "seat.stock",
-        "Stock seat",
-        Kind::Seat(Seat::Front),
-        Does::Nothing,
-        [0.6, 0.55, 1.0],
-        16.0,
-    ));
-    // Steering knuckles, for any car: the standard one gives the chassis' lock and
-    // Ackermann; the modified one (the Harlow 5.0 Drift's) has a steering arm shorter (the tie rod's pickup nearer
-    // the steering axis), so the same rack travel turns the wheel half as far again: more
-    // lock for drifting, and a quicker ratio. Its arm also points straight back, as drift
-    // knuckles' do, so the wheels steer parallel: no Ackermann (sliding, both front wheels
-    // go much the same way, and Ackermann's toe-out at that much lock has them fight).
-    add(Def::new(
-        "knuckle.standard",
-        "Standard knuckle",
-        Kind::Knuckle,
-        Does::Knuckle {
-            lock: 1.0,
-            ackermann: 1.0,
-        },
-        [0.35, 0.25, 0.2],
-        3.0,
-    ));
-    add(Def::new(
-        "knuckle.modified",
-        "Modified knuckle",
-        Kind::Knuckle,
-        Does::Knuckle {
-            lock: 1.5,
-            ackermann: 0.0,
-        },
-        [0.35, 0.25, 0.2],
-        3.5,
-    ));
-    // Suspension bushings, for any road car, the whole set: the factory's rubber gives as
-    // the chassis says (`Chassis::compliance_steer` and the rest). Their mass is in the
-    // arms'.
-    add(Def::new(
-        "bushings.rubber",
-        "Rubber bushings",
-        Kind::Bushings,
-        Does::Bushings(1.0),
-        [0.4, 0.3, 0.2],
-        0.0,
-    ));
-    // Camber and caster plates (the Harlow 5.0 Drift's), for a road car's front: slotted
-    // top mounts in place of
-    // the rubber ones, as heavy (their mass is in the arms'). The camber goes further
-    // than the kit's reach and the caster can be set (`plate_knobs`).
-    add(Def::new(
-        "plates.camber-caster",
-        "Camber and caster plates",
-        Kind::Plates,
-        Does::Plates(PLATE_CAMBER),
-        [0.3, 0.1, 0.15],
-        0.0,
-    )
-    .knobs(plate_knobs()));
-    add(Def::new(
-        "seat.bucket",
-        "Bucket seat",
-        Kind::Seat(Seat::Front),
-        Does::Nothing,
-        [0.6, 0.5, 1.0],
-        6.0,
-    ));
-    add(Def::new(
-        "rear-bench.stock",
-        "Stock rear bench",
-        Kind::Seat(Seat::RearBench),
-        Does::Nothing,
-        [1.3, 0.6, 0.9],
-        18.0,
-    ));
-    // Gadgets (see `gadget_slots`): sensors, gauges and the tuning laptop.
-    for (id, name, gadget, size, mass) in [
-        (
-            "tire-sensor.infrared",
-            "Infrared tire temperature sensor",
-            Gadget::TireSensor,
-            [0.06, 0.04, 0.04],
-            0.1,
-        ),
-        (
-            "gauge.tire-temperature",
-            "Tire temperature gauge",
-            Gadget::TireGauge,
-            [0.1, 0.1, 0.08],
-            0.3,
-        ),
-        (
-            "gauge.lambda",
-            "Wideband lambda gauge",
-            Gadget::LambdaGauge,
-            [0.06, 0.06, 0.08],
-            0.2,
-        ),
-        (
-            "gauge.knock-light",
-            "Knock light",
-            Gadget::KnockLight,
-            [0.05, 0.03, 0.03],
-            0.1,
-        ),
-        (
-            "laptop.tuning",
-            "Tuning laptop",
-            Gadget::Laptop,
-            [0.35, 0.25, 0.03],
-            2.5,
-        ),
-        (
-            "gauge.boost",
-            "Boost gauge",
-            Gadget::BoostGauge,
-            [0.06, 0.06, 0.08],
-            0.2,
-        ),
-        (
-            "gauge.egt",
-            "EGT gauge",
-            Gadget::EgtGauge,
-            [0.06, 0.06, 0.08],
-            0.2,
-        ),
-    ] {
-        add(Def::new(
-            id,
-            name,
-            Kind::Gadget(gadget),
-            Does::Nothing,
-            size,
-            mass,
-        ));
-    }
-    // Horns (see `Horn`), the kinds the cars come with: any fits any road car's horn slot.
-    for (horn, name, size, mass) in [
-        (Horn::Single, "Single-tone horn", [0.1, 0.1, 0.06], 0.4),
-        (Horn::Dual, "Dual-tone horn", [0.22, 0.1, 0.06], 0.8),
-        (Horn::LowDual, "Low dual-tone horn", [0.3, 0.16, 0.12], 1.2),
-        (Horn::Classic, "Classic horn", [0.18, 0.12, 0.12], 1.5),
-        (Horn::Air, "Air horn", [0.5, 0.2, 0.15], 3.5),
-    ] {
-        if !cars
-            .iter()
-            .any(|car| car.horn == horn && !car.layout.formula)
-        {
-            continue;
-        }
-        add(Def::new(
-            &format!("horn.{}", horn.slug()),
-            name,
-            Kind::Horn,
-            Does::Horn(horn),
-            size,
-            mass,
-        ));
-    }
-    // Instrument clusters (see `cluster`): a part for each design and scales the trims
-    // have; any fits any car's slot. Weighing nothing (in the dashboard's mass).
-    let shared: Shared = Arc::new(catalogue.clone());
-    let mut clusters = Vec::new();
-    for car in cars {
-        for spec in &car.trims {
-            let (id, cluster) = factory_cluster(&shared, car, spec);
-            if clusters.contains(&id) {
-                continue;
-            }
-            let name = format!(
-                "{}, {} km/h, {} rpm (red from {})",
-                car.cluster.name,
-                cluster.speedo,
-                crate::cluster::thousands(cluster.revs),
-                crate::cluster::thousands(cluster.red)
-            );
-            add(Def::new(
-                &id,
-                &name,
-                Kind::Cluster,
-                Does::Cluster(cluster),
-                [0.32, 0.16, 0.12],
-                0.0,
-            ));
-            clusters.push(id);
-        }
-    }
+    simple(catalogue, contents, &mut add);
     add(Def::new(
         "wheel",
         "Wheel",
@@ -2175,9 +2083,10 @@ pub(super) struct TrimSpec {
     /// It leaves the factory with camber and caster plates, the caster this far from the
     /// chassis' (degrees).
     pub(super) plates: Option<f32>,
-    /// Its speedometer's top (km/h; `speedo`): the first 20 km/h at or above its top
-    /// speed (`factory_clusters_read_their_trims`).
-    pub(super) speedo: u16,
+    /// Its instrument cluster (the part's id): the speedometer to the first 20 km/h at or
+    /// above its top speed, the rev counter and its red band as its engine's redline wants
+    /// (`factory_clusters_read_their_trims`).
+    pub(super) cluster: &'static str,
 }
 
 impl TrimSpec {
@@ -2213,44 +2122,14 @@ impl TrimSpec {
             bucket_seats: false,
             camber: None,
             plates: None,
-            speedo: 0,
+            cluster: "",
         }
     }
 
-    /// With its speedometer to `kmh`.
-    pub(super) fn speedo(self, kmh: u16) -> Self {
-        Self {
-            speedo: kmh,
-            ..self
-        }
+    /// With the instrument cluster `cluster` (a part's id).
+    pub(super) fn cluster(self, cluster: &'static str) -> Self {
+        Self { cluster, ..self }
     }
-}
-
-/// The instrument cluster trim `spec` of `car` leaves the factory with, and its part's id
-/// (`cluster.<design>.<speedo>-<revs>-<red>`): its design, its speedometer to the trim's
-/// `speedo`, its rev counter's scale and red band from the factory engine's redline.
-fn factory_cluster(catalogue: &Shared, car: &Car, spec: &TrimSpec) -> (String, Cluster) {
-    assert!(
-        spec.speedo > 0,
-        "{} {}: no speedometer's top",
-        car.chassis.name,
-        spec.name
-    );
-    let redline = Parts::factory_in(catalogue, &spec.engine)
-        .expect("a factory engine")
-        .hardware()
-        .redline();
-    let cluster = Cluster {
-        speedo: spec.speedo,
-        revs: crate::cluster::rev_top(redline),
-        red: crate::cluster::red_from(redline),
-        look: Look::Dials(car.cluster.dials.clone()),
-    };
-    let id = format!(
-        "cluster.{}.{}-{}-{}",
-        car.cluster.slug, cluster.speedo, cluster.revs, cluster.red
-    );
-    (id, cluster)
 }
 
 /// The rear subframe `chassis` leaves the factory with (`<chassis>.rear-subframe`), with
@@ -2366,8 +2245,8 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Differential if spec.awd => "differential.open".into(),
                     Kind::Knuckle => spec.knuckle.into(),
-                    Kind::Horn => format!("horn.{}", model.horn.slug()),
-                    Kind::Cluster => factory_cluster(catalogue, model, spec).0,
+                    Kind::Horn => model.horn.into(),
+                    Kind::Cluster => spec.cluster.into(),
                     Kind::Deadening if spec.light_deadening => {
                         format!("{id}.sound-deadening.light")
                     }
@@ -2458,7 +2337,11 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 build.camber = camber;
             }
             if let Some(caster) = spec.plates {
-                build.plates = Some(PLATE_CAMBER);
+                let plates = &catalogue.defs[def("plates.camber-caster")].does;
+                build.plates = match plates {
+                    Does::Plates(camber) => Some(*camber),
+                    _ => None,
+                };
                 build.caster = caster;
             }
             // The front subframe with engine mounts for the factory engine.

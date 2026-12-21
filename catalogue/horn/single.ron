@@ -1,0 +1,7 @@
+Horn(
+    maker: "electrics",
+    name: "Single-tone horn",
+    packed: (0.1, 0.1, 0.06),
+    mass: 0.4,
+    data: (sound: Single),
+)

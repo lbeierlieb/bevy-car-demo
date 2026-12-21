@@ -1,0 +1,8 @@
+// An old car's.
+Horn(
+    maker: "electrics",
+    name: "Classic horn",
+    packed: (0.18, 0.12, 0.12),
+    mass: 1.5,
+    data: (sound: Classic),
+)

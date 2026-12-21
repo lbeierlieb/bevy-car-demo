@@ -1,0 +1,5 @@
+// Firmer and adjustable suspension.
+(
+    name: "Thessmark",
+    kinds: [Supplier, Aftermarket],
+)

@@ -1,0 +1,12 @@
+Cluster(
+    maker: "electrics",
+    name: "Standard cluster, 240 km/h, 10,000 rpm (red from 8,600)",
+    packed: (0.32, 0.16, 0.12),
+    mass: 0.0,
+    data: (
+        speedo: 240,
+        revs: 10000,
+        red: 8600,
+        dials: "standard",
+    ),
+)

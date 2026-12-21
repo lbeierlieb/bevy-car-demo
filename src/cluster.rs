@@ -35,6 +35,11 @@ pub type Rgb = [u8; 3];
 /// where and as large as its design says), and the indicator arrows. Lengths in metres on
 /// the slot's face, from its middle (x right, y up).
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Dials {
     /// The rev counter's and the speedometer's place and size: each dial's centre
     /// sideways from the slot's middle, and its radius to the bezel's inner edge. Twin

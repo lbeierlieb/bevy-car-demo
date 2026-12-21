@@ -1,0 +1,12 @@
+Cluster(
+    maker: "electrics",
+    name: "Centre rev counter cluster, 300 km/h, 9,000 rpm (red from 7,500)",
+    packed: (0.32, 0.16, 0.12),
+    mass: 0.0,
+    data: (
+        speedo: 300,
+        revs: 9000,
+        red: 7500,
+        dials: "sport-centre",
+    ),
+)

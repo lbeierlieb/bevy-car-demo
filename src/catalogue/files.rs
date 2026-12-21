@@ -4,6 +4,8 @@
 //! - `catalogue.ron`: what's true of the whole catalogue (`Root`).
 //! - `makers/*.ron`: a company each (`super::Maker`).
 //! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
+//! - `dials/*.ron`: how an instrument cluster looks (`cluster::Dials`), for the clusters of
+//!   that design.
 //! - Every other `.ron` file, in whatever folders: a product (`Part`), its id its path
 //!   (`tire/street.ron` is `tire.street`) unless it states another. Files of other types are
 //!   left alone (models beside their parts, notes).
@@ -16,7 +18,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::Maker;
-use crate::items::Size;
+use crate::cluster::Dials;
+use crate::items::{self, Size};
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
@@ -30,6 +33,7 @@ pub struct File {
 const ROOT: &str = "catalogue.ron";
 const MAKERS: &str = "makers/";
 const INTERFACES: &str = "interfaces/";
+const DIALS: &str = "dials/";
 
 /// The `.ron` files in `dir` and its folders, in the order of their paths.
 #[cfg(not(target_arch = "wasm32"))]
@@ -102,6 +106,8 @@ macro_rules! kinds {
             /// The trim (its id) a player starts with.
             pub start: String,
             pub makers: Vec<Maker>,
+            /// The clusters' looks, by the files' names.
+            pub dials: BTreeMap<String, Dials>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -124,6 +130,13 @@ macro_rules! kinds {
                 $(ids.extend((self.$list.iter()).map(|p| (p.id.as_str(), p.file.as_str())));)*
                 ids
             }
+
+            /// The file of the product `id` (its id, if there's none).
+            pub fn file<'a>(&'a self, id: &'a str) -> &'a str {
+                (self.ids().into_iter())
+                    .find(|(product, _)| *product == id)
+                    .map_or(id, |(_, file)| file)
+            }
         }
     };
 }
@@ -131,6 +144,13 @@ macro_rules! kinds {
 kinds! {
     Tire => tires,
     Rim => rims,
+    Seat => seats,
+    Horn => horns,
+    Knuckle => knuckles,
+    Bushings => bushings,
+    Plates => plates,
+    Gadget => gadgets,
+    Cluster => clusters,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -164,7 +184,8 @@ pub struct Product<K: Sort> {
     pub geometry: Option<Geometry>,
     /// What its kind of part says of itself.
     pub data: K,
-    /// The sizes and versions it's sold in.
+    /// The sizes and versions it's sold in (none for a kind made in one form: `one_form`).
+    #[serde(default = "Vec::new")]
     pub variants: Vec<Variant<K::Size>>,
 }
 
@@ -203,10 +224,14 @@ pub struct Point {
 /// A kind of part's own block in a product's file, and the size its variants have.
 pub trait Sort {
     type Size;
+    /// It comes in sizes; else in one form, without variants (`one_form`).
+    const SIZED: bool = true;
     /// The size as the catalogue has it (`items::Variant::size`).
     fn size(size: &Self::Size) -> Size;
     /// How such a size is written, if there's a usual way.
-    fn name(size: &Self::Size) -> Option<String>;
+    fn name(size: &Self::Size) -> Option<String> {
+        Some(Self::size(size).label())
+    }
     /// The interface a part has by its size: its name, and what it must be declared as.
     fn interface(size: &Self::Size) -> Option<(String, Meets)>;
     /// What's wrong with the block, if anything.
@@ -231,10 +256,6 @@ impl Sort for Tire {
 
     fn size(size: &TireSize) -> Size {
         Size::Tire(*size)
-    }
-
-    fn name(size: &TireSize) -> Option<String> {
-        Some(size.label())
     }
 
     fn interface(size: &TireSize) -> Option<(String, Meets)> {
@@ -282,10 +303,6 @@ impl Sort for Rim {
         Size::Rim(*size)
     }
 
-    fn name(size: &Self::Size) -> Option<String> {
-        Some(size.label())
-    }
-
     fn interface(size: &Self::Size) -> Option<(String, Meets)> {
         let diameter = size.diameter;
         Some((format!("bead.{diameter}"), Meets::Bead { diameter }))
@@ -300,6 +317,120 @@ impl Sort for Rim {
         (!fine).then(|| format!("{} isn't a rim's size", size.label()))
     }
 }
+
+/// The size of a part that comes in one form: there's none.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub enum OneForm {}
+
+/// Makes a block a kind of part that comes in one form; `$wrong`: what's wrong with one, if
+/// anything (`Sort::wrong`).
+macro_rules! one_form {
+    ($kind:ty, $wrong:expr) => {
+        impl Sort for $kind {
+            type Size = OneForm;
+            const SIZED: bool = false;
+
+            fn size(size: &OneForm) -> Size {
+                match *size {}
+            }
+
+            fn interface(size: &OneForm) -> Option<(String, Meets)> {
+                match *size {}
+            }
+
+            fn wrong(&self) -> Option<String> {
+                let wrong: fn(&Self) -> Option<String> = $wrong;
+                wrong(self)
+            }
+
+            fn wrong_size(size: &OneForm) -> Option<String> {
+                match *size {}
+            }
+        }
+    };
+}
+
+/// `Some(why)` unless `fine`.
+fn unless(fine: bool, why: &str) -> Option<String> {
+    (!fine).then(|| why.into())
+}
+
+/// A seat, for any car's place of its kind.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seat {
+    pub place: items::Seat,
+}
+one_form!(Seat, |_| None);
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Horn {
+    pub sound: items::Horn,
+}
+one_form!(Horn, |_| None);
+
+/// A front corner's steering knuckle, any car's: factors on the chassis' steering lock and
+/// Ackermann (`Does::Knuckle`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Knuckle {
+    pub lock: f32,
+    pub ackermann: f32,
+}
+one_form!(Knuckle, |knuckle| unless(
+    (0.5..=2.0).contains(&knuckle.lock) && (-1.0..=2.0).contains(&knuckle.ackermann),
+    "a knuckle's lock is 0.5 to 2 times the chassis', its Ackermann -1 to 2 times"
+));
+
+/// The suspension's bushings: how much they give (`Does::Bushings`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bushings {
+    pub give: f32,
+}
+one_form!(Bushings, |bushings| unless(
+    (0.0..=3.0).contains(&bushings.give),
+    "bushings give 0 to 3 times what the chassis' own do"
+));
+
+/// Camber and caster plates: how much further the front's camber goes (degrees,
+/// `Does::Plates`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plates {
+    pub camber: f32,
+}
+one_form!(Plates, |plates| unless(
+    (0.0..=5.0).contains(&plates.camber),
+    "plates give 0 to 5 degrees more camber"
+));
+
+/// A sensor on the car, a gauge, or the laptop.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gadget {
+    pub does: items::Gadget,
+}
+one_form!(Gadget, |_| None);
+
+/// An instrument cluster: its scales (`cluster::Cluster`), and its look, a file of
+/// `dials/`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cluster {
+    pub speedo: u16,
+    pub revs: u16,
+    pub red: u16,
+    pub dials: String,
+}
+one_form!(Cluster, |cluster| unless(
+    (20..=1000).contains(&cluster.speedo)
+        && (1000..=30000).contains(&cluster.revs)
+        && cluster.red <= cluster.revs,
+    "a speedometer goes to 20 to 1000 km/h, a rev counter to 1000 to 30000 rpm, its red band \
+     from somewhere on it"
+));
 
 /// What `files` say.
 pub fn parse(files: &[File]) -> Result<Contents, String> {
@@ -326,6 +457,12 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                     return Err(at(format!("the interface {name} is declared twice")));
                 }
             }
+        } else if let Some(name) = file.path.strip_prefix(DIALS) {
+            let dials: Dials = ron_of(file)?;
+            if dials.clone().within_slot() != dials {
+                return Err(at("the dials don't fit into a dashboard's slot".into()));
+            }
+            contents.dials.insert(id_of(name).map_err(at)?, dials);
         } else {
             parts.push((file, ron_of::<Part>(file)?));
         }
@@ -340,6 +477,12 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
         let id = contents.add(part, file, &known)?;
         if let Some(other) = ids.insert(id, &file.path) {
             return Err(format!("{}: the same id as {other}", file.path));
+        }
+    }
+    for cluster in &contents.clusters {
+        let look = &cluster.data.dials;
+        if !contents.dials.contains_key(look) {
+            return Err(format!("{}: there are no dials {look:?}", cluster.file));
         }
     }
     Ok(contents)
@@ -389,8 +532,11 @@ impl Known {
         if !weighs(product.mass) || !(product.packed.iter()).all(|x| x.is_finite() && *x > 0.0) {
             return Err(at("a part has a size and a mass".into()));
         }
-        if product.variants.is_empty() {
-            return Err(at("a product comes in one variant at least".into()));
+        if K::SIZED == product.variants.is_empty() {
+            return Err(at(match K::SIZED {
+                true => "it comes in one variant at least".into(),
+                false => "a part of its kind comes in one form, without variants".into(),
+            }));
         }
         let mut names: Vec<String> = Vec::new();
         for variant in &mut product.variants {

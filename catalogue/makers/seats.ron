@@ -1,0 +1,5 @@
+// Seats and benches.
+(
+    name: "Hollenbray",
+    kinds: [Supplier, Aftermarket],
+)

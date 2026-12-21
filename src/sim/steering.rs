@@ -404,7 +404,7 @@ mod tests {
         let catalogue = crate::catalogue::builtin();
         let stock = CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
         let mut build = stock.build.clone();
-        build.plates = Some(crate::catalogue::items::PLATE_CAMBER);
+        build.plates = Some(crate::catalogue::plate_camber());
         build.caster = by;
         stock.changed(
             build,

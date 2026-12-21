@@ -1,0 +1,7 @@
+Gadget(
+    maker: "electrics",
+    name: "Tuning laptop",
+    packed: (0.35, 0.25, 0.03),
+    mass: 2.5,
+    data: (does: Laptop),
+)

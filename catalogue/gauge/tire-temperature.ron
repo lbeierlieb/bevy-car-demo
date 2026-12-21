@@ -1,0 +1,7 @@
+Gadget(
+    maker: "electrics",
+    name: "Tire temperature gauge",
+    packed: (0.1, 0.1, 0.08),
+    mass: 0.3,
+    data: (does: TireGauge),
+)

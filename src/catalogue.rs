@@ -318,6 +318,17 @@ pub fn tire(name: &str) -> usize {
         .unwrap_or_else(|| panic!("no {id}"))
 }
 
+/// How much further the camber and caster plates let the front's camber go (degrees).
+#[cfg(test)]
+pub fn plate_camber() -> f32 {
+    (builtin().defs.iter())
+        .find_map(|def| match def.does {
+            crate::items::Does::Plates(camber) => Some(camber),
+            _ => None,
+        })
+        .expect("camber and caster plates")
+}
+
 /// The built-in catalogue with `parts` added (made for tests: `items::test_part`).
 #[cfg(test)]
 pub fn with_parts(parts: Vec<crate::items::PartDef>) -> Shared {

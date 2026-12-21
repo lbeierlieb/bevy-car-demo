@@ -1,0 +1,7 @@
+Horn(
+    maker: "electrics",
+    name: "Dual-tone horn",
+    packed: (0.22, 0.1, 0.06),
+    mass: 0.8,
+    data: (sound: Dual),
+)

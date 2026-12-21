@@ -1,0 +1,15 @@
+// The Harlow 5.0 Drift's: a steering arm shorter (the tie rod's pickup nearer the
+// steering axis), so the same rack travel turns the wheel half as far again: more lock
+// for drifting, and a quicker ratio. Its arm also points straight back, as drift
+// knuckles' do, so the wheels steer parallel: no Ackermann (sliding, both front wheels
+// go much the same way, and Ackermann's toe-out at that much lock has them fight).
+Knuckle(
+    maker: "suspension-sport",
+    name: "Modified knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 3.5,
+    data: (
+        lock: 1.5,
+        ackermann: 0.0,
+    ),
+)

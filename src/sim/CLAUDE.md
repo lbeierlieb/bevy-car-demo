@@ -86,7 +86,7 @@ bot that floors it in a circle and catches the slide.
   - `CarBuild` has `camber` and `pressure` per axle (factory: `Chassis::camber`,
     `Chassis::pressure`, held by `factory_pressures_suit_the_tires`); a suspension kit
     comes aligned to its extra camber and allows ± its `Suspension::reach`, camber
-    plates `PLATE_CAMBER` more at the front (`CarBuild::plates`, `camber_range`) and the
+    plates more at the front (`CarBuild::plates`, `camber_range`) and the
     front's caster (`CarBuild::caster`, `caster_range`). Set at alignment shops with
     `toe`, `brake_force` and `brake_balance`; not sent to others; applied live by
     `Car::rebuilt`.

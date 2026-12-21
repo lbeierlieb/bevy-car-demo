@@ -1,0 +1,7 @@
+Gadget(
+    maker: "electrics",
+    name: "Knock light",
+    packed: (0.05, 0.03, 0.03),
+    mass: 0.1,
+    data: (does: KnockLight),
+)

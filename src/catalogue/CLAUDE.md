@@ -56,10 +56,13 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   descriptive, never a maker's or product's name; lower case, digits, dashes. A file may
   state its `id`, to be moved without its items changing. The shops file's `sells` lines
   and saved cars name them, so moving a file without that changes the game's data.
+- **`dials/*.ron`** are looks several instrument clusters share, no products: a cluster
+  names one ("Instrument clusters").
 - **A product** is its kind around one envelope (`files::Product`), the same for every
   kind: `Tire(maker, name, packed, mass, price, interfaces, geometry, data, variants)`.
   `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
-  what a size is called, which interface it needs, what's wrong with either). A variant
+  what a size is called, which interface it needs, what's wrong with either). A kind made in one form (`files::one_form!`: a seat, a
+  horn) has no `variants`. A variant
   may have its own `name`, `mass` and `price`; it's saved by its name (a tire's is its
   size's label, a rim's too), and an `Item::variant` is its place in `PartDef::variants`.
   `mass` is what a part weighs loose; a tire or rim on a car still weighs what its size says
@@ -83,8 +86,9 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire
   no factory car has fails `every_part_is_the_factorys` until tuning parts come back.
   **To move a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`,
-  what makes its `PartDef`s in `catalogue/items.rs` (from `made`), and `items::Size`
-  where it has sizes. Every tire needs a rim that's made (`every_tire_has_a_rim`).
+  what makes its `PartDef`s in `catalogue/items.rs` (from `made`), `items::Size`
+  where it has sizes, and what a trim has of it in `items::fitted`, so a catalogue without
+  it is refused by name before the cars are put together. Every tire needs a rim that's made (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
   `testdata/parts` (the touring tire) and has tires and rims in every size. The web's one test has
   no folders to read: `build.rs` puts the files into its build.
@@ -468,7 +472,7 @@ User's decisions: a horn slot on every car but the race car (the Skerry), severa
 kinds, each stock car with one (some sharing), others swapped in; their names and
 numbers are assumptions.
 - `Does::Horn` with an `items::Horn` (how each sounds: "Audio"); each car's stock one
-  is `Car::horn`. The slot is the shell's last, required (so filled in trims and saved
+  is `Car::horn` (its part's id). The slot is the shell's last, required (so filled in trims and saved
   cars from before it) but may be empty: then the button does nothing. Any horn fits.
 - `Horn::of` reads the shell's slot, for the own car and for every other from its
   `Looks`; traffic honks with its chassis' stock horn.
@@ -514,7 +518,7 @@ pair, for any road car (not the Skerry). Its numbers are assumptions.
 - `Kind::Plates` in an optional slot on the shell after the bushings: no factory car
   has them but the Harlow 5.0 Drift (`TrimSpec::plates`), so cars saved before simply
   have none. `Does::Plates` is how much further either way than the kit's reach the
-  front camber goes (`catalogue::items::PLATE_CAMBER`, `CarBuild::plates`); their knob
+  front camber goes (their file's `camber`, `CarBuild::plates`); their knob
   (`items::plate_knobs`) is the caster from the chassis' (`CarBuild::caster`, within
   `chassis::CASTERS`; "Caster" in "Cars"), set at alignment shops.
 - A slot of its own rather than a property of the suspension kits: the kits are springs,
@@ -561,18 +565,17 @@ A programmable digital cluster is for later (the backlog).
   too), no mount. Car workshops fit it (the slot's default trades) and sell every
   cluster (`cluster.*`); tuning shops none. Weighs nothing (in the dashboard's mass, as
   the bushings' in the arms), so no factory car changed by a bit.
-- Designs are data next to the trims (`catalogue/chassis.rs`): `ClusterDesign` (slug,
-  name, `Dials`), the car's `chassis::Car::cluster`. Each dial has its own place and size
-  (`Dials::rev_dial`, `Dials::speed_dial`), so twin dials and a large centre rev
-  counter with a smaller speedometer are both just data. A remade car gets its own design
-  there. The parts are made per design and scales the trims have
-  (`catalogue::items::factory_cluster`, ids `cluster.<design>.<speedo>-<revs>-<red>`;
-  trims alike share one).
+- A design is a file in `catalogue/dials/` (`Dials`: each dial has its own place and
+  size, so twin dials and a large centre rev counter with a smaller speedometer are both
+  just data); a cluster is a product naming its dials with its scales, one per design and
+  scales the trims have (`cluster/<design>/<speedo>-<revs>-<red>.ron`; trims alike share
+  one). A remade car gets a design of its own there. A trim says its cluster
+  (`TrimSpec::cluster`).
 - **The scales** (`factory_clusters_read_their_trims`, which measures every trim's top
-  speed): `TrimSpec::speedo` is the first 20 km/h at or above the trim's top speed (a
-  change that moves a top speed across one fails the test: set the trim's new value);
-  the rev counter's top and the red band follow from the factory engine's redline
-  (`cluster::rev_top`, `cluster::red_from`).
+  speed): the speedometer goes to the first 20 km/h at or above the trim's top speed (a
+  change that moves a top speed across one fails the test: another cluster), the rev
+  counter and its red band follow the factory engine's redline (`cluster::rev_top`,
+  `cluster::red_from`).
 - Saved cars from before it: the empty required slot gets the factory cluster of the
   chassis' trim nearest the car (`Cluster::factory_for`: its engine version first, then
   the most parts on the shell alike; `fill_slots_in`).

@@ -138,21 +138,7 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
                 car.maker
             ));
         }
-        // The rims and tires the cars have must be made in their sizes.
-        for trim in &car.trims {
-            let rim = (contents.rims.iter())
-                .find(|rim| rim.id == trim.rim)
-                .ok_or_else(|| format!("there's no {}, which the {name} has", trim.rim))?;
-            for wheel in trim.wheels {
-                if !rim.variants.iter().any(|made| made.size == wheel.rim) {
-                    let size = wheel.rim.label();
-                    return Err(format!(
-                        "{}: the {name} has it in {size}, which isn't a variant",
-                        rim.file
-                    ));
-                }
-            }
-        }
+        // The tires the cars have must be made in their sizes.
         let trims = car.trims.iter().flat_map(|trim| trim.wheels);
         for wheel in trims.chain(car.chassis.wheels) {
             let tire = &contents.tires[wheel.compound];
@@ -405,7 +391,7 @@ mod tests {
                     "rim/steel.ron",
                     edit("(size: (diameter: 14, width: 55)),", ""),
                 ),
-                ["rim/steel.ron", "the Vireo has it in 14×5.5"],
+                ["rim/steel.ron", "the Vireo 1.6 has it in 14×5.5"],
             ),
             (
                 with("tire/Street 2.ron", street),
@@ -419,9 +405,24 @@ mod tests {
             ),
             (
                 with("tire/other.ron", |text| {
-                    street(text).replacen("maker:", "id: \"seat.stock\", maker:", 1)
+                    street(text).replacen("maker:", "id: \"vireo.bonnet\", maker:", 1)
                 }),
-                ["tire/other.ron", "another part seat.stock"],
+                ["tire/other.ron", "another part vireo.bonnet"],
+            ),
+            (
+                gone("knuckle/modified.ron"),
+                ["knuckle.modified", "the Harlow 5.0 Drift has"],
+            ),
+            (
+                gone("dials/standard.ron"),
+                ["cluster/standard/", "no dials \"standard\""],
+            ),
+            (
+                with(
+                    "seat/bucket.ron",
+                    edit("    data:", "    variants: [(size: 1)], data:"),
+                ),
+                ["seat/bucket.ron", ":"],
             ),
             (
                 with("catalogue.ron", edit("vireo.1-6", "vireo.9-9")),
@@ -514,11 +515,20 @@ mod tests {
             if let Some(maker) = def.maker {
                 makes[maker] = true;
             }
-            let moved = matches!(
+            // (These are still in Rust, and a wheel is only a rim with its tire.)
+            use crate::items::Kind;
+            let code = matches!(
                 def.kind,
-                crate::items::Kind::Chassis | crate::items::Kind::Tire | crate::items::Kind::Rim
+                Kind::Body(_) | Kind::Deadening | Kind::Flares | Kind::Tunnel
+                    | Kind::FrontSubframe | Kind::RearSubframe | Kind::EngineMounts
+                    | Kind::LongBlock | Kind::Head | Kind::Manifold | Kind::Turbo
+                    | Kind::EnginePart(_) | Kind::Ecu | Kind::Wheel
+                    // (later in this step)
+                    | Kind::Brake | Kind::Spring | Kind::Damper | Kind::AntiRollBar
+                    | Kind::Gearbox | Kind::FinalDrive | Kind::Differential | Kind::Centre
+                    | Kind::Clutch | Kind::DriveShafts | Kind::PropShaft
             );
-            assert!(!moved || def.maker.is_some(), "{} has no maker", def.id);
+            assert!(code || def.maker.is_some(), "{} has no maker", def.id);
         }
         assert!(makes.iter().all(|makes| *makes), "{:?}", catalogue.makers);
     }

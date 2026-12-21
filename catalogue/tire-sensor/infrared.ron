@@ -1,0 +1,7 @@
+Gadget(
+    maker: "electrics",
+    name: "Infrared tire temperature sensor",
+    packed: (0.06, 0.04, 0.04),
+    mass: 0.1,
+    data: (does: TireSensor),
+)
