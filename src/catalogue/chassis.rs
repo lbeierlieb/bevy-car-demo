@@ -2302,7 +2302,7 @@ fn vireo() -> Car {
                     ["front-vented", "rear-disc"],
                 )
             }
-            .speedo(240),
+            .speedo(260),
         ],
     }
 }

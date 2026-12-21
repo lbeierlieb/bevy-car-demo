@@ -6,7 +6,7 @@ use super::super::cycle::{Conditions, Cylinder};
 use super::super::hardware::EngineHardware;
 use super::super::table::Table;
 use super::super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR};
-use super::{EngineMaps, LoadMaps};
+use super::{EngineMaps, LOAD_TABLES, LoadMaps};
 
 /// Conditions the maps are baked at: intake air and coolant temperatures (K), and the
 /// fuel's octane number. The knock limit's shifts (`knock_limit_shift`) start from them.
@@ -125,9 +125,9 @@ pub struct Bake {
     /// The VE tables once they're done.
     ve: Vec<Table>,
     /// Grid points of the maps by load (cam profile and point), and their values so far
-    /// (MBT, efficiency, knock limit, exhaust temperature, heat to coolant, peak pressure).
+    /// (in `LoadMaps::NAMES`'s order).
     load_points: Vec<(usize, Vec<f32>)>,
-    load_values: Vec<[f32; 6]>,
+    load_values: Vec<[f32; LOAD_TABLES]>,
 }
 
 impl Bake {
@@ -249,10 +249,16 @@ fn ve_point(hardware: &EngineHardware, profile: usize, point: &[f32]) -> f32 {
     result.volumetric_efficiency(&cylinder, &conditions) as f32
 }
 
-/// The maps by load at a point of `load_axes` (MBT, efficiency, knock limit, exhaust
-/// temperature, heat to coolant, peak pressure) on cam profile `profile`, unphased, finding
-/// the intake pressure for the load in `ve`, that profile's VE.
-fn load_point(hardware: &EngineHardware, profile: usize, ve: &Table, point: &[f32]) -> [f32; 6] {
+/// The maps by load at a point of `load_axes` (in `LoadMaps::NAMES`'s order: MBT,
+/// efficiency, knock limit, exhaust temperature and its heat per degree of retard, heat to
+/// coolant, peak pressure) on cam profile `profile`, unphased, finding the intake pressure
+/// for the load in `ve`, that profile's VE.
+fn load_point(
+    hardware: &EngineHardware,
+    profile: usize,
+    ve: &Table,
+    point: &[f32],
+) -> [f32; LOAD_TABLES] {
     let (rpm, load) = (point[0], point[1]);
     // The exhaust pressure the engine would about have: a little over ambient, or over
     // the boost.
@@ -290,6 +296,11 @@ fn load_point(hardware: &EngineHardware, profile: usize, ve: &Table, point: &[f3
     let swept = f64::from(hardware.displacement()) / f64::from(hardware.cylinders);
     let pumping = (conditions.exhaust_pressure - intake) * swept;
     let work = result.work - result.closed_work + closed + pumping;
+    // The exhaust's temperature from whole cycles at MBT, as the work is, and RETARD
+    // degrees later, for how much hotter a retarded spark runs it.
+    let exhaust_at = |spark| cylinder.run(&conditions, Some(spark)).exhaust_temperature;
+    let exhaust_temperature = exhaust_at(mbt);
+    let retard_heat = ((exhaust_at(mbt - RETARD) - exhaust_temperature) / RETARD).max(0.0);
     // Without any fresh charge trapped, there's nothing to burn.
     let per_fuel = |energy: f64| {
         if result.fuel_energy > 0.0 {
@@ -302,12 +313,17 @@ fn load_point(hardware: &EngineHardware, profile: usize, ve: &Table, point: &[f3
         mbt,
         per_fuel(work),
         knock_limit,
-        result.exhaust_temperature,
+        exhaust_temperature,
+        retard_heat,
         per_fuel(result.heat),
         burn.peak,
     ]
     .map(|value| value as f32)
 }
+
+/// Degrees of retard from MBT over which the exhaust's heat per degree is measured, about
+/// what a factory calibration takes off at boost.
+const RETARD: f64 = 10.0;
 
 /// Every point of a grid on `axes`, the last axis varying fastest (as in `Table`).
 fn grid(axes: &[Vec<f32>]) -> Vec<Vec<f32>> {

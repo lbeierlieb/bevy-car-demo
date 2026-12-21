@@ -482,8 +482,7 @@ impl Ecu {
                 }
                 let load = load(ve.get(p), map);
                 let offset = spark.get(p) - maps.mbt(profile, rpm, load);
-                let hot = maps.exhaust_temperature(profile, rpm, load)
-                    + maps::exhaust_temperature_shift(offset, lambda);
+                let hot = maps.burnt_temperature(profile, rpm, load, offset, lambda);
                 // Each hundredth richer takes 4 K off.
                 let over = hot - (TURBINE_LIMIT - TURBINE_MARGIN);
                 (lambda - over.max(0.0) / 400.0).max(RICHEST)

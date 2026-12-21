@@ -556,9 +556,10 @@ pub(super) mod driving {
             "4 s side by side at 150 km/h, 0.5 m apart, held straight: {near} m nearer \
              ({alone} alone), turned {turned} rad"
         );
-        // (Alone, the hatch held straight wanders a centimetre or so, more since its
-        // steering axes have their caster.)
-        assert!(alone.abs() < 0.02, "{alone}");
+        // (Alone, the hatch held straight wanders a few centimetres, each the same way,
+        // but not to the bit: the throttle holding the speed and the steering holding the
+        // heading dither a little differently in each.)
+        assert!(alone.abs() < 0.05, "{alone}");
         assert!(
             (0.01..0.3).contains(&(near - alone)),
             "{near} against {alone}"

@@ -31,6 +31,9 @@ pub struct EngineMaps {
     friction: Table,
 }
 
+/// How many tables `LoadMaps` has.
+const LOAD_TABLES: usize = 7;
+
 /// What the cylinders do on one cam profile (unphased) by rpm and load.
 #[derive(Clone, Debug)]
 struct LoadMaps {
@@ -43,6 +46,9 @@ struct LoadMaps {
     knock_limit: Table,
     /// Exhaust gas temperature at MBT spark and λ = 1 (K) by rpm and load.
     exhaust_temperature: Table,
+    /// How much hotter the exhaust runs per degree the spark is retarded from MBT (K), by
+    /// rpm and load: the burn ends later, nearer the exhaust valve's opening.
+    retard_heat: Table,
     /// Share of the fuel's energy that goes into the coolant, by rpm and load.
     heat_to_coolant: Table,
     /// Highest cylinder pressure at MBT spark (Pa) by rpm and load.
@@ -50,21 +56,23 @@ struct LoadMaps {
 }
 
 impl LoadMaps {
-    const NAMES: [&str; 6] = [
+    const NAMES: [&str; LOAD_TABLES] = [
         "mbt",
         "efficiency",
         "knock_limit",
         "exhaust_temperature",
+        "retard_heat",
         "heat_to_coolant",
         "peak_pressure",
     ];
 
-    fn tables(&self) -> [&Table; 6] {
+    fn tables(&self) -> [&Table; LOAD_TABLES] {
         [
             &self.mbt,
             &self.efficiency,
             &self.knock_limit,
             &self.exhaust_temperature,
+            &self.retard_heat,
             &self.heat_to_coolant,
             &self.peak_pressure,
         ]
@@ -76,15 +84,17 @@ impl LoadMaps {
             efficiency,
             knock_limit,
             exhaust_temperature,
+            retard_heat,
             heat_to_coolant,
             peak_pressure,
-        ]: [Table; 6],
+        ]: [Table; LOAD_TABLES],
     ) -> Self {
         Self {
             mbt,
             efficiency,
             knock_limit,
             exhaust_temperature,
+            retard_heat,
             heat_to_coolant,
             peak_pressure,
         }
@@ -193,8 +203,27 @@ impl EngineMaps {
         self.on(profile).knock_limit.get(&[rpm, load])
     }
 
+    /// Exhaust gas temperature at MBT spark and λ = 1 (K).
     pub fn exhaust_temperature(&self, profile: usize, rpm: f32, load: f32) -> f32 {
         self.on(profile).exhaust_temperature.get(&[rpm, load])
+    }
+
+    /// Exhaust gas temperature (K) with the spark `offset` degrees from MBT and the
+    /// mixture at `lambda`: the baked temperature, shifted by `exhaust_temperature_shift`
+    /// with this point's own heat per degree of retard.
+    pub fn burnt_temperature(
+        &self,
+        profile: usize,
+        rpm: f32,
+        load: f32,
+        offset: f32,
+        lambda: f32,
+    ) -> f32 {
+        let point = [rpm, load];
+        let maps = self.on(profile);
+        let retard_heat = maps.retard_heat.get(&point);
+        maps.exhaust_temperature.get(&point)
+            + exhaust_temperature_shift(retard_heat, offset, lambda)
     }
 
     pub fn heat_to_coolant(&self, profile: usize, rpm: f32, load: f32) -> f32 {
@@ -293,10 +322,11 @@ pub fn lambda_efficiency(lambda: f32) -> f32 {
     curve(&LAMBDA, lambda)
 }
 
-/// Change of exhaust temperature (K) from a spark `offset` from MBT (retarded is hotter)
-/// and from λ (rich is cooler, slightly lean hotter).
-pub fn exhaust_temperature_shift(offset: f32, lambda: f32) -> f32 {
-    8.0 * (-offset).max(0.0) - 3.0 * offset.max(0.0) - 400.0 * (1.0 - lambda).max(0.0)
+/// Change of exhaust temperature (K) from a spark `offset` from MBT (retarded is hotter,
+/// by `retard_heat` K a degree, the baked map's) and from λ (rich is cooler, slightly lean
+/// hotter).
+pub fn exhaust_temperature_shift(retard_heat: f32, offset: f32, lambda: f32) -> f32 {
+    retard_heat * (-offset).max(0.0) - 3.0 * offset.max(0.0) - 400.0 * (1.0 - lambda).max(0.0)
         + 300.0 * (lambda - 1.0).clamp(0.0, 0.1)
 }
 
@@ -330,8 +360,8 @@ mod tests {
         assert!(spark_efficiency(-10.0) > 0.9 && spark_efficiency(-30.0) < 0.7);
         assert!(lambda_efficiency(0.88) > 1.0);
         assert!(lambda_efficiency(1.2) < 0.9 && lambda_efficiency(2.0) == 0.0);
-        assert!(exhaust_temperature_shift(-15.0, 1.0) > 100.0);
-        assert!(exhaust_temperature_shift(0.0, 0.85) < 0.0);
+        assert!(exhaust_temperature_shift(8.0, -15.0, 1.0) > 100.0);
+        assert!(exhaust_temperature_shift(8.0, 0.0, 0.85) < 0.0);
         assert!(knock_limit_shift(330.0, 363.0, 95.0) < -2.0);
         assert!(knock_limit_shift(300.0, 363.0, 98.0) > 4.0);
     }

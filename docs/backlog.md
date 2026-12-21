@@ -527,6 +527,15 @@ Engines and parts:
 - Engines: the D23T is knock-limited below the real one's torque, accepted (user's
   decision; no direct injection, ever). A twin-scroll turbo that spools early without
   hunting is still open ("The cars and engines", the D23T).
+- Engines: the D23T's numbers are to be settled again (by trimming its boost if needed)
+  once the exhaust work is done (flow-dependent heat loss to the turbine, thermal mass,
+  the turbine's limits): baking the exhaust temperature at MBT left it a little over
+  230 kW, its torque peak at 4500 and its boost a little later at 3000, and
+  `the_pony_engines_make_their_numbers` was widened to hold that.
+- The Shrike 3.7 TT's chassis: tune it to really forgive cold-tyre coasting turn-ins on
+  the full stick: it spins there at several speeds around 120 km/h (it did before the
+  exhaust bake too), so `the_wide_shrikes_forgive_a_person_as_the_3_6_does` excuses those
+  two turn-ins for it.
 - Engine shop: bore wear; selling internals loose; a lower bake priority on non-Linux; a
   bare block of another stroke offered with a crank for it; the crank-with-rods window
   never seen in a screenshot ("The engine's insides").

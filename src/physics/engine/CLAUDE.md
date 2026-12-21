@@ -18,6 +18,11 @@ switching).
   coolant and peak pressure by rpm and load per cam profile, unphased (`LoadMaps`; user's
   decision); friction. Everything else is live and needs no bake: throttle, filter,
   intercooler, exhaust restrictions, turbo, thermal lumps, the ECU, damage.
+  - Work and exhaust temperature are at MBT; the game shifts them for its spark's offset
+    from MBT and its λ. The exhaust's heat per degree of retard is baked per point
+    (`retard_heat`, measured 10° retarded: it falls with rpm, about twice as much at
+    idle as at the redline); `EngineMaps::burnt_temperature` is the one way the engine
+    and the ECU's calibration read the exhaust temperature for a spark and λ.
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,
