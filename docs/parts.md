@@ -28,13 +28,16 @@ with options:
      subframe with engine mounts, camber plates, the modified knuckles.
    - Tests built on aftermarket parts either test the physics directly or go with their
      part.
-2. **The catalogue as files,** in its final structure from the start (products with their
-   own variants, joints and ports, room for geometry), so no file is written twice:
-   first the format, loader, makers and interfaces, with one kind of part as the proof;
-   then the other factory parts. Factory cars stay identical.
+2. **The catalogue as files.** Factory cars stay identical.
+   - First the fixtures print ids instead of places in lists, so a reorder shows as none.
+   - Then the format, loader, makers and interfaces, with one kind of part as the proof.
+   - Then the other factory parts. The engines' parts become absolute values here, with
+     the resolved engine the same to the bit.
 3. **The catalogue viewer,** browsing only; what fits where comes with step 4.
-4. **Geometry and fit:** connection points, collision shapes, keep-out spaces, the check
-   and its view in the viewer and the shops. Factory cars stay identical.
+4. **Geometry and fit:** connection points, collision shapes, the check and its view in
+   the viewer and the shops, and each chassis' own geometry (keep-out spaces, bumper
+   openings, wings, hangers, the bonnet's underside). Parts get their shapes with their
+   system's step; the check covers the parts that have one. Factory cars stay identical.
 5. **The systems, a step each,** every one with its parts' geometry, its factory parts
    and its physics:
    1. wheels, hubs, knuckles and tyres;
@@ -43,8 +46,8 @@ with options:
    4. drivetrain and engine mounting;
    5. shops as data, with the generic blocks;
    6. exhaust, its missing parts and the fabrication shop;
-   7. intake and its missing parts;
-   8. cooling and the fuel system;
+   7. cooling and the fuel system;
+   8. intake and its missing parts;
    9. ECUs, pressure sensors, boost control and flashing;
    10. direct injection;
    11. E85 and flex fuel;
@@ -62,9 +65,9 @@ are. A test that would need a looser bound or another scenario is a question for
   saved condition.
 - The exhaust and intake graphs are reduced to a fixed set of figures when the car is
   built (per bank: restriction, volumes, where it's open), never solved each step.
-- The fit code is shared with the game and uses only `+ - * /`, `sqrt` or `maths`, so
-  the shop's list and the server agree. A car's fit is worked out once per change of
-  the car, not each frame.
+- The server works out the geometric fit and sends the result to the shop; the game only
+  shows it. It's no part of `Item::fine` or of resolving a car, which run in the game
+  before it has any geometry. It's worked out once per change of the car.
 
 ## The catalogue as files
 
@@ -79,7 +82,14 @@ are. A test that would need a looser bound or another scenario is a question for
     `wheels/cast-six-spoke-a.ron`), so names can change freely; they live inside the
     file. Chassis folders are named after the cars. A file may state its id itself, so
     moving it doesn't change what its items are.
-  - Files load in sorted order, so the catalogue is the same on every machine.
+  - Files load in sorted order, so the catalogue is the same on every machine. No order
+    carries a meaning: the start car, the order of the trims, a chassis' first trim and
+    the factory part of a place are stated in the files, and places in a car are named
+    roles, not numbers compiled in.
+  - **Every kind shares one envelope** (id, maker, product, variants, interfaces,
+    optional geometry), which step 2 settles. Each kind has its own data block, which its
+    system's step in 5 may replace.
+  - Factory parts state exact weights and prices where a rule would round differently.
   - Models sit next to their part's file, made by Blender scripts in `tools/models/`.
     Parts drawn from their numbers have no model file.
 - **Product, variant and item:**
@@ -96,11 +106,20 @@ are. A test that would need a looser bound or another scenario is a question for
 - **Assemblies:** a car is a tree of places, each part under one parent, except for the
   exhaust and the intake. A Y-pipe has two inlets, so a tree can't hold them. Each of
   the two is one assembly on the car: a list of its items, and a list of joints from
-  one part's port to another's. The engine's and turbo's ports are the assembly's outer
-  ends. An engine swap that moves them leaves gaps where the joints no longer meet.
-- **An outside catalogue's engines:** the stock maps shipped with the game are baked from
-  the repo's catalogue, which the tests embed. The server bakes and sends the maps of
-  any other factory engine before it takes players.
+  one part's port to another's.
+  - An engine still comes out whole, with its bolt-ons (user's decision), so each
+    assembly has two sections: the engine item carries its own (exhaust: header and
+    turbo; intake: from the throttle body to the ports), and the car carries the rest.
+    A joint connects the two sections.
+  - An engine swap leaves a gap where that joint no longer meets.
+- **Loading goes in stages:** hardware, engine maps, ECUs (their factory tunes are worked
+  out from the maps), then items. At first the server refuses a catalogue with an engine
+  that has no shipped maps, naming it. Baking such engines, with a disk cache, and body
+  models from the catalogue's folder come later; traffic then needs the server's maps too.
+- **The packaged server** comes with the repo's `catalogue/` folder and finds it by itself;
+  the NixOS module has an option for another folder.
+- **The size on the wire:** the receivers drop a message over their limit, so the server
+  checks the catalogue's size at start, and a test does too.
 - **Makers** (`makers/*.ron`, neutral ids, the name inside):
   - Each product has exactly one maker, the company that makes it. Which car a factory
     part comes on shows from the trims that list it.
@@ -303,9 +322,15 @@ are. A test that would need a looser bound or another scenario is a question for
   - Each is an item of a shared definition per kind (a custom header, a custom
     downpipe), carrying its own fixed shape: the route, diameters, primary lengths,
     collector and material.
-  - **Any shape is allowed, and each header gets its own baked maps** (user's decision),
-    nothing rounded. The server's baking threads bake it when it's ordered, and the part
-    is ready once its maps are. The geometric fit replaces the bay's `header_room`.
+  - **Any shape is allowed, and nothing is rounded** (user's decision). Maps belong to the
+    whole engine build, not the header, so the part is handed over at once and the
+    engine's maps are baked when it's fitted, as now.
+  - The bake sees the primaries' length and the collector; the shape's other figures
+    (diameter, bends) act as a live restriction.
+  - Bakes for players go through one queue with a limit for the whole server, a bake that's
+    no longer wanted is cancelled, and finished maps are kept on disk, within a size limit.
+  - The geometric fit replaces the bay's `header_room`.
+  - Other players get a reduced form of a shape.
   - The shape is a bounded field of the item: a fixed most points, ranges the server
     checks, its own text form in the saves. The game only asks for a shape; the server
     makes it.
@@ -365,7 +390,10 @@ are. A test that would need a looser bound or another scenario is a question for
     2.3 T and 5.0. The others stay port-injected. Port injection on top of DI comes only
     as an aftermarket addition, since the factory high-pressure pump is sized for its
     trims. The engines may be adjusted (user's decision): several were left below their
-    planned power for want of DI, and go back up to those targets.
+    planned power for want of DI, and are to go back up towards those targets. How far
+    DI carries them is tried on the D23T and T16T first. Its cooling acts on a
+    temperature in the cylinder of its own, not the one the ECU's sensor reads, and
+    mustn't count twice with the knock margin rich mixtures already get.
 
 ## E85 and flex fuel
 
@@ -513,7 +541,8 @@ An open end in either graph is where the gas leaves, or the air comes in.
   - **No header or manifold:** the engine runs with its exhaust straight out of the
     ports, into the bay: very loud, no turbo, no λ reading. The bay heats up, and so
     does intake air drawn from it. Such a build gets its own maps, baked as "open
-    ports", like any other build.
+    ports", like any other build. That needs the bake to know open ports: one re-bake of all stock
+    maps, together with any other change to the bake.
   - **A gap along the line:** the exhaust leaves there, loud, from that spot. Nothing
     after the gap restricts anything. A gap after the turbo leaves the turbo working.
   - **No cat, silencer or tips:** less restriction and more noise, as now.
