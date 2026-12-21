@@ -520,6 +520,10 @@ so the web client needn't bake.
   injectors keeps the tune (the ECU isn't told). See "Engine model".
 - **Knock sensors**: from the factory on `KNOCK_SENSED`, whose stock ECUs have
   `EcuModel::knock`; the programmable ones have it too.
+- **EGT probes** (`EGT_PROBE`, on the exhaust manifold after its lambda sensor, so it
+  comes off with it; tuning shops sell them): no factory engine has one. The turbo
+  engines' stock ECUs and the programmable ones have `EcuModel::egt`: with a probe they
+  protect the turbine (`EgtProtection`, see "Engine model").
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a
   carburettor and distributor, jets and advance set at the dyno, injection with a
   programmable ECU at tuning shops): `EcuModel::carburettor`, for the versions in

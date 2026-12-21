@@ -88,6 +88,8 @@ pub enum Effect {
     Injectors(Injectors),
     /// A knock sensor on the block.
     KnockSensor,
+    /// An EGT probe at the turbine's inlet (or the headers' collector).
+    EgtProbe,
     /// Work on the head's ports and valves (see `Porting`).
     Porting(Porting),
 }
@@ -412,6 +414,7 @@ impl Effect {
             }
             Effect::Injectors(injectors) => h.injectors = Some(*injectors),
             Effect::KnockSensor => h.knock_sensor = true,
+            Effect::EgtProbe => h.egt_probe = true,
             Effect::Porting(porting) => porting.apply(h),
         }
     }

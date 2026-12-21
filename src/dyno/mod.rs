@@ -982,6 +982,7 @@ fn results(
                 if let Some(car) = &mut view.car {
                     ecu_ui::injectors(ui, car);
                     ecu_ui::knock(ui, car);
+                    ecu_ui::egt(ui, car);
                 }
             }
         }

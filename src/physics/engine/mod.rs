@@ -60,6 +60,8 @@ const SLOPE_STEP: f32 = 50.0;
 /// its limit (its wheel bursts before, `damage::TURBO_BURST`).
 const BEARING_DRAG: f32 = 5e-7;
 const TURBO_LIMIT: f32 = 1.25;
+/// The EGT probe's lag behind the gas (s): a sheathed thermocouple's.
+pub const EGT_LAG: f32 = 0.7;
 /// Time constants of the wastegate actuator and of the intercooler's heat soak (s), and
 /// the air flow at which the intercooler follows at its full rate (kg/s).
 const WASTEGATE_LAG: f32 = 0.05;
@@ -228,6 +230,9 @@ pub struct Engine {
     /// The exhaust manifold's and turbine housings' metal (K, `manifold`): what the
     /// turbine's heat wear goes by.
     pub exhaust_metal: f32,
+    /// What the EGT probe reads (K): the gas leaving the manifold, `EGT_LAG` late. Stepped
+    /// only with a probe fitted.
+    pub egt: f32,
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
@@ -294,6 +299,7 @@ impl Default for Engine {
             air: AMBIENT_TEMPERATURE,
             knock: 0.0,
             exhaust_metal: manifold::WARM_METAL,
+            egt: manifold::WARM_METAL,
             diverted: 0.0,
             throttle: 0.0,
         }
@@ -345,6 +351,7 @@ impl Engine {
             wideband: hardware.wideband,
             knock: self.knock,
             knock_sensor: hardware.knock_sensor,
+            egt: hardware.egt_probe.then_some(self.egt),
         };
         self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
         self.throttle = throttle;
@@ -405,6 +412,9 @@ impl Engine {
         let flow = cycle.exhaust * cycles;
         let gas = cycle.collector_temperature;
         self.exhaust_metal = manifold::step_metal(hardware, flow, gas, self.exhaust_metal, dt);
+        if hardware.egt_probe {
+            self.egt += (gas - self.egt) * (dt / EGT_LAG).min(1.0);
+        }
         self.exhaust_pressure = exhaust_pressure(hardware, flow, gas, self.wastegate);
         if let Some(turbo) = &hardware.turbo {
             self.step_turbo(turbo, hardware, flow, gas, dt);
@@ -532,8 +542,10 @@ impl Engine {
             (speed + net / turbo.inertia * dt).clamp(0.0, limit)
         };
 
-        let target =
-            turbo::wastegate_opening(&turbo.wastegate, self.boost_pressure - AMBIENT_PRESSURE);
+        let target = turbo::wastegate_opening(
+            &turbo.wastegate,
+            self.boost_pressure - AMBIENT_PRESSURE + self.actuators.boost_cut,
+        );
         self.wastegate += (target - self.wastegate) * (dt / WASTEGATE_LAG).min(1.0);
         let flow = compressor.flow * hardware.turbo_count();
         self.follow_compressor(hardware, compressor.temperature, flow, dt);
@@ -805,6 +817,7 @@ crate::snapshot::snapshot!(Engine {
     charge_lambda,
     knock,
     exhaust_metal,
+    egt,
     air,
 } unbounded { exhaust_lambda });
 
@@ -2402,6 +2415,71 @@ mod tests {
         parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
         parts
+    }
+
+    /// The D23T as it comes, with an EGT probe fitted if `probe`.
+    fn d23t(probe: bool) -> EngineBuild {
+        let mut parts = parts::Parts::factory("D23T").unwrap();
+        parts.chosen[crate::catalogue::EGT_PROBE] = usize::from(probe);
+        EngineBuild::of_parts(&parts)
+    }
+
+    /// The probe reads the gas leaving the manifold, about `EGT_LAG` late; without one it
+    /// isn't stepped.
+    #[test]
+    fn an_egt_probe_reads_the_gas_late() {
+        let build = d23t(true);
+        assert!(build.hardware.egt_probe && build.ecu.model.egt);
+        let mut engine = run_at(&build, 2000.0, 0.2, 5.0);
+        let start = engine.egt;
+        let gas = |engine: &Engine| engine.cycle(&build, 5000.0).collector_temperature;
+        for _ in 0..(EGT_LAG * 120.0) as usize {
+            engine.step(&build, 1.0, 5000.0, true, 1.0 / 120.0);
+        }
+        let share = (engine.egt - start) / (gas(&engine) - start);
+        assert!((0.45..0.8).contains(&share), "{share}");
+        for _ in 0..5 * 120 {
+            engine.step(&build, 1.0, 5000.0, true, 1.0 / 120.0);
+        }
+        assert!(
+            (engine.egt - gas(&engine)).abs() < 5.0,
+            "{} {}",
+            engine.egt,
+            gas(&engine)
+        );
+        let bare = run_flat_out(&d23t(false), 5000.0, 2.0);
+        assert_eq!(bare.egt, manifold::WARM_METAL);
+    }
+
+    /// A turbo engine's own ECU with a probe, its EGT limit set low: flat out it steps
+    /// in, its lamp lit, richer and on less boost than with the protection off.
+    #[test]
+    fn egt_protection_richens_and_trims_the_boost() {
+        let mut build = d23t(true);
+        let hot = run_flat_out(&build, 5000.0, 4.0);
+        build.ecu.egt.limit = hot.egt - 60.0;
+        let guarded = run_flat_out(&build, 5000.0, 4.0);
+        assert_eq!(guarded.actuators.protecting, 1.0);
+        assert!(guarded.actuators.boost_cut > 0.0);
+        assert!(
+            guarded.exhaust_lambda < 0.96 * hot.exhaust_lambda,
+            "{} {}",
+            guarded.exhaust_lambda,
+            hot.exhaust_lambda
+        );
+        assert!(guarded.boost_pressure < hot.boost_pressure - 10e3);
+        assert!(guarded.egt < hot.egt);
+        build.ecu.egt.on = false;
+        let off = run_flat_out(&build, 5000.0, 4.0);
+        assert_eq!(off.actuators.protecting, 0.0);
+        // Without the probe it can't tell.
+        let mut blind = d23t(false);
+        blind.ecu.egt.limit = build.ecu.egt.limit;
+        assert_eq!(run_flat_out(&blind, 5000.0, 4.0).actuators.protecting, 0.0);
+        // A naturally aspirated engine's own ECU doesn't guard anything.
+        let mut parts = parts::Parts::factory("K20").unwrap();
+        parts.chosen[crate::catalogue::EGT_PROBE] = 1;
+        assert!(!EngineBuild::of_parts(&parts).ecu.model.egt);
     }
 
     /// The R80's turbos (by their places in the slot) for the pair of manifolds, one on

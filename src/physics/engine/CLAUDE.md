@@ -34,11 +34,18 @@ switching).
   cut doesn't drop it to the air's. The metal doesn't warm or cool the gas back (the
   turbine's drive would lag a pull by up to a minute). A car comes with its metal warm
   (`manifold::WARM_METAL`).
+- **The EGT probe** (`EngineHardware::egt_probe`) reads the collector's gas `EGT_LAG`
+  late (`Engine::egt`, in the snapshot, stepped only with a probe), and the ECU gets it
+  as `Sensors::egt`. With `EcuModel::egt` (the turbo engines' own ECUs, the
+  programmable ones) the ECU's `EgtProtection` steps in over its limit (a tune's
+  `egt_limit`, `egt_protection` on/off; the factory's a little under `TURBINE_LIMIT`):
+  first richer, then `Actuators::boost_cut` opens the wastegate early;
+  `Actuators::protecting` is its lamp.
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,
   the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors,
-  the lambda and knock sensors, a carburettor's knobs, the pistons' speed limit, the
+  the lambda and knock sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
   valvetrain's friction, everything on the turbo's side.
 - **Re-bake rule**: any edit to `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`
   outside their tests (a format change too: their text is in the fingerprint), or to a

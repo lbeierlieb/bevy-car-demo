@@ -77,6 +77,8 @@ pub struct EngineHardware {
     pub injectors: Option<Injectors>,
     /// A knock sensor on the block, for an ECU that can read it. Live.
     pub knock_sensor: bool,
+    /// An EGT probe where the exhaust leaves the manifold (`Engine::egt`). Live.
+    pub egt_probe: bool,
 }
 
 /// Density of petrol (kg/l), what injectors' flows are rated in.
@@ -659,6 +661,7 @@ impl Default for EngineHardware {
             carburettor: None,
             // Big enough flat out (about 70 % at the most fuel).
             knock_sensor: false,
+            egt_probe: false,
             injectors: Some(Injectors {
                 flow: 300.0,
                 dead: 0.9e-3,

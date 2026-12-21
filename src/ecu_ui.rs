@@ -667,6 +667,79 @@ pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
     );
 }
 
+/// The EGT probe and the ECU's EGT protection: what it reads, whether the ECU guards the
+/// turbine and what it does now; on a programmable ECU, its settings.
+pub fn egt(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::ecu::EgtProtection;
+    let def = car.setup.engine.parts.ecu_def().clone();
+    let engine = &car.drivetrain.engine;
+    let (actuators, reading) = (engine.actuators, engine.egt);
+    let build = &mut car.setup.engine.build;
+    kit::section(ui, "EGT protection");
+    let probe = build.hardware.egt_probe;
+    let read = if probe {
+        format!("fitted, reads {:.0} °C", reading - 273.15)
+    } else {
+        "none".to_string()
+    };
+    kit::info(ui, "EGT probe", &read);
+    if !def.model.egt {
+        kit::note(
+            ui,
+            &format!(
+                "The {} doesn't read an EGT probe: a gauge can still show it.",
+                def.name
+            ),
+        );
+        return;
+    }
+    if !probe {
+        kit::note(
+            ui,
+            "Without a probe the ECU can't tell how hot the turbine gets (tuning shops fit one \
+             on the exhaust manifold).",
+        );
+    }
+    let now = if actuators.protecting > 0.0 {
+        format!(
+            "guarding the turbine: richer, {:.2} bar off the boost",
+            actuators.boost_cut / 1e5
+        )
+    } else {
+        "clear".to_string()
+    };
+    kit::info(ui, "Now", &now);
+    let egt = &mut build.ecu.egt;
+    if def.model.locked {
+        kit::note(
+            ui,
+            &format!(
+                "The {} guards the turbine from {:.0} °C: it richens the mixture, then opens \
+                 the wastegate early, and lights the EGT lamp while it does.",
+                def.name,
+                egt.limit - 273.15
+            ),
+        );
+        return;
+    }
+    kit::toggle(ui, "EGT protection", &mut egt.on);
+    let range = EgtProtection::LIMITS;
+    let mut limit = egt.limit - 273.15;
+    let celsius = *range.start() - 273.15..=*range.end() - 273.15;
+    if kit::slider(ui, "From", &mut limit, celsius, 5.0, |v| {
+        format!("{v:.0} °C")
+    })
+    .changed()
+    {
+        egt.limit = limit + 273.15;
+    }
+    kit::note(
+        ui,
+        "Over this the ECU richens the mixture, then opens the wastegate early, and lights \
+         the EGT lamp. The turbine starts wearing at 1050 °C.",
+    );
+}
+
 /// Rev limiter, idle speed, and going back to the factory tune.
 fn settings(ui: &mut egui::Ui, car: &mut Car) {
     let build = &mut car.setup.engine.build;

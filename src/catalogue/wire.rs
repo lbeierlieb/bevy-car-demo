@@ -17,7 +17,7 @@ use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::ecu::KnockControl;
+use crate::physics::engine::ecu::{EgtProtection, KnockControl};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -378,8 +378,10 @@ fields!(EngineHardware {
     carburettor,
     injectors,
     knock_sensor,
+    egt_probe,
 });
 fields!(Injectors { flow, dead });
+fields!(EgtProtection { on, limit });
 fields!(KnockControl {
     on,
     sensitivity,
@@ -498,6 +500,7 @@ tagged!(Effect {
     9 => KnockSensor,
     10 => Intercooler(cooler),
     11 => Porting(porting),
+    12 => EgtProbe,
 });
 
 fields!(Part { name as LongText, effects });

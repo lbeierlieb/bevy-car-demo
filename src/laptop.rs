@@ -140,6 +140,7 @@ fn window(
             });
             if !model.locked {
                 kit::scoped(ui, "knock", |ui| ecu_ui::knock(ui, car));
+                kit::scoped(ui, "egt", |ui| ecu_ui::egt(ui, car));
             }
             std::mem::swap(&mut car.setup.engine.build.ecu, &mut draft);
         });

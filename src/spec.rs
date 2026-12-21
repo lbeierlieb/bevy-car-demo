@@ -206,6 +206,7 @@ fields!(EcuModel {
     locked,
     carburettor,
     knock,
+    egt,
 } check |model| {
     let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
     (1..=most).contains(&model.cylinders)
@@ -226,6 +227,7 @@ fields!(Ecu {
     cams,
     injectors,
     knock,
+    egt,
     intake,
 } check |ecu| {
     // The tables' axes are rpm and pressure, so more than two is nonsense.

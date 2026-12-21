@@ -76,8 +76,10 @@ pub const INJECTORS: usize = 21;
 pub const KNOCK_SENSOR: usize = 22;
 /// The Roots blower's slot (on its family's blower manifold, `BLOWER_MANIFOLD`).
 pub const ROOTS_BLOWER: usize = 23;
+/// The EGT probe's slot (on the exhaust manifold).
+pub const EGT_PROBE: usize = 24;
 /// How many slots there are.
-pub const SLOTS: usize = 24;
+pub const SLOTS: usize = 25;
 /// The intake manifold a Roots blower sits on (each family's own), in its slot.
 pub const BLOWER_MANIFOLD: usize = 3;
 
@@ -665,6 +667,16 @@ pub fn slots() -> Vec<Slot> {
                     })],
                 ),
             ],
+        ),
+        slot(
+            "EGT probe",
+            "A thermocouple where the exhaust leaves the manifold, at the turbine's inlet or \
+             the headers' collector: it reads the gas's temperature a moment late. A gauge \
+             can show it, the ECU logs it, and an ECU that reads it (a programmable one, or \
+             a turbo engine's own) richens and then trims the boost when the turbine gets \
+             too hot",
+            Readout::Nothing,
+            vec![part("None", &[]), part("Thermocouple", &[Effect::EgtProbe])],
         ),
     ];
     debug_assert_eq!(slots.len(), SLOTS);

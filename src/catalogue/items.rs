@@ -8,8 +8,8 @@ use crate::physics::engine::parts::Parts;
 
 use super::chassis::{Car, Wide};
 use super::parts::{
-    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER,
-    INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
+    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, EGT_PROBE, HEAD_GASKET, INJECTORS,
+    INTERCOOLER, INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
 };
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
@@ -28,9 +28,9 @@ use crate::wheels::Wheel;
 /// (the crankshaft, with the connecting rods on it and the pistons on them, and the head
 /// gasket; its cylinder head a slot of its own, after them), in the head (porting,
 /// cams, springs, phasers), bolted onto the block (the flywheel, with the clutch on it; a
-/// supercharger; after the gearbox's slot, the knock sensor), onto the
-/// head (the intake manifold, with the throttle body on it and the air filter on that;
-/// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
+/// supercharger; after the gearbox's slot, the knock sensor), onto the head (the intake
+/// manifold, with the throttle body on it and the air filter on that; the exhaust
+/// manifold, a slot of its own, with its turbos, lambda sensor and EGT probe on it), or
 /// in the car (the exhaust from the catalyst back, cooling, the intercooler and the
 /// diverter valve).
 pub const LONG_BLOCK_SLOTS: [usize; 2] = [CRANKSHAFT, HEAD_GASKET];
@@ -1174,6 +1174,7 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
         "Lambda sensor" => ([0.15, 0.05, 0.05], 0.1),
         "Injectors" => ([0.3, 0.15, 0.1], 0.5),
         "Knock sensor" => ([0.06, 0.04, 0.04], 0.1),
+        "EGT probe" => ([0.15, 0.03, 0.03], 0.1),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }
 }
@@ -2006,7 +2007,11 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 mass,
             )
             .on(&exhaust_mount(&family.name))
-            .slots(mounts.chain([bolted(LAMBDA_SENSOR)]).collect()));
+            .slots(
+                mounts
+                    .chain([bolted(LAMBDA_SENSOR), bolted(EGT_PROBE)])
+                    .collect(),
+            ));
         }
     }
     for (s, kind) in catalogue.slots.iter().enumerate() {

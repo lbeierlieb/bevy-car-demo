@@ -91,6 +91,9 @@ pub struct EcuModel {
     pub locked: bool,
     pub carburettor: bool,
     pub knock: bool,
+    /// It reads an EGT probe, if one is fitted, and protects the turbine
+    /// (`EgtProtection`): the programmable ECUs and the turbo engines' own.
+    pub egt: bool,
 }
 
 impl EcuModel {
@@ -103,6 +106,7 @@ impl EcuModel {
         locked: false,
         carburettor: false,
         knock: false,
+        egt: false,
     };
     /// The same, with cam switching, phasers, a wideband sensor and knock control.
     pub const PROGRAMMABLE: Self = Self {
@@ -110,6 +114,7 @@ impl EcuModel {
         phasers: true,
         wideband: true,
         knock: true,
+        egt: true,
         ..Self::STOCK
     };
 
@@ -146,6 +151,8 @@ pub struct Sensors {
     /// sensor is there to hear it (`KnockControl::hears`).
     pub knock: f32,
     pub knock_sensor: bool,
+    /// What the EGT probe reads (K), if one is fitted.
+    pub egt: Option<f32>,
 }
 
 /// What the ECU commands.
@@ -174,7 +181,39 @@ pub struct Actuators {
     /// taken off `spark`), and whether the knock sensor heard knock this step.
     pub retard: f32,
     pub heard: bool,
+    /// EGT protection (`EgtProtection`): how far it has stepped in (0..1; its lamp lit
+    /// above 0), and the boost it takes off the wastegate's target (Pa: the gate opens as
+    /// if the boost were this much higher).
+    pub protecting: f32,
+    pub boost_cut: f32,
 }
+
+/// EGT protection (`EcuModel::egt`, with an EGT probe fitted): while the probe reads over
+/// `limit` (K) it steps in over `EGT_RISE`, richening the mixture by up to `EGT_RICHER` of
+/// its λ in its first half and, in its second, taking up to `EGT_BOOST_CUT` off the
+/// wastegate's target; it lets go over `EGT_FALL` once the probe reads under the limit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EgtProtection {
+    pub on: bool,
+    pub limit: f32,
+}
+
+impl EgtProtection {
+    /// The factory's settings: the limit a little under where the turbine wears.
+    pub const FACTORY: Self = Self {
+        on: true,
+        limit: super::damage::TURBINE_LIMIT - 20.0,
+    };
+    /// The limits a tune can hold (K).
+    pub const LIMITS: std::ops::RangeInclusive<f32> = 973.0..=1373.0;
+}
+
+/// EGT protection's pace: the time to step in fully, and to let go (s); the most it
+/// richens (share of the target λ) and the most boost it takes off (Pa).
+const EGT_RISE: f32 = 1.0;
+const EGT_FALL: f32 = 4.0;
+const EGT_RICHER: f32 = 0.1;
+const EGT_BOOST_CUT: f32 = 30e3;
 
 /// Knock control (`EcuModel::knock`, with a knock sensor fitted): the sensor hears knock
 /// louder than the engine's own clatter, which grows with the revs (`hears`); then the
@@ -263,6 +302,8 @@ pub struct Ecu {
     pub injectors: Injectors,
     /// Knock control, used if the model has it and a knock sensor is fitted.
     pub knock: KnockControl,
+    /// EGT protection, used if the model has it and an EGT probe is fitted.
+    pub egt: EgtProtection,
     /// The intake behind the throttle as the ECU was calibrated for it (throttle and idle
     /// valve sizes, plenum volume): its model of how the manifold fills (`manifold_ahead`).
     pub intake: Intake,
@@ -322,6 +363,8 @@ pub struct EcuState {
     retard: f32,
     since: f32,
     quiet: f32,
+    /// EGT protection: how far it has stepped in (0..1).
+    protecting: f32,
     /// The ducts' and the manifold's pressures in the ECU's own model of the intake (Pa; 0
     /// until it first runs), which say how far the manifold moves within a step
     /// (`Ecu::manifold_ahead`).
@@ -342,6 +385,7 @@ impl Default for EcuState {
             retard: 0.0,
             since: 0.0,
             quiet: 0.0,
+            protecting: 0.0,
             tract: 0.0,
             manifold: 0.0,
         }
@@ -385,6 +429,7 @@ impl Ecu {
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
+            egt: EgtProtection::FACTORY,
             intake: hardware.intake,
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
@@ -521,6 +566,7 @@ impl Ecu {
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
+            egt: EgtProtection::FACTORY,
             intake: hardware.intake,
         }
     }
@@ -609,6 +655,7 @@ impl Ecu {
             wideband,
             knock: heard_knock,
             knock_sensor,
+            egt,
         } = *sensors;
         // Rev limiter: a cut starts at the limit; after it the fuel comes back for a moment
         // even if the revs haven't dropped (in gear they barely do), unless the engine is
@@ -668,7 +715,19 @@ impl Ecu {
         let point = [rpm, map];
         let air = ve.get(&point) * map * self.displacement
             / (R_AIR * intake_temperature * self.cylinders as f32);
-        let target = lambda.get(&point);
+        // EGT protection: stepping in while the probe reads over the limit, letting go
+        // once it's back under.
+        let guarding = self.model.egt && self.egt.on && carburettor.is_none();
+        state.protecting = match egt {
+            Some(egt) if guarding && egt > self.egt.limit => state.protecting + dt / EGT_RISE,
+            Some(_) if guarding => state.protecting - dt / EGT_FALL,
+            _ => 0.0,
+        }
+        .clamp(0.0, 1.0);
+        let protecting = state.protecting;
+        let richer = 1.0 - EGT_RICHER * (2.0 * protecting).min(1.0);
+        let boost_cut = EGT_BOOST_CUT * (2.0 * protecting - 1.0).max(0.0);
+        let target = lambda.get(&point) * richer;
 
         // The lambda sensor follows the exhaust. Only at part throttle does the loop close:
         // with a wideband sensor (and an ECU that reads one) to any target; with a
@@ -757,6 +816,8 @@ impl Ecu {
             trim: state.trim,
             retard,
             heard,
+            protecting,
+            boost_cut,
         }
     }
 }
@@ -866,6 +927,7 @@ impl Ecu {
         let injectors = &self.injectors;
         text += &format!("injectors {} {:.3}\n", injectors.flow, injectors.dead * 1e3);
         text += &format!("knock_control {}\n", u8::from(self.knock.on));
+        text += &format!("egt_protection {}\n", u8::from(self.egt.on));
         for (key, value) in self.settings() {
             if cams || !key.starts_with("cam_") {
                 text += &format!("{key} {value}\n");
@@ -891,6 +953,7 @@ impl Ecu {
                 "ecu" => origin.ecu = Some(value.to_string()),
                 "cylinders" => self.cylinders = value.parse().unwrap_or(self.cylinders),
                 "knock_control" => self.knock.on = value != "0",
+                "egt_protection" => self.egt.on = value != "0",
                 // Flow (cc/min) and dead time (ms).
                 "injectors" => {
                     let numbers: Vec<f32> = (value.split_whitespace())
@@ -923,6 +986,7 @@ impl Ecu {
         knock.step = within(knock.step, KnockControl::STEPS);
         knock.recovery = within(knock.recovery, KnockControl::RECOVERIES);
         knock.most = within(knock.most, KnockControl::MOSTS);
+        self.egt.limit = within(self.egt.limit, EgtProtection::LIMITS);
         for (name, axes, values) in tables {
             if let (Some(target), Some(table)) =
                 (self.table(&name), Table::from_parts(axes, values))
@@ -933,7 +997,7 @@ impl Ecu {
         origin
     }
 
-    by_key!(settings, setting, f32, 12, {
+    by_key!(settings, setting, f32, 13, {
         "displacement" => displacement,
         "idle_rpm" => idle_rpm,
         "rev_limit" => rev_limit,
@@ -946,6 +1010,7 @@ impl Ecu {
         "knock_step" => knock.step,
         "knock_recovery" => knock.recovery,
         "knock_most" => knock.most,
+        "egt_limit" => egt.limit,
     });
 
     by_key!(tables, table, Table, 8, {
@@ -971,6 +1036,7 @@ crate::snapshot::snapshot!(EcuState {
     retard,
     since,
     quiet,
+    protecting,
     tract,
     manifold
 });
@@ -986,6 +1052,8 @@ crate::snapshot::snapshot!(Actuators {
     trim,
     retard,
     heard,
+    protecting,
+    boost_cut,
 });
 
 #[cfg(test)]
@@ -1059,6 +1127,7 @@ mod tests {
                 wideband: false,
                 knock: 0.0,
                 knock_sensor: false,
+                egt: None,
             };
             ecu.step(&mut state, &sensors, None, 0.01)
         };

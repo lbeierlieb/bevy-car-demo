@@ -353,6 +353,7 @@ fn block(b: Block) -> EngineHardware {
         // (The preset fits its injectors.)
         injectors: None,
         knock_sensor: false,
+        egt_probe: false,
     };
     let size = relative_size(&hardware);
     let (intake, exhaust, cooling) = (reference.intake, reference.exhaust, reference.cooling);
@@ -888,6 +889,8 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
                 carburettor,
                 // It listens to the knock sensor its engine comes with.
                 knock: hardware.knock_sensor && !carburettor,
+                // A turbo engine's guards its turbine, should an EGT probe be fitted.
+                egt: hardware.turbo.is_some() && !carburettor,
             };
             let maps = EngineMaps::for_hardware(&hardware);
             // (A carburettor's tune is the injected engine's: it keeps only its idle
