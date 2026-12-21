@@ -129,7 +129,11 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
             rubber: tire.data.rubber,
         })
         .collect();
-    let cars = chassis::cars(&chassis::Tires::of(&compounds)?);
+    let stock = chassis::Stock::of(contents);
+    let cars = chassis::cars(&stock);
+    if let Some(why) = stock.missing() {
+        return Err(why);
+    }
     for car in &cars {
         let name = &car.chassis.name;
         if !contents.makers.iter().any(|maker| maker.id == car.maker) {
@@ -160,7 +164,7 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
         chassis: cars.iter().map(|car| car.chassis.clone()).collect(),
         gearboxes: chassis::gearboxes(),
         clutches: chassis::clutches(),
-        suspensions: chassis::suspensions(),
+        suspensions: contents.kits.clone(),
         paints: chassis::paints(),
         compounds,
         families: engines::families(),
@@ -414,6 +418,18 @@ mod tests {
                 ["knuckle.modified", "the Harlow 5.0 Drift has"],
             ),
             (
+                gone("suspension-kits/track.ron"),
+                ["harlow/", "no suspension kit \"track\""],
+            ),
+            (
+                gone("vireo/brake/rear-drum.ron"),
+                ["vireo.brake.rear-drum", "the Vireo 1.6 has"],
+            ),
+            (
+                with("vireo/anti-roll-bar/front.ron", edit("(size: 20),", "")),
+                ["vireo/anti-roll-bar/front.ron", "in 20 mm"],
+            ),
+            (
                 gone("dials/standard.ron"),
                 ["cluster/standard/", "no dials \"standard\""],
             ),
@@ -524,7 +540,6 @@ mod tests {
                     | Kind::LongBlock | Kind::Head | Kind::Manifold | Kind::Turbo
                     | Kind::EnginePart(_) | Kind::Ecu | Kind::Wheel
                     // (later in this step)
-                    | Kind::Brake | Kind::Spring | Kind::Damper | Kind::AntiRollBar
                     | Kind::Gearbox | Kind::FinalDrive | Kind::Differential | Kind::Centre
                     | Kind::Clutch | Kind::DriveShafts | Kind::PropShaft
             );

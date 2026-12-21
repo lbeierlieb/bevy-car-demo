@@ -180,9 +180,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             build.final_drive,
             id(setup, Does::Spring(build.suspension)),
             id(setup, Does::Damper(build.suspension)),
-            [0, 1]
-                .map(|axle| build.chassis().bars[axle].label(build.bars[axle]))
-                .join(" "),
+            [0, 1].map(|axle| build.bars[axle].label()).join(" "),
             (build.wheels)
                 .map(|wheel| format!(
                     "{} {} {}",

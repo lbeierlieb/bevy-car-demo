@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	pipit	Mushroom	0	Brake force=1	Brake balance=0
 part	1	Front bumper	pipit.front-bumper	Mushroom	0
@@ -42,8 +42,8 @@ part	2	Tire	tire.sport	-	225/40 R18	Pressure=2
 part	1	Brake, rear right	pipit.brake.rear-disc	-	0
 part	1	Spring, rear right	pipit.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	pipit.damper.sport	-	0	Camber=-2	Toe=0.25
-part	1	Front anti-roll bar	pipit.anti-roll-bar.front	-	1
-part	1	Rear anti-roll bar	pipit.anti-roll-bar.rear	-	1
+part	1	Front anti-roll bar	pipit.anti-roll-bar.front	-	20 mm
+part	1	Rear anti-roll bar	pipit.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	pipit.drive-shafts	-	0
 part	1	Front subframe	pipit.front-subframe.wide	-	0
 part	2	Engine mounts	pipit.engine-mounts.t-series	-	0

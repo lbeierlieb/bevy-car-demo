@@ -1,0 +1,5 @@
+// Large brakes for fast cars.
+(
+    name: "Ostrevik",
+    kinds: [Supplier, Aftermarket],
+)

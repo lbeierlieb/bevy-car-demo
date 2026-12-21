@@ -12,7 +12,8 @@
 
 use crate::catalogue::Catalogue;
 use crate::chassis::{
-    BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, TOES,
+    BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar,
+    TOES,
 };
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
@@ -294,9 +295,12 @@ pub enum Does {
     /// A spring and a damper from the catalogue's suspension kits (by its place).
     Spring(usize),
     Damper(usize),
-    /// The anti-roll bar of the front (0) or rear (1) axle, in the chassis' sizes for it
-    /// (the item's `variant`).
-    AntiRollBar(usize),
+    /// An anti-roll bar of the front (0) or rear (1) axle, in the diameters its variants
+    /// are, and the roll stiffness a 20 mm one gives (`RollBar::rate`).
+    AntiRollBar {
+        axle: usize,
+        rate: f32,
+    },
     /// The catalogue's gearbox (by its place).
     Gearbox(usize),
     FinalDrive,
@@ -746,7 +750,7 @@ pub struct PartDef {
     /// The mounts it goes on (see `SlotDef::mount`); none: any slot of its kind.
     pub mounts: Vec<String>,
     /// The sizes and versions it's sold in (an item's `variant` is one's place here, and
-    /// it's saved by the name); empty: one, or the lists `variant_count` counts.
+    /// it's saved by the name); empty: one (or the bore sizes).
     pub variants: Vec<Variant>,
     /// The box it's packed in: length, width, height (m).
     pub size: [f32; 3],
@@ -789,6 +793,8 @@ pub struct Variant {
 pub enum Size {
     Tire(TireSize),
     Rim(Rim),
+    /// An anti-roll bar's diameter (mm).
+    Bar(u8),
 }
 
 impl Size {
@@ -797,6 +803,7 @@ impl Size {
         match self {
             Size::Tire(size) => size.label(),
             Size::Rim(size) => size.label(),
+            Size::Bar(diameter) => format!("{diameter} mm"),
         }
     }
 }
@@ -884,16 +891,11 @@ impl PartDef {
     }
 
     /// How many sizes it comes in (one for most parts).
-    pub fn variant_count(&self, catalogue: &Catalogue, chassis: Option<usize>) -> usize {
+    pub fn variant_count(&self) -> usize {
         if self.bores {
             return OVERSIZES.len();
         }
-        match self.does {
-            Does::AntiRollBar(axle) => {
-                chassis.map_or(0, |c| catalogue.chassis[c].bars[axle].sizes.len())
-            }
-            _ => self.variants.len().max(1),
-        }
+        self.variants.len().max(1)
     }
 
     /// How many values its kind of wear `wear` takes in `Item::wear`: one per cylinder of
@@ -976,6 +978,16 @@ impl Item {
     pub fn tire(&self, catalogue: &Catalogue) -> Option<TireSize> {
         match self.size(catalogue)? {
             Size::Tire(size) => Some(size),
+            _ => None,
+        }
+    }
+
+    /// The bar it is, if it's an anti-roll bar.
+    pub fn roll_bar(&self, catalogue: &Catalogue) -> Option<RollBar> {
+        match (self.size(catalogue)?, &self.def(catalogue).does) {
+            (Size::Bar(diameter), &Does::AntiRollBar { rate, .. }) => {
+                Some(RollBar { diameter, rate })
+            }
             _ => None,
         }
     }
@@ -1090,7 +1102,7 @@ impl Item {
                 };
             }
             if let Some(bar) = bar_of(catalogue, self, axle) {
-                build.bars[axle] = bar.variant;
+                build.bars[axle] = (bar.roll_bar(catalogue)).ok_or(Unfit("no such bar".into()))?;
             }
             if let Some(spring) = pair.iter().find_map(|corner| corner.spring) {
                 build.ride_height[axle] = spring.knobs.first().copied().unwrap_or(0.0);
@@ -1248,7 +1260,7 @@ impl PartDef {
     /// The axle it's an anti-roll bar of, if it's one.
     pub fn does_axle(&self) -> Option<usize> {
         match self.does {
-            Does::AntiRollBar(axle) => Some(axle),
+            Does::AntiRollBar { axle, .. } => Some(axle),
             _ => None,
         }
     }
@@ -2160,7 +2172,11 @@ impl Settle<'_> {
             Kind::Tire => Does::Tire(build.wheels[self.wheel()].compound),
             Kind::Spring => Does::Spring(build.suspension),
             Kind::Damper => Does::Damper(build.suspension),
-            Kind::AntiRollBar => Does::AntiRollBar(n.min(1)),
+            Kind::AntiRollBar => {
+                let axle = n.min(1);
+                let rate = build.bars[axle].rate;
+                Does::AntiRollBar { axle, rate }
+            }
             Kind::Clutch => Does::Clutch(build.clutch),
             Kind::Ecu => Does::Ecu(parts.ecu),
             Kind::Gearbox => Does::Gearbox(build.gearbox),
@@ -2225,7 +2241,13 @@ impl Settle<'_> {
                     }
                 }
             }
-            Kind::AntiRollBar => item.variant = build.bars[n.min(1)],
+            Kind::AntiRollBar => {
+                let diameter = build.bars[n.min(1)].diameter;
+                let def = item.def(catalogue);
+                item.variant = (def.variant_of(Size::Bar(diameter))).ok_or_else(|| {
+                    Unfit(format!("the {} isn't made in {diameter} mm", def.name))
+                })?;
+            }
             Kind::Plates => set_knob(catalogue, item, build.caster),
             Kind::FinalDrive => {
                 if let Some(ratio) = item.knobs.first_mut() {
@@ -2711,10 +2733,11 @@ mod tests {
         let car = &catalogue.trims[0].car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
         build.clutch = 2;
-        build.suspension = 1;
+        build.suspension = crate::catalogue::kit("sport");
         build.camber = [-2.0, -1.5];
         build.wheels[1].compound = 3;
-        build.bars = [2, 3];
+        build.bars[0].diameter = 22;
+        build.bars[1].diameter = 20;
         build.final_drive = 4.1;
         build.paint = 2;
         parts.fit_turbo(2);

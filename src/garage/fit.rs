@@ -21,6 +21,7 @@ use bevy_egui::egui;
 
 use crate::car::Car;
 use crate::catalogue::Catalogue;
+use crate::chassis::RollBar;
 use crate::fitting::{
     Dest, HELD, IN_TRUNK, Path, Supply, Work, bore_name, choices, drives_nothing, engine_on,
     fits_into, item_in, lists_into, loose, mounts, new_paints, slot_at, slot_in, wares, wares_of,
@@ -1247,10 +1248,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
                 .map(|(i, _)| i)
                 .collect()
         }
-        _ => (0..made
-            .variant_count(catalogue, Some(bench.car.setup.build.chassis))
-            .max(1))
-            .collect(),
+        _ => (0..made.variant_count().max(1)).collect(),
     }
 }
 
@@ -1263,7 +1261,12 @@ fn size_name(bench: &Bench, def: usize, variant: usize) -> String {
     match catalogue.defs[def].does {
         Does::Rim | Does::Tire(_) => (catalogue.defs[def].variants.get(variant))
             .map_or_else(String::new, |variant| variant.name.clone()),
-        Does::AntiRollBar(a) => bench.car.setup.build.chassis().bars[a.min(1)].label(variant),
+        Does::AntiRollBar { rate, .. } => {
+            match (catalogue.defs[def].variants.get(variant)).map(|made| made.size) {
+                Some(Size::Bar(diameter)) => RollBar { diameter, rate }.label(),
+                _ => String::new(),
+            }
+        }
         _ => String::new(),
     }
 }

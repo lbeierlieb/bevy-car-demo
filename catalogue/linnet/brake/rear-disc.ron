@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Rear disc brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 6.0,
+    interfaces: ["linnet.hub"],
+    data: (
+        torque: 400.0,
+        min_rim: 14,
+        heat: 2000.0,
+        cooling: (6.0, 1.2),
+        fade: 640.0,
+        life: 250.0,
+    ),
+)

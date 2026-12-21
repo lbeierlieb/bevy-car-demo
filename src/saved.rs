@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! # car-sim car
-//! version 5
+//! version 6
 //! fuel 31.5 96.2
 //! part 0 -  vireo  putty  0  Brake force=1 …  (tab-separated: depth, slot, id, paint,
 //! part 1 Front bumper  vireo.bumper.front …    variant, knobs as name=value, and its
@@ -41,7 +41,7 @@ use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";

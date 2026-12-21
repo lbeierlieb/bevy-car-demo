@@ -1,0 +1,8 @@
+// Where the Skerry's own parts go on it.
+[
+    (name: "skerry.anti-roll-bar.front", is: Pattern),
+    (name: "skerry.anti-roll-bar.rear", is: Pattern),
+    (name: "skerry.damper", is: Pattern),
+    (name: "skerry.hub", is: Pattern),
+    (name: "skerry.spring", is: Pattern),
+]

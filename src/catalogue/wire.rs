@@ -5,7 +5,7 @@
 use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, Suspension, TireCompound};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
+use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::cluster::{Cluster, Dials, Look};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
@@ -73,11 +73,6 @@ fields!(WheelRoom {
     width,
     min_rim
 });
-fields!(RollBars {
-    sizes,
-    factory,
-    rate
-});
 fields!(EngineBay {
     place as LongText,
     orientation,
@@ -130,6 +125,7 @@ fields!(Automatic {
 });
 fields!(Clutch { name as LongText, torque });
 fields!(Suspension {
+    id as LongText,
     name as LongText,
     ride,
     damping,
@@ -173,6 +169,7 @@ fields!(Chassis {
     ride,
     damping,
     bars,
+    suspension,
     camber,
     caster,
     side_angle,
@@ -547,7 +544,7 @@ tagged!(Does {
     5 => Brake(brake),
     6 => Spring(k),
     7 => Damper(k),
-    8 => AntiRollBar(end: axle),
+    8 => AntiRollBar { axle: axle, rate: non_negative },
     9 => Gearbox(g),
     10 => FinalDrive,
     11 => Differential { limited_slip },
@@ -689,6 +686,7 @@ impl Wire for Trades {
 tagged!(Size {
     0 => Tire(size),
     1 => Rim(size),
+    2 => Bar(diameter),
 });
 fields!(Variant { name as LongText, size, mass, price } check |v| {
     v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
@@ -772,27 +770,16 @@ fn read_item(r: &mut Reader, depth: usize) -> Option<Item> {
 
 impl Item {
     /// Whether the tree refers only to what's in `catalogue`, with each part in a slot
-    /// that takes it, sizes, paints and knobs within what there is (the chassis it's in
-    /// deciding the anti-roll bars' sizes), and nothing that can't go together
+    /// that takes it, sizes, paints and knobs within what there is, and nothing that can't go together
     /// (`items::engine_misfit`, a car's `items::unmet_need`). Any slot may be empty, a
     /// car's too (it then doesn't run or drive), and pistons not made for their block
-    /// only keep the engine from running (`items::engine_lacks`). A loose part (not a
-    /// car) goes by the chassis it's made for, if any.
+    /// only keep the engine from running (`items::engine_lacks`).
     pub fn fine(&self, catalogue: &Catalogue) -> bool {
-        let chassis = match catalogue.defs.get(self.def) {
-            Some(PartDef {
-                does: Does::Chassis(c),
-                ..
-            }) => Some(*c),
-            Some(def) => crate::items::chassis_for(catalogue, def),
-            None => None,
-        };
         let car = (catalogue.defs.get(self.def)).is_some_and(|def| def.kind == Kind::Chassis);
-        self.fine_in(catalogue, chassis, car)
-            && crate::items::engine_misfit(catalogue, self).is_none()
+        self.fine_in(catalogue, car) && crate::items::engine_misfit(catalogue, self).is_none()
     }
 
-    fn fine_in(&self, catalogue: &Catalogue, chassis: Option<usize>, whole: bool) -> bool {
+    fn fine_in(&self, catalogue: &Catalogue, whole: bool) -> bool {
         let Some(def) = catalogue.defs.get(self.def) else {
             return false;
         };
@@ -808,17 +795,13 @@ impl Item {
             && (self.slots.iter().zip(&def.slots)).all(|(item, slot)| match item {
                 Some(item) => {
                     (catalogue.defs.get(item.def)).is_some_and(|d| slot.takes(d))
-                        && item.fine_in(catalogue, chassis, whole)
+                        && item.fine_in(catalogue, whole)
                 }
                 None => true,
             });
         let needs = !(whole && def.kind == Kind::Chassis)
             || crate::items::unmet_need(catalogue, self).is_none();
-        knobs
-            && paint
-            && slots
-            && needs
-            && self.variant < def.variant_count(catalogue, chassis).max(1)
+        knobs && paint && slots && needs && self.variant < def.variant_count()
     }
 }
 
@@ -885,7 +868,7 @@ impl Catalogue {
             chassis.gearbox < self.gearboxes.len()
                 && chassis.paint < self.paints.len()
                 && wheels(&chassis.wheels)
-                && (chassis.bars.iter()).all(|bars| bars.factory < bars.sizes.len())
+                && chassis.suspension < self.suspensions.len()
                 && !chassis.engines.is_empty()
                 && (chassis.engines.iter()).all(|code| self.find_engine(code).is_some())
                 && chassis.wheelbase > 0.5
@@ -939,6 +922,10 @@ impl Catalogue {
         };
         let sizes = |def: &PartDef| match def.does {
             Does::Tire(_) => def.tires().count() == def.variants.len() && !def.variants.is_empty(),
+            Does::AntiRollBar { .. } => {
+                (def.variants.iter()).all(|made| matches!(made.size, Size::Bar(_)))
+                    && !def.variants.is_empty()
+            }
             Does::Rim => def.rims().count() == def.variants.len() && !def.variants.is_empty(),
             _ => def.variants.is_empty(),
         };

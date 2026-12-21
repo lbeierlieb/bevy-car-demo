@@ -898,12 +898,8 @@ impl<'a> Bench<'a> {
                 if made.kind == Kind::Chassis {
                     return Err(format!("{} doesn't sell cars", self.shop.name));
                 }
-                let chassis_place = match self.car.def(catalogue).does {
-                    Does::Chassis(c) => Some(c),
-                    _ => None,
-                };
                 let variant = usize::from(*variant);
-                if variant >= made.variant_count(catalogue, chassis_place).max(1) {
+                if variant >= made.variant_count() {
                     return Err("No such size".into());
                 }
                 if made.kind == Kind::LongBlock && variant != 0 {

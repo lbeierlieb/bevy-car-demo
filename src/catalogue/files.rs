@@ -6,6 +6,8 @@
 //! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
 //! - `dials/*.ron`: how an instrument cluster looks (`cluster::Dials`), for the clusters of
 //!   that design.
+//! - `suspension-kits/*.ron`: what the springs and dampers of a kit do (`super::Suspension`),
+//!   whatever car they're made for.
 //! - Every other `.ron` file, in whatever folders: a product (`Part`), its id its path
 //!   (`tire/street.ron` is `tire.street`) unless it states another. Files of other types are
 //!   left alone (models beside their parts, notes).
@@ -17,9 +19,10 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::Maker;
+use super::{Maker, Suspension};
 use crate::cluster::Dials;
 use crate::items::{self, Size};
+use crate::physics::brakes::Brake;
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
@@ -34,6 +37,7 @@ const ROOT: &str = "catalogue.ron";
 const MAKERS: &str = "makers/";
 const INTERFACES: &str = "interfaces/";
 const DIALS: &str = "dials/";
+const KITS: &str = "suspension-kits/";
 
 /// The `.ron` files in `dir` and its folders, in the order of their paths.
 #[cfg(not(target_arch = "wasm32"))]
@@ -108,6 +112,7 @@ macro_rules! kinds {
             pub makers: Vec<Maker>,
             /// The clusters' looks, by the files' names.
             pub dials: BTreeMap<String, Dials>,
+            pub kits: Vec<Suspension>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -151,6 +156,10 @@ kinds! {
     Plates => plates,
     Gadget => gadgets,
     Cluster => clusters,
+    Brake => brakes,
+    Spring => springs,
+    Damper => dampers,
+    AntiRollBar => bars,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -432,6 +441,90 @@ one_form!(Cluster, |cluster| unless(
      from somewhere on it"
 ));
 
+one_form!(Brake, |brake| {
+    let figures = [brake.torque, brake.heat, brake.fade, brake.life];
+    let fine = (figures.iter().chain(&brake.cooling)).all(|x| x.is_finite() && *x > 0.0)
+        && (10..=24).contains(&brake.min_rim);
+    unless(
+        fine,
+        "every figure of a brake is above 0, its rims 10 to 24 inches",
+    )
+});
+
+/// A setting's range, and where it starts (`items::Knob`).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    pub low: f32,
+    pub high: f32,
+    pub default: f32,
+}
+
+impl Setting {
+    fn fine(&self) -> bool {
+        self.low <= self.default && self.default <= self.high
+    }
+}
+
+/// A spring made for a chassis, of a suspension kit (a file of `suspension-kits/`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spring {
+    pub kit: String,
+    /// The ride height its perch sets (mm over the design height), if it can be set.
+    #[serde(default)]
+    pub height: Option<Setting>,
+}
+one_form!(Spring, |spring| unless(
+    spring.height.is_none_or(|height| height.fine()),
+    "a setting starts within its range"
+));
+
+/// A damper made for a chassis, of a suspension kit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Damper {
+    pub kit: String,
+}
+one_form!(Damper, |_| None);
+
+/// An axle's anti-roll bars, made for a chassis: solid ones, by their diameters (mm; 0:
+/// none at all).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AntiRollBar {
+    pub axle: Axle,
+    /// The roll stiffness a 20 mm bar gives the axle (`RollBar::rate`).
+    pub rate: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub enum Axle {
+    Front,
+    Rear,
+}
+
+impl Sort for AntiRollBar {
+    type Size = u8;
+
+    fn size(size: &u8) -> Size {
+        Size::Bar(*size)
+    }
+
+    fn interface(_: &u8) -> Option<(String, Meets)> {
+        None
+    }
+
+    fn wrong(&self) -> Option<String> {
+        let why = "a bar's rate is above 0";
+        unless(self.rate.is_finite() && self.rate > 0.0, why)
+    }
+
+    fn wrong_size(size: &u8) -> Option<String> {
+        (*size > 60).then(|| format!("a bar of {size} mm"))
+    }
+}
+
 /// What `files` say.
 pub fn parse(files: &[File]) -> Result<Contents, String> {
     let mut contents = Contents::default();
@@ -463,6 +556,11 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                 return Err(at("the dials don't fit into a dashboard's slot".into()));
             }
             contents.dials.insert(id_of(name).map_err(at)?, dials);
+        } else if let Some(name) = file.path.strip_prefix(KITS) {
+            contents.kits.push(Suspension {
+                id: id_of(name).map_err(at)?,
+                ..ron_of(file)?
+            });
         } else {
             parts.push((file, ron_of::<Part>(file)?));
         }
@@ -483,6 +581,13 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
         let look = &cluster.data.dials;
         if !contents.dials.contains_key(look) {
             return Err(format!("{}: there are no dials {look:?}", cluster.file));
+        }
+    }
+    let springs = (contents.springs.iter()).map(|spring| (&spring.file, &spring.data.kit));
+    let dampers = (contents.dampers.iter()).map(|damper| (&damper.file, &damper.data.kit));
+    for (file, kit) in springs.chain(dampers) {
+        if !contents.kits.iter().any(|made| made.id == *kit) {
+            return Err(format!("{file}: there's no suspension kit {kit:?}"));
         }
     }
     Ok(contents)

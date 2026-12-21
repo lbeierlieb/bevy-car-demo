@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	corwin	Faded olive	0	Brake force=1	Brake balance=0
 part	1	Front bumper	corwin.front-bumper	Faded olive	0
@@ -41,8 +41,8 @@ part	2	Tire	tire.classic	-	205/70 R14	Pressure=2.2
 part	1	Brake, rear right	corwin.brake.rear-drum	-	0
 part	1	Spring, rear right	corwin.spring.stock	-	0
 part	1	Damper, rear right	corwin.damper.stock	-	0	Camber=0	Toe=0.25
-part	1	Front anti-roll bar	corwin.anti-roll-bar.front	-	1
-part	1	Rear anti-roll bar	corwin.anti-roll-bar.rear	-	0
+part	1	Front anti-roll bar	corwin.anti-roll-bar.front	-	20 mm
+part	1	Rear anti-roll bar	corwin.anti-roll-bar.rear	-	None
 part	1	Gearbox	gearbox.4-speed-inline-f-pattern	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3
 part	1	Front subframe	corwin.front-subframe	-	0

@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-sport",
+    name: "Large vented front disc brake, four-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 14.0,
+    interfaces: ["harlow.hub"],
+    data: (
+        torque: 2300.0,
+        min_rim: 18,
+        heat: 6000.0,
+        cooling: (16.0, 3.6),
+        fade: 720.0,
+        life: 800.0,
+    ),
+)

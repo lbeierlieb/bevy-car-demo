@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	vireo	Putty	0	Brake force=1	Brake balance=0
 part	1	Front bumper	vireo.front-bumper	Putty	0
@@ -42,8 +42,8 @@ part	2	Tire	tire.street	-	195/55 R15	Pressure=2.1
 part	1	Brake, rear right	vireo.brake.rear-disc	-	0
 part	1	Spring, rear right	vireo.spring.stock	-	0
 part	1	Damper, rear right	vireo.damper.stock	-	0	Camber=-1	Toe=0.25
-part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	1
-part	1	Rear anti-roll bar	vireo.anti-roll-bar.rear	-	1
+part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	20 mm
+part	1	Rear anti-roll bar	vireo.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	vireo.drive-shafts	-	0
 part	1	Front subframe	vireo.front-subframe	-	0
 part	2	Engine mounts	vireo.engine-mounts.b-series	-	0

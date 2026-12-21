@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Rear drum brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 7.0,
+    interfaces: ["vireo.hub"],
+    data: (
+        torque: 190.0,
+        min_rim: 13,
+        heat: 2600.0,
+        cooling: (5.0, 0.6),
+        fade: 560.0,
+        life: 250.0,
+    ),
+)

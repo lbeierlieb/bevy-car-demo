@@ -383,10 +383,7 @@ fn made_up(catalogue: &Catalogue, def: usize, dice: &mut Dice) -> Item {
             let sizes = trim_sizes(catalogue, made);
             sizes.get(dice.below(sizes.len())).copied().unwrap_or(0)
         }
-        Kind::AntiRollBar => {
-            let chassis = crate::items::chassis_for(catalogue, made);
-            dice.below(made.variant_count(catalogue, chassis).max(1))
-        }
+        Kind::AntiRollBar => dice.below(made.variant_count()),
         _ => 0,
     };
     item

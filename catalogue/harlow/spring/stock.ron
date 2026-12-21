@@ -1,0 +1,8 @@
+Spring(
+    maker: "suspension-road",
+    name: "Stock spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["harlow.spring"],
+    data: (kit: "stock"),
+)

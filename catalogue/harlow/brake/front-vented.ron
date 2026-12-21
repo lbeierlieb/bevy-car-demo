@@ -1,0 +1,18 @@
+// The modern coupé's: vented discs all round behind 17" wheels, larger ones with four
+// pistons behind the V8's 19s. Its brakes are its own: the hatch's kinds made for its
+// weight would be far too front-biased.
+Brake(
+    maker: "brakes-road",
+    name: "Vented front disc brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 12.0,
+    interfaces: ["harlow.hub"],
+    data: (
+        torque: 2000.0,
+        min_rim: 17,
+        heat: 5000.0,
+        cooling: (14.0, 3.2),
+        fade: 700.0,
+        life: 700.0,
+    ),
+)

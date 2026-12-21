@@ -20,6 +20,11 @@ const HOT_WEAR: f32 = 100.0;
 
 /// What a brake is (a part's, see `items::Does::Brake`).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Brake {
     /// Torque at the wheel with the pedal floored (N·m).
     pub torque: f32,

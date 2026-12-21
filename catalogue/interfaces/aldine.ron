@@ -1,0 +1,8 @@
+// Where the Aldine's own parts go on it.
+[
+    (name: "aldine.anti-roll-bar.front", is: Pattern),
+    (name: "aldine.anti-roll-bar.rear", is: Pattern),
+    (name: "aldine.damper", is: Pattern),
+    (name: "aldine.hub", is: Pattern),
+    (name: "aldine.spring", is: Pattern),
+]

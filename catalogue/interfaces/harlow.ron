@@ -1,0 +1,8 @@
+// Where the Harlow's own parts go on it.
+[
+    (name: "harlow.anti-roll-bar.front", is: Pattern),
+    (name: "harlow.anti-roll-bar.rear", is: Pattern),
+    (name: "harlow.damper", is: Pattern),
+    (name: "harlow.hub", is: Pattern),
+    (name: "harlow.spring", is: Pattern),
+]

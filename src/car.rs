@@ -535,9 +535,7 @@ impl CarSetup {
             // Rolling the body by φ moves one wheel up by track × φ against the other; no
             // bar, nothing.
             let roll_bar = match crate::items::bar_of(catalogue, &car, i) {
-                Some(_) => {
-                    chassis.bars[i].stiffness(build.bars[i]).to_degrees() / maths::powi(track[i], 2)
-                }
+                Some(_) => build.bars[i].stiffness().to_degrees() / maths::powi(track[i], 2),
                 None => 0.0,
             };
             let mut axle = AxleSetup {
@@ -3062,7 +3060,7 @@ pub mod tests_with_parts {
                 &crate::catalogue::with_every_variant(),
                 |_, _| {},
                 |build| {
-                    build.set_suspension(2);
+                    build.set_suspension(crate::catalogue::kit("track"));
                     build.ride_height = [height; 2];
                 },
             )

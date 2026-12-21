@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Rear drum brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 8.0,
+    interfaces: ["tessel.hub"],
+    data: (
+        torque: 240.0,
+        min_rim: 14,
+        heat: 3300.0,
+        cooling: (6.4, 0.8),
+        fade: 560.0,
+        life: 320.0,
+    ),
+)

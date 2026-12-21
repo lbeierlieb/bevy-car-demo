@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-sport",
+    name: "Large vented front disc brake, six-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 13.0,
+    interfaces: ["shrike.hub"],
+    data: (
+        torque: 2400.0,
+        min_rim: 20,
+        heat: 6200.0,
+        cooling: (16.0, 3.8),
+        fade: 730.0,
+        life: 850.0,
+    ),
+)

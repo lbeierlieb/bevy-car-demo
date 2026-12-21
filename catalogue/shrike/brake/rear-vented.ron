@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-sport",
+    name: "Vented rear disc brake, four-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 9.0,
+    interfaces: ["shrike.hub"],
+    data: (
+        torque: 1100.0,
+        min_rim: 19,
+        heat: 4000.0,
+        cooling: (10.0, 2.4),
+        fade: 690.0,
+        life: 550.0,
+    ),
+)

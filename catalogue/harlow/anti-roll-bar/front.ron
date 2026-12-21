@@ -1,0 +1,18 @@
+AntiRollBar(
+    maker: "suspension-road",
+    name: "Front anti-roll bar",
+    packed: (1.3, 0.3, 0.15),
+    mass: 3.0,
+    interfaces: ["harlow.anti-roll-bar.front"],
+    data: (
+        axle: Front,
+        rate: 220.0,
+    ),
+    variants: [
+        (size: 24),
+        (size: 26),
+        (size: 28),
+        (size: 30),
+        (size: 32),
+    ],
+)

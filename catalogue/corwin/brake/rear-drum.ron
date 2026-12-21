@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Rear drum brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 8.0,
+    interfaces: ["corwin.hub"],
+    data: (
+        torque: 560.0,
+        min_rim: 14,
+        heat: 3000.0,
+        cooling: (5.0, 0.6),
+        fade: 560.0,
+        life: 300.0,
+    ),
+)

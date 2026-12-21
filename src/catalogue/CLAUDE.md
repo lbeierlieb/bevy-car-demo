@@ -58,6 +58,13 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   and saved cars name them, so moving a file without that changes the game's data.
 - **`dials/*.ron`** are looks several instrument clusters share, no products: a cluster
   names one ("Instrument clusters").
+- **`suspension-kits/*.ron`** (`catalogue::Suspension`) are what the springs and dampers
+  of a kit do on any chassis, no products either: a spring's or damper's file names its
+  kit, and a spring's how far its perch goes. A chassis says the kit its own figures are
+  for (`Chassis::suspension`), a trim the one it's on (`TrimSpec::suspension`); tests find
+  one with `catalogue::kit`.
+- **What's made for a chassis** is in a folder of its name (`vireo/brake/rear-drum.ron`)
+  and goes on the chassis' own mounts, declared in `interfaces/vireo.ron`.
 - **A product** is its kind around one envelope (`files::Product`), the same for every
   kind: `Tire(maker, name, packed, mass, price, interfaces, geometry, data, variants)`.
   `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
@@ -90,7 +97,8 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   where it has sizes, and what a trim has of it in `items::fitted`, so a catalogue without
   it is refused by name before the cars are put together. Every tire needs a rim that's made (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
-  `testdata/parts` (the touring tire) and has tires and rims in every size. The web's one test has
+  `testdata/parts` (the touring tire) and has tires and rims in every size and every kit's
+  springs and dampers for every road car. The web's one test has
   no folders to read: `build.rs` puts the files into its build.
 
 ## Owning cars and parts
@@ -155,9 +163,9 @@ The game is about tuning every aspect of a car.
   what the trims and factory engines are built of, engine mounts for swaps between
   factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts. The
   lists parts are made from (the engine slots' parts, `Family::manifolds`, gearboxes,
-  clutches, suspension kits, `Catalogue::ecus` with the programmable ones)
+  clutches, `Catalogue::ecus` with the programmable ones)
   stay whole as the engine model's and the simulation's data; only what the factory
-  fits is made a part (`Factory` in `catalogue/items.rs`; `every_part_is_the_factorys`
+  fits is made a part (`Factory` in `catalogue/items.rs`, or its file; `every_part_is_the_factorys`
   holds it). The physics of other hardware stays, so a part can come back as data:
   tests build it on `catalogue::with_every_variant` (parts made for every entry of those
   lists) or with parts made for them (`catalogue::items::test_part`,
@@ -617,7 +625,7 @@ their numbers are there and in the tests that hold them, not here.
 
 - **A built-in car is one constructor** in `catalogue/chassis.rs` (`vireo`, `harlow`,
   …) returning a `chassis::Car`: its `Chassis` and what `catalogue/items.rs` makes its
-  parts and trims from (`Layout`, horn, linkages, shaft ratings, brakes, trims). `catalogue/items.rs` matches on no car's
+  parts and trims from (`Layout`, horn, linkages, shaft ratings, trims). `catalogue/items.rs` matches on no car's
   name: it loops over `cars()`. A new car needs its constructor, a line in `cars()`
   (its place there is the chassis'), its body model (`catalogue/models.rs`), and what
   is checked per car: the fixtures, `every_swap_drives`, the shops file.
@@ -653,7 +661,7 @@ their numbers are there and in the tests that hold them, not here.
 - **Harlow**: accepted as they are (user's decisions): the 5.0 is lighter than the real
   car (no per-trim mass), and the test
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
-  its own: `scaled_brakes` would be far too front-biased.
+  its own: the hatch's made for its weight would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
     on modified knuckles (`TrimSpec::knuckle`), the track kit on camber and caster plates
     (`TrimSpec::plates`, at the factory's caster) with its own camber (`TrimSpec::camber`:

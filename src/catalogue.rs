@@ -131,7 +131,15 @@ pub struct Clutch {
 /// bump's, the knee's shaft speed (m/s) and the share of the rate past it, and whether
 /// they're adjustable in clicks (`CarBuild::dampers`); and their bump rubber's length.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Suspension {
+    /// The file's name (`suspension-kits/<id>.ron`).
+    #[cfg_attr(any(test, server), serde(skip))]
+    pub id: String,
     pub name: String,
     pub ride: f32,
     pub damping: f32,
@@ -327,6 +335,14 @@ pub fn plate_camber() -> f32 {
             _ => None,
         })
         .expect("camber and caster plates")
+}
+
+/// The place of the suspension kit `id` (`sport`) in the catalogue's `suspensions`.
+#[cfg(test)]
+pub fn kit(id: &str) -> usize {
+    (builtin().suspensions.iter())
+        .position(|kit| kit.id == id)
+        .unwrap_or_else(|| panic!("no kit {id}"))
 }
 
 /// The built-in catalogue with `parts` added (made for tests: `items::test_part`).

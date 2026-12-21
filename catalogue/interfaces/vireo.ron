@@ -1,0 +1,8 @@
+// Where the Vireo's own parts go on it.
+[
+    (name: "vireo.anti-roll-bar.front", is: Pattern),
+    (name: "vireo.anti-roll-bar.rear", is: Pattern),
+    (name: "vireo.damper", is: Pattern),
+    (name: "vireo.hub", is: Pattern),
+    (name: "vireo.spring", is: Pattern),
+]

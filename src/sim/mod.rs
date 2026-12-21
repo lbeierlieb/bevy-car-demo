@@ -1227,7 +1227,7 @@ mod tests {
             let build = stock
                 .build
                 .clone()
-                .with_suspension(2)
+                .with_suspension(crate::catalogue::kit("track"))
                 .on_compound(tire("race"));
             Some(CarSetup::new(build, stock.engine.parts, stock.engine.build))
         });

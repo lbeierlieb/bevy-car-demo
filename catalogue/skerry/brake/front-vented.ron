@@ -1,0 +1,17 @@
+// The formula car's: vented discs all round behind 13" wheels, light and strong, made
+// for the grip the wings give at speed.
+Brake(
+    maker: "brakes-sport",
+    name: "Vented front disc brake, four-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 5.0,
+    interfaces: ["skerry.hub"],
+    data: (
+        torque: 1250.0,
+        min_rim: 13,
+        heat: 3200.0,
+        cooling: (14.0, 3.6),
+        fade: 760.0,
+        life: 500.0,
+    ),
+)

@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	harlow	Oxide red	0	Brake force=1	Brake balance=0
 part	1	Front bumper	harlow.front-bumper	Oxide red	0
@@ -41,8 +41,8 @@ part	2	Tire	tire.sport	-	275/40 R19	Pressure=2.2
 part	1	Brake, rear right	harlow.brake.rear-vented	-	0
 part	1	Spring, rear right	harlow.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	harlow.damper.sport	-	0	Camber=-1.8	Toe=0.25
-part	1	Front anti-roll bar	harlow.anti-roll-bar.front	-	2
-part	1	Rear anti-roll bar	harlow.anti-roll-bar.rear	-	2
+part	1	Front anti-roll bar	harlow.anti-roll-bar.front	-	28 mm
+part	1	Rear anti-roll bar	harlow.anti-roll-bar.rear	-	20 mm
 part	1	Gearbox	gearbox.6-speed-inline-h-d-pattern	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.55
 part	1	Front subframe	harlow.front-subframe	-	0

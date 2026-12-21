@@ -1,10 +1,13 @@
 //! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
 
-use super::items::{BrakeDef, Layout, TrimSpec, brake, scaled_brakes};
-use super::{Clutch, Paint, Suspension, TireCompound};
+use std::cell::RefCell;
+
+use super::files::Contents;
+use super::items::{Layout, TrimSpec};
+use super::{Clutch, Paint};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
+use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBar, Tunnel};
 use crate::physics::drivetrain::{Automatic, SHAFTS};
 use crate::physics::fuel::Tank;
 use crate::physics::suspension::Linkage;
@@ -19,42 +22,6 @@ pub fn clutches() -> Vec<Clutch> {
         clutch("Stock", 1.0),
         clutch("Sport", 1.6),
         clutch("Race", 2.5),
-    ]
-}
-
-/// The suspension kits. Their dampers (Claude's numbers, to tune by driving): rebound
-/// half as stiff again as bump on the stock twin-tubes, more on the firmer kits; the knee
-/// lower and the rate past it flatter the firmer the kit (stiff at the body's slow
-/// motions, yet a kerb's strike comes through no harder); the track kit's coilovers
-/// adjustable in clicks. Their bump rubbers (m of wheel travel before the hard stop, also
-/// Claude's): the stock one long and soft; the lowered kits' shorter, so their dampers
-/// keep the travel to the hard stop the lowering left, the rubber touching sooner from
-/// the kit's ride height (stock 60 mm up, sport 50 mm at its perches' -25 mm, track 45 mm
-/// at -40 mm) and stiffer for it.
-pub fn suspensions() -> Vec<Suspension> {
-    let kit = |name: &str,
-               ride,
-               damping,
-               camber,
-               reach,
-               (rebound, knee, past_knee),
-               adjustable,
-               bumper| Suspension {
-        name: name.into(),
-        ride,
-        damping,
-        camber,
-        reach,
-        rebound,
-        knee,
-        past_knee,
-        adjustable,
-        bumper,
-    };
-    vec![
-        kit("Stock", 1.0, 1.0, 0.0, 0.5, (1.5, 0.12, 0.45), false, 0.06),
-        kit("Sport", 1.2, 1.15, 0.8, 1.0, (1.7, 0.1, 0.4), false, 0.045),
-        kit("Track", 1.45, 1.3, 1.8, 2.0, (2.0, 0.08, 0.35), true, 0.035),
     ]
 }
 
@@ -97,16 +64,6 @@ pub fn paints() -> Vec<Paint> {
     (shop.into_iter().map(paint(true)))
         .chain(factory.into_iter().map(paint(false)))
         .collect()
-}
-
-/// Anti-roll bars of `sizes` (mm), the factory's at `factory` in them, and a 20 mm one
-/// giving the axle `rate` (N·m per degree of roll).
-fn bars(sizes: &[u8], factory: usize, rate: f32) -> RollBars {
-    RollBars {
-        sizes: sizes.to_vec(),
-        factory,
-        rate,
-    }
 }
 
 /// The codes of engines.
@@ -480,26 +437,75 @@ fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound: usize) -
     }
 }
 
-/// The tires (files of the catalogue, by their ids) the cars leave the factory on: their
-/// places in its compounds.
-pub(super) struct Tires {
+/// What the cars leave the factory with that files say, looked up by id: a name that isn't
+/// there is `missing` (the first), and the catalogue is refused for it.
+pub(super) struct Stock<'a> {
+    contents: &'a Contents,
+    /// The tires' places in the catalogue's compounds.
     street: usize,
     sport: usize,
     race: usize,
     classic: usize,
+    missing: RefCell<Option<String>>,
 }
 
-impl Tires {
-    pub(super) fn of(compounds: &[TireCompound]) -> Result<Self, String> {
-        let place = |id: &str| {
-            (compounds.iter().position(|compound| compound.id == id))
-                .ok_or_else(|| format!("there's no {id}, which cars leave the factory on"))
+impl<'a> Stock<'a> {
+    pub(super) fn of(contents: &'a Contents) -> Self {
+        let mut stock = Self {
+            contents,
+            street: 0,
+            sport: 0,
+            race: 0,
+            classic: 0,
+            missing: RefCell::default(),
         };
-        Ok(Self {
-            street: place("tire.street")?,
-            sport: place("tire.sport")?,
-            race: place("tire.race")?,
-            classic: place("tire.classic")?,
+        let tire = |id| stock.place(contents.tires.iter().map(|tire| &tire.id), id);
+        let [street, sport, race, classic] =
+            ["tire.street", "tire.sport", "tire.race", "tire.classic"].map(tire);
+        (stock.street, stock.sport, stock.race, stock.classic) = (street, sport, race, classic);
+        stock
+    }
+
+    /// The first thing looked for that isn't there, for people.
+    pub(super) fn missing(&self) -> Option<String> {
+        self.missing.borrow().clone()
+    }
+
+    fn lacks(&self, why: String) {
+        self.missing.borrow_mut().get_or_insert(why);
+    }
+
+    /// The place of `id` among `ids`.
+    fn place<'i>(&self, mut ids: impl Iterator<Item = &'i String>, id: &str) -> usize {
+        ids.position(|i| i == id).unwrap_or_else(|| {
+            self.lacks(format!("there's no {id}, which cars leave the factory on"));
+            0
+        })
+    }
+
+    /// The place of the suspension kit `id`.
+    fn kit(&self, id: &str) -> usize {
+        self.place(self.contents.kits.iter().map(|kit| &kit.id), id)
+    }
+
+    /// `car`'s anti-roll bars of `diameters` (mm), front and rear.
+    fn bars(&self, car: &str, diameters: [u8; 2]) -> [RollBar; 2] {
+        [0, 1].map(|axle| {
+            let id = format!("{car}.anti-roll-bar.{}", ["front", "rear"][axle]);
+            let diameter = diameters[axle];
+            let bar = self.contents.bars.iter().find(|bar| bar.id == id);
+            match bar {
+                Some(bar) if bar.variants.iter().any(|made| made.size == diameter) => {}
+                Some(bar) => self.lacks(format!(
+                    "{}: the car has it in {diameter} mm, which isn't a variant",
+                    bar.file
+                )),
+                None => self.lacks(format!("there's no {id}, which the car has")),
+            }
+            RollBar {
+                diameter,
+                rate: bar.map_or(0.0, |bar| bar.data.rate),
+            }
         })
     }
 }
@@ -528,9 +534,6 @@ pub(super) struct Car {
     pub(super) shafts: [f32; SHAFTS],
     /// The wide-track subframes made for it, if any (`Wide`).
     pub(super) wide: Option<Wide>,
-    /// Its brakes (`<id>.brake.<part>`): those its trims have are made as parts (the others
-    /// are what the hot trims' brakes are worked out from, `scaled_brakes`).
-    pub(super) brakes: Vec<BrakeDef>,
     /// The trim a factory car of the chassis is (its id after the chassis': `Trim::base`).
     pub(super) base: &'static str,
     /// Its stock cars, in the order they're shown.
@@ -553,10 +556,6 @@ pub(super) struct Wide {
     pub(super) arches: u16,
 }
 
-/// The sport suspension kit (in `suspensions`) the hot trims leave the factory on.
-const SPORT_KIT: usize = 1;
-/// The track suspension kit (in `suspensions`), the drift trim's.
-const TRACK_KIT: usize = 2;
 /// The Harlow's automatic gearbox, by name (its automatic trims').
 const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
 /// The supercharged formula car's gearbox.
@@ -573,25 +572,25 @@ const SHRIKE_GEARBOX: &str = "S 6-speed (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
-pub(super) fn cars(tires: &Tires) -> Vec<Car> {
+pub(super) fn cars(stock: &Stock) -> Vec<Car> {
     vec![
-        vireo(tires),
-        merrow(tires),
-        tessel(tires),
-        aldine(tires),
-        bothy(tires),
-        harlow(tires),
-        corwin(tires),
-        skerry(tires),
-        linnet(tires),
-        pipit(tires),
-        shrike(tires),
+        vireo(stock),
+        merrow(stock),
+        tessel(stock),
+        aldine(stock),
+        bothy(stock),
+        harlow(stock),
+        corwin(stock),
+        skerry(stock),
+        linnet(stock),
+        pipit(stock),
+        shrike(stock),
     ]
 }
 
 /// The modern 2+2 coupé: a long-bonnet fastback with a turbo four or a V8 along the nose,
 /// driving the rear wheels.
-fn harlow(tires: &Tires) -> Car {
+fn harlow(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Harlow".into(),
         class: "Coupé".into(),
@@ -609,8 +608,8 @@ fn harlow(tires: &Tires) -> Car {
         // The V8's wheels (the model is built round them); the four has its own (see
         // `items`).
         wheels: [
-            wheel(19, 90, 255, 40, tires.street),
-            wheel(19, 95, 275, 40, tires.street),
+            wheel(19, 90, 255, 40, stock.street),
+            wheel(19, 95, 275, 40, stock.street),
         ],
         // Room for 285s at the rear.
         room: [
@@ -630,10 +629,8 @@ fn harlow(tires: &Tires) -> Car {
         ride: [1.4, 1.55],
         damping: 0.3,
         // Front-biased roll stiffness, as a rear-drive car's.
-        bars: [
-            bars(&[24, 26, 28, 30, 32], 2, 220.0),
-            bars(&[16, 18, 20, 22, 24], 2, 300.0),
-        ],
+        bars: stock.bars("harlow", [28, 20]),
+        suspension: stock.kit("stock"),
         camber: [-0.8, -1.0],
         // A modern rear-drive coupé's: much caster for the stability and the weight at speed.
         caster: 7.0,
@@ -813,30 +810,30 @@ fn harlow(tires: &Tires) -> Car {
     // the 10-speed with the taller 3.15 axle.
     let four = || TrimSpec {
         wheels: [
-            wheel(17, 80, 235, 55, tires.street),
-            wheel(17, 90, 255, 50, tires.street),
+            wheel(17, 80, 235, 55, stock.street),
+            wheel(17, 90, 255, 50, stock.street),
         ],
         final_drive: Some(3.31),
         ..TrimSpec::new(
             "D23T",
             "2.3T",
-            wheel(17, 80, 235, 55, tires.street),
+            wheel(17, 80, 235, 55, stock.street),
             "rim.alloy",
             ["front-vented", "rear-disc"],
         )
     };
     let eight = || TrimSpec {
         wheels: [
-            wheel(19, 90, 255, 40, tires.sport),
-            wheel(19, 95, 275, 40, tires.sport),
+            wheel(19, 90, 255, 40, stock.sport),
+            wheel(19, 95, 275, 40, stock.sport),
         ],
         limited_slip: true,
         final_drive: Some(3.55),
-        suspension: SPORT_KIT,
+        suspension: "sport",
         ..TrimSpec::new(
             "H50",
             "5.0",
-            wheel(19, 90, 255, 40, tires.sport),
+            wheel(19, 90, 255, 40, stock.sport),
             "rim.alloy",
             ["front-vented-large", "rear-vented"],
         )
@@ -850,7 +847,7 @@ fn harlow(tires: &Tires) -> Car {
     let drift = || TrimSpec {
         name: "5.0 Drift".into(),
         stock: false,
-        suspension: TRACK_KIT,
+        suspension: "track",
         knuckle: "knuckle.modified",
         bucket_seats: true,
         camber: Some([-6.6, -1.0]),
@@ -874,40 +871,6 @@ fn harlow(tires: &Tires) -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [0.0, 3200.0, 1800.0],
         wide: None,
-        // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
-        // four pistons behind the V8's 19s.
-        brakes: vec![
-            (
-                "front-vented",
-                "Vented front disc brake",
-                12.0,
-                brake(2000.0, 17, 5000.0, [14.0, 3.2], 700.0, 700.0),
-            ),
-            (
-                "front-vented-large",
-                "Large vented front disc brake, four-piston",
-                14.0,
-                brake(2300.0, 18, 6000.0, [16.0, 3.6], 720.0, 800.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, six-piston",
-                15.0,
-                brake(2700.0, 19, 7200.0, [18.0, 4.0], 740.0, 1000.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake",
-                8.0,
-                brake(900.0, 17, 3000.0, [8.0, 1.8], 660.0, 400.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                10.0,
-                brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
-            ),
-        ],
         base: "2-3t",
         trims: vec![
             four().cluster("cluster.standard.280-8000-6500"),
@@ -921,7 +884,7 @@ fn harlow(tires: &Tires) -> Car {
 
 /// The sixties pony car: a long-bonnet fastback with the small-block V8 along the nose,
 /// driving the rear wheels through a live axle.
-fn corwin(tires: &Tires) -> Car {
+fn corwin(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Corwin".into(),
         class: "Coupé".into(),
@@ -936,7 +899,7 @@ fn corwin(tires: &Tires) -> Car {
         cg_height: 0.52,
         wheelbase: 2.74,
         track: [1.43, 1.43],
-        wheels: [wheel(14, 60, 205, 70, tires.classic); 2],
+        wheels: [wheel(14, 60, 205, 70, stock.classic); 2],
         room: [
             WheelRoom {
                 diameter: 0.67,
@@ -955,10 +918,8 @@ fn corwin(tires: &Tires) -> Car {
         // Soft, and lots of body roll, as a sixties car has; no rear bar.
         ride: [1.15, 1.25],
         damping: 0.25,
-        bars: [
-            bars(&[18, 20, 22, 24, 26], 1, 550.0),
-            bars(&[0, 16, 18, 20], 0, 250.0),
-        ],
+        bars: stock.bars("corwin", [20, 0]),
+        suspension: stock.kit("stock"),
         camber: [-0.3, 0.0],
         // Little, as a sixties car's built for manual steering.
         caster: 1.5,
@@ -1127,7 +1088,7 @@ fn corwin(tires: &Tires) -> Car {
         ..TrimSpec::new(
             "F47",
             "4.7",
-            wheel(14, 60, 205, 70, tires.classic),
+            wheel(14, 60, 205, 70, stock.classic),
             "rim.steel",
             ["front-disc", "rear-drum"],
         )
@@ -1140,35 +1101,6 @@ fn corwin(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
         shafts: [0.0, 1900.0, 1250.0],
         wide: None,
-        // The sixties car's: small solid discs in front, drums at the rear, behind 14"
-        // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
-        // shops (15" wheels).
-        brakes: vec![
-            (
-                "front-disc",
-                "Front disc brake",
-                9.0,
-                brake(1300.0, 14, 2800.0, [7.0, 1.6], 620.0, 350.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, four-piston",
-                13.0,
-                brake(1900.0, 15, 4600.0, [14.0, 3.2], 720.0, 650.0),
-            ),
-            (
-                "rear-drum",
-                "Rear drum brake",
-                8.0,
-                brake(560.0, 14, 3000.0, [5.0, 0.6], 560.0, 300.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake conversion",
-                7.0,
-                brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
-            ),
-        ],
         base: "4-7",
         trims: vec![
             manual().cluster("cluster.chrome-twin.220-7000-5800"),
@@ -1186,7 +1118,7 @@ fn corwin(tires: &Tires) -> Car {
 }
 
 /// The K-series box: a tall, square four-door with a split tailgate.
-fn bothy(tires: &Tires) -> Car {
+fn bothy(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Bothy".into(),
         class: "Tall wagon".into(),
@@ -1202,8 +1134,8 @@ fn bothy(tires: &Tires) -> Car {
         wheelbase: 2.575,
         track: [1.565, 1.565],
         wheels: [
-            wheel(16, 65, 215, 70, tires.street),
-            wheel(16, 65, 215, 70, tires.street),
+            wheel(16, 65, 215, 70, stock.street),
+            wheel(16, 65, 215, 70, stock.street),
         ],
         room: [
             WheelRoom {
@@ -1221,10 +1153,8 @@ fn bothy(tires: &Tires) -> Car {
         hub: [8.0, 9.0],
         ride: [1.35, 1.55],
         damping: 0.32,
-        bars: [
-            bars(&[20, 22, 24, 26, 28], 2, 320.0),
-            bars(&[14, 16, 18, 20, 22], 1, 420.0),
-        ],
+        bars: stock.bars("bothy", [24, 16]),
+        suspension: stock.kit("stock"),
         camber: [-0.5, -0.8],
         // A front-drive car's: little, the drive shafts' pull is in the wheel already.
         caster: 3.0,
@@ -1390,13 +1320,12 @@ fn bothy(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone, Linkage::Arm],
         shafts: [2100.0, 2100.0, 1050.0],
         wide: None,
-        brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
         base: "2-4",
         trims: vec![
             TrimSpec::new(
                 "K24",
                 "2.4",
-                wheel(16, 65, 215, 70, tires.street),
+                wheel(16, 65, 215, 70, stock.street),
                 "rim.steel",
                 ["front-vented", "rear-drum"],
             )
@@ -1410,7 +1339,7 @@ fn bothy(tires: &Tires) -> Car {
                 ..TrimSpec::new(
                     "K24",
                     "2.4 AWD",
-                    wheel(16, 65, 215, 70, tires.street),
+                    wheel(16, 65, 215, 70, stock.street),
                     "rim.steel",
                     ["front-vented", "rear-drum"],
                 )
@@ -1421,7 +1350,7 @@ fn bothy(tires: &Tires) -> Car {
 }
 
 /// The K-series saloon: a mid-size four-door from the early two-thousands.
-fn aldine(tires: &Tires) -> Car {
+fn aldine(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Aldine".into(),
         class: "Saloon".into(),
@@ -1437,8 +1366,8 @@ fn aldine(tires: &Tires) -> Car {
         track: [1.56, 1.56],
         // The 2.0's wheels; the 2.4 has its own (see `items`).
         wheels: [
-            wheel(16, 65, 205, 60, tires.street),
-            wheel(16, 65, 205, 60, tires.street),
+            wheel(16, 65, 205, 60, stock.street),
+            wheel(16, 65, 205, 60, stock.street),
         ],
         room: [
             WheelRoom {
@@ -1456,10 +1385,8 @@ fn aldine(tires: &Tires) -> Car {
         hub: [7.0, 8.0],
         ride: [1.35, 1.5],
         damping: 0.3,
-        bars: [
-            bars(&[20, 22, 24, 26, 28], 1, 300.0),
-            bars(&[14, 16, 18, 20, 22], 1, 420.0),
-        ],
+        bars: stock.bars("aldine", [22, 16]),
+        suspension: stock.kit("stock"),
         camber: [-0.6, -1.0],
         // A front-drive car's.
         caster: 3.5,
@@ -1622,13 +1549,12 @@ fn aldine(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1800.0, 1800.0, 900.0],
         wide: None,
-        brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
         base: "2-0",
         trims: vec![
             TrimSpec::new(
                 "K20",
                 "2.0",
-                wheel(16, 65, 205, 60, tires.street),
+                wheel(16, 65, 205, 60, stock.street),
                 "rim.alloy",
                 ["front-vented", "rear-disc"],
             )
@@ -1637,7 +1563,7 @@ fn aldine(tires: &Tires) -> Car {
             TrimSpec::new(
                 "K24",
                 "2.4",
-                wheel(17, 70, 215, 50, tires.street),
+                wheel(17, 70, 215, 50, stock.street),
                 "rim.alloy",
                 ["front-vented", "rear-disc"],
             )
@@ -1654,7 +1580,7 @@ fn gearbox(name: &str) -> usize {
 }
 
 /// The K-series hatch: a tall one-box three-door from the early two-thousands.
-fn tessel(tires: &Tires) -> Car {
+fn tessel(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Tessel".into(),
         class: "Hatchback".into(),
@@ -1673,8 +1599,8 @@ fn tessel(tires: &Tires) -> Car {
         track: [1.48, 1.475],
         // The 2.0's wheels; the 2.0R has its own (see `items`).
         wheels: [
-            wheel(15, 65, 195, 60, tires.street),
-            wheel(15, 65, 195, 60, tires.street),
+            wheel(15, 65, 195, 60, stock.street),
+            wheel(15, 65, 195, 60, stock.street),
         ],
         room: [
             WheelRoom {
@@ -1692,10 +1618,8 @@ fn tessel(tires: &Tires) -> Car {
         hub: [6.0, 7.0],
         ride: [1.5, 1.7],
         damping: 0.32,
-        bars: [
-            bars(&[18, 20, 22, 24, 26], 1, 300.0),
-            bars(&[14, 16, 18, 20, 22], 1, 380.0),
-        ],
+        bars: stock.bars("tessel", [20, 16]),
+        suspension: stock.kit("stock"),
         camber: [-0.8, -1.2],
         // A front-drive car's, a little more for the 2.0R's sport tires.
         caster: 4.0,
@@ -1851,13 +1775,12 @@ fn tessel(tires: &Tires) -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [1850.0, 1850.0, 925.0],
         wide: None,
-        brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
         base: "2-0",
         trims: vec![
             TrimSpec::new(
                 "K20",
                 "2.0",
-                wheel(15, 65, 195, 60, tires.street),
+                wheel(15, 65, 195, 60, stock.street),
                 "rim.alloy",
                 ["front-vented", "rear-drum"],
             )
@@ -1869,11 +1792,11 @@ fn tessel(tires: &Tires) -> Car {
                 spoiler: true,
                 gearbox: Some("K 6-speed close-ratio (transverse)"),
                 final_drive: Some(4.76),
-                suspension: SPORT_KIT,
+                suspension: "sport",
                 ..TrimSpec::new(
                     "K20R",
                     "2.0R",
-                    wheel(17, 70, 205, 45, tires.sport),
+                    wheel(17, 70, 205, 45, stock.sport),
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
@@ -1884,7 +1807,7 @@ fn tessel(tires: &Tires) -> Car {
 }
 
 /// The hot hatch.
-fn vireo(tires: &Tires) -> Car {
+fn vireo(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Vireo".into(),
         class: "Hatchback".into(),
@@ -1903,8 +1826,8 @@ fn vireo(tires: &Tires) -> Car {
         track: [1.475, 1.465],
         // The 1.6's wheels; the 2.0 and 1.6R have their own (see `items`).
         wheels: [
-            wheel(14, 55, 185, 60, tires.street),
-            wheel(14, 55, 185, 60, tires.street),
+            wheel(14, 55, 185, 60, stock.street),
+            wheel(14, 55, 185, 60, stock.street),
         ],
         room: [
             WheelRoom {
@@ -1922,10 +1845,8 @@ fn vireo(tires: &Tires) -> Car {
         hub: [5.0, 6.0],
         ride: [1.5, 1.7],
         damping: 0.32,
-        bars: [
-            bars(&[18, 20, 22, 24, 26], 1, 270.0),
-            bars(&[14, 16, 18, 20, 22], 1, 340.0),
-        ],
+        bars: stock.bars("vireo", [20, 16]),
+        suspension: stock.kit("stock"),
         camber: [-1.0, -1.0],
         // A front-drive car's.
         caster: 3.5,
@@ -2099,13 +2020,12 @@ fn vireo(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
         wide: None,
-        brakes: hatch_brakes(),
         base: "1-6",
         trims: vec![
             TrimSpec::new(
                 "B16",
                 "1.6",
-                wheel(14, 55, 185, 60, tires.street),
+                wheel(14, 55, 185, 60, stock.street),
                 "rim.steel",
                 ["front-solid", "rear-drum"],
             )
@@ -2116,7 +2036,7 @@ fn vireo(tires: &Tires) -> Car {
                 ..TrimSpec::new(
                     "B20",
                     "2.0",
-                    wheel(15, 60, 195, 55, tires.street),
+                    wheel(15, 60, 195, 55, stock.street),
                     "rim.alloy",
                     ["front-vented", "rear-disc"],
                 )
@@ -2125,11 +2045,11 @@ fn vireo(tires: &Tires) -> Car {
             TrimSpec {
                 limited_slip: true,
                 spoiler: true,
-                suspension: SPORT_KIT,
+                suspension: "sport",
                 ..TrimSpec::new(
                     "B16R",
                     "1.6R",
-                    wheel(15, 60, 195, 55, tires.sport),
+                    wheel(15, 60, 195, 55, stock.sport),
                     "rim.alloy",
                     ["front-vented", "rear-disc"],
                 )
@@ -2141,7 +2061,7 @@ fn vireo(tires: &Tires) -> Car {
 
 /// The small three-door hatch of the twenty-twenties, and its all-wheel-drive version
 /// made for rallying.
-fn pipit(tires: &Tires) -> Car {
+fn pipit(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Pipit".into(),
         class: "Hatchback".into(),
@@ -2160,8 +2080,8 @@ fn pipit(tires: &Tires) -> Car {
         // The 1.5's wheels (the model is built round them); the 1.6 R4 has its own (see
         // `items`).
         wheels: [
-            wheel(15, 60, 185, 60, tires.street),
-            wheel(15, 60, 185, 60, tires.street),
+            wheel(15, 60, 185, 60, stock.street),
+            wheel(15, 60, 185, 60, stock.street),
         ],
         // The wide-track subframes move the wheels out: with them, tires this wide need
         // the widebody arches (see `Wide`).
@@ -2181,10 +2101,8 @@ fn pipit(tires: &Tires) -> Car {
         hub: [5.0, 6.0],
         ride: [1.5, 1.7],
         damping: 0.32,
-        bars: [
-            bars(&[18, 20, 22, 24, 26], 1, 270.0),
-            bars(&[14, 16, 18, 20, 22], 1, 340.0),
-        ],
+        bars: stock.bars("pipit", [20, 16]),
+        suspension: stock.kit("stock"),
         camber: [-0.8, -1.2],
         // A front-drive car's.
         caster: 3.5,
@@ -2349,13 +2267,12 @@ fn pipit(tires: &Tires) -> Car {
             mass: [32.0, 48.0],
             arches: 80,
         }),
-        brakes: scaled_brakes(&hatch_brakes(), 1.2, 15),
         base: "1-5",
         trims: vec![
             TrimSpec::new(
                 "T15",
                 "1.5",
-                wheel(15, 60, 185, 60, tires.street),
+                wheel(15, 60, 185, 60, stock.street),
                 "rim.steel",
                 ["front-vented", "rear-drum"],
             )
@@ -2372,12 +2289,12 @@ fn pipit(tires: &Tires) -> Car {
                 wide: true,
                 gearbox: Some(PIPIT_AWD_GEARBOX),
                 final_drive: Some(3.94),
-                suspension: SPORT_KIT,
+                suspension: "sport",
                 fitted: &[("silencer", "Sport")],
                 ..TrimSpec::new(
                     "T16T",
                     "1.6 R4",
-                    wheel(18, 80, 225, 40, tires.sport),
+                    wheel(18, 80, 225, 40, stock.sport),
                     "rim.alloy",
                     ["front-vented-large", "rear-disc"],
                 )
@@ -2390,7 +2307,7 @@ fn pipit(tires: &Tires) -> Car {
 /// The rear-engined 2+2 coupé: a flat six hung behind the rear axle, a front trunk, a
 /// long fastback roof over a pair of small rear seats; in three trims (user's decisions:
 /// the 3.6, the 4.0 R and the 3.7 TT; see "Shrike" in `src/catalogue/CLAUDE.md`).
-fn shrike(tires: &Tires) -> Car {
+fn shrike(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Shrike".into(),
         class: "Sports car".into(),
@@ -2409,8 +2326,8 @@ fn shrike(tires: &Tires) -> Car {
         // The 3.6's staggered wheels (the model is built round them); the wide trims have
         // their own (see `items`).
         wheels: [
-            wheel(19, 85, 235, 40, tires.sport),
-            wheel(20, 105, 305, 30, tires.sport),
+            wheel(19, 85, 235, 40, stock.sport),
+            wheel(20, 105, 305, 30, stock.sport),
         ],
         // The wide-track subframes move the wheels out: with them, tires this wide need
         // the widebody arches (see `Wide`).
@@ -2430,10 +2347,8 @@ fn shrike(tires: &Tires) -> Car {
         hub: [6.0, 8.0],
         ride: [1.9, 1.75],
         damping: 0.34,
-        bars: [
-            bars(&[20, 22, 24, 26, 28], 4, 300.0),
-            bars(&[16, 18, 20, 22, 24], 0, 280.0),
-        ],
+        bars: stock.bars("shrike", [28, 16]),
+        suspension: stock.kit("stock"),
         camber: [-1.2, -2.0],
         // Much, as its kind's: the light nose's steering kept steady at speed.
         caster: 7.5,
@@ -2650,13 +2565,13 @@ fn shrike(tires: &Tires) -> Car {
     let base = TrimSpec {
         limited_slip: true,
         wheels: [
-            wheel(19, 85, 235, 40, tires.sport),
-            wheel(20, 105, 305, 30, tires.sport),
+            wheel(19, 85, 235, 40, stock.sport),
+            wheel(20, 105, 305, 30, stock.sport),
         ],
         ..TrimSpec::new(
             "S36",
             "3.6",
-            wheel(19, 85, 235, 40, tires.sport),
+            wheel(19, 85, 235, 40, stock.sport),
             "rim.alloy",
             ["front-vented", "rear-vented"],
         )
@@ -2669,13 +2584,13 @@ fn shrike(tires: &Tires) -> Car {
     // spun it (`sim/spins.rs`).
     let wide = TrimSpec {
         wheels: [
-            wheel(20, 85, 245, 35, tires.sport),
-            wheel(20, 110, 345, 30, tires.sport),
+            wheel(20, 85, 245, 35, stock.sport),
+            wheel(20, 110, 345, 30, stock.sport),
         ],
         brakes: ["front-vented-large", "rear-vented-large"],
         limited_slip: true,
         wide: true,
-        suspension: SPORT_KIT,
+        suspension: "sport",
         ..base.clone()
     };
     // The R: the high-revving 4.0, a shorter final drive, the light sound deadening (user's
@@ -2730,35 +2645,6 @@ fn shrike(tires: &Tires) -> Car {
             mass: [34.0, 52.0],
             arches: 80,
         }),
-        // Rear-engined: the rears carry more of the braking than a front-engined car's, but
-        // the large ones (the wide trims') no more than the small: with more on the rears the
-        // wide cars spun braking in a fast bend near the grip.
-        brakes: vec![
-            (
-                "front-vented",
-                "Vented front disc brake, four-piston",
-                11.0,
-                brake(2000.0, 19, 5000.0, [14.0, 3.2], 700.0, 700.0),
-            ),
-            (
-                "front-vented-large",
-                "Large vented front disc brake, six-piston",
-                13.0,
-                brake(2400.0, 20, 6200.0, [16.0, 3.8], 730.0, 850.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake, four-piston",
-                9.0,
-                brake(1100.0, 19, 4000.0, [10.0, 2.4], 690.0, 550.0),
-            ),
-            (
-                "rear-vented-large",
-                "Large vented rear disc brake, four-piston",
-                10.0,
-                brake(1100.0, 20, 4800.0, [12.0, 2.8], 710.0, 650.0),
-            ),
-        ],
         base: "3-6",
         trims: vec![
             base.cluster("cluster.sport-centre.300-9000-7500"),
@@ -2779,45 +2665,8 @@ const SHRIKE_ENGINE_AT: f32 = 2.8;
 const PIPIT_SHELL: f32 = 478.0;
 const PIPIT_SHELL_AT: f32 = 1.07;
 
-/// The hatch's brakes; the later, heavier cars' are its kinds made for their weight and
-/// wheels (`scaled_brakes`).
-fn hatch_brakes() -> Vec<BrakeDef> {
-    vec![
-        (
-            "front-solid",
-            "Solid front disc brake",
-            8.0,
-            brake(950.0, 13, 2300.0, [6.0, 1.2], 620.0, 300.0),
-        ),
-        (
-            "front-vented",
-            "Vented front disc brake",
-            10.0,
-            brake(1100.0, 14, 3000.0, [10.0, 2.4], 660.0, 400.0),
-        ),
-        (
-            "front-big",
-            "Big front brake kit, four-piston",
-            12.0,
-            brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
-        ),
-        (
-            "rear-drum",
-            "Rear drum brake",
-            7.0,
-            brake(190.0, 13, 2600.0, [5.0, 0.6], 560.0, 250.0),
-        ),
-        (
-            "rear-disc",
-            "Rear disc brake",
-            6.0,
-            brake(230.0, 13, 1800.0, [6.0, 1.2], 640.0, 200.0),
-        ),
-    ]
-}
-
 /// The V10 roadster.
-fn merrow(tires: &Tires) -> Car {
+fn merrow(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Merrow".into(),
         class: "Roadster".into(),
@@ -2832,8 +2681,8 @@ fn merrow(tires: &Tires) -> Car {
         wheelbase: 2.44,
         track: [1.52, 1.54],
         wheels: [
-            wheel(17, 95, 275, 40, tires.street),
-            wheel(17, 115, 335, 35, tires.street),
+            wheel(17, 95, 275, 40, stock.street),
+            wheel(17, 115, 335, 35, stock.street),
         ],
         room: [
             WheelRoom {
@@ -2851,10 +2700,8 @@ fn merrow(tires: &Tires) -> Car {
         hub: [13.0, 20.0],
         ride: [1.45, 1.6],
         damping: 0.3,
-        bars: [
-            bars(&[24, 26, 28, 30, 32], 2, 200.0),
-            bars(&[16, 18, 20, 22, 24], 2, 300.0),
-        ],
+        bars: stock.bars("merrow", [28, 20]),
+        suspension: stock.kit("stock"),
         camber: [-0.8, -1.0],
         // More than the Vireo's: rear-drive, and its nose is light.
         caster: 5.0,
@@ -2985,34 +2832,19 @@ fn merrow(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 2600.0, 1700.0],
         wide: None,
-        // A heavy, fast car's: big vented discs all round, behind 17" wheels.
-        brakes: vec![
-            (
-                "front-vented",
-                "Vented front disc brake, four-piston",
-                14.0,
-                brake(1500.0, 17, 5600.0, [16.0, 3.6], 720.0, 800.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                10.0,
-                brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
-            ),
-        ],
         base: "r80",
         trims: vec![
             TrimSpec {
                 wheels: [
-                    wheel(17, 95, 275, 40, tires.sport),
-                    wheel(17, 115, 335, 35, tires.sport),
+                    wheel(17, 95, 275, 40, stock.sport),
+                    wheel(17, 115, 335, 35, stock.sport),
                 ],
                 limited_slip: true,
-                suspension: SPORT_KIT,
+                suspension: "sport",
                 ..TrimSpec::new(
                     "R80",
                     "R80",
-                    wheel(17, 95, 275, 40, tires.sport),
+                    wheel(17, 95, 275, 40, stock.sport),
                     "rim.alloy",
                     ["front-vented", "rear-vented"],
                 )
@@ -3025,7 +2857,7 @@ fn merrow(tires: &Tires) -> Car {
 /// The formula car: a single seater of the early nineties the size of the junior series,
 /// a K20R behind the driver and a transaxle at the rear axle, wings at both ends and a
 /// shaped floor: grip that grows with the square of the speed.
-fn skerry(tires: &Tires) -> Car {
+fn skerry(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Skerry".into(),
         class: "Formula".into(),
@@ -3041,8 +2873,8 @@ fn skerry(tires: &Tires) -> Car {
         wheelbase: 2.75,
         track: [1.56, 1.5],
         wheels: [
-            wheel(13, 85, 235, 40, tires.race),
-            wheel(13, 105, 295, 45, tires.race),
+            wheel(13, 85, 235, 40, stock.race),
+            wheel(13, 105, 295, 45, stock.race),
         ],
         // Open wheels: only the suspension and the bodywork beside them limit their size.
         room: [
@@ -3061,10 +2893,8 @@ fn skerry(tires: &Tires) -> Car {
         hub: [6.0, 11.0],
         ride: [3.2, 3.6],
         damping: 0.5,
-        bars: [
-            bars(&[14, 16, 18, 20, 22], 2, 900.0),
-            bars(&[10, 12, 14, 16, 18], 2, 700.0),
-        ],
+        bars: stock.bars("skerry", [18, 14]),
+        suspension: stock.kit("stock"),
         camber: [-2.5, -1.5],
         // A single-seater's.
         caster: 5.0,
@@ -3191,14 +3021,14 @@ fn skerry(tires: &Tires) -> Car {
     // box, otherwise the same.
     let two_litre = TrimSpec {
         wheels: [
-            wheel(13, 85, 235, 40, tires.race),
-            wheel(13, 105, 295, 45, tires.race),
+            wheel(13, 85, 235, 40, stock.race),
+            wheel(13, 105, 295, 45, stock.race),
         ],
         limited_slip: true,
         ..TrimSpec::new(
             "K20R",
             "2.0",
-            wheel(13, 85, 235, 40, tires.race),
+            wheel(13, 85, 235, 40, stock.race),
             "rim.alloy",
             ["front-vented", "rear-vented"],
         )
@@ -3223,22 +3053,6 @@ fn skerry(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [2000.0, 2000.0, 1000.0],
         wide: None,
-        // The formula car's: vented discs all round behind 13" wheels, light and
-        // strong, made for the grip the wings give at speed.
-        brakes: vec![
-            (
-                "front-vented",
-                "Vented front disc brake, four-piston",
-                5.0,
-                brake(1250.0, 13, 3200.0, [14.0, 3.6], 760.0, 500.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                4.0,
-                brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
-            ),
-        ],
         base: "2-0",
         trims: vec![
             two_litre.cluster("cluster.standard.240-10000-8600"),
@@ -3249,7 +3063,7 @@ fn skerry(tires: &Tires) -> Car {
 
 /// The small roadster: a light open two-seater of the late eighties, a 1.6 twin-cam set
 /// back along the nose, the rear wheels driven, pop-up lamps.
-fn linnet(tires: &Tires) -> Car {
+fn linnet(stock: &Stock) -> Car {
     let chassis = Chassis {
         name: "Linnet".into(),
         class: "Roadster".into(),
@@ -3264,7 +3078,7 @@ fn linnet(tires: &Tires) -> Car {
         cg_height: 0.45,
         wheelbase: 2.265,
         track: [1.41, 1.43],
-        wheels: [wheel(14, 55, 185, 60, tires.street); 2],
+        wheels: [wheel(14, 55, 185, 60, stock.street); 2],
         room: [
             WheelRoom {
                 diameter: 0.62,
@@ -3281,10 +3095,8 @@ fn linnet(tires: &Tires) -> Car {
         hub: [10.0, 14.0],
         ride: [1.45, 1.55],
         damping: 0.3,
-        bars: [
-            bars(&[16, 18, 19, 20, 22, 24], 2, 300.0),
-            bars(&[0, 11, 13, 15, 17], 1, 250.0),
-        ],
+        bars: stock.bars("linnet", [19, 11]),
+        suspension: stock.kit("stock"),
         camber: [-0.8, -1.2],
         // A light rear-drive roadster's.
         caster: 4.5,
@@ -3414,35 +3226,13 @@ fn linnet(tires: &Tires) -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 1400.0, 700.0],
         wide: None,
-        // The small roadster's: vented discs in front and solid ones at the rear behind
-        // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
-        brakes: vec![
-            (
-                "front-vented",
-                "Vented front disc brake",
-                8.0,
-                brake(1050.0, 14, 2800.0, [10.0, 2.4], 660.0, 380.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, four-piston",
-                11.0,
-                brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake",
-                6.0,
-                brake(400.0, 14, 2000.0, [6.0, 1.2], 640.0, 250.0),
-            ),
-        ],
         // The 1.6 on 14" alloys, discs all round, an open differential.
         base: "1-6",
         trims: vec![
             TrimSpec::new(
                 "N16",
                 "1.6",
-                wheel(14, 55, 185, 60, tires.street),
+                wheel(14, 55, 185, 60, stock.street),
                 "rim.alloy",
                 ["front-vented", "rear-disc"],
             )

@@ -20,7 +20,6 @@ use crate::items::{
     SlotDef, TUNNEL, Trades, Trim, Variant, Wear, assemble, carburettor_knobs, chassis_knobs,
     damper_knobs, engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
-use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
 use crate::wheels::{Rim, TireSize, Wheel};
@@ -90,6 +89,13 @@ fn fitted(car: &Car, spec: &TrimSpec) -> Vec<(String, Option<Size>)> {
     if !car.layout.formula {
         one(car.horn);
         one("bushings.rubber");
+    }
+    let id = car.chassis.name.to_lowercase();
+    for brake in spec.brakes {
+        one(&format!("{id}.brake.{brake}"));
+    }
+    for part in ["spring", "damper"] {
+        one(&format!("{id}.{part}.{}", spec.suspension));
     }
     if car.layout.rear_bench {
         one("rear-bench.stock");
@@ -227,6 +233,85 @@ fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
             Kind::Cluster,
             Does::Cluster(cluster),
         ));
+    }
+}
+
+/// The parts at the corners and between them, made for a chassis: brakes, springs, dampers,
+/// anti-roll bars.
+fn corners(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+    for product in &contents.brakes {
+        let does = Does::Brake(product.data);
+        add(made(catalogue, product, Kind::Brake, does).wears(Wear::Pads));
+    }
+    for product in &contents.springs {
+        add(spring(catalogue, product));
+    }
+    for product in &contents.dampers {
+        add(damper(catalogue, product));
+    }
+    for product in &contents.bars {
+        let does = Does::AntiRollBar {
+            axle: product.data.axle as usize,
+            rate: product.data.rate,
+        };
+        add(made(catalogue, product, Kind::AntiRollBar, does));
+    }
+}
+
+/// The place of the suspension kit `id`, which `files::parse` checked is there.
+fn kit(catalogue: &Catalogue, id: &str) -> usize {
+    (catalogue.suspensions.iter())
+        .position(|kit| kit.id == id)
+        .unwrap_or_else(|| panic!("no suspension kit {id}"))
+}
+
+fn spring(catalogue: &Catalogue, product: &Product<files::Spring>) -> Def {
+    let does = Does::Spring(kit(catalogue, &product.data.kit));
+    let height = product.data.height;
+    made(catalogue, product, Kind::Spring, does)
+        .knobs(height.map_or_else(Vec::new, |h| spring_knobs(h.low, h.high, h.default)))
+}
+
+fn damper(catalogue: &Catalogue, product: &Product<files::Damper>) -> Def {
+    let kit = kit(catalogue, &product.data.kit);
+    let adjustable = catalogue.suspensions[kit].adjustable;
+    made(catalogue, product, Kind::Damper, Does::Damper(kit)).knobs(damper_knobs(adjustable))
+}
+
+/// For tests: the springs and dampers of every kit for every road car, those there's no file
+/// for as another car's.
+fn every_kit(catalogue: &Catalogue, cars: &[Car], contents: &Contents, add: &mut impl FnMut(Def)) {
+    let road: Vec<String> = (cars.iter().filter(|car| !car.layout.formula))
+        .map(|car| car.chassis.name.to_lowercase())
+        .collect();
+    fn missing<K: Clone + Sort>(
+        road: &[String],
+        products: &[Product<K>],
+        part: &str,
+        kit: &str,
+        mut add: impl FnMut(&Product<K>),
+    ) where
+        K::Size: Clone,
+    {
+        let find = |car: &String| {
+            let id = format!("{car}.{part}.{kit}");
+            products.iter().find(|product| product.id == id)
+        };
+        let like = road.iter().find_map(find).expect("some car's");
+        for car in road.iter().filter(|car| find(car).is_none()) {
+            let mut product = like.clone();
+            product.id = format!("{car}.{part}.{kit}");
+            product.interfaces = vec![format!("{car}.{part}")];
+            add(&product);
+        }
+    }
+    for kit in &catalogue.suspensions {
+        missing(&road, &contents.springs, "spring", &kit.id, |product| {
+            add(spring(catalogue, product));
+        });
+        missing(&road, &contents.dampers, "damper", &kit.id, |product| {
+            add(damper(catalogue, product));
+        });
     }
 }
 
@@ -1526,74 +1611,12 @@ fn defs(catalogue: &Catalogue, cars: &[Car], contents: &Contents, all: bool) -> 
                 .knobs(wing_knobs()));
             }
         }
-        // The brakes its trims have.
-        for &(part, title, mass, brake) in &car.brakes {
-            if !factory.all && !car.trims.iter().any(|spec| spec.brakes.contains(&part)) {
-                continue;
-            }
-            let def = Def::new(
-                &format!("{id}.brake.{part}"),
-                title,
-                Kind::Brake,
-                Does::Brake(brake),
-                [0.35, 0.35, 0.2],
-                mass,
-            );
-            add(def.on(&format!("{id}.hub")).wears(Wear::Pads));
-        }
-        for (axle, end) in ["front", "rear"].into_iter().enumerate() {
-            add(Def::new(
-                &format!("{id}.anti-roll-bar.{end}"),
-                &format!("{} anti-roll bar", if axle == 0 { "Front" } else { "Rear" }),
-                Kind::AntiRollBar,
-                Does::AntiRollBar(axle),
-                [1.3, 0.3, 0.15],
-                3.0,
-            )
-            .on(&format!("{id}.anti-roll-bar.{end}")));
-        }
-        for (kit, suspension) in catalogue.suspensions.iter().enumerate() {
-            // A formula car leaves the factory on race springs: no kits to fit, but its
-            // ride height is set (the floor's downforce against it scraping).
-            if layout.formula && kit > 0 {
-                continue;
-            }
-            // The kits its trims leave the factory on.
-            if !factory.all && !car.trims.iter().any(|spec| spec.suspension == kit) {
-                continue;
-            }
-            let s = slug(&suspension.name);
-            // Stock springs sit where they sit; the sport kit's perches lower the body,
-            // the track kit's coilovers more.
-            let knobs = match kit {
-                0 if layout.formula => spring_knobs(-20.0, 30.0, 0.0),
-                0 => Vec::new(),
-                1 => spring_knobs(-40.0, 0.0, -25.0),
-                _ => spring_knobs(-70.0, 10.0, -40.0),
-            };
-            add(Def::new(
-                &format!("{id}.spring.{s}"),
-                &format!("{} spring", suspension.name),
-                Kind::Spring,
-                Does::Spring(kit),
-                [0.3, 0.15, 0.15],
-                2.0,
-            )
-            .on(&format!("{id}.spring"))
-            .knobs(knobs));
-            add(Def::new(
-                &format!("{id}.damper.{s}"),
-                &format!("{} damper", suspension.name),
-                Kind::Damper,
-                Does::Damper(kit),
-                [0.6, 0.12, 0.12],
-                3.0,
-            )
-            .on(&format!("{id}.damper"))
-            .knobs(damper_knobs(suspension.adjustable)));
-        }
     }
     simple(catalogue, contents, &mut add);
+    corners(catalogue, contents, &mut add);
+    if all {
+        every_kit(catalogue, cars, contents, &mut add);
+    }
     add(Def::new(
         "wheel",
         "Wheel",
@@ -1945,79 +1968,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car], contents: &Contents, all: bool) -> 
     defs
 }
 
-/// A brake part: its id after the chassis' "<id>.brake.", its name, mass (kg) and brake.
-pub(super) type BrakeDef = (&'static str, &'static str, f32, Brake);
-
-/// A brake of this torque (N·m), smallest rim, heat capacity (J/K), cooling standing and
-/// per m/s (W/K), fade temperature (K) and pads' life (MJ).
-pub(super) fn brake(
-    torque: f32,
-    min_rim: u8,
-    heat: f32,
-    cooling: [f32; 2],
-    fade: f32,
-    life: f32,
-) -> Brake {
-    Brake {
-        torque,
-        min_rim,
-        heat,
-        cooling,
-        fade,
-        life,
-    }
-}
-
-/// The hatch's brakes (`hatch`) made for a heavier car on bigger wheels: torque, heat
-/// capacity, cooling and the pads' life `scale` times theirs, behind rims of `rim` inches
-/// and more (the big kit and the large vented disc an inch more, the rear ones an inch
-/// less); no solid disc, and a
-/// large vented front disc (a hot trim's) between the vented one and the big kit.
-pub(super) fn scaled_brakes(hatch: &[BrakeDef], scale: f32, rim: u8) -> Vec<BrakeDef> {
-    let mut brakes = Vec::new();
-    for &(part, title, mass, brake) in hatch {
-        if part == "front-solid" {
-            continue;
-        }
-        let bigger = part == "front-big";
-        let made = |brake: Brake, bigger: bool| Brake {
-            torque: (brake.torque * scale / 10.0).round() * 10.0,
-            min_rim: match (bigger, part.starts_with("rear")) {
-                (true, _) => rim + 1,
-                (_, true) => rim - 1,
-                _ => rim,
-            },
-            heat: (brake.heat * scale / 100.0).round() * 100.0,
-            cooling: brake.cooling.map(|c| (c * scale * 10.0).round() / 10.0),
-            life: (brake.life * scale / 10.0).round() * 10.0,
-            ..brake
-        };
-        let mass = (mass * scale.sqrt()).round();
-        if part == "front-big" {
-            // Between the vented disc and the big kit.
-            let vented = hatch
-                .iter()
-                .find(|b| b.0 == "front-vented")
-                .expect("vented");
-            let large = Brake {
-                torque: 0.5 * (vented.3.torque + brake.torque),
-                heat: 0.5 * (vented.3.heat + brake.heat),
-                fade: 0.5 * (vented.3.fade + brake.fade),
-                life: 0.5 * (vented.3.life + brake.life),
-                ..brake
-            };
-            brakes.push((
-                "front-vented-large",
-                "Large vented front disc brake",
-                mass - 1.0,
-                made(large, true),
-            ));
-        }
-        brakes.push((part, title, mass, made(brake, bigger)));
-    }
-    brakes
-}
-
 /// Whether `part` works on cams in the head: phasers or a switching cam.
 fn moves_overhead_cams(part: &crate::physics::engine::parts::Part) -> bool {
     use crate::physics::engine::parts::{Effect, Field};
@@ -2061,9 +2011,9 @@ pub(super) struct TrimSpec {
     pub(super) wide: bool,
     /// The trim's id after the chassis' ("<id>."), where it isn't its name's slug.
     pub(super) id: Option<&'static str>,
-    /// The suspension kit it leaves the factory on (in `suspensions`), aligned and set
-    /// to the kit's ride height as it comes.
-    pub(super) suspension: usize,
+    /// The suspension kit it leaves the factory on (its id), aligned and set to the kit's
+    /// ride height as it comes.
+    pub(super) suspension: &'static str,
     /// Engine parts the factory fits in place of the version's own, as (slot's role, part's
     /// name) in the catalogue's `slots` (the car's exhaust, say).
     pub(super) fitted: &'static [(&'static str, &'static str)],
@@ -2114,7 +2064,7 @@ impl TrimSpec {
             centre: None,
             wide: false,
             id: None,
-            suspension: 0,
+            suspension: "stock",
             fitted: &[],
             light_deadening: false,
             wing: false,
@@ -2325,14 +2275,11 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
             }
             // The suspension kit, aligned to its camber, its springs at their factory
             // height.
-            if spec.suspension > 0 {
-                build.suspension = spec.suspension;
-                build.camber = [0, 1].map(|axle| build.kit_camber(axle));
-                let kit = slug(&catalogue.suspensions[spec.suspension].name);
-                let spring = def(&format!("{id}.spring.{kit}"));
-                let height = (catalogue.defs[spring].knobs.first()).map_or(0.0, |k| k.default);
-                build.ride_height = [height; 2];
-            }
+            build.suspension = kit(catalogue, spec.suspension);
+            build.camber = [0, 1].map(|axle| build.kit_camber(axle));
+            let spring = def(&format!("{id}.spring.{}", spec.suspension));
+            let height = (catalogue.defs[spring].knobs.first()).map_or(0.0, |k| k.default);
+            build.ride_height = [height; 2];
             if let Some(camber) = spec.camber {
                 build.camber = camber;
             }

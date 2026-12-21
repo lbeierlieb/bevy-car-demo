@@ -1,0 +1,16 @@
+// The Vireo's kind made for 1.2 times the braking, behind 15" rims.
+Brake(
+    maker: "brakes-road",
+    name: "Vented front disc brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 11.0,
+    interfaces: ["pipit.hub"],
+    data: (
+        torque: 1320.0,
+        min_rim: 15,
+        heat: 3600.0,
+        cooling: (12.0, 2.9),
+        fade: 660.0,
+        life: 480.0,
+    ),
+)

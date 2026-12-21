@@ -1,0 +1,8 @@
+// Where the Shrike's own parts go on it.
+[
+    (name: "shrike.anti-roll-bar.front", is: Pattern),
+    (name: "shrike.anti-roll-bar.rear", is: Pattern),
+    (name: "shrike.damper", is: Pattern),
+    (name: "shrike.hub", is: Pattern),
+    (name: "shrike.spring", is: Pattern),
+]

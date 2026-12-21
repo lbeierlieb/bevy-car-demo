@@ -1,0 +1,8 @@
+// Where the Linnet's own parts go on it.
+[
+    (name: "linnet.anti-roll-bar.front", is: Pattern),
+    (name: "linnet.anti-roll-bar.rear", is: Pattern),
+    (name: "linnet.damper", is: Pattern),
+    (name: "linnet.hub", is: Pattern),
+    (name: "linnet.spring", is: Pattern),
+]

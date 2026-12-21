@@ -1,0 +1,8 @@
+// Where the Merrow's own parts go on it.
+[
+    (name: "merrow.anti-roll-bar.front", is: Pattern),
+    (name: "merrow.anti-roll-bar.rear", is: Pattern),
+    (name: "merrow.damper", is: Pattern),
+    (name: "merrow.hub", is: Pattern),
+    (name: "merrow.spring", is: Pattern),
+]

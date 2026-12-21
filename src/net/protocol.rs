@@ -23,7 +23,7 @@ use super::wire::{Blob, Reader, Wire, fields, tagged};
 use crate::audio::{EngineCharacter, EngineRun, ExhaustSound};
 use crate::car::{DriverInput, Taken};
 use crate::catalogue::Shared;
-use crate::chassis::{CarBuild, FACTORY_TOE};
+use crate::chassis::{CarBuild, FACTORY_TOE, RollBar};
 use crate::dyno::rollers::{DynoAsk, DynoSaid};
 use crate::events::Listed;
 use crate::events::view::Rgba;
@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 250;
+pub const PROTOCOL: u32 = 251;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -931,8 +931,8 @@ impl Wire for CarBuild {
             plates: None,
             dampers: [None; 2],
         };
-        let chassis = catalogue.chassis.get(build.chassis)?;
-        let fine = build.paint < catalogue.paints.len()
+        let fine = build.chassis < catalogue.chassis.len()
+            && build.paint < catalogue.paints.len()
             && build.gearbox < catalogue.gearboxes.len()
             && build.clutch < catalogue.clutches.len()
             && build.suspension < catalogue.suspensions.len()
@@ -942,7 +942,7 @@ impl Wire for CarBuild {
                         && crate::items::chassis_for(catalogue, def) == Some(build.chassis)
                 })
             })
-            && (0..2).all(|i| build.bars[i] < chassis.bars[i].sizes.len())
+            && (build.bars.iter()).all(|bar| (0.0..=1e5).contains(&bar.rate))
             && build.wheels.iter().all(|w| {
                 w.compound < catalogue.compounds.len()
                     && (10..=24).contains(&w.rim.diameter)
@@ -959,6 +959,7 @@ fields!(Wheel {
     compound
 });
 fields!(Rim { diameter, width });
+fields!(RollBar { diameter, rate });
 fields!(TireSize { width, aspect, rim });
 
 fields!(AxleLooks {

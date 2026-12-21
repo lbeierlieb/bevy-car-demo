@@ -152,8 +152,10 @@ pub struct Chassis {
     /// Ride frequency front and rear (Hz), and damping ratio.
     pub ride: [f32; 2],
     pub damping: f32,
-    /// The anti-roll bars made for the front and the rear.
-    pub bars: [RollBars; 2],
+    /// The factory's anti-roll bars, front and rear.
+    pub bars: [RollBar; 2],
+    /// The suspension kit `ride` and `damping` are for (in the catalogue's `suspensions`).
+    pub suspension: usize,
     /// Static camber front and rear (degrees).
     pub camber: [f32; 2],
     /// The front steering axes' caster (degrees, leaning back): see
@@ -222,41 +224,32 @@ pub struct Chassis {
     pub hold: crate::cargo::Hold,
 }
 
-/// The anti-roll bars made for one axle of a chassis: solid bars of these diameters (mm),
-/// the factory's among them. They all sit on the same links, so a bar's roll stiffness
-/// goes with its diameter to the fourth.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RollBars {
-    pub sizes: Vec<u8>,
-    /// The factory's (in `sizes`).
-    pub factory: usize,
+/// A solid anti-roll bar. Those made for an axle all sit on the same links, so a bar's
+/// roll stiffness goes with its diameter to the fourth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RollBar {
+    /// Its diameter (mm; 0: none at all).
+    pub diameter: u8,
     /// The roll stiffness a 20 mm bar gives the axle (N·m per degree of body roll).
     pub rate: f32,
 }
 
-impl RollBars {
-    /// The roll stiffness bar `bar` (in `sizes`) gives the axle (N·m per degree).
-    pub fn stiffness(&self, bar: usize) -> f32 {
-        self.rate * maths::powi(f32::from(self.sizes[bar]) / 20.0, 4)
+impl RollBar {
+    /// The roll stiffness it gives the axle (N·m per degree).
+    pub fn stiffness(&self) -> f32 {
+        self.rate * maths::powi(f32::from(self.diameter) / 20.0, 4)
     }
 
-    /// A bar (in `sizes`) by its diameter and stiffness.
-    pub fn label(&self, bar: usize) -> String {
-        if self.sizes[bar] == 0 {
+    /// Its diameter and stiffness, for people.
+    pub fn label(&self) -> String {
+        if self.diameter == 0 {
             // (A chassis made without one has "none" among its sizes.)
             return "None".into();
         }
-        format!("{} mm ({:.0} N·m/°)", self.sizes[bar], self.stiffness(bar))
-    }
-
-    /// The bar (in `sizes`) of `diameter` (mm), if there's one.
-    pub fn find(&self, diameter: u8) -> Option<usize> {
-        self.sizes.iter().position(|&size| size == diameter)
+        format!("{} mm ({:.0} N·m/°)", self.diameter, self.stiffness())
     }
 }
 
-/// Anti-roll bars of `sizes` (mm), the factory's at `factory` in them, and a 20 mm one
-/// giving the axle `rate` (N·m per degree of roll).
 /// Why an engine doesn't go into a bay.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Misfit(pub String);
@@ -345,8 +338,8 @@ pub struct CarBuild {
     pub clutch: usize,
     pub final_drive: f32,
     pub suspension: usize,
-    /// The anti-roll bars front and rear (in the chassis' `bars`).
-    pub bars: [usize; 2],
+    /// The anti-roll bars front and rear.
+    pub bars: [RollBar; 2],
     /// Front and rear.
     pub wheels: [Wheel; 2],
     /// Static camber (degrees) and cold tire pressure (bar), front and rear.
@@ -397,8 +390,8 @@ impl CarBuild {
             gearbox: made.gearbox,
             clutch: 0,
             final_drive: made.final_drive,
-            suspension: 0,
-            bars: [0, 1].map(|axle| made.bars[axle].factory),
+            suspension: made.suspension,
+            bars: made.bars,
             wheels: made.wheels,
             camber: made.camber,
             pressure: made.pressure,

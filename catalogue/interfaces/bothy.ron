@@ -1,0 +1,8 @@
+// Where the Bothy's own parts go on it.
+[
+    (name: "bothy.anti-roll-bar.front", is: Pattern),
+    (name: "bothy.anti-roll-bar.rear", is: Pattern),
+    (name: "bothy.damper", is: Pattern),
+    (name: "bothy.hub", is: Pattern),
+    (name: "bothy.spring", is: Pattern),
+]

@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	tessel	Off-white	0	Brake force=1	Brake balance=0
 part	1	Front bumper	tessel.front-bumper	Off-white	0
@@ -41,8 +41,8 @@ part	2	Tire	tire.street	-	195/60 R15	Pressure=1.95
 part	1	Brake, rear right	tessel.brake.rear-drum	-	0
 part	1	Spring, rear right	tessel.spring.stock	-	0
 part	1	Damper, rear right	tessel.damper.stock	-	0	Camber=-1.2	Toe=0.25
-part	1	Front anti-roll bar	tessel.anti-roll-bar.front	-	1
-part	1	Rear anti-roll bar	tessel.anti-roll-bar.rear	-	1
+part	1	Front anti-roll bar	tessel.anti-roll-bar.front	-	20 mm
+part	1	Rear anti-roll bar	tessel.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	tessel.drive-shafts	-	0
 part	1	Front subframe	tessel.front-subframe	-	0
 part	2	Engine mounts	tessel.engine-mounts.k-series	-	0

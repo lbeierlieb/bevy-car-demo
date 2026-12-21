@@ -1,5 +1,5 @@
 # car-sim car
-version 5
+version 6
 fuel 21.5 95
 part	0	-	shrike	Pale beige	0	Brake force=1	Brake balance=0
 part	1	Front bumper	shrike.front-bumper	Pale beige	0
@@ -42,8 +42,8 @@ part	2	Tire	tire.sport	-	345/30 R20	Pressure=2.15
 part	1	Brake, rear right	shrike.brake.rear-vented-large	-	0
 part	1	Spring, rear right	shrike.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	shrike.damper.sport	-	0	Camber=-2.8	Toe=0.25
-part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	4
-part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	0
+part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	28 mm
+part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	16 mm
 part	1	Gearbox	gearbox.s-8-speed-dual-clutch-awd-transaxle	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.15
 part	2	Differential	differential.limited-slip	-	0

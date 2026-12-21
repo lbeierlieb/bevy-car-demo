@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Rear drum brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 10.0,
+    interfaces: ["bothy.hub"],
+    data: (
+        torque: 360.0,
+        min_rim: 15,
+        heat: 4900.0,
+        cooling: (9.5, 1.1),
+        fade: 560.0,
+        life: 480.0,
+    ),
+)

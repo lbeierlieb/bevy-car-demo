@@ -1,0 +1,13 @@
+// Race springs: no kits to fit, but the ride height is set (the floor's downforce
+// against it scraping).
+Spring(
+    maker: "suspension-road",
+    name: "Stock spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["skerry.spring"],
+    data: (
+        kit: "stock",
+        height: (low: -20.0, high: 30.0, default: 0.0),
+    ),
+)

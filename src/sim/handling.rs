@@ -781,7 +781,7 @@ fn factory_cars_roll_like_real_ones() {
 fn a_stiffer_front_bar_moves_the_load_forward() {
     let factory = CarSetup::factory(0, 0);
     let mut build = factory.build.clone();
-    build.bars[0] = build.chassis().bars[0].sizes.len() - 1;
+    build.bars[0].diameter = 26;
     let stiff = CarSetup::new(
         build,
         factory.engine.parts.clone(),
@@ -2239,7 +2239,7 @@ fn drift_setups() {
     };
     let track = |front: f32, rear: f32, toe: [f32; 2]| -> Change {
         Box::new(move |b: &mut CarBuild| {
-            b.set_suspension(2);
+            b.set_suspension(crate::catalogue::kit("track"));
             b.camber = [front, rear];
             b.toe = toe;
         })
@@ -2254,7 +2254,7 @@ fn drift_setups() {
     // the caster from the chassis'.
     let plated = |front: f32, caster: f32| -> Change {
         Box::new(move |b: &mut CarBuild| {
-            b.set_suspension(2);
+            b.set_suspension(crate::catalogue::kit("track"));
             b.plates = Some(crate::catalogue::plate_camber());
             b.camber = [front, -1.0];
             b.toe = [0.0, 0.25];

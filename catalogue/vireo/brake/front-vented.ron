@@ -1,0 +1,15 @@
+Brake(
+    maker: "brakes-road",
+    name: "Vented front disc brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 10.0,
+    interfaces: ["vireo.hub"],
+    data: (
+        torque: 1100.0,
+        min_rim: 14,
+        heat: 3000.0,
+        cooling: (10.0, 2.4),
+        fade: 660.0,
+        life: 400.0,
+    ),
+)

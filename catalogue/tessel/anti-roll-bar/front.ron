@@ -1,0 +1,18 @@
+AntiRollBar(
+    maker: "suspension-road",
+    name: "Front anti-roll bar",
+    packed: (1.3, 0.3, 0.15),
+    mass: 3.0,
+    interfaces: ["tessel.anti-roll-bar.front"],
+    data: (
+        axle: Front,
+        rate: 300.0,
+    ),
+    variants: [
+        (size: 18),
+        (size: 20),
+        (size: 22),
+        (size: 24),
+        (size: 26),
+    ],
+)

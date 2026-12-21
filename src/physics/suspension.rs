@@ -1642,7 +1642,8 @@ mod tests {
     #[test]
     fn bump_rubbers_are_progressive_with_a_gap() {
         let kits = crate::catalogue::builtin().suspensions.clone();
-        let [stock, sport, track] = [0, 1, 2].map(|i| kits[i].bumper);
+        let [stock, sport, track] =
+            ["stock", "sport", "track"].map(|id| kits[crate::catalogue::kit(id)].bumper);
         assert!(stock > sport && sport > track, "{stock} {sport} {track}");
         for bumper in [stock, sport, track] {
             let touch = TRAVEL_LIMIT - bumper;
