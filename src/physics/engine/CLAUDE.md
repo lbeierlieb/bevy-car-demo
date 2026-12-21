@@ -2,7 +2,7 @@
 
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/physics/engine/`, with `src/physics/CLAUDE.md`; keep it up to date.
 Reference in `src/physics/engine/NOTES-reference.md`: the heads on the flow bench with their burns and the engines' peaks (read it when calibrating `cycle.rs` or `ports.rs`), what wears what in the damage model (read it before changing damage or limits), the factory injector sets, the R-series V10's specs. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
-How each part of the model works is in its module's header and its constants' doc comments (`cycle.rs`, `ports.rs`, `ecu.rs`, `carburettor.rs`, `damage.rs`, `turbo.rs`, `thermal.rs`); this note has the rules and the gotchas.
+How each part of the model works is in its module's header and its constants' doc comments (`cycle.rs`, `ports.rs`, `ecu.rs`, `carburettor.rs`, `damage.rs`, `turbo.rs`, `thermal.rs`, `manifold.rs`); this note has the rules and the gotchas.
 
 ## Engine model
 
@@ -23,6 +23,13 @@ switching).
     (`retard_heat`, measured 10° retarded: it falls with rpm, about twice as much at
     idle as at the redline); `EngineMaps::burnt_temperature` is the one way the engine
     and the ECU's calibration read the exhaust temperature for a spark and λ.
+- **Two exhaust temperatures** (Claude's choice): `Cycle::exhaust_temperature` is the
+  gas leaving the ports (the baked map, shifted); `Cycle::collector_temperature` is that
+  gas at the end of the manifold (`manifold.rs`, live: the walls take more of its heat
+  the less of it flows, so idling and light load run far cooler there than at the port).
+  Everything downstream goes by the collector's: the turbine's drive, the exhaust's
+  pressure, the turbo's wear, the ECU calibration's estimate of both, the driving UI.
+  The manifold's walls hold no heat of their own (steady state).
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,
@@ -55,8 +62,10 @@ switching).
     (`maps::game_side_here`, `stray_bakes`).
   - `cycle.rs` is in the game crate, not `tools/bake`: parts are swapped in the game, so
     any build may need baking.
-- **Model limits to know**: there is no exhaust thermal mass, so exhaust temperatures run
-  hot and the turbine's limit is set high for it. Friction is a correlation. The cams
+- **Model limits to know**: there is no exhaust thermal mass, so the turbine sees each
+  step's gas (a gear change's spike too) and its limit is set high for it. The port's
+  temperature at light load runs hot (the bake's port loss is a fixed share); the
+  manifold's loss makes up for it by the collector. Friction is a correlation. The cams
   are abstract (shorter than real ones): a real mild cam makes far too much torque low
   down, which is why the pushrod engines have long cams on wide lobe separations (the
   R80, the F47). Header tuning is a small effect on mild cams. The dyno's curves are

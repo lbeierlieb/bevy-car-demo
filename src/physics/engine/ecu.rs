@@ -451,6 +451,15 @@ impl Ecu {
             )
         };
         let load = |ve: f32, map: f32| ve * map / (R_AIR * charge(map)) / super::ambient_density();
+        // The exhaust's flow (kg/s) at a load, and what the manifold cools it from `port`
+        // (K) to by its end (the turbine's inlet).
+        let flow = |load: f32, rpm: f32, lambda: f32| {
+            let air = load * super::ambient_density() * displacement;
+            air * (1.0 + 1.0 / (STOICHIOMETRIC * lambda)) * rpm / 120.0
+        };
+        let collector = |flow: f32, port: f32| {
+            super::manifold::collector_temperature(hardware, flow, port, AMBIENT_TEMPERATURE)
+        };
         // The fuel, spark and λ maps for cam profile `profile`.
         let tables = |profile: usize| {
             let ve = Table::bake(axes(), |p| {
@@ -460,9 +469,9 @@ impl Ecu {
                 let mut ve = 0.0;
                 for _ in 0..3 {
                     ve = maps.ve(profile, rpm, map, exhaust / map, intake, exhaust_phase);
-                    let air = load(ve, map) * super::ambient_density() * displacement;
-                    let flow = air * (1.0 + 1.0 / (STOICHIOMETRIC * lambda(map))) * rpm / 120.0;
-                    let temperature = maps.exhaust_temperature(profile, rpm, load(ve, map));
+                    let flow = flow(load(ve, map), rpm, lambda(map));
+                    let port = maps.exhaust_temperature(profile, rpm, load(ve, map));
+                    let temperature = collector(flow, port);
                     exhaust = super::exhaust_pressure(hardware, flow, temperature, wastegate(map));
                 }
                 ve
@@ -482,7 +491,8 @@ impl Ecu {
                 }
                 let load = load(ve.get(p), map);
                 let offset = spark.get(p) - maps.mbt(profile, rpm, load);
-                let hot = maps.burnt_temperature(profile, rpm, load, offset, lambda);
+                let port = maps.burnt_temperature(profile, rpm, load, offset, lambda);
+                let hot = collector(flow(load, rpm, lambda), port);
                 // Each hundredth richer takes 4 K off.
                 let over = hot - (TURBINE_LIMIT - TURBINE_MARGIN);
                 (lambda - over.max(0.0) / 400.0).max(RICHEST)

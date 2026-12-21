@@ -141,7 +141,7 @@ pub fn engine(ui: &mut egui::Ui, car: &Car) {
     let cycle = engine.cycle(build, drivetrain.rpm);
     // Without combustion (stalled, or fuel cut), the exhaust is just air.
     let exhaust = if cycle.lambda.is_finite() {
-        format!("{:.0} °C", cycle.exhaust_temperature - 273.15)
+        format!("{:.0} °C", cycle.collector_temperature - 273.15)
     } else {
         "-".to_string()
     };
