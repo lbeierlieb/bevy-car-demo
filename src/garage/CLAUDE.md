@@ -152,14 +152,13 @@ out).
     (`fit::places`), what moves over from the old part (`fitting::moves_over`), what
     stays per slot (`Fitter::keep`, from `fitting::choices`, sent as `Work::Fit`'s
     `keep`).
-  - Swaps go a part at a time: the dialog warns where the gearbox wouldn't bolt and
-    offers the adapter plate (`fit::bolting_rows`), but fitting the part alone stays.
+  - Swaps go a part at a time: the dialog warns where the gearbox wouldn't bolt
+    (`fit::bolting_rows`), but fitting the part alone stays.
   - **Tuning shops only sell** (user's decision; `Bench::sells_only`): the tree is to
     look at, the list is what they sell for the slots a car workshop fits
     (`fitting::lists_into`), and the dialog ends in where the part goes (`buy_rows`: the
     trunk, held here under `SHOP_HOLD`, or shipped to a shop that keeps parts), sent as
     `Work::Buy`s.
-  - Only car workshops fit or remove an engine subframe (`fitting::convert`).
 - **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
   (user's decision: runs wear the engine and burn fuel, and that's the server's).
   - A run is asked for (`Connection::ask_run`, `ToServer::Dyno`), and the server steps

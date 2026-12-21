@@ -6,8 +6,7 @@
 //! What fits: an engine goes into any bay it has the space for, the only hard limit of
 //! the chassis. An engine the factory never offered there needs a swap subframe, and the
 //! room around the engine limits how long the exhaust manifold's primaries can be. The
-//! gearbox bolts to engines of its bellhousing pattern (or through an adapter plate, see
-//! `Catalogue::bolting`).
+//! gearbox bolts to engines of its bellhousing pattern (`Catalogue::bolts`).
 
 use crate::maths;
 use bevy::prelude::*;
@@ -31,14 +30,6 @@ pub enum Orientation {
     /// Across the car, the gearbox on the end of the crank beside it.
     Transverse,
     Longitudinal,
-}
-
-/// The room in a car's nose for what cools: how many of the catalogue's intercoolers and
-/// radiators fit there, the smallest first (the built-in's `INTERCOOLERS`, `RADIATORS`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Nose {
-    pub intercoolers: u8,
-    pub radiators: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,9 +73,8 @@ impl GearboxKind {
 pub struct Gearbox {
     pub name: String,
     pub kind: GearboxKind,
-    /// The engines' bellhousing pattern it bolts to (`Family::bellhousing`); another
-    /// pattern only through an adapter plate, and only if it isn't transverse (see
-    /// `Catalogue::bolting`).
+    /// The engines' bellhousing pattern it bolts to (`Family::bellhousing`, see
+    /// `Catalogue::bolts`).
     pub bellhousing: String,
     /// It has a transfer output for a prop shaft to the rear axle (an all-wheel-drive
     /// transverse gearbox), and a slot for the centre coupling that splits the torque.
@@ -212,8 +202,6 @@ pub struct Chassis {
     pub bay: EngineBay,
     /// Whether its floor has room for a prop shaft to the rear axle (see `Tunnel`).
     pub tunnel: Tunnel,
-    /// What intercoolers and radiators fit.
-    pub nose: Nose,
     /// The factory's gearbox (in the catalogue's `gearboxes`) and final drive.
     pub gearbox: usize,
     pub final_drive: f32,

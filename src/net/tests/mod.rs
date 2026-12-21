@@ -62,6 +62,14 @@ fn trim(id: &str) -> u16 {
         .unwrap() as u16
 }
 
+/// `server` on the catalogue with parts for hardware the factory doesn't fit
+/// (`catalogue::with_every_variant`), set before it runs.
+fn every_variant(server: &mut App) {
+    server.insert_resource(crate::catalogue::Current(
+        crate::catalogue::with_every_variant(),
+    ));
+}
+
 fn server(listener: &LoopbackListener) -> App {
     let mut app = app();
     // Players' cars start at the origin, unless a test puts them elsewhere.

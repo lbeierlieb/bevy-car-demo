@@ -11,18 +11,10 @@ use crate::terrain::Terrain;
 
 const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
-/// The catalogue's superchargers (the Roots blower is the one through the bonnet): the H
-/// family's Roots blower (on the Harlow's V8) and the centrifugal one, for any engine.
-const ROOTS: &str = "h.roots-blower";
+/// The superchargers (`catalogue::with_every_variant` has parts for them): the Roots blower
+/// (on the blower manifold) and the centrifugal one, for any engine.
+const ROOTS: &str = "roots-blower.roots-blower";
 const CENTRIFUGAL: &str = "turbocharger.centrifugal-supercharger";
-
-/// The Roots blower made for `trim`'s engine family: `<f>.roots-blower`.
-fn roots_of(catalogue: &Shared, trim: &str) -> String {
-    let setup = CarSetup::of_trim(catalogue, trim).unwrap();
-    let family = &catalogue.families[setup.engine.parts.family].name;
-    let prefix = family.chars().next().unwrap_or('x').to_ascii_lowercase();
-    format!("{prefix}.roots-blower")
-}
 
 /// `trim` with `charger` fitted at a tuning shop, nothing else changed (its own ECU and
 /// tune, its own clutch).
@@ -151,15 +143,15 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
     run
 }
 
-/// The user's car: the Harlow 5.0 with the six-speed manual, the Roots blower through its
-/// bonnet, the stock ECU, nothing else changed. Blown, the V8 makes more torque than its
+/// The user's car: the Harlow 5.0 with the six-speed manual, the Roots blower, the stock
+/// ECU, nothing else changed. Blown, the V8 makes more torque than its
 /// clutch passes (620 N·m), so floored the clutch slips. Driven with a clutch pedal it
 /// then pulls on with what the clutch passes, the engine's speed never jumping back and
 /// forth, and reaches 200 km/h about as soon as the stock car; at part throttle, under
 /// what the clutch holds, it's the quicker car. The same with the automatic clutch.
 #[test]
 fn a_supercharged_harlow_pulls_on_through_its_slipping_clutch() {
-    let catalogue = crate::catalogue::builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     let stock = || CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
     for pedal in [true, false] {
         let plain = through_the_gears(stock(), pedal, 1.0, 16.0);
@@ -198,7 +190,7 @@ fn a_supercharged_harlow_pulls_on_through_its_slipping_clutch() {
 #[test]
 fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
     use crate::net::wire::{decode_with, encode};
-    let catalogue = crate::catalogue::builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     let spec = crate::fitting::supercharged(&catalogue, "harlow.5-0", ROOTS, None);
     let read: crate::spec::CarSpec =
         decode_with(&encode(&spec), Some(&catalogue)).expect("reads back");
@@ -249,7 +241,7 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
 #[test]
 fn a_centrifugal_supercharger_suits_small_and_big_engines() {
     use crate::physics::engine::{AMBIENT_PRESSURE, Engine};
-    let catalogue = crate::catalogue::builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     for trim in ["vireo.1-6", "harlow.5-0", "merrow.r80"] {
         let setup = blown(&catalogue, trim, CENTRIFUGAL);
         let build = &setup.engine.build;
@@ -273,20 +265,13 @@ fn a_centrifugal_supercharger_suits_small_and_big_engines() {
 #[test]
 #[ignore]
 fn supercharged_cars_through_the_gears() {
-    let catalogue = crate::catalogue::builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     for trim in catalogue.trims.iter().map(|trim| trim.id.as_str()) {
         let stock = CarSetup::of_trim(&catalogue, trim).unwrap();
         if stock.engine.automatic.is_some() || stock.engine.build.hardware.carburettor.is_some() {
             continue;
         }
-        // (The Roots blower only where the chassis has a bonnet with a cut-out for it.)
-        let chassis = trim.split('.').next().unwrap_or_default();
-        let cut_out = crate::items::by_id(&catalogue, &format!("{chassis}.bonnet.cut-out"));
-        let roots = roots_of(&catalogue, trim);
-        for charger in [None, Some(roots.as_str()), Some(CENTRIFUGAL)] {
-            if charger == Some(roots.as_str()) && cut_out.is_none() {
-                continue;
-            }
+        for charger in [None, Some(ROOTS), Some(CENTRIFUGAL)] {
             let setup = || match charger {
                 Some(charger) => blown(&catalogue, trim, charger),
                 None => stock.clone(),
@@ -297,7 +282,7 @@ fn supercharged_cars_through_the_gears() {
                     "{trim:14} {:12} {} {:3.0} %: 100 {:5.1} s, 150 {:5.1} s, 200 {:5.1} s, \
                      {:3.0} km/h after 25 s, {:3} swings (largest {:4.0} rpm), slipped \
                      {:4.0} rpm, {:3.0} N·m on a {:3.0} N·m clutch, wear {:.3}{}",
-                    charger.map_or("stock", |c| if c == roots {
+                    charger.map_or("stock", |c| if c == ROOTS {
                         "Roots"
                     } else {
                         "centrifugal"
@@ -331,7 +316,7 @@ fn a_supercharged_k20r_by_compression() {
     use crate::catalogue::{INJECTORS, INTERCOOLER, SUPERCHARGER, injectors_part};
     use crate::physics::engine::parts::Parts;
     use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
-    let catalogue = crate::catalogue::builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     let mut parts = Parts::factory_in(&catalogue, "K20R").expect("the K20R");
     let slot = &catalogue.slots[SUPERCHARGER];
     let charger = (slot.parts.iter())

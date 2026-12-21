@@ -162,8 +162,8 @@ settled with the user.
   `sim/spins.rs`, not tuned by driving. Left there: the 3.6 still spins on a full stick
   turning in off the gas at 120 km/h and slides braking in a bend at 150 km/h; the R on
   keys cooks its rear tires holding 250 km/h on the motorway and then spins (`roads`).
-- Wide-track subframes are made only for the Pipit and the Shrike (`Car::wide`); an
-  engine subframe has the chassis' own track ("Parts with physics").
+- Wide-track subframes are made only for the Pipit and the Shrike (`Car::wide`) ("Parts with
+  physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
   `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
 - Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
@@ -513,6 +513,30 @@ Sound:
 
 Engines and parts:
 
+- Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
+  `src/catalogue/CLAUDE.md`; their fitting code and tests are in git before the reset):
+- The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car
+  workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
+- Camber and caster plates and modified knuckles for other cars: only the Harlow 5.0 Drift's
+  factory ones are made, and they fit any car ("Camber and caster plates", "Parts with physics").
+- Adapter plates joining a gearbox to another family's bellhousing (K-to-R; K-to-N, the N
+  gearbox taking a K four within its 200 N·m: user's decisions); `K_ALONG` in `every_swap_drives`.
+- The nose limiting intercooler and radiator sizes per chassis (mounts by room, as
+  the chassis' nose did) ("Parts with physics").
+- The Roots blower on its blower manifold, needing a bonnet with a cut-out (`BONNET_CUT_OUT`);
+  its physics is tested in `sim/blown.rs` ("Parts with physics").
+- The wishbone front-subframe conversion for the strut cars ("Parts with physics").
+- All-wheel-drive conversions (the Tessel's and the Aldine's subframe with a differential
+  mount, prop and rear shafts, floor tunnel; open and viscous centre couplings) ("Drivetrains made of parts").
+- Uprated and race drive and prop shafts ("Drive shafts").
+- Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
+  carburetted engines ("ECUs", "ECU logs").
+- The other tuning parts, whose data stays in the catalogue's lists
+  (`catalogue::with_every_variant`): aero (lips, skirts, diffusers, wings, the Skerry's
+  low-drag wing), wider arches for every car, sport and track kits and big brakes beyond the
+  trims', stiffer bushings, sport and race clutches, the touring tire, the air horn, the
+  close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,
+  cranks, rods, turbos, manifolds, intercoolers, radiators, intake and exhaust parts).
 - Injectors: short pulses aren't linear, no wear or clogging; the dyno's injector flow
   only steps on the arrows; knock control is one retard for the engine; fuel pressure
   as a sensor and regulator part, a bigger fuel pump ("Engine model").
@@ -800,15 +824,15 @@ On real hardware, by ear, by eye:
   compliance roughly doubled every road car's understeer gradient at half grip (realistic
   magnitudes, but a big change in feel).
 - To tune by driving: the suspension kits' numbers (dampers' valving and clicks, the bump
-  rubbers' lengths, `BUMPER_SOLID`), each chassis' Ackermann, the polyurethane bushings'
-  factor and the plates' camber and caster (`catalogue/chassis.rs`, "Cars").
+  rubbers' lengths, `BUMPER_SOLID`), each chassis' Ackermann and the plates' camber and
+  caster (`catalogue/chassis.rs`, "Cars").
 - Suspension, not done: bump steer is linear (no curve); the semi-trailing arm and the
   live axle keep their own side view and toe; the arms' mass isn't in the corner's
   inertia; springs are linear on every kit (no progressive ones) ("Cars").
 - The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift
   into second peaks at 885 N·m or anywhere up to 1480 by chance, against the 1500 they
   take (`factory_cars_keep_their_shafts` holds them only to that there).
-- Bushings: the polyurethane ones pass no more bump harshness to the force feedback or
+- Bushings: stiffer ones (none in the catalogue now) pass no more bump harshness to the force feedback or
   the rumble (no fore-aft degree of freedom, the give's rate isn't a slip; a real one
   would be one) ("Cars").
 - The seated dead reckoning of other cars was only measured in tests, never looked at:
@@ -853,8 +877,7 @@ Never measured:
   share the cores with the engine bakes (`store::bake_once`).
 - The Shrike: the S flat six goes into no other car (its only gearbox is the Shrike's
   transaxle, `S_PATTERN`); the TT tops out near 360 km/h, past its kind's 330 (its drag
-  is the body's); a Roots blower's cut-out is in the front lid (`bonnet.cut-out`) though
-  the engine is at the rear; lifting off at 0.95 of the grip near 100 km/h the R's tail
+  is the body's); lifting off at 0.95 of the grip near 100 km/h the R's tail
   still swings out some 13° (the TT's 8°) before it's caught: its short gearing's engine
   braking on the rears (`balance_by_speed`).
 

@@ -11,7 +11,7 @@ use crate::terrain::Terrain;
 
 /// The Vireo as it leaves the factory on `compound` set to `pressure` (bar cold) all round.
 fn hatch(compound: usize, pressure: f32) -> CarSetup {
-    let factory = CarSetup::factory(0, 0);
+    let factory = CarSetup::factory_in(&crate::catalogue::with_every_variant(), 0, 0);
     let mut build = factory.build.clone().on_compound(compound);
     build.pressure = [pressure; 2];
     CarSetup::new(build, factory.engine.parts, factory.engine.build)

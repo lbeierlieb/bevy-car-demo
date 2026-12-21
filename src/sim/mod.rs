@@ -822,7 +822,7 @@ mod tests {
         // The strong hatch, floored in first.
         let launch = |traction_control: bool| {
             let mut car = Car::spawn_at(
-                strong_hatch(&crate::catalogue::builtin()),
+                strong_hatch(&crate::catalogue::with_every_variant()),
                 &terrain,
                 p.x,
                 p.y,
@@ -904,7 +904,7 @@ mod tests {
         let terrain = Terrain::flat();
         // The strong hatch made to drive its rear wheels (weight going onto them in
         // reverse, which the front-wheel drive gains), floored in reverse.
-        let mut rear = strong_hatch(&crate::catalogue::builtin());
+        let mut rear = strong_hatch(&crate::catalogue::with_every_variant());
         rear.engine.drive = Drive::Rear;
         let launch = |traction_control: bool| {
             let mut car = Car::spawn_at(rear.clone(), &terrain, 0.0, 400.0, 0.0);
@@ -977,7 +977,7 @@ mod tests {
     /// meadow under the other most of all.
     #[test]
     fn traction_control_brakes_a_spinning_wheel() {
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let strong = strong_hatch(&catalogue);
         let vireo = CarSetup::factory_in(&catalogue, 0, 0);
         assert_eq!(
@@ -1218,8 +1218,9 @@ mod tests {
         let factory = (0..crate::catalogue::builtin().chassis.len())
             .map(|chassis| CarSetup::factory(chassis, 0));
         // (A formula car has only its own race springs.)
-        let track = (0..crate::catalogue::builtin().chassis.len()).filter_map(|chassis| {
-            let stock = CarSetup::factory(chassis, 0);
+        let every = crate::catalogue::with_every_variant();
+        let track = (0..every.chassis.len()).filter_map(|chassis| {
+            let stock = CarSetup::factory_in(&every, chassis, 0);
             if stock.build.chassis().body.open_wheels {
                 return None;
             }
@@ -1665,7 +1666,7 @@ mod shafts {
     /// The trim `trim` with race tires on the front and the clutch `clutch` (by its
     /// place), its engine turbocharged and boosted hard if it's the Vireo's B series.
     fn power_build(trim: &str, clutch: usize) -> CarSetup {
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let trim = (catalogue.trims.iter())
             .find(|t| t.id == trim)
             .expect("the trim");

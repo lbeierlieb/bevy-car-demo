@@ -18,6 +18,8 @@ fn the_server_records_a_log_of_a_programmable_ecu() {
     use crate::logs::LogAsk;
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     let shop = crate::shops::Shop {
         kind: crate::shops::ShopKind::Car,
         name: "Workshop".to_string(),
@@ -139,6 +141,8 @@ fn a_guest_saves_logs_fetches_and_deletes_them() {
     use crate::logs::{LogAsk, MOST_LOGS};
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     with_ecu_shop(&mut server);
     let mut anna = driver(&listener, "Anna");
     run(&mut [&mut server, &mut anna], 60);
@@ -231,6 +235,8 @@ fn an_accounts_logs_are_kept_between_sessions() {
     use crate::logs::LogAsk;
     let listener = LoopbackListener::default();
     let (file, mut server) = server_with_accounts(&listener, false);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     with_ecu_shop(&mut server);
     let mut anna = account_driver(&listener, "Anna", "secret");
     assert!(matches!(

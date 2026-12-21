@@ -1217,7 +1217,8 @@ mod tests {
 
     #[test]
     fn what_is_fitted_is_drawn() {
-        let catalogue = crate::catalogue::builtin();
+        // (With parts for hardware the factory doesn't fit.)
+        let catalogue = crate::catalogue::with_every_variant();
         for trim in &catalogue.trims {
             let Does::Chassis(c) = trim.car.def(&catalogue).does else {
                 panic!("not a car");
@@ -1255,7 +1256,7 @@ mod tests {
         // A turbo shows.
         let chassis = &catalogue.chassis[0];
         let car = &catalogue.trims[0].car;
-        let setup = crate::car::CarSetup::factory(0, 0);
+        let setup = crate::car::CarSetup::factory_in(&catalogue, 0, 0);
         let mut parts = setup.engine.parts.clone();
         parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
@@ -1332,7 +1333,8 @@ mod tests {
 
     #[test]
     fn parts_are_drawn_by_what_they_do() {
-        let catalogue = crate::catalogue::builtin();
+        // (With parts for hardware the factory doesn't fit.)
+        let catalogue = crate::catalogue::with_every_variant();
         let chassis = &catalogue.chassis[0];
         let stock = &catalogue.trims[0].car;
         let fitted = |catalogue: &Catalogue, car: &mut Item, ids: &[&str]| {
@@ -1423,7 +1425,8 @@ mod tests {
 
     #[test]
     fn every_manifold_is_drawn_with_a_turbo_on_each_mount() {
-        let catalogue = crate::catalogue::builtin();
+        // (With parts for hardware the factory doesn't fit.)
+        let catalogue = crate::catalogue::with_every_variant();
         for trim in &catalogue.trims {
             let Does::Chassis(c) = trim.car.def(&catalogue).does else {
                 panic!("not a car");
@@ -1481,38 +1484,6 @@ mod tests {
                 - triangles(&mesh(&catalogue, chassis, &empty))
         });
         assert!(pair > crossover, "{pair} {crossover}");
-    }
-
-    /// An engine moved behind the seats (an engine subframe) is drawn there: the front bay
-    /// keeps its radiator and battery, the rear has the engine, a firewall, and the
-    /// exhaust leaves under the rear bumper; within the body.
-    #[test]
-    fn an_engine_at_the_rear_is_drawn_there() {
-        let catalogue = crate::catalogue::builtin();
-        let stock = crate::car::CarSetup::of_trim(&catalogue, "tessel.2-0r").unwrap();
-        let mid = crate::fitting::mid_engined(&catalogue, "tessel.2-0r");
-        let chassis = stock.build.chassis();
-        let half = chassis.wheelbase / 2.0;
-        let count = |car: &Item, z: std::ops::Range<f32>| {
-            let mesh = mesh(&catalogue, chassis, car);
-            let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
-                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-            else {
-                panic!("no positions");
-            };
-            for p in positions {
-                assert!(p[1] > 0.0 && p[1] < chassis.body.height(), "{p:?}");
-                assert!(p[0].abs() < chassis.body.width / 2.0, "{p:?}");
-            }
-            (positions.iter()).filter(|p| z.contains(&p[2])).count()
-        };
-        // Ahead of the front axle, and from behind the seats to the tail.
-        let (front, back) = (-5.0..-half + 0.1, half - 0.6..5.0);
-        let (stock_front, mid_front) = (count(&stock.car, front.clone()), count(&mid.car, front));
-        let (stock_back, mid_back) = (count(&stock.car, back.clone()), count(&mid.car, back));
-        println!("ahead {stock_front} → {mid_front}, behind {stock_back} → {mid_back}");
-        assert!(mid_front < stock_front / 2, "{mid_front} {stock_front}");
-        assert!(mid_back > stock_back + 300, "{mid_back} {stock_back}");
     }
 
     /// A car's shell (`Body::shell`) is its body's mesh with its underside's after it,

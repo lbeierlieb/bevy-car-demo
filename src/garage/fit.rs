@@ -12,24 +12,21 @@
 //! An exhaust manifold's screen says what it is (primaries, branches, collectors, mounts)
 //! and lists its mounts; turbos go on, and come off, every mount at once (new ones, or as
 //! many alike brought). A new part that would leave the gearbox not bolting to the engine
-//! says why, and is offered along with the adapter plate that makes it (or with the plate
-//! off), where the shop can do that, and alone (a swap goes a part at a time). Where the
-//! new part and the one fitted both have something in a slot, it asks which stays ("What
-//! stays": a whole engine keeps the car's gearbox by default where it bolts). An engine
-//! subframe says what moves into it (and what would be refused); the rear bench and the
-//! car's empty front drive shafts aren't in the tree then. Every change is asked of the
-//! server (`fitting::Work`), which answers with the car.
+//! says why, and is still offered (a swap goes a part at a time). Where the new part and
+//! the one fitted both have something in a slot, it asks which stays ("What stays": a
+//! whole engine keeps the car's gearbox by default where it bolts). Every change is asked
+//! of the server (`fitting::Work`), which answers with the car.
 
 use bevy_egui::egui;
 
 use crate::car::Car;
 use crate::catalogue::Catalogue;
 use crate::fitting::{
-    Dest, HELD, IN_TRUNK, Path, Supply, Work, adapter_slot, bore_name, choices, drives_nothing,
-    engine_on, fits_into, item_in, lists_into, loose, mounts, new_paints, slot_at, slot_in, wares,
-    wares_of, wheel_of, with_fitted, worked_on,
+    Dest, HELD, IN_TRUNK, Path, Supply, Work, bore_name, choices, drives_nothing, engine_on,
+    fits_into, item_in, lists_into, loose, mounts, new_paints, slot_at, slot_in, wares, wares_of,
+    wheel_of, with_fitted, worked_on,
 };
-use crate::items::{Does, Fix, Item, Kind, OVERSIZES, drivetrain_misfit};
+use crate::items::{Does, Item, Kind, OVERSIZES, drivetrain_misfit};
 use crate::menu::kit;
 use crate::net::Connection;
 use crate::owned::name;
@@ -536,7 +533,7 @@ impl<'a> Lacks<'a> {
     fn of(catalogue: &'a Catalogue, car: &'a Item) -> Self {
         let holder = crate::items::powertrain(catalogue, car);
         let misbolt = drivetrain_misfit(catalogue, car)
-            .and_then(|misbolt| Some((holder.find(catalogue, Kind::Gearbox)?, misbolt.why)));
+            .and_then(|why| Some((holder.find(catalogue, Kind::Gearbox)?, why)));
         Self {
             block: car.find(catalogue, Kind::LongBlock),
             misbolt,
@@ -892,9 +889,8 @@ fn car_screen(
                  is here to look at."
             }
             ShopKind::Engine => {
-                "Only long blocks: what's inside them, rebores, and engines swapped (with an \
-                 adapter plate on the gearbox where it needs one). What comes off goes into \
-                 the trunk while there's room, else the shop keeps it \
+                "Only long blocks: what's inside them, rebores, and engines swapped. What \
+                 comes off goes into the trunk while there's room, else the shop keeps it \
                  (two engines for you at most). A changed engine runs as \
                  it was until its maps are worked out."
             }
@@ -1493,20 +1489,6 @@ fn ware_screen(
                             bay.place, bay.length, bay.width, bay.height
                         ),
                     );
-                    kit::note(
-                        ui,
-                        "The engine, gearbox and front drive shafts move into it, behind \
-                         the seats, and drive the rear wheels; the rear bench comes out and \
-                         the bay takes part of the hold. The radiator stays at the front.",
-                    );
-                }
-                Does::Adapter(a) => {
-                    let adapter = &catalogue.adapters[a];
-                    kit::info(
-                        ui,
-                        "Bolts",
-                        &format!("{} gearbox to {} engine", adapter.gearbox, adapter.engine),
-                    );
                 }
                 _ => {}
             }
@@ -1695,14 +1677,6 @@ fn ware_screen(
             if wears(catalogue, &item) {
                 kit::info(ui, "Condition", &crate::trade::condition(catalogue, &item));
             }
-            if let Does::EngineSubframe(_) = item.def(catalogue).does {
-                kit::note(
-                    ui,
-                    "The engine, gearbox and front drive shafts move into it, behind the \
-                     seats, and drive the rear wheels; the rear bench comes out and the bay \
-                     takes part of the hold. The radiator stays at the front.",
-                );
-            }
             if item.def(catalogue).kind == Kind::LongBlock {
                 stays_out_note(ui, bench, path, &item);
             }
@@ -1748,7 +1722,7 @@ fn ware_screen(
         with_fitted(catalogue, &car, path, part.clone(), bench.shop.kind, &keep)
     };
     kit::scoped(ui, "bolting", |ui| {
-        bolting_rows(ui, bench, path, &part, after, &works, asks);
+        bolting_rows(ui, bench, path, after);
     });
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
         *asks = Some(works);
@@ -2193,11 +2167,6 @@ fn old_rows(
         off(ui, "");
         return (false, Vec::new());
     }
-    // A rear subframe moving the engine to the rear or back moves it all.
-    let converts = matches!(path.as_slice(), [_])
-        && part.def(catalogue).kind == Kind::RearSubframe
-        && (crate::fitting::engine_bay(catalogue, old)
-            || crate::fitting::engine_bay(catalogue, part));
     let kept: Vec<u8> = match single {
         true => (fitter.keep.iter())
             .filter(|(_, k)| *k)
@@ -2209,18 +2178,16 @@ fn old_rows(
         crate::fitting::moves_over(catalogue, bench.worn, path, part, bench.shop.kind, &kept)
             .unwrap_or_default();
     let can_move = !moved.is_empty();
-    let take_off = (fitter.take_off || !can_move) && !converts;
+    let take_off = fitter.take_off || !can_move;
     kit::section(ui, "What's on it");
     ui.add_enabled_ui(can_move, |ui| {
         if kit::option(ui, "Move what's on it over", !take_off).clicked() {
             fitter.take_off = false;
         }
     });
-    ui.add_enabled_ui(!converts, |ui| {
-        if kit::option(ui, "Take everything off it", take_off).clicked() {
-            fitter.take_off = true;
-        }
-    });
+    if kit::option(ui, "Take everything off it", take_off).clicked() {
+        fitter.take_off = true;
+    }
     if take_off {
         off(
             ui,
@@ -2228,9 +2195,6 @@ fn old_rows(
         );
         kit::note(ui, "The new one goes in as it comes.");
         return (true, Vec::new());
-    }
-    if converts {
-        kit::note(ui, "The engine moves with the subframe: it all moves over.");
     }
     kit::note(ui, &format!("Moves over: {}.", listing(catalogue, &moved)));
     if left.is_empty() {
@@ -2270,7 +2234,6 @@ fn group(kind: Kind) -> &'static str {
         | Kind::Clutch
         | Kind::FinalDrive
         | Kind::Differential
-        | Kind::Adapter
         | Kind::RearSubframe
         | Kind::PropShaft
         | Kind::DriveShafts
@@ -2425,13 +2388,6 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         Does::EngineMounts { family } => {
             format!("Carry the {}", catalogue.families.get(family)?.name)
         }
-        Does::Adapter(a) => {
-            let adapter = &catalogue.adapters[a];
-            format!(
-                "Bolts a {} gearbox to a {} engine",
-                adapter.gearbox, adapter.engine
-            )
-        }
         Does::Manifold { family, manifold } => {
             let made = catalogue.families.get(family)?.manifolds.get(manifold)?;
             match made.mounts() {
@@ -2440,7 +2396,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
                 n => format!("{n} turbo mounts"),
             }
         }
-        Does::EngineSubframe(_) => "Moves the engine behind the seats".into(),
+        Does::EngineSubframe(_) => "Carries an engine behind the seats".into(),
         Does::Horn(horn) => horn.about().into(),
         Does::Cluster(ref cluster) => cluster.about(),
         Does::Deadening(share) if share < 1.0 => {
@@ -2675,9 +2631,8 @@ fn keep_rows(
         .collect()
 }
 
-/// Whether the car still makes one with a new rear subframe `supply` at `path` (moving the
-/// engine to the rear or back, `fitting::convert`): if not, says why. Other parts say
-/// nothing here.
+/// Whether the car still makes one with a new rear subframe `supply` at `path` (an engine
+/// subframe's bay, `items::bay_problem`): if not, says why. Other parts say nothing here.
 fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: &Supply) -> bool {
     let catalogue = bench.catalogue;
     let Some(part) = bench.part(supply) else {
@@ -2703,77 +2658,18 @@ fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: &Supply) ->
     }
 }
 
-/// Whether the gearbox still bolts to the engine with the new part `supply` at `path`
-/// fitted (keeping the old one's in `keep`; `items::drivetrain_misfit`): if not, says why
-/// and offers fitting it along with what makes it bolt, if the shop can do that. Fitting it
-/// alone stays possible: a gearbox that doesn't bolt only keeps the car from driving, so a
-/// swap goes a part at a time (the adapter plate before the engine for it, or after).
-fn bolting_rows(
-    ui: &mut egui::Ui,
-    bench: &Bench,
-    path: &Path,
-    part: &Item,
-    after: Option<Item>,
-    works: &[Work],
-    asks: &mut Option<Vec<Work>>,
-) {
-    let catalogue = bench.catalogue;
+/// Whether the gearbox still bolts to the engine with the new part at `path` fitted
+/// (`after`, keeping the old one's as asked; `items::drivetrain_misfit`): if not, says why.
+/// Fitting it stays possible: a gearbox that doesn't bolt only keeps the car from driving,
+/// so a swap goes a part at a time.
+fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after: Option<Item>) {
     if loose(path) {
         return;
     }
-    let plate_itself = matches!(part.def(catalogue).does, Does::Adapter(_));
-    let Some(after) = after else {
+    let Some(why) = after.and_then(|after| drivetrain_misfit(bench.catalogue, &after)) else {
         return;
     };
-    let Some(misbolt) = drivetrain_misfit(catalogue, &after) else {
-        return;
-    };
-    if plate_itself {
-        kit::warning(
-            ui,
-            &format!("{} Until then nothing drives the wheels.", misbolt.why),
-        );
-        return;
-    }
-    kit::warning(
-        ui,
-        &format!("{} Fitted alone, nothing drives the wheels.", misbolt.why),
-    );
-    let plate = adapter_slot(catalogue, &after).filter(|p| {
-        crate::fitting::slot_at(catalogue, &after, p).is_some_and(|s| fits_into(bench.shop.kind, s))
-    });
-    match (misbolt.fix, plate) {
-        (Some(Fix::Fit(a)), Some(plate)) => {
-            let adapter = &catalogue.adapters[a];
-            let def = (catalogue.defs.iter()).position(|def| def.does == Does::Adapter(a));
-            match def.filter(|_| bench.shop.sells(&adapter.id)) {
-                Some(def) => {
-                    if kit::button_with(ui, "Fit it with the adapter plate", &adapter.name)
-                        .clicked()
-                    {
-                        let supply = Supply::Part {
-                            def: def as u16,
-                            variant: 0,
-                            paint: 0,
-                        };
-                        let plate = Work::Fit {
-                            slots: vec![plate],
-                            supply,
-                            keep: Vec::new(),
-                        };
-                        *asks = Some([works, &[plate]].concat());
-                    }
-                }
-                None => kit::note(ui, &format!("{} hasn't got that plate.", bench.shop.name)),
-            }
-        }
-        (Some(Fix::Remove), Some(plate))
-            if kit::button(ui, "Fit it and take the adapter plate off").clicked() =>
-        {
-            *asks = Some([works, &[Work::Remove { slot: plate }]].concat());
-        }
-        _ => {}
-    }
+    kit::warning(ui, &format!("{why} Fitted, nothing drives the wheels."));
 }
 
 /// A new wheel for the slot at `path`: rim (kind, diameter, width) and tire (kind and a size

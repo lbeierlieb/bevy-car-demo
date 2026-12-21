@@ -16,7 +16,7 @@ use crate::spec::CarSpec;
 const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
 
 /// The saved cars: (name, text).
-const SAVED: [(&str, &str); 30] = [
+const SAVED: [(&str, &str); 27] = [
     ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
     ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
     ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
@@ -56,19 +56,6 @@ const SAVED: [(&str, &str); 30] = [
         include_str!("testdata/saved/corwin.4-7-auto.car"),
     ),
     ("linnet.1-6", include_str!("testdata/saved/linnet.1-6.car")),
-    (
-        "vireo.1-6.mid-engined",
-        include_str!("testdata/saved/vireo.1-6.mid-engined.car"),
-    ),
-    (
-        "tessel.2-0.awd",
-        include_str!("testdata/saved/tessel.2-0.awd.car"),
-    ),
-    ("merrow.k20", include_str!("testdata/saved/merrow.k20.car")),
-    (
-        "vireo.1-6r.turbo",
-        include_str!("testdata/saved/vireo.1-6r.turbo.car"),
-    ),
     ("skerry.2-0", include_str!("testdata/saved/skerry.2-0.car")),
     (
         "skerry.2-0s",
@@ -91,6 +78,10 @@ const SAVED: [(&str, &str); 30] = [
     (
         "shrike.3-6-manual",
         include_str!("testdata/saved/shrike.3-6-manual.car"),
+    ),
+    (
+        "vireo.1-6.k20",
+        include_str!("testdata/saved/vireo.1-6.k20.car"),
     ),
 ];
 
@@ -330,137 +321,72 @@ fn write_saved_cars() {
     }
 }
 
-/// The trims, and the changed cars: the Vireo with its engine at the rear, the Tessel made
-/// all-wheel drive with a floor tunnel, the Merrow with a K20 on its adapter plate, the
-/// Vireo 1.6R with a turbo and intercooler and things in its trunk.
+/// The trims, and a changed car: the Vireo with a K20 (the Aldine's engine, with its
+/// gearbox) on K engine mounts and the K20's ECU, things in its trunk.
 fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
-    use crate::fitting::{Bench, Supply, Work, mid_engined};
-    use crate::items::{Kind, by_id};
+    use crate::fitting::{Bench, Supply, Work};
+    use crate::items::{Item, Kind, by_id};
     use crate::shops::{Shop, ShopKind};
-    let shop = |kind| Shop {
-        kind,
-        name: "Shop".into(),
-        at: Default::default(),
-        heading: 0.0,
-        sells: vec!["*".into()],
-    };
     let new = |id: &str| Supply::Part {
         def: by_id(catalogue, id).unwrap_or_else(|| panic!("no {id}")) as u16,
         variant: 0,
         paint: 0,
     };
-    // The path of the first slot of `kind` in the car's tree (the gearbox and the engine
-    // hang on the engine mounts, on the front subframe).
+    // The path of the first slot of `kind` in the car's tree (the engine hangs on the
+    // engine mounts, on the front subframe).
     let at = |spec: &CarSpec, kind| {
         crate::fitting::path_of(catalogue, &spec.car, kind)
             .unwrap_or_else(|| panic!("no {kind:?} slot"))
-    };
-    let under = |path: &[u8], more: u8| [path, &[more]].concat();
-    let run = |kind, spec: &CarSpec, works: Vec<Work>| {
-        let shop = shop(kind);
-        let mut bench = Bench::new(catalogue, &shop, spec, &[]);
-        for work in &works {
-            bench.work(work).unwrap();
-        }
-        bench.finish().unwrap().spec
     };
     let trim = |id: &str| CarSpec::of(&CarSetup::of_trim(catalogue, id).unwrap());
     let mut cars: Vec<(String, CarSpec)> = (catalogue.trims.iter())
         .map(|t| (t.id.clone(), trim(&t.id)))
         .collect();
-    cars.push((
-        "vireo.1-6.mid-engined".into(),
-        mid_engined(catalogue, "vireo.1-6"),
-    ));
-    // The Tessel made all-wheel drive.
-    let tessel = trim("tessel.2-0");
-    let fit = |slot: Vec<u8>, id: &str| Work::Fit {
-        slots: vec![slot],
-        supply: new(id),
-        keep: Vec::new(),
-    };
-    let gearbox = at(&tessel, Kind::Gearbox);
-    let subframe = at(&tessel, Kind::RearSubframe);
-    // The floor tunnel welded in at a chassis shop, then the rest at a car workshop.
-    let welded = run(
-        ShopKind::Chassis,
-        &tessel,
-        vec![fit(at(&tessel, Kind::Tunnel), "tessel.tunnel")],
-    );
-    let awd = run(
-        ShopKind::Car,
-        &welded,
-        vec![
-            fit(gearbox.clone(), "gearbox.k-5-speed-awd-transverse"),
-            fit(under(&gearbox, 2), "centre.viscous"),
-            fit(subframe.clone(), "tessel.rear-subframe.awd"),
-            fit(under(&subframe, 0), "differential.limited-slip"),
-            fit(under(&subframe, 1), "tessel.rear-drive-shafts.uprated"),
-            fit(at(&tessel, Kind::PropShaft), "tessel.prop-shaft"),
-        ],
-    );
-    cars.push(("tessel.2-0.awd".into(), awd));
-    // The Merrow with a K20 (the Aldine's engine, without its transverse gearbox) on K
-    // engine mounts, bolted to the roadster's gearbox by the K-to-R adapter plate: brought
-    // to a car workshop on its mounts and fitted with the plate.
-    let merrow = trim("merrow.r80");
-    let mut k20 = (catalogue.assemblies.iter())
+    // Brought to a car workshop on its mounts, fitted with its ECU.
+    let vireo = trim("vireo.1-6");
+    let k20 = (catalogue.assemblies.iter())
         .find(|a| a.id == "engine.k20")
         .unwrap()
         .item
         .clone();
-    let bellhousing = (k20.def(catalogue).slots.iter())
-        .position(|slot| slot.kind == Kind::Gearbox)
-        .unwrap();
-    k20.slots[bellhousing] = None;
-    let mut mounts = crate::items::Item::new(
+    let mut mounts = Item::new(
         catalogue,
-        by_id(catalogue, "merrow.engine-mounts.k-series").unwrap(),
+        by_id(catalogue, "vireo.engine-mounts.k-series").unwrap(),
         0,
     );
     mounts.slots[0] = Some(k20);
-    let plate = crate::fitting::adapter_slot(catalogue, &merrow.car).unwrap();
-    let workshop = shop(ShopKind::Car);
-    let mut bench = Bench::new(catalogue, &workshop, &merrow, std::slice::from_ref(&mounts));
+    let workshop = Shop {
+        kind: ShopKind::Car,
+        name: "Shop".into(),
+        at: Default::default(),
+        heading: 0.0,
+        sells: vec!["*".into()],
+    };
+    let mut bench = Bench::new(catalogue, &workshop, &vireo, std::slice::from_ref(&mounts));
     let works = [
         Work::Fit {
-            slots: vec![at(&merrow, Kind::EngineMounts)],
+            slots: vec![at(&vireo, Kind::EngineMounts)],
             supply: Supply::Held(0),
             keep: Vec::new(),
         },
-        fit(plate, "adapter-plate.k-to-r"),
+        Work::Fit {
+            slots: vec![at(&vireo, Kind::Ecu)],
+            supply: new("ecu.k20"),
+            keep: Vec::new(),
+        },
     ];
     for work in &works {
         bench.work(work).unwrap();
     }
     let mut k = bench.finish().unwrap().spec;
-    k.cargo.clear();
-    cars.push(("merrow.k20".into(), k));
-    // The 1.6R with a turbo on a turbo manifold, an intercooler, and loose parts.
-    let mut turbo = trim("vireo.1-6r");
-    let manifold = at(&turbo, Kind::Manifold);
-    let intercooler = at(&turbo, Kind::EnginePart(crate::catalogue::INTERCOOLER));
-    turbo = run(
-        ShopKind::Car,
-        &turbo,
-        vec![
-            fit(manifold.clone(), "b.manifold.turbo"),
-            fit(under(&manifold, 0), "turbocharger.45-mm"),
-            fit(intercooler, "intercooler.medium"),
-            fit(
-                at(&turbo, Kind::EnginePart(crate::catalogue::DIVERTER)),
-                "diverter-valve.recirculating",
-            ),
-        ],
-    );
-    turbo.cargo = vec![
-        crate::items::Item::new(
+    k.cargo = vec![
+        Item::new(
             catalogue,
-            by_id(catalogue, "turbocharger.38-mm").unwrap(),
+            by_id(catalogue, "lambda-sensor.wideband").unwrap(),
             0,
         ),
-        crate::items::Item::new(catalogue, by_id(catalogue, "vireo.mirror").unwrap(), 3),
+        Item::new(catalogue, by_id(catalogue, "vireo.mirror").unwrap(), 3),
     ];
-    cars.push(("vireo.1-6r.turbo".into(), turbo));
+    cars.push(("vireo.1-6.k20".into(), k));
     cars
 }

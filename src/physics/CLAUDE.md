@@ -187,8 +187,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   The bar's force (`bar_force`) is set every substep, so the substep loop runs over
   substeps outside and corners inside.
 - **What fits** (`Chassis::fit`): the engine's size against the bay's, nothing else. A
-  gearbox must be of the chassis' kind and bolt to the engine (`Catalogue::bolting`:
-  `Direct`, `Adapter` or `Never`; transverse gearboxes never cross families). One that
+  gearbox must be of the chassis' kind and bolt to the engine (`Catalogue::bolts`: the
+  same bellhousing pattern; transverse gearboxes never cross families). One that
   doesn't bolt drives nothing (`items::drivetrain_misfit`, see "Missing parts").
 - **Headers depend on engine and chassis**: the bay's `header_room` caps the primaries'
   length (`Parts::header_room`), so a swapped engine can differ on the cylinder side and

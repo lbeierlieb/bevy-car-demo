@@ -89,6 +89,8 @@ fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
     use crate::shops::{Shop, ShopKind};
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     let shop = |kind, name: &str, at| Shop {
         kind,
         name: name.into(),

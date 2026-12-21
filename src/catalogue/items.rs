@@ -9,19 +9,18 @@ use crate::physics::engine::parts::Parts;
 use super::chassis::{Car, Wide};
 use super::parts::{
     BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, EGT_PROBE, HEAD_GASKET, INJECTORS,
-    INTERCOOLER, INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
+    KNOCK_SENSOR, PISTONS, ROOTS_BLOWER,
 };
 use super::{Catalogue, Shared};
-use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
+use crate::chassis::{CarBuild, Chassis, Gearbox, GearboxKind, Tunnel};
 use crate::items::{
-    Aero, Assembly, BONNET_CUT_OUT, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel,
-    PartDef, Seat, SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs,
-    damper_knobs, engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
+    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
+    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs, damper_knobs,
+    engine_knobs, knob, plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
-use crate::physics::suspension::Linkage;
 use crate::wheels::Wheel;
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
@@ -45,8 +44,20 @@ pub const CAR_SLOTS: [usize; 6] = [15, 13, 14, 16, 12, DIVERTER];
 
 /// `catalogue` with its part definitions and trims.
 pub(super) fn with_items(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
+    with_items_of(catalogue, cars, false)
+}
+
+/// `with_items`, with parts made for every entry of the catalogue's lists of hardware
+/// besides (`Factory::all`): for tests of what the physics does with hardware the factory
+/// doesn't fit (`catalogue::with_every_variant`).
+#[cfg(test)]
+pub(super) fn with_every_item(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
+    with_items_of(catalogue, cars, true)
+}
+
+fn with_items_of(catalogue: Catalogue, cars: &[Car], all: bool) -> Catalogue {
     let mut catalogue = catalogue;
-    catalogue.defs = defs(&catalogue, cars);
+    catalogue.defs = defs(&catalogue, cars, all);
     let shared: Shared = Arc::new(catalogue.clone());
     catalogue.trims = trims(&shared, cars);
     catalogue.assemblies = engines(&catalogue);
@@ -189,25 +200,6 @@ fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
     }
 }
 
-/// The mount of a car's slot `slot` (the intercooler's or the radiator's) with room for
-/// `room` of its sizes, the smallest first: "intercooler room 3". A part of the `n`th size
-/// goes on the mounts with room for `n` or more (`room_mounts`).
-fn room_mount(slot: usize, room: u8) -> String {
-    let name = if slot == INTERCOOLER {
-        "intercooler"
-    } else {
-        "radiator"
-    };
-    format!("{name} room {room}")
-}
-
-/// The mounts with room for a part of the `size`th size (from 1) of `slot`'s, of `sizes`.
-fn room_mounts(slot: usize, size: usize, sizes: usize) -> Vec<String> {
-    (size..=sizes)
-        .map(|room| room_mount(slot, room as u8))
-        .collect()
-}
-
 /// `slot` offering the mount `mount` (see `SlotDef::mount`).
 fn on(slot: SlotDef, mount: &str) -> SlotDef {
     SlotDef {
@@ -241,15 +233,9 @@ pub fn exhaust_mount(family: &str) -> String {
     format!("{family} exhaust ports")
 }
 
-/// The mount on a head's intake ports: the universal intake manifolds go on any, a blower
-/// manifold only on its family's.
+/// The mount on a head's intake ports: the universal intake manifolds go on any.
 pub fn intake_mount(family: &str) -> String {
     format!("{family} intake ports")
-}
-
-/// The mount on a family's blower manifold for its Roots blower.
-pub fn roots_mount(family: &str) -> String {
-    format!("{family} Roots blower")
 }
 
 /// The mount a gearbox of `kind` goes on (where a chassis' gearbox sits: across the car,
@@ -468,13 +454,7 @@ fn running_gear(
         slots.push(own("Prop shaft", Kind::PropShaft, false, "prop-shaft"));
     }
     for s in CAR_SLOTS {
-        let car_slot = slot(&catalogue.slots[s].name, Kind::EnginePart(s), true);
-        // The intercooler and the radiator in the room the nose has for them.
-        slots.push(match s {
-            INTERCOOLER => on(car_slot, &room_mount(s, made.nose.intercoolers)),
-            RADIATOR => on(car_slot, &room_mount(s, made.nose.radiators)),
-            _ => car_slot,
-        });
+        slots.push(slot(&catalogue.slots[s].name, Kind::EnginePart(s), true));
     }
     slots.push(slot("ECU", Kind::Ecu, true));
     slots.extend(gadget_slots());
@@ -584,19 +564,15 @@ pub fn bellhousing_mount(pattern: &str) -> String {
     format!("{pattern} bellhousing")
 }
 
-/// How much wider tires widebody fenders and rear flares make room for (mm), where the
-/// car's aren't made for wide-track subframes (`Wide::arches`).
-const ARCH_WIDER: u16 = 40;
-
 /// Masses (kg) of a front subframe and of a set of engine mounts.
 const FRONT_SUBFRAME_MASS: f32 = 22.0;
 const ENGINE_MOUNTS_MASS: f32 = 5.0;
 
 /// `chassis`' front subframe (`<id>.front-subframe`, with its slot for engine mounts; a
 /// wide-track one where the car has those, `<id>.front-subframe.wide`) and
-/// engine mounts for every engine family that fits its bay or its engine subframe's
-/// (`<id>.engine-mounts.<family>`: the subframe's mounting points on one side, the
-/// family's on the other).
+/// engine mounts for every engine family that fits its bay (`<id>.engine-mounts.<family>`:
+/// the subframe's mounting points on one side, the family's on the other), for swaps
+/// between the factory engines.
 fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
     let name = &chassis.name;
@@ -631,20 +607,8 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
             Some(wide),
         ));
     }
-    // A conversion to double wishbones where the factory's are struts (with its own
-    // pickup points for the arms, on the same mounting points to the shell).
-    if factory == Linkage::Strut {
-        add(subframe(
-            format!("{id}.front-subframe.wishbone"),
-            "Front subframe, double wishbone",
-            Linkage::Wishbone,
-            None,
-        ));
-    }
-    let rear = car.engine_subframe.then(|| rear_bay(chassis));
     for (f, family) in catalogue.families.iter().enumerate() {
-        let fits = |bay: &EngineBay| chassis.fit_in(catalogue, f, bay).is_ok();
-        if !fits(&chassis.bay) && !rear.as_ref().is_some_and(fits) {
+        if chassis.fit_in(catalogue, f, &chassis.bay).is_err() {
             continue;
         }
         let short = mounts_name(catalogue, f);
@@ -682,18 +646,17 @@ fn panel_slots(car: &Car, panel: Panel) -> Vec<SlotDef> {
     )]
 }
 
-/// The centre couplings: id, name, the share of the torque to the front, and how they
-/// move torque from the faster axle to the slower one. The reactive coupling (stock on
-/// the AWD gearbox) is a clutch pack between the front and the rear: its controller
-/// presses it with the pedal (floored, 40 % of the drive goes to the rear; cruising,
-/// little), and it sends torque back the more the fronts spin faster than the rears; the
-/// open centre splits evenly whatever the grip; the viscous one splits evenly and
-/// stiffens as one axle spins away. The controlled coupling (the Shrike 3.7 TT's) is
+/// The centre couplings the factory fits: id, name, the share of the torque to the front,
+/// and how they move torque from the faster axle to the slower one. The reactive coupling
+/// (stock on the AWD gearbox) is a clutch pack between the front and the rear: its
+/// controller presses it with the pedal (floored, 40 % of the drive goes to the rear;
+/// cruising, little), and it sends torque back the more the fronts spin faster than the
+/// rears. The controlled coupling (the Shrike 3.7 TT's) is
 /// pressed by the pedal as the reactive one but not by the axles' speeds, so lifting
 /// off and braking it lets the axles go their own ways: the reactive one's pull between
 /// them there braked a rear transaxle's driven rears with the fronts and spun the car
 /// braking in a fast bend.
-pub const CENTRES: [(&str, &str, f32, Differential); 4] = [
+pub const CENTRES: [(&str, &str, f32, Differential); 2] = [
     (
         "centre.reactive",
         "Reactive centre coupling",
@@ -702,22 +665,6 @@ pub const CENTRES: [(&str, &str, f32, Differential); 4] = [
             coupling: 250.0,
             limit: 2500.0,
             preload: 0.4,
-        },
-    ),
-    (
-        "centre.open",
-        "Open centre differential",
-        0.5,
-        Differential::OPEN,
-    ),
-    (
-        "centre.viscous",
-        "Viscous centre differential",
-        0.5,
-        Differential {
-            coupling: 60.0,
-            limit: 600.0,
-            preload: 0.0,
         },
     ),
     (
@@ -732,9 +679,6 @@ pub const CENTRES: [(&str, &str, f32, Differential); 4] = [
     ),
 ];
 const CENTRE_MASS: f32 = 8.0;
-
-/// Polyurethane bushings' factor on the chassis' compliance (the rubber ones' 1).
-pub const POLYURETHANE: f32 = 0.4;
 
 /// How much further either way than the suspension kit's reach camber plates let the
 /// front camber go (degrees): enough for the track kit's to stand the Harlow 5.0 Drift's
@@ -756,33 +700,6 @@ pub(super) fn deadening_mass(chassis: &Chassis) -> f32 {
     (DEADENING_MASS * floor * chassis.insulation * 10.0).round() / 10.0
 }
 
-/// An engine subframe's mass (kg): the frame and engine mounts, a firewall behind the
-/// seats, the shift cables, and the coolant lines (with their coolant) from the radiator,
-/// which stays at the front.
-const ENGINE_SUBFRAME_MASS: f32 = 45.0;
-
-/// An engine subframe's bay, how long it is (m) and the longest primaries it has room for.
-const REAR_BAY_LENGTH: f32 = 0.95;
-const REAR_HEADER_ROOM: f32 = 1.1;
-
-/// The bay an engine subframe for `chassis` has, behind the seats: the front-drive unit
-/// moved back as it is (a gearbox turned round would drive the car backwards), so the
-/// engine and gearbox sit as far ahead of the rear axle as the factory's sit from the
-/// front one, across the car; as wide and tall as the front bay.
-fn rear_bay(chassis: &Chassis) -> EngineBay {
-    let front = &chassis.bay;
-    EngineBay {
-        place: "middle, transverse".into(),
-        orientation: Orientation::Transverse,
-        length: REAR_BAY_LENGTH,
-        width: front.width,
-        height: front.height,
-        engine_at: chassis.wheelbase + front.engine_at,
-        gearbox_at: chassis.wheelbase + front.gearbox_at,
-        header_room: REAR_HEADER_ROOM,
-    }
-}
-
 /// Masses of the rear driveline's parts (kg): a plain rear subframe, one with a mount for a
 /// differential (its housing), a prop shaft, a pair of rear drive shafts, a floor tunnel.
 const SUBFRAME_MASS: f32 = 18.0;
@@ -791,89 +708,73 @@ const PROP_SHAFT_MASS: f32 = 14.0;
 const DRIVE_SHAFTS_MASS: f32 = 12.0;
 const TUNNEL_KIT_MASS: f32 = 8.0;
 
-/// How much more than the stock shafts the stronger ones take: name, id's ending, share.
-const SHAFT_GRADES: [(&str, &str, f32); 3] = [
-    ("", "", 1.0),
-    ("Uprated ", ".uprated", 1.5),
-    ("Race ", ".race", 2.2),
-];
+/// Whether one of `car`'s trims leaves the factory with all-wheel drive (`TrimSpec::awd`).
+fn awd_trim(car: &Car) -> bool {
+    car.trims.iter().any(|spec| spec.awd)
+}
 
-/// `chassis`' drive shafts and prop shafts, stock, uprated and race (`SHAFT_GRADES`; prop
-/// shafts stock and uprated): front ones where its gearbox sits across it (`<id>.drive-
-/// shafts…`), rear ones where its floor has or can take a tunnel or behind a transaxle
-/// (`<id>.rear-drive-shafts…`), prop shafts with a tunnel (`<id>.prop-shaft…`).
+/// `chassis`' stock drive shafts and prop shaft, where its trims have them: front ones
+/// where its gearbox sits across it or drives the front too (`<id>.drive-shafts`), rear
+/// ones behind an inline gearbox, a transaxle or all-wheel drive (`<id>.rear-drive-shafts`),
+/// a prop shaft behind an inline gearbox or with all-wheel drive (`<id>.prop-shaft`).
 fn shaft_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
-    let name = &chassis.name;
-    let id = name.to_lowercase();
+    let id = chassis.name.to_lowercase();
     let stock = car.shafts;
-    let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
-    let front = gearboxes[chassis.gearbox].kind == GearboxKind::Transverse
-        || (transaxle && chassis.tunnel != Tunnel::Never);
-    let rear = chassis.tunnel != Tunnel::Never;
-    // "Front drive shafts", "Uprated front drive shafts".
-    let title = |grade: &str, what: &str| {
-        let whole = format!("{grade}{what}");
-        let mut chars = whole.chars();
-        chars.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(chars).collect()
-        })
-    };
-    for (grade, ending, share) in SHAFT_GRADES {
-        if front {
-            add(Def::new(
-                &format!("{id}.drive-shafts{ending}"),
-                &title(grade, "front drive shafts"),
-                Kind::DriveShafts,
-                Does::DriveShafts {
-                    torque: (stock[FRONT_SHAFTS] * share).round(),
-                },
-                [0.8, 0.3, 0.15],
-                DRIVE_SHAFTS_MASS,
-            )
-            .on(&format!("{id}.drive-shafts"))
-            .wears(Wear::Shaft));
-        }
-        if rear || transaxle {
-            add(Def::new(
-                &format!("{id}.rear-drive-shafts{ending}"),
-                &title(grade, "rear drive shafts"),
-                Kind::DriveShafts,
-                Does::DriveShafts {
-                    torque: (stock[REAR_SHAFTS] * share).round(),
-                },
-                [0.8, 0.3, 0.15],
-                DRIVE_SHAFTS_MASS,
-            )
-            .on(&format!("{id}.rear-drive-shafts"))
-            .wears(Wear::Shaft));
-        }
-        if rear && share < 2.0 {
-            add(Def::new(
-                &format!("{id}.prop-shaft{ending}"),
-                &title(grade, "prop shaft"),
-                Kind::PropShaft,
-                Does::PropShaft {
-                    torque: (stock[PROP_SHAFT] * share).round(),
-                },
-                [1.8, 0.15, 0.15],
-                PROP_SHAFT_MASS,
-            )
-            .on(&format!("{id}.prop-shaft"))
-            .needs(TUNNEL)
-            .wears(Wear::Shaft));
-        }
+    let kind = gearboxes[chassis.gearbox].kind;
+    let awd = awd_trim(car) && chassis.tunnel != Tunnel::Never;
+    if kind == GearboxKind::Transverse || (kind == GearboxKind::Transaxle && awd) {
+        add(Def::new(
+            &format!("{id}.drive-shafts"),
+            "Front drive shafts",
+            Kind::DriveShafts,
+            Does::DriveShafts {
+                torque: stock[FRONT_SHAFTS].round(),
+            },
+            [0.8, 0.3, 0.15],
+            DRIVE_SHAFTS_MASS,
+        )
+        .on(&format!("{id}.drive-shafts"))
+        .wears(Wear::Shaft));
+    }
+    if kind != GearboxKind::Transverse || awd {
+        add(Def::new(
+            &format!("{id}.rear-drive-shafts"),
+            "Rear drive shafts",
+            Kind::DriveShafts,
+            Does::DriveShafts {
+                torque: stock[REAR_SHAFTS].round(),
+            },
+            [0.8, 0.3, 0.15],
+            DRIVE_SHAFTS_MASS,
+        )
+        .on(&format!("{id}.rear-drive-shafts"))
+        .wears(Wear::Shaft));
+    }
+    if chassis.tunnel != Tunnel::Never && (kind == GearboxKind::Inline || awd) {
+        add(Def::new(
+            &format!("{id}.prop-shaft"),
+            "Prop shaft",
+            Kind::PropShaft,
+            Does::PropShaft {
+                torque: stock[PROP_SHAFT].round(),
+            },
+            [1.8, 0.15, 0.15],
+            PROP_SHAFT_MASS,
+        )
+        .on(&format!("{id}.prop-shaft"))
+        .needs(TUNNEL)
+        .wears(Wear::Shaft));
     }
 }
 
 /// `chassis`' rear driveline parts: its factory rear subframe (`<id>.rear-subframe`: with a
 /// mount for a differential if its factory gearbox (in `gearboxes`) is inline, with only
-/// the rear drive shafts behind a transaxle, else plain),
-/// and where its floor has or can take a tunnel a prop shaft, rear drive shafts, a rear
-/// subframe with a mount (`<id>.rear-subframe.awd`, made for its pickup points, unless the
-/// factory one has a mount), a wide-track one with a mount where the car has those
-/// (`<id>.rear-subframe.wide`, `Car::wide`), and a floor tunnel to weld in where it takes
-/// one.
+/// the rear drive shafts behind a transaxle, else plain), and where its trims have them a
+/// rear subframe with a mount for all-wheel drive (`<id>.rear-subframe.awd`, made for its
+/// pickup points), a wide-track one (`<id>.rear-subframe.wide`, `Car::wide`: with a mount
+/// unless behind a transaxle), and the floor tunnel welded in for all-wheel drive where the
+/// shell takes one as a kit.
 fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
     let name = &chassis.name;
@@ -924,24 +825,6 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
         mounted,
         None,
     ));
-    if car.engine_subframe {
-        add(Def::new(
-            &format!("{id}.rear-subframe.engine"),
-            "Rear subframe with an engine bay",
-            Kind::RearSubframe,
-            Does::EngineSubframe(rear_bay(chassis)),
-            [1.3, 0.9, 0.5],
-            ENGINE_SUBFRAME_MASS,
-        )
-        .on(&format!("{id}.rear-subframe"))
-        .slots(vec![
-            mounts_slot(name),
-            on(
-                slot("Drive shafts", Kind::DriveShafts, false),
-                &format!("{id}.drive-shafts"),
-            ),
-        ]));
-    }
     // Behind a transaxle the wide one carries only the drive shafts, as the plain one.
     if car.wide.is_some() && transaxle {
         add(subframe(
@@ -954,7 +837,7 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     if chassis.tunnel == Tunnel::Never {
         return;
     }
-    if !mounted && !transaxle {
+    if !mounted && !transaxle && car.trims.iter().any(|spec| spec.awd && !spec.wide) {
         add(subframe(
             format!("{id}.rear-subframe.awd"),
             "Rear subframe with a differential mount",
@@ -970,7 +853,7 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
             car.wide,
         ));
     }
-    if chassis.tunnel == Tunnel::Kit {
+    if chassis.tunnel == Tunnel::Kit && awd_trim(car) {
         add(Def::new(
             &format!("{id}.tunnel"),
             "Floor tunnel",
@@ -985,15 +868,15 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
 }
 
 /// What's made for each engine of `family` to go inside its blocks (`slot` makes an
-/// engine shop's slot of a catalogue engine slot): per stroke its crankshafts (stock,
-/// short stroke, stroker; on the blocks' mount for the stroke), each with its rods (cast,
-/// forged; on the crank's own mount), per bore its pistons (in the bore sizes, made for
+/// engine shop's slot of a catalogue engine slot), of the kinds the factory fits
+/// (`factory`): per stroke its crankshafts (on the blocks' mount for the stroke), each with
+/// its rods (on the crank's own mount), per bore its pistons (in the bore sizes, made for
 /// the bore: `items::pistons_for`, the rule `items::bores_mismatch` holds). Versions
 /// sharing a stroke share cranks and rods, sharing a bore pistons, named by the first's
-/// code: "K20 stroker crankshaft", "K20 forged connecting rods for the stroker crank",
-/// "K20 pistons, race (forged)".
+/// code: "K20 crankshaft", "K20 cast connecting rods", "K20 pistons, stock (cast)".
 fn insides(
     catalogue: &Catalogue,
+    factory: &Factory,
     family: &crate::physics::engine::families::Family,
     slot: &dyn Fn(usize) -> SlotDef,
 ) -> Vec<Def> {
@@ -1012,6 +895,9 @@ fn insides(
         let (size, mass) = engine_part_size("Crankshaft");
         let (rods_size, rods_mass) = engine_part_size("Connecting rods");
         for (c, crank) in catalogue.slots[CRANKSHAFT].parts.iter().enumerate() {
+            if !factory.fits(CRANKSHAFT, c) {
+                continue;
+            }
             let id = format!("crankshaft.{code}.{}", slug(&crank.name));
             let made = if c == 0 {
                 String::new()
@@ -1042,6 +928,9 @@ fn insides(
                 format!(" for the {} crank", crank.name.to_lowercase())
             };
             for (r, rods) in catalogue.slots[CONNECTING_RODS].parts.iter().enumerate() {
+                if !factory.fits(CONNECTING_RODS, r) {
+                    continue;
+                }
                 defs.push(
                     Def::new(
                         &format!(
@@ -1079,6 +968,9 @@ fn insides(
         seen.push(bore.to_bits());
         let (size, mass) = engine_part_size("Pistons");
         for (p, pistons) in catalogue.slots[PISTONS].parts.iter().enumerate() {
+            if !factory.fits(PISTONS, p) {
+                continue;
+            }
             defs.push(
                 Def::new(
                     &format!("pistons.{code}.{}", slug(&pistons.name)),
@@ -1100,54 +992,6 @@ fn insides(
         }
     }
     defs
-}
-
-/// `family`'s blower manifold (`<f>.blower-manifold`, the intake manifold's part
-/// `BLOWER_MANIFOLD`, on the family's intake ports: the throttle body and injectors on it
-/// as on any, and the slot for the Roots blower) and its Roots blower (`<f>.roots-blower`,
-/// needing a bonnet with a cut-out), `<f>` the first letter of its name as its manifolds'.
-fn blower(
-    catalogue: &Catalogue,
-    family: &crate::physics::engine::families::Family,
-    bolted: &dyn Fn(usize) -> SlotDef,
-) -> Vec<Def> {
-    let short = family.name.split(' ').next().unwrap_or(&family.name);
-    let prefix = short.chars().next().unwrap_or('x').to_ascii_lowercase();
-    let intake = &catalogue.slots[INTAKE_MANIFOLD];
-    let (size, mass) = engine_part_size(&intake.name);
-    let manifold = Def::new(
-        &format!("{prefix}.blower-manifold"),
-        &format!("{short} blower manifold"),
-        Kind::EnginePart(INTAKE_MANIFOLD),
-        Does::EnginePart {
-            slot: INTAKE_MANIFOLD,
-            part: BLOWER_MANIFOLD,
-        },
-        size,
-        mass,
-    )
-    .on(&intake_mount(&family.name))
-    .slots(vec![
-        bolted(THROTTLE_BODY),
-        bolted(INJECTORS),
-        on(bolted(ROOTS_BLOWER), &roots_mount(&family.name)),
-    ]);
-    let roots = &catalogue.slots[ROOTS_BLOWER];
-    let (size, mass) = engine_part_size(&roots.name);
-    let blower = Def::new(
-        &format!("{prefix}.roots-blower"),
-        &format!("{short} {}", roots.parts[1].name),
-        Kind::EnginePart(ROOTS_BLOWER),
-        Does::EnginePart {
-            slot: ROOTS_BLOWER,
-            part: 1,
-        },
-        size,
-        mass,
-    )
-    .on(&roots_mount(&family.name))
-    .needs(BONNET_CUT_OUT);
-    vec![manifold, blower]
 }
 
 /// The box a part of the catalogue's engine slot `slot` is packed in (m) and its mass
@@ -1180,28 +1024,23 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
     }
 }
 
-/// What the hatch's body part `part` (its id after the chassis') does to the air: the
+/// What a road car's body part `part` (its id after the chassis') does to the air: the
 /// stock pieces nothing (the chassis' drag is with them), a roof spoiler a little
-/// downforce at the back; a lip, skirts and a diffuser more, the nearer the ground they
-/// run.
+/// downforce at the back.
 fn body_aero(part: &str) -> Aero {
-    let aero = |drag, downforce, ground| Aero {
-        drag,
-        downforce,
-        ground,
-        wing: false,
-    };
     match part {
-        "front-lip" => aero(0.01, [0.1, 0.0], 0.06),
-        "side-skirt" => aero(0.0, [0.01, 0.01], 0.04),
-        "rear-spoiler" => aero(0.006, [0.0, 0.03], 0.0),
-        "diffuser" => aero(-0.006, [0.0, 0.08], 0.05),
+        "rear-spoiler" => Aero {
+            drag: 0.006,
+            downforce: [0.0, 0.03],
+            ground: 0.0,
+            wing: false,
+        },
         _ => Aero::default(),
     }
 }
 
 /// A formula car's body parts (see `Layout::formula`): the nose with the front wing on it,
-/// the engine cover, mirrors, rear wings (high downforce and low drag) and the diffuser
+/// the engine cover, mirrors, the rear wing and the diffuser
 /// (the shaped floor's), their numbers at the wings' `WING_REFERENCE` angle: about 2.8 m²
 /// of downforce area at the factory angle, under a third of it at the front, against
 /// ~0.9 m² of drag area with the chassis'. The floor's share grows nearer the ground
@@ -1281,23 +1120,77 @@ fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
         }
         add(def);
     }
-    // A flatter, smaller rear wing for fast roads: half the drag, some 60 % of the
-    // downforce, so that with the factory front wing the balance stays a little behind the
-    // weight's.
-    add(Def::new(
-        &format!("{id}.rear-spoiler.low-drag"),
-        "Low-drag rear wing",
-        Kind::Body(Panel::RearSpoiler),
-        Does::Body(aero(0.15, [0.0, 1.15], 0.0, true)),
-        [1.0, 0.4, 0.5],
-        5.0,
-    )
-    .on(&format!("{id}.rear-spoiler"))
-    .painted()
-    .knobs(wing_knobs()));
 }
 
-fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
+/// What the factory fits of the catalogue's lists that parts are made from: the engine
+/// parts (`(slot, part)` in the catalogue's `slots`) and exhaust manifolds (`(family,
+/// manifold)`) of every version's preset and the trims' own (`TrimSpec::fitted`), and the
+/// gearboxes of the chassis and their trims. Only these are made as parts: the lists'
+/// other entries are the engine model's and the simulation's, for parts to come.
+/// `all`: everything counts as fitted, for tests (`with_every_item`).
+struct Factory {
+    parts: Vec<(usize, usize)>,
+    manifolds: Vec<(usize, usize)>,
+    gearboxes: Vec<usize>,
+    all: bool,
+}
+
+impl Factory {
+    fn of(catalogue: &Catalogue, cars: &[Car], all: bool) -> Self {
+        let mut parts = Vec::new();
+        let mut manifolds = Vec::new();
+        for (f, family) in catalogue.families.iter().enumerate() {
+            for version in &family.versions {
+                parts.extend(version.preset.chosen.iter().copied().enumerate());
+                manifolds.push((f, version.preset.manifold));
+            }
+        }
+        let mut gearboxes = Vec::new();
+        for car in cars {
+            gearboxes.push(car.chassis.gearbox);
+            for spec in &car.trims {
+                for &(slot, part) in spec.fitted {
+                    let s = (catalogue.slots.iter()).position(|kind| kind.name == slot);
+                    let p = s.and_then(|s| {
+                        (catalogue.slots[s].parts.iter()).position(|made| made.name == part)
+                    });
+                    parts.extend(s.zip(p));
+                }
+                let gearbox = spec.gearbox.and_then(|name| {
+                    (catalogue.gearboxes.iter()).position(|gearbox| gearbox.name == name)
+                });
+                gearboxes.extend(gearbox);
+            }
+        }
+        Self {
+            parts,
+            manifolds,
+            gearboxes,
+            all,
+        }
+    }
+
+    /// Whether the factory fits part `part` of the catalogue's engine slot `slot`.
+    fn fits(&self, slot: usize, part: usize) -> bool {
+        self.all || self.parts.contains(&(slot, part))
+    }
+
+    /// Whether the factory fits the manifold `manifold` of the family `family`.
+    fn fits_manifold(&self, family: usize, manifold: usize) -> bool {
+        self.all || self.manifolds.contains(&(family, manifold))
+    }
+
+    /// Whether the factory fits the catalogue's gearbox `gearbox`.
+    fn fits_gearbox(&self, gearbox: usize) -> bool {
+        self.all || self.gearboxes.contains(&gearbox)
+    }
+}
+
+/// Every part there is: the factory's (what the trims and factory engines are built of,
+/// with engine mounts for swaps between the factory engines), and the universal sensors,
+/// gauges and the laptop.
+fn defs(catalogue: &Catalogue, cars: &[Car], all: bool) -> Vec<PartDef> {
+    let factory = Factory::of(catalogue, cars, all);
     let mut defs = Vec::new();
     let mut add = |def: Def| defs.push(def.done());
     for (c, car) in cars.iter().enumerate() {
@@ -1333,13 +1226,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 [1.7, 0.4, 0.4],
                 6.0,
             ),
-            (
-                "front-lip",
-                "Front lip",
-                Panel::FrontLip,
-                [1.5, 0.3, 0.08],
-                2.0,
-            ),
             ("bonnet", "Bonnet", Panel::Bonnet, [1.2, 1.4, 0.1], 12.0),
             ("fender", "Fender", Panel::Fender, [1.0, 0.3, 0.7], 4.0),
             ("door", "Door", Panel::Door, [1.3, 0.2, 1.1], 20.0),
@@ -1351,13 +1237,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 16.0,
             ),
             ("mirror", "Mirror", Panel::Mirror, [0.25, 0.15, 0.15], 1.0),
-            (
-                "side-skirt",
-                "Side skirt",
-                Panel::SideSkirt,
-                [1.8, 0.15, 0.1],
-                3.0,
-            ),
             ("hatch", layout.lid, Panel::Hatch, [1.3, 1.0, 0.25], 15.0),
             (
                 "rear-spoiler",
@@ -1373,19 +1252,17 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 [1.7, 0.4, 0.4],
                 6.0,
             ),
-            (
-                "diffuser",
-                "Diffuser",
-                Panel::Diffuser,
-                [1.2, 0.4, 0.12],
-                3.0,
-            ),
         ];
         if layout.formula {
             formula_body(&id, car, &mut add);
         } else {
             for (part, title, panel, size, mass) in panels {
-                if panel == Panel::RearDoor && !layout.rear_doors {
+                let made = match panel {
+                    Panel::RearDoor => layout.rear_doors,
+                    Panel::RearSpoiler => car.trims.iter().any(|spec| spec.spoiler),
+                    _ => true,
+                };
+                if !made {
                     continue;
                 }
                 let def = Def::new(
@@ -1401,7 +1278,9 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                     .slots(panel_slots(car, panel))
                     .painted());
             }
-            // The full lining, and a light one (less of it, for less weight).
+            // The full lining, and a light one (less of it, for less weight) where a trim
+            // has it.
+            let light = factory.all || car.trims.iter().any(|spec| spec.light_deadening);
             for (part, title, share) in [
                 ("sound-deadening", "Sound deadening", 1.0),
                 (
@@ -1410,6 +1289,9 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                     LIGHT_DEADENING,
                 ),
             ] {
+                if share < 1.0 && !light {
+                    continue;
+                }
                 add(Def::new(
                     &format!("{id}.{part}"),
                     title,
@@ -1420,63 +1302,56 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 )
                 .on(&format!("{id}.sound-deadening")));
             }
-            // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider
-            // (or as the car's wide-track subframes need).
-            let wider = car.wide.map_or(ARCH_WIDER, |wide| wide.arches);
-            add(Def::new(
-                &format!("{id}.fender.wide"),
-                "Widebody fender",
-                Kind::Body(Panel::Fender),
-                Does::Arch { wider },
-                [1.1, 0.4, 0.75],
-                5.0,
-            )
-            .on(&format!("{id}.fender"))
-            .painted());
-            add(Def::new(
-                &format!("{id}.flares.rear"),
-                "Rear flares",
-                Kind::Flares,
-                Does::Arch { wider },
-                [1.0, 0.5, 0.6],
-                6.0,
-            )
-            .on(&format!("{id}.flares.rear"))
-            .painted());
-            // A bonnet with a cut-out for a Roots blower to stick through.
-            add(Def::new(
-                &format!("{id}.bonnet.cut-out"),
-                "Bonnet with a blower cut-out",
-                Kind::Body(Panel::Bonnet),
-                Does::Body(Aero {
-                    drag: 0.01,
-                    ..Aero::default()
-                }),
-                [1.2, 1.4, 0.12],
-                11.0,
-            )
-            .on(&format!("{id}.bonnet"))
-            .painted()
-            .provides(BONNET_CUT_OUT));
-            // A tall rear wing in the rear spoiler's place, its angle set at alignment shops.
-            add(Def::new(
-                &format!("{id}.wing"),
-                "Rear wing",
-                Kind::Body(Panel::RearSpoiler),
-                Does::Body(Aero {
-                    drag: 0.05,
-                    downforce: [0.0, 0.32],
-                    ground: 0.0,
-                    wing: true,
-                }),
-                [1.4, 0.45, 0.35],
-                6.0,
-            )
-            .on(&format!("{id}.rear-spoiler"))
-            .painted()
-            .knobs(wing_knobs()));
+            // Where a trim is wide: widebody fenders, and rear flares to weld on, with room
+            // for the tires its wide-track subframes need.
+            if let Some(wide) = car.wide {
+                add(Def::new(
+                    &format!("{id}.fender.wide"),
+                    "Widebody fender",
+                    Kind::Body(Panel::Fender),
+                    Does::Arch { wider: wide.arches },
+                    [1.1, 0.4, 0.75],
+                    5.0,
+                )
+                .on(&format!("{id}.fender"))
+                .painted());
+                add(Def::new(
+                    &format!("{id}.flares.rear"),
+                    "Rear flares",
+                    Kind::Flares,
+                    Does::Arch { wider: wide.arches },
+                    [1.0, 0.5, 0.6],
+                    6.0,
+                )
+                .on(&format!("{id}.flares.rear"))
+                .painted());
+            }
+            // A tall rear wing in the rear spoiler's place, its angle set at alignment shops,
+            // where a trim has it.
+            if car.trims.iter().any(|spec| spec.wing) {
+                add(Def::new(
+                    &format!("{id}.wing"),
+                    "Rear wing",
+                    Kind::Body(Panel::RearSpoiler),
+                    Does::Body(Aero {
+                        drag: 0.05,
+                        downforce: [0.0, 0.32],
+                        ground: 0.0,
+                        wing: true,
+                    }),
+                    [1.4, 0.45, 0.35],
+                    6.0,
+                )
+                .on(&format!("{id}.rear-spoiler"))
+                .painted()
+                .knobs(wing_knobs()));
+            }
         }
+        // The brakes its trims have.
         for &(part, title, mass, brake) in &car.brakes {
+            if !factory.all && !car.trims.iter().any(|spec| spec.brakes.contains(&part)) {
+                continue;
+            }
             let def = Def::new(
                 &format!("{id}.brake.{part}"),
                 title,
@@ -1502,6 +1377,10 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             // A formula car leaves the factory on race springs: no kits to fit, but its
             // ride height is set (the floor's downforce against it scraping).
             if layout.formula && kit > 0 {
+                continue;
+            }
+            // The kits its trims leave the factory on.
+            if !factory.all && !car.trims.iter().any(|spec| spec.suspension == kit) {
                 continue;
             }
             let s = slug(&suspension.name);
@@ -1544,7 +1423,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         16.0,
     ));
     // Steering knuckles, for any car: the standard one gives the chassis' lock and
-    // Ackermann; the modified one's steering arm is shorter (the tie rod's pickup nearer
+    // Ackermann; the modified one (the Harlow 5.0 Drift's) has a steering arm shorter (the tie rod's pickup nearer
     // the steering axis), so the same rack travel turns the wheel half as far again: more
     // lock for drifting, and a quicker ratio. Its arm also points straight back, as drift
     // knuckles' do, so the wheels steer parallel: no Ackermann (sliding, both front wheels
@@ -1572,9 +1451,8 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         3.5,
     ));
     // Suspension bushings, for any road car, the whole set: the factory's rubber gives as
-    // the chassis says (`Chassis::compliance_steer` and the rest); polyurethane ones give
-    // less than half as much (a typical figure for poly against rubber), so the car
-    // answers the wheel more sharply and understeers less. Their mass is in the arms'.
+    // the chassis says (`Chassis::compliance_steer` and the rest). Their mass is in the
+    // arms'.
     add(Def::new(
         "bushings.rubber",
         "Rubber bushings",
@@ -1583,15 +1461,8 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         [0.4, 0.3, 0.2],
         0.0,
     ));
-    add(Def::new(
-        "bushings.polyurethane",
-        "Polyurethane bushings",
-        Kind::Bushings,
-        Does::Bushings(POLYURETHANE),
-        [0.4, 0.3, 0.2],
-        0.0,
-    ));
-    // Camber and caster plates, for any road car's front: slotted top mounts in place of
+    // Camber and caster plates (the Harlow 5.0 Drift's), for a road car's front: slotted
+    // top mounts in place of
     // the rubber ones, as heavy (their mass is in the arms'). The camber goes further
     // than the kit's reach and the caster can be set (`plate_knobs`).
     add(Def::new(
@@ -1680,7 +1551,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             mass,
         ));
     }
-    // Horns (see `Horn`): any fits any road car's horn slot.
+    // Horns (see `Horn`), the kinds the cars come with: any fits any road car's horn slot.
     for (horn, name, size, mass) in [
         (Horn::Single, "Single-tone horn", [0.1, 0.1, 0.06], 0.4),
         (Horn::Dual, "Dual-tone horn", [0.22, 0.1, 0.06], 0.8),
@@ -1688,6 +1559,12 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         (Horn::Classic, "Classic horn", [0.18, 0.12, 0.12], 1.5),
         (Horn::Air, "Air horn", [0.5, 0.2, 0.15], 3.5),
     ] {
+        if !cars
+            .iter()
+            .any(|car| car.horn == horn && !car.layout.formula)
+        {
+            continue;
+        }
         add(Def::new(
             &format!("horn.{}", horn.slug()),
             name,
@@ -1753,7 +1630,13 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         [0.5, 0.5, 0.22],
         10.0,
     ));
+    // Tires of the compounds the trims have.
     for (c, compound) in catalogue.compounds.iter().enumerate() {
+        let fitted = (cars.iter().flat_map(|car| &car.trims))
+            .any(|spec| spec.wheels.iter().any(|wheel| wheel.compound == c));
+        if !fitted && !factory.all {
+            continue;
+        }
         add(Def::new(
             &format!("tire.{}", slug(&compound.name)),
             &format!("{} tire", compound.name),
@@ -1767,6 +1650,9 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         .knobs(tire_knobs()));
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
+        if !factory.fits_gearbox(g) {
+            continue;
+        }
         // Made for the chassis whose layout takes it (transverse, inline…). The formula
         // car's H-pattern box has an id of its own, not its name's: saved cars hold it,
         // and a definition whose id changes takes its item out of them (`saved.rs`), so
@@ -1793,13 +1679,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         if gearbox.transfer {
             slots.push(slot("Centre coupling", Kind::Centre, false));
         }
-        // An adapter plate on its face, if it may have one (`Catalogue::bolting`).
-        if gearbox.kind != GearboxKind::Transverse {
-            slots.push(by(
-                slot("Adapter plate", Kind::Adapter, false),
-                Trades::WORKSHOP | Trades::ENGINE,
-            ));
-        }
         // A transverse gearbox on its engine's bellhousing (it stays with its engine
         // family: they don't all turn the same way), the others on the shell.
         let mount = match gearbox.kind {
@@ -1807,16 +1686,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             kind => gearbox_mount(kind),
         };
         add(def.slots(slots).on(&mount));
-    }
-    for (a, adapter) in catalogue.adapters.iter().enumerate() {
-        add(Def::new(
-            &adapter.id,
-            &adapter.name,
-            Kind::Adapter,
-            Does::Adapter(a),
-            [0.45, 0.4, 0.05],
-            adapter.mass,
-        ));
     }
     add(Def::new(
         "final-drive",
@@ -1855,7 +1724,11 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             CENTRE_MASS,
         ));
     }
+    // The stock clutch (every trim's).
     for (k, clutch) in catalogue.clutches.iter().enumerate() {
+        if k > 0 && !factory.all {
+            continue;
+        }
         add(Def::new(
             &format!("clutch.{}", slug(&clutch.name)),
             &format!("{} clutch", clutch.name),
@@ -1866,7 +1739,11 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
         )
         .wears(Wear::Clutch));
     }
+    // The factory versions' ECUs.
     for (e, ecu) in catalogue.ecus.iter().enumerate() {
+        if ecu.factory.is_none() && !factory.all {
+            continue;
+        }
         // A carburettor (on its intake manifold, with the distributor) is bigger and
         // heavier than a box of electronics; its jets and advance are knobs.
         let def = if ecu.model.carburettor {
@@ -1977,16 +1854,16 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             }
             add(def);
         }
-        for def in insides(catalogue, family, &inside) {
-            add(def);
-        }
-        for def in blower(catalogue, family, &bolted) {
+        for def in insides(catalogue, &factory, family, &inside) {
             add(def);
         }
     }
     for (f, family) in catalogue.families.iter().enumerate() {
         let cylinders = family.versions.first().map_or(4, |v| v.block.cylinders) as f32;
         for (m, made) in family.manifolds.iter().enumerate() {
+            if !factory.fits_manifold(f, m) {
+                continue;
+            }
             // A turbo mount on each branch: a V's on each bank, an inline engine's in turn.
             let branches = made.mounts();
             let mounts = (0..branches).map(|branch| {
@@ -2033,8 +1910,10 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             if kind.mounted && p == 0 {
                 continue;
             }
-            // The blower manifolds and Roots blowers are made per family (`blower`).
-            if (s == INTAKE_MANIFOLD && p == BLOWER_MANIFOLD) || (s == ROOTS_BLOWER && p > 0) {
+            // What the factory fits, the sensors (universal), and "None" (standing for
+            // nothing, put in when a part comes off).
+            let sensor = [LAMBDA_SENSOR, KNOCK_SENSOR, EGT_PROBE].contains(&s);
+            if !factory.fits(s, p) && !sensor && part.name != "None" {
                 continue;
             }
             // The turbos and superchargers keep their parts' old ids (saved cars have
@@ -2067,7 +1946,13 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             )
             // The throttle body on the intake manifold, the air filter on the throttle body.
             .slots(match s {
-                // The injectors in the intake manifold's runners.
+                // The injectors in the intake manifold's runners; the blower manifold
+                // carries the Roots blower.
+                INTAKE_MANIFOLD if p == BLOWER_MANIFOLD => vec![
+                    bolted(THROTTLE_BODY),
+                    bolted(INJECTORS),
+                    bolted(ROOTS_BLOWER),
+                ],
                 INTAKE_MANIFOLD => vec![bolted(THROTTLE_BODY), bolted(INJECTORS)],
                 THROTTLE_BODY => vec![bolted(AIR_FILTER)],
                 // The clutch on the flywheel: it goes with the engine.
@@ -2076,12 +1961,6 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             });
             // "None": no supercharger, no intercooler, no catalyst.
             def.absent = part.name == "None";
-            // Intercoolers and radiators need room in the car's nose.
-            def.mounts = match s {
-                INTERCOOLER if !def.absent => room_mounts(s, p, INTERCOOLERS.len()),
-                RADIATOR => room_mounts(s, p + 1, RADIATORS.len()),
-                _ => def.mounts,
-            };
             // What wears in the engine sits on the part it's in.
             def.wear = match kind.name.as_str() {
                 _ if def.absent => None,
@@ -2598,4 +2477,69 @@ fn engines(catalogue: &Catalogue) -> Vec<Assembly> {
         }
     }
     engines
+}
+
+/// A part made for a test of what the game can do with parts the catalogue hasn't (it
+/// holds only the factory's): `id` called `name`, of `kind`, doing `does`, on `mount` (none:
+/// on any slot of its kind), weighing `mass`, its knobs `knobs`. Add it with
+/// `catalogue::with_parts`.
+#[cfg(test)]
+pub fn test_part(
+    id: &str,
+    name: &str,
+    kind: Kind,
+    does: Does,
+    mount: Option<&str>,
+    mass: f32,
+    knobs: Vec<Knob>,
+) -> PartDef {
+    let mut def = Def::new(id, name, kind, does, [0.3, 0.3, 0.3], mass).knobs(knobs);
+    if let Some(mount) = mount {
+        def = def.on(mount);
+    }
+    if matches!(kind, Kind::Body(_) | Kind::Flares) {
+        def = def.painted();
+    }
+    def.done()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::items::{Item, Kind};
+
+    /// The built-in catalogue is the factory's: every part is in a trim or a factory engine,
+    /// but engine mounts (for swaps between the factory engines), the universal sensors,
+    /// gauges and laptop, and what stands for nothing (put in when a part comes off).
+    #[test]
+    fn every_part_is_the_factorys() {
+        use super::super::parts::{EGT_PROBE, KNOCK_SENSOR};
+        use super::LAMBDA_SENSOR;
+        let catalogue = crate::catalogue::builtin();
+        let mut fitted = vec![false; catalogue.defs.len()];
+        fn walk(item: &Item, fitted: &mut [bool]) {
+            fitted[item.def] = true;
+            for part in item.slots.iter().flatten() {
+                walk(part, fitted);
+            }
+        }
+        for trim in &catalogue.trims {
+            walk(&trim.car, &mut fitted);
+        }
+        for assembly in &catalogue.assemblies {
+            walk(&assembly.item, &mut fitted);
+        }
+        let other: Vec<&str> = (catalogue.defs.iter().zip(&fitted))
+            .filter(|(def, fitted)| {
+                let universal = matches!(
+                    def.kind,
+                    Kind::EngineMounts
+                        | Kind::Gadget(_)
+                        | Kind::EnginePart(LAMBDA_SENSOR | KNOCK_SENSOR | EGT_PROBE)
+                );
+                !**fitted && !universal && !def.absent
+            })
+            .map(|(def, _)| def.id.as_str())
+            .collect();
+        assert!(other.is_empty(), "not the factory's: {other:?}");
+    }
 }

@@ -79,6 +79,8 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     use crate::shops::{Shop, ShopKind};
     let listener = LoopbackListener::default();
     let (file, mut server) = server_with_accounts(&listener, false);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     let shops = vec![
         Shop {
             kind: ShopKind::Garage,
@@ -397,6 +399,8 @@ fn players_trade_at_the_marketplace() {
     use crate::trade::{Offering, Origin, START_MONEY, Trade};
     let listener = LoopbackListener::default();
     let (file, mut server) = server_with_accounts(&listener, true);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     let shop = Shop {
         kind: ShopKind::Market,
         name: "Markt".into(),

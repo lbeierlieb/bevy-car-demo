@@ -2922,7 +2922,16 @@ pub mod tests_with_parts {
         change: impl FnOnce(&Catalogue, &mut Item),
         tweak: impl FnOnce(&mut CarBuild),
     ) -> CarSetup {
-        let stock = CarSetup::factory(0, 0);
+        changed_in(&crate::catalogue::builtin(), change, tweak)
+    }
+
+    /// `changed`, of `catalogue`'s stock 1.6.
+    pub fn changed_in(
+        catalogue: &crate::catalogue::Shared,
+        change: impl FnOnce(&Catalogue, &mut Item),
+        tweak: impl FnOnce(&mut CarBuild),
+    ) -> CarSetup {
+        let stock = CarSetup::factory_in(catalogue, 0, 0);
         let catalogue = stock.build.catalogue.clone();
         let mut car = stock.car.clone();
         change(&catalogue, &mut car);
@@ -2970,11 +2979,57 @@ pub mod tests_with_parts {
         car
     }
 
+    /// The built-in catalogue with aero parts for the 1.6 the factory doesn't fit (made for
+    /// the tests): a front lip and a diffuser working the ground (`vireo.front-lip`,
+    /// `vireo.diffuser`), and a tall rear wing set at alignment shops (`vireo.wing`).
+    pub fn with_aero() -> crate::catalogue::Shared {
+        use crate::catalogue::items::test_part;
+        use crate::items::{Aero, Does, Panel};
+        let aero = |drag, downforce, ground, wing| {
+            Does::Body(Aero {
+                drag,
+                downforce,
+                ground,
+                wing,
+            })
+        };
+        crate::catalogue::with_parts(vec![
+            test_part(
+                "vireo.front-lip",
+                "Front lip",
+                Kind::Body(Panel::FrontLip),
+                aero(0.01, [0.1, 0.0], 0.06, false),
+                Some("vireo.front-lip"),
+                2.0,
+                Vec::new(),
+            ),
+            test_part(
+                "vireo.diffuser",
+                "Diffuser",
+                Kind::Body(Panel::Diffuser),
+                aero(-0.006, [0.0, 0.08], 0.05, false),
+                Some("vireo.diffuser"),
+                3.0,
+                Vec::new(),
+            ),
+            test_part(
+                "vireo.wing",
+                "Rear wing",
+                Kind::Body(Panel::RearSpoiler),
+                aero(0.05, [0.0, 0.32], 0.0, true),
+                Some("vireo.rear-spoiler"),
+                6.0,
+                crate::items::wing_knobs(),
+            ),
+        ])
+    }
+
     #[test]
     fn the_ground_effect_grows_as_the_body_comes_nearer_the_ground() {
         let stock = CarSetup::factory(0, 0);
         assert_eq!(stock.downforce([0.03, 0.03]), [0.0, 0.0]);
-        let aero = changed(
+        let aero = changed_in(
+            &with_aero(),
             |catalogue, car| {
                 fit(catalogue, car, &["Front lip"], Some("vireo.front-lip"));
                 fit(catalogue, car, &["Diffuser"], Some("vireo.diffuser"));
@@ -2996,7 +3051,8 @@ pub mod tests_with_parts {
     #[test]
     fn lowered_springs_lower_the_body() {
         let track = |height: f32| {
-            changed(
+            changed_in(
+                &crate::catalogue::with_every_variant(),
                 |_, _| {},
                 |build| {
                     build.set_suspension(2);
@@ -3016,7 +3072,8 @@ pub mod tests_with_parts {
     fn a_steeper_wing_pushes_the_rear_down_at_speed() {
         let terrain = Terrain::flat();
         let rear_travel = |angle: f32| {
-            let setup = changed(
+            let setup = changed_in(
+                &with_aero(),
                 |catalogue, car| fit(catalogue, car, &["Roof spoiler"], Some("vireo.wing")),
                 |build| build.wing = angle,
             );
@@ -3034,7 +3091,8 @@ pub mod tests_with_parts {
         assert!(steep > flat + 0.002, "{flat} {steep}");
         // And it costs drag.
         let drag = |angle: f32| {
-            changed(
+            changed_in(
+                &with_aero(),
                 |catalogue, car| fit(catalogue, car, &["Roof spoiler"], Some("vireo.wing")),
                 |build| build.wing = angle,
             )

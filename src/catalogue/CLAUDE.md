@@ -72,7 +72,7 @@ The game is about tuning every aspect of a car.
   are per corner (the left one counts for per-axle values). Doors are parts. Gearboxes
   are worked on by car workshops, not the engine shop.
 - **Shops**: car workshops sell stock parts, fit any non-long-block part, new or
-  brought (aftermarket included), and do the rear-engine conversion. **Tuning shops only
+  brought. **Tuning shops only
   sell** ("You buy parts there (or win from events), go to the normal shop, they
   install"): a part bought goes into the trunk if it fits, else is held at the shop, or
   is shipped (free) to a parts-keeping shop the player picks. Tire shops do wheels and
@@ -94,6 +94,18 @@ The game is about tuning every aspect of a car.
 
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 
+- **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`):
+  what the trims and factory engines are built of, engine mounts for swaps between
+  factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts. The
+  lists parts are made from (the engine slots' parts, `Family::manifolds`, gearboxes,
+  clutches, suspension kits, compounds, `Catalogue::ecus` with the programmable ones)
+  stay whole as the engine model's and the simulation's data; only what the factory
+  fits is made a part (`Factory` in `catalogue/items.rs`; `every_part_is_the_factorys`
+  holds it). The physics of other hardware stays, so a part can come back as data:
+  tests build it on `catalogue::with_every_variant` (parts made for every entry of those
+  lists) or with parts made for them (`catalogue::items::test_part`,
+  `catalogue::with_parts`). The special fitting cases to come back are in the backlog.
+
 - `PartDef` is a definition, `Item` a part owned, `Trim` a stock car's tree,
   `items::Assembly` a factory engine as the trims have it. `SlotDef::required` refuses
   nothing: it says which empty slots a new part or trim gets filled (`assemble`) and
@@ -104,17 +116,17 @@ The game is about tuning every aspect of a car.
   Taking a part off takes what's on it. Mounts are made in `catalogue/items.rs`.
 - **Engines sit on subframes** (user's decision): every shell has a required front
   subframe with a slot for engine mounts. Mounts are made for every family that fits
-  the shell's bay or its engine subframe's (`front_defs`; named by `mounts_name`, by
-  family where families share a bellhousing pattern) and carry an engine of their
-  family. A swap to another family is new mounts with the engine on them.
+  the shell's bay (`front_defs`; named by `mounts_name`, by family where families share
+  a bellhousing pattern) and carry an engine of their family. A swap to another family is new mounts with the engine on them.
 - **The engine is the long block** (`Kind::LongBlock`, on the mounts). Its insides
   (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS`) are engine shop work. A **transverse
   gearbox is on its bellhousing**, so it stays with its family and comes out with the
   engine (user's decision). The exhaust from the catalyst back, cooling, the
   intercooler and the diverter valve are the car's (`CAR_SLOTS`). An inline gearbox or
   transaxle hangs on the shell's "Gearbox" slot and stays on an engine swap; whether it
-  bolts to the engine is `Catalogue::bolting` (the same pattern, or an adapter plate;
-  `items::drivetrain_misfit`).
+  bolts to the engine is `Catalogue::bolts` (the same bellhousing pattern;
+  `items::drivetrain_misfit`). So a family whose gearboxes are all transverse can't
+  drive lying along a car (`IMPOSSIBLE` in `every_swap_drives`).
 - **The engine's insides** (user's decisions: nested block → crankshaft → connecting
   rods → pistons, the long block staying the top item; rods made for their crank;
   pistons made for their engine): `insides` in `catalogue/items.rs`.
@@ -261,12 +273,12 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   fitted. `engine.k20s` comes without a gearbox (the Skerry's is on the shell).
 - **Every swap drives or is a known gap**: `fitting::tests::every_swap_drives` (a test
   per chassis; `every_chassis_is_here` keeps the list whole) swaps every factory engine
-  of every family a chassis has mounts for into its bays and checks it pulls away and
+  of every family a chassis has mounts for into its bay and checks it pulls away and
   that a Gerach shop sells every part. Pairs no gearbox makes drive are in
   `IMPOSSIBLE`, routes that stall pulling away in `STALLS`. A change that makes one
   drive or breaks another fails the test: update the lists (and the backlog).
-- Tests fit at a car workshop selling `*` (helpers `fitting::with_part`, `supercharged`,
-  `mid_engined`), standing for parts bought at a tuning shop and brought.
+- Tests fit at a car workshop selling `*` (helpers `fitting::with_part`, `supercharged`),
+  standing for parts bought at a tuning shop and brought.
 
 **Engine shop** (`ShopKind::Engine`):
 - Bores: `items::OVERSIZES`; a block's and its pistons' `variant` is the oversize step,
@@ -304,11 +316,13 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   car never read `Chassis::track`, which is what the body model and traffic are built
   on.
 - **Superchargers** (user's decision): the centrifugal one is universal, on the block's
-  slot (`catalogue::SUPERCHARGER_SLOT`; its ids stay `turbocharger.*`). The **Roots
-  blower replaces the intake**: each family has a blower manifold for the intake
-  manifold's slot, carrying the throttle body, the injectors and its blower's slot. So
-  a blower and a normal intake can't both be there, and the manifold without its blower
-  leaves the engine dead. Not in the maps' fingerprint (no bake). Read the reference's
+  slot (`catalogue::SUPERCHARGER_SLOT`; its ids stay `turbocharger.*`; the K20S's). The
+  **Roots blower replaces the intake**: the blower manifold (`catalogue::BLOWER_MANIFOLD`
+  in the intake manifold's slot) carries the throttle body, the injectors and the
+  blower's slot (`catalogue::ROOTS_BLOWER`). So a blower and a normal intake can't both
+  be there, and the manifold without its blower leaves the engine dead. No factory
+  engine has one, so the catalogue makes neither (tests: `sim/blown.rs`). Not in the
+  maps' fingerprint (no bake). Read the reference's
   "Superchargers" before changing how a kit is scaled.
 - **Forced induction's parts are separate** (user's decision: a turbo fitted is just a
   turbo; the intercooler and the diverter valve are fitted on their own): a factory
@@ -320,18 +334,17 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   absolutely (`parts::INTERCOOLERS`, `parts::RADIATORS`), and the car's: they stay on
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
   the manifold (`catalogue::EXHAUST`), so a trim's sport silencer leaves its engine the
-  factory's. **The nose limits their
-  size** (user's decision): `Chassis::nose`, through mounts (`room_mounts`), so a part
-  too big takes no slot and the shop doesn't list it. A trim's parts must fit its nose.
+  factory's.
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
   two parts for any car, no subframe arms or rack slot): `Does::Knuckle` with its lock
   and its factor on the Ackermann (the steering arm's angle); `CarSetup::max_steer` and
   `CarSetup::ackermann` are the chassis' times `items::knuckle_steering`'s. The modified
   ones steer parallel, as drift knuckles do. A mixed pair
   doesn't make a car, so the window fits them only as a pair. See "Handling".
-- **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): a Roots
-  blower needs `BONNET_CUT_OUT`, provided by the bonnet with a cut-out and by no bonnet
-  at all (user's decision).
+- **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): phasers
+  and switching cams need `OVERHEAD_CAMS`, a prop shaft `TUNNEL`. `BONNET_CUT_OUT` is
+  provided by no bonnet at all (user's decision), and nothing in the catalogue needs it
+  now.
 
 ### Trading (`trade.rs`, `net/trading.rs`, `dealers.rs`)
 
@@ -405,7 +418,8 @@ numbers are assumptions.
 
 User's decisions: removable on every road car (not the Skerry), to save weight; it
 changes what's heard in the cabin; a light one as well as the full one, the Shrike R
-leaving the factory with the light one (`TrimSpec::light_deadening`).
+leaving the factory with the light one (`TrimSpec::light_deadening`), made only where a
+trim has it.
 Its numbers are assumptions.
 - `Kind::Deadening`, `Does::Deadening` with its share of the full lining, made per
   chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`, `LIGHT_DEADENING`),
@@ -417,22 +431,21 @@ Its numbers are assumptions.
 - `CarBuild::deadening` (on the wire) is the share fitted: the cabin keeps `BARE` of the
   shell's `Chassis::insulation` without any, and that share of the rest (see "Inside
   and outside" in `src/audio/CLAUDE.md`).
-- Car workshops sell the full one, tuning shops the light one (the shops file).
+- Car workshops sell them (the shops file).
 
 ## Suspension bushings
 
 A part chosen by Claude: one set per road car, any car's
 (the Skerry's arms are on rod ends: no slot). Its numbers are assumptions.
 - `Kind::Bushings`, `Does::Bushings` with a factor on all the chassis' compliance (see
-  "Bushings" in "Cars"): `bushings.rubber` (1, every trim's), `bushings.polyurethane`
-  (`catalogue::items::POLYURETHANE`: less give, about 0.4 °/g less understeer at half
-  grip). `CarSetup` scales the chassis' figures by `items::bushing_give` (1 without
-  any: an empty slot gives as rubber).
+  "Bushings" in "Cars"): `bushings.rubber` (1, every trim's). `CarSetup` scales the
+  chassis' figures by `items::bushing_give` (1 without any: an empty slot gives as
+  rubber); `stiffer_bushings_give_less` holds it with a set made for the test.
 - In a required slot on the shell after the sound deadening, so trims and cars saved
   before it get rubber (`fill_new_slots`). Weighs nothing (in the arms' mass).
 - A slot of its own rather than a factor on the suspension kits: the kits are springs,
   dampers and camber, and bushings are bought and fitted on their own.
-- Car workshops sell both, tuning shops the polyurethane ones (the shops file).
+- Car workshops sell them (the shops file).
 
 ## Camber and caster plates
 
@@ -507,7 +520,8 @@ A programmable digital cluster is for later (the backlog).
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock
-ECU per factory version, and programmable ones. A stock ECU's tune is made from the
+ECU per factory version, and programmable ones, which are in the list but made as
+parts only for tests (`catalogue::with_every_variant`): no car can have one now. A stock ECU's tune is made from the
 baked maps of the factory build when the catalogue is built: the catalogue carries it,
 so the web client needn't bake.
 - **A locked ECU runs its tune on whatever engine**; the dyno shows no editor for it
@@ -527,7 +541,7 @@ so the web client needn't bake.
   protect the turbine (`EgtProtection`, see "Engine model").
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a
   carburettor and distributor, jets and advance set at the dyno, injection with a
-  programmable ECU at tuning shops): `EcuModel::carburettor`, for the versions in
+  programmable ECU): `EcuModel::carburettor`, for the versions in
   `CARBURETTED`. Its knobs (`items::carburettor_knobs`) are `Parts::carburettor`, sent
   as knob works like the cams. Its locked tune is the injected engine's calibration:
   only its idle speed and rev limit count, and a programmable ECU fitted in its place
@@ -540,8 +554,7 @@ their numbers are there and in the tests that hold them, not here.
 
 - **A built-in car is one constructor** in `catalogue/chassis.rs` (`vireo`, `harlow`,
   …) returning a `chassis::Car`: its `Chassis` and what `catalogue/items.rs` makes its
-  parts and trims from (`Layout`, horn, linkages, shaft ratings, whether an engine
-  subframe is made for it, brakes, trims). `catalogue/items.rs` matches on no car's
+  parts and trims from (`Layout`, horn, linkages, shaft ratings, brakes, trims). `catalogue/items.rs` matches on no car's
   name: it loops over `cars()`. A new car needs its constructor, a line in `cars()`
   (its place there is the chassis'), its body model (`catalogue/models.rs`), and what
   is checked per car: the fixtures, `every_swap_drives`, the shops file.
@@ -637,8 +650,6 @@ their numbers are there and in the tests that hold them, not here.
     brakes the rears with the fronts) spin them turning in off the gas and lifting or
     braking in fast bends, though their steady balance is the 3.6's.
     Held by `the_wide_shrikes_forgive_a_person_as_the_3_6_does` (see "Handling").
-- **The N gearbox takes a K-series four** through `adapter-plate.k-to-n` (user's
-  decision). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;
   a quick rack, `wheel_range`; a supercharged trim; the dog box sold at car workshops
   and tuning shops; no horn):
@@ -653,8 +664,7 @@ their numbers are there and in the tests that hold them, not here.
   - The rear wing's angle is `CarBuild::wing`; the front wing's lives only in the tree.
   - **Its aero balance sits behind its weight balance** (the rule for any winged car, see
     "Aero balance" in `src/sim/CLAUDE.md`): most of the downforce is the rear wing's and
-    the diffuser's rear share; the low-drag rear wing still keeps it behind with the
-    factory front wing.
+    the diffuser's rear share.
 
 ## The chassis shop
 
@@ -662,7 +672,8 @@ Shop kind `chassis` (`ShopKind::Chassis`): welds parts into the shell for good, 
 like any part and fitted only there. A welded slot (`SlotDef::welded`) takes a part
 once: it's never taken off, swapped, sold or carried again, and takes the car's paint
 (user's decision: no shell variants, so welded parts combine). Welded now: the floor
-tunnel on the chassis whose `Chassis::tunnel` is a kit, and rear flares.
+tunnel and rear flares, made where a trim has them (the Pipit 1.6 R4's, the wide
+Shrikes' flares).
 - **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
@@ -681,14 +692,14 @@ subframe (with a differential and drive shafts where it has a mount), the prop s
 tunnel), drive shafts, and an AWD gearbox's centre coupling; made per chassis by
 `rear_defs`.
 - A piece missing on the way to an axle leaves it undriven; a prop shaft with nothing
-  to turn it or nothing to drive turns nothing, and a car may drive no wheels. So a
-  conversion goes in any order. A new AWD gearbox comes without a coupling.
+  to turn it or nothing to drive turns nothing, and a car may drive no wheels. So the
+  pieces go on in any order. A new AWD gearbox comes without a coupling.
 - An inline gearbox has no differential slot: it's in the rear subframe.
 
 ## Drive shafts
 
 `Does::DriveShafts` and `Does::PropShaft` carry the torque each takes for good
-(`shaft_defs`; stock ratings in `Car::shafts`, with uprated and race ones).
+(`shaft_defs`; the stock ratings in `Car::shafts`, made where the factory fits them).
 `factory_cars_keep_their_shafts` holds that no factory car breaks its own.
 `Driveline::shafts` puts the ratings into `EngineSetup::shafts`. Wear is
 `Condition::shafts`: `Car::rebuilt` keeps it while it's the same part, `place` (R,
@@ -696,9 +707,9 @@ rescues) always, so a broken shaft stays broken until a workshop fits another.
 
 ## The rear-engine subframe
 
-A rear subframe with an engine bay (`Does::EngineSubframe`), for the cars whose
-`Car::engine_subframe` says so. It has slots for engine mounts (the front subframe's)
-and drive shafts; its bay is `rear_bay`.
+A rear subframe with an engine bay (`Does::EngineSubframe`) with slots for engine mounts
+(the front subframe's) and drive shafts. The physics and drawing stay, but the catalogue
+makes none now (it was a conversion for the hatchbacks: the backlog).
 - **Where the engine is**: `items::engine_subframe` (fitted, even empty),
   `items::powertrain` (the subframe if it holds the engine, else the car),
   `items::rear_engine`. `resolve`, `driveline`, `car::hung_masses` and `mechanicals`
@@ -706,7 +717,3 @@ and drive shafts; its bay is `rear_bay`.
 - Rules (`items::bay_problem`): one engine and one gearbox to a car, no rear bench with
   an engine subframe. Front drive shafts or a prop shaft left with the engine at the
   rear turn nothing.
-- **Fitting** (`fitting::convert`): an engine subframe in place of one without takes
-  the engine mounts (with engine and gearbox) off the front subframe and the front
-  drive shafts, and the rear bench comes off; the other way they go back. Only car
-  workshops do it; engine shops work on the engine in it.

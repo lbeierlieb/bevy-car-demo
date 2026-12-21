@@ -330,6 +330,8 @@ fn a_dyno_run_is_the_servers() {
     use crate::dyno::rollers::Stage;
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
+    // (Parts for hardware the factory doesn't fit.)
+    every_variant(&mut server);
     let shops = [
         (crate::shops::ShopKind::Car, Vec2::ZERO),
         (crate::shops::ShopKind::Dyno, Vec2::new(40.0, 0.0)),

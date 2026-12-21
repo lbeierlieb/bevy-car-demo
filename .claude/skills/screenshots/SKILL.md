@@ -125,9 +125,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   tools/dev/shot.sh out.png 60`; one car close up: `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`.
   From a driver's seat: the cockpit recipe (`recipes.md`, "Cars").
 - Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
-  `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
-  into the first slot of their kind (manifold first; fills every mount; a fender goes on
-  both sides, e.g. `corwin.fender.wide`; an engine whole by its assembly's id, after
+  `FIT="RearSpoiler"` (the catalogue's first part of that panel), `FITPAINT=0`;
+  `FITIDS="id,…"` puts parts by id into the first slot of their kind (manifold first;
+  fills every mount; a fender goes on both sides, e.g. `pipit.fender.wide`; an engine whole by its assembly's id, after
   the mounts for its family: `corwin.engine-mounts.h-series,engine.h50,ecu.h50`), as a
   shop does;
   a part put in comes empty, so list what goes on it after it (a manifold, then

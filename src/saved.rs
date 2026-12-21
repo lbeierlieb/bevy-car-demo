@@ -764,7 +764,16 @@ mod tests {
     use crate::terrain::Terrain;
 
     fn car(chassis: usize, option: usize) -> (CarSpec, Car) {
-        let setup = CarSetup::factory(chassis, option);
+        car_in(&crate::catalogue::builtin(), chassis, option)
+    }
+
+    /// `car` of `catalogue`'s.
+    fn car_in(
+        catalogue: &crate::catalogue::Shared,
+        chassis: usize,
+        option: usize,
+    ) -> (CarSpec, Car) {
+        let setup = CarSetup::factory_in(catalogue, chassis, option);
         let spec = CarSpec::of(&setup);
         let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         (spec, car)
@@ -773,12 +782,13 @@ mod tests {
     /// Every stock car, worn, comes back as it was.
     #[test]
     fn a_saved_car_reads_back_as_it_was() {
-        let catalogue = crate::catalogue::builtin();
+        // (With parts for hardware the factory doesn't fit: the programmable ECU.)
+        let catalogue = crate::catalogue::with_every_variant();
         for (chassis, made) in catalogue.chassis.iter().enumerate() {
             for (option, programmable) in
                 (0..made.engines.len()).flat_map(|o| [(o, false), (o, true)])
             {
-                let (mut spec, mut car) = car(chassis, option);
+                let (mut spec, mut car) = car_in(&catalogue, chassis, option);
                 // A programmable ECU with a tune of its own (a locked one runs its own maps),
                 // a painted bonnet, some wear and fuel burnt.
                 if programmable {
@@ -996,8 +1006,9 @@ mod tests {
     #[test]
     fn sound_deadening_is_filled_in_only_where_it_was_never_taken_out() {
         use crate::items::Kind;
-        let catalogue = crate::catalogue::builtin();
-        let (spec, car) = car(0, 0);
+        // (With the light deadening, which no trim of the Vireo's has.)
+        let catalogue = crate::catalogue::with_every_variant();
+        let (spec, car) = car_in(&catalogue, 0, 0);
         assert!(spec.car.find(&catalogue, Kind::Deadening).is_some());
         let text = write(&catalogue, &spec, &Condition::of(&car));
         let before: Vec<&str> = (text.lines())

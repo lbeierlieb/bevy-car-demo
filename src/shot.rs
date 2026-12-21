@@ -899,12 +899,11 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
             *item = Some(Item::new(catalogue, def, paint));
         }
     }
-    // FITIDS="vireo.wing,b.blower-manifold,b.roots-blower": parts by id, each into the first
-    // slot of its kind in the tree, taking over what was on the part it replaces (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
-    // moves the engine behind the seats) (WING="angle" sets a wing's); a turbo onto every mount of the
-    // first manifold with mounts (so the manifold goes first: FITIDS="r.manifolds.turbo,
-    // turbocharger.45-mm"); "knuckle.modified" into both front corners; a fender into both
-    // sides ("corwin.fender.wide").
+    // FITIDS="shrike.wing,t.manifold.turbo": parts by id, each into the first slot of its
+    // kind in the tree, taking over what was on the part it replaces (WING="angle" sets a
+    // wing's); a turbo onto every mount of the first manifold with mounts (so the manifold
+    // goes first: FITIDS="t.manifold.turbo,turbocharger.45-mm"); "knuckle.modified" into
+    // both front corners; a fender into both sides ("pipit.fender.wide").
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();
@@ -961,15 +960,6 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
         };
         if let (Ok(angle), Some(knob)) = (std::env::var("WING"), part.knobs.first_mut()) {
             *knob = angle.parse().unwrap();
-        }
-        // A rear subframe as a shop fits it (an engine subframe takes the engine along).
-        let top = car.def(catalogue).slots.iter().position(|slot| {
-            slot.kind == Kind::RearSubframe && part.def(catalogue).kind == Kind::RearSubframe
-        });
-        if let Some(at) = top {
-            crate::fitting::convert(catalogue, car, at, &mut part);
-            car.slots[at] = Some(part);
-            continue;
         }
         assert!(put(catalogue, car, &part), "no slot for {id}");
     }

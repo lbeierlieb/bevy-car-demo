@@ -50,8 +50,7 @@ must bake maps for a few seconds later).
 - The Harlow side on: `PARKED=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
   the game `CAR=5`.
 - The Corwin: `PARKED=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
-  `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`. Its widebody
-  pieces (any car's, where its model has them): `FITIDS="corwin.fender.wide,corwin.flares.rear"`.
+  `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
   The rear glass's frame from the driver's seat: the cockpit recipe with keys `cb` (looking
   back); the vent post `LOOK=35,-2`.
 - The Linnet: `PARKED=1 TRIM=8,0`, `CARCAM="-4.2,1.6,3.2"` (front three-quarter),
@@ -59,16 +58,6 @@ must bake maps for a few seconds later).
   CARCAM="-1.0,1.9,1.4,1.3"`; in the game `CAR=8`.
 - The K cars: `PARKED=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`.
-- A mid-engined car: `PARKED=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
-  shop does, the engine moving along); into the bay `UNFIT=Hatch
-  CARCAM="-1.4,2.5,-3.4,-1.0"`.
-- Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,b.blower-manifold,b.roots-blower,vireo.wing"
-  WING=12` with `PARKED=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
-- Manifolds: the R80 bay from behind (`PARKED=1 TRIM=1,0 UNFIT=Bonnet
-  FITIDS="r.manifolds.turbo,lambda-sensor.narrowband,turbocharger.45-mm" CARCAM="0.4,2.6,-1.6,1.0"`), from the
-  side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
-  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.45-mm"
-  CARCAM="0.5,2.5,0.1,1.3"`).
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
@@ -134,12 +123,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
 - The fitting window's first row is "Parts sold here" (the parts list: `Enter@210`
   after `Enter@200`; its first row the "Only what fits now" toggle, then the entries by
   group, sections not counted). The Linnet's list at the tuning shop: `TRIM=8,0
-  PLACE="-1950,-3160,150" TAPS="Enter@200;Enter@210"`, 230 frames. The fitting dialog
-  of a manifold swap with a turbo on: the start car with
-  `FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.45-mm"` at the tuning
-  shop, the list, then 33 downs (3 frames apart, from 216) onto "Stock cast 4-into-1
-  manifold" and Enter; the list's order: print `fit::parts_list` in a test (entries in
-  the tree's slot order, what fits now first in each group).
+  PLACE="-1950,-3160,150" TAPS="Enter@200;Enter@210"`, 230 frames. The list's order:
+  print `fit::parts_list` in a test (entries in the tree's slot order, what fits now
+  first in each group).
 - A tuning shop's dialog ("Buy it", "Where it goes" with the ship-to choice): the
   Linnet with K mounts on, the K20 (sixth in the list): `TRIM=8,0
   FITIDS="linnet.engine-mounts.k-series" PLACE="-1950,-3160,150"`, taps
@@ -163,6 +149,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   recipe, nothing in the game leaves a player without a car now (see "Without a car").
 
 ## ECU logs
+
+The catalogue has no programmable ECU now (see "Items" in `src/catalogue/CLAUDE.md`), so
+the recipes that fit one wait for it to come back as a part.
 
 Hooks (`src/shot.rs`, `logs`): `ECU="id@frame;id@frame"` fits parts by id, each into the
 first slot of its kind (an ECU, injectors, a knock sensor; the car `PLACE`d at a shop

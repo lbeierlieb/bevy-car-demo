@@ -153,34 +153,40 @@ fn without_a_gearbox_the_engine_revs_freely() {
     assert!(car.forward_speed().abs() < 0.1, "{}", car.forward_speed());
 }
 
-/// The roadster's gearbox with the K-to-R adapter plate on it doesn't bolt to its own V10
-/// (they bolt straight together): nothing's driven, the engine runs.
+/// An F-pattern gearbox (the Corwin's) in the roadster doesn't bolt to its V10: nothing's
+/// driven, the engine runs.
 #[test]
 fn a_gearbox_that_doesnt_bolt_drives_nothing() {
     let spec = changed("merrow.r80", |catalogue, car| {
-        fit(
-            catalogue,
-            car,
-            &["Adapter plate"],
-            Some("adapter-plate.k-to-r"),
+        let corwin = (catalogue.trims.iter())
+            .find(|trim| trim.id == "corwin.4-7")
+            .expect("the Corwin");
+        let gearbox = corwin
+            .car
+            .find(catalogue, crate::items::Kind::Gearbox)
+            .unwrap();
+        assert_eq!(
+            gearbox.def(catalogue).id,
+            "gearbox.4-speed-inline-f-pattern"
         );
+        *crate::items::find_mut(catalogue, car, crate::items::Kind::Gearbox).unwrap() =
+            gearbox.clone();
     });
     let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
     assert!(!line.driven);
-    assert!(line.problem.unwrap().contains("bolts straight"));
+    assert!(line.problem.unwrap().contains("doesn't bolt"));
     let (car, ran) = run(&spec, 0.0, false, 1.0, 1.5);
     assert!(ran && car.drivetrain.rpm > 4000.0, "{}", car.drivetrain.rpm);
     assert!(car.forward_speed().abs() < 0.1, "{}", car.forward_speed());
     assert!(car.stranded());
 }
 
-/// A prop shaft (in its welded tunnel) behind the front-drive gearbox turns nothing: the
-/// fronts drive the car, the rears roll.
+/// A prop shaft (the all-wheel-drive trim's, in the floor's tunnel) behind the front-drive
+/// gearbox turns nothing: the fronts drive the car, the rears roll.
 #[test]
 fn a_prop_shaft_without_a_transfer_leaves_the_rear_undriven() {
-    let spec = changed("tessel.2-0", |catalogue, car| {
-        fit(catalogue, car, &["Floor tunnel"], Some("tessel.tunnel"));
-        fit(catalogue, car, &["Prop shaft"], Some("tessel.prop-shaft"));
+    let spec = changed("bothy.2-4", |catalogue, car| {
+        fit(catalogue, car, &["Prop shaft"], Some("bothy.prop-shaft"));
     });
     let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
     assert!(line.driven && line.drive == Drive::Front);

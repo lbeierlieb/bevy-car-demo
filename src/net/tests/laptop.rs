@@ -7,8 +7,8 @@ use crate::spec::CarSpec;
 /// The start car with a programmable ECU (its tune the factory's on that model), and
 /// the laptop if `laptop`.
 fn programmable(laptop: bool) -> CarSpec {
-    let catalogue = crate::catalogue::builtin();
-    let mut spec = CarSpec::of(&CarSetup::factory(0, 0));
+    let catalogue = crate::catalogue::with_every_variant();
+    let mut spec = CarSpec::of(&CarSetup::factory_in(&catalogue, 0, 0));
     let place = (catalogue.ecus.iter())
         .position(|ecu| ecu.id == "ecu.programmable-4")
         .unwrap();
@@ -34,6 +34,8 @@ fn programmable(laptop: bool) -> CarSpec {
 fn anna_retunes(spec: CarSpec) -> (f32, f32, Option<String>) {
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
+    // (Parts for hardware the factory doesn't fit: the programmable ECU.)
+    every_variant(&mut server);
     let mut anna = player(&listener, "Anna", 0.0);
     run(&mut [&mut server, &mut anna], 60);
     let spec = Box::new(spec);
@@ -69,8 +71,8 @@ fn without_a_laptop_or_with_a_locked_ecu_the_server_says_no() {
     assert_eq!((ours, theirs), (limit, limit));
     assert_eq!(why.as_deref(), Some("There's no laptop in the car"));
     // The start car's stock ECU, with a laptop.
-    let catalogue = crate::catalogue::builtin();
-    let mut spec = CarSpec::of(&CarSetup::factory(0, 0));
+    let catalogue = crate::catalogue::with_every_variant();
+    let mut spec = CarSpec::of(&CarSetup::factory_in(&catalogue, 0, 0));
     let slots = spec.car.def(&catalogue).slots.clone();
     let laptop = (slots.iter())
         .position(|slot| slot.kind == Kind::Gadget(Gadget::Laptop))

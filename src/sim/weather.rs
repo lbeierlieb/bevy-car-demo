@@ -11,7 +11,7 @@ use crate::weather::{Climate, Kind, Source, Timeline};
 
 /// The hatch on `compound`, at its factory pressures.
 fn hatch(compound: usize) -> CarSetup {
-    let factory = CarSetup::factory(0, 0);
+    let factory = CarSetup::factory_in(&crate::catalogue::with_every_variant(), 0, 0);
     let build = factory.build.clone().on_compound(compound);
     CarSetup::new(build, factory.engine.parts, factory.engine.build)
 }

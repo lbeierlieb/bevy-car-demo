@@ -2,12 +2,10 @@
 //! checks that it holds together (every place it refers to is in it, every list that must
 //! have something does), so a car built from it can't index out of it.
 
-use super::{AdapterDef, Catalogue, Clutch, EcuDef, Paint, Suspension, TireCompound};
+use super::{Catalogue, Clutch, EcuDef, Paint, Suspension, TireCompound};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{
-    Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
-};
+use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::cluster::{Cluster, Dials, Look};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades,
@@ -80,10 +78,6 @@ fields!(RollBars {
     factory,
     rate
 });
-fields!(Nose {
-    intercoolers,
-    radiators
-});
 fields!(EngineBay {
     place as LongText,
     orientation,
@@ -135,13 +129,6 @@ fields!(Automatic {
     dual_clutch
 });
 fields!(Clutch { name as LongText, torque });
-fields!(AdapterDef {
-    id as LongText,
-    name as LongText,
-    gearbox as LongText,
-    engine as LongText,
-    mass,
-});
 fields!(Suspension {
     name as LongText,
     ride,
@@ -202,7 +189,6 @@ fields!(Chassis {
     tank,
     bay,
     tunnel,
-    nose,
     gearbox,
     final_drive,
     engines,
@@ -533,7 +519,6 @@ tagged!(Kind {
     18 => Manifold,
     19 => Turbo,
     20 => Head,
-    21 => Adapter,
     22 => RearSubframe,
     23 => PropShaft,
     24 => DriveShafts,
@@ -571,7 +556,6 @@ tagged!(Does {
     17 => Body(aero),
     18 => Manifold { family, manifold },
     19 => Head { family, head },
-    20 => Adapter(a),
     21 => RearSubframe { mount, linkage, wider: track_wider },
     22 => PropShaft { torque: non_negative },
     23 => DriveShafts { torque: non_negative },
@@ -835,7 +819,6 @@ impl Wire for Catalogue {
         self.slots.put(out);
         self.start.put(out);
         self.ecus.put(out);
-        self.adapters.put(out);
         self.defs.put(out);
         self.trims.put(out);
         self.assemblies.put(out);
@@ -853,7 +836,6 @@ impl Wire for Catalogue {
             r.get()?,
         );
         catalogue.ecus = r.get()?;
-        catalogue.adapters = r.get()?;
         catalogue.defs = r.get()?;
         catalogue.trims = r.get()?;
         catalogue.assemblies = r.get()?;
@@ -905,7 +887,6 @@ impl Catalogue {
             Does::Spring(k) | Does::Damper(k) => k < self.suspensions.len(),
             Does::Gearbox(g) => g < self.gearboxes.len(),
             Does::Clutch(k) => k < self.clutches.len(),
-            Does::Adapter(a) => a < self.adapters.len(),
             Does::EngineMounts { family } => family < self.families.len(),
             Does::Block { family, version } => {
                 (self.families.get(family)).is_some_and(|f| version < f.versions.len())

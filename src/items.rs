@@ -10,7 +10,7 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
-use crate::catalogue::{Bolting, Catalogue};
+use crate::catalogue::Catalogue;
 use crate::chassis::{
     BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, TOES,
 };
@@ -228,9 +228,6 @@ pub enum Kind {
     Manifold,
     /// A turbo, on one of a manifold's mounts.
     Turbo,
-    /// An adapter plate, on the face of a gearbox that isn't transverse: it bolts the
-    /// gearbox to an engine of another bellhousing pattern.
-    Adapter,
     /// The frame the rear suspension hangs on: plain, or with a mount for a differential
     /// (then with slots for it and the rear drive shafts).
     RearSubframe,
@@ -330,8 +327,6 @@ pub enum Does {
         family: usize,
         manifold: usize,
     },
-    /// The catalogue's adapter plate (by its place in `adapters`).
-    Adapter(usize),
     /// A rear subframe, with a mount for a differential or not.
     RearSubframe {
         mount: bool,
@@ -1350,28 +1345,10 @@ pub fn bores_mismatch(catalogue: &Catalogue, item: &Item) -> Option<String> {
     (item.slots.iter().flatten()).find_map(|part| bores_mismatch(catalogue, part))
 }
 
-/// Why a car's gearbox doesn't bolt to its engine (`drivetrain_misfit`), and what would
-/// make it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Misbolt {
-    pub why: String,
-    pub fix: Option<Fix>,
-}
-
-/// What makes a gearbox bolt to an engine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fix {
-    /// This adapter plate (in the catalogue's `adapters`) on the gearbox.
-    Fit(usize),
-    /// The adapter plate off: the two bolt straight together.
-    Remove,
-}
-
 /// Why `car`'s (a car's tree) gearbox doesn't bolt to its engine, if it doesn't (see
-/// `Catalogue::bolting`): another bellhousing pattern and no adapter plate for the two on
-/// the gearbox, or one that isn't needed. A car without an engine or gearbox has nothing
-/// to bolt.
-pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<Misbolt> {
+/// `Catalogue::bolts`): another bellhousing pattern. A car without an engine or gearbox
+/// has nothing to bolt.
+pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
     let car = powertrain(catalogue, car);
     let gearbox = car.find(catalogue, Kind::Gearbox)?;
     let Does::Gearbox(g) = gearbox.def(catalogue).does else {
@@ -1381,49 +1358,22 @@ pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<Misbolt> {
     let Does::Block { family, .. } = block.def(catalogue).does else {
         return None;
     };
-    let adapter = (gearbox.fitted(catalogue, Kind::Adapter).next()).and_then(|plate| {
-        match plate.def(catalogue).does {
-            Does::Adapter(a) => Some(a),
-            _ => None,
-        }
-    });
-    let (made, engine) = (&catalogue.gearboxes[g], &catalogue.families[family]);
-    let misbolt = |why: String, fix| Some(Misbolt { why, fix });
-    match (catalogue.bolting(g, family), adapter) {
-        (Bolting::Direct, None) => None,
-        (Bolting::Direct, Some(_)) => misbolt(
-            format!(
-                "The {} bolts straight to the {}: the adapter plate comes off",
-                made.name, engine.name
-            ),
-            Some(Fix::Remove),
-        ),
-        (Bolting::Adapter(a), Some(fitted)) if a == fitted => None,
-        (Bolting::Adapter(a), _) => misbolt(
-            format!(
-                "The {} bolts to the {} only through the {}",
-                made.name,
-                engine.name,
-                catalogue.adapters[a].name.to_lowercase()
-            ),
-            Some(Fix::Fit(a)),
-        ),
-        (Bolting::Never, _) => misbolt(
-            if made.kind == GearboxKind::Transverse {
-                format!(
-                    "The {} has a {} bellhousing and doesn't go on the {}: a transverse \
-                     gearbox stays with its engine family (they don't all turn the same way)",
-                    made.name, made.bellhousing, engine.name
-                )
-            } else {
-                format!(
-                    "The {} has a {} bellhousing, and no adapter plate bolts it to the {}",
-                    made.name, made.bellhousing, engine.name
-                )
-            },
-            None,
-        ),
+    if catalogue.bolts(g, family) {
+        return None;
     }
+    let (made, engine) = (&catalogue.gearboxes[g], &catalogue.families[family]);
+    Some(if made.kind == GearboxKind::Transverse {
+        format!(
+            "The {} has a {} bellhousing and doesn't go on the {}: a transverse gearbox \
+             stays with its engine family (they don't all turn the same way)",
+            made.name, made.bellhousing, engine.name
+        )
+    } else {
+        format!(
+            "The {} has a {} bellhousing and doesn't bolt to the {}",
+            made.name, made.bellhousing, engine.name
+        )
+    })
 }
 
 /// What a prop shaft needs (and a chassis whose floor has a tunnel, or a welded floor tunnel,
@@ -1513,7 +1463,7 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     {
         Some(format!("The {gearbox_name} has no differential"))
     } else {
-        drivetrain_misfit(catalogue, car).map(|misbolt| misbolt.why)
+        drivetrain_misfit(catalogue, car)
     };
     let finish = |mut line: Driveline| match stuck.clone() {
         Some(why) => nothing(line, why),
@@ -1873,12 +1823,12 @@ pub fn body_parts<'a>(
     out
 }
 
-/// What a Roots blower needs (and a bonnet with a cut-out provides, or no bonnet at all).
-pub const BONNET_CUT_OUT: &str = "bonnet with a cut-out";
-
 /// What cam phasers and a switching cam need (and a long block with its cams in the head
 /// provides).
 pub const OVERHEAD_CAMS: &str = "head with overhead cams";
+
+/// What a Roots blower needs (and a bonnet with a cut-out provides, or no bonnet at all).
+pub const BONNET_CUT_OUT: &str = "bonnet with a cut-out";
 
 /// A part of `car` (a car's tree) that needs what no part of it provides: the part's name
 /// and what it needs. A car without a bonnet has room for whatever sticks through one.
@@ -2545,12 +2495,19 @@ mod tests {
         assert!(base.engine.differentials[0] != lsd && sport.engine.differentials[0] == lsd);
         assert_eq!(sport.build.wheels[0].rim.diameter, 15);
         assert_eq!(sport.engine.parts.hardware().name, "B20 2.0 SOHC four");
-        // A shop's change keeps the steel rims steel.
+        // A shop's change keeps the steel rims steel (a clutch the factory doesn't fit:
+        // hardware the catalogue has no part for, made for the test).
+        let base = crate::car::CarSetup::factory_in(&crate::catalogue::with_every_variant(), 0, 0);
         let mut build = base.build.clone();
         build.clutch = 1;
         let parts = base.engine.parts.clone();
         let changed = base.changed(build, parts, base.engine.build.clone());
-        assert_eq!(rims(&changed.car), ["rim.steel"; 4]);
+        let catalogue = &changed.build.catalogue;
+        let rims: Vec<&str> = (changed.car.fitted(catalogue, Kind::Wheel))
+            .flat_map(|wheel| wheel.fitted(catalogue, Kind::Rim))
+            .map(|rim| rim.def(catalogue).id.as_str())
+            .collect();
+        assert_eq!(rims, ["rim.steel"; 4]);
     }
 
     #[test]
@@ -2653,7 +2610,7 @@ mod tests {
 
     #[test]
     fn changes_go_into_the_tree() {
-        let catalogue = builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let car = &catalogue.trims[0].car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
         build.clutch = 2;

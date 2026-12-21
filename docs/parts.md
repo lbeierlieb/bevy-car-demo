@@ -15,8 +15,9 @@ with options:
 
 ## How we get there
 
-1. **Reset the catalogue to the factory parts.** There are no saves anywhere, so it's a
-   plain reset with no migration.
+1. **Reset the catalogue to the factory parts** (built: "Items" in
+   `src/catalogue/CLAUDE.md`). There are no saves anywhere, so it's a plain reset with no
+   migration.
    - Kept: every factory trim with its own parts, engine swaps between factory engines,
      sensors and gauges (universal), and all physics capabilities. The code stays, so a
      part can come back later as data.

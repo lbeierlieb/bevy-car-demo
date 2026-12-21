@@ -6,7 +6,8 @@ Shots of real logs: the `screenshots` skill's `recipes.md` ("ECU logs"). The cha
 ## ECU logs
 
 A programmable ECU (`logs::can_log`: any `EcuModel` neither locked nor a carburettor)
-records every sensor and output `RATE` times a second.
+records every sensor and output `RATE` times a second. The catalogue has none now (see
+"Items" in `src/catalogue/CLAUDE.md`): its tests fit one on `catalogue::with_every_variant`.
 
 - **Limits** (user's decision): a log is at most `MOST_SECONDS` long (it stops there
   by itself and is kept), and an account keeps at most `MOST_LOGS`. Over

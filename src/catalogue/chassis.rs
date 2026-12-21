@@ -1,12 +1,10 @@
 //! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
 
 use super::items::{BrakeDef, Layout, TrimSpec, brake, scaled_brakes};
-use super::{AdapterDef, Clutch, Paint, Suspension};
+use super::{Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{
-    Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
-};
+use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::cluster::Dials;
 use crate::items::Horn;
 use crate::physics::drivetrain::{Automatic, SHAFTS};
@@ -470,27 +468,6 @@ fn k_gearbox(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
     }
 }
 
-/// The adapter plates: a K-series four in front of the Merrow's inline gearbox (R series)
-/// and the Linnet's (N series; the N gearbox's 200 N·m stays its limit, user's decision).
-pub fn adapters() -> Vec<AdapterDef> {
-    vec![
-        AdapterDef {
-            id: "adapter-plate.k-to-r".into(),
-            name: "Adapter plate, K-series engine to R-series gearbox".into(),
-            gearbox: "R-series".into(),
-            engine: "K-series".into(),
-            mass: 9.0,
-        },
-        AdapterDef {
-            id: "adapter-plate.k-to-n".into(),
-            name: "Adapter plate, K-series engine to N-series gearbox".into(),
-            gearbox: super::engines::N_BELLHOUSING.into(),
-            engine: "K-series".into(),
-            mass: 9.0,
-        },
-    ]
-}
-
 pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound: usize) -> Wheel {
     Wheel {
         rim: Rim {
@@ -530,15 +507,10 @@ pub(super) struct Car {
     /// conversion) like the front ones, the prop shaft as strong for the rear axle's
     /// torque before its final drive.
     pub(super) shafts: [f32; SHAFTS],
-    /// Whether an engine subframe is made for it (an aftermarket kit, like the real
-    /// mid-engine swaps of front-drive hatches): the hatches and the saloon. Not the
-    /// Bothy (its rear is the load floor under the tall tailgate, and it has all-wheel
-    /// drive for traction) nor the Merrow (two seats, its engine behind the front axle
-    /// already).
-    pub(super) engine_subframe: bool,
     /// The wide-track subframes made for it, if any (`Wide`).
     pub(super) wide: Option<Wide>,
-    /// Its brakes, the factory's and what shops sell for it (`<id>.brake.<part>`).
+    /// Its brakes (`<id>.brake.<part>`): those its trims have are made as parts (the others
+    /// are what the hot trims' brakes are worked out from, `scaled_brakes`).
     pub(super) brakes: Vec<BrakeDef>,
     /// Its stock cars, the first the one a factory car of the chassis is.
     pub(super) trims: Vec<TrimSpec>,
@@ -589,7 +561,7 @@ fn standard_cluster() -> ClusterDesign {
 
 /// Wide-track subframes made for a car (`<id>.front-subframe.wide`, with the factory's
 /// linkage, and `<id>.rear-subframe.wide`, with a mount for a differential), and the arches
-/// that make room for them: a hot trim's (`TrimSpec::wide`), sold for the others.
+/// that make room for them: a hot trim's (`TrimSpec::wide`).
 #[derive(Clone, Copy)]
 pub(super) struct Wide {
     /// How much wider than the chassis' they make the track, front and rear (m).
@@ -728,10 +700,6 @@ fn harlow() -> Car {
             header_room: 1.0,
         },
         tunnel: Tunnel::Factory,
-        nose: Nose {
-            intercoolers: 4,
-            radiators: 6,
-        },
         gearbox: gearbox("6-speed (inline, H/D pattern)"),
         final_drive: 3.55,
         engines: codes(&["D23T", "H50"]),
@@ -922,7 +890,6 @@ fn harlow() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [0.0, 3200.0, 1800.0],
-        engine_subframe: false,
         wide: None,
         // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
         // four pistons behind the V8's 19s.
@@ -1087,10 +1054,6 @@ fn corwin() -> Car {
             header_room: 0.9,
         },
         tunnel: Tunnel::Factory,
-        nose: Nose {
-            intercoolers: 4,
-            radiators: 6,
-        },
         gearbox: gearbox("4-speed (inline, F pattern)"),
         final_drive: 3.0,
         engines: codes(&["F47"]),
@@ -1226,7 +1189,6 @@ fn corwin() -> Car {
         cluster: corwin_cluster(),
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
         shafts: [0.0, 1900.0, 1250.0],
-        engine_subframe: false,
         wide: None,
         // The sixties car's: small solid discs in front, drums at the rear, behind 14"
         // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
@@ -1352,10 +1314,6 @@ fn bothy() -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Factory,
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 5,
-        },
         gearbox: gearbox("K 5-speed short (transverse)"),
         final_drive: 4.76,
         engines: codes(&["K24"]),
@@ -1479,7 +1437,6 @@ fn bothy() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Wishbone, Linkage::Arm],
         shafts: [2100.0, 2100.0, 1050.0],
-        engine_subframe: false,
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
         trims: vec![
@@ -1590,10 +1547,6 @@ fn aldine() -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 5,
-        },
         gearbox: gearbox("K 5-speed long (transverse)"),
         final_drive: 4.44,
         engines: codes(&["K20", "K24"]),
@@ -1714,7 +1667,6 @@ fn aldine() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [1800.0, 1800.0, 900.0],
-        engine_subframe: true,
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
         trims: vec![
@@ -1830,10 +1782,6 @@ fn tessel() -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 4,
-        },
         gearbox: gearbox("K 5-speed (transverse)"),
         final_drive: 4.29,
         engines: codes(&["K20", "K20R"]),
@@ -1947,7 +1895,6 @@ fn tessel() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [1850.0, 1850.0, 925.0],
-        engine_subframe: true,
         wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
         trims: vec![
@@ -2130,10 +2077,6 @@ fn vireo() -> Car {
             header_room: 1.15,
         },
         tunnel: Tunnel::Never,
-        nose: Nose {
-            intercoolers: 2,
-            radiators: 4,
-        },
         gearbox: 0,
         final_drive: 4.25,
         engines: codes(&["B16", "B20", "B16R"]),
@@ -2266,7 +2209,6 @@ fn vireo() -> Car {
         cluster: vireo_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
-        engine_subframe: true,
         wide: None,
         brakes: hatch_brakes(),
         trims: vec![
@@ -2397,10 +2339,6 @@ fn pipit() -> Car {
             header_room: 1.1,
         },
         tunnel: Tunnel::Kit,
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 4,
-        },
         gearbox: gearbox(PIPIT_GEARBOX),
         final_drive: 3.9,
         engines: codes(&["T15", "T16T"]),
@@ -2513,7 +2451,6 @@ fn pipit() -> Car {
         // wide-track subframe with its differential.
         linkages: [Linkage::Strut, Linkage::Arm],
         shafts: [1500.0, 1500.0, 750.0],
-        engine_subframe: true,
         // The 1.6 R4's: its track front and rear, and arches that take its 225s out
         // there.
         wide: Some(Wide {
@@ -2654,10 +2591,6 @@ fn shrike() -> Car {
         // Room along the floor for a prop shaft forward to the front axle (the TT's).
         tunnel: Tunnel::Factory,
         // The radiators and intercoolers in the nose, piped from the engine at the rear.
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 5,
-        },
         gearbox: gearbox(SHRIKE_DCT),
         final_drive: 3.3,
         engines: codes(&["S36", "S40", "S37T"]),
@@ -2899,7 +2832,6 @@ fn shrike() -> Car {
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [5800.0, 7600.0, 4800.0],
-        engine_subframe: false,
         wide: Some(Wide {
             track: [0.02, 0.05],
             rear: Linkage::Wishbone,
@@ -3064,17 +2996,13 @@ fn merrow() -> Car {
             orientation: Orientation::Longitudinal,
             length: 0.98,
             width: 0.92,
-            // Room for a twin-cam four's head too (a K through an adapter plate).
+            // Room for a twin-cam four's head too.
             height: 0.7,
             engine_at: 0.42,
             gearbox_at: 1.25,
             header_room: 0.8,
         },
         tunnel: Tunnel::Factory,
-        nose: Nose {
-            intercoolers: 4,
-            radiators: 8,
-        },
         gearbox: 2,
         final_drive: 3.07,
         engines: codes(&["R80"]),
@@ -3163,7 +3091,6 @@ fn merrow() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 2600.0, 1700.0],
-        engine_subframe: false,
         wide: None,
         // A heavy, fast car's: big vented discs all round, behind 17" wheels.
         brakes: vec![
@@ -3283,10 +3210,6 @@ fn skerry() -> Car {
             header_room: 1.0,
         },
         tunnel: Tunnel::Never,
-        nose: Nose {
-            intercoolers: 3,
-            radiators: 4,
-        },
         gearbox: gearbox("K 6-speed close-ratio (transaxle)"),
         // The K20R's limit in sixth past where the drag stops it.
         final_drive: 3.6,
@@ -3399,7 +3322,6 @@ fn skerry() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [2000.0, 2000.0, 1000.0],
-        engine_subframe: false,
         wide: None,
         // The formula car's: vented discs all round behind 13" wheels, light and
         // strong, made for the grip the wings give at speed.
@@ -3503,10 +3425,6 @@ fn linnet() -> Car {
             header_room: 0.96,
         },
         tunnel: Tunnel::Factory,
-        nose: Nose {
-            intercoolers: 1,
-            radiators: 3,
-        },
         gearbox: gearbox("5-speed (inline, N pattern)"),
         final_drive: 4.3,
         engines: codes(&["N16"]),
@@ -3591,7 +3509,6 @@ fn linnet() -> Car {
         cluster: standard_cluster(),
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 1400.0, 700.0],
-        engine_subframe: false,
         wide: None,
         // The small roadster's: vented discs in front and solid ones at the rear behind
         // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
@@ -3641,7 +3558,7 @@ fn area(along: [u8; 2], across: [u8; 2], floor: u8, ceiling: u8, seat: Option<&s
 
 #[cfg(test)]
 mod tests {
-    use crate::catalogue::{Bolting, DEFAULT_CHASSIS, builtin};
+    use crate::catalogue::{DEFAULT_CHASSIS, builtin};
     use crate::chassis::{CarBuild, Misfit};
     use crate::physics::engine::maps::EngineMaps;
     use crate::physics::engine::parts::Parts;
@@ -3670,14 +3587,11 @@ mod tests {
                 assert!(TireSize::all().any(|tire| tire == wheel.tire));
             }
             for (option, code) in made.engines.iter().enumerate() {
-                // The factory's engines fit without a swap subframe or an adapter, with
+                // The factory's engines fit without a swap subframe, with
                 // their own exhaust manifold: their maps come baked with the game.
                 let fit = made.fit(&catalogue, family(code)).expect("it fits");
                 assert!(!fit.swap);
-                assert_eq!(
-                    catalogue.bolting(made.gearbox, family(code)),
-                    Bolting::Direct
-                );
+                assert!(catalogue.bolts(made.gearbox, family(code)));
                 let parts = build.factory_engine(option);
                 let hardware = parts.hardware();
                 let free = Parts::factory(code).unwrap().hardware();
@@ -3868,8 +3782,7 @@ mod tests {
             ]
         );
         // The B gearboxes bolt to the B series only, the K ones to the K series only, the
-        // T ones to the T series only: transverse gearboxes never cross families, and no
-        // adapter plate is made for them.
+        // T ones to the T series only: transverse gearboxes never cross families.
         let (b, k, t) = (family("B16"), family("K20"), family("T15"));
         for gearbox in catalogue.gearboxes_for(hatch) {
             let own = match catalogue.gearboxes[gearbox].bellhousing.as_str() {
@@ -3878,51 +3791,29 @@ mod tests {
                 _ => k,
             };
             for family in [b, k, t] {
-                let bolts = if family == own {
-                    Bolting::Direct
-                } else {
-                    Bolting::Never
-                };
-                assert_eq!(catalogue.bolting(gearbox, family), bolts);
+                assert_eq!(catalogue.bolts(gearbox, family), family == own);
             }
         }
-        // The roadster's inline gearbox takes the K series through an adapter plate, the
-        // B series not at all.
+        // The roadster's inline gearbox takes the R series only.
         let roadster = &catalogue.chassis[catalogue.find_chassis("Merrow").unwrap()];
-        let Bolting::Adapter(plate) = catalogue.bolting(roadster.gearbox, k) else {
-            panic!("an adapter plate for a K in the roadster");
-        };
-        assert_eq!(catalogue.adapters[plate].id, "adapter-plate.k-to-r");
-        assert_eq!(catalogue.bolting(roadster.gearbox, b), Bolting::Never);
-        assert_eq!(
-            catalogue.bolting(roadster.gearbox, family("R80")),
-            Bolting::Direct
-        );
-        // The Linnet's takes it through a plate of its own.
+        assert!(!catalogue.bolts(roadster.gearbox, k));
+        assert!(!catalogue.bolts(roadster.gearbox, b));
+        assert!(catalogue.bolts(roadster.gearbox, family("R80")));
+        // The Linnet's takes no K or B.
         let linnet = &catalogue.chassis[catalogue.find_chassis("Linnet").unwrap()];
-        let Bolting::Adapter(plate) = catalogue.bolting(linnet.gearbox, k) else {
-            panic!("an adapter plate for a K in the Linnet");
-        };
-        assert_eq!(catalogue.adapters[plate].id, "adapter-plate.k-to-n");
-        assert_eq!(catalogue.bolting(linnet.gearbox, b), Bolting::Never);
+        assert!(!catalogue.bolts(linnet.gearbox, k));
+        assert!(!catalogue.bolts(linnet.gearbox, b));
         // The D and H series share their inline gearbox: it bolts straight to both, to no
-        // other family, and they to no other gearbox (no adapter plates for them yet).
+        // other family, and they to no other gearbox.
         let h_d = (catalogue.gearboxes.iter())
             .position(|g| g.name == "6-speed (inline, H/D pattern)")
             .expect("the D and H series' gearbox");
         for code in ["D23T", "H50"] {
-            assert_eq!(catalogue.bolting(h_d, family(code)), Bolting::Direct);
-            assert_eq!(
-                catalogue.bolting(roadster.gearbox, family(code)),
-                Bolting::Never
-            );
+            assert!(catalogue.bolts(h_d, family(code)));
+            assert!(!catalogue.bolts(roadster.gearbox, family(code)));
         }
         for code in ["B16", "K20", "R80"] {
-            assert_eq!(
-                catalogue.bolting(h_d, family(code)),
-                Bolting::Never,
-                "{code}"
-            );
+            assert!(!catalogue.bolts(h_d, family(code)), "{code}");
         }
     }
 
@@ -4015,7 +3906,7 @@ mod tests {
 #[cfg(test)]
 mod k_cars {
     use crate::car::CarSetup;
-    use crate::catalogue::{Bolting, builtin};
+    use crate::catalogue::builtin;
     use crate::physics::drivetrain::{Differential, Drive};
 
     /// A K-series trim as the plan has it: chassis, factory engine, full mass (kg), share
@@ -4115,10 +4006,7 @@ mod k_cars {
             assert_eq!(setup.build.wheels[0].tire.label(), plan.tire, "{name}");
             assert_eq!(setup.engine.drive, Drive::Front, "{name}");
             let family = catalogue.find_engine(plan.engine).unwrap().0;
-            assert_eq!(
-                catalogue.bolting(setup.build.gearbox, family),
-                Bolting::Direct
-            );
+            assert!(catalogue.bolts(setup.build.gearbox, family));
             // The K family's gearbox and its long tubes fit beside it.
             let fit = made.fit(&catalogue, family).expect("a K fits");
             assert!(!fit.swap && fit.header_room >= 0.96, "{name}: {fit:?}");
@@ -4132,7 +4020,7 @@ mod k_cars {
 #[cfg(test)]
 mod harlow {
     use crate::car::CarSetup;
-    use crate::catalogue::{Bolting, builtin};
+    use crate::catalogue::builtin;
     use crate::chassis::GearboxKind;
     use crate::physics::drivetrain::{Differential, Drive};
 
@@ -4205,10 +4093,7 @@ mod harlow {
             let labels = setup.build.wheels.map(|w| w.tire.label());
             assert_eq!(labels, tires.map(String::from), "{trim}");
             let family = catalogue.find_engine(engine).unwrap().0;
-            assert_eq!(
-                catalogue.bolting(setup.build.gearbox, family),
-                Bolting::Direct
-            );
+            assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its own engines without a swap, their long-tube headers uncapped (the D's
             // 900 mm, the H's 800).
             let fit = made.fit(&catalogue, family).expect("it fits");
@@ -4223,7 +4108,7 @@ mod harlow {
 #[cfg(test)]
 mod corwin {
     use crate::car::CarSetup;
-    use crate::catalogue::{Bolting, builtin};
+    use crate::catalogue::builtin;
     use crate::chassis::GearboxKind;
     use crate::physics::drivetrain::{Differential, Drive};
     use crate::physics::suspension::Linkage;
@@ -4288,10 +4173,7 @@ mod corwin {
             assert_eq!(setup.axle(false).geometry.linkage, Linkage::LiveAxle);
             assert_eq!(setup.axle(false).roll_bar, 0.0, "{trim}");
             let family = catalogue.find_engine("F47").unwrap().0;
-            assert_eq!(
-                catalogue.bolting(setup.build.gearbox, family),
-                Bolting::Direct
-            );
+            assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its tube headers uncapped (760 mm).
             let fit = made.fit(&catalogue, family).expect("it fits");
             assert!(!fit.swap && fit.header_room >= 0.76, "{trim}: {fit:?}");
@@ -4308,7 +4190,7 @@ mod corwin {
 #[cfg(test)]
 mod linnet {
     use crate::car::CarSetup;
-    use crate::catalogue::{Bolting, builtin};
+    use crate::catalogue::builtin;
     use crate::chassis::GearboxKind;
     use crate::physics::drivetrain::{Differential, Drive};
     use crate::physics::tire::STREET;
@@ -4348,10 +4230,7 @@ mod linnet {
         assert_eq!(labels, ["185/60 R14"; 2].map(String::from));
         assert!(setup.build.wheels.iter().all(|w| w.compound == STREET));
         let family = catalogue.find_engine("N16").unwrap().0;
-        assert_eq!(
-            catalogue.bolting(setup.build.gearbox, family),
-            Bolting::Direct
-        );
+        assert!(catalogue.bolts(setup.build.gearbox, family));
         // Its long tubes uncapped (960 mm).
         let fit = made.fit(&catalogue, family).expect("it fits");
         assert!(!fit.swap && fit.header_room >= 0.96, "{fit:?}");
@@ -4364,7 +4243,7 @@ mod linnet {
 #[cfg(test)]
 mod pipit {
     use crate::car::CarSetup;
-    use crate::catalogue::{Bolting, builtin};
+    use crate::catalogue::builtin;
     use crate::items::{Does, Kind};
     use crate::physics::drivetrain::{Differential, Drive};
     use crate::physics::suspension::Linkage;
@@ -4457,10 +4336,7 @@ mod pipit {
         assert!(hot.brake_torque > 1.1 * base.brake_torque);
         for (setup, code) in [(&base, "T15"), (&hot, "T16T")] {
             let family = catalogue.find_engine(code).unwrap().0;
-            assert_eq!(
-                catalogue.bolting(setup.build.gearbox, family),
-                Bolting::Direct
-            );
+            assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its long tubes uncapped (900 mm).
             let fit = made.fit(&catalogue, family).expect("it fits");
             assert!(!fit.swap && fit.header_room >= 0.9, "{fit:?}");
