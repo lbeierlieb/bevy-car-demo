@@ -337,6 +337,15 @@ with options:
 - **Factory ECUs can be flashed** at a tuning shop: the same box with new maps, within
   its own features; it gains no new ones. Changing the tune on the road needs an
   aftermarket ECU and the laptop.
+- **Intake pressure sensors (MAP, user)** are parts with a range, for example 1 bar
+  absolute on naturally aspirated engines, and 2.5, 3 or 4 bar on boosted ones.
+  - The ECU fuels by the pressure it reads. Above the range, the reading sticks at its
+    top, so the ECU fuels for less air than there is, and the engine runs lean, risking
+    knock and damage. More boost needs a sensor that reads higher.
+  - After a sensor swap, the ECU must be told its range: a flash on a factory ECU,
+    within its table limits, or a setting on an aftermarket one. A sensor the ECU isn't
+    told of reads wrong everywhere.
+  - The ECU's maps must also reach that pressure, which is one of its table limits.
 - **Electronic boost control:**
   - a solenoid part, driven by an ECU that has the feature;
   - it raises boost above the wastegate spring's, by rpm and gear;
