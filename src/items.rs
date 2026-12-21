@@ -283,7 +283,7 @@ pub enum Does {
     Body(Aero),
     /// A wheel: holds a rim and a tire.
     Wheel,
-    /// A rim in any of the sizes there are (`Rim::all`, the item's `variant`).
+    /// A rim, in the sizes its variants are.
     Rim,
     /// A tire of the catalogue's compound (by its place), in the sizes its variants are.
     Tire(usize),
@@ -460,9 +460,8 @@ impl CornerParts<'_> {
         if front && self.knuckle.is_none() {
             return Rolls::Nothing;
         }
-        let Some(rim) =
-            (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| Rim::all().nth(rim.variant))
-        else {
+        let rim = wheel.fitted(catalogue, Kind::Rim).next();
+        let Some(rim) = rim.and_then(|rim| rim.rim(catalogue)) else {
             return Rolls::Nothing;
         };
         match wheel.fitted(catalogue, Kind::Tire).next() {
@@ -476,8 +475,7 @@ impl CornerParts<'_> {
         let Some(wheel) = self.wheel else {
             return (None, None);
         };
-        let rim =
-            (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| Rim::all().nth(rim.variant));
+        let rim = (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| rim.rim(catalogue));
         let tire =
             (wheel.fitted(catalogue, Kind::Tire).next()).and_then(|tire| tire.tire(catalogue));
         (rim, tire)
@@ -787,6 +785,7 @@ pub struct Variant {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Size {
     Tire(TireSize),
+    Rim(Rim),
 }
 
 /// A stock car: a chassis as the factory builds it, the showrooms' wares.
@@ -844,17 +843,25 @@ pub const CORNERS: [&str; 4] = ["front left", "front right", "rear left", "rear 
 impl PartDef {
     /// The sizes it comes in, with their places, if it's a tire.
     pub fn tires(&self) -> impl Iterator<Item = (usize, TireSize)> {
-        (self.variants.iter().enumerate()).map(|(at, variant)| {
-            let Size::Tire(size) = variant.size;
-            (at, size)
+        (self.variants.iter().enumerate()).filter_map(|(at, variant)| match variant.size {
+            Size::Tire(size) => Some((at, size)),
+            _ => None,
         })
     }
 
-    /// The place among its variants of the tire of `size`, if it comes in it.
-    pub fn tire_variant(&self, size: TireSize) -> Option<usize> {
-        self.tires()
-            .find(|(_, tire)| *tire == size)
-            .map(|(at, _)| at)
+    /// The sizes it comes in, with their places, if it's a rim.
+    pub fn rims(&self) -> impl Iterator<Item = (usize, Rim)> {
+        (self.variants.iter().enumerate()).filter_map(|(at, variant)| match variant.size {
+            Size::Rim(size) => Some((at, size)),
+            _ => None,
+        })
+    }
+
+    /// The place among its variants of the one of `size`, if it comes in it.
+    pub fn variant_of(&self, size: Size) -> Option<usize> {
+        self.variants
+            .iter()
+            .position(|variant| variant.size == size)
     }
 
     /// What `variant` of it weighs (kg): its own mass, else the part's.
@@ -869,12 +876,10 @@ impl PartDef {
             return OVERSIZES.len();
         }
         match self.does {
-            Does::Rim => Rim::all().count(),
-            Does::Tire(_) => self.variants.len(),
             Does::AntiRollBar(axle) => {
                 chassis.map_or(0, |c| catalogue.chassis[c].bars[axle].sizes.len())
             }
-            _ => 1,
+            _ => self.variants.len().max(1),
         }
     }
 
@@ -948,10 +953,26 @@ impl Item {
         self.def(catalogue).mass_of(self.variant)
     }
 
+    /// What its size is, if it comes in sizes.
+    pub fn size(&self, catalogue: &Catalogue) -> Option<Size> {
+        let variant = self.def(catalogue).variants.get(self.variant)?;
+        Some(variant.size)
+    }
+
     /// Its size, if it's a tire.
     pub fn tire(&self, catalogue: &Catalogue) -> Option<TireSize> {
-        let mut tires = self.def(catalogue).tires();
-        tires.nth(self.variant).map(|(_, size)| size)
+        match self.size(catalogue)? {
+            Size::Tire(size) => Some(size),
+            _ => None,
+        }
+    }
+
+    /// Its size, if it's a rim.
+    pub fn rim(&self, catalogue: &Catalogue) -> Option<Rim> {
+        match self.size(catalogue)? {
+            Size::Rim(size) => Some(size),
+            _ => None,
+        }
     }
 
     /// The parts in the slots of `kind`, in order (empty slots skipped).
@@ -1039,9 +1060,7 @@ impl Item {
                     return Err(Unfit("not a tire".into()));
                 };
                 build.wheels[axle] = Wheel {
-                    rim: Rim::all()
-                        .nth(rim.variant)
-                        .ok_or(Unfit("no such rim".into()))?,
+                    rim: (rim.rim(catalogue)).ok_or(Unfit("no such rim".into()))?,
                     tire: (tire.tire(catalogue)).ok_or(Unfit("no such tire".into()))?,
                     compound,
                 };
@@ -2168,14 +2187,16 @@ impl Settle<'_> {
         match kind {
             Kind::Rim => {
                 let rim = build.wheels[self.wheel()].rim;
-                item.variant =
-                    (Rim::all().position(|r| r == rim)).ok_or(Unfit("no such rim".into()))?;
+                let def = item.def(catalogue);
+                item.variant = (def.variant_of(Size::Rim(rim))).ok_or_else(|| {
+                    Unfit(format!("the {} isn't made in {}", def.name, rim.label()))
+                })?;
             }
             Kind::Tire => {
                 let wheel = self.wheel();
                 let size = build.wheels[wheel].tire;
                 let def = item.def(catalogue);
-                item.variant = (def.tire_variant(size)).ok_or_else(|| {
+                item.variant = (def.variant_of(Size::Tire(size))).ok_or_else(|| {
                     Unfit(format!("the {} isn't made in {}", def.name, size.label()))
                 })?;
                 if let Some(pressure) = item.knobs.first_mut() {

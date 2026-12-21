@@ -32,9 +32,8 @@ with options:
    - First the fixtures print ids instead of places in lists, so a reorder shows as none
      (built).
    - Then the format, loader, makers and interfaces, with one kind of part as the proof
-     (built: the tires, in `catalogue/tire/`; "The catalogue's files" in
-     `src/catalogue/CLAUDE.md`).
-   - Then the other factory parts. The engines' parts become absolute values here, with
+     (built: the tires; "The catalogue's files" in `src/catalogue/CLAUDE.md`).
+   - Then the other factory parts, a kind at a time (in files so far: tires, rims). The engines' parts become absolute values here, with
      the resolved engine the same to the bit.
 3. **The catalogue viewer,** browsing only; what fits where comes with step 4.
 4. **Geometry and fit:** connection points, collision shapes, the check and its view in

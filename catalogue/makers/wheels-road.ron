@@ -1,0 +1,5 @@
+// Wheels, steel and cast.
+(
+    name: "Pellingrave",
+    kinds: [Supplier, Aftermarket],
+)

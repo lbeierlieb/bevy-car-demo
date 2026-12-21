@@ -39,7 +39,6 @@ use crate::physics::engine::ecu::Ecu;
 use crate::physics::fuel::Fuel;
 use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
-use crate::wheels::Rim;
 
 /// The format's version.
 const VERSION: u32 = 5;
@@ -623,27 +622,16 @@ fn fill_slots_in(
     }
 }
 
-/// What a size is saved as: a variant's name, a rim's label (their lists may grow), else
-/// its place.
+/// What a size is saved as: a variant's name, else its place in a list of the code's.
 fn variant_text(def: &crate::items::PartDef, variant: usize) -> String {
-    if let Some(variant) = def.variants.get(variant) {
-        return variant.name.clone();
-    }
-    match def.does {
-        Does::Rim => Rim::all().nth(variant).map(|rim| rim.label()),
-        _ => None,
-    }
-    .unwrap_or_else(|| variant.to_string())
+    (def.variants.get(variant)).map_or_else(|| variant.to_string(), |made| made.name.clone())
 }
 
 fn variant_of(def: &crate::items::PartDef, text: &str) -> Option<usize> {
     if !def.variants.is_empty() {
         return def.variants.iter().position(|variant| variant.name == text);
     }
-    match def.does {
-        Does::Rim => Rim::all().position(|rim| rim.label() == text),
-        _ => text.parse().ok(),
-    }
+    text.parse().ok()
 }
 
 fn write_item(catalogue: &Catalogue, item: &Item, depth: usize, slot: &str, text: &mut String) {

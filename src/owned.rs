@@ -205,15 +205,12 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
 pub fn name(catalogue: &Catalogue, item: &Item) -> String {
     let def = item.def(catalogue);
     match def.does {
-        crate::items::Does::Rim => crate::wheels::Rim::all()
-            .nth(item.variant)
-            .map_or(def.name.clone(), |rim| {
-                format!("{} {}", def.name, rim.label())
-            }),
-        crate::items::Does::Tire(_) => match def.variants.get(item.variant) {
-            Some(variant) => format!("{} {}", def.name, variant.name),
-            None => def.name.clone(),
-        },
+        crate::items::Does::Rim | crate::items::Does::Tire(_) => {
+            match def.variants.get(item.variant) {
+                Some(variant) => format!("{} {}", def.name, variant.name),
+                None => def.name.clone(),
+            }
+        }
         // A block with its head on is an engine.
         crate::items::Does::Block { family, version }
             if item

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::Maker;
+use crate::items::Size;
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
@@ -84,10 +85,52 @@ pub enum Meets {
     Pattern,
 }
 
-/// A product's file: what kind of part it is, in the one envelope all kinds share.
-#[derive(Deserialize)]
-enum Part {
-    Tire(Product<Tire>),
+/// The kinds of part there are files for: a product's file is `Kind(…)` around the one
+/// envelope all kinds share (`Part`), and `Contents` has a list for each.
+macro_rules! kinds {
+    ($($kind:ident => $list:ident,)*) => {
+        #[derive(Deserialize)]
+        enum Part {
+            $($kind(Product<$kind>),)*
+        }
+
+        /// What the files say, checked as far as they can be on their own: every name of a
+        /// maker or an interface is declared, every id and every product's variants are
+        /// there once.
+        #[derive(Clone, Debug, Default)]
+        pub struct Contents {
+            /// The trim (its id) a player starts with.
+            pub start: String,
+            pub makers: Vec<Maker>,
+            $(pub $list: Vec<Product<$kind>>,)*
+        }
+
+        impl Contents {
+            /// Takes in the product `part` from `file`, if it's sound; its id.
+            fn add(&mut self, part: Part, file: &File, known: &Known) -> Result<String, String> {
+                match part {
+                    $(Part::$kind(product) => {
+                        let product = known.product(file, product)?;
+                        let id = product.id.clone();
+                        self.$list.push(product);
+                        Ok(id)
+                    })*
+                }
+            }
+
+            /// Every product's id and file.
+            pub fn ids(&self) -> Vec<(&str, &str)> {
+                let mut ids = Vec::new();
+                $(ids.extend((self.$list.iter()).map(|p| (p.id.as_str(), p.file.as_str())));)*
+                ids
+            }
+        }
+    };
+}
+
+kinds! {
+    Tire => tires,
+    Rim => rims,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -160,6 +203,8 @@ pub struct Point {
 /// A kind of part's own block in a product's file, and the size its variants have.
 pub trait Sort {
     type Size;
+    /// The size as the catalogue has it (`items::Variant::size`).
+    fn size(size: &Self::Size) -> Size;
     /// How such a size is written, if there's a usual way.
     fn name(size: &Self::Size) -> Option<String>;
     /// The interface a part has by its size: its name, and what it must be declared as.
@@ -183,6 +228,10 @@ pub struct Tire {
 
 impl Sort for Tire {
     type Size = TireSize;
+
+    fn size(size: &TireSize) -> Size {
+        Size::Tire(*size)
+    }
 
     fn name(size: &TireSize) -> Option<String> {
         Some(size.label())
@@ -220,14 +269,36 @@ impl Sort for Tire {
     }
 }
 
-/// What the files say, checked as far as they can be on their own: every name of a maker
-/// or an interface is declared, every id and every product's variants are there once.
-#[derive(Clone, Debug, Default)]
-pub struct Contents {
-    /// The trim (its id) a player starts with.
-    pub start: String,
-    pub makers: Vec<Maker>,
-    pub tires: Vec<Product<Tire>>,
+/// A rim, in sizes whose bead seats take tires of their diameter (`bead.<inches>`). On a
+/// car it weighs what its size says (`wheels::Rim::mass`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rim {}
+
+impl Sort for Rim {
+    type Size = crate::wheels::Rim;
+
+    fn size(size: &Self::Size) -> Size {
+        Size::Rim(*size)
+    }
+
+    fn name(size: &Self::Size) -> Option<String> {
+        Some(size.label())
+    }
+
+    fn interface(size: &Self::Size) -> Option<(String, Meets)> {
+        let diameter = size.diameter;
+        Some((format!("bead.{diameter}"), Meets::Bead { diameter }))
+    }
+
+    fn wrong(&self) -> Option<String> {
+        None
+    }
+
+    fn wrong_size(size: &Self::Size) -> Option<String> {
+        let fine = (10..=24).contains(&size.diameter) && (30..=150).contains(&size.width);
+        (!fine).then(|| format!("{} isn't a rim's size", size.label()))
+    }
 }
 
 /// What `files` say.
@@ -261,19 +332,12 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
     }
     contents.start = start.ok_or_else(|| format!("no {ROOT}"))?;
     let known = Known {
-        makers: &contents.makers,
-        interfaces: &interfaces,
+        makers: contents.makers.clone(),
+        interfaces,
     };
     let mut ids = BTreeMap::new();
     for (file, part) in parts {
-        let id = match part {
-            Part::Tire(tire) => {
-                let tire = known.product(file, tire)?;
-                let id = tire.id.clone();
-                contents.tires.push(tire);
-                id
-            }
-        };
+        let id = contents.add(part, file, &known)?;
         if let Some(other) = ids.insert(id, &file.path) {
             return Err(format!("{}: the same id as {other}", file.path));
         }
@@ -282,12 +346,12 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
 }
 
 /// The names declared, that a product may use.
-struct Known<'a> {
-    makers: &'a [Maker],
-    interfaces: &'a BTreeMap<String, Meets>,
+struct Known {
+    makers: Vec<Maker>,
+    interfaces: BTreeMap<String, Meets>,
 }
 
-impl Known<'_> {
+impl Known {
     /// `product` from `file`, its id and its variants' names settled, if it's sound.
     fn product<K: Sort>(&self, file: &File, product: Product<K>) -> Result<Product<K>, String> {
         let at = |why: String| format!("{}: {why}", file.path);

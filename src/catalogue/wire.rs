@@ -688,6 +688,7 @@ impl Wire for Trades {
 }
 tagged!(Size {
     0 => Tire(size),
+    1 => Rim(size),
 });
 fields!(Variant { name as LongText, size, mass, price } check |v| {
     v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
@@ -938,6 +939,7 @@ impl Catalogue {
         };
         let sizes = |def: &PartDef| match def.does {
             Does::Tire(_) => def.tires().count() == def.variants.len() && !def.variants.is_empty(),
+            Does::Rim => def.rims().count() == def.variants.len() && !def.variants.is_empty(),
             _ => def.variants.is_empty(),
         };
         let def = |def: &PartDef| {

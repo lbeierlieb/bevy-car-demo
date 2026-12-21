@@ -60,7 +60,7 @@ const RIM_ROLLING: f32 = 3.0;
 const IDEAL_RIM: f32 = 0.8 / 25.4;
 const RIM_SPREAD: f32 = 1.25;
 
-/// The offered sizes: rim diameters and widths (in tenths of an inch), tire widths (mm)
+/// The sizes there might be: rim diameters and widths (in tenths of an inch), tire widths (mm)
 /// and sidewalls (% of the width).
 pub const RIM_DIAMETERS: std::ops::RangeInclusive<u8> = 13..=20;
 pub const RIM_WIDTHS: std::ops::RangeInclusive<u8> = 50..=120;
@@ -72,6 +72,11 @@ pub const ASPECT_STEP: usize = 5;
 
 /// A rim: its diameter (inches) and width (tenths of an inch).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Rim {
     pub diameter: u8,
     pub width: u8,
@@ -132,7 +137,8 @@ impl Rim {
         format!("{}×{:.1}\"", self.diameter, self.width_inches())
     }
 
-    /// Every rim on offer.
+    /// Every size there might be (what's made is the catalogue's: `PartDef::rims`).
+    #[cfg(any(test, server))]
     pub fn all() -> impl Iterator<Item = Rim> {
         RIM_DIAMETERS.flat_map(|diameter| {
             (RIM_WIDTHS.step_by(RIM_WIDTH_STEP)).map(move |width| Rim { diameter, width })
@@ -248,16 +254,12 @@ impl TireSize {
             .expect("some sizes")
     }
 
-    /// The rim width on offer (tenths of an inch) that suits this tire nearest `width`.
-    pub fn rim_width_near(&self, width: u8) -> u8 {
-        (RIM_WIDTHS.step_by(RIM_WIDTH_STEP))
-            .filter(|&w| {
-                self.fits(&Rim {
-                    diameter: self.rim,
-                    width: w,
-                })
-            })
-            .min_by_key(|&w| w.abs_diff(width))
+    /// The width (tenths of an inch) of those of `rims` that suit this tire nearest `width`
+    /// (`width` if none does).
+    pub fn rim_width_near(&self, width: u8, rims: &[Rim]) -> u8 {
+        (rims.iter().filter(|rim| self.fits(rim)))
+            .map(|rim| rim.width)
+            .min_by_key(|w| w.abs_diff(width))
             .unwrap_or(width)
     }
 
@@ -409,7 +411,8 @@ mod tests {
         // On bigger rims, the tire that rolls the same size has a lower sidewall.
         let plus = TireSize::nearest(245, 18, 2.0 * size(225, 45, 17).radius());
         assert_eq!(plus, size(245, 35, 18));
-        assert_eq!(plus.rim_width_near(70), 70);
-        assert_eq!(plus.rim_width_near(55), 65);
+        let rims: Vec<Rim> = Rim::all().collect();
+        assert_eq!(plus.rim_width_near(70, &rims), 70);
+        assert_eq!(plus.rim_width_near(55, &rims), 65);
     }
 }

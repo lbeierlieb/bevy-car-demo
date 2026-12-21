@@ -7,7 +7,7 @@ use crate::cluster::{Cluster, Look};
 use crate::physics::engine::parts::Parts;
 
 use super::chassis::{Car, Wide};
-use super::files::{self, Contents, Product};
+use super::files::{self, Contents, Product, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
     AIR_FILTER, BLOWER_MANIFOLD, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE,
@@ -24,7 +24,7 @@ use crate::items::{
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
-use crate::wheels::{TireSize, Wheel};
+use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
 /// (the crankshaft, with the connecting rods on it and the pistons on them, and the head
@@ -60,15 +60,9 @@ pub(super) fn with_items(
     let mut catalogue = catalogue;
     catalogue.defs = defs(&catalogue, cars, contents, all);
     // A product with the id of a part from the code.
-    for tire in &contents.tires {
-        if catalogue
-            .defs
-            .iter()
-            .filter(|def| def.id == tire.id)
-            .count()
-            > 1
-        {
-            return Err(format!("{}: there's another part {}", tire.file, tire.id));
+    for (id, file) in contents.ids() {
+        if catalogue.defs.iter().filter(|def| def.id == id).count() > 1 {
+            return Err(format!("{file}: there's another part {id}"));
         }
     }
     let shared: Shared = Arc::new(catalogue.clone());
@@ -77,43 +71,63 @@ pub(super) fn with_items(
     Ok(catalogue)
 }
 
-/// The part a tire's file makes: its rubber is the catalogue's compound `c`.
-fn tire(catalogue: &Catalogue, c: usize, product: &Product<files::Tire>, all: bool) -> Def {
-    let mut variants: Vec<Variant> = (product.variants.iter())
+/// The part a product's file makes: of `kind`, doing `does`, the rest as its envelope says.
+fn made<K: Sort>(catalogue: &Catalogue, product: &Product<K>, kind: Kind, does: Does) -> Def {
+    let variants = (product.variants.iter())
         .map(|variant| Variant {
             name: variant.name.clone().unwrap_or_default(),
-            size: Size::Tire(variant.size),
+            size: K::size(&variant.size),
             mass: variant.mass,
             price: variant.price,
         })
         .collect();
-    if all {
-        let more = TireSize::all().filter(|size| product.variants.iter().all(|v| v.size != *size));
-        variants.extend(more.map(|size| Variant {
-            name: size.label(),
-            size: Size::Tire(size),
-            mass: None,
-            price: None,
-        }));
-    }
-    let maker = (catalogue.makers.iter()).position(|maker| maker.id == product.maker);
     Def {
-        maker,
+        maker: (catalogue.makers.iter()).position(|maker| maker.id == product.maker),
         mounts: product.interfaces.clone(),
         price: product.price,
         variants,
         ..Def::new(
             &product.id,
             &product.name,
-            Kind::Tire,
-            Does::Tire(c),
+            kind,
+            does,
             product.packed,
             product.mass,
         )
     }
-    .wears(Wear::Tread)
-    .wears(Wear::Cords)
-    .knobs(tire_knobs())
+}
+
+/// `def` in every one of `sizes` (their names with them) besides its own, for tests.
+fn in_every_size(def: Def, sizes: impl Iterator<Item = (String, Size)>) -> Def {
+    let mut def = def;
+    for (name, size) in sizes {
+        if def.variants.iter().all(|variant| variant.size != size) {
+            def.variants.push(Variant {
+                name,
+                size,
+                mass: None,
+                price: None,
+            });
+        }
+    }
+    def
+}
+
+/// The part a tire's file makes: its rubber is the catalogue's compound `c`.
+fn tire(catalogue: &Catalogue, c: usize, product: &Product<files::Tire>, all: bool) -> Def {
+    let def = made(catalogue, product, Kind::Tire, Does::Tire(c))
+        .wears(Wear::Tread)
+        .wears(Wear::Cords)
+        .knobs(tire_knobs());
+    let sizes = TireSize::all().map(|size| (size.label(), Size::Tire(size)));
+    if all { in_every_size(def, sizes) } else { def }
+}
+
+/// The part a rim's file makes.
+fn rim(catalogue: &Catalogue, product: &Product<files::Rim>, all: bool) -> Def {
+    let def = made(catalogue, product, Kind::Rim, Does::Rim);
+    let sizes = Rim::all().map(|size| (size.label(), Size::Rim(size)));
+    if all { in_every_size(def, sizes) } else { def }
 }
 
 /// Lower case with dashes, for ids: "Low compression" is "low-compression".
@@ -1684,22 +1698,9 @@ fn defs(catalogue: &Catalogue, cars: &[Car], contents: &Contents, all: bool) -> 
         by(slot("Rim", Kind::Rim, true), Trades::TIRE),
         by(slot("Tire", Kind::Tire, true), Trades::TIRE),
     ]));
-    add(Def::new(
-        "rim.alloy",
-        "Alloy rim",
-        Kind::Rim,
-        Does::Rim,
-        [0.5, 0.5, 0.22],
-        8.0,
-    ));
-    add(Def::new(
-        "rim.steel",
-        "Steel rim",
-        Kind::Rim,
-        Does::Rim,
-        [0.5, 0.5, 0.22],
-        10.0,
-    ));
+    for product in &contents.rims {
+        add(rim(catalogue, product, all));
+    }
     for (c, product) in contents.tires.iter().enumerate() {
         add(tire(catalogue, c, product, all));
     }

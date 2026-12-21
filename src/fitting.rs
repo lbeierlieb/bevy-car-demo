@@ -48,7 +48,7 @@ use crate::owned::{SHOP_HOLD, name};
 use crate::physics::engine::ecu::Ecu;
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
-use crate::wheels::{Rim, Wheel};
+use crate::wheels::Wheel;
 
 /// Where a slot is: the places of the slots from the car down (the car itself: none), or
 /// from a loose part: `[IN_TRUNK, i, …]` from the trunk's part `i`, `[HELD, i, …]` from the
@@ -416,7 +416,7 @@ pub fn wheel_of(catalogue: &Catalogue, wheel: &Item) -> Option<Wheel> {
         return None;
     };
     Some(Wheel {
-        rim: Rim::all().nth(rim.variant)?,
+        rim: rim.rim(catalogue)?,
         tire: tire.tire(catalogue)?,
         compound,
     })
@@ -1481,7 +1481,7 @@ mod tests {
     use super::*;
     use crate::car::CarSetup;
     use crate::catalogue::builtin;
-    use crate::items::{Panel, Seat};
+    use crate::items::{Panel, Seat, Size};
     use crate::maths;
     use crate::net::wire::{decode, encode};
     use crate::physics::engine::parts::Fitted;
@@ -3688,14 +3688,15 @@ mod tests {
         let wider = |now: u16| {
             let room = crate::items::wheel_room(&catalogue, &before.car, 0);
             let sport = &catalogue.defs[usize::from(def(&catalogue, "tire.sport"))];
+            let alloy = &catalogue.defs[usize::from(def(&catalogue, "rim.alloy"))];
             let (tire, size) = sport.tires().find(|(_, t)| {
                 t.width > now
                     && t.width <= now + 40
                     && 2.0 * t.radius() <= room.diameter
                     && t.rim >= room.min_rim.max(14)
-                    && Rim::all().any(|r| t.fits(&r))
+                    && alloy.rims().any(|(_, r)| t.fits(&r))
             })?;
-            let rim = Rim::all().position(|r| size.fits(&r))?;
+            let (rim, _) = alloy.rims().find(|(_, r)| size.fits(r))?;
             Some((rim, tire))
         };
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
@@ -3759,7 +3760,7 @@ mod tests {
     /// The variant of the tire `id` in `size`.
     fn in_size(catalogue: &Catalogue, id: &str, size: crate::wheels::TireSize) -> u16 {
         let tire = &catalogue.defs[usize::from(def(catalogue, id))];
-        tire.tire_variant(size).expect("made in that size") as u16
+        (tire.variant_of(Size::Tire(size))).expect("made in that size") as u16
     }
 
     #[test]
@@ -4148,8 +4149,8 @@ mod tests {
         let catalogue = builtin();
         let before = spec(0);
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
-        let rim = Rim::all()
-            .position(|r| r == before.build.wheels[0].rim)
+        let rim = catalogue.defs[usize::from(def(&catalogue, "rim.alloy"))]
+            .variant_of(Size::Rim(before.build.wheels[0].rim))
             .unwrap() as u16;
         let size = in_size(&catalogue, "tire.race", before.build.wheels[0].tire);
         let make = Work::MakeWheel(Supply::Wheel(
@@ -4181,8 +4182,8 @@ mod tests {
         let before = spec(0);
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
         let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
-        let rim = Rim::all()
-            .position(|r| r == before.build.wheels[0].rim)
+        let rim = catalogue.defs[usize::from(def(&catalogue, "rim.alloy"))]
+            .variant_of(Size::Rim(before.build.wheels[0].rim))
             .unwrap() as u16;
         let size = in_size(&catalogue, "tire.race", before.build.wheels[0].tire);
         let wheel = |tire: Supply| {

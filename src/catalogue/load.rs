@@ -138,7 +138,21 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
                 car.maker
             ));
         }
-        // The tires the cars have must be made in their sizes.
+        // The rims and tires the cars have must be made in their sizes.
+        for trim in &car.trims {
+            let rim = (contents.rims.iter())
+                .find(|rim| rim.id == trim.rim)
+                .ok_or_else(|| format!("there's no {}, which the {name} has", trim.rim))?;
+            for wheel in trim.wheels {
+                if !rim.variants.iter().any(|made| made.size == wheel.rim) {
+                    let size = wheel.rim.label();
+                    return Err(format!(
+                        "{}: the {name} has it in {size}, which isn't a variant",
+                        rim.file
+                    ));
+                }
+            }
+        }
         let trims = car.trims.iter().flat_map(|trim| trim.wheels);
         for wheel in trims.chain(car.chassis.wheels) {
             let tire = &contents.tires[wheel.compound];
@@ -363,7 +377,7 @@ mod tests {
             ),
             (
                 with("interfaces/beads.ron", edit("diameter: 15", "diameter: 16")),
-                ["tire/classic.ron", "bead.15"],
+                ["rim/alloy.ron", "bead.15"],
             ),
             (
                 with("interfaces/beads.ron", edit("bead.14", "bead.13")),
@@ -387,6 +401,13 @@ mod tests {
                 [STREET, "the Vireo has it in 185/60 R14"],
             ),
             (
+                with(
+                    "rim/steel.ron",
+                    edit("(size: (diameter: 14, width: 55)),", ""),
+                ),
+                ["rim/steel.ron", "the Vireo has it in 14×5.5"],
+            ),
+            (
                 with("tire/Street 2.ron", street),
                 ["tire/Street 2.ron", "id"],
             ),
@@ -408,6 +429,7 @@ mod tests {
             ),
             (gone("catalogue.ron"), ["catalogue.ron", "no"]),
             (gone("tire/race.ron"), ["tire.race", "no"]),
+            (gone("rim/steel.ron"), ["rim.steel", "Vireo"]),
             (gone("makers/cars-muscle.ron"), ["Harlow", "cars-muscle"]),
         ] {
             let why = refused(&files);
@@ -456,6 +478,21 @@ mod tests {
         assert_eq!(def.mounts, ["bead.15"]);
     }
 
+    /// Every tire there is goes on a rim that's made.
+    #[test]
+    fn every_tire_has_a_rim() {
+        let catalogue = builtin();
+        let rims: Vec<_> = (catalogue.defs.iter())
+            .flat_map(|def| def.rims().map(|(_, rim)| rim))
+            .collect();
+        for def in &catalogue.defs {
+            for (_, tire) in def.tires() {
+                let goes = rims.iter().any(|rim| tire.fits(rim));
+                assert!(goes, "{} in {}", def.id, tire.label());
+            }
+        }
+    }
+
     /// An engine whose maps aren't shipped is refused by its name.
     #[test]
     fn an_engine_without_maps_is_refused_by_name() {
@@ -479,7 +516,7 @@ mod tests {
             }
             let moved = matches!(
                 def.kind,
-                crate::items::Kind::Chassis | crate::items::Kind::Tire
+                crate::items::Kind::Chassis | crate::items::Kind::Tire | crate::items::Kind::Rim
             );
             assert!(!moved || def.maker.is_some(), "{} has no maker", def.id);
         }

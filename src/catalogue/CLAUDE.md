@@ -61,14 +61,14 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
   what a size is called, which interface it needs, what's wrong with either). A variant
   may have its own `name`, `mass` and `price`; it's saved by its name (a tire's is its
-  size's label), and an `Item::variant` is its place in `PartDef::variants`. `mass` is
-  what a part weighs loose; a tire on a car still weighs what its size says
-  (`TireSize::mass`).
+  size's label, a rim's too), and an `Item::variant` is its place in `PartDef::variants`.
+  `mass` is what a part weighs loose; a tire or rim on a car still weighs what its size says
+  (`TireSize::mass`, `Rim::mass`).
 - **`geometry`** has only named points with an interface yet (checked, not sent): any
   number of them, so a Y-pipe's ports have their place.
 - **Makers**: one to a product and to a car (`Car::maker`), its id neutral
   (`cars-everyday`), its name inside, made up. Parts still in Rust have none
-  (`PartDef::maker`); no menu shows them yet.
+  (`PartDef::maker`); no menu shows them yet. Every kind in files has (`everything_moved_has_a_maker`).
 - **Interfaces**: `interfaces/*.ron` lists names with what each is (`files::Meets`): a rim's
   bead seat of a diameter, or a pattern that's only a name. Using one that isn't declared
   is an error. A product's `interfaces` become its `PartDef::mounts`.
@@ -82,11 +82,11 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   (`catalogue::tire`, `physics::tire::rubber`), never by a number.
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire
   no factory car has fails `every_part_is_the_factorys` until tuning parts come back.
-  **To move a kind**: a `Sort` with its `data` and `Size`, a `files::Part` variant, its
-  list in `Contents`, the function making its `PartDef`s in `catalogue/items.rs`, and
-  `items::Size` where it has sizes.
+  **To move a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`,
+  what makes its `PartDef`s in `catalogue/items.rs` (from `made`), and `items::Size`
+  where it has sizes. Every tire needs a rim that's made (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
-  `testdata/parts` (the touring tire) and has tires in every size. The web's one test has
+  `testdata/parts` (the touring tire) and has tires and rims in every size. The web's one test has
   no folders to read: `build.rs` puts the files into its build.
 
 ## Owning cars and parts
@@ -147,7 +147,7 @@ The game is about tuning every aspect of a car.
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 
 - **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`),
-  a tire in the usual sizes of its kind besides the factory's:
+  a tire or rim in the usual sizes of its kind besides the factory's:
   what the trims and factory engines are built of, engine mounts for swaps between
   factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts. The
   lists parts are made from (the engine slots' parts, `Family::manifolds`, gearboxes,

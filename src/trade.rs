@@ -361,21 +361,15 @@ pub fn wear_out(catalogue: &Catalogue, item: &mut Item, level: f32, dice: &mut D
 
 /// The variants of `made` (a rim or a tire) in sizes a stock car has.
 fn trim_sizes(catalogue: &Catalogue, made: &PartDef) -> Vec<usize> {
-    let fitted: Vec<&Item> = (catalogue.trims.iter())
+    let fitted: Vec<_> = (catalogue.trims.iter())
         .flat_map(|trim| trim.car.all())
         .filter(|item| item.def(catalogue).kind == made.kind)
+        .filter_map(|item| item.size(catalogue))
         .collect();
-    if made.kind == Kind::Tire {
-        let sizes: Vec<_> = (fitted.iter()).map(|item| item.tire(catalogue)).collect();
-        return (made.tires())
-            .filter(|(_, size)| sizes.contains(&Some(*size)))
-            .map(|(at, _)| at)
-            .collect();
-    }
-    let mut sizes: Vec<usize> = fitted.iter().map(|item| item.variant).collect();
-    sizes.sort_unstable();
-    sizes.dedup();
-    sizes
+    (made.variants.iter().enumerate())
+        .filter(|(_, variant)| fitted.contains(&variant.size))
+        .map(|(at, _)| at)
+        .collect()
 }
 
 /// A used part of the definition at `def` (made up): a size of those it comes in that a
