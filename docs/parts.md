@@ -1,0 +1,361 @@
+# Plan: parts as real parts
+
+Being discussed with the user; **nothing of it is built before the user says so**. The
+decisions here are the user's unless marked as open.
+
+## The aim
+
+Parts should feel like real parts that you swap and work with, not a car "configured"
+with options:
+- products by made-up makers;
+- real fitments and interfaces (bolt patterns, mounts, flanges);
+- fit worked out geometrically;
+- one-of-a-kind fabricated pipes where nothing ready-made fits.
+
+## How we get there
+
+1. **Reset the catalogue to the factory parts.** There are no saves anywhere, so it's a
+   plain reset with no migration.
+   - Kept: every factory trim with its own parts, engine swaps between factory engines,
+     sensors and gauges (universal), and all physics capabilities. The code stays, so a
+     part can come back later as data.
+   - Removed: aftermarket parts, and the special fitting rules (mount lists, adapters,
+     bolting tables).
+   - The special cases go to the backlog, to come back later: the hatchbacks' rear
+     subframe with engine mounts, camber plates, the modified knuckles.
+   - Tests built on aftermarket parts either test the physics directly or go with their
+     part.
+2. **The catalogue as files:** the format, then the factory parts as files.
+3. **A catalogue viewer.**
+4. **Geometric fit.**
+5. **Tuning parts added back one at a time,** each tested by the user for fit and function.
+
+## The catalogue as files
+
+- **Format and location:**
+  - RON. Only the server parses it; the game gets the catalogue over the wire as now.
+  - The folder is `catalogue/` in the repo for now, loaded by the server by default.
+    `--catalogue DIR` loads another, so the real catalogue can live outside the repo
+    later. Tests and the viewer use the repo's.
+- **Files and ids:**
+  - One file per product. The id comes from the path. The path is neutral and
+    descriptive, never a maker or product name (for example
+    `wheels/cast-six-spoke-a.ron`), so names can change freely; they live inside the
+    file. Chassis folders are named after the cars.
+  - Models sit next to their part's file, made by Blender scripts in `tools/models/`.
+    Parts drawn from their numbers have no model file.
+- **Product, variant and item:**
+  - **Product:** what's shared: name, maker, model, material, behaviour, and rules that
+    derive values such as weight and price from a variant's size.
+  - **Variant:** one buyable size or version, with only what makes it itself (a wheel's
+    diameter, width, ET and bolt pattern). Variants are written as an explicit list,
+    and each may override a derived value.
+  - **Item:** an owned piece: product plus variant, with its own wear, paint, knob
+    settings and, for a fabricated part, its shape.
+  - A part that exists in one form is a product with one variant.
+- **Makers** (`makers/*.ron`, neutral ids, the name inside):
+  - Each product has exactly one maker, the company that makes it. Which car a factory
+    part comes on shows from the trims that list it.
+  - A maker's kind: car maker, supplier, aftermarket, or a mix.
+  - Optional: a price level, a made-up origin, later a logo.
+  - Cars get makers too: a car's full name is maker + model.
+  - All names stay made up.
+- **Interfaces** are declared in `interfaces/*.ron`: bolt patterns (studs, circle,
+  centre bore), engine mounts, flanges, subframe points, bellhousings, splines, and so
+  on. A name that isn't declared is rejected when the server starts.
+- **Factory cars:** the chassis' file holds the shell: mount points, interfaces,
+  keep-out spaces, exhaust route, hangers and panels. Each trim lists a product and
+  variant for each place. Factory parts are ordinary products.
+
+## Geometry and fit
+
+- **Every part has its own geometry in its own frame,** with named connection points.
+  It's placed by what it connects to, never built with one car.
+  - **Drawn from numbers by code:** pipes, silencers, turbos, cats, brakes, radiators,
+    the engine's rough shape. Drawing and collision shape come from the same numbers.
+  - **A Blender model per product:** wheel designs, seats, wings, superchargers, each
+    with connection points and a simple collision shape.
+  - **Body panels:** made for one body shell, exported by the car's script as separate
+    part models, with the bumper's openings and the bonnet's underside marked.
+- **Collision shapes** are simple primitives (boxes, cylinders, tubes along paths), not
+  the drawn meshes. Margins cover the engine rocking on its mounts, heat, and the gap to
+  the bonnet.
+- **Keep-out spaces** come from each chassis' body model:
+  - in the bay: walls, firewall, strut towers, rails, radiator support, steering rack,
+    subframe, the bonnet's underside;
+  - underneath: tunnel, floor, tank, and the bumper's openings.
+
+  Swapped panels change them, for example a bonnet with a cut-out or a widebody.
+- **Interfaces join parts:**
+  - engine mounts, with mount kits as adapters;
+  - subframes with two sides (to the shell, and offering engine and suspension points);
+  - the hub.
+- **The check runs on the server when parts are fitted.** Shops show what collides in
+  3D, in red, with a sentence such as "the compressor housing hits the left strut tower
+  by 2 cm".
+
+## Wheels and hubs
+
+- **A wheel design is a product:**
+  - maker, material (steel, cast or forged) and model;
+  - fitments: diameter, width, ET and bolt pattern.
+  - Weight follows from material and size. Some designs clear big calipers only from a
+    certain diameter.
+- **ET and bolt pattern are modelled for real.** The wheel's inner edge must clear the
+  strut or spring, and its outer edge the wing (a widebody moves it). Track and scrub
+  radius follow from where the wheel sits.
+- **Later:** spacers and bolt-pattern adapters as parts.
+- **First:** stock wheels only, each chassis' factory designs in exactly its trims'
+  sizes. Aftermarket wheels in many sizes later.
+- **The hub is a property of the corner,** not a part: bolt pattern, centre bore, face
+  position. The front's comes from the knuckle, the rear's from the chassis or
+  subframe.
+  - Hub conversions later.
+  - Left out: bearings, hub rings, studs against bolts.
+
+## Tyres
+
+- **Products with a category:** economy, touring, performance, semi-slick or slick;
+  winter maybe later.
+- **Each has its own character,** built on the existing compound values: grip, peak,
+  drop-off past the limit, temperature window, wear, wet grip, rolling resistance.
+- **Construction:** sidewall stiffness (the carcass) and weight are the product's, not
+  set by its category; semi-slicks are often heavier.
+- **Sizes:** each product comes in its real list of sizes, each with a speed index (far
+  above it the tyre overheats and bursts) and a load index.
+- **Factory fitments** per trim.
+- **Later:** treadwear text, age and heat cycles, winter tyres, aquaplaning, directional
+  tread.
+
+## Brakes
+
+- **Components:**
+  - **caliper:** pistons and their area, fixed or floating, the discs it takes, the
+    room it needs inside the wheel, the knuckle mount, its mass;
+  - **disc:** diameter, thickness, solid, vented, drilled or slotted; it fits the hub's
+    pattern;
+  - **pads:** friction against temperature, and wear;
+  - **drums** at the rear of cheap cars;
+  - **master cylinder and booster:** turn pedal force into line pressure;
+  - **cooling ducts.**
+- **Torque and the front/rear balance** follow from the components.
+- **The balance can be adjusted only with a proportioning valve part.** The alignment
+  shop shows its setting only on cars that have one.
+- **No fluid boiling** for now.
+- **Factory:** each trim's own components, tuned so it brakes exactly as now.
+
+## Engine
+
+- **Products:**
+  - the block, with crank, rods and pistons;
+  - the head, with cams and springs;
+  - the intake manifold;
+  - the exhaust manifold or header.
+
+  No accessories (alternator, AC, power steering pump).
+- **Real products with absolute values,** made for an engine family. Only factory parts
+  at first; pistons, cams and the like come back one by one.
+- **What a swap needs:**
+  - engine mounts (an interface, with mount kits);
+  - the gearbox's bellhousing pattern;
+  - the geometric fit;
+  - exhaust and intake connected.
+
+  No wiring or harness parts: the ECU connects by itself to the sensors it supports.
+- **The gearbox sits where its mount really is:** on the subframe for transverse
+  engines and transaxles, on the shell's tunnel for front-engine rear-drive cars.
+  - Bolted together, engine and gearbox are one unit, placed by the engine mounts. The
+    gearbox's mount must reach its point, or a mount kit is needed.
+  - What must match:
+    - the bellhousing and the block;
+    - the clutch disc's splines and the gearbox's input shaft;
+    - the clutch's diameter and the bellhousing.
+  - Drive shafts and prop shafts depend on where the gearbox ends up: products for a
+    combination ("swap axles"), or fabricated.
+
+## Drivetrain
+
+- **Flywheel and clutch:** products for an engine family (the crank flange) and a
+  gearbox (input splines, bellhousing).
+  - **Flywheel:** mass and inertia. A light one revs freely but is harder to pull away
+    with.
+  - **Clutch:** torque capacity, disc type (organic is smooth, a ceramic puck grabs and
+    takes more heat), and a diameter that fits the bellhousing.
+- **Gearbox:** a product. For now, factory gearboxes with their own ratios. Later its
+  insides become parts, fitted at a gearbox workshop:
+  - gear sets, for other ratios, or stronger straight-cut gears;
+  - the final drive (ring and pinion);
+  - dog-ring conversions.
+- **Differential:**
+  - inside the gearbox on transverse and transaxle layouts, so an LSD is a part for
+    that gearbox;
+  - on front-engine rear-drive cars, a housing of its own on the rear subframe, with
+    the final drive and the diff inside;
+  - types: open, viscous, clutch-type with preload, helical, as products for a housing
+    family.
+- **Shafts:** products for a combination, or fabricated. Each has a torque rating and
+  wears, as now.
+
+## Suspension
+
+- **Dampers (struts and shocks):** products made for a car, by its knuckle and top
+  mount and its travel. Factory ones per trim.
+- **Springs:**
+  - factory and lowering springs are made for one car, with a fixed rate and free
+    length;
+  - coilover springs are universal, by inner diameter, rate and length.
+
+  A coilover is a damper with a threaded body, plus any spring that fits its diameter.
+- **Ride height** follows from the spring's free length and rate under the car's
+  weight, plus a coilover's perch setting. No abstract "lowering" value.
+- **Anti-roll bars:** always products made for a chassis. Adjustable bars later.
+- **Arms and linkage:** the geometry stays with the chassis or subframe. Adjustable
+  camber and toe arms later.
+- **Bushings:** sets made for each car; the factory's are rubber.
+- **Alignment** stays a shop setting. Camber, toe and caster plates add range.
+
+## Exhaust
+
+- **A graph of separate parts, bolted or clamped together:** flanges, V-band clamps,
+  slip joints; no welded joints.
+  - It starts at the engine's outlet groups: one per bank, or two groups of three on
+    an inline six.
+  - It runs through headers, merges (Y-, X- and H-pipes), cats, resonators, silencers
+    and tips, and ends through the bumper's openings.
+  - It's a line on most cars, a graph with two banks or a dual exhaust.
+- **Each part has inlets and outlets,** with a diameter and a flange.
+- **It fits when:**
+  - every joint meets the next (reducers and adapters are parts);
+  - everything clears the underside;
+  - the hangers are reached;
+  - the tips line up with the bumper's openings.
+
+  All worked out geometrically, never by rules like "fits bumper X".
+- **Two lines** each carry half the flow, so they restrict less. How crossovers sound is
+  a later audio job.
+- **The car keeps** the order of the parts and where each sits along the route. **The
+  parts keep** their shape, size, joints and wear.
+- **The chassis gives** the free space underneath, the hanger points, the bumper's
+  openings, and where the engine or turbo outlet is.
+  - A long-tube header simply runs further, using the cat's space.
+  - A cat can move into the front pipe, or be left out.
+- **Fabrication** makes one-of-a-kind tube parts: headers, downpipes, mid pipes, merges,
+  a resonator delete.
+  - Each is an item of a shared definition per kind (a custom header, a custom
+    downpipe), carrying its own fixed shape: the route, diameters, primary lengths,
+    collector and material.
+  - Everything that's more than a tube is a bought product: cats, silencers,
+    resonators, tips, turbos, cast manifolds. Ready-made tube products for popular
+    engine and car pairs exist too.
+- **Sensor bosses** (wideband, EGT) are a property of a pipe; the fabricator adds them on
+  request.
+
+## Cooling
+
+- **Radiators and intercoolers:** products with a real core: width, height, thickness,
+  material (aluminium or copper-brass), rows.
+  - Cooling follows from the core's front area and thickness.
+  - They fit by geometry in the front space: the bumper's openings, the crash bar, the
+    radiator support.
+- **A bumper's openings have an area:** more opening lets more air through the cores, at
+  a little more drag.
+- **Intercooler layouts:**
+  - front-mount, with pipes to the turbo and the throttle (see "Open");
+  - top-mount, which needs a bonnet scoop;
+  - side-mount, in a bumper's corner.
+- **Electric fans** are a part, for cooling when standing.
+- **Later:** an oil cooler, aftermarket.
+
+## Fuel system and direct injection
+
+- **Tank:** a product for a chassis, with its volume and how its pickup copes with
+  slosh. Later: a baffled or surge tank, a fuel cell.
+- **Fuel pump:** a product that delivers so much at a pressure, a real limit. Too little
+  runs the engine lean at the top, risking knock and damage. Factory pumps are sized
+  for their trims.
+- **Injectors:** products for an engine family's rail, with their flow. They work as
+  now: the ECU fuels for the set it's told of.
+- **Later:** a fuel pressure regulator (base pressure, rising with boost), and other
+  fuels such as E85.
+- **Direct injection:** the parts are planned now; the physics is a project of its own
+  after the rework.
+  - **Parts:**
+    - a head's injection is port or direct; a DI head is its own product, with
+      injector bores;
+    - the supply comes in stages: the tank's lift pump, then a high-pressure pump on
+      the head driven by the cam (100–350 bar), which is where DI runs out of fuel;
+    - DI injectors are their own kind;
+    - an ECU must support DI.
+  - **Adding port injection to a DI engine** is supported: an intake manifold with
+    injector bosses (or a spacer), an ECU that drives both (or an extra controller),
+    and both rails fed. Taking DI out entirely isn't modelled.
+  - **Physics, with no separate maps:** the baked maps stay port-injected. DI acts live
+    through the share of the fuel injected directly, an ECU map by rpm and load that
+    can be tuned. Fuel evaporating in the cylinder cools the charge by up to about
+    20–25 K, through the existing corrections for the charge's temperature (density,
+    knock limit). Maybe a small gain in breathing too. The maps' fingerprint doesn't
+    change.
+  - **Factory engines with DI only:** the Pipit 1.6 R4, the Shrike, and the Harlow
+    2.3 T and 5.0. The others stay port-injected. Port injection on top of DI comes only
+    as an aftermarket addition, since the factory high-pressure pump is sized for its
+    trims. These engines' agreed numbers must hold.
+
+## Body, aero, seats and mirrors
+
+- **Panels:** products for one body shell: bonnets, bumpers, front wings, side skirts,
+  boot lids.
+  - Material (steel, aluminium, fibreglass, carbon) sets the weight; paint is per item.
+  - From the model: a bumper's openings for exhaust and cooling, and a bonnet's
+    underside, vents or scoop.
+- **Aero parts:** rear wing, splitter, canards, diffuser, each with its downforce, drag
+  and where it acts on the car.
+  - A wing has its span, chord, an adjustable angle, and a mount: stands made for a
+    boot lid, or a swan neck.
+  - A splitter fits a bumper's lower lip.
+- **Widebody:** welded flares stay at the chassis shop; bolt-on or riveted flares are
+  panels. Both move the outer edge for the wheel fit.
+- **Seats:** a universal seat plus a bracket made for the car. A bucket seat is lighter
+  and lower, and the driver's eye follows the seat. Passenger and rear seats stay
+  removable.
+  - **Seat adjustment:** fore and aft, up and down, within the range the seat and its
+    mounts allow; a fixed bucket barely moves. It's saved with the seat on the server,
+    so a seat moved to another car keeps its position.
+- **Mirrors:**
+  - When the seat changes, each glass is re-aimed by itself to show the factory seat's
+    view.
+  - In the cockpit, an adjust mode: pick a mirror, tilt it within a real mirror's
+    range, or reset it to automatic. The same mode moves the seat.
+  - Saved with the car and its mirrors on the server.
+- **Later:** a steering wheel (only a look), a roll cage (weight), lighter windows.
+
+## Shops
+
+- **Car workshop:**
+  - bolt-on swaps where the joints match; slip joints give a few centimetres of play;
+  - ready-made products for the car;
+  - taking any part off and putting it back.
+- **A new fabrication shop:** new tube shapes, changes to an exhaust's layout, inserting
+  parts where the lengths don't match. It fits what it makes.
+- **Tuning shops** only sell, as now. **The engine shop** keeps the engine's insides;
+  headers are fitted at a workshop.
+- **Shops are data from the server:** scene, trades, views and prices.
+  - They're put together from generic blocks in the game: zoom to the selected part,
+    collisions in red, a route view, the parts list, a fabrication form.
+  - No scripting for now. Scripts could come later, on top of the same blocks.
+
+## The catalogue viewer
+
+A native app beside the editors:
+- browse by category and maker, with each part's model, connection points and
+  collision shape; files reload live when they change;
+- for a part, the cars it fits and, where it doesn't, why; for a car, what fits each
+  place;
+- an engine × chassis table, with what each swap needs;
+- a 3D bay view with the keep-out spaces and collisions, the same view the shops use;
+- it uses the server's fitting code;
+- a command-line report that a test can use.
+
+## Open
+
+- **Intake piping** (the user is thinking about it): intercooler pipes and the inlet from
+  the filter to the turbo. Fabrication would work as for the exhaust.
