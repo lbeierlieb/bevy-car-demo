@@ -2,7 +2,9 @@
 //! under the shop. From the shop's window the car goes onto the rollers; a run warms up
 //! through the gears and pulls in fourth while a screen shows the power at the wheels;
 //! then a window shows the power and torque at the wheels and at the crank, and the runs
-//! of this visit, each with a name and notes to give it.
+//! of this visit, each with a name and notes to give it. The screen also reads the
+//! dyno's own EGT probe in the exhaust and, with a turbo, its speed of its limit and its
+//! wear.
 //!
 //! The server runs the car on the rollers (see "Server authority" in the notes): the
 //! driven car stays parked on the shop's marker (so other players see it there, a ghost),
@@ -823,9 +825,35 @@ fn screen(
         font(0.075),
         ink,
     );
+    // The dyno's own EGT probe in the exhaust, and a turbo's speed (of its limit) and wear.
+    let engine = &drivetrain.engine;
+    let build = &car.setup.engine.build;
+    let egt = if drivetrain.running {
+        engine.cycle(build, drivetrain.rpm).collector_temperature - 273.15
+    } else {
+        engine.air - 273.15
+    };
+    let mut exhaust = format!("EGT {egt:>4.0} C");
+    if let Some(turbo) = build.hardware.turbo {
+        let share = engine.turbo_speed / turbo.max_speed() * 100.0;
+        let wear = engine.damage.turbo * 100.0;
+        exhaust += &format!("  TURBO {share:>3.0} %  WEAR {wear:>3.0} %");
+    }
+    let hot = egt + 273.15 > crate::physics::engine::damage::TURBINE_LIMIT;
+    painter.text(
+        egui::pos2(left, rect.top() + 0.585 * h),
+        Align2::LEFT_TOP,
+        exhaust,
+        font(0.065),
+        if hot {
+            Color32::from_rgb(255, 90, 60)
+        } else {
+            dim
+        },
+    );
     // The pull's curve, wheel power by rpm.
     let graph = egui::Rect::from_min_max(
-        egui::pos2(left, rect.top() + 0.64 * h),
+        egui::pos2(left, rect.top() + 0.68 * h),
         egui::pos2(rect.right() - 0.05 * rect.width(), rect.bottom() - 0.06 * h),
     );
     painter.rect_stroke(graph, 0.0, Stroke::new(1.0, dim), egui::StrokeKind::Inside);

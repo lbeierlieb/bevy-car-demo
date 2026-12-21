@@ -71,13 +71,18 @@ pub enum Channel {
     /// Knock control: the spark pulled back, and whether the sensor heard knock.
     KnockRetard = 28,
     KnockHeard = 29,
+    /// What the EGT probe reads, and how far the ECU's EGT protection has stepped in.
+    Egt = 30,
+    EgtProtection = 31,
+    /// The turbo's speed as a share of its limit.
+    TurboShare = 32,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 30] = [
+    pub const ALL: [Channel; 33] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -108,6 +113,9 @@ impl Channel {
         Channel::WheelRearRight,
         Channel::KnockRetard,
         Channel::KnockHeard,
+        Channel::Egt,
+        Channel::EgtProtection,
+        Channel::TurboShare,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -146,16 +154,24 @@ impl Channel {
             Channel::WheelRearRight => "Wheel rear right",
             Channel::KnockRetard => "Knock retard",
             Channel::KnockHeard => "Knock heard",
+            Channel::Egt => "Exhaust temperature",
+            Channel::EgtProtection => "EGT protection",
+            Channel::TurboShare => "Turbo speed of its limit",
         }
     }
 
     pub fn unit(self) -> &'static str {
         match self {
             Channel::Rpm => "rpm",
-            Channel::Throttle | Channel::InjectorDuty | Channel::Trim | Channel::IdleValve => "%",
+            Channel::Throttle
+            | Channel::InjectorDuty
+            | Channel::Trim
+            | Channel::IdleValve
+            | Channel::EgtProtection
+            | Channel::TurboShare => "%",
             Channel::IntakePressure => "kPa",
             Channel::Boost => "kPa",
-            Channel::IntakeTemperature | Channel::Coolant | Channel::Oil => "°C",
+            Channel::IntakeTemperature | Channel::Coolant | Channel::Oil | Channel::Egt => "°C",
             Channel::InjectorPulse => "ms",
             Channel::TargetLambda | Channel::Wideband => "λ",
             Channel::Narrowband => "V",
@@ -182,7 +198,7 @@ impl Channel {
     pub fn group(self) -> usize {
         match self as u8 {
             0..=5 => 0,
-            6..=11 => 1,
+            6..=11 | 30 | 31 => 1,
             12..=16 | 28 | 29 => 2,
             _ => 3,
         }
@@ -204,7 +220,9 @@ impl Channel {
     pub fn range(self) -> (f32, f32) {
         match self {
             Channel::Rpm => (0.0, 13_000.0),
-            Channel::Throttle | Channel::IdleValve => (0.0, 100.0),
+            Channel::Throttle | Channel::IdleValve | Channel::EgtProtection => (0.0, 100.0),
+            Channel::Egt => (0.0, 1600.0),
+            Channel::TurboShare => (0.0, 150.0),
             Channel::IntakePressure => (0.0, 500.0),
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil => (-50.0, 250.0),
             Channel::InjectorPulse => (0.0, 120.0),
@@ -284,6 +302,9 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
             Channel::Boost => hardware.turbo.is_some() || hardware.supercharger.is_some(),
             Channel::TurboSpeed => hardware.turbo.is_some(),
             Channel::KnockRetard | Channel::KnockHeard => model.knock && hardware.knock_sensor,
+            Channel::Egt => hardware.egt_probe,
+            Channel::EgtProtection => model.egt && hardware.egt_probe,
+            Channel::TurboShare => hardware.turbo.is_some(),
             _ => true,
         })
         .collect()
@@ -341,6 +362,12 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::WheelRearRight => wheel(3),
         Channel::KnockRetard => actuators.retard,
         Channel::KnockHeard => f32::from(u8::from(actuators.heard)),
+        Channel::Egt => engine.egt - 273.15,
+        Channel::EgtProtection => actuators.protecting * 100.0,
+        Channel::TurboShare => build
+            .hardware
+            .turbo
+            .map_or(0.0, |turbo| engine.turbo_speed / turbo.max_speed() * 100.0),
     }
 }
 
@@ -753,7 +780,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::KnockHeard as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::TurboShare as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }
@@ -944,6 +971,27 @@ mod tests {
             speed > 40.0 && (wheel - speed).abs() < 0.2 * speed,
             "{speed} {wheel}"
         );
+    }
+
+    /// With an EGT probe the log has the exhaust's temperature and the ECU's EGT
+    /// protection; without one neither; a naturally aspirated engine no turbo share.
+    #[test]
+    fn an_egt_probe_is_logged() {
+        let mut setup = programmable(true);
+        assert!(!channels_of(&ready(setup.clone())).contains(&Channel::Egt));
+        setup.engine.build.hardware.egt_probe = true;
+        let mut car = ready(setup);
+        let channels = channels_of(&car);
+        assert!(channels.contains(&Channel::Egt) && channels.contains(&Channel::EgtProtection));
+        assert!(!channels.contains(&Channel::TurboShare), "no turbo");
+        let mut recorder = Recorder::start(&car).unwrap();
+        drive(&mut car, 240, Some(&mut recorder));
+        let egt = recorder.log.at(Channel::Egt, 1.9).unwrap();
+        assert!(
+            (egt - (car.drivetrain.engine.egt - 273.15)).abs() < 150.0,
+            "{egt}"
+        );
+        assert!((300.0..1100.0).contains(&egt), "{egt} °C");
     }
 
     #[test]
