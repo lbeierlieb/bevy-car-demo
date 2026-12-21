@@ -257,7 +257,8 @@ nothing, so add them freely in heavy code.
   `tracy-capture` and `tracy-csvexport` in the package). Change both together (the
   sources the package needs are listed in that release's cmake/vendor.cmake).
 - For the user: in the dev shell `cargo run --features profile` (the release-dev
-  profile), and `nix run .#tracy` beside it, Connect (localhost), drive where it
+  profile; on a server of one's own `FEATURES=profile bash tools/dev/run-local.sh`),
+  and `nix run .#tracy` beside it, Connect (localhost), drive where it
   stutters, stop, then File, Save trace (a `.tracy` file to send). Headless:
   `tracy-capture -o out.tracy -s 20` while the game runs.
 - In the sandbox: `FEATURES=shot,profile bash tools/dev/shot.sh …` with `tracy-capture`
