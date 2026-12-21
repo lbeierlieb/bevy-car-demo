@@ -15,7 +15,7 @@ must bake maps for a few seconds later).
   after the start, and pressed before that `c` does nothing); `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
   `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
   Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin, 7 Skerry, 8 Linnet,
-  9 Pipit.
+  9 Pipit, 10 Shrike.
   (`TRIM`'s second number is the engine: an automatic trim isn't reachable that way.)
 - The instrument cluster (see "Instrument clusters" in `src/catalogue/CLAUDE.md`): the
   cockpit recipe with `LOOK=0,-12` and keys `cw` (revving in neutral: the rev counter's
@@ -40,6 +40,8 @@ must bake maps for a few seconds later).
   `PARKED=1 TRIM=9,0` and `TRIM=9,1`, `CARCAM="-4.2,1.6,3.2"` (front three-quarter),
   `"-4.2,1.6,-3.6"` (rear), `"-6,1.3,0"` (side), `"-0.3,0.9,6"` (head on: the wheels
   under the arches), 90 frames.
+- The Shrike: `PARKED=1 TRIM=10,0` (the 3.6; `10,1` the 4.0 R, wide and winged; `10,2`
+  the 3.7 TT, wide), the Pipit's `CARCAM`s; its lamps with the "Lamps" recipes.
 - The Vireo's bay: `PARKED=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
   (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R; 2,0 the Tessel; 1,0 the Merrow; 3,1
   the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`; 4,0 the Bothy with

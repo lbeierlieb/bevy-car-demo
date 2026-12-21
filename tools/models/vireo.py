@@ -568,15 +568,6 @@ def decals(pieces):
     def paint(name, polygon, view, tone, lift=0.004, cell=0.04):
         car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
 
-    def left_only(name, polygon, view, tone, other, lift, cell):
-        """A decal in `tone` on the left half only and in `other` on the right (on a whole
-        piece): cast on the right, where the BVH is, and mirrored."""
-        cast = car.Mesh()
-        car.decal(cast, bvh, polygon, *view, tone, cell=cell, lift=lift)
-        for face in cast.faces:
-            pieces.whole(name).face([cast.verts[i] for i in face], other)
-            pieces.whole(name).face([(-cast.verts[i].x, cast.verts[i].y, cast.verts[i].z) for i in reversed(face)], tone)
-
     shell, hatch = pieces.mesh("Shell"), pieces.mesh("Hatch")
 
     # The lamps, each lens in the tone of its job (see "Lamps" in CLAUDE.md), on a dark
@@ -671,7 +662,7 @@ def decals(pieces):
     # reflector like it on the other (`TailLamp`: only a colour here).
     fog = lambda grow: rounded(0.40 - grow, 0.52 + grow, 0.405 - grow, 0.45 + grow, (0.012,) * 4)  # noqa: E731
     paint("RearBumper", fog(0.006), REAR_VIEW, "Dark", 0.003, 0.03)
-    left_only("RearBumper", fog(0.0), REAR_VIEW, "RearFog", "TailLamp", 0.008, 0.03)
+    car.left_only(pieces, bvh, "RearBumper", fog(0.0), REAR_VIEW, "RearFog", "TailLamp", 0.008, 0.03)
     # The plate's recess in the hatch.
     paint("Hatch", [(0.0, 0.64), (0.255, 0.64), (0.26, 0.645), (0.26, 0.765), (0.255, 0.77), (0.0, 0.77)], REAR_VIEW, "Inside", 0.003)
 

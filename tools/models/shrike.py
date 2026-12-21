@@ -254,8 +254,12 @@ def tip_across(s):
 
 def tip_blend(s):
     """0 at the tips and on the bumpers' faces (the top's points as `tip_across`), 1 from
-    a little behind them (the top's own layout)."""
-    return smooth((min(s, LENGTH - s) - 0.004) / 0.05)
+    a little behind them (the top's own layout). Over a longer way at the tail, whose top
+    falls steeply to it: swung round over a short one, the top's points sheared the
+    bumper's corner into a crease under the tail lamps."""
+    if s > LENGTH / 2:
+        return smooth((LENGTH - s - 0.004) / 0.10)
+    return smooth((s - 0.004) / 0.05)
 
 
 def hood(s):
@@ -439,11 +443,11 @@ PILLAR_RAKE = 0.05
 
 
 def stations():
-    xs = [0.0, 0.001, 0.004, 0.012, NOSE.ledge, 0.06, 0.10, BONNET[0], 0.20, 0.30, 0.42, 0.53]
+    xs = [0.0, 0.004, 0.012, NOSE.ledge, 0.06, 0.10, BONNET[0], 0.20, 0.30, 0.42, 0.53]
     xs += [1.45, BONNET[1], DOOR[0], SCREEN[0], SCREEN_FOOT, *SAIL, 1.84, SCREEN[1] - 0.06, SCREEN[1]]
     xs += [2.14, 2.26, 2.42, 2.58, PILLAR[0] - 0.005, PILLAR[2] + PILLAR_RAKE + 0.005, 2.95]
     xs += [3.93, 4.05, 4.17, 4.29, LIP, 4.378, 4.385, PANEL]
-    xs += [4.44, 4.48, 4.505, LENGTH - 0.004, LENGTH - 0.001, LENGTH]
+    xs += [4.44, 4.48, 4.505, LENGTH - 0.004, LENGTH]
     for axle in (0, 1):
         xs = [x for x in xs if not ARCH_STARTS[axle] - 0.03 < x < ARCH_ENDS[axle] + 0.03]
         xs += [arch_station(axle, i) for i in range(ARCH_N + 1)]
@@ -599,34 +603,94 @@ def u_across(s, a, k0=FOOT):
     return float(k0 if a > points[k0][1] else MID)
 
 
+REAR_VIEW = car.REAR
+
+
+def lens(on, mesh, polygon, cut_at, tones, lift, cell):
+    """A lens painted onto the loft in two parts, split along a line with a gap: `cut_at`
+    (from, to, gap), the line's ends as (station, place along the ring) and the gap's
+    half each side of it in places; `tones` the part on the line's right (lower places
+    along the ring) and on its left."""
+    p, q, gap = cut_at
+    for left, tone in zip((False, True), tones):
+        shift = gap if left else -gap
+        part = car.cut(polygon, (p[0], p[1] + shift), (q[0], q[1] + shift), left)
+        if len(part) >= 3:
+            on(mesh, part, tone, lift, cell)
+
+
 def decals(pieces):
-    """The details, lifted off the skin: the lamps (as the older models mark them: `Lamp`
-    in front, `TailLamp` behind, which the game cuts into their jobs), the intakes, the
-    engine lid's grille, shut lines, handles."""
+    """The details, lifted off the skin: the lamps, each lens in the tone of its job (see
+    "Lamps" in CLAUDE.md) on a dark housing lifted less, the intakes, the engine lid's
+    grille, shut lines, handles."""
     on = WRAP.paint
+    bvh = pieces.bvh()
     shell, bumper = pieces.mesh("Shell"), pieces.mesh("FrontBumper")
 
+    def paint(name, polygon, view, tone, lift=0.004, cell=0.04):
+        car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
+
     # The head lamps: slim, across the nose's corners on the panel under the lid's lip,
-    # their inner ends cut aslant.
+    # their inner ends cut aslant; the outer end, round the corner, the amber indicator.
     s0, s1 = 0.062, 0.128
-    for tone, grow, lift in (("Dark", 0.0, 0.003), ("Lamp", -0.007, 0.006)):
+    for tone, grow, lift in (("Dark", 0.0, 0.003), (None, -0.007, 0.006)):
         t0, t1 = s0 - grow, s1 + grow
         inner = (u_across(t0, 0.30 - grow), u_across(t1, 0.42 - grow))
         outer = (U1 + 0.6 - 8 * grow, U3 + 0.2 + 8 * grow)
-        on(shell, [(t0, inner[0]), (t0, outer[0]), (t1, outer[1]), (t1, inner[1])], tone, lift, (0.02, 1.0))
-    # The low wide intake in the bumper's face, round the nose: a dark mouth with two
-    # body-coloured bars.
-    on(bumper, [(0.0022, 0.0), (0.0022, 2.75), (0.0125, 2.55), (0.0125, 0.0)], "Dark", 0.003, (0.002, 1.0))
-    for s in (0.0045, 0.0078):
-        on(bumper, [(s, 0.0), (s, 2.6), (s + 0.0007, 2.6), (s + 0.0007, 0.0)], "Trim", 0.006, (0.002, 1.0))
+        unit = [(t0, inner[0]), (t0, outer[0]), (t1, outer[1]), (t1, inner[1])]
+        if tone:
+            on(shell, unit, tone, lift, (0.05, 3.0))
+        else:
+            split = ((t0, u_across(t0, 0.665)), (t1, u_across(t1, 0.625)), 0.12)
+            lens(on, shell, unit, split, ("Indicator", "HeadLamp"), lift, (0.05, 3.0))
+    # The low wide intake in the bumper's face, round the nose: a recess (its wall in the
+    # body's darker colour round a dark mouth) with two bars across and slats down it; a
+    # small fog lamp in each of its outer ends.
+    lo, hi, end = 0.0125, 0.0022, 2.75
+    on(bumper, [(hi - 0.0007, 0.0), (hi - 0.0007, end + 0.12), (lo + 0.0008, end - 0.08), (lo + 0.0008, 0.0)], "Inside", 0.002, (0.05, 3.0))
+    on(bumper, [(hi, 0.0), (hi, end), (lo, end - 0.2), (lo, 0.0)], "Dark", 0.003, (0.05, 3.0))
+    fog = (2.1, 2.55)  # the fog lamps' places along the ring
+    for s in (0.0052, 0.0088):
+        on(bumper, [(s, 0.0), (s, fog[0] - 0.06), (s + 0.0006, fog[0] - 0.06), (s + 0.0006, 0.0)], "Trim", 0.006, (0.05, 3.0))
+    for u in (0.0, 0.7, 1.4, fog[0] - 0.1):
+        w = 0.015 if u else 0.0  # (the middle one is mirrored onto the left half)
+        on(bumper, [(hi + 0.0003, u - w), (hi + 0.0003, u + 0.015), (lo - 0.0003, u + 0.015), (lo - 0.0003, u - w)], "Trim", 0.006, (0.05, 3.0))
+    for tone, grow, lift in (("Metal", 0.0, 0.005), ("FogLamp", -0.0006, 0.007)):
+        on(bumper, [(0.0045 - grow, fog[0] - 6 * grow), (0.0045 - grow, fog[1] + 6 * grow), (0.0098 + grow, fog[1] + 6 * grow), (0.0098 + grow, fog[0] - 6 * grow)], tone, lift, (0.05, 3.0))
+    # A side repeater on each front wing, behind the arch.
+    fender = pieces.mesh("Fender.R")
+    for tone, grow, lift in (("Dark", 0.004, 0.003), ("Indicator", 0.0, 0.006)):
+        r0, r1 = 1.43 - grow, 1.48 + grow
+        on(fender, [(r0, u_at(r0, 0.70 - grow)), (r1, u_at(r1, 0.706 - grow)), (r1, u_at(r1, 0.716 + grow)), (r0, u_at(r0, 0.712 + grow))], tone, lift, (0.3, 1.0))
 
-    # The tail lamps: slim, in the tail's corners under the lid's edge, from the panel
-    # round onto the side, tapering there.
+    # The tail lamps: slim, in the tail's corners under the lid's edge, from the panel round
+    # onto the side, tapering there: tail and brake lamp in the middle, the amber indicator
+    # round the corner, the reverse lamp at the inner end.
     s0, s1 = LIP + 0.005, PANEL - 0.002
-    for tone, grow, lift in (("Dark", 0.0, 0.003), ("TailLamp", -0.0025, 0.006)):
+    for tone, grow, lift in (("Dark", 0.0, 0.003), (None, -0.0025, 0.006)):
         t0, t1 = s0 - grow, s1 + grow
         g = -grow * 12
-        on(shell, [(t0, U2 + 0.3 + g), (t1, U1 + 0.5 + g), (t1, T1 + 0.4 - g), (t0, T1 + 0.4 - g)], tone, lift, (0.004, 1.0))
+        unit = [(t0, U2 + 0.3 + g), (t1, U1 + 0.5 + g), (t1, T1 + 0.4 - g), (t0, T1 + 0.4 - g)]
+        if tone:
+            on(shell, unit, tone, lift, (0.05, 3.0))
+            continue
+        corner, inner = U3 + 0.45, T1 - 0.45
+        for part, tone_ in (
+            (car._clip(unit, 1, corner - 0.06, False), "Indicator"),
+            (car._clip(car._clip(unit, 1, corner + 0.06, True), 1, inner - 0.06, False), "TailBrake"),
+            (car._clip(unit, 1, inner + 0.06, True), "ReverseLamp"),
+        ):
+            on(shell, part, tone_, lift, (0.05, 3.0))
+    # The third brake lamp: a strip inside the rear glass's top edge.
+    for tone, grow, lift in (("Dark", 0.004, 0.003), ("BrakeLamp", 0.0, 0.006)):
+        b0, b1 = REAR[0] + 0.02 - grow, REAR[0] + 0.04 + grow
+        on(shell, [(b0, u_across(b0, 0.17 + grow)), (b1, u_across(b1, 0.17 + grow)), (b1, MID), (b0, MID)], tone, lift, (0.3, 1.0))
+    # The rear bumper: the plate's recess; one rear fog lamp low on the driver's side (the
+    # left), a reflector like it on the other (`TailLamp`: only a colour here).
+    paint("RearBumper", [(0.0, 0.445), (0.255, 0.445), (0.26, 0.45), (0.26, 0.565), (0.255, 0.57), (0.0, 0.57)], REAR_VIEW, "Inside", 0.003, 0.3)
+    fog = lambda grow: car.rounded(0.30 - grow, 0.45 + grow, 0.372 - grow, 0.398 + grow, (0.01,) * 4)  # noqa: E731
+    paint("RearBumper", fog(0.005), REAR_VIEW, "Dark", 0.003, 0.2)
+    car.left_only(pieces, bvh, "RearBumper", fog(0.0), REAR_VIEW, "RearFog", "TailLamp", 0.006, 0.2)
     # The engine lid's grille between them: dark, with body-coloured louvres across.
     hatch = pieces.mesh("Hatch")
     g0, g1 = 3.95, 4.31
@@ -636,9 +700,16 @@ def decals(pieces):
         s = lerp(g0, g1, i / 8)
         on(hatch, [(s - 0.008, edge(s) + 0.12), (s + 0.008, edge(s) + 0.12), (s + 0.008, MID), (s - 0.008, MID)], "Paint", 0.007, (0.05, 1.0))
 
-    # The air intake ahead of each rear wheel, in the hip's front.
+
+    # The air intake ahead of each rear wheel, in the hip's front: a recess (its wall in
+    # the body's darker colour) round a dark mouth with two slats along it.
     i0, i1 = 2.90, 3.02
-    on(shell, [(i0, u_at(i0, 0.56)), (i1, u_at(i1, 0.50)), (i1, u_at(i1, 0.76)), (i0, u_at(i0, 0.70))], "Dark", 0.003, (0.04, 1.0))
+    edge = lambda s, z0, z1, t: u_at(s, lerp(z0, z1, t))  # noqa: E731
+    for tone, grow, lift in (("Inside", 0.008, 0.002), ("Dark", 0.0, 0.003)):
+        a0, a1 = i0 - grow, i1 + grow
+        on(shell, [(a0, u_at(a0, 0.56 - grow)), (a1, u_at(a1, 0.50 - grow)), (a1, u_at(a1, 0.76 + grow)), (a0, u_at(a0, 0.70 + grow))], tone, lift, (0.04, 1.0))
+    for t in (0.36, 0.68):
+        on(shell, [(i0, edge(i0, 0.56, 0.70, t)), (i1, edge(i1, 0.50, 0.76, t)), (i1, edge(i1, 0.50, 0.76, t + 0.05)), (i0, edge(i0, 0.56, 0.70, t + 0.05))], "Trim", 0.005, (0.04, 1.0))
 
     # Shut lines: the doors', the front lid's, the engine lid's.
     door = pieces.mesh("Door.R")

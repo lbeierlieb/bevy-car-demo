@@ -671,6 +671,17 @@ def cut(polygon, p, q, left):
     return out
 
 
+def left_only(pieces, bvh, name, polygon, view, tone, other, lift, cell):
+    """A decal in `tone` on the left half only and in `other` on the right, on the whole
+    piece `name` (a lamp on one side, see "Lamps" in CLAUDE.md): cast on the right, where
+    the BVH is, and mirrored, so the model stays mirrored."""
+    cast = Mesh()
+    decal(cast, bvh, polygon, *view, tone, cell=cell, lift=lift)
+    for face in cast.faces:
+        pieces.whole(name).face([cast.verts[i] for i in face], other)
+        pieces.whole(name).face([(-cast.verts[i].x, cast.verts[i].y, cast.verts[i].z) for i in reversed(face)], tone)
+
+
 def loft(pieces, rings, xs, classify, weld=False, patches=()):
     """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
     `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says

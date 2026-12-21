@@ -103,11 +103,12 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch (remade on the Corwin's blueprint as far as its skin: welded, smooth, the window
 frames and the raked B pillar bands and patches of the loft, its ends' plan a `car.End`; its
-lamps still `Lamp` and `TailLamp`, its mirrors without `Mirror` glass), `shrike.py` a
+lamps marked by job, its mirrors with `Mirror` glass), `shrike.py` a
 rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
 outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
-of the loft, the quarter window tapering to a point as a band; its lamps plain `Lamp` and
-`TailLamp` too, its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
+of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
+painted onto the loft's faces (`Wrap.paint`) with coarse cells, as the loft's own cuts
+already follow the surface; its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
 recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
@@ -271,9 +272,9 @@ per part). What they don't say, or what is easy to get wrong:
   lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does. A lamp
   on one side only (a rear fog lamp) is cast on the right, where the decals' BVH is, and
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
-  (`vireo.py`'s `left_only`): the model stays mirrored, as
+  (`car.left_only`): the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (all but the Corwin and the Vireo, until remade) mark only `Lamp`
+  - Models with none of these tones (all but the Corwin, the Vireo and the Shrike, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;
