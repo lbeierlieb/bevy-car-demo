@@ -82,7 +82,7 @@ impl Plugin for GraphicsPlugin {
             );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(PostUpdate, present)
-            .add_systems(Last, limit_frame_rate);
+            .add_systems(First, limit_frame_rate.before(bevy::time::TimeSystems));
     }
 }
 
@@ -989,7 +989,11 @@ fn present(
     }
 }
 
-/// Holds each frame back until the limit's interval since the last one is over.
+/// Holds each frame back until the limit's interval since the last one is over: at its
+/// start, before the time is read, the input polled (the wheel, pads) and the steps run,
+/// so what it shows is as fresh as can be. (Waited at the end of a frame, after
+/// everything was worked out, it was shown that much later; the window's own events come
+/// at the start of the frame either way.)
 #[cfg(not(target_arch = "wasm32"))]
 fn limit_frame_rate(graphics: Res<Graphics>, mut next: Local<Option<std::time::Instant>>) {
     use std::time::{Duration, Instant};
