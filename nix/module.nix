@@ -207,6 +207,17 @@ in
       '';
     };
 
+    catalogue = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression "./my-catalogue";
+      description = ''
+        The folder of the cars' and parts' files the server runs with (as the repo's
+        `catalogue/`). Null: the server package's own. The server won't start if a file is
+        wrong, saying which.
+      '';
+    };
+
     mapUrl = mkOption {
       type = types.nullOr types.str;
       default = if cfg.web.enable then "/map" else null;
@@ -455,6 +466,10 @@ in
             ++ [
               "--map"
               "${cfg.map}"
+            ]
+            ++ lib.optionals (cfg.catalogue != null) [
+              "--catalogue"
+              "${cfg.catalogue}"
             ]
             ++ lib.optionals (cfg.mapUrl != null) [
               "--map-url"

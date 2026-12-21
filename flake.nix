@@ -136,6 +136,14 @@
             cargoExtraArgs = gameFeatures;
           };
           gameDeps = craneLib.buildDepsOnly gameArgs;
+          # The server's sources: the catalogue's files besides, which it's packaged with.
+          serverSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              (lib.fileset.fromSource src)
+              ./catalogue
+            ];
+          };
           serverArgs = nativeArgs // {
             CARGO_PROFILE = packageProfile;
             cargoExtraArgs = serverFeatures;
@@ -175,8 +183,14 @@
             serverArgs
             // {
               pname = "${pname}-server";
+              src = serverSrc;
               cargoArtifacts = serverDeps;
               cargoExtraArgs = "${serverFeatures} --bin server";
+              # Where the server looks for it first (`catalogue::load`).
+              postInstall = ''
+                mkdir -p $out/share/car-sim
+                cp -r catalogue $out/share/car-sim/
+              '';
               meta = {
                 description = "Car Sim multiplayer server";
                 mainProgram = "server";
@@ -348,6 +362,8 @@
                         shops = lib.mkIf web ./assets/shops.cfg;
                         # Tried along with the web version.
                         map = lib.mkIf web ./assets/gerach.terrain;
+                        # Tried along with the web version.
+                        catalogue = lib.mkIf web ./catalogue;
                         # Tried along with the web version.
                         spawn = lib.mkIf web {
                           x = -1476;
