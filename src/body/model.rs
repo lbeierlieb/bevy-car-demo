@@ -1491,7 +1491,7 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo) have a flat glass per mirror, facing the
+    /// The remade models (the Corwin, the Vireo, the Shrike) have a flat glass per mirror, facing the
     /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
@@ -1502,6 +1502,7 @@ mod tests {
             let convex = match chassis.name.as_str() {
                 "Corwin" => [0.35, 0.7],
                 "Vireo" => [0.2, 0.5],
+                "Shrike" => [0.25, 0.5],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);

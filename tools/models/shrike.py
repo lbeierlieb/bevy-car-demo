@@ -61,6 +61,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
 # Shaded smooth in the game and the renders (the file's "smooth" line): sharp where faces
 # meet at more than this (degrees) or two tones meet.
@@ -169,11 +170,11 @@ BELT_A = car.Curve([(SCREEN[0], CREST), (2.0, 0.735), (2.5, 0.735), (2.76, 0.725
 BELT = car.Curve([(SCREEN[0], ZW(SCREEN[0])), (1.8, 0.915), (2.04, 0.920), (2.4, 0.930), (2.8, 0.942), (3.0, 0.950), (3.2, 0.959), (3.4, 0.967), (TIP, 0.972)])
 # The side glass's top, down to the point, then the crease between the hips' tops and the
 # cabin's flank, until it meets the engine lid's edge.
-GT_A = car.Curve([(SCREEN[1], 0.60), (2.12, 0.593), (2.2, 0.578), (2.28, 0.565), (2.36, 0.557), (2.44, 0.552), (2.6, 0.55), (2.9, 0.55), (3.16, 0.56), (3.32, 0.572), (TIP, 0.60), (3.64, 0.587), (3.8, 0.558), (3.96, 0.53), (4.12, 0.506), (4.2, 0.49), (4.3, 0.46)])
+GT_A = car.Curve([(SCREEN[1], 0.585), (2.12, 0.582), (2.2, 0.578), (2.28, 0.565), (2.36, 0.557), (2.44, 0.552), (2.6, 0.55), (2.9, 0.55), (3.16, 0.56), (3.32, 0.572), (TIP, 0.60), (3.64, 0.587), (3.8, 0.558), (3.96, 0.53), (4.12, 0.506), (4.2, 0.49), (4.3, 0.46)])
 GT_Z = car.Curve([(SCREEN[1], 1.150), (2.12, 1.171), (2.2, 1.194), (2.3, 1.211), (2.4, 1.220), (2.5, 1.219), (2.6, 1.214), (2.8, 1.191), (3.0, 1.153), (3.2, 1.101), (3.3, 1.068), (3.4, 1.022), (TIP, 0.972), (3.6, 0.951), (3.8, 0.940), (4.0, 0.922), (4.2, 0.915), (4.4, 0.90)])
 # The screens' edge (along the roof the line between them), and how far it lies under the
 # middle.
-RAIL_A = car.Curve([(SCREEN[1], 0.50), (2.6, 0.485), (REAR[0], 0.49), (REAR[1], 0.49), (4.0, 0.485), (4.2, 0.47), (LIP, 0.45), (LENGTH, 0.40)])
+RAIL_A = car.Curve([(SCREEN[1], 0.525), (2.3, 0.50), (2.6, 0.485), (REAR[0], 0.49), (REAR[1], 0.49), (4.0, 0.485), (4.2, 0.47), (LIP, 0.45), (LENGTH, 0.40)])
 RAIL_DROP = car.Curve([(SCREEN[1], 0.055), (2.4, 0.036), (2.8, 0.034), (3.2, 0.040), (3.5, 0.048), (REAR[1], 0.042), (4.0, 0.030), (4.2, 0.016), (LIP, 0.010), (LENGTH, 0.006)])
 
 # Ring points.
@@ -736,20 +737,67 @@ def decals(pieces):
 solid = car.solid
 
 
-def mirror(pieces):
-    """The door mirrors: a body-coloured pod on a foot from the door's shoulder, its glass
-    dark (no reflecting glass yet, see "Mirrors" in CLAUDE.md)."""
-    mesh = pieces.mesh("Mirror.R")
-    x = 1.99
+# The driver's eye (the chassis' `eye`, `catalogue/chassis.rs`): x, a, z; the driver sits
+# on the left. The mirrors are aimed for it (see "Mirrors" in CLAUDE.md).
+EYE = Vector((2.38, -0.37, 1.06))
+# The door mirrors: the glass's half width and height, and how much wider each (left,
+# right) shows than flat glass would (convex mirrors; the file's "convex" line).
+DOOR_GLASS = (0.072, 0.042)
+CONVEX = (25, 50)
+# Where the left one's glass is (x, out from the belt, up from it): ahead on the sail, far
+# enough forward and out that the driver sees all of it through the side glass, under the
+# A pillar, at the default field of view.
+MIRROR_AT = (1.625, 0.205, 0.058)
+
+
+def door_mirror(pieces, side):
+    """A door mirror (`side` -1 the left, 1 the right): a slim body-coloured pod on a
+    swept stem out of the sail ahead of the door glass, its glass aimed for the driver:
+    behind and a little out, the car's flank just in view at its inner edge."""
+    mesh = pieces.whole("Mirror.L" if side < 0 else "Mirror.R")
+    hw, hh = DOOR_GLASS
+    x, out, up = MIRROR_AT
     _, base, foot = at(x, FOOT)
-    out, up = base + 0.15, foot + 0.07
-    hw, hh = 0.085, 0.052
-    ring_ = lambda dx, w, h, c: [P(x + dx, out + da, up + dz) for da, dz in ((w, c - h), (w, h - c), (w - c, h), (c - w, h), (-w, h - c), (-w, c - h), (c - w, -h), (w - c, -h))]  # noqa: E731
-    solid(mesh, [ring_(-0.15, 0.3 * hw, 0.4 * hh, 0.008), ring_(-0.12, 0.62 * hw, 0.7 * hh, 0.014), ring_(-0.075, 0.9 * hw, 0.94 * hh, 0.018), ring_(-0.03, hw + 0.006, hh + 0.006, 0.018), ring_(0.0, hw + 0.008, hh + 0.008, 0.014)], "Paint")
-    glass = list(reversed(ring_(0.002, hw, hh, 0.01)))
-    mesh.face(glass, "Dark")
-    arm = [(0.03, -0.018), (-0.03, -0.018), (-0.036, -0.006), (-0.03, 0.012), (0.024, 0.012), (0.032, 0.0)]
-    solid(mesh, [section(x - 0.10, base + 0.005, foot - 0.012, arm), section(x - 0.075, out - 0.06, up - 0.03, arm)], "Paint")
+    m = Vector((x, side * (base + out), foot + up))
+    # The view's half-width (rad) as the eye sees it, widened, and the flank behind (in):
+    # the hips', over the rear wheels.
+    half = (1 + CONVEX[side > 0] / 100) * hw / (m - EYE).length
+    flank = math.atan2(abs(m.y) - HALF_REAR, AXLES[1] - m.x)
+    turn, down = 0.85 * half - flank, -0.025
+    view = Vector((math.cos(turn) * math.cos(down), side * math.sin(turn) * math.cos(down), math.sin(down)))
+    n = car.aimed(EYE, m, view)
+    v, w = car.across(n)
+    inboard = Vector((0.0, -side, 0.0))
+    oblong = car.cut_oblong
+    # The pod: round the glass, tapering forwards and in to the stem, its nose low.
+    pod = [
+        oblong(m - n * 0.10 + inboard * 0.03 - v * 0.006, v, w, 0.36 * hw, 0.45 * hh, 0.01),
+        oblong(m - n * 0.074 + inboard * 0.016 - v * 0.003, v, w, 0.76 * hw, 0.82 * hh, 0.016),
+        oblong(m - n * 0.036 + inboard * 0.004, v, w, hw + 0.006, hh + 0.006, 0.018),
+        oblong(m - n * 0.004, v, w, hw + 0.008, hh + 0.008, 0.016),
+    ]
+    solid(mesh, [[P(*p) for p in ring] for ring in pod], "Paint")
+    # The stem: out of the sail (its root sunk into it), swept forward and up to the pod's
+    # inner end, ahead of the glass, so from the seat nothing stands before it.
+    stem = [(0.03, -0.01), (-0.04, -0.01), (-0.046, -0.003), (-0.038, 0.008), (0.024, 0.008), (0.032, 0.0)]
+    root = at(x + 0.05, FOOT)
+    solid(mesh, [section(x + 0.05, side * (root[1] - 0.02), root[2] + 0.012, stem), section(m.x - 0.075, side * (abs(m.y) - 0.045), m.z - 0.012, stem)], "Paint")
+    car.glass_face(P, mesh, oblong(m - n * 0.002, v, w, hw + 0.004, hh + 0.004, 0.012), n, "Dark")
+    car.glass_face(P, mesh, oblong(m, v, w, hw, hh, 0.01), n, "Mirror")
+
+
+def interior_mirror(pieces):
+    """The rear-view mirror hung from the windscreen, its glass aimed for the driver at
+    the rear glass's middle."""
+    rear = Vector(((REAR[0] + REAR[1]) / 2, 0.0, (UP(REAR[0]) + UP(REAR[1])) / 2))
+    car.interior_mirror(pieces.whole("Shell"), P, UP, EYE, EYE.x - 0.58, rear, (0.105, 0.027), (0.012, 0.01, 0.01))
+
+
+def mirror(pieces):
+    """The mirrors (`Mirror` their glass): a door mirror each side and the interior one."""
+    door_mirror(pieces, -1)
+    door_mirror(pieces, 1)
+    interior_mirror(pieces)
 
 
 def side_at(s, z):
@@ -868,6 +916,6 @@ if __name__ == "__main__":
     args = car.args()
     build(wide_wheels=args["wide"])
     if args["out"]:
-        car.export(args["out"], smooth=SMOOTH)
+        car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:
         car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)

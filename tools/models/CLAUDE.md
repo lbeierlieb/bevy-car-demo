@@ -108,7 +108,8 @@ rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far 
 outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
 of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
 painted onto the loft's faces (`Wrap.paint`) with coarse cells, as the loft's own cuts
-already follow the surface; its mirrors without `Mirror` glass), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
+already follow the surface; its mirrors with `Mirror` glass, the left one far enough
+forward and out to be seen from the seat through the side glass under the A pillar), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
 `corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
 recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
@@ -281,7 +282,7 @@ per part). What they don't say, or what is easy to get wrong:
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
-- **Mirrors** (part of the blueprint; the Corwin's and the Vireo's so far): the reflecting glass of
+- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's and the Shrike's so far): the reflecting glass of
   each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
   door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a
