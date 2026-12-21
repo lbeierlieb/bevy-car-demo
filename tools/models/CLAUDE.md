@@ -245,8 +245,11 @@ per part). What they don't say, or what is easy to get wrong:
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
-    their own on the body (bolt-on, their flange's foot a few mm inside it), the rear
-    ones the same as the front's (`car.flare`).
+    their own on the body (their foot a few mm inside it), the rear ones the same as the
+    front's (`car.flare`). The Corwin's and the Vireo's are bolt-on (a flange with
+    rivets); the Shrike's are the factory's (`rivets` None): no flange, the section
+    rising gently from far out on the body, fading into the sill below the axle
+    (`ends`).
   - The Pipit's (not welded): the arches lofted again standing out, the
     rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
     two flicker).

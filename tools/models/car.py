@@ -523,14 +523,16 @@ def interior_mirror(mesh, P, up, eye, x, target, glass, cuts):
     glass_face(P, mesh, cut_oblong(m, v, w, hw, hh, cuts[2]), n, "Mirror")
 
 
-def flare(mesh, P, side_at, centre, r, section, under, foot, rivets):
-    """A bolt-on widebody flare round a wheel arch (see "Widebody pieces" in CLAUDE.md): a
-    solid of its own lofted round the arch of radius `r` about `centre` (station, height),
-    down to height `foot` at its ends. `section`: (out from the arch's edge, out from the
-    body) points round from the flange's top edge on the body to the lip and back under
-    it, the bands from point `under` on dark (they face the wheel); `side_at(s, z)`: how
-    far out the body's side is there. `rivets`: (how many, out from the arch's edge, out
-    from the body, size, tone) of the heads along the flange."""
+def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0):
+    """A widebody flare round a wheel arch (see "Widebody pieces" in CLAUDE.md): a solid of
+    its own lofted round the arch of radius `r` about `centre` (station, height), down to
+    height `foot` at its ends. `section`: (out from the arch's edge, out from the body)
+    points round from the flange's top edge on the body to the lip and back under it, the
+    bands from point `under` on dark (they face the wheel); `side_at(s, z)`: how far out
+    the body's side is there. `rivets`: (how many, out from the arch's edge, out from the
+    body, size, tone) of the heads along a bolt-on one's flange, or None (a factory one,
+    its section running out flat onto the body). `ends`: how far it stands out at its feet
+    (a share of the section's), so a factory one fades into the sill below the axle."""
     cx, cz = centre
     # Its path round the arch (station, height, out from the arch's middle), front foot to
     # rear foot.
@@ -544,7 +546,8 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets):
         ps, pz = s + n[0] * out, z + n[1] * out
         return P(ps, side_at(ps, pz) + side, pz)
 
-    rings = [[point(s, z, n, out, side) for out, side in section] for s, z, n in path]
+    last = len(path) - 1
+    rings = [[point(s, z, n, out, side * (ends if i in (0, last) else 1.0)) for out, side in section] for i, (s, z, n) in enumerate(path)]
     for a, b in zip(rings, rings[1:]):
         middle = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
         for k in range(len(section)):
@@ -559,7 +562,7 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets):
         if normal(cap).dot(Vector(cap[0]) - Vector(ahead[0])) < 0:
             cap.reverse()
         mesh.face(cap, "Paint")
-    count, out, side, size, tone = rivets
+    count, out, side, size, tone = rivets or (0, 0.0, 0.0, 0.0, None)
     for i in range(count):
         t = math.pi * (0.04 + 0.92 * i / (count - 1))
         n = (-math.cos(t), math.sin(t))

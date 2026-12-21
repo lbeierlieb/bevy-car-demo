@@ -811,18 +811,20 @@ def side_at(s, z):
     return points[-1][0]
 
 
-# The widebody flares: a lip round each arch standing out for the wide trims' wider track
-# and tires. The section (out from the arch's edge, out from the body), round from the
-# flange's top edge on the body to the lip and back under it; the flange's foot sits a
-# little inside the body, so no gap shows.
-FLARE = [(0.075, -0.004), (0.068, 0.010), (0.04, 0.036), (0.014, 0.05), (0.0, 0.052), (-0.008, 0.046), (-0.008, -0.004)]
-FLARE_UNDER = 4  # the bands from this point on face the wheel: dark
+# The widebody flares: built in, as the factory widens the wide trims, smooth painted
+# arches blended into the body for the wider track and tires. The section (out from the
+# arch's edge, out from the body), from far out on the body, rising gently (so it runs
+# out flat onto the body with no flange), round over to the lip and back under it; its
+# foot a little inside the body, so no gap shows. Below the axle it fades into the sill.
+FLARE = [(0.09, -0.003), (0.07, 0.007), (0.048, 0.021), (0.027, 0.037), (0.01, 0.048), (0.0, 0.052), (-0.008, 0.046), (-0.008, -0.004)]
+FLARE_UNDER = 5  # the bands from this point on face the wheel: dark
 FLARE_FOOT = 0.24  # the flares run down to here at the arch's ends
+FLARE_ENDS = 0.0  # and stand out this share there
 
 
 def flare(mesh, axle):
     """A flare round `axle`'s arch (a solid on its own, see `FLARE`)."""
-    car.flare(mesh, P, side_at, (AXLES[axle], RADIUS[axle]), ARCH_R[axle] + 0.004, FLARE, FLARE_UNDER, FLARE_FOOT, (2, 0.05, -0.02, 0.004, "Dark"))
+    car.flare(mesh, P, side_at, (AXLES[axle], RADIUS[axle]), ARCH_R[axle] + 0.004, FLARE, FLARE_UNDER, FLARE_FOOT, None, FLARE_ENDS)
 
 
 def wide(pieces):
