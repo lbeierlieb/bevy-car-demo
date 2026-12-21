@@ -1,0 +1,18 @@
+// The K series' are close to the real cars' ratios: this the hatch's.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "K 5-speed (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 38.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "K-series",
+        gears: [3.27, 1.88, 1.21, 0.92, 0.74],
+        reverse: 3.58,
+        clutch_torque: 250.0,
+        torque: 250.0,
+        shift_time: 0.26,
+        engage_time: 0.16,
+        differential: "differential.open",
+    ),
+)

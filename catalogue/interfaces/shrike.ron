@@ -3,6 +3,9 @@
     (name: "shrike.anti-roll-bar.front", is: Pattern),
     (name: "shrike.anti-roll-bar.rear", is: Pattern),
     (name: "shrike.damper", is: Pattern),
+    (name: "shrike.drive-shafts", is: Pattern),
     (name: "shrike.hub", is: Pattern),
+    (name: "shrike.prop-shaft", is: Pattern),
+    (name: "shrike.rear-drive-shafts", is: Pattern),
     (name: "shrike.spring", is: Pattern),
 ]

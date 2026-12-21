@@ -1,0 +1,25 @@
+// The sixties pony car's automatic: a loose converter (stalling the F47 at about 2200
+// rpm) and no lock-up clutch, as they had then; slow, soft shifts.
+Gearbox(
+    maker: "gearboxes-automatic",
+    name: "3-speed automatic (inline, F pattern)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 70.0,
+    data: (
+        kind: Inline,
+        bellhousing: "F-series",
+        gears: [2.46, 1.46, 1.0],
+        reverse: 2.2,
+        clutch_torque: 500.0,
+        torque: 500.0,
+        shift_time: 0.45,
+        engage_time: 0.0,
+        automatic: (
+            capacity: 121.0,
+            stall_ratio: 2.1,
+            coupling: 0.85,
+            lockup: 0.0,
+            dual_clutch: false,
+        ),
+    ),
+)

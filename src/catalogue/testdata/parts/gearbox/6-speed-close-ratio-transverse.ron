@@ -1,0 +1,18 @@
+// No factory car has it.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "6-speed close-ratio (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 42.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "B-series",
+        gears: [3.3, 2.05, 1.48, 1.14, 0.92, 0.76],
+        reverse: 3.3,
+        clutch_torque: 380.0,
+        torque: 360.0,
+        shift_time: 0.22,
+        engage_time: 0.15,
+        differential: "differential.open",
+    ),
+)

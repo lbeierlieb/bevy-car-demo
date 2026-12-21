@@ -1,0 +1,7 @@
+Differential(
+    maker: "driveline",
+    name: "Open differential",
+    packed: (0.3, 0.3, 0.25),
+    mass: 6.0,
+    data: (limited_slip: false),
+)

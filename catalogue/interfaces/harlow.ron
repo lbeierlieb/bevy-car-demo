@@ -4,5 +4,7 @@
     (name: "harlow.anti-roll-bar.rear", is: Pattern),
     (name: "harlow.damper", is: Pattern),
     (name: "harlow.hub", is: Pattern),
+    (name: "harlow.prop-shaft", is: Pattern),
+    (name: "harlow.rear-drive-shafts", is: Pattern),
     (name: "harlow.spring", is: Pattern),
 ]

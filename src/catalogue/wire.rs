@@ -102,6 +102,7 @@ fields!(Body {
     model,
 });
 fields!(Gearbox {
+    id as LongText,
     name as LongText,
     bellhousing as LongText,
     kind,
@@ -123,7 +124,7 @@ fields!(Automatic {
     lockup,
     dual_clutch
 });
-fields!(Clutch { name as LongText, torque });
+fields!(Clutch { id as LongText, name as LongText, torque });
 fields!(Suspension {
     id as LongText,
     name as LongText,
@@ -189,6 +190,7 @@ fields!(Chassis {
     bay,
     tunnel,
     gearbox,
+    clutch,
     final_drive,
     engines,
     paint,
@@ -866,6 +868,7 @@ impl Catalogue {
         };
         let chassis = |chassis: &Chassis| {
             chassis.gearbox < self.gearboxes.len()
+                && chassis.clutch < self.clutches.len()
                 && chassis.paint < self.paints.len()
                 && wheels(&chassis.wheels)
                 && chassis.suspension < self.suspensions.len()

@@ -1,0 +1,16 @@
+// No factory car has it: kept for tuning parts to come back.
+Brake(
+    maker: "brakes-sport",
+    name: "Large vented front disc brake",
+    packed: (0.35, 0.35, 0.2),
+    mass: 14.0,
+    interfaces: ["aldine.hub"],
+    data: (
+        torque: 1940.0,
+        min_rim: 16,
+        heat: 5600.0,
+        cooling: (21.7, 5.0),
+        fade: 690.0,
+        life: 780.0,
+    ),
+)

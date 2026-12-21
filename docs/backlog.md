@@ -531,8 +531,8 @@ Engines and parts:
 - Uprated and race drive and prop shafts ("Drive shafts").
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
   carburetted engines ("ECUs", "ECU logs").
-- The other tuning parts, whose data stays in the catalogue's lists
-  (`catalogue::with_every_variant`): aero (lips, skirts, diffusers, wings, the Skerry's
+- The other tuning parts, whose data stays in the catalogue's lists and the tests' parts
+  (`src/catalogue/testdata/parts`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
   low-drag wing), wider arches for every car, sport and track kits and big brakes beyond the
   trims', stiffer bushings, sport and race clutches, the touring tire, the air horn, the
   close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,

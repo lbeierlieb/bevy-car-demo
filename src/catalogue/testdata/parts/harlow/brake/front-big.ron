@@ -1,0 +1,16 @@
+// No factory car has it: kept for tuning parts to come back.
+Brake(
+    maker: "brakes-sport",
+    name: "Big front brake kit, six-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 15.0,
+    interfaces: ["harlow.hub"],
+    data: (
+        torque: 2700.0,
+        min_rim: 19,
+        heat: 7200.0,
+        cooling: (18.0, 4.0),
+        fade: 740.0,
+        life: 1000.0,
+    ),
+)

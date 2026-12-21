@@ -4,5 +4,7 @@
     (name: "corwin.anti-roll-bar.rear", is: Pattern),
     (name: "corwin.damper", is: Pattern),
     (name: "corwin.hub", is: Pattern),
+    (name: "corwin.prop-shaft", is: Pattern),
+    (name: "corwin.rear-drive-shafts", is: Pattern),
     (name: "corwin.spring", is: Pattern),
 ]

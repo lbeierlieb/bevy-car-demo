@@ -106,7 +106,6 @@ pub struct Catalogue {
     fingerprint: u64,
 }
 
-/// A clutch: how much more torque than the gearbox's stock one it passes.
 /// An ECU: its hardware (`EcuModel`) and, if its maps are locked, the tune it runs (the
 /// factory's for the engine version `factory`, whatever engine it's fitted to).
 #[derive(Clone, Debug, PartialEq)]
@@ -119,8 +118,11 @@ pub struct EcuDef {
     pub tune: Option<crate::physics::engine::ecu::Ecu>,
 }
 
+/// A clutch: how much more torque than the gearbox's own one it passes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clutch {
+    /// Its part's (`clutch.stock`).
+    pub id: String,
     pub name: String,
     pub torque: f32,
 }
@@ -305,10 +307,10 @@ pub fn builtin() -> Shared {
     BUILTIN.clone()
 }
 
-/// The built-in catalogue with parts made for every entry of its lists of hardware
-/// (springs, dampers, brakes, gearboxes, clutches, ECUs, engine parts, manifolds) besides
-/// the factory's, tires in every size, and the parts in `testdata/parts`: for tests of
-/// what the physics does with hardware the factory doesn't fit.
+/// The built-in catalogue with parts made for every entry of its lists of hardware (engine
+/// parts, manifolds, ECUs) besides the factory's, every suspension kit for every road car,
+/// tires and rims in every size, and the parts in `testdata/parts`: for tests of what the
+/// physics does with hardware the factory doesn't fit.
 #[cfg(test)]
 pub fn with_every_variant() -> Shared {
     use std::sync::LazyLock;
@@ -343,6 +345,16 @@ pub fn kit(id: &str) -> usize {
     (builtin().suspensions.iter())
         .position(|kit| kit.id == id)
         .unwrap_or_else(|| panic!("no kit {id}"))
+}
+
+/// The place of the clutch `clutch.<name>` in the catalogue's `clutches` (`builtin`'s, and
+/// `with_every_variant`'s, which has more after it).
+#[cfg(test)]
+pub fn clutch(name: &str) -> usize {
+    let id = format!("clutch.{name}");
+    (with_every_variant().clutches.iter())
+        .position(|clutch| clutch.id == id)
+        .unwrap_or_else(|| panic!("no {id}"))
 }
 
 /// The built-in catalogue with `parts` added (made for tests: `items::test_part`).

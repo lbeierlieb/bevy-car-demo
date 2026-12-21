@@ -51,7 +51,7 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   source tree's. The NixOS module's `services.car-sim.catalogue` gives another. A change
   needs a restarted server, no compile. The race editor reads it too (its cars' size).
 - **The files**: `catalogue.ron` (the start car, a trim's id); `makers/*.ron`;
-  `interfaces/*.ron`; any other `.ron` file is a product (other types are left alone).
+  `interfaces/*.ron`; `suspension-kits/*.ron` and `dials/*.ron` (below); any other `.ron` file is a product (other types are left alone).
 - **Ids** come from the path: `tire/street.ron` is `tire.street`. Neutral and
   descriptive, never a maker's or product's name; lower case, digits, dashes. A file may
   state its `id`, to be moved without its items changing. The shops file's `sells` lines
@@ -79,8 +79,11 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
 - **Makers**: one to a product and to a car (`Car::maker`), its id neutral
   (`cars-everyday`), its name inside, made up. Parts still in Rust have none
   (`PartDef::maker`); no menu shows them yet. Every kind in files has (`everything_moved_has_a_maker`).
+- **A gearbox's mount follows from its block** (`files::Gearbox::mount`: its pattern's
+  bellhousing or where such a box hangs on the shell), so its file lists no `interfaces`;
+  the block also says the parts that go into its empty slots.
 - **Interfaces**: `interfaces/*.ron` lists names with what each is (`files::Meets`): a rim's
-  bead seat of a diameter, or a pattern that's only a name. Using one that isn't declared
+  bead seat of a diameter, a bellhousing, or a pattern that's only a name. Using one that isn't declared
   is an error. A product's `interfaces` become its `PartDef::mounts`.
 - **An error stops the server**, naming the file and the problem. Loading goes in stages
   (`load.rs`): the hardware, the engines' maps (one without shipped maps is refused by
@@ -97,7 +100,7 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   where it has sizes, and what a trim has of it in `items::fitted`, so a catalogue without
   it is refused by name before the cars are put together. Every tire needs a rim that's made (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
-  `testdata/parts` (the touring tire) and has tires and rims in every size and every kit's
+  `testdata/parts` (the touring tire, big brakes, clutches, a gearbox) and has tires and rims in every size and every kit's
   springs and dampers for every road car. The web's one test has
   no folders to read: `build.rs` puts the files into its build.
 
@@ -161,12 +164,11 @@ The game is about tuning every aspect of a car.
 - **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`),
   a tire or rim in the usual sizes of its kind besides the factory's:
   what the trims and factory engines are built of, engine mounts for swaps between
-  factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts. The
-  lists parts are made from (the engine slots' parts, `Family::manifolds`, gearboxes,
-  clutches, `Catalogue::ecus` with the programmable ones)
-  stay whole as the engine model's and the simulation's data; only what the factory
-  fits is made a part (`Factory` in `catalogue/items.rs`, or its file; `every_part_is_the_factorys`
-  holds it). The physics of other hardware stays, so a part can come back as data:
+  factory engines, the gadgets (sensors, gauges, the laptop) and the "None" parts
+  (`every_part_is_the_factorys` holds it). The lists the engines' parts are made from (the
+  slots' parts, `Family::manifolds`, `Catalogue::ecus` with the programmable ones) stay
+  whole as the engine model's data; only what the factory fits is made a part (`Factory`
+  in `catalogue/items.rs`). The physics of other hardware stays, so a part can come back as data:
   tests build it on `catalogue::with_every_variant` (parts made for every entry of those
   lists) or with parts made for them (`catalogue::items::test_part`,
   `catalogue::with_parts`). The special fitting cases to come back are in the backlog.
@@ -625,7 +627,7 @@ their numbers are there and in the tests that hold them, not here.
 
 - **A built-in car is one constructor** in `catalogue/chassis.rs` (`vireo`, `harlow`,
   …) returning a `chassis::Car`: its `Chassis` and what `catalogue/items.rs` makes its
-  parts and trims from (`Layout`, horn, linkages, shaft ratings, trims). `catalogue/items.rs` matches on no car's
+  parts and trims from (`Layout`, horn, linkages, trims). `catalogue/items.rs` matches on no car's
   name: it loops over `cars()`. A new car needs its constructor, a line in `cars()`
   (its place there is the chassis'), its body model (`catalogue/models.rs`), and what
   is checked per car: the fixtures, `every_swap_drives`, the shops file.
@@ -760,8 +762,8 @@ Shrikes' flares).
 The drive is worked out from the tree (`items::driveline`; see "Cars"): the rear
 subframe (with a differential and drive shafts where it has a mount), the prop shaft
 (needs `items::TUNNEL`, provided by a `Tunnel::Factory` chassis or a welded floor
-tunnel), drive shafts, and an AWD gearbox's centre coupling; made per chassis by
-`rear_defs`.
+tunnel), drive shafts, and an AWD gearbox's centre coupling. The subframes
+are made per chassis by `rear_defs`; the rest are files.
 - A piece missing on the way to an axle leaves it undriven; a prop shaft with nothing
   to turn it or nothing to drive turns nothing, and a car may drive no wheels. So the
   pieces go on in any order. A new AWD gearbox comes without a coupling.
@@ -770,7 +772,7 @@ tunnel), drive shafts, and an AWD gearbox's centre coupling; made per chassis by
 ## Drive shafts
 
 `Does::DriveShafts` and `Does::PropShaft` carry the torque each takes for good
-(`shaft_defs`; the stock ratings in `Car::shafts`, made where the factory fits them).
+(the files in the chassis' folder; only where the factory fits them).
 `factory_cars_keep_their_shafts` holds that no factory car breaks its own.
 `Driveline::shafts` puts the ratings into `EngineSetup::shafts`. Wear is
 `Condition::shafts`: `Car::rebuilt` keeps it while it's the same part, `place` (R,

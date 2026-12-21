@@ -1,0 +1,21 @@
+// The formula car's: behind the engine at the rear axle, the differential in it, close
+// ratios for a K revving to the limit, quick shifts (an H pattern with synchros). It
+// isn't sequential: its id is an old one that saved cars hold.
+Gearbox(
+    id: "gearbox.k-6-speed-sequential-transaxle",
+    maker: "gearboxes-manual",
+    name: "K 6-speed close-ratio (transaxle)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 38.0,
+    data: (
+        kind: Transaxle,
+        bellhousing: "K-series",
+        gears: [2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
+        reverse: 2.9,
+        clutch_torque: 330.0,
+        torque: 320.0,
+        shift_time: 0.08,
+        engage_time: 0.06,
+        differential: "differential.open",
+    ),
+)

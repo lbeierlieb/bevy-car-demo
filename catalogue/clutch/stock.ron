@@ -1,0 +1,8 @@
+// Passes the torque the gearbox's own does.
+Clutch(
+    maker: "driveline",
+    name: "Stock clutch",
+    packed: (0.3, 0.3, 0.08),
+    mass: 5.0,
+    data: (torque: 1.0),
+)

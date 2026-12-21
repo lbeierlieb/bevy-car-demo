@@ -1583,7 +1583,7 @@ mod tests {
             keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, std::slice::from_ref(&fit)).unwrap();
-        assert_eq!(done.spec.build.clutch, 2);
+        assert_eq!(done.spec.build.clutch, crate::catalogue::clutch("race"));
         let carried: Vec<&str> = (done.spec.cargo.iter())
             .map(|item| item.def(&catalogue).id.as_str())
             .collect();
@@ -1924,7 +1924,8 @@ mod tests {
             }],
         )
         .unwrap();
-        assert_eq!(done.spec.build.gearbox, 1);
+        let fitted = &done.spec.build.gearbox().id;
+        assert_eq!(fitted, "gearbox.6-speed-close-ratio-transverse");
         let line = crate::items::driveline(&catalogue, &done.spec.car);
         assert_eq!(
             line.differentials[0],
@@ -2015,7 +2016,7 @@ mod tests {
             &[fit("gearbox.5-speed-transverse")],
         )
         .unwrap();
-        assert_eq!(done.spec.build.gearbox, 0);
+        assert_eq!(done.spec.build.gearbox().id, "gearbox.5-speed-transverse");
     }
 
     /// A stock ECU is locked to its factory's maps, on whatever engine; a programmable one

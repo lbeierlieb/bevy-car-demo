@@ -4,5 +4,6 @@
     (name: "skerry.anti-roll-bar.rear", is: Pattern),
     (name: "skerry.damper", is: Pattern),
     (name: "skerry.hub", is: Pattern),
+    (name: "skerry.rear-drive-shafts", is: Pattern),
     (name: "skerry.spring", is: Pattern),
 ]

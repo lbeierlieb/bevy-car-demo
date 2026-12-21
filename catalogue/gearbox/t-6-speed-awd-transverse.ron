@@ -1,0 +1,21 @@
+// The hot small hatch's: close ratios made for the turbo's torque, with a transfer
+// output to the rear axle.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "T 6-speed AWD (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 72.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "T-series",
+        transfer: true,
+        gears: [3.54, 2.24, 1.54, 1.16, 0.93, 0.76],
+        reverse: 3.3,
+        clutch_torque: 400.0,
+        torque: 400.0,
+        shift_time: 0.22,
+        engage_time: 0.15,
+        differential: "differential.open",
+        centre: "centre.reactive",
+    ),
+)

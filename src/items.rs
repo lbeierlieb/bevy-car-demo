@@ -2618,7 +2618,7 @@ mod tests {
         // hardware the catalogue has no part for, made for the test).
         let base = crate::car::CarSetup::factory_in(&crate::catalogue::with_every_variant(), 0, 0);
         let mut build = base.build.clone();
-        build.clutch = 1;
+        build.clutch = crate::catalogue::clutch("sport");
         let parts = base.engine.parts.clone();
         let changed = base.changed(build, parts, base.engine.build.clone());
         let catalogue = &changed.build.catalogue;
@@ -2656,19 +2656,20 @@ mod tests {
         assert!(slots.iter().any(|slot| slot.name == "Boot lid"));
         assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.r80"));
         // The hatch's transverse gearboxes aren't made for it, only the inline ones.
-        let fitting: Vec<&str> = (catalogue.defs.iter())
+        let mut fitting: Vec<&str> = (catalogue.defs.iter())
             .filter(|def| def.kind == Kind::Gearbox && slots.iter().any(|s| s.takes(def)))
             .map(|def| def.id.as_str())
             .collect();
+        fitting.sort_unstable();
         assert_eq!(
             fitting,
             [
+                "gearbox.10-speed-automatic-inline-h-d-pattern",
+                "gearbox.3-speed-automatic-inline-f-pattern",
+                "gearbox.4-speed-inline-f-pattern",
+                "gearbox.5-speed-inline-n-pattern",
                 "gearbox.6-speed-heavy-duty-inline",
                 "gearbox.6-speed-inline-h-d-pattern",
-                "gearbox.10-speed-automatic-inline-h-d-pattern",
-                "gearbox.4-speed-inline-f-pattern",
-                "gearbox.3-speed-automatic-inline-f-pattern",
-                "gearbox.5-speed-inline-n-pattern"
             ]
         );
     }
@@ -2732,7 +2733,7 @@ mod tests {
         let catalogue = crate::catalogue::with_every_variant();
         let car = &catalogue.trims[0].car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
-        build.clutch = 2;
+        build.clutch = crate::catalogue::clutch("race");
         build.suspension = crate::catalogue::kit("sport");
         build.camber = [-2.0, -1.5];
         build.wheels[1].compound = 3;

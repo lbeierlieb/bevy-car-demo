@@ -151,7 +151,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   - A car with a corner that touches nothing is `Car::stranded`; one with none is put down
     on its body (`Car::spawn_at`). Tests: `sim/missing.rs`.
 - **The Bothy's centre coupling** (`Drive::All { front: 1.0 }` with a centre
-  `Differential`, `catalogue/items.rs`'s `CENTRES`, `Differential::centre_transfer`;
+  `Differential`, the files in `catalogue/centre/`, `Differential::centre_transfer`;
   share and curve picked by Claude, not settled with the user). Its stiffness is bounded
   both ways: too stiff, the rears get a limit cycle cruising. Traction control watches
   every driven wheel, the rears through the coupling too. With AWD, locked fronts drag

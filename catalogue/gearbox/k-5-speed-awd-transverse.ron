@@ -1,0 +1,20 @@
+// The tall estate's short ratios with a transfer output to the rear axle.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "K 5-speed AWD (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 52.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "K-series",
+        transfer: true,
+        gears: [3.53, 2.04, 1.39, 1.03, 0.78],
+        reverse: 3.58,
+        clutch_torque: 290.0,
+        torque: 290.0,
+        shift_time: 0.26,
+        engage_time: 0.16,
+        differential: "differential.open",
+        centre: "centre.reactive",
+    ),
+)

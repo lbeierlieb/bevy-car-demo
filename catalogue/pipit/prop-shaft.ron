@@ -1,0 +1,8 @@
+PropShaft(
+    maker: "driveline",
+    name: "Prop shaft",
+    packed: (1.8, 0.15, 0.15),
+    mass: 14.0,
+    interfaces: ["pipit.prop-shaft"],
+    data: (torque: 750.0),
+)

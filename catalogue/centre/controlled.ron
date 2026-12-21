@@ -1,0 +1,14 @@
+// The Shrike 3.7 TT's: pressed by the pedal as the reactive one but not by the axles'
+// speeds, so lifting off and braking it lets the axles go their own ways: the reactive
+// one's pull between them there braked a rear transaxle's driven rears with the fronts
+// and spun the car braking in a fast bend.
+Centre(
+    maker: "driveline",
+    name: "Controlled centre coupling",
+    packed: (0.3, 0.25, 0.25),
+    mass: 8.0,
+    data: (
+        front: 1.0,
+        coupling: (coupling: 0.0, limit: 2500.0, preload: 0.4),
+    ),
+)

@@ -1,0 +1,28 @@
+// The rear-engined TT's: the eight speeds with a transfer output forward, through the
+// centre coupling, to the front differential.
+Gearbox(
+    maker: "gearboxes-automatic",
+    name: "S 8-speed dual-clutch AWD (transaxle)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 84.0,
+    data: (
+        kind: Transaxle,
+        bellhousing: "S-series",
+        transfer: true,
+        gears: [4.89, 3.17, 2.27, 1.72, 1.34, 1.05, 0.84, 0.65],
+        reverse: 3.8,
+        clutch_torque: 850.0,
+        torque: 850.0,
+        shift_time: 0.08,
+        engage_time: 0.1,
+        automatic: (
+            capacity: 1.0,
+            stall_ratio: 1.0,
+            coupling: 1.0,
+            lockup: 0.0,
+            dual_clutch: true,
+        ),
+        differential: "differential.open",
+        centre: "centre.reactive",
+    ),
+)

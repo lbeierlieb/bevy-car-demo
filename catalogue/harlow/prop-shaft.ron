@@ -1,0 +1,8 @@
+PropShaft(
+    maker: "driveline",
+    name: "Prop shaft",
+    packed: (1.8, 0.15, 0.15),
+    mass: 14.0,
+    interfaces: ["harlow.prop-shaft"],
+    data: (torque: 1800.0),
+)

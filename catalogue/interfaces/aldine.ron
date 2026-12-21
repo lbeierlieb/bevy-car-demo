@@ -3,6 +3,7 @@
     (name: "aldine.anti-roll-bar.front", is: Pattern),
     (name: "aldine.anti-roll-bar.rear", is: Pattern),
     (name: "aldine.damper", is: Pattern),
+    (name: "aldine.drive-shafts", is: Pattern),
     (name: "aldine.hub", is: Pattern),
     (name: "aldine.spring", is: Pattern),
 ]

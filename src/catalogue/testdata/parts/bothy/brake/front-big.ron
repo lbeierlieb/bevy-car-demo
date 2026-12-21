@@ -1,0 +1,16 @@
+// No factory car has it: kept for tuning parts to come back.
+Brake(
+    maker: "brakes-sport",
+    name: "Big front brake kit, four-piston",
+    packed: (0.35, 0.35, 0.2),
+    mass: 17.0,
+    interfaces: ["bothy.hub"],
+    data: (
+        torque: 2660.0,
+        min_rim: 17,
+        heat: 8000.0,
+        cooling: (26.6, 6.1),
+        fade: 720.0,
+        life: 1140.0,
+    ),
+)

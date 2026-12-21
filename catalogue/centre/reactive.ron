@@ -1,0 +1,13 @@
+// A clutch pack between the front and the rear: its controller presses it with the
+// pedal (floored, 40 % of the drive goes to the rear; cruising, little), and it sends
+// torque back the more the fronts spin faster than the rears.
+Centre(
+    maker: "driveline",
+    name: "Reactive centre coupling",
+    packed: (0.3, 0.25, 0.25),
+    mass: 8.0,
+    data: (
+        front: 1.0,
+        coupling: (coupling: 250.0, limit: 2500.0, preload: 0.4),
+    ),
+)

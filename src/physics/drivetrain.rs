@@ -246,6 +246,11 @@ impl Drive {
 /// (clutch to clutch, over the gearbox's `shift_time`). Or, `dual_clutch`, no converter:
 /// two clutches, the next gear preselected on the other (see `drivetrain/dual_clutch.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Automatic {
     /// The converter's capacity factor (rpm per √(N·m)): with the turbine standing, the
     /// impeller takes (engine rpm / `capacity`)² N·m from the engine. Its stall speed
@@ -276,6 +281,11 @@ const HANDBRAKE_OPENS: f32 = 0.1;
 /// A differential's resistance to its two sides turning at different speeds: none for an
 /// open one, which sends the same torque to both sides however fast either spins.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Differential {
     /// Torque moved from the faster side to the slower one per rad/s between them
     /// (N·m·s), and the most it moves (N·m).

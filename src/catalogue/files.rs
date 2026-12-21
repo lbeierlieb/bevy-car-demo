@@ -20,9 +20,12 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{Maker, Suspension};
+use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
+use crate::chassis::GearboxKind;
 use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::Brake;
+use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
@@ -89,6 +92,8 @@ struct Interface {
 pub enum Meets {
     /// A rim's bead seats and a tire's beads, of this diameter (inches).
     Bead { diameter: u8 },
+    /// The bolts between an engine and a gearbox, named `<pattern> bellhousing`.
+    Bellhousing,
     /// Only its name: made for each other (a car's door hinges, an engine family's head).
     Pattern,
 }
@@ -160,6 +165,13 @@ kinds! {
     Spring => springs,
     Damper => dampers,
     AntiRollBar => bars,
+    Gearbox => gearboxes,
+    FinalDrive => final_drives,
+    Differential => differentials,
+    Centre => centres,
+    Clutch => clutches,
+    DriveShafts => drive_shafts,
+    PropShaft => prop_shafts,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -243,6 +255,10 @@ pub trait Sort {
     }
     /// The interface a part has by its size: its name, and what it must be declared as.
     fn interface(size: &Self::Size) -> Option<(String, Meets)>;
+    /// The interfaces its block names, and what they must be declared as.
+    fn interfaces(&self) -> Vec<(String, Meets)> {
+        Vec::new()
+    }
     /// What's wrong with the block, if anything.
     fn wrong(&self) -> Option<String>;
     /// What's wrong with a size, if anything.
@@ -332,9 +348,12 @@ impl Sort for Rim {
 pub enum OneForm {}
 
 /// Makes a block a kind of part that comes in one form; `$wrong`: what's wrong with one, if
-/// anything (`Sort::wrong`).
+/// anything (`Sort::wrong`); `$interfaces`: those its block names (`Sort::interfaces`).
 macro_rules! one_form {
     ($kind:ty, $wrong:expr) => {
+        one_form!($kind, $wrong, |_| Vec::new());
+    };
+    ($kind:ty, $wrong:expr, $interfaces:expr) => {
         impl Sort for $kind {
             type Size = OneForm;
             const SIZED: bool = false;
@@ -345,6 +364,11 @@ macro_rules! one_form {
 
             fn interface(size: &OneForm) -> Option<(String, Meets)> {
                 match *size {}
+            }
+
+            fn interfaces(&self) -> Vec<(String, Meets)> {
+                let interfaces: fn(&Self) -> Vec<(String, Meets)> = $interfaces;
+                interfaces(self)
             }
 
             fn wrong(&self) -> Option<String> {
@@ -525,6 +549,145 @@ impl Sort for AntiRollBar {
     }
 }
 
+/// A gearbox (`chassis::Gearbox`, whose name and mass are the product's), and the parts
+/// that go into its slots where nothing says which (`SlotDef::stock`). It goes on its
+/// engine's bellhousing if it's transverse, else on the shell: both follow from the block.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gearbox {
+    pub kind: GearboxKind,
+    pub bellhousing: String,
+    #[serde(default)]
+    pub transfer: bool,
+    pub gears: Vec<f32>,
+    pub reverse: f32,
+    pub clutch_torque: f32,
+    pub torque: f32,
+    pub shift_time: f32,
+    pub engage_time: f32,
+    #[serde(default)]
+    pub dogs: bool,
+    #[serde(default)]
+    pub automatic: Option<Automatic>,
+    /// Its stock differential (a part's id): all but an inline one have one in them.
+    #[serde(default)]
+    pub differential: Option<String>,
+    /// Its stock centre coupling (a part's id), if it has a transfer output.
+    #[serde(default)]
+    pub centre: Option<String>,
+}
+
+impl Gearbox {
+    /// Where it goes: on an engine of its pattern, or on the shell.
+    pub fn mount(&self) -> String {
+        match self.kind {
+            GearboxKind::Transverse => bellhousing_mount(&self.bellhousing),
+            kind => gearbox_mount(kind),
+        }
+    }
+}
+one_form!(
+    Gearbox,
+    |made| {
+        let figures = [made.reverse, made.clutch_torque, made.torque];
+        let fine = (made.gears.iter().chain(&figures)).all(|x| x.is_finite() && *x > 0.0)
+            && [made.shift_time, made.engage_time]
+                .iter()
+                .all(|x| x.is_finite() && *x >= 0.0);
+        let inline = made.kind == GearboxKind::Inline;
+        unless(
+            (1..=MAX_GEARS).contains(&made.gears.len()),
+            "a gearbox has 1 gear at least, and only so many",
+        )
+        .or_else(|| unless(fine, "a gearbox's ratios and torques are above 0"))
+        .or_else(|| {
+            unless(
+                made.differential.is_none() == inline,
+                "every gearbox but an inline one has a differential in it",
+            )
+        })
+        .or_else(|| {
+            unless(
+                made.centre.is_some() == made.transfer,
+                "a centre coupling goes with a transfer output",
+            )
+        })
+    },
+    |made| {
+        let bolts = (bellhousing_mount(&made.bellhousing), Meets::Bellhousing);
+        match made.kind {
+            GearboxKind::Transverse => vec![bolts],
+            _ => vec![bolts, (made.mount(), Meets::Pattern)],
+        }
+    }
+);
+
+/// A final drive, any gearbox's, its ratio set as it's fitted.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinalDrive {
+    pub ratio: Setting,
+}
+one_form!(FinalDrive, |made| unless(
+    made.ratio.fine() && made.ratio.low > 0.0,
+    "a ratio is above 0 and starts within its range"
+));
+
+/// A differential, for a gearbox or a subframe's mount.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Differential {
+    pub limited_slip: bool,
+}
+one_form!(Differential, |_| None);
+
+/// A centre coupling (`Does::Centre`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Centre {
+    /// The share of the torque to the axle its gearbox drives.
+    pub front: f32,
+    pub coupling: drivetrain::Differential,
+}
+one_form!(Centre, |centre| unless(
+    (0.0..=1.0).contains(&centre.front),
+    "a centre coupling's front share is 0 to 1"
+));
+
+/// A clutch: how much more torque than the gearbox's own it passes (`super::Clutch`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clutch {
+    pub torque: f32,
+}
+one_form!(Clutch, |clutch| unless(
+    clutch.torque.is_finite() && clutch.torque > 0.0,
+    "a clutch passes some torque"
+));
+
+/// A pair of drive shafts made for a chassis, and the most torque each takes for good (N·m).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveShafts {
+    pub torque: f32,
+}
+one_form!(DriveShafts, |shafts| unless(
+    shafts.torque.is_finite() && shafts.torque > 0.0,
+    "shafts take some torque"
+));
+
+/// A prop shaft made for a chassis, along its floor's tunnel, and the most torque it takes
+/// for good (N·m).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropShaft {
+    pub torque: f32,
+}
+one_form!(PropShaft, |shaft| unless(
+    shaft.torque.is_finite() && shaft.torque > 0.0,
+    "a shaft takes some torque"
+));
+
 /// What `files` say.
 pub fn parse(files: &[File]) -> Result<Contents, String> {
     let mut contents = Contents::default();
@@ -629,6 +792,13 @@ impl Known {
                 )));
             }
             names.push(&point.name);
+        }
+        for (name, meets) in product.data.interfaces() {
+            if self.interfaces.get(&name) != Some(&meets) {
+                return Err(at(format!(
+                    "it needs the interface {name:?}, declared as {meets:?}"
+                )));
+            }
         }
         if let Some(why) = product.data.wrong() {
             return Err(at(why));

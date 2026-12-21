@@ -1,0 +1,5 @@
+// Manual gearboxes.
+(
+    name: "Wexlund",
+    kinds: [Supplier],
+)

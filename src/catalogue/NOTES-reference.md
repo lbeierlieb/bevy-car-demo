@@ -14,7 +14,7 @@ turbos, superchargers, shafts, the cars' numbers) are listed in
 
 - `a_supercharged_k20r_by_compression` (`sim/blown.rs`: for choosing the factory
   supercharged version's compression), `shaft_torques_of_a_power_build` (for setting
-  `Car::shafts`).
+  the shafts' files).
 - The database's other dialects: `on_another_database` with
   `CAR_SIM_TEST_DB=postgres://…` or `mysql://…` (a server started by hand from nixpkgs
   in the scratchpad); every other test uses `sqlite::memory:`.

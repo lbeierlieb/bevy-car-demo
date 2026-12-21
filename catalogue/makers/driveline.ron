@@ -1,0 +1,5 @@
+// Clutches, final drives, differentials, couplings and shafts.
+(
+    name: "Garrowick",
+    kinds: [Supplier, Aftermarket],
+)

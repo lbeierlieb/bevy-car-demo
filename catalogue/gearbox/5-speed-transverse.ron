@@ -1,0 +1,18 @@
+// The hatch's.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "5-speed (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 35.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "B-series",
+        gears: [3.55, 1.95, 1.31, 0.97, 0.78],
+        reverse: 3.4,
+        clutch_torque: 200.0,
+        torque: 200.0,
+        shift_time: 0.28,
+        engage_time: 0.16,
+        differential: "differential.open",
+    ),
+)

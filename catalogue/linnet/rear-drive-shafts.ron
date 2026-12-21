@@ -1,0 +1,8 @@
+DriveShafts(
+    maker: "driveline",
+    name: "Rear drive shafts",
+    packed: (0.8, 0.3, 0.15),
+    mass: 12.0,
+    interfaces: ["linnet.rear-drive-shafts"],
+    data: (torque: 1400.0),
+)

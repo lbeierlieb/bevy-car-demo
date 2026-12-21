@@ -1,0 +1,19 @@
+// The rear-engined car's manual: six speeds ahead of the flat six, made for its torque
+// with a margin.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "S 6-speed (transaxle)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 58.0,
+    data: (
+        kind: Transaxle,
+        bellhousing: "S-series",
+        gears: [3.82, 2.26, 1.64, 1.29, 1.06, 0.88],
+        reverse: 3.55,
+        clutch_torque: 560.0,
+        torque: 560.0,
+        shift_time: 0.2,
+        engage_time: 0.14,
+        differential: "differential.open",
+    ),
+)

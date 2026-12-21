@@ -1667,16 +1667,16 @@ mod shafts {
         (car, most)
     }
 
-    /// The trim `trim` with race tires on the front and the clutch `clutch` (by its
-    /// place), its engine turbocharged and boosted hard if it's the Vireo's B series.
-    fn power_build(trim: &str, clutch: usize) -> CarSetup {
+    /// The trim `trim` with race tires on the front and the clutch
+    /// `clutch.<clutch>`, its engine turbocharged and boosted hard if it's the Vireo's B series.
+    fn power_build(trim: &str, clutch: &str) -> CarSetup {
         let catalogue = crate::catalogue::with_every_variant();
         let trim = (catalogue.trims.iter())
             .find(|t| t.id == trim)
             .expect("the trim");
         let (mut build, mut parts) = trim.car.resolve(&catalogue).expect("a car");
         build.wheels[0].compound = crate::catalogue::tire("race");
-        build.clutch = clutch;
+        build.clutch = crate::catalogue::clutch(clutch);
         if trim.id.starts_with("vireo") {
             parts = build
                 .install(crate::physics::engine::parts::Parts::turbo())
@@ -1692,7 +1692,7 @@ mod shafts {
     #[test]
     #[ignore]
     fn shaft_torques_of_a_power_build() {
-        for clutch in 0..3 {
+        for clutch in ["stock", "sport", "race"] {
             let setup = power_build("vireo.2-0", clutch);
             println!(
                 "clutch {clutch}: diff {:?} takes {:?}",
@@ -1756,7 +1756,7 @@ mod shafts {
     }
 
     /// The race clutch.
-    const RACE_CLUTCH: usize = 2;
+    const RACE_CLUTCH: &str = "race";
 
     /// Every stock car floored from standing, with traction control and without, on
     /// asphalt and on a meadow, through the gears for 8 s: no shaft wears, and the most

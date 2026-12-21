@@ -1,0 +1,19 @@
+// The modern 2+2 coupé's, for the D and H series: the real car's ratios (its V8's), a
+// tall sixth for cruising, made for the V8's torque with margin (H50 ~558 N·m, D23T
+// ~375).
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "6-speed (inline, H/D pattern)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 55.0,
+    data: (
+        kind: Inline,
+        bellhousing: "H/D-series",
+        gears: [3.66, 2.43, 1.69, 1.32, 1.0, 0.65],
+        reverse: 3.2,
+        clutch_torque: 620.0,
+        torque: 600.0,
+        shift_time: 0.24,
+        engage_time: 0.15,
+    ),
+)

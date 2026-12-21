@@ -4,5 +4,7 @@
     (name: "merrow.anti-roll-bar.rear", is: Pattern),
     (name: "merrow.damper", is: Pattern),
     (name: "merrow.hub", is: Pattern),
+    (name: "merrow.prop-shaft", is: Pattern),
+    (name: "merrow.rear-drive-shafts", is: Pattern),
     (name: "merrow.spring", is: Pattern),
 ]

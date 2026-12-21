@@ -1,0 +1,18 @@
+// The small hatch's: light, with wide ratios, made for the 1.5's torque with a margin.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "T 6-speed (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 36.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "T-series",
+        gears: [3.54, 1.91, 1.31, 1.03, 0.88, 0.74],
+        reverse: 3.3,
+        clutch_torque: 220.0,
+        torque: 220.0,
+        shift_time: 0.26,
+        engage_time: 0.16,
+        differential: "differential.open",
+    ),
+)

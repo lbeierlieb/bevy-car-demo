@@ -3,6 +3,9 @@
     (name: "bothy.anti-roll-bar.front", is: Pattern),
     (name: "bothy.anti-roll-bar.rear", is: Pattern),
     (name: "bothy.damper", is: Pattern),
+    (name: "bothy.drive-shafts", is: Pattern),
     (name: "bothy.hub", is: Pattern),
+    (name: "bothy.prop-shaft", is: Pattern),
+    (name: "bothy.rear-drive-shafts", is: Pattern),
     (name: "bothy.spring", is: Pattern),
 ]

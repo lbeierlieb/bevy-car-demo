@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 #[cfg(test)]
 use super::files::File;
-use super::files::{self, Contents};
-use super::{Catalogue, Shared, TireCompound, chassis, engines, items, parts};
+use super::files::{self, Contents, Product};
+use super::{Catalogue, Clutch, Shared, TireCompound, chassis, engines, items, parts};
+use crate::chassis::Gearbox;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -162,8 +163,14 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
     let catalogue = Catalogue {
         makers: contents.makers.clone(),
         chassis: cars.iter().map(|car| car.chassis.clone()).collect(),
-        gearboxes: chassis::gearboxes(),
-        clutches: chassis::clutches(),
+        gearboxes: (contents.gearboxes.iter()).map(gearbox).collect(),
+        clutches: (contents.clutches.iter())
+            .map(|clutch| Clutch {
+                id: clutch.id.clone(),
+                name: clutch.name.clone(),
+                torque: clutch.data.torque,
+            })
+            .collect(),
         suspensions: contents.kits.clone(),
         paints: chassis::paints(),
         compounds,
@@ -172,6 +179,27 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
         ..Catalogue::default()
     };
     Ok(Hardware { catalogue, cars })
+}
+
+/// The gearbox a product is.
+fn gearbox(product: &Product<files::Gearbox>) -> Gearbox {
+    let data = product.data.clone();
+    Gearbox {
+        id: product.id.clone(),
+        name: product.name.clone(),
+        kind: data.kind,
+        bellhousing: data.bellhousing,
+        transfer: data.transfer,
+        gears: data.gears,
+        reverse: data.reverse,
+        mass: product.mass,
+        clutch_torque: data.clutch_torque,
+        torque: data.torque,
+        shift_time: data.shift_time,
+        engage_time: data.engage_time,
+        dogs: data.dogs,
+        automatic: data.automatic,
+    }
 }
 
 /// The second stage: every engine's maps come with the game, or the catalogue is refused,
@@ -430,6 +458,21 @@ mod tests {
                 ["vireo/anti-roll-bar/front.ron", "in 20 mm"],
             ),
             (
+                gone("centre/reactive.ron"),
+                ["gearbox/k-5-speed-awd-transverse.ron", "centre.reactive"],
+            ),
+            (
+                with(
+                    "gearbox/5-speed-transverse.ron",
+                    edit("B-series", "Q-series"),
+                ),
+                ["gearbox/5-speed-transverse.ron", "Q-series bellhousing"],
+            ),
+            (
+                gone("vireo/drive-shafts.ron"),
+                ["vireo.drive-shafts", "the Vireo 1.6 has"],
+            ),
+            (
                 gone("dials/standard.ron"),
                 ["cluster/standard/", "no dials \"standard\""],
             ),
@@ -535,13 +578,20 @@ mod tests {
             use crate::items::Kind;
             let code = matches!(
                 def.kind,
-                Kind::Body(_) | Kind::Deadening | Kind::Flares | Kind::Tunnel
-                    | Kind::FrontSubframe | Kind::RearSubframe | Kind::EngineMounts
-                    | Kind::LongBlock | Kind::Head | Kind::Manifold | Kind::Turbo
-                    | Kind::EnginePart(_) | Kind::Ecu | Kind::Wheel
-                    // (later in this step)
-                    | Kind::Gearbox | Kind::FinalDrive | Kind::Differential | Kind::Centre
-                    | Kind::Clutch | Kind::DriveShafts | Kind::PropShaft
+                Kind::Body(_)
+                    | Kind::Deadening
+                    | Kind::Flares
+                    | Kind::Tunnel
+                    | Kind::FrontSubframe
+                    | Kind::RearSubframe
+                    | Kind::EngineMounts
+                    | Kind::LongBlock
+                    | Kind::Head
+                    | Kind::Manifold
+                    | Kind::Turbo
+                    | Kind::EnginePart(_)
+                    | Kind::Ecu
+                    | Kind::Wheel
             );
             assert!(code || def.maker.is_some(), "{} has no maker", def.id);
         }

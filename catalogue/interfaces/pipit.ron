@@ -3,6 +3,9 @@
     (name: "pipit.anti-roll-bar.front", is: Pattern),
     (name: "pipit.anti-roll-bar.rear", is: Pattern),
     (name: "pipit.damper", is: Pattern),
+    (name: "pipit.drive-shafts", is: Pattern),
     (name: "pipit.hub", is: Pattern),
+    (name: "pipit.prop-shaft", is: Pattern),
+    (name: "pipit.rear-drive-shafts", is: Pattern),
     (name: "pipit.spring", is: Pattern),
 ]

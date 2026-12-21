@@ -1,29 +1,16 @@
-//! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
+//! The built-in catalogue's chassis and paints.
 
 use std::cell::RefCell;
 
+use super::Paint;
 use super::files::Contents;
 use super::items::{Layout, TrimSpec};
-use super::{Clutch, Paint};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBar, Tunnel};
-use crate::physics::drivetrain::{Automatic, SHAFTS};
+use crate::chassis::{Chassis, EngineBay, Orientation, RollBar, Tunnel};
 use crate::physics::fuel::Tank;
 use crate::physics::suspension::Linkage;
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
-
-pub fn clutches() -> Vec<Clutch> {
-    let clutch = |name: &str, torque| Clutch {
-        name: name.into(),
-        torque,
-    };
-    vec![
-        clutch("Stock", 1.0),
-        clutch("Sport", 1.6),
-        clutch("Race", 2.5),
-    ]
-}
 
 /// The paint shops' first, then the dull ones cars leave the factory in (one per
 /// chassis, so there's a reason to go to a paint shop).
@@ -69,357 +56,6 @@ pub fn paints() -> Vec<Paint> {
 /// The codes of engines.
 fn codes(codes: &[&str]) -> Vec<String> {
     codes.iter().map(|code| code.to_string()).collect()
-}
-
-pub fn gearboxes() -> Vec<Gearbox> {
-    vec![
-        Gearbox {
-            name: "5-speed (transverse)".into(),
-            kind: GearboxKind::Transverse,
-            bellhousing: "B-series".into(),
-            transfer: false,
-            gears: vec![3.55, 1.95, 1.31, 0.97, 0.78],
-            reverse: 3.4,
-            mass: 35.0,
-            clutch_torque: 200.0,
-            torque: 200.0,
-            shift_time: 0.28,
-            engage_time: 0.16,
-            dogs: false,
-            automatic: None,
-        },
-        Gearbox {
-            name: "6-speed close-ratio (transverse)".into(),
-            kind: GearboxKind::Transverse,
-            bellhousing: "B-series".into(),
-            transfer: false,
-            gears: vec![3.3, 2.05, 1.48, 1.14, 0.92, 0.76],
-            reverse: 3.3,
-            mass: 42.0,
-            clutch_torque: 380.0,
-            torque: 360.0,
-            shift_time: 0.22,
-            engage_time: 0.15,
-            dogs: false,
-            automatic: None,
-        },
-        // Behind a big longitudinal engine: long ratios, two overdrives, made for torque.
-        Gearbox {
-            name: "6-speed heavy duty (inline)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: "R-series".into(),
-            transfer: false,
-            gears: vec![2.66, 1.78, 1.3, 1.0, 0.74, 0.5],
-            reverse: 2.9,
-            mass: 60.0,
-            clutch_torque: 720.0,
-            torque: 700.0,
-            shift_time: 0.28,
-            engage_time: 0.16,
-            dogs: false,
-            automatic: None,
-        },
-        // The K series': close to the real cars' ratios (the hatch's 5-speed, the saloon's
-        // with taller second and fifth, the box's short one, its all-wheel-drive version
-        // with a transfer output, and the hot hatch's close 6-speed). The final drives are
-        // the chassis'.
-        k_gearbox(
-            "K 5-speed (transverse)",
-            &[3.27, 1.88, 1.21, 0.92, 0.74],
-            38.0,
-            250.0,
-        ),
-        k_gearbox(
-            "K 5-speed long (transverse)",
-            &[3.27, 1.77, 1.21, 0.92, 0.71],
-            40.0,
-            290.0,
-        ),
-        k_gearbox(
-            "K 5-speed short (transverse)",
-            &[3.53, 2.04, 1.39, 1.03, 0.78],
-            40.0,
-            290.0,
-        ),
-        Gearbox {
-            transfer: true,
-            ..k_gearbox(
-                "K 5-speed AWD (transverse)",
-                &[3.53, 2.04, 1.39, 1.03, 0.78],
-                52.0,
-                290.0,
-            )
-        },
-        Gearbox {
-            clutch_torque: 300.0,
-            shift_time: 0.22,
-            engage_time: 0.15,
-            automatic: None,
-            ..k_gearbox(
-                "K 6-speed close-ratio (transverse)",
-                &[3.27, 2.13, 1.52, 1.15, 0.92, 0.74],
-                44.0,
-                320.0,
-            )
-        },
-        // The D and H series' (`H_D_BELLHOUSING`), for the modern 2+2 coupé: the real car's
-        // ratios (its V8's), a tall sixth for cruising, made for the V8's torque with
-        // margin (H50 ~558 N·m, D23T ~375).
-        Gearbox {
-            name: "6-speed (inline, H/D pattern)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: super::engines::H_D_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![3.66, 2.43, 1.69, 1.32, 1.0, 0.65],
-            reverse: 3.2,
-            mass: 55.0,
-            clutch_torque: 620.0,
-            torque: 600.0,
-            shift_time: 0.24,
-            engage_time: 0.15,
-            dogs: false,
-            automatic: None,
-        },
-        // The same bellhousing's automatic: the real 10-speed's ratios, a torque converter
-        // stalling at about 2600 rpm behind the V8, its lock-up holding more than the
-        // gears take. Heavier with its fluid. Its clutch torque means nothing (no clutch).
-        Gearbox {
-            name: "10-speed automatic (inline, H/D pattern)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: super::engines::H_D_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![4.70, 2.99, 2.15, 1.80, 1.52, 1.28, 1.00, 0.85, 0.69, 0.64],
-            reverse: 4.87,
-            mass: 95.0,
-            clutch_torque: 800.0,
-            torque: 800.0,
-            shift_time: 0.25,
-            engage_time: 0.0,
-            dogs: false,
-            automatic: Some(Automatic {
-                capacity: 117.0,
-                stall_ratio: 2.0,
-                coupling: 0.87,
-                lockup: 900.0,
-                dual_clutch: false,
-            }),
-        },
-        // The F series' (the sixties pony car's): a wide-ratio four-speed toploader, and a
-        // three-speed automatic with a loose converter (stalling the F47 at about 2200
-        // rpm) and no lock-up clutch, as they had then; slow, soft shifts.
-        Gearbox {
-            name: "4-speed (inline, F pattern)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: super::engines::F_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![2.78, 1.93, 1.36, 1.0],
-            reverse: 2.78,
-            mass: 45.0,
-            clutch_torque: 450.0,
-            torque: 500.0,
-            shift_time: 0.32,
-            engage_time: 0.18,
-            dogs: false,
-            automatic: None,
-        },
-        Gearbox {
-            name: "3-speed automatic (inline, F pattern)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: super::engines::F_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![2.46, 1.46, 1.0],
-            reverse: 2.2,
-            mass: 70.0,
-            clutch_torque: 500.0,
-            torque: 500.0,
-            shift_time: 0.45,
-            engage_time: 0.0,
-            dogs: false,
-            automatic: Some(Automatic {
-                capacity: 121.0,
-                stall_ratio: 2.1,
-                coupling: 0.85,
-                lockup: 0.0,
-                dual_clutch: false,
-            }),
-        },
-        // The formula car's: behind the engine at the rear axle, the differential in it,
-        // close ratios for a K revving to the limit, quick shifts (an H pattern with
-        // synchros).
-        Gearbox {
-            name: "K 6-speed close-ratio (transaxle)".into(),
-            kind: GearboxKind::Transaxle,
-            bellhousing: "K-series".into(),
-            transfer: false,
-            gears: vec![2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
-            reverse: 2.9,
-            mass: 38.0,
-            clutch_torque: 330.0,
-            torque: 320.0,
-            shift_time: 0.08,
-            engage_time: 0.06,
-            dogs: false,
-            automatic: None,
-        },
-        // The supercharged formula car's (the K20S's 286 N·m with the close-ratio's
-        // margin): its ratios on straight-cut dogs without synchros, up a gear flat out on
-        // an ignition cut and down blipped without the clutch, a multi-plate clutch only
-        // for pulling away. Sold at shops, so the 2.0 takes it too.
-        Gearbox {
-            name: "K 6-speed dog (transaxle)".into(),
-            kind: GearboxKind::Transaxle,
-            bellhousing: "K-series".into(),
-            transfer: false,
-            gears: vec![2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
-            reverse: 2.9,
-            mass: 38.0,
-            clutch_torque: 420.0,
-            torque: 400.0,
-            shift_time: 0.05,
-            engage_time: 0.06,
-            dogs: true,
-            automatic: None,
-        },
-        // The small roadster's (the N series'): the real car's close ratios, a short
-        // throw, light; made for its 1.6's torque with a margin.
-        Gearbox {
-            name: "5-speed (inline, N pattern)".into(),
-            kind: GearboxKind::Inline,
-            bellhousing: super::engines::N_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![3.136, 1.888, 1.33, 1.0, 0.814],
-            reverse: 3.76,
-            mass: 30.0,
-            clutch_torque: 200.0,
-            torque: 200.0,
-            shift_time: 0.22,
-            engage_time: 0.15,
-            dogs: false,
-            automatic: None,
-        },
-        // The T series': the small hatch's light six-speed with wide ratios, made for the
-        // 1.5's torque with a margin; and the hot one's, close ratios made for the turbo's
-        // torque, with a transfer output to the rear axle.
-        Gearbox {
-            name: PIPIT_GEARBOX.into(),
-            kind: GearboxKind::Transverse,
-            bellhousing: super::engines::T_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![3.54, 1.91, 1.31, 1.03, 0.88, 0.74],
-            reverse: 3.3,
-            mass: 36.0,
-            clutch_torque: 220.0,
-            torque: 220.0,
-            shift_time: 0.26,
-            engage_time: 0.16,
-            dogs: false,
-            automatic: None,
-        },
-        Gearbox {
-            name: PIPIT_AWD_GEARBOX.into(),
-            kind: GearboxKind::Transverse,
-            bellhousing: super::engines::T_BELLHOUSING.into(),
-            transfer: true,
-            gears: vec![3.54, 2.24, 1.54, 1.16, 0.93, 0.76],
-            reverse: 3.3,
-            mass: 72.0,
-            clutch_torque: 400.0,
-            torque: 400.0,
-            shift_time: 0.22,
-            engage_time: 0.15,
-            dogs: false,
-            automatic: None,
-        },
-        // The S series' manual transaxle: six speeds ahead of the flat six, made for its
-        // torque with a margin.
-        Gearbox {
-            name: SHRIKE_GEARBOX.into(),
-            kind: GearboxKind::Transaxle,
-            bellhousing: super::engines::S_BELLHOUSING.into(),
-            transfer: false,
-            gears: vec![3.82, 2.26, 1.64, 1.29, 1.06, 0.88],
-            reverse: 3.55,
-            mass: 58.0,
-            clutch_torque: 560.0,
-            torque: 560.0,
-            shift_time: 0.2,
-            engage_time: 0.14,
-            dogs: false,
-            automatic: None,
-        },
-        // The S series' dual-clutch transaxles: eight speeds, the top two overdrives;
-        // and the R's seven close ones, made for its revs. Wet clutches made for the
-        // turbo's torque, shifting in a few hundredths.
-        dual_clutch(
-            SHRIKE_DCT,
-            &[4.89, 3.17, 2.27, 1.72, 1.34, 1.05, 0.84, 0.65],
-            72.0,
-            750.0,
-        ),
-        dual_clutch(
-            SHRIKE_R_DCT,
-            &[3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84],
-            66.0,
-            600.0,
-        ),
-        // The TT's: the eight speeds with a transfer output forward, through the centre
-        // coupling, to the front differential.
-        Gearbox {
-            transfer: true,
-            ..dual_clutch(
-                SHRIKE_AWD_DCT,
-                &[4.89, 3.17, 2.27, 1.72, 1.34, 1.05, 0.84, 0.65],
-                84.0,
-                850.0,
-            )
-        },
-    ]
-}
-
-/// A dual-clutch transaxle for the S series of these ratios, mass (kg) and torque rating
-/// (N·m, its clutches' too).
-fn dual_clutch(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
-    Gearbox {
-        name: name.into(),
-        kind: GearboxKind::Transaxle,
-        bellhousing: super::engines::S_BELLHOUSING.into(),
-        transfer: false,
-        gears: gears.to_vec(),
-        reverse: 3.8,
-        mass,
-        clutch_torque: torque,
-        torque,
-        shift_time: 0.08,
-        engage_time: 0.1,
-        dogs: false,
-        automatic: Some(Automatic {
-            capacity: 1.0,
-            stall_ratio: 1.0,
-            coupling: 1.0,
-            lockup: 0.0,
-            dual_clutch: true,
-        }),
-    }
-}
-
-/// A transverse gearbox for the K series of these ratios, mass (kg) and torque rating
-/// (N·m, its stock clutch's too).
-fn k_gearbox(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
-    Gearbox {
-        name: name.into(),
-        kind: GearboxKind::Transverse,
-        bellhousing: "K-series".into(),
-        transfer: false,
-        gears: gears.to_vec(),
-        reverse: 3.58,
-        mass,
-        clutch_torque: torque,
-        torque,
-        shift_time: 0.26,
-        engage_time: 0.16,
-        dogs: false,
-        automatic: None,
-    }
 }
 
 fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound: usize) -> Wheel {
@@ -488,6 +124,15 @@ impl<'a> Stock<'a> {
         self.place(self.contents.kits.iter().map(|kit| &kit.id), id)
     }
 
+    /// The places of the gearbox and the clutch `id`.
+    fn gearbox(&self, id: &str) -> usize {
+        self.place(self.contents.gearboxes.iter().map(|made| &made.id), id)
+    }
+
+    fn clutch(&self, id: &str) -> usize {
+        self.place(self.contents.clutches.iter().map(|made| &made.id), id)
+    }
+
     /// `car`'s anti-roll bars of `diameters` (mm), front and rear.
     fn bars(&self, car: &str, diameters: [u8; 2]) -> [RollBar; 2] {
         [0, 1].map(|axle| {
@@ -518,7 +163,8 @@ pub(super) struct Car {
     pub(super) maker: &'static str,
     pub(super) chassis: Chassis,
     pub(super) layout: Layout,
-    /// The horn it comes with (the part's id); some share a kind. A formula car has no slot for one.
+    /// The horn it comes with (the part's id); some share a kind. A formula car has no slot
+    /// for one.
     pub(super) horn: &'static str,
     /// The linkages its factory subframes have, front and rear (Claude's pick, after the
     /// user's example of a later hatch on MacPherson struts: the Tessel, like the real
@@ -526,12 +172,6 @@ pub(super) struct Car {
     /// struts in front, wishbones standing in for its real multi-link rear; the Corwin's
     /// live rear axle, the user's); the others double wishbones.
     pub(super) linkages: [Linkage; 2],
-    /// What its stock front drive shafts, rear drive shafts and prop shaft take (N·m
-    /// each): its factory engines with a margin (measured:
-    /// `factory_cars_keep_their_shafts`). The rear ones (for an all-wheel-drive
-    /// conversion) like the front ones, the prop shaft as strong for the rear axle's
-    /// torque before its final drive.
-    pub(super) shafts: [f32; SHAFTS],
     /// The wide-track subframes made for it, if any (`Wide`).
     pub(super) wide: Option<Wide>,
     /// The trim a factory car of the chassis is (its id after the chassis': `Trim::base`).
@@ -555,22 +195,6 @@ pub(super) struct Wide {
     /// (mm), in place of the usual: they must take the wheels the wider track moves out.
     pub(super) arches: u16,
 }
-
-/// The Harlow's automatic gearbox, by name (its automatic trims').
-const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
-/// The supercharged formula car's gearbox.
-const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
-/// The Pipit's gearboxes, by name: the front-drive one and the all-wheel-drive one.
-const PIPIT_GEARBOX: &str = "T 6-speed (transverse)";
-const PIPIT_AWD_GEARBOX: &str = "T 6-speed AWD (transverse)";
-/// The Shrike's gearboxes, by name: the 3.6's dual-clutch, the R's close-ratio one, and
-/// the manual.
-const SHRIKE_DCT: &str = "S 8-speed dual-clutch (transaxle)";
-const SHRIKE_R_DCT: &str = "S 7-speed dual-clutch close-ratio (transaxle)";
-const SHRIKE_AWD_DCT: &str = "S 8-speed dual-clutch AWD (transaxle)";
-const SHRIKE_GEARBOX: &str = "S 6-speed (transaxle)";
-/// The Corwin's automatic gearbox, by name.
-const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
 pub(super) fn cars(stock: &Stock) -> Vec<Car> {
     vec![
@@ -675,7 +299,8 @@ fn harlow(stock: &Stock) -> Car {
             header_room: 1.0,
         },
         tunnel: Tunnel::Factory,
-        gearbox: gearbox("6-speed (inline, H/D pattern)"),
+        gearbox: stock.gearbox("gearbox.6-speed-inline-h-d-pattern"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 3.55,
         engines: codes(&["D23T", "H50"]),
         paint: 21,
@@ -856,7 +481,7 @@ fn harlow(stock: &Stock) -> Car {
     };
     let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {
         name: format!("{} Automatic", trim.name),
-        gearbox: Some(HARLOW_AUTOMATIC),
+        gearbox: Some("gearbox.10-speed-automatic-inline-h-d-pattern"),
         final_drive: Some(3.15),
         id: Some(id),
         stock: false,
@@ -869,7 +494,6 @@ fn harlow(stock: &Stock) -> Car {
         layout: Layout::COUPE,
         horn: "horn.low-dual",
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [0.0, 3200.0, 1800.0],
         wide: None,
         base: "2-3t",
         trims: vec![
@@ -965,7 +589,8 @@ fn corwin(stock: &Stock) -> Car {
             header_room: 0.9,
         },
         tunnel: Tunnel::Factory,
-        gearbox: gearbox("4-speed (inline, F pattern)"),
+        gearbox: stock.gearbox("gearbox.4-speed-inline-f-pattern"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 3.0,
         engines: codes(&["F47"]),
         paint: 12,
@@ -1099,14 +724,13 @@ fn corwin(stock: &Stock) -> Car {
         layout: Layout::COUPE,
         horn: "horn.classic",
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
-        shafts: [0.0, 1900.0, 1250.0],
         wide: None,
         base: "4-7",
         trims: vec![
             manual().cluster("cluster.chrome-twin.220-7000-5800"),
             TrimSpec {
                 name: "4.7 Automatic".into(),
-                gearbox: Some(CORWIN_AUTOMATIC),
+                gearbox: Some("gearbox.3-speed-automatic-inline-f-pattern"),
                 final_drive: Some(2.8),
                 id: Some("4-7-auto"),
                 stock: false,
@@ -1196,7 +820,8 @@ fn bothy(stock: &Stock) -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Factory,
-        gearbox: gearbox("K 5-speed short (transverse)"),
+        gearbox: stock.gearbox("gearbox.k-5-speed-short-transverse"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 4.76,
         engines: codes(&["K24"]),
         paint: 20,
@@ -1318,7 +943,6 @@ fn bothy(stock: &Stock) -> Car {
         },
         horn: "horn.dual",
         linkages: [Linkage::Wishbone, Linkage::Arm],
-        shafts: [2100.0, 2100.0, 1050.0],
         wide: None,
         base: "2-4",
         trims: vec![
@@ -1333,7 +957,7 @@ fn bothy(stock: &Stock) -> Car {
             // All four driven: the AWD gearbox with its reactive coupling, a prop shaft
             // along the tunnel, the rear subframe with an open differential.
             TrimSpec {
-                gearbox: Some("K 5-speed AWD (transverse)"),
+                gearbox: Some("gearbox.k-5-speed-awd-transverse"),
                 awd: true,
                 stock: false,
                 ..TrimSpec::new(
@@ -1428,7 +1052,8 @@ fn aldine(stock: &Stock) -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
-        gearbox: gearbox("K 5-speed long (transverse)"),
+        gearbox: stock.gearbox("gearbox.k-5-speed-long-transverse"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 4.44,
         engines: codes(&["K20", "K24"]),
         paint: 17,
@@ -1547,7 +1172,6 @@ fn aldine(stock: &Stock) -> Car {
         },
         horn: "horn.dual",
         linkages: [Linkage::Wishbone; 2],
-        shafts: [1800.0, 1800.0, 900.0],
         wide: None,
         base: "2-0",
         trims: vec![
@@ -1570,13 +1194,6 @@ fn aldine(stock: &Stock) -> Car {
             .cluster("cluster.standard.240-8000-6500"),
         ],
     }
-}
-
-/// The place of the gearbox called `name` in `gearboxes`.
-fn gearbox(name: &str) -> usize {
-    (gearboxes().iter())
-        .position(|gearbox| gearbox.name == name)
-        .unwrap_or_else(|| panic!("no gearbox {name}"))
 }
 
 /// The K-series hatch: a tall one-box three-door from the early two-thousands.
@@ -1661,7 +1278,8 @@ fn tessel(stock: &Stock) -> Car {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
-        gearbox: gearbox("K 5-speed (transverse)"),
+        gearbox: stock.gearbox("gearbox.k-5-speed-transverse"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 4.29,
         engines: codes(&["K20", "K20R"]),
         paint: 15,
@@ -1773,7 +1391,6 @@ fn tessel(stock: &Stock) -> Car {
         layout: Layout::HATCH,
         horn: "horn.single",
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [1850.0, 1850.0, 925.0],
         wide: None,
         base: "2-0",
         trims: vec![
@@ -1790,7 +1407,7 @@ fn tessel(stock: &Stock) -> Car {
             TrimSpec {
                 limited_slip: true,
                 spoiler: true,
-                gearbox: Some("K 6-speed close-ratio (transverse)"),
+                gearbox: Some("gearbox.k-6-speed-close-ratio-transverse"),
                 final_drive: Some(4.76),
                 suspension: "sport",
                 ..TrimSpec::new(
@@ -1887,7 +1504,8 @@ fn vireo(stock: &Stock) -> Car {
             header_room: 1.15,
         },
         tunnel: Tunnel::Never,
-        gearbox: 0,
+        gearbox: stock.gearbox("gearbox.5-speed-transverse"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 4.25,
         engines: codes(&["B16", "B20", "B16R"]),
         paint: 11,
@@ -2018,7 +1636,6 @@ fn vireo(stock: &Stock) -> Car {
         layout: Layout::HATCH,
         horn: "horn.single",
         linkages: [Linkage::Wishbone; 2],
-        shafts: [1400.0; 3],
         wide: None,
         base: "1-6",
         trims: vec![
@@ -2147,7 +1764,8 @@ fn pipit(stock: &Stock) -> Car {
             header_room: 1.1,
         },
         tunnel: Tunnel::Kit,
-        gearbox: gearbox(PIPIT_GEARBOX),
+        gearbox: stock.gearbox("gearbox.t-6-speed-transverse"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 3.9,
         engines: codes(&["T15", "T16T"]),
         paint: 14,
@@ -2258,7 +1876,6 @@ fn pipit(stock: &Stock) -> Car {
         // Struts in front; a beam's trailing arms at the rear, double wishbones under the
         // wide-track subframe with its differential.
         linkages: [Linkage::Strut, Linkage::Arm],
-        shafts: [1500.0, 1500.0, 750.0],
         // The 1.6 R4's: its track front and rear, and arches that take its 225s out
         // there.
         wide: Some(Wide {
@@ -2287,7 +1904,7 @@ fn pipit(stock: &Stock) -> Car {
                 spoiler: true,
                 awd: true,
                 wide: true,
-                gearbox: Some(PIPIT_AWD_GEARBOX),
+                gearbox: Some("gearbox.t-6-speed-awd-transverse"),
                 final_drive: Some(3.94),
                 suspension: "sport",
                 fitted: &[("silencer", "Sport")],
@@ -2397,7 +2014,8 @@ fn shrike(stock: &Stock) -> Car {
         // Room along the floor for a prop shaft forward to the front axle (the TT's).
         tunnel: Tunnel::Factory,
         // The radiators and intercoolers in the nose, piped from the engine at the rear.
-        gearbox: gearbox(SHRIKE_DCT),
+        gearbox: stock.gearbox("gearbox.s-8-speed-dual-clutch-transaxle"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 3.3,
         engines: codes(&["S36", "S40", "S37T"]),
         paint: 10,
@@ -2598,7 +2216,7 @@ fn shrike(stock: &Stock) -> Car {
     let r = TrimSpec {
         engine: "S40".into(),
         name: "4.0 R".into(),
-        gearbox: Some(SHRIKE_R_DCT),
+        gearbox: Some("gearbox.s-7-speed-dual-clutch-close-ratio-transaxle"),
         final_drive: Some(4.7),
         light_deadening: true,
         wing: true,
@@ -2611,7 +2229,7 @@ fn shrike(stock: &Stock) -> Car {
     let tt = TrimSpec {
         engine: "S37T".into(),
         name: "3.7 TT".into(),
-        gearbox: Some(SHRIKE_AWD_DCT),
+        gearbox: Some("gearbox.s-8-speed-dual-clutch-awd-transaxle"),
         final_drive: Some(3.15),
         awd: true,
         centre: Some("centre.controlled"),
@@ -2622,7 +2240,7 @@ fn shrike(stock: &Stock) -> Car {
     let manual = TrimSpec {
         name: "3.6 manual".into(),
         stock: false,
-        gearbox: Some(SHRIKE_GEARBOX),
+        gearbox: Some("gearbox.s-6-speed-transaxle"),
         final_drive: Some(3.44),
         ..base.clone()
     };
@@ -2638,7 +2256,6 @@ fn shrike(stock: &Stock) -> Car {
         horn: "horn.dual",
         // Struts in front, multi-link at the rear (wishbones stand in for it).
         linkages: [Linkage::Strut, Linkage::Wishbone],
-        shafts: [5800.0, 7600.0, 4800.0],
         wide: Some(Wide {
             track: [0.02, 0.05],
             rear: Linkage::Wishbone,
@@ -2743,7 +2360,8 @@ fn merrow(stock: &Stock) -> Car {
             header_room: 0.8,
         },
         tunnel: Tunnel::Factory,
-        gearbox: 2,
+        gearbox: stock.gearbox("gearbox.6-speed-heavy-duty-inline"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 3.07,
         engines: codes(&["R80"]),
         paint: 18,
@@ -2830,7 +2448,6 @@ fn merrow(stock: &Stock) -> Car {
         layout: Layout::ROADSTER,
         horn: "horn.dual",
         linkages: [Linkage::Wishbone; 2],
-        shafts: [0.0, 2600.0, 1700.0],
         wide: None,
         base: "r80",
         trims: vec![
@@ -2937,7 +2554,8 @@ fn skerry(stock: &Stock) -> Car {
             header_room: 1.0,
         },
         tunnel: Tunnel::Never,
-        gearbox: gearbox("K 6-speed close-ratio (transaxle)"),
+        gearbox: stock.gearbox("gearbox.k-6-speed-sequential-transaxle"),
+        clutch: stock.clutch("clutch.stock"),
         // The K20R's limit in sixth past where the drag stops it.
         final_drive: 3.6,
         engines: codes(&["K20R", "K20S"]),
@@ -3036,7 +2654,7 @@ fn skerry(stock: &Stock) -> Car {
     let supercharged = TrimSpec {
         engine: "K20S".into(),
         name: "2.0S".into(),
-        gearbox: Some(SKERRY_DOG_BOX),
+        gearbox: Some("gearbox.k-6-speed-dog-transaxle"),
         ..two_litre.clone()
     };
     Car {
@@ -3051,7 +2669,6 @@ fn skerry(stock: &Stock) -> Car {
         },
         horn: "horn.single",
         linkages: [Linkage::Wishbone; 2],
-        shafts: [2000.0, 2000.0, 1000.0],
         wide: None,
         base: "2-0",
         trims: vec![
@@ -3141,7 +2758,8 @@ fn linnet(stock: &Stock) -> Car {
             header_room: 0.96,
         },
         tunnel: Tunnel::Factory,
-        gearbox: gearbox("5-speed (inline, N pattern)"),
+        gearbox: stock.gearbox("gearbox.5-speed-inline-n-pattern"),
+        clutch: stock.clutch("clutch.stock"),
         final_drive: 4.3,
         engines: codes(&["N16"]),
         paint: 19,
@@ -3224,7 +2842,6 @@ fn linnet(stock: &Stock) -> Car {
         layout: Layout::ROADSTER,
         horn: "horn.single",
         linkages: [Linkage::Wishbone; 2],
-        shafts: [0.0, 1400.0, 700.0],
         wide: None,
         // The 1.6 on 14" alloys, discs all round, an open differential.
         base: "1-6",
@@ -3389,18 +3006,19 @@ mod tests {
         // series' too: it bolts to their engines only).
         assert_eq!(setup.build.gearbox().kind, GearboxKind::Inline);
         assert!(setup.engine.gearbox_torque >= 640.0 && setup.engine.clutch_torque >= 650.0);
-        let boxes: Vec<&str> = (catalogue.gearboxes_for(made))
+        let mut boxes: Vec<&str> = (catalogue.gearboxes_for(made))
             .map(|g| catalogue.gearboxes[g].name.as_str())
             .collect();
+        boxes.sort_unstable();
         assert_eq!(
             boxes,
             [
-                "6-speed heavy duty (inline)",
-                "6-speed (inline, H/D pattern)",
                 "10-speed automatic (inline, H/D pattern)",
-                "4-speed (inline, F pattern)",
                 "3-speed automatic (inline, F pattern)",
+                "4-speed (inline, F pattern)",
                 "5-speed (inline, N pattern)",
+                "6-speed (inline, H/D pattern)",
+                "6-speed heavy duty (inline)",
             ]
         );
         // Wider tires at the back, on 17" rims.
@@ -3458,20 +3076,21 @@ mod tests {
 
     #[test]
     fn gearboxes_bolt_to_their_engines() {
-        let catalogue = builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let hatch = &catalogue.chassis[hatch()];
-        let boxes: Vec<&str> = (catalogue.gearboxes_for(hatch))
+        let mut boxes: Vec<&str> = (catalogue.gearboxes_for(hatch))
             .map(|g| catalogue.gearboxes[g].name.as_str())
             .collect();
+        boxes.sort_unstable();
         assert_eq!(
             boxes,
             [
                 "5-speed (transverse)",
                 "6-speed close-ratio (transverse)",
                 "K 5-speed (transverse)",
+                "K 5-speed AWD (transverse)",
                 "K 5-speed long (transverse)",
                 "K 5-speed short (transverse)",
-                "K 5-speed AWD (transverse)",
                 "K 6-speed close-ratio (transverse)",
                 "T 6-speed (transverse)",
                 "T 6-speed AWD (transverse)",

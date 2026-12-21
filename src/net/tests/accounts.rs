@@ -150,7 +150,10 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     clutch(&mut anna);
     run(&mut [&mut server, &mut anna], 60);
     assert_eq!(trunk(&mut anna), ["clutch.stock"]);
-    assert_eq!(car(&mut anna).setup.build.clutch, 1);
+    assert_eq!(
+        car(&mut anna).setup.build.clutch,
+        crate::catalogue::clutch("sport")
+    );
     set_shops(&mut server, shops.clone());
     // Into the garage, and back.
     ask(&mut anna, Stash::Unload { item: 0 });
@@ -207,7 +210,10 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     // The old one again, as it was (its tank full); the 1.8 goes into the garage.
     ask(&mut anna, Stash::Drive { car: 0 });
     run(&mut [&mut server, &mut anna], 60);
-    assert_eq!(car(&mut anna).setup.build.clutch, 1);
+    assert_eq!(
+        car(&mut anna).setup.build.clutch,
+        crate::catalogue::clutch("sport")
+    );
     assert!(car(&mut anna).fuel.litres() > 40.0);
     let garage = &connection(&anna).owned.cars;
     assert_eq!(garage.len(), 1);
@@ -220,7 +226,10 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
         Status::Joined { .. }
     ));
     run(&mut [&mut server, &mut back], 30);
-    assert_eq!(car(&mut back).setup.build.clutch, 1);
+    assert_eq!(
+        car(&mut back).setup.build.clutch,
+        crate::catalogue::clutch("sport")
+    );
     let owned = &connection(&back).owned;
     assert_eq!(owned.cars.len(), 1);
     assert_eq!(ids(owned.held_at(1)), ["clutch.stock"]);

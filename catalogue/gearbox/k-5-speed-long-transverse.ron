@@ -1,0 +1,18 @@
+// The saloon's: taller second and fifth.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "K 5-speed long (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 40.0,
+    data: (
+        kind: Transverse,
+        bellhousing: "K-series",
+        gears: [3.27, 1.77, 1.21, 0.92, 0.71],
+        reverse: 3.58,
+        clutch_torque: 290.0,
+        torque: 290.0,
+        shift_time: 0.26,
+        engage_time: 0.16,
+        differential: "differential.open",
+    ),
+)

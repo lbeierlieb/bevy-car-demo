@@ -1,0 +1,17 @@
+// Behind a big longitudinal engine: long ratios, two overdrives, made for torque.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "6-speed heavy duty (inline)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 60.0,
+    data: (
+        kind: Inline,
+        bellhousing: "R-series",
+        gears: [2.66, 1.78, 1.3, 1.0, 0.74, 0.5],
+        reverse: 2.9,
+        clutch_torque: 720.0,
+        torque: 700.0,
+        shift_time: 0.28,
+        engage_time: 0.16,
+    ),
+)

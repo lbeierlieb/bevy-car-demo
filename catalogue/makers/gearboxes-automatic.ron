@@ -1,0 +1,5 @@
+// Automatic and dual-clutch gearboxes.
+(
+    name: "Torvanne",
+    kinds: [Supplier],
+)

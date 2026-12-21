@@ -3,6 +3,7 @@
     (name: "tessel.anti-roll-bar.front", is: Pattern),
     (name: "tessel.anti-roll-bar.rear", is: Pattern),
     (name: "tessel.damper", is: Pattern),
+    (name: "tessel.drive-shafts", is: Pattern),
     (name: "tessel.hub", is: Pattern),
     (name: "tessel.spring", is: Pattern),
 ]

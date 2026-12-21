@@ -1,0 +1,14 @@
+// The patterns gearboxes bolt to engines with, and where those not on their engine hang on
+// a shell.
+[
+    (name: "B-series bellhousing", is: Bellhousing),
+    (name: "F-series bellhousing", is: Bellhousing),
+    (name: "H/D-series bellhousing", is: Bellhousing),
+    (name: "K-series bellhousing", is: Bellhousing),
+    (name: "N-series bellhousing", is: Bellhousing),
+    (name: "R-series bellhousing", is: Bellhousing),
+    (name: "S-series bellhousing", is: Bellhousing),
+    (name: "T-series bellhousing", is: Bellhousing),
+    (name: "inline gearbox", is: Pattern),
+    (name: "transaxle gearbox", is: Pattern),
+]

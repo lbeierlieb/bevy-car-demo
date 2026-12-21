@@ -49,6 +49,7 @@ pub struct EngineBay {
 
 /// How a gearbox is built, which is what a chassis needs of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum GearboxKind {
     /// Beside a transverse engine, with the differential in it.
     Transverse,
@@ -71,6 +72,8 @@ impl GearboxKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gearbox {
+    /// Its part's (`gearbox.5-speed-transverse`).
+    pub id: String,
     pub name: String,
     pub kind: GearboxKind,
     /// The engines' bellhousing pattern it bolts to (`Family::bellhousing`, see
@@ -204,8 +207,10 @@ pub struct Chassis {
     pub bay: EngineBay,
     /// Whether its floor has room for a prop shaft to the rear axle (see `Tunnel`).
     pub tunnel: Tunnel,
-    /// The factory's gearbox (in the catalogue's `gearboxes`) and final drive.
+    /// The factory's gearbox and clutch (in the catalogue's `gearboxes` and `clutches`), and
+    /// final drive.
     pub gearbox: usize,
+    pub clutch: usize,
     pub final_drive: f32,
     /// Codes of the engines the factory offers, the base one first.
     pub engines: Vec<String>,
@@ -388,7 +393,7 @@ impl CarBuild {
             chassis,
             paint: made.paint,
             gearbox: made.gearbox,
-            clutch: 0,
+            clutch: made.clutch,
             final_drive: made.final_drive,
             suspension: made.suspension,
             bars: made.bars,

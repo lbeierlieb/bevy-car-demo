@@ -1,0 +1,17 @@
+// The sixties pony car's: a wide-ratio four-speed toploader.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "4-speed (inline, F pattern)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 45.0,
+    data: (
+        kind: Inline,
+        bellhousing: "F-series",
+        gears: [2.78, 1.93, 1.36, 1.0],
+        reverse: 2.78,
+        clutch_torque: 450.0,
+        torque: 500.0,
+        shift_time: 0.32,
+        engage_time: 0.18,
+    ),
+)

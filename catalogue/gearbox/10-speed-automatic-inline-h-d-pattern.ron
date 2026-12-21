@@ -1,0 +1,26 @@
+// The D and H series' automatic: the real 10-speed's ratios, a torque converter
+// stalling at about 2600 rpm behind the V8, its lock-up holding more than the gears
+// take. Heavier with its fluid. Its clutch torque means nothing (no clutch).
+Gearbox(
+    maker: "gearboxes-automatic",
+    name: "10-speed automatic (inline, H/D pattern)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 95.0,
+    data: (
+        kind: Inline,
+        bellhousing: "H/D-series",
+        gears: [4.7, 2.99, 2.15, 1.8, 1.52, 1.28, 1.0, 0.85, 0.69, 0.64],
+        reverse: 4.87,
+        clutch_torque: 800.0,
+        torque: 800.0,
+        shift_time: 0.25,
+        engage_time: 0.0,
+        automatic: (
+            capacity: 117.0,
+            stall_ratio: 2.0,
+            coupling: 0.87,
+            lockup: 900.0,
+            dual_clutch: false,
+        ),
+    ),
+)
