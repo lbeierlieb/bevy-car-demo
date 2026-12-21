@@ -299,6 +299,49 @@ with options:
     as an aftermarket addition, since the factory high-pressure pump is sized for its
     trims. These engines' agreed numbers must hold.
 
+## E85 and flex fuel
+
+- **E85 needs no new baked maps.** A fuel is a few properties, applied live:
+  - **Octane:** E85 behaves like roughly 100–105. The knock limit already follows the
+    fuel's octane live.
+  - **Charge cooling:** the heat it takes to evaporate (about three times petrol's) and
+    how much is injected cool the charge, through the same live correction as DI.
+  - **Mixture ratio and energy:** about 9.8:1 and less energy per kilogram, so the ECU
+    injects about 35–40 % more for the same power. That calls for bigger injectors and
+    a stronger pump.
+  - **Burn speed:** ethanol burns about 10–15 % faster. A small live correction to
+    best-torque timing and efficiency, not separate maps.
+- **The tank mixes ethanol content by volume,** as it does octane. Half a tank of E85
+  topped up with petrol is about E40.
+- **A flex-fuel sensor** is a part. With it, an ECU that reads it adapts its fuelling,
+  timing and boost to the ethanol share. Without it, a wrong mix runs lean or knocks.
+- **A factory flex trim (user):** the Vireo, an "experimental" trim with the B16T.
+  - It comes with the flex-fuel sensor, injectors and pump sized for E85, and an ECU
+    that raises boost and timing with the ethanol share.
+  - Normal power on petrol, noticeably more on E85.
+
+## ECUs
+
+- **ECUs are products with a feature list.** Factory ECUs and aftermarket ones differ in
+  what they have:
+  - **inputs:** the sensors it reads (wideband, knock, EGT, flex fuel, boost);
+  - **outputs:** injector kinds (port, DI, both), cam control (switching, phasers),
+    boost control;
+  - **table limits,** such as how much boost its maps reach;
+  - **extras:** launch control, a flat-shift cut, logging.
+
+  A sensor does something only if the ECU reads it. No wiring parts: an ECU connects
+  by itself to what it supports.
+- **Aftermarket ECUs are universal,** for any engine, within their features (cylinders,
+  injector kinds).
+- **Factory ECUs can be flashed** at a tuning shop: the same box with new maps, within
+  its own features; it gains no new ones. Changing the tune on the road needs an
+  aftermarket ECU and the laptop.
+- **Electronic boost control:**
+  - a solenoid part, driven by an ECU that has the feature;
+  - it raises boost above the wastegate spring's, by rpm and gear;
+  - the targets are tune settings.
+
 ## Body, aero, seats and mirrors
 
 - **Panels:** products for one body shell: bonnets, bumpers, front wings, side skirts,
