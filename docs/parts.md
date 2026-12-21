@@ -1,6 +1,8 @@
 # Plan: parts as real parts
 
 Discussed and agreed with the user; **nothing of it is built before the user says so**.
+It is built on a branch of its own in a git worktree (user's decision), so `main` stays
+free for quick fixes; those are merged into the branch as they come.
 
 ## The aim
 
