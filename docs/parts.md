@@ -161,7 +161,9 @@ are. A test that would need a looser bound or another scenario is a question for
   - subframes with two sides (to the shell, and offering engine and suspension points);
   - the hub.
 - **Swaps** that need mounts or shafts no factory part gives simply don't fit; that's fine
-  until such parts come back (user's decision). Every factory trim must fit with no
+  until such parts come back (user's decision). A car that no longer fits after a change
+  of the catalogue still loads and drives: the shop shows what collides and refuses only
+  new misfits (user's decision). Every factory trim must fit with no
   collision, which a test checks.
 - **Geometry goes to the game only when needed** (shops, the viewer), like the body
   models, not with the catalogue on joining.
@@ -328,10 +330,15 @@ are. A test that would need a looser bound or another scenario is a question for
   - **Any shape is allowed, and nothing is rounded** (user's decision). Maps belong to the
     whole engine build, not the header, so the part is handed over at once and the
     engine's maps are baked when it's fitted, as now.
-  - The bake sees the primaries' length and the collector; the shape's other figures
-    (diameter, bends) act as a live restriction.
-  - Bakes for players go through one queue with a limit for the whole server, a bake that's
-    no longer wanted is cancelled, and finished maps are kept on disk, within a size limit.
+  - The bake sees the primaries' length, their diameter (user's decision) and the
+    collector; bends act as a live restriction. Length and gas temperature set when a
+    wave comes back; the diameter sets the pulses' strength and the gas column's inertia,
+    so it moves the tuned rpm too. Today `cycle.rs` takes the pipe's area from the exhaust
+    ports: it becomes the header's own figure, stated for the factory headers as what the
+    ports give now.
+  - Bakes for players go through one queue with a limit for the whole server, one waiting
+    bake per player and a daily limit (user's decision). A bake that's no longer wanted
+    is cancelled, and finished maps are kept on disk, within a size limit.
   - The geometric fit replaces the bay's `header_room`.
   - Other players get a reduced form of a shape.
   - The shape is a bounded field of the item: a fixed most points, ranges the server
@@ -394,7 +401,10 @@ are. A test that would need a looser bound or another scenario is a question for
     as an aftermarket addition, since the factory high-pressure pump is sized for its
     trims. The engines may be adjusted (user's decision): several were left below their
     planned power for want of DI, and are to go back up towards those targets. How far
-    DI carries them is tried on the D23T and T16T first. Its cooling acts on a
+    DI carries them is tried on the D23T and T16T first, and the targets may move
+    (user's decision). DI gets a knock term of its own, set from published measurements:
+    `knock_limit_shift`'s share for the charge's temperature is weak beside its share for
+    octane, and would undersell it. Its cooling acts on a
     temperature in the cylinder of its own, not the one the ECU's sensor reads, and
     mustn't count twice with the knock margin rich mixtures already get.
 
@@ -545,7 +555,7 @@ An open end in either graph is where the gas leaves, or the air comes in.
     ports, into the bay: very loud, no turbo, no λ reading. The bay heats up, and so
     does intake air drawn from it. Such a build gets its own maps, baked as "open
     ports", like any other build. That needs the bake to know open ports: one re-bake of all stock
-    maps, together with any other change to the bake.
+    maps, together with the header's diameter.
   - **A gap along the line:** the exhaust leaves there, loud, from that spot. Nothing
     after the gap restricts anything. A gap after the turbo leaves the turbo working.
   - **No cat, silencer or tips:** less restriction and more noise, as now.
