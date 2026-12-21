@@ -66,10 +66,8 @@ switching).
     (`maps::game_side_here`, `stray_bakes`).
   - `cycle.rs` is in the game crate, not `tools/bake`: parts are swapped in the game, so
     any build may need baking.
-- **Model limits to know**: `TURBINE_LIMIT` sits above a real turbine's limit (the wear
-  law isn't the gentle one yet). The port's temperature at light load runs hot (the
-  bake's port loss is a fixed share); the manifold's loss makes up for it by the
-  collector. Friction is a correlation. The cams
+- **Model limits to know**: the port's temperature at light load runs hot (the bake's
+  port loss is a fixed share); the manifold's loss makes up for it by the collector. Friction is a correlation. The cams
   are abstract (shorter than real ones): a real mild cam makes far too much torque low
   down, which is why the pushrod engines have long cams on wide lobe separations (the
   R80, the F47). Header tuning is a small effect on mild cams. The dyno's curves are
@@ -131,8 +129,9 @@ switching).
   wear per part, per cylinder (up to `damage::MAX_CYLINDERS`, a fixed spread so they fail
   one by one) and engine-wide. A holed or seized piston or a bent valve is a dead
   cylinder, a broken rod or spun bearing a wrecked engine, a failed turbo no boost. The
-  factory tune must stay safe at boost. Repairs are new parts. What wears each: the
-  reference's "Damage: details".
+  factory tune must stay safe at boost: no factory turbo car wears its turbo driven flat
+  out for minutes, on the road or cruising fast, in S or D (`sim/turbos.rs`). Repairs
+  are new parts. What wears each: the reference's "Damage: details".
 - **Valvetrains**: `EngineHardware::valvetrain` (`ValveLayout`) is what `cycle.rs`
   breathes through; a block's head is data (`catalogue::engines::Head`). With one cam
   (Ohv, Sohc) `Parts::hardware` retards the exhaust with the intake's advance and the

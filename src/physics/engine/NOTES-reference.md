@@ -51,7 +51,10 @@ What wears each part (`damage.rs`; rates and thresholds are its constants):
   fatigue near their strength (broken: the engine is wrecked).
 - Engine-wide: head gasket (coolant overheating, peak pressure with knock spikes; blown:
   less efficiency, the coolant heated), bearings (oil overheating; spun: wrecked), turbo
-  (tip speed, turbine inlet temperature; failed: no boost).
+  (failed: no boost): its shaft past its speed limit, gently a few % over, bursting
+  at `TURBO_BURST` over (the shaft is clamped a little above, `TURBO_LIMIT`), and its
+  housing's metal (`Engine::exhaust_metal`) past `TURBINE_LIMIT`, the wear rising with the
+  square of the excess (minutes 50 K over, half a minute 150 K over).
 - Rod loads: the pull at top dead centre from mass, stroke, rpm and rod ratio; the push
   from the baked peak pressure, raised by spark advance (knock spikes count only for the
   gasket), against buckling.

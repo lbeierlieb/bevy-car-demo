@@ -57,9 +57,9 @@ const SUBSTEPS: usize = 4;
 /// Pressure step for the flows' slopes in the implicit intake step (Pa).
 const SLOPE_STEP: f32 = 50.0;
 /// Turbo shaft: bearing drag per rad/s (N·m·s), and the fastest it may spin relative to
-/// its limit (its wheel bursts before).
+/// its limit (its wheel bursts before, `damage::TURBO_BURST`).
 const BEARING_DRAG: f32 = 5e-7;
-const TURBO_LIMIT: f32 = 1.2;
+const TURBO_LIMIT: f32 = 1.25;
 /// Time constants of the wastegate actuator and of the intercooler's heat soak (s), and
 /// the air flow at which the intercooler follows at its full rate (kg/s).
 const WASTEGATE_LAG: f32 = 0.05;

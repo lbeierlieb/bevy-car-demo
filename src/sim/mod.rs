@@ -1348,6 +1348,8 @@ mod shifting;
 #[cfg(test)]
 mod spins;
 #[cfg(test)]
+mod turbos;
+#[cfg(test)]
 mod weather;
 #[cfg(test)]
 mod wheel_loop;

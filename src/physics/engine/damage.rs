@@ -39,14 +39,19 @@ const SCUFF_POWER: i32 = 4;
 const SCUFF_SEIZE: f32 = 0.3;
 /// Head gasket wear per cycle per unit of peak pressure over what it seals (relative).
 const GASKET_WEAR: f32 = 0.02;
-/// Turbo: overspeed (relative to its limit) where the compressor wheel bursts at once,
-/// and the wear per second at the burst speed (rising with the square of the overspeed
-/// below it); the turbine inlet temperature it takes for good (K), and the wear per
-/// second per kelvin over it.
-const TURBO_BURST: f32 = 0.12;
-const TURBO_OVERSPEED_WEAR: f32 = 1.0;
-pub const TURBINE_LIMIT: f32 = 1423.0;
-const TURBINE_WEAR: f32 = 5e-4;
+/// Turbo overspeed: past its limit the wheels fatigue, at `TURBO_OVERSPEED_LASTS` seconds'
+/// life `TURBO_OVERSPEED_REFERENCE` over it (relative), the wear rising with the cube of
+/// the overspeed (a few % over lasts many minutes, 10 % half a minute); `TURBO_BURST`
+/// over, the compressor wheel bursts at once (below `TURBO_LIMIT`, the shaft's clamp).
+const TURBO_OVERSPEED_REFERENCE: f32 = 0.05;
+const TURBO_OVERSPEED_LASTS: f32 = 240.0;
+const TURBO_BURST: f32 = 0.22;
+/// Turbine heat: the housing's metal it takes for good (K, `Engine::exhaust_metal`), and
+/// past it a life of `TURBINE_LASTS` seconds `TURBINE_REFERENCE` K over, the wear rising
+/// with the square of the excess (50 K over lasts minutes, 150 K over half a minute).
+pub const TURBINE_LIMIT: f32 = 1323.0;
+const TURBINE_REFERENCE: f32 = 50.0;
+const TURBINE_LASTS: f32 = 300.0;
 /// Efficiency lost with the pistons and rings worn out (blow-by), and with the head
 /// gasket blown (leaking compression).
 const PISTON_EFFICIENCY: f32 = 0.3;
@@ -157,13 +162,14 @@ impl Damage {
             HEAT_WEAR * (strain.oil - OIL_LIMIT).max(0.0),
         );
         if hardware.turbo.is_some() {
-            let over = (strain.turbo_speed - 1.0).max(0.0) / TURBO_BURST;
-            let overspeed = if over >= 1.0 {
+            let over = (strain.turbo_speed - 1.0).max(0.0);
+            let overspeed = if over >= TURBO_BURST {
                 1e9
             } else {
-                TURBO_OVERSPEED_WEAR * over * over
+                maths::powi(over / TURBO_OVERSPEED_REFERENCE, 3) / TURBO_OVERSPEED_LASTS
             };
-            let heat = TURBINE_WEAR * (strain.turbine_temperature - TURBINE_LIMIT).max(0.0);
+            let excess = (strain.turbine_temperature - TURBINE_LIMIT).max(0.0);
+            let heat = maths::powi(excess / TURBINE_REFERENCE, 2) / TURBINE_LASTS;
             wear(&mut self.turbo, overspeed + heat);
         }
     }
