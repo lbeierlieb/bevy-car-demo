@@ -1,6 +1,6 @@
 //! The geometry of parts: where they connect (`Point`), the room they take as simple solids
-//! (`Solid`: boxes, cylinders, tubes along a path, and walls), and how far two of them are
-//! apart or into each other (`apart`).
+//! (`Solid`: boxes, cylinders, hollow ones, tubes along a path, and walls), and how far two of
+//! them are apart or into each other (`apart`).
 //!
 //! A part's geometry (`Geometry`) is in its own frame (m; x right, y up, z back) and stands in
 //! its file (`catalogue::files`) or is made of its figures: an engine's and a gearbox's
@@ -17,9 +17,13 @@ pub mod engine;
 #[cfg(any(test, server))]
 pub mod fit;
 pub mod view;
+#[cfg(any(test, server))]
+pub mod wheels;
 
 /// How deep a wall is behind its face (m): what's come through it is still in it.
 const BEHIND: f32 = 0.4;
+/// How many staves a ring is made of.
+pub(crate) const STAVES: usize = 20;
 
 /// Where something is and which way it lies: its frame's origin and axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +50,16 @@ impl Pose {
 
     pub fn shifted(at: Vec3) -> Self {
         Self { at, ..Self::HERE }
+    }
+
+    /// At `at`, for the left one of a pair: x the other way, y and z as they are, so what's in
+    /// it is the right one's mirror image.
+    #[cfg(any(test, server))]
+    pub fn mirrored(at: Vec3) -> Self {
+        Self {
+            at,
+            axes: Mat3::from_cols(Vec3::NEG_X, Vec3::Y, Vec3::Z),
+        }
     }
 
     /// `inner`, given in this frame, in the frame this one is given in.
@@ -97,6 +111,13 @@ pub enum Solid {
         to: Vec3,
         radius: f32,
     },
+    /// A cylinder hollow inside `inner`, open at both ends (a rim, a tire).
+    Ring {
+        from: Vec3,
+        to: Vec3,
+        inner: f32,
+        outer: f32,
+    },
     /// Round, along a path, its corners and ends round too.
     Tube {
         path: Vec<Vec3>,
@@ -122,8 +143,19 @@ impl Solid {
     pub fn placed(&self, pose: &Pose) -> Solid {
         match self {
             Solid::Box { pose: at, size } => Solid::Box {
-                pose: pose.then(at),
+                pose: righted(pose.then(at)),
                 size: *size,
+            },
+            Solid::Ring {
+                from,
+                to,
+                inner,
+                outer,
+            } => Solid::Ring {
+                from: pose.point(*from),
+                to: pose.point(*to),
+                inner: *inner,
+                outer: *outer,
             },
             Solid::Cylinder { from, to, radius } => Solid::Cylinder {
                 from: pose.point(*from),
@@ -135,7 +167,7 @@ impl Solid {
                 radius: *radius,
             },
             Solid::Wall { pose: at, size } => Solid::Wall {
-                pose: pose.then(at),
+                pose: righted(pose.then(at)),
                 size: *size,
             },
         }
@@ -145,7 +177,7 @@ impl Solid {
     pub fn middle(&self) -> Vec3 {
         match self {
             Solid::Box { pose, .. } | Solid::Wall { pose, .. } => pose.at,
-            Solid::Cylinder { from, to, .. } => (from + to) / 2.0,
+            Solid::Cylinder { from, to, .. } | Solid::Ring { from, to, .. } => (from + to) / 2.0,
             Solid::Tube { path, .. } => path.iter().sum::<Vec3>() / path.len().max(1) as f32,
         }
     }
@@ -176,6 +208,36 @@ impl Solid {
                 disc: *radius,
                 ..rod(*from, *to)
             }],
+            // (A stave each, a box, its outside flat over the ring's: they stand past it by a
+            // hair.)
+            Solid::Ring {
+                from,
+                to,
+                inner,
+                outer,
+            } => {
+                let along = *to - *from;
+                let axis = along.try_normalize().unwrap_or(Vec3::Y);
+                let (u, v) = {
+                    let u = axis.any_orthonormal_vector();
+                    (u, axis.cross(u))
+                };
+                let half = std::f32::consts::PI / STAVES as f32;
+                let (thick, wide) = ((outer - inner) / 2.0, outer * crate::maths::tan(half));
+                (0..STAVES)
+                    .map(|n| {
+                        let turn = 2.0 * half * n as f32;
+                        let out = u * crate::maths::cos(turn) + v * crate::maths::sin(turn);
+                        Convex {
+                            centre: (*from + *to) / 2.0 + out * (inner + outer) / 2.0,
+                            axes: [axis, out, axis.cross(out)],
+                            half: Vec3::new(along.length() / 2.0, thick, wide),
+                            disc: 0.0,
+                            ball: 0.0,
+                        }
+                    })
+                    .collect()
+            }
             Solid::Tube { path, radius } => (path.windows(2))
                 .map(|pair| Convex {
                     ball: *radius,
@@ -207,6 +269,16 @@ impl Solid {
         }
         bounds
     }
+}
+
+/// `pose` turned the right way round where it's a mirror image (`Pose::mirrored`), for what's
+/// alike on both sides of its z axis.
+fn righted(pose: Pose) -> Pose {
+    let mut pose = pose;
+    if pose.axes.determinant() < 0.0 {
+        pose.axes.z_axis = -pose.axes.z_axis;
+    }
+    pose
 }
 
 fn columns(axes: &Mat3) -> [Vec3; 3] {
@@ -330,6 +402,15 @@ pub struct Geometry {
     pub held: Option<Point>,
     pub points: Vec<Point>,
     pub shapes: Vec<Shape>,
+    /// An upright's: the room its strut or spring takes beside the wheel, which only the tire at
+    /// its own corner is checked against.
+    pub beside: Vec<Shape>,
+    /// The room its wheel wells give a shell's wheels, and how far out its wings' lips are (a
+    /// shell's rear ones, a fender's, a flare's).
+    #[cfg(any(test, server))]
+    pub wells: Vec<wheels::Well>,
+    #[cfg(any(test, server))]
+    pub arches: Vec<wheels::Arch>,
 }
 
 /// Two parts of a car in each other's way, for people and for drawing it (in the body's design
@@ -380,6 +461,7 @@ tagged!(Solid {
     1 => Cylinder { from, to, radius },
     2 => Tube { path, radius },
     3 => Wall { pose, size },
+    4 => Ring { from, to, inner, outer },
 });
 fields!(Collision { says as LongText, solids });
 fields!(Fit { hits, refused });
@@ -427,6 +509,17 @@ mod tests {
             // Off a corner: as far as the corner.
             (ball(Vec3::splat(2.0)), f32::sqrt(3.0) - 0.5),
             (ball(Vec3::splat(1.2)), 0.2 * f32::sqrt(3.0) - 0.5),
+            // A ring round it, with room inside, and one its corner is in.
+            (
+                Solid::Ring {
+                    from: Vec3::NEG_X,
+                    to: Vec3::X,
+                    inner: 1.6,
+                    outer: 1.7,
+                },
+                1.6 - crate::maths::sin(std::f32::consts::PI / 5.0)
+                    - crate::maths::cos(std::f32::consts::PI / 5.0),
+            ),
         ] {
             near(apart(&cube, &other), distance);
             near(apart(&other, &cube), distance);

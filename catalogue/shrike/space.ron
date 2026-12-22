@@ -43,6 +43,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.36, 0.12, 0.188), to: (0.0, -1.0, 0.0), size: (0.38, 1.975), up: (0.0, 0.0, 1.0)), margin: 0.01),
                 (name: "floor's tunnel", solid: Wall(at: (0.0, 0.54, 0.188), to: (0.0, -1.0, 0.0), size: (0.34, 1.975), up: (0.0, 0.0, 1.0)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.538, ends: (-1.605, -0.845)),
+                (axle: Rear, inner: 0.598, ends: (0.835, 1.615)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.913),
+            ],
         ),
         "shrike.hatch": (
             points: [
@@ -89,6 +96,21 @@ Space(
             points: [
                 (name: "exhaust left", at: (-0.4, 0.22, 2.275), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
                 (name: "exhaust right", at: (0.4, 0.22, 2.275), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+        "shrike.fender": (
+            arches: [
+                (axle: Front, lip: 0.898),
+            ],
+        ),
+        "shrike.fender.wide": (
+            arches: [
+                (axle: Front, lip: 0.944),
+            ],
+        ),
+        "shrike.flares.rear": (
+            arches: [
+                (axle: Rear, lip: 0.959),
             ],
         ),
     },

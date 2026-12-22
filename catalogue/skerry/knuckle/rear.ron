@@ -8,5 +8,7 @@ Knuckle(
     data: (
         hub: "skerry.hub.rear",
         caliper: "skerry.caliper.rear",
+        // Small uprights, inside a 13-inch wheel.
+        joints: (lower: (-60.0, -100.0), upper: (-60.0, 100.0)), // mm out, up of the bearing
     ),
 )

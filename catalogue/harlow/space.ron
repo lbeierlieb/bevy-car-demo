@@ -44,6 +44,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.32, 0.363, 2.016), to: (0.0, -0.973, 0.231), size: (0.46, 0.296), up: (0.0, 0.231, 0.973)), margin: 0.01),
                 (name: "floor's tunnel", solid: Wall(at: (0.0, 0.633, 2.016), to: (0.0, -0.973, 0.231), size: (0.18, 0.296), up: (0.0, 0.231, 0.973)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.512, ends: (-1.748, -0.972)),
+                (axle: Rear, inner: 0.658, ends: (0.964, 1.756)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.951),
+            ],
         ),
         "harlow.bonnet": (
             shapes: [
@@ -119,6 +126,11 @@ Space(
             points: [
                 (name: "exhaust left", at: (-0.4, 0.41, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
                 (name: "exhaust right", at: (0.4, 0.41, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+        "harlow.fender": (
+            arches: [
+                (axle: Front, lip: 0.936),
             ],
         ),
     },

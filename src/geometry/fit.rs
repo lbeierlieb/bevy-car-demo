@@ -19,14 +19,24 @@ const SAME: f32 = 0.001;
 /// Parts this far into each other only touch (m).
 const TOUCH: f32 = 0.0005;
 
-/// Every part's geometry, by its place in the catalogue's `defs`; worked out once as the
+/// Every part's geometry, by its place in the catalogue's `defs`, and those of the sizes of the
+/// parts that have one for each (a rim, a tire), by their places; worked out once as the
 /// catalogue is made. A part without any isn't checked.
 #[derive(Clone, Debug, Default)]
-pub struct Geometries(pub Vec<Option<Arc<Geometry>>>);
+pub struct Geometries(
+    pub Vec<Option<Arc<Geometry>>>,
+    pub std::collections::BTreeMap<(usize, usize), Arc<Geometry>>,
+);
 
 impl Geometries {
+    /// The part `def`'s, whatever its size: the first one's, where each has its own.
     pub fn of(&self, def: usize) -> Option<&Arc<Geometry>> {
-        self.0.get(def)?.as_ref()
+        self.0.get(def)?.as_ref().or(self.1.get(&(def, 0)))
+    }
+
+    /// Of the part `def` in its size `variant`.
+    pub fn in_size(&self, def: usize, variant: usize) -> Option<&Arc<Geometry>> {
+        self.1.get(&(def, variant)).or(self.0.get(def)?.as_ref())
     }
 }
 
@@ -41,9 +51,20 @@ pub struct Placed<'a> {
     /// The part it's joined to (its place in the list): the one with its slot, or whose point holds
     /// it. None on the shell, but where the shell has a point for it.
     joined: Option<usize>,
+    /// The corner of the car it's at (`items::CORNERS`), if it's at one: a knuckle and what's on
+    /// it.
+    pub corner: Option<usize>,
 }
 
 impl Placed<'_> {
+    /// Whether it's in the `n`th of the car's slots of its kind (a pair's left one is 0).
+    pub fn is_nth_alike(&self, catalogue: &Catalogue, car: &Item, n: usize) -> bool {
+        let [slot] = self.path[..] else { return false };
+        let slots = &car.def(catalogue).slots;
+        let kind = self.item.def(catalogue).kind;
+        let before = slots[..usize::from(slot)].iter();
+        before.filter(|slot| slot.kind == kind).count() == n
+    }
     /// Its shapes where they are, each called as people say it: by its side of the car where the
     /// part has several alike (the left cylinder head).
     pub fn shapes(&self) -> Vec<(String, Solid)> {
@@ -97,16 +118,18 @@ fn sided(name: &str, at: Vec3, alike: &[Vec3]) -> String {
 pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     // Those held by a point that isn't there (yet), and those they'd be put on.
-    let mut waiting = vec![(car, Vec::new(), Pose::HERE, None)];
+    let mut waiting = vec![Hung {
+        item: car,
+        path: Vec::new(),
+        pose: Pose::HERE,
+        joined: None,
+        nth: 0,
+    }];
+    let heights = hub_heights(catalogue, car);
     loop {
         let before = out.len();
-        for (item, path, pose, joined) in std::mem::take(&mut waiting) {
-            put(
-                catalogue,
-                (item, path, pose, joined),
-                &mut out,
-                &mut waiting,
-            );
+        for hung in std::mem::take(&mut waiting) {
+            put(catalogue, (car, &heights), hung, &mut out, &mut waiting);
         }
         if waiting.is_empty() || out.len() == before {
             return out;
@@ -114,29 +137,80 @@ pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
     }
 }
 
-/// `item` at `pose` (its slot's), or where it's held, with all that's on it: into `out`, or into
-/// `waiting` what's held by a point none of `out` has.
-type Hung<'a> = (&'a Item, Vec<u8>, Pose, Option<usize>);
+/// How high the hubs of `car` (a car's tree) are in its body's frame (m): it stands on its tires,
+/// as low as its springs have it. None at a corner without a tire.
+fn hub_heights(catalogue: &Catalogue, car: &Item) -> [Option<f32>; 4] {
+    if car.def(catalogue).kind != Kind::Chassis {
+        return [None; 4];
+    }
+    crate::items::corner_parts(catalogue, car).map(|corner| {
+        let height = |spring: &Item| spring.knobs.first().copied().unwrap_or(0.0) / 1000.0;
+        let (_, tire) = corner.rim_and_tire(catalogue);
+        Some(tire?.radius() - corner.spring.map_or(0.0, height))
+    })
+}
 
+/// A part to be placed: with its path, at its slot's place, joined to the one with the slot, the
+/// `nth` of its holder's slots with the same mount.
+struct Hung<'a> {
+    item: &'a Item,
+    path: Vec<u8>,
+    pose: Pose,
+    joined: Option<usize>,
+    nth: usize,
+}
+
+/// `hung` where it is, or where it's held, with all that's on it: into `out`, or into `waiting`
+/// what's held by a point none of `out` has. `heights`: how high `car`'s hubs are.
 fn put<'a>(
     catalogue: &'a Catalogue,
-    (item, path, pose, joined): Hung<'a>,
+    (car, heights): (&'a Item, &[Option<f32>; 4]),
+    hung: Hung<'a>,
     out: &mut Vec<Placed<'a>>,
     waiting: &mut Vec<Hung<'a>>,
 ) {
-    let geometry = catalogue.geometry.of(item.def).map(Arc::as_ref);
-    let (mut pose, mut joined) = (pose, joined);
+    let Hung {
+        item,
+        ref path,
+        mut pose,
+        mut joined,
+        nth,
+    } = hung;
+    let path = path.clone();
+    let geometry = catalogue
+        .geometry
+        .in_size(item.def, item.variant)
+        .map(Arc::as_ref);
+    let corner = crate::items::corner_of(catalogue, car, &path);
     if let Some(held) = geometry.and_then(|geometry| geometry.held.as_ref()) {
-        let met = out.iter().enumerate().find_map(|(n, other)| {
-            let point = offered(other.geometry, held.interface.as_deref()?)?;
-            Some((n, other.pose.then(&point.pose)))
-        });
-        let Some((on, at)) = met else {
-            waiting.push((item, path, pose, joined));
+        // Those nearest it in the tree first (a tire's own wheel's rim), and of several of one
+        // part (an axle's ends) the one its slot is.
+        let near = |other: &Placed| {
+            let same = other.path.iter().zip(&path).take_while(|(a, b)| a == b);
+            same.count()
+        };
+        let mut met: Vec<(usize, usize, Pose)> = Vec::new();
+        for (at, other) in out.iter().enumerate() {
+            let points = held.interface.as_deref().into_iter().flat_map(|interface| {
+                (other.geometry.points.iter())
+                    .filter(move |point| point.interface.as_deref() == Some(interface))
+            });
+            met.extend(points.map(|point| (near(other), at, other.pose.then(&point.pose))));
+        }
+        let nearest = met.iter().map(|(near, ..)| *near).max();
+        met.retain(|(near, ..)| Some(*near) == nearest);
+        let Some((_, on, at)) = met.get(nth).or(met.last()) else {
+            waiting.push(hung);
             return;
         };
         pose = at.then(&held.pose.back());
-        joined = Some(on);
+        joined = Some(*on);
+    }
+    if let (Kind::Knuckle, Some(height)) = (
+        item.def(catalogue).kind,
+        corner.and_then(|corner| heights.get(corner).copied().flatten()),
+    ) {
+        pose.at.y = height;
     }
     // (A part without a geometry only passes on where it is.)
     let own = geometry.map(|geometry| {
@@ -146,6 +220,7 @@ fn put<'a>(
             pose,
             geometry,
             joined,
+            corner: corner.filter(|_| at_a_corner(catalogue, item)),
         });
         out.len() - 1
     });
@@ -158,8 +233,16 @@ fn put<'a>(
         let at = point.map_or(pose, |point| pose.then(&point.pose));
         let shell = item.def(catalogue).kind == Kind::Chassis;
         let on = own.filter(|_| point.is_some() || !shell);
-        let path = [path.as_slice(), &[n as u8]].concat();
-        put(catalogue, (child, path, at, on), out, waiting);
+        let alike =
+            |other: &&crate::items::SlotDef| other.kind == slot.kind && other.mount == slot.mount;
+        let hung = Hung {
+            item: child,
+            path: [path.as_slice(), &[n as u8]].concat(),
+            pose: at,
+            joined: on,
+            nth: slots[..n].iter().filter(alike).count(),
+        };
+        put(catalogue, (car, heights), hung, out, waiting);
     }
 }
 
@@ -177,7 +260,19 @@ pub struct Hit {
     /// How far they are into each other (m), and how much more room there should be.
     depth: f32,
     short: f32,
+    how: How,
     solids: [Solid; 2],
+}
+
+/// How two parts are in each other's way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum How {
+    /// One's in the other, or too near it.
+    Into,
+    /// A tire's in something with the steering at full lock.
+    Turned,
+    /// A tire stands out of a wing.
+    OutOf,
 }
 
 impl Hit {
@@ -186,10 +281,31 @@ impl Hit {
         let [(_, what), (_, other)] = &self.what;
         if self.depth > 0.0 {
             let deep = length(self.depth);
-            format!("The {what} hits the {other} by {deep}")
+            match self.how {
+                How::Into => format!("The {what} hits the {other} by {deep}"),
+                How::Turned => format!("The {what} hits the {other} by {deep} at full lock"),
+                How::OutOf => format!("The {what} stands {deep} out of the {other}"),
+            }
         } else {
             let (is, should) = (length(-self.depth), length(self.short - self.depth));
             format!("The {what} is too near the {other}: {is}, and it needs {should}")
+        }
+    }
+
+    /// A tire (`what`) `short` (m) too far into or out of `other`, as `wheels::check` found it.
+    pub(super) fn of_a_wheel(
+        what: (usize, String),
+        other: (usize, String),
+        short: f32,
+        how: How,
+        solids: [Solid; 2],
+    ) -> Self {
+        Self {
+            what: [what, other],
+            depth: short,
+            short,
+            how,
+            solids,
         }
     }
 
@@ -240,6 +356,9 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
         def: usize,
         joined: Option<usize>,
         shell: bool,
+        /// The corner it's at: what's there is in the wheel well, which is taken for everything
+        /// else (its own room is `wheels::check`'s).
+        corner: Option<usize>,
         /// The engine it's bolted to: what is moves with it, and needs no room to do so.
         engine: Option<usize>,
         shapes: Vec<(String, Solid, &'a Shape, [Vec3; 2])>,
@@ -260,9 +379,14 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
             engine: engine(n),
             def: placed.item.def,
             joined: placed.joined,
+            corner: placed.corner,
             shell: made_for_the_shell(catalogue, placed.item),
             shapes: (placed.shapes().into_iter().zip(&placed.geometry.shapes))
                 .map(|((name, solid), shape)| {
+                    let name = match placed.corner {
+                        Some(corner) => format!("{} {name}", crate::items::CORNERS[corner]),
+                        None => name,
+                    };
                     let grown = Vec3::splat(shape.margin);
                     let [low, high] = solid.bounds();
                     (name, solid, shape, [low - grown, high + grown])
@@ -274,7 +398,8 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
     for (n, b) in parts.iter().enumerate() {
         for (m, a) in parts[..n].iter().enumerate() {
             let joined = b.joined == Some(m) || a.joined == Some(n);
-            if joined || (a.shell && b.shell) {
+            let cornered = a.corner.is_some() && b.shell || b.corner.is_some() && a.shell;
+            if joined || (a.shell && b.shell) || cornered {
                 continue;
             }
             // (The part first, then the wall or panel it hits; else the one further on.)
@@ -301,6 +426,7 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
                         what: [(what.def, name.clone()), (other.def, wall.clone())],
                         depth,
                         short,
+                        how: How::Into,
                         solids: [solid.clone(), into.clone()],
                     };
                     match hits.iter_mut().find(|other| other.what == hit.what) {
@@ -312,8 +438,17 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
             }
         }
     }
+    super::wheels::check(catalogue, car, &all, &mut hits);
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
+}
+
+/// Whether `item` is at a corner: a knuckle, or what's on it.
+fn at_a_corner(catalogue: &Catalogue, item: &Item) -> bool {
+    matches!(
+        item.def(catalogue).kind,
+        Kind::Knuckle | Kind::Hub | Kind::Rim | Kind::Tire
+    )
 }
 
 /// Whether `item` is the shell or made for it alone and hung on it where its model has it: a
@@ -335,10 +470,30 @@ pub fn new_hits(before: &[Hit], after: &[Hit]) -> Vec<Hit> {
         .collect()
 }
 
-/// `hits` in one line, for people: the worst, and how many more.
+/// `hits` in one line, for people: the worst, and how many more. What's the same on both sides of
+/// the car is said once.
 pub fn line(hits: &[Hit]) -> Option<String> {
-    let first = hits.first()?.says();
-    Some(match hits.len() {
+    let mirrored = |says: &str| {
+        let swap = says.replace("left", "\0").replace("right", "left");
+        swap.replace('\0', "right")
+    };
+    let mut said: Vec<(String, bool)> = Vec::new();
+    for hit in hits {
+        let says = hit.says();
+        let other = mirrored(&says);
+        match said
+            .iter_mut()
+            .find(|(had, _)| *had == other && had != &says)
+        {
+            Some((_, both)) => *both = true,
+            None => said.push((says, false)),
+        }
+    }
+    let first = match said.first()? {
+        (says, true) => format!("{says}, on both sides"),
+        (says, false) => says.clone(),
+    };
+    Some(match said.len() {
         1 => first,
         2 => format!("{first}, and it hits something else"),
         n => format!("{first}, and {} other things don't fit", n - 1),
@@ -363,6 +518,8 @@ impl Bay {
         let solids = |shell: bool| {
             (placed.iter())
                 .filter(|part| made_for_the_shell(catalogue, part.item) == shell)
+                // (The wheels aren't in the bay.)
+                .filter(|part| part.corner.is_none())
                 .flat_map(|part| part.shapes().into_iter().map(|(_, solid)| solid))
                 .collect()
         };

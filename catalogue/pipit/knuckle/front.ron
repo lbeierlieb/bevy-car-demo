@@ -9,6 +9,8 @@ Knuckle(
     data: (
         hub: "pipit.hub.front",
         caliper: "pipit.caliper.front",
+        // The strut's clamp inboard enough for the 1.6 R4's 225s.
+        joints: (lower: (-60.0, -130.0), upper: (-139.0, 130.0)), // mm out, up of the bearing
         steering: (
             lock: 0.55, // radians, the steering's own at full lock
             // Much, as a small town car's, for its tight turning circle.

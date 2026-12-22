@@ -48,6 +48,12 @@ pub(crate) fn draw(b: &mut Builder, solid: &Solid, color: [f32; 3]) {
             b.oriented_box(pose.at, super::columns(&pose.axes), *size, color);
         }
         Solid::Cylinder { from, to, radius } => b.cylinder(*from, *to, *radius, SIDES, color),
+        // (Its staves: it's seen from inside too.)
+        Solid::Ring { .. } => {
+            for stave in solid.pieces() {
+                b.oriented_box(stave.centre, stave.axes, 2.0 * stave.half, color);
+            }
+        }
         Solid::Tube { path, radius } => {
             for pair in path.windows(2) {
                 b.cylinder(pair[0], pair[1], *radius, SIDES, color);

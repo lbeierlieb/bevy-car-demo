@@ -29,6 +29,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.0, 0.274, 1.709), to: (0.0, -0.995, 0.097), size: (1.1, 0.282), up: (0.0, 0.097, 0.995)), margin: 0.01),
                 (name: "floor", solid: Wall(at: (0.0, 0.297, 1.99), to: (0.0, -0.998, 0.065), size: (1.1, 0.282), up: (0.0, 0.065, 0.998)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.507, ends: (-1.746, -0.994)),
+                (axle: Rear, inner: 0.637, ends: (0.994, 1.746)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.915),
+            ],
         ),
         "aldine.bonnet": (
             shapes: [
@@ -91,6 +98,11 @@ Space(
             points: [
                 (name: "exhaust left", at: (-0.4, 0.359, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
                 (name: "exhaust right", at: (0.4, 0.359, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+        "aldine.fender": (
+            arches: [
+                (axle: Front, lip: 0.916),
             ],
         ),
     },

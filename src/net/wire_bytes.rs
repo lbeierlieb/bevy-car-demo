@@ -888,6 +888,12 @@ fn samples() -> Vec<Sample> {
                     path: vec![Vec3::ZERO, Vec3::X, Vec3::ONE],
                     radius: 0.03,
                 },
+                Solid::Ring {
+                    from: Vec3::X,
+                    to: Vec3::ZERO,
+                    inner: 0.25,
+                    outer: 0.5,
+                },
             ])],
         };
         down("Fit", ToClient::Fit(Box::new(fit)));

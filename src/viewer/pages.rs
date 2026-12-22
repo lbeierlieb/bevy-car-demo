@@ -555,7 +555,8 @@ impl On<'_> {
 
     /// A part's connection points and the room it takes, in its own frame.
     fn geometry(&mut self, ui: &mut egui::Ui, def: usize) {
-        let Some(geometry) = self.library.catalogue().geometry.of(def).cloned() else {
+        let geometries = &self.library.catalogue().geometry;
+        let Some(geometry) = geometries.in_size(def, self.looking.variant).cloned() else {
             ui.weak("It has none yet, so nothing checks whether it's in something's way.");
             return;
         };
@@ -581,6 +582,33 @@ impl On<'_> {
             .collect();
         if !names.is_empty() {
             row(ui, "Takes room", |ui| _ = ui.label(counted(&names)));
+        }
+        let names: Vec<String> = (geometry.beside.iter())
+            .map(|shape| shape.name.clone())
+            .collect();
+        if !names.is_empty() {
+            row(ui, "Beside the wheel", |ui| _ = ui.label(counted(&names)));
+        }
+        let axle = |front: bool| if front { "Front" } else { "Rear" };
+        for well in &geometry.wells {
+            row(ui, &format!("{} wheel well", axle(well.front)), |ui| {
+                let (inner, turned) = (cm(well.inner), cm(well.turned));
+                let long = cm(well.ends[1] - well.ends[0]);
+                ui.label(format!("inside {inner} cm from the middle, {long} cm long"));
+                if well.turned < well.inner {
+                    ui.weak(format!(
+                        "{turned} cm for a turned wheel, as the factory's needs"
+                    ));
+                }
+            });
+        }
+        for arch in &geometry.arches {
+            row(ui, &format!("{} wing's lip", axle(arch.front)), |ui| {
+                ui.label(format!(
+                    "{} cm from the middle, over the wheel",
+                    cm(arch.lip)
+                ));
+            });
         }
     }
 

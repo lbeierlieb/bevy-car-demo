@@ -9,6 +9,8 @@ Knuckle(
     data: (
         hub: "harlow.hub.front",
         caliper: "harlow.caliper.front",
+        // The strut's clamp inboard enough for the 5.0's 255s.
+        joints: (lower: (-60.0, -130.0), upper: (-145.0, 130.0)), // mm out, up of the bearing
         steering: (
             lock: 0.52, // radians, the steering's own at full lock
             // Partial, as a modern coupé's: enough to park without scrubbing.

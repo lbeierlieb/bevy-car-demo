@@ -43,10 +43,15 @@ fn swap(car: &Item, catalogue: &crate::catalogue::Catalogue, part: &str, at: Kin
 
 /// Anna in the Vireo at a car workshop that sells everything, on `catalogue`.
 fn at_a_workshop(catalogue: crate::catalogue::Shared) -> (App, App) {
+    at_a(crate::shops::ShopKind::Car, catalogue)
+}
+
+/// Anna in the Vireo at a shop of `kind` that sells everything, on `catalogue`.
+fn at_a(kind: crate::shops::ShopKind, catalogue: crate::catalogue::Shared) -> (App, App) {
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
     server.insert_resource(crate::catalogue::Current(catalogue));
-    let shop = crate::swaps::shop_of_everything(crate::shops::ShopKind::Car);
+    let shop = crate::swaps::shop_of_everything(kind);
     let with = server.world_mut().remove_resource::<Server>().unwrap();
     server.insert_resource(with.with_shops(vec![shop]));
     let mut anna = driver(&listener, "Anna");
@@ -143,4 +148,52 @@ fn a_car_that_no_longer_fits_drives_and_is_only_refused_what_is_new() {
         slot: path_of(&catalogue, &tree, Kind::LongBlock).unwrap(),
     };
     assert_eq!(ask(&mut server, &mut anna, vec![out]), Default::default());
+}
+
+/// A tire shop refuses wheels whose tires hit the wells turned, says so and shows the tire and
+/// the wall; in the size below they go on, and a wheel drilled for other hubs doesn't.
+#[test]
+fn a_tire_shop_refuses_a_tire_in_the_well_and_a_wheel_of_another_pattern() {
+    let catalogue = crate::catalogue::builtin();
+    let (mut server, mut anna) = at_a(crate::shops::ShopKind::Tire, catalogue.clone());
+    let tree = car(&mut anna).setup.car.clone();
+    let wheels = |rim: &str, tire: &str, size: &str| {
+        let part = |id: &str, name: &str| {
+            let def = crate::items::by_id(&catalogue, id).unwrap();
+            let variants = &catalogue.defs[def].variants;
+            let variant = variants.iter().position(|made| made.name.starts_with(name));
+            Box::new(Supply::Part {
+                def: def as u16,
+                variant: variant.expect("made in that size") as u16,
+                paint: 0,
+            })
+        };
+        let slots = (crate::fitting::tire_paths(&catalogue, &tree).into_iter())
+            .map(|path| path[..path.len() - 1].to_vec())
+            .collect();
+        vec![Work::Fit {
+            slots,
+            supply: Supply::Wheel(part(rim, ""), part(tire, size)),
+            keep: Vec::new(),
+        }]
+    };
+    let tall = wheels("vireo.rim.alloy", "tire.street", "205/55 R15");
+    let fit = ask(&mut server, &mut anna, tall);
+    assert_eq!((fit.hits.len(), fit.refused.len()), (0, 2), "{fit:?}");
+    assert_eq!(fit.refused[0].solids.len(), 2);
+    let why = connection_of(&anna).refused.clone().expect("why not").0;
+    assert!(why.starts_with("The front left tire hits the "), "{why}");
+    assert!(why.ends_with(" at full lock, on both sides"), "{why}");
+    assert_eq!(car(&mut anna).setup.car, tree);
+    let other = wheels("tessel.rim.alloy", "tire.street", "195/55 R15");
+    assert_eq!(ask(&mut server, &mut anna, other), Default::default());
+    let why = connection_of(&anna).refused.clone().expect("why not").0;
+    assert!(
+        why.contains("drilled 5×114.3, and the hub is 4×100"),
+        "{why}"
+    );
+    let low = wheels("vireo.rim.alloy", "tire.street", "205/50 R15");
+    assert_eq!(ask(&mut server, &mut anna, low), Default::default());
+    assert_eq!(connection_of(&anna).refused, None);
+    assert_eq!(car(&mut anna).setup.build.wheels[0].tire.width, 205);
 }

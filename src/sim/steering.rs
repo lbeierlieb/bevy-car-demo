@@ -223,7 +223,7 @@ pub fn wheel_steer(setup: &CarSetup, steer: f32, side: f32) -> f32 {
 }
 
 /// `wheel_steer` for a wheelbase and front track (m).
-fn ackermann(steer: f32, side: f32, share: f32, wheelbase: f32, track: f32) -> f32 {
+pub fn ackermann(steer: f32, side: f32, share: f32, wheelbase: f32, track: f32) -> f32 {
     // The turn's centre is `wheelbase / tan(steer)` to the left of the rear axle's middle;
     // the wheel `side * track / 2` to the right of the front axle's.
     let tan = maths::tan(steer);

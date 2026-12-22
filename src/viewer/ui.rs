@@ -179,7 +179,8 @@ fn wanted(library: &Library, page: &Page, looking: &Looking) -> Subject {
         Page::Part(id) => {
             crate::items::by_id(catalogue, id).map_or(Subject::None(String::new()), |def| {
                 if looking.room && subject::has_room(library, def) {
-                    return Subject::Room { def };
+                    let variant = looking.variant;
+                    return Subject::Room { def, variant };
                 }
                 subject::of_part(library, def, looking.variant)
             })

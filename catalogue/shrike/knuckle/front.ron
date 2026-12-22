@@ -9,6 +9,8 @@ Knuckle(
     data: (
         hub: "shrike.hub.front",
         caliper: "shrike.caliper.front",
+        // The strut's clamp inboard enough for the wide trims' 245s.
+        joints: (lower: (-60.0, -130.0), upper: (-149.0, 130.0)), // mm out, up of the bearing
         steering: (
             lock: 0.56, // radians, the steering's own at full lock
             // Little, as a sports car's: the front wheels work alike at speed.

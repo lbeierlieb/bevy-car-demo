@@ -41,6 +41,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.315, 0.27, 1.684), to: (0.0, -0.997, 0.081), size: (0.47, 0.298), up: (0.0, 0.081, 0.997)), margin: 0.01),
                 (name: "floor's tunnel", solid: Wall(at: (0.0, 0.42, 1.684), to: (0.0, -0.997, 0.081), size: (0.16, 0.298), up: (0.0, 0.081, 0.997)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.505, ends: (-1.691, -0.884)),
+                (axle: Rear, inner: 0.635, ends: (0.884, 1.691)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.912),
+            ],
         ),
         "bothy.bonnet": (
             shapes: [
@@ -89,6 +96,11 @@ Space(
             points: [
                 (name: "exhaust left", at: (-0.4, 0.276, 2.112), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
                 (name: "exhaust right", at: (0.4, 0.276, 2.112), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+        "bothy.fender": (
+            arches: [
+                (axle: Front, lip: 0.91),
             ],
         ),
     },

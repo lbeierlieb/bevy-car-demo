@@ -18,6 +18,30 @@ takes, as simple solids. What a car is like to drive never depends on it.
   `held` point (a gearbox: its bellhousing) goes to whatever part offers that interface,
   wherever its slot is, and is nowhere if none does. A point's x goes from the part it's on into
   what joins it, both sides' axes alike.
+- **At the corners** (`wheels.rs`): a corner's frame is x out of the car on either side, the left
+  one the right one's mirror image (`Pose::mirrored`). The subframe's arms have a point for each
+  upright (one interface, the left one first: a part `held` by one of several takes the one its slot
+  is), the knuckle one for the hub and one for the caliper, the hub its face, the rim (each size its
+  own geometry: `Geometries::in_size`) its bead seats, which hold the tire. A hub is as high as the
+  tire's radius and the springs make it.
+- **A wheel's room**: outwards the tread under the wing's lip over the wheel's middle (`Arch`; a
+  widebody's or flare's is further out), inwards the tire off the well's walls, straight ahead and
+  turned to the knuckle's full lock about the steering axis (`Well`), and off the strut, spring or
+  leaf beside it (`Geometry::beside`, only a tire minds it). "The rear left tire stands 1 cm out of
+  the rear wing". What's at a corner isn't checked against the shell's solids (the wells are taken
+  for everything else).
+  - A rim and a tire are hollow (`Solid::Ring`), and only the hub and the tire are joined to a rim:
+    a caliper on the knuckle's point is checked inside it as it is.
+  - **Full lock**: some models' straight wells are drawn into where the car's own wheels turn (the
+    Shrike's, the Corwin's, the Bothy's, the Harlow Drift's): there the wall counts as far as the
+    factory's widest sweep (`wheels::with_room_to_steer`).
+  - **Travel isn't checked**: the models' wells are 5 cm over the tires at most, the simulation's
+    wheels travel twelve. A tire's height is still limited by `Chassis::room`, whose width is only
+    what an arch takes at all on any wheel.
+  - A knuckle's file states its `joints` where the arms' usual ones (`ArmGeometry`) aren't inside
+    its wheels: the struts' clamps for the widest factory tires, the Skerry's small uprights.
+    Guessed, not measured: the models have no suspension.
+  - Which sizes go where, and why not: the ignored `tires_in_the_arches`.
 - **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`).
   Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
   is the room something needs; an engine and what's bolted to it move together and need none
@@ -41,7 +65,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
     measured one.
 - **A body model changed**: the server refuses the catalogue until `nix develop -c python3 -I
   tools/models/space.py <car>` has run (`space.ron` has the model's fingerprint). It finds the
-  wells, the firewall, the undersides, the openings and the wing's feet by itself; `CARS` at
+  wells, the wings' lips, the firewall, the undersides, the openings and the wing's feet by itself; `CARS` at
   its top states what models haven't got (the tunnel, the steering rack, the crossmember).
   Then run `geometry::` tests and look at the bay (`cargo run --bin catalogue -- <trim>/bay`).
   Never edit `space.ron` by hand.
@@ -55,4 +79,5 @@ takes, as simple solids. What a car is like to drive never depends on it.
   the refusals in `src/net/tests/fit.rs`.
 - **To give a kind of part its geometry** (step 5): a shape from its figures in
   `catalogue/geometry.rs` (`figured`) drawn by the same function, or in its files; points with
-  the interfaces of its slots. Sizes: `figured` is by part, not by variant yet.
+  the interfaces of its slots. One whose sizes differ has one a size (`catalogue::geometry`'s
+  `sizes`).

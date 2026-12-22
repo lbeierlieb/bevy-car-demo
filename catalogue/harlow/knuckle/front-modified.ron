@@ -12,6 +12,8 @@ Knuckle(
     data: (
         hub: "harlow.hub.front",
         caliper: "harlow.caliper.front",
+        // As the standard one's.
+        joints: (lower: (-60.0, -130.0), upper: (-145.0, 130.0)), // mm out, up of the bearing
         steering: (
             lock: 0.78, // radians: half as much again as the others'
             ackermann: 0.0, // per cent

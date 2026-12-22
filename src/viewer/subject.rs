@@ -33,6 +33,7 @@ pub enum Subject {
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
     Room {
         def: usize,
+        variant: usize,
     },
     /// A car without its panels, called `name`: the room taken in and under its body, what its
     /// parts take, and in red what hits what.
@@ -92,7 +93,7 @@ pub fn has_room(library: &Library, def: usize) -> bool {
 /// of it.
 pub fn of_part(library: &Library, def: usize, variant: usize) -> Subject {
     match picture(library, def, variant) {
-        Subject::None(_) if has_room(library, def) => Subject::Room { def },
+        Subject::None(_) if has_room(library, def) => Subject::Room { def, variant },
         subject => subject,
     }
 }
@@ -217,7 +218,7 @@ pub fn words(library: &Library, subject: &Subject) -> String {
     match subject {
         Subject::None(_) => String::new(),
         Subject::Car { trim, .. } => format!("The {} as the game draws it", name(*trim)),
-        Subject::Room { def } => format!(
+        Subject::Room { def, .. } => format!(
             "{}: the room it takes, and where things connect to it",
             catalogue.defs[*def].name
         ),

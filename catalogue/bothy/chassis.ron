@@ -24,8 +24,9 @@ Chassis(
             height: 0.64, // m above the ground, the whole car's
         ),
 
-        // Front and rear: what the corners stand on, the room in the arches (the largest
-        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // Front and rear: what the corners stand on, the most its arches take on any wheel (the
+        // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
+        // `space.ron`) and the smallest rim (inches), and what a corner
         // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.575, // m
@@ -35,8 +36,8 @@ Chassis(
                 (rim: ("bothy.rim.steel", "16×6.5 ET45 5×114.3"), tire: ("tire.street", "215/70 R16")),
             ),
             room: (
-                (diameter: 0.74, width: 245, min_rim: 16),
-                (diameter: 0.74, width: 245, min_rim: 15),
+                (diameter: 0.74, width: 265, min_rim: 16),
+                (diameter: 0.74, width: 265, min_rim: 15),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.5), // kg a corner

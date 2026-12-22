@@ -5,13 +5,16 @@
 
     python3 -I tools/models/space.py [car...]        (all of them without one)
 
-Measured: the wheel wells, the firewall (a rear engine's bulkhead), the undersides of the bonnet
+Measured: the wheel wells and the wings' lips over the wheels (stock, and the wide pieces' where the
+car has them), the firewall (a rear engine's bulkhead), the undersides of the bonnet
 or engine lid and of the bodywork beside it, the floor from below, the front bumper's openings,
 the wing's feet. What a body model hasn't got is stated in `CARS`, placed by what's measured: the
 tunnel, the steering rack, the front subframe's crossmember; the strut towers stand on the wells,
 the rails run along their inner faces, the radiator is where the game draws it.
 
 The frame is the model's: x right, y up, z back, the origin on the ground between the axles."""
+import math
+import os
 import re
 import sys
 
@@ -97,6 +100,40 @@ class Model:
             at = p[axis] + s * (q[axis] - p[axis]) + t * (r[axis] - p[axis])
             if sign * (at - start) > 0 and (best is None or sign * (at - best[0]) < 0):
                 best = (at, piece)
+        return best
+
+    def lip(self, pieces, axle, track):
+        """How far out the lip of the wing over the wheel's middle is, made of `pieces`: the least
+        over ten degrees either way of the top, each the first face met from outside going up from
+        the tire."""
+        faces = [c for piece, _, c in self.faces if piece in pieces]
+        xs = []
+        for degrees in (-10, -5, 0, 5, 10):
+            turn = math.radians(degrees)
+            r = 0.27
+            while r < 0.6:
+                hit = self.outside(faces, 0.31 + r * math.cos(turn), axle + r * math.sin(turn))
+                if hit and hit > track / 2 - 0.02:
+                    xs.append(hit)
+                    break
+                r += 0.002
+        return min(xs) if len(xs) == 5 else None
+
+    @staticmethod
+    def outside(faces, y, z):
+        """How far out (x) the furthest of `faces` is at (y, z)."""
+        best = None
+        for p, q, r in faces:
+            area = (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1])
+            if abs(area) < 1e-9:
+                continue
+            s = ((y - p[1]) * (r[2] - p[2]) - (z - p[2]) * (r[1] - p[1])) / area
+            t = ((q[1] - p[1]) * (z - p[2]) - (q[2] - p[2]) * (y - p[1])) / area
+            if s < -1e-6 or t < -1e-6 or s + t > 1 + 1e-6:
+                continue
+            x = p[0] + s * (q[0] - p[0]) + t * (r[0] - p[0])
+            if best is None or x > best:
+                best = x
         return best
 
     def planes(self, axis, tones, least):
@@ -218,6 +255,20 @@ def measure(car):
             low, high = sorted((side * inner, side * (outside - 0.03)))
             shell.append(box(f"{which} wheel well", (low, floor, z0), (high, top, z1), MARGIN))
 
+    # The wings' lips over the wheels: the front ones the fenders', the rear ones the shell's, or
+    # further out the widebody's and the flares'.
+    tracks = [number(text, "track"), float(re.search(r"track: \([\d.]+, ([\d.]+)\)", text).group(1))]
+    arches = {}
+    for part, pieces, which in ((f"{car}.fender", {"Fender.R"}, 0), (car, {"Shell"}, 1),
+                                (f"{car}.fender.wide", {"WideFender.R"}, 0),
+                                (f"{car}.flares.rear", {"RearFlare.R"}, 1)):
+        made = f"{CATALOGUE}/{part.replace('.', '/')}.ron"
+        if part != car and not os.path.exists(made):
+            continue
+        lip = model.lip(pieces, (front, rear)[which], tracks[which])
+        if lip:
+            arches[part] = [f"(axle: {('Front', 'Rear')[which]}, lip: {num(lip)})"]
+
     # The walls across the car: the firewall, and a rear engine's bulkhead.
     across = [(z, low, high) for z, low, high in model.planes(2, {INSIDE, TRIM}, 0.2)
               if high[0] - low[0] > 0.45 and high[1] - low[1] > 0.4]
@@ -273,7 +324,7 @@ def measure(car):
                         on.append(hit[1])
             if len(rays) < 10:
                 continue
-            piece = max(set(on), key=on.count)
+            piece = max(sorted(set(on)), key=on.count)
             y0, y1 = surface(rays, z0, z1)
             tops.setdefault((x0, x1), []).append((z0, z1, y0, y1))
             is_lid = piece in ("Bonnet", "Hatch")
@@ -295,7 +346,7 @@ def measure(car):
                     continue
                 x = min(at for at, _ in hits)
                 on = [piece for _, piece in hits]
-                into = lid if max(set(on), key=on.count) == "Bonnet" else shell
+                into = lid if max(sorted(set(on)), key=on.count) == "Bonnet" else shell
                 named = "engine cover" if into is lid else "bodywork"
                 if level and level[1:] == (z0, y0, round(x, 2), named):
                     z0 = level[0]
@@ -413,21 +464,24 @@ def measure(car):
         for side, x in (("left", -1), ("right", 1)):
             wing.append(point(f"wing mount {side}", (x * at[0], at[1], at[2]), (0, 1, 0)))
 
-    def part(name, points, shapes):
+    def part(name, points, shapes, rooms=()):
         out = f'        "{name}": (\n'
-        for field, rows in (("points", points), ("shapes", shapes)):
+        lips = arches.pop(name, [])
+        for field, rows in (("points", points), ("shapes", shapes), ("wells", rooms),
+                            ("arches", lips)):
             if rows:
                 out += f"            {field}: [\n" + "".join(f"                {r},\n" for r in rows)
                 out += "            ],\n"
         return out + "        ),\n"
 
-    parts = part(car, points + (wing if car == "skerry" else []), shell)
+    rooms = [f"(axle: {which.capitalize()}, inner: {num(inner)}, ends: {tup((z0, z1))})"
+             for which, (inner, z0, z1, _) in sorted(wells.items())]
+    parts = part(car, points + (wing if car == "skerry" else []), shell, rooms)
     lid_part = "hatch" if bay == "rear" else "bonnet"
     parts += part(f"{car}.{lid_part}", wing if lid_part == "hatch" else [], lid)
     if bumper:
         parts += part(f"{car}.front-bumper", bumper, [])
     if crossmember:
-        import os
         for made in ("front-subframe", "front-subframe/wide"):
             if os.path.exists(f"{CATALOGUE}/{car}/{made}.ron"):
                 parts += part(f"{car}.{made.replace('/', '.')}", [], crossmember)
@@ -435,6 +489,8 @@ def measure(car):
         parts += part(f"{car}.hatch", wing, [])
     if behind:
         parts += part(f"{car}.rear-bumper", behind, [])
+    for wing_part in list(arches):
+        parts += part(wing_part, [], [])
     with open(f"{CATALOGUE}/{car}/space.ron", "w") as out:
         out.write(f"""// The room in and under the {car.capitalize()}'s body, measured off its model by
 // tools/models/space.py: change that or the model and run it again, not this file. A part whose

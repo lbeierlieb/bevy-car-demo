@@ -270,11 +270,14 @@ fn show(
             commands.spawn((Shown, looks, motion, place));
             (middle, radius)
         }
-        Subject::Room { def } => {
-            let Some(geometry) = catalogue.geometry.of(*def).cloned() else {
+        Subject::Room { def, variant } => {
+            let Some(geometry) = catalogue.geometry.in_size(*def, *variant).cloned() else {
                 return nothing;
             };
-            let solids = || geometry.shapes.iter().map(|shape| &shape.solid);
+            let solids = || {
+                let shapes = geometry.shapes.iter().chain(&geometry.beside);
+                shapes.map(|shape| &shape.solid)
+            };
             let points = view::points(&geometry.points);
             // (A wall is seen at its face, not as deep as it counts.)
             let mesh = view::mesh(solids(), [1.0; 3]);

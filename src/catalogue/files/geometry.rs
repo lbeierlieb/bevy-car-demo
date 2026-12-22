@@ -6,6 +6,8 @@
 use bevy::prelude::*;
 use serde::Deserialize;
 
+use super::Axle;
+use crate::geometry::wheels::{Arch as Lip, Well as Walls};
 use crate::geometry::{Point as Joint, Pose, Shape as Room, Solid};
 
 /// The most room a margin may ask for, and the furthest a point may be from its part (m): more
@@ -28,6 +30,29 @@ pub struct Geometry {
     /// The room it takes, or a shell has taken.
     #[serde(default)]
     pub shapes: Vec<Shape>,
+    /// A shell's wheel wells, and how far out the lips of its wings (or a fender's, a flare's)
+    /// are.
+    #[serde(default)]
+    pub wells: Vec<Well>,
+    #[serde(default)]
+    pub arches: Vec<Arch>,
+}
+
+/// A wheel well: its inner wall from the car's middle, and its front and back ends along it (m).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Well {
+    pub axle: Axle,
+    pub inner: f32,
+    pub ends: [f32; 2],
+}
+
+/// A wing's lip over the wheel's middle, from the car's middle (m).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Arch {
+    pub axle: Axle,
+    pub lip: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -203,7 +228,29 @@ impl Geometry {
         if held.as_ref().is_some_and(|held| held.interface.is_none()) {
             return Err("where it's held needs an interface".into());
         }
+        let arches = (self.arches.iter()).all(|arch| above_0(&[arch.lip]));
+        let wells = (self.wells.iter())
+            .all(|well| above_0(&[well.inner, well.ends[1] - well.ends[0]]) && fine(&well.ends));
+        if !(arches && wells) {
+            return Err("a wheel well has walls and ends, an arch a lip".into());
+        }
         Ok(crate::geometry::Geometry {
+            wells: (self.wells.iter())
+                .map(|well| Walls {
+                    front: well.axle == Axle::Front,
+                    inner: well.inner,
+                    turned: well.inner,
+                    ends: well.ends,
+                    turned_ends: well.ends,
+                })
+                .collect(),
+            arches: (self.arches.iter())
+                .map(|arch| Lip {
+                    front: arch.axle == Axle::Front,
+                    lip: arch.lip,
+                })
+                .collect(),
+            beside: Vec::new(),
             held,
             points: self
                 .points

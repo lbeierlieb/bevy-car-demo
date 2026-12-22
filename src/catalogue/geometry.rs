@@ -3,16 +3,19 @@
 //! (`geometry::engine`). Only the server has it; it's no part of the catalogue's fingerprint nor
 //! of its message.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use bevy::math::Vec3;
 
 use super::Catalogue;
 use super::files::{Contents, Slots};
 use super::items::{bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
 use crate::geometry::engine::{Measured, frame, gearbox, seat};
-use crate::geometry::fit::Geometries;
-use crate::geometry::{Geometry, Point, Pose, Shape};
-use crate::items::{Does, Kind};
+use crate::geometry::fit::{Geometries, placed};
+use crate::geometry::{Geometry, Point, Pose, Shape, Solid, wheels};
+use crate::items::{Does, Kind, PartDef, Size};
 use crate::physics::engine::parts::{Change, Effect, Field};
 
 /// For each chassis, where the mounts made for it put each family's crankshaft
@@ -110,7 +113,191 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
             all[d] = Some(Arc::new(Geometry { points, ..own }));
         }
     }
-    Ok(Geometries(all))
+    corners(catalogue, contents, &mut all);
+    let mut geometries = Geometries(all, sizes(catalogue));
+    room_to_steer(catalogue, &mut geometries);
+    Ok(geometries)
+}
+
+/// The rims' and the tires' geometry, each size's own.
+fn sizes(catalogue: &Catalogue) -> BTreeMap<(usize, usize), Arc<Geometry>> {
+    let mut all = BTreeMap::new();
+    let bead = |diameter: u8, at: f32| {
+        let bead = format!("bead.{diameter}");
+        point("bead seats", &bead, Pose::shifted(Vec3::X * at))
+    };
+    let shape = |name: &str, solid| Shape {
+        name: name.into(),
+        solid,
+        margin: 0.0,
+    };
+    for (d, def) in catalogue.defs.iter().enumerate() {
+        for (v, made) in def.variants.iter().enumerate() {
+            let geometry = match made.size {
+                Size::Rim(rim) => Geometry {
+                    points: vec![bead(rim.diameter, -f32::from(rim.et) / 1000.0)],
+                    shapes: (wheels::rim(&rim).into_iter())
+                        .map(|(name, solid)| shape(name, solid))
+                        .collect(),
+                    ..Geometry::default()
+                },
+                Size::Tire(tire) => Geometry {
+                    held: Some(bead(tire.rim, 0.0)),
+                    shapes: wheels::tire(&tire).map(|solid| shape("tire", solid)).into(),
+                    ..Geometry::default()
+                },
+                Size::Bar(_) => continue,
+            };
+            all.insert((d, v), Arc::new(geometry));
+        }
+    }
+    all
+}
+
+/// The corners: where the arms on each subframe hold the uprights, and the uprights' and hubs'
+/// own.
+fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geometry>>]) {
+    let mut add = |d: usize, change: &mut dyn FnMut(&mut Geometry)| {
+        let own = all[d].take();
+        let mut own = own.map_or_else(Geometry::default, |own| (*own).clone());
+        change(&mut own);
+        all[d] = Some(Arc::new(own));
+    };
+    let on = |mount: &Option<String>, def: &PartDef| {
+        mount
+            .as_ref()
+            .is_some_and(|mount| def.mounts.contains(mount))
+    };
+    for shell in &catalogue.defs {
+        let Does::Chassis(c) = shell.does else {
+            continue;
+        };
+        let made = &catalogue.chassis[c];
+        let Some(base) = crate::items::base_trim(catalogue, c) else {
+            continue;
+        };
+        let linkages = crate::items::linkages(catalogue, &base.car);
+        let slots = |kind: Kind| shell.slots.iter().filter(move |slot| slot.kind == kind);
+        for (axle, frame) in [Kind::FrontSubframe, Kind::RearSubframe]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(knuckles) = slots(Kind::Knuckle).nth(2 * axle).map(|slot| &slot.mount) else {
+                continue;
+            };
+            let along = [-0.5, 0.5][axle] * made.wheelbase;
+            let height = made.wheels[axle].tire.radius();
+            for (d, subframe) in catalogue.defs.iter().enumerate() {
+                if !slots(frame).any(|slot| slot.takes(subframe)) {
+                    continue;
+                }
+                let wider = match subframe.does {
+                    Does::FrontSubframe { wider, .. } | Does::RearSubframe { wider, .. } => wider,
+                    _ => 0.0,
+                };
+                let x = (made.track[axle] + wider) / 2.0 - made.offset[axle];
+                add(d, &mut |own| {
+                    let end = ["front", "rear"][axle];
+                    for (side, sign) in [("left", -1.0), ("right", 1.0)] {
+                        let at = Vec3::new(sign * x, height, along);
+                        let pose = match side {
+                            "left" => Pose::mirrored(at),
+                            _ => Pose::shifted(at),
+                        };
+                        let name = format!("{end} {side} upright");
+                        let mount = knuckles.as_deref().unwrap_or_default();
+                        own.points.push(point(&name, mount, pose));
+                    }
+                });
+            }
+            for (d, def) in catalogue.defs.iter().enumerate() {
+                let Does::Knuckle(steers) = def.does else {
+                    continue;
+                };
+                if !on(knuckles, def) {
+                    continue;
+                }
+                let offset = made.offset[axle];
+                let made = contents
+                    .knuckles
+                    .iter()
+                    .find(|product| product.id == def.id);
+                let caliper = made.map(|product| product.data.caliper.clone());
+                let joints = made.and_then(|product| product.data.joints).map(|joints| {
+                    let at = |[out, up]: [f32; 2]| Vec3::new(out, up, 0.0) / 1000.0;
+                    [at(joints.lower), at(joints.upper)]
+                });
+                let (points, figured) =
+                    wheels::upright(linkages[axle], offset, steers.is_some(), joints);
+                add(d, &mut |own| {
+                    let mount = knuckles.as_deref().unwrap_or_default();
+                    own.held = Some(point("arms", mount, Pose::HERE));
+                    for slot in &def.slots {
+                        let hub = slot.mount.as_deref().unwrap_or_default();
+                        own.points.push(point("hub", hub, Pose::HERE));
+                    }
+                    if let Some(caliper) = &caliper {
+                        let at = Pose::shifted(Vec3::new(-0.02, 0.0, 0.09));
+                        own.points.push(point("caliper", caliper, at));
+                    }
+                    for (name, at) in &points {
+                        own.points.push(Point {
+                            name: (*name).into(),
+                            interface: None,
+                            pose: Pose::shifted(*at),
+                            opening: None,
+                        });
+                    }
+                    own.shapes.extend(figured.shapes.iter().cloned());
+                    own.beside.extend(figured.beside.iter().cloned());
+                });
+            }
+        }
+    }
+    for (d, def) in catalogue.defs.iter().enumerate() {
+        let Does::Hub(hub) = def.does else { continue };
+        let made = contents.hubs.iter().find(|product| product.id == def.id);
+        let splines = made.and_then(|product| product.data.splines.clone());
+        add(d, &mut |own| {
+            let face = Pose::shifted(Vec3::X * hub.face);
+            for slot in &def.slots {
+                let bolts = slot.mount.as_deref().unwrap_or_default();
+                own.points.push(point("wheel", bolts, face));
+            }
+            if let (Some(splines), Some(inwards)) =
+                (&splines, Pose::new(Vec3::X * -0.04, Vec3::NEG_X, Vec3::Y))
+            {
+                own.points.push(point("drive shaft", splines, inwards));
+            }
+            // (Its flange a little wider than its studs' circle.)
+            let circle = f32::from(hub.bolts.circle.max(hub.bore)) / 10_000.0;
+            own.shapes.push(Shape {
+                name: "hub".into(),
+                solid: Solid::Cylinder {
+                    from: Vec3::X * -0.04,
+                    to: Vec3::X * hub.face,
+                    radius: circle / 2.0 + 0.012,
+                },
+                margin: 0.0,
+            });
+        });
+    }
+}
+
+/// Every shell's front wells with the room its factory cars need to steer
+/// (`wheels::with_room_to_steer`).
+fn room_to_steer(catalogue: &Catalogue, geometries: &mut Geometries) {
+    let mut catalogue = catalogue.clone();
+    catalogue.geometry = geometries.clone();
+    for trim in &catalogue.trims {
+        let placed = placed(&catalogue, &trim.car);
+        let Some(own) = &mut geometries.0[trim.car.def] else {
+            continue;
+        };
+        for well in &mut Arc::make_mut(own).wells {
+            wheels::with_room_to_steer(&catalogue, &trim.car, &placed, well);
+        }
+    }
 }
 
 /// The mounts `d` for `family`: where they hold its crankshaft, in the body's design frame (the

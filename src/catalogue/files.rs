@@ -600,9 +600,22 @@ pub struct Knuckle {
     /// plate) on it.
     pub hub: String,
     pub caliper: String,
+    /// Where the arms hold it, where it isn't as arms of its kind usually do: only for the room
+    /// it takes (`geometry::wheels::upright`).
+    #[serde(default)]
+    pub joints: Option<Joints>,
     /// A steering knuckle's: how its steering arm turns the wheel. None: it doesn't steer.
     #[serde(default)]
     pub steering: Option<Steering>,
+}
+
+/// Where an upright's lower ball joint is and its upper one (a strut's clamp), out and up from the
+/// middle of the hub's bearing (mm).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Joints {
+    pub lower: [f32; 2],
+    pub upper: [f32; 2],
 }
 
 /// `chassis::Chassis`' `max_steer` (radians) and `ackermann` (per cent), as a car's front
@@ -620,7 +633,19 @@ one_form!(
             (0.1..=1.2).contains(&made.lock) && (-100.0..=150.0).contains(&made.ackermann)
         }),
         "a knuckle's lock is 0.1 to 1.2 radians, its Ackermann -100 to 150 per cent"
-    ),
+    )
+    .or_else(|| {
+        let joints = knuckle.joints.map_or([0.0; 4], |made| {
+            [made.lower, made.upper]
+                .concat()
+                .try_into()
+                .unwrap_or([0.0; 4])
+        });
+        unless(
+            joints.iter().all(|mm: &f32| mm.abs() <= 500.0),
+            "a knuckle's joints are within 500 mm of its bearing",
+        )
+    }),
     |knuckle| [&knuckle.hub, &knuckle.caliper]
         .map(|name| (name.clone(), Meets::Pattern))
         .to_vec()

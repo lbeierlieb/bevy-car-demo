@@ -653,6 +653,19 @@ pub fn hub_at(
     })
 }
 
+/// The paths of the tires' slots at `car`'s corners, of those with a wheel, in their order.
+#[cfg(any(test, server))]
+pub fn tire_paths(catalogue: &Catalogue, car: &Item) -> Vec<Path> {
+    let slots = &car.def(catalogue).slots;
+    (slots.iter().zip(&car.slots).enumerate())
+        .filter(|(_, (slot, _))| slot.kind == Kind::Knuckle)
+        .filter_map(|(at, (_, knuckle))| {
+            let tire = path_of(catalogue, knuckle.as_ref()?, Kind::Tire)?;
+            Some([vec![at as u8], tire].concat())
+        })
+        .collect()
+}
+
 /// The path of the first slot of `kind` in `item`'s tree (depth first).
 pub fn path_of(catalogue: &Catalogue, item: &Item, kind: Kind) -> Option<Path> {
     let slots = &item.def(catalogue).slots;

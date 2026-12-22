@@ -46,6 +46,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.32, 0.224, 1.84), to: (0.0, -0.963, 0.268), size: (0.46, 0.29), up: (0.0, 0.268, 0.963)), margin: 0.01),
                 (name: "floor's tunnel", solid: Wall(at: (0.0, 0.494, 1.84), to: (0.0, -0.963, 0.268), size: (0.18, 0.29), up: (0.0, 0.268, 0.963)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.452, ends: (-1.596, -0.844)),
+                (axle: Rear, inner: 0.562, ends: (0.837, 1.603)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.971),
+            ],
         ),
         "merrow.bonnet": (
             shapes: [
@@ -110,6 +117,11 @@ Space(
             points: [
                 (name: "wing mount left", at: (-0.45, 0.887, 2.031), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
                 (name: "wing mount right", at: (0.45, 0.887, 2.031), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
+            ],
+        ),
+        "merrow.fender": (
+            arches: [
+                (axle: Front, lip: 0.965),
             ],
         ),
     },

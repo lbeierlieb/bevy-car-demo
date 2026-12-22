@@ -831,9 +831,10 @@ Shrikes' flares).
 - **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
-  `Bench::finish` and the tire shop's sizes check every wheel against it. The limit is
-  the width, less what a wider subframe or less offset moves the wheel out (see "Parts with
-  physics").
+  `Bench::finish` and the tire shop's sizes check every wheel against it: only the most an
+  arch takes at all, less what a wider subframe or less offset moves the wheel out. What
+  really goes on which wheel is measured by the server ("A wheel's room" in
+  `src/geometry/CLAUDE.md`).
 - They are drawn where the car's model has the pieces (`body::Dress`'s `wide` and
   `flares`; the Pipit's has): elsewhere a widebody fender is drawn as the stock one and
   flares not at all.

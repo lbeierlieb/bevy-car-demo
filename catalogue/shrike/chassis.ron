@@ -27,8 +27,9 @@ Chassis(
             height: 0.46, // m above the ground, the whole car's
         ),
 
-        // Front and rear: what the corners stand on, the room in the arches (the largest
-        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // Front and rear: what the corners stand on, the most its arches take on any wheel (the
+        // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
+        // `space.ron`) and the smallest rim (inches), and what a corner
         // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.45, // m
@@ -42,8 +43,8 @@ Chassis(
             // The wide-track subframes move the wheels out: with them, tires this wide need
             // the widebody arches.
             room: (
-                (diameter: 0.72, width: 255, min_rim: 18),
-                (diameter: 0.73, width: 315, min_rim: 19),
+                (diameter: 0.72, width: 275, min_rim: 18),
+                (diameter: 0.73, width: 335, min_rim: 19),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.0), // kg a corner

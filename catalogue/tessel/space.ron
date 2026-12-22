@@ -28,6 +28,13 @@ Space(
                 (name: "floor", solid: Wall(at: (0.0, 0.186, 1.296), to: (0.0, -0.976, 0.218), size: (1.1, 0.286), up: (0.0, 0.218, 0.976)), margin: 0.01),
                 (name: "floor", solid: Wall(at: (0.0, 0.243, 1.575), to: (0.0, -0.985, 0.175), size: (1.1, 0.284), up: (0.0, 0.175, 0.985)), margin: 0.01),
             ],
+            wells: [
+                (axle: Front, inner: 0.472, ends: (-1.642, -0.928)),
+                (axle: Rear, inner: 0.6, ends: (0.928, 1.642)),
+            ],
+            arches: [
+                (axle: Rear, lip: 0.852),
+            ],
         ),
         "tessel.bonnet": (
             shapes: [
@@ -80,6 +87,11 @@ Space(
             points: [
                 (name: "exhaust left", at: (-0.4, 0.255, 1.975), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
                 (name: "exhaust right", at: (0.4, 0.255, 1.975), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+        "tessel.fender": (
+            arches: [
+                (axle: Front, lip: 0.853),
             ],
         ),
     },
