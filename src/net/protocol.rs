@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 264;
+pub const PROTOCOL: u32 = 265;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1468,9 +1468,11 @@ mod tests {
 
     #[test]
     fn the_shops_come_through() {
-        let shops = crate::shops::parse(crate::shops::LIST).unwrap();
+        let shops = crate::shops::listed();
         let message = ToClient::Shops(shops);
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        let catalogue = crate::catalogue::builtin();
+        let read = crate::net::wire::decode_with::<ToClient>(&encode(&message), Some(&catalogue));
+        assert_eq!(read, Some(message));
     }
 
     #[test]

@@ -1,0 +1,15 @@
+// An engine shop: what's inside a long block and a head, in the car or in an engine brought, blocks
+// bored over, whole engines swapped.
+(
+    title: "Engine shop",
+    color: (190, 160, 90),
+    scene: Lift,
+    view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    trades: Fits([Engines, EngineInsides]),
+    jobs: [Engines, Rebores],
+    // Of other parts it keeps as many as any shop.
+    engines_kept: 2,
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0),
+    about: "Only long blocks: what's inside them, rebores, and engines swapped. What comes off goes into the trunk while there's room, else the shop keeps it (two engines for you at most). A changed engine runs as it was until its maps are worked out.",
+    elsewhere: "What's inside an engine is the engine shop's work",
+)

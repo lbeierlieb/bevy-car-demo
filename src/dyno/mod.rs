@@ -324,7 +324,7 @@ fn shop(
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Dyno]) else {
+    let Some(marker) = scene::door(&mut at, &shops, |kind| *kind == ShopKind::Dyno) else {
         return Ok(());
     };
     // The camera on the car from in front and to its left, beside the screen; with the

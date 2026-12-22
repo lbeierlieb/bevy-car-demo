@@ -99,8 +99,8 @@ fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
         sells: vec!["clutch.*".into(), "engine.k20".into()],
     };
     let shops = vec![
-        shop(ShopKind::Tuning, "Teile", Vec2::ZERO),
-        shop(ShopKind::Car, "Werkstatt", Vec2::new(0.0, 900.0)),
+        shop(ShopKind::named("tuning"), "Teile", Vec2::ZERO),
+        shop(ShopKind::named("car"), "Werkstatt", Vec2::new(0.0, 900.0)),
         shop(ShopKind::Gas, "Tanke", Vec2::new(900.0, 0.0)),
     ];
     let with = server.world_mut().remove_resource::<Server>().unwrap();
@@ -155,4 +155,51 @@ fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
     let why = buy(&mut anna, &clutch, Dest::Ship(1)).unwrap();
     assert!(why.contains("at most"), "{why}");
     assert_eq!(parts(&car(&mut anna).setup.car), car_now, "nothing fitted");
+}
+
+/// A workshop whose file asks money for its work is paid for what it does, once; without enough in
+/// the wallet it does nothing and says what it costs.
+#[test]
+fn a_shops_work_is_paid_for() {
+    use crate::fitting::{Work, path_of};
+    use crate::items::Kind;
+    use crate::shops::{PartsShop, Shop, ShopKind};
+    use crate::trade::START_MONEY;
+    let catalogue = crate::catalogue::changed(&crate::catalogue::builtin(), |catalogue| {
+        for shop in &mut catalogue.shops {
+            let mut dear = PartsShop::clone(shop);
+            dear.prices.taking_off = START_MONEY as u32 * 2 / 3;
+            *shop = Arc::new(dear);
+        }
+    });
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let shop = Shop {
+        kind: ShopKind::called(&catalogue, "car").unwrap(),
+        name: "Werkstatt".into(),
+        at: Vec2::ZERO,
+        heading: 0.0,
+        sells: Vec::new(),
+    };
+    server.insert_resource(crate::catalogue::Current(catalogue.clone()));
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let tree = car(&mut anna).setup.car.clone();
+    let mut off = |kind: Kind| {
+        let slot = path_of(&catalogue, &tree, kind).unwrap();
+        let works = vec![Work::Remove { slot: slot.clone() }];
+        (anna.world_mut().resource_mut::<Connection>()).work(works);
+        run(&mut [&mut server, &mut anna], 30);
+        let gone = crate::fitting::item_at(&car(&mut anna).setup.car, &slot).is_none();
+        let connection = connection(&anna);
+        let why = connection.refused.as_ref().map(|(why, _)| why.clone());
+        (gone, connection.owned.money, why)
+    };
+    let left = START_MONEY - START_MONEY * 2 / 3;
+    assert_eq!(off(Kind::Horn), (true, left, None));
+    let (gone, money, why) = off(Kind::Deadening);
+    assert_eq!((gone, money), (false, left));
+    assert!(why.unwrap().starts_with("That costs "));
 }

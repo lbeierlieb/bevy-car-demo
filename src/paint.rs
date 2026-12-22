@@ -202,7 +202,9 @@ fn shop(
     mut booth: ResMut<Booth>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    let entering = scene::entering(&*booth, &cars, &mut at, &shops, &[ShopKind::Paint]);
+    let entering = scene::entering(&*booth, &cars, &mut at, &shops, |kind| {
+        *kind == ShopKind::Paint
+    });
     let Some((car, marker)) = entering else {
         return Ok(());
     };

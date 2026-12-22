@@ -10,16 +10,16 @@ use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
-    AIR_FILTER, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL,
-    HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, SUPERCHARGER,
-    THROTTLE_BODY, VALVE_SPRINGS, rough_size,
+    AIR_FILTER, CAM_PHASERS, CAMSHAFTS, CATALYST, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE,
+    EXHAUST_PIPE, FLYWHEEL, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING,
+    SILENCER, SUPERCHARGER, THROTTLE_BODY, VALVE_SPRINGS, rough_size,
 };
 use super::roles::{Role, on_shell};
-use super::{Catalogue, Shared};
+use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
-    Aero, Assembly, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers, TUNNEL,
-    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knuckle_knobs,
+    Aero, Assembly, Craft, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers,
+    TUNNEL, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knuckle_knobs,
     tire_knobs, top_mount_knobs, valve_knobs, wing_knobs,
 };
 use crate::physics::engine::families::Family;
@@ -161,7 +161,7 @@ fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
             bore: (bore * 10.0).round() as u16,
             face: face / 1000.0,
         });
-        let wheel = by(slot("Wheel", Kind::Wheel, true), Trades::TIRE);
+        let wheel = slot("Wheel", Kind::Wheel, true);
         let disc = slot("Brake disc", Kind::Disc, true);
         let slots = [wheel, disc].map(|slot| on(slot, &bolts.interface()));
         add(made(catalogue, product, Kind::Hub, does).slots(slots.into()));
@@ -462,14 +462,60 @@ impl Def {
     }
 }
 
-/// A slot car workshops and tuning shops fit, taking any part of its kind.
+/// The trade a part of `kind` is the work of.
+fn craft(kind: Kind) -> Craft {
+    match kind {
+        Kind::Chassis | Kind::Body(_) => Craft::Body,
+        Kind::Tunnel | Kind::Flares => Craft::Welding,
+        Kind::Seat(_) | Kind::Deadening => Craft::Interior,
+        Kind::Ecu | Kind::Gadget(_) | Kind::Horn | Kind::Cluster => Craft::Electronics,
+        Kind::Wheel | Kind::Rim | Kind::Tire => Craft::Wheels,
+        Kind::Caliper
+        | Kind::Disc
+        | Kind::Pads
+        | Kind::MasterCylinder
+        | Kind::Booster
+        | Kind::BrakeValve
+        | Kind::BrakeDucts => Craft::Brakes,
+        Kind::Spring
+        | Kind::Damper
+        | Kind::AntiRollBar
+        | Kind::Bushings
+        | Kind::TopMounts
+        | Kind::Knuckle
+        | Kind::Hub
+        | Kind::FrontSubframe => Craft::Suspension,
+        Kind::Gearbox
+        | Kind::Clutch
+        | Kind::AxleDrive
+        | Kind::Differential
+        | Kind::Centre
+        | Kind::PropShaft
+        | Kind::DriveShafts
+        | Kind::RearSubframe => Craft::Drivetrain,
+        Kind::LongBlock | Kind::EngineMounts => Craft::Engines,
+        Kind::Head => Craft::EngineInsides,
+        Kind::Manifold | Kind::Turbo => Craft::Exhaust,
+        Kind::EnginePart(slot) => match slot {
+            CRANKSHAFT | CONNECTING_RODS | PISTONS | HEAD_GASKET | PORTING | CAMSHAFTS
+            | VALVE_SPRINGS | CAM_PHASERS => Craft::EngineInsides,
+            CATALYST | SILENCER | EXHAUST_PIPE | DIVERTER | LAMBDA_SENSOR | EGT_PROBE => {
+                Craft::Exhaust
+            }
+            RADIATOR | INTERCOOLER => Craft::Cooling,
+            _ => Craft::BoltOns,
+        },
+    }
+}
+
+/// A slot taking any part of its kind.
 pub(super) fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
     SlotDef {
         name: name.into(),
         kind,
         required,
         mount: None,
-        trades: Trades::WORKSHOP,
+        craft: craft(kind),
         stock: None,
     }
 }
@@ -488,11 +534,6 @@ pub(super) fn stocked(slot: SlotDef, part: &str) -> SlotDef {
         stock: Some(part.into()),
         ..slot
     }
-}
-
-/// `slot` fitted by the shops of `trades`.
-pub(super) fn by(slot: SlotDef, trades: Trades) -> SlotDef {
-    SlotDef { trades, ..slot }
 }
 
 /// The mounts of an engine family (its id): what's made for it names the one it goes on, "b-series
@@ -541,7 +582,6 @@ fn placed(role: Role, name: &str, place: &files::Place) -> SlotDef {
     SlotDef {
         name: place.name.as_deref().unwrap_or(name).into(),
         mount: place.mount.clone(),
-        trades: role.trades(),
         ..slot(name, role.kind(), place.required.unwrap_or(role.required()))
     }
 }
@@ -561,12 +601,8 @@ fn own_slots(slots: &Slots) -> Vec<SlotDef> {
 }
 
 /// The slot on engine mounts for an engine of `family` (a long block with what's on it):
-/// car workshops swap whole engines, engine shops too.
 fn engine_slot(family: &str) -> SlotDef {
-    by(
-        on(slot("Engine", Kind::LongBlock, true), &engine_mount(family)),
-        Trades::WORKSHOP | Trades::ENGINE,
-    )
+    on(slot("Engine", Kind::LongBlock, true), &engine_mount(family))
 }
 
 /// The engine mounts made for a chassis' subframe and an engine family, for its own engines and
@@ -647,15 +683,10 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
     }
 }
 
-/// A slot for the catalogue's engine slot `s`: what's inside the block and the head is the engine
-/// shop's work (`inside`), the bolt-ons car workshops' (`bolted`). Whatever's made for a family
+/// A slot for the catalogue's engine slot `s`. Whatever's made for a family
 /// (its id) goes on its mount there (`mounted`).
-pub(super) fn bolted(catalogue: &Catalogue, s: usize) -> SlotDef {
+pub(super) fn in_engine(catalogue: &Catalogue, s: usize) -> SlotDef {
     slot(&catalogue.slots[s].name, Kind::EnginePart(s), true)
-}
-
-pub(super) fn inside(catalogue: &Catalogue, s: usize) -> SlotDef {
-    by(bolted(catalogue, s), Trades::ENGINE)
 }
 
 fn mounted(slot: SlotDef, family: &str) -> SlotDef {
@@ -696,8 +727,7 @@ fn engine_part<K: EnginePart>(catalogue: &Catalogue, product: &Product<K>) -> De
 /// and sensors. The car has the rest: the exhaust from the catalyst back, cooling, the
 /// intercooler, the diverter valve, the ECU.
 fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
-    let bolted = |s: usize| bolted(catalogue, s);
-    let inside = |s: usize| inside(catalogue, s);
+    let in_engine = |s: usize| in_engine(catalogue, s);
     let cylinders = |family: &str| {
         let family = &catalogue.families[family_of(catalogue, family)];
         family.layout.cylinders() as usize
@@ -715,23 +745,23 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         // flywheel and a supercharger beside it.
         let mut slots = vec![
             on(
-                inside(CRANKSHAFT),
+                in_engine(CRANKSHAFT),
                 &crank_mount(family, version.block.stroke),
             ),
-            mounted(inside(HEAD_GASKET), family),
+            mounted(in_engine(HEAD_GASKET), family),
         ];
-        slots.push(by(
-            on(slot("Cylinder head", Kind::Head, true), &head_mount(family)),
-            Trades::ENGINE,
+        slots.push(on(
+            slot("Cylinder head", Kind::Head, true),
+            &head_mount(family),
         ));
-        slots.push(mounted(bolted(FLYWHEEL), family));
-        slots.push(bolted(SUPERCHARGER));
+        slots.push(mounted(in_engine(FLYWHEEL), family));
+        slots.push(in_engine(SUPERCHARGER));
         // A transverse gearbox of its bellhousing's pattern on it (not engine shop work).
         slots.push(on(
             slot("Gearbox", Kind::Gearbox, false),
             &bellhousing_mount(&made_of.bellhousing),
         ));
-        slots.push(bolted(KNOCK_SENSOR));
+        slots.push(in_engine(KNOCK_SENSOR));
         let does = Does::Block {
             family: f,
             version: v,
@@ -754,11 +784,11 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         // Its valvetrain inside, the intake and exhaust manifolds on its ports.
         debug_assert_eq!(HEAD_SLOTS, [PORTING, CAMSHAFTS, VALVE_SPRINGS, CAM_PHASERS]);
         let slots = vec![
-            inside(PORTING),
-            mounted(inside(CAMSHAFTS), family),
-            mounted(inside(VALVE_SPRINGS), family),
-            mounted(inside(CAM_PHASERS), family),
-            mounted(bolted(INTAKE_MANIFOLD), family),
+            in_engine(PORTING),
+            mounted(in_engine(CAMSHAFTS), family),
+            mounted(in_engine(VALVE_SPRINGS), family),
+            mounted(in_engine(CAM_PHASERS), family),
+            mounted(in_engine(INTAKE_MANIFOLD), family),
             on(
                 slot("Exhaust manifold", Kind::Manifold, true),
                 &exhaust_mount(family),
@@ -796,14 +826,14 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         add(engine_part(catalogue, product)
             .wears(Wear::Bearings)
             .for_cylinders(cylinders(&made.family))
-            .slots(vec![on(inside(CONNECTING_RODS), &rods)]));
+            .slots(vec![on(in_engine(CONNECTING_RODS), &rods)]));
     }
     for product in &contents.connecting_rods {
         // (Any pistons go on: whether they suit the block is `items::bores_mismatch`'s.)
         add(engine_part(catalogue, product)
             .wears(Wear::Rods)
             .for_cylinders(cylinders(&product.data.family))
-            .slots(vec![inside(PISTONS)]));
+            .slots(vec![in_engine(PISTONS)]));
     }
     for product in &contents.pistons {
         add(engine_part(catalogue, product)
@@ -816,11 +846,11 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         add(engine_part(catalogue, product).wears(Wear::HeadGasket));
     }
     for product in &contents.intake_manifolds {
-        let throttle = mounted(bolted(THROTTLE_BODY), &product.data.family);
-        add(engine_part(catalogue, product).slots(vec![throttle, bolted(INJECTORS)]));
+        let throttle = mounted(in_engine(THROTTLE_BODY), &product.data.family);
+        add(engine_part(catalogue, product).slots(vec![throttle, in_engine(INJECTORS)]));
     }
     for product in &contents.throttle_bodies {
-        let filter = mounted(bolted(AIR_FILTER), &product.data.family);
+        let filter = mounted(in_engine(AIR_FILTER), &product.data.family);
         add(engine_part(catalogue, product).slots(vec![filter]));
     }
     for product in &contents.flywheels {
@@ -904,7 +934,7 @@ pub(super) fn manifold_slots(catalogue: &Catalogue, family: &Family, m: usize) -
         };
         slot(&name, Kind::Turbo, false)
     });
-    let sensors = [LAMBDA_SENSOR, EGT_PROBE].map(|s| bolted(catalogue, s));
+    let sensors = [LAMBDA_SENSOR, EGT_PROBE].map(|s| in_engine(catalogue, s));
     mounts.chain(sensors).collect()
 }
 
@@ -927,8 +957,8 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
         0.0,
     )
     .slots(vec![
-        by(slot("Rim", Kind::Rim, true), Trades::TIRE),
-        by(slot("Tire", Kind::Tire, true), Trades::TIRE),
+        slot("Rim", Kind::Rim, true),
+        slot("Tire", Kind::Tire, true),
     ]));
     for (d, product) in contents.rims.iter().enumerate() {
         add(rim(catalogue, d, product, all));

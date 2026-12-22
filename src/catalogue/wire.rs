@@ -11,8 +11,8 @@ use crate::chassis::{
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
 use crate::items::{
-    Aero, Assembly, Does, Gadget, Horn, Hub, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
-    Steers, Trades, Trim, Variant, Wear,
+    Aero, Assembly, Craft, Does, Gadget, Horn, Hub, Item, Kind, Knob, Panel, PartDef, Seat, Size,
+    SlotDef, Steers, Trim, Variant, Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::{Acts, Booster, Caliper, Cast, Disc, Master, Pads, Room};
@@ -771,15 +771,8 @@ fields!(Aero {
     wing
 });
 fields!(Knob { name as LongText, low, high, default });
-fields!(SlotDef { name as LongText, kind, required, mount, trades, stock });
-impl Wire for Trades {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.0.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Trades(r.get()?))
-    }
-}
+fields!(SlotDef { name as LongText, kind, required, mount, craft, stock });
+listed!(Craft, Craft::ALL);
 tagged!(Size {
     0 => Tire(size),
     1 => Rim(size),
@@ -921,6 +914,7 @@ impl Wire for Catalogue {
         self.defs.put(out);
         self.trims.put(out);
         self.assemblies.put(out);
+        self.shops.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let mut catalogue = Catalogue {
@@ -938,6 +932,7 @@ impl Wire for Catalogue {
             defs: r.get()?,
             trims: r.get()?,
             assemblies: r.get()?,
+            shops: r.get()?,
             ..Self::default()
         };
         catalogue.rehash();

@@ -122,6 +122,8 @@ pub struct Catalogue {
     pub trims: Vec<crate::items::Trim>,
     /// Parts sold as one, put together as the factory does (the factory engines).
     pub assemblies: Vec<crate::items::Assembly>,
+    /// The kinds of shop that work on parts, by their words.
+    pub shops: Vec<Arc<crate::shops::PartsShop>>,
     /// The parts' geometry, by their places in `defs`: only the server's, no part of what it
     /// sends nor of the fingerprint.
     #[cfg(any(test, server))]
@@ -235,7 +237,7 @@ impl Catalogue {
     /// FNV-1a over everything in it.
     fn hash(&self) -> u64 {
         let text = format!(
-            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}{:?}",
             self.makers,
             self.chassis,
             self.gearboxes,
@@ -249,7 +251,8 @@ impl Catalogue {
             self.ecus,
             self.defs,
             self.trims,
-            self.assemblies
+            self.assemblies,
+            self.shops
         );
         text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)

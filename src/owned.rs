@@ -597,7 +597,10 @@ mod tests {
             heading: 0.0,
             sells: Vec::new(),
         };
-        let shops = [shop(ShopKind::Gas, "Pumpe"), shop(ShopKind::Tire, "Reifen")];
+        let shops = [
+            shop(ShopKind::Gas, "Pumpe"),
+            shop(ShopKind::named("tire"), "Reifen"),
+        ];
         let mut owned = Owned {
             held: vec![
                 ("Pumpe".into(), vec![wheel.clone(), wheel.clone()]),

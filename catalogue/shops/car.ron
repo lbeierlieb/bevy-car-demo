@@ -1,0 +1,17 @@
+// A car workshop: takes any part off a car but an engine's insides and rims and tires, and fits
+// any, brought or its own. Whole engines are swapped here too.
+(
+    title: "Car workshop",
+    color: (200, 120, 255),
+    scene: Lift,
+    // From in front of the car and to its left (m).
+    view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    trades: Fits([
+        Body, Interior, Electronics, Brakes, Suspension, Drivetrain, Engines, BoltOns, Exhaust, Cooling,
+    ]),
+    // Cars that can't drive on are brought here.
+    rescue: true,
+    // Parts in hundredths of the catalogue's price, work in cents.
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0),
+    about: "What comes off goes into the trunk while there's room, else the shop holds it for you. Long blocks are the engine shop's work, rims and tires a tire shop's.",
+)

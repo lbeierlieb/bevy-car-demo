@@ -18,7 +18,7 @@
 //! `rain`, `heavy-rain`; see `crate::weather`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else in the source tree
 //! it was built from); the shops, events and spawn are on that map. `--catalogue` is the
-//! folder with the cars' and parts' files (without it, the packaged server's own
+//! folder with the files of the cars, the parts and the shops that work on them (without it, the packaged server's own
 //! `share/car-sim/catalogue`, else `catalogue/` in the working directory or the source
 //! tree); a mistake in one stops the start, saying which. `--map-url` is where
 //! the game (which has no map of its own) fetches the map's split files
@@ -128,6 +128,18 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // (The kinds of shop there are, the catalogue says.)
+    let shops = match options.shops.as_deref().map_or(Ok(Vec::new()), |file| {
+        (std::fs::read_to_string(file).map_err(|e| e.to_string()))
+            .and_then(|text| shops::parse(&text, &catalogue))
+            .map_err(|e| format!("--shops: {}: {e}", file.display()))
+    }) {
+        Ok(shops) => shops,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
     let listener = match QuicListener::bind(options.port, certificate) {
         Ok(listener) => listener,
         Err(e) => {
@@ -146,7 +158,7 @@ fn main() {
             .with_map(options.map_players)
             .with_chat(options.chat)
             .with_name_tags(options.name_tags)
-            .with_shops(options.shops)
+            .with_shops(shops)
             .with_spawn(options.spawn)
             .with_events(options.events)
             .with_travel(options.travel)
@@ -191,7 +203,8 @@ struct Options {
     map_players: car_sim::net::MapPlayers,
     chat: bool,
     name_tags: bool,
-    shops: Vec<car_sim::shops::Shop>,
+    /// The file of the shops' list.
+    shops: Option<std::path::PathBuf>,
     events: Vec<car_sim::events::Event>,
     travel: Vec<car_sim::travel::TravelPoint>,
     ai_cars: usize,
@@ -224,7 +237,7 @@ impl Options {
             map_players: car_sim::net::MapPlayers::Near(car_sim::net::server::MAP_NEAR),
             chat: true,
             name_tags: true,
-            shops: Vec::new(),
+            shops: None,
             events: Vec::new(),
             travel: Vec::new(),
             ai_cars: car_sim::net::server::AI_CARS,
@@ -249,7 +262,6 @@ impl Options {
         use car_sim::net::MapPlayers;
         let mut map_players = "near".to_string();
         let mut map_near = car_sim::net::server::MAP_NEAR;
-        let mut shops: Option<std::path::PathBuf> = None;
         let mut events: Option<std::path::PathBuf> = None;
         let mut travel: Option<std::path::PathBuf> = None;
         let mut map: Option<std::path::PathBuf> = None;
@@ -270,7 +282,9 @@ impl Options {
                     map_players = args.next().ok_or("--map-players needs self, near or all")?
                 }
                 "--map-near" => map_near = number(&arg, args.next())?,
-                "--shops" => shops = Some(args.next().ok_or("--shops needs a file")?.into()),
+                "--shops" => {
+                    options.shops = Some(args.next().ok_or("--shops needs a file")?.into())
+                }
                 "--events" => events = Some(args.next().ok_or("--events needs a file")?.into()),
                 "--travel" => travel = Some(args.next().ok_or("--travel needs a file")?.into()),
                 "--ai-cars" => options.ai_cars = number(&arg, args.next())?,
@@ -367,11 +381,6 @@ impl Options {
             None => car_sim::terrain::Terrain::load()?,
         };
         options.spawn = spawn.unwrap_or_else(|| car_sim::terrain::Spawn::for_map(&terrain));
-        if let Some(file) = &shops {
-            let text = std::fs::read_to_string(file)
-                .map_err(|e| format!("--shops: {}: {e}", file.display()))?;
-            options.shops = car_sim::shops::parse(&text).map_err(|e| format!("--shops: {e}"))?;
-        }
         if let Some(file) = &events {
             let text = std::fs::read_to_string(file)
                 .map_err(|e| format!("--events: {}: {e}", file.display()))?;

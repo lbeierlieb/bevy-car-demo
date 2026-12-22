@@ -145,24 +145,17 @@ impl Fits {
 }
 
 /// The shops whose work the bench does, one of each kind that fits parts.
-struct Shops([Shop; 4]);
+struct Shops(Vec<Shop>);
 
 impl Shops {
-    fn new() -> Self {
-        Self(
-            [
-                ShopKind::Car,
-                ShopKind::Tire,
-                ShopKind::Engine,
-                ShopKind::Chassis,
-            ]
-            .map(swaps::shop_of_everything),
-        )
+    fn new(catalogue: &Catalogue) -> Self {
+        let kinds = ShopKind::all(catalogue).filter(|kind| kind.parts().is_some());
+        Self(kinds.map(swaps::shop_of_everything).collect())
     }
 
     /// The one that fits parts into `slot`.
     fn of(&self, slot: &items::SlotDef) -> Option<&Shop> {
-        (self.0.iter()).find(|shop| fitting::fits_into(shop.kind, slot))
+        (self.0.iter()).find(|shop| fitting::fits_into(&shop.kind, slot))
     }
 }
 
@@ -192,7 +185,7 @@ pub fn all(catalogue: &Shared, progress: impl Fn(usize, usize) + Sync) -> Fits {
         .map_or(4, |n| n.get())
         .saturating_sub(1)
         .clamp(1, 8);
-    let shops = Shops::new();
+    let shops = Shops::new(catalogue);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -550,7 +543,7 @@ fn fitted(
         _ => None,
     };
     let keep = whole.map_or(Vec::new(), |item| {
-        (fitting::choices(catalogue, &spec.car, &paths[0], item, shop.kind).into_iter())
+        (fitting::choices(catalogue, &spec.car, &paths[0], item, &shop.kind).into_iter())
             .filter_map(|(place, kept)| kept.then_some(place))
             .collect()
     });

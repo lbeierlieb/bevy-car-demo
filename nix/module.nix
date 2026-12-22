@@ -212,7 +212,8 @@ in
       default = null;
       example = lib.literalExpression "./my-catalogue";
       description = ''
-        The folder of the cars' and parts' files the server runs with (as the repo's
+        The folder of the files of the cars, the parts and the kinds of shop that work on
+        them the server runs with (as the repo's
         `catalogue/`). Null: the server package's own. The server won't start if a file is
         wrong, saying which.
       '';
@@ -251,7 +252,8 @@ in
       description = ''
         A file saying where the shops on the map are (lines of kind, the marker's x, z
         and heading, and name, as in the repo's assets/shops.cfg; the markers are exactly
-        there). Null: no shops.
+        there; the kinds that work on parts are the files in the catalogue's `shops/`).
+        Null: no shops.
       '';
     };
 

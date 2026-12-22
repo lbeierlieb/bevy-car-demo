@@ -788,6 +788,13 @@ fn samples() -> Vec<Sample> {
                 heading: 271.5,
                 sells: vec!["*".into(), "exhaust.*".into()],
             },
+            Shop {
+                kind: ShopKind::named("car"),
+                name: "Werkstatt".into(),
+                at: Vec2::new(0.5, -5.5),
+                heading: 0.0,
+                sells: vec!["clutch.*".into()],
+            },
         ]),
     );
     down(

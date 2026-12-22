@@ -1,12 +1,15 @@
-//! Shops on the map: places to drive to for what changes a car (a showroom, a car workshop,
-//! a tuning shop, a tire shop (all three fitting parts, see `fitting`), the alignment
-//! (`alignment`), paint (`paint`), fuel (`gas`), a dyno (`dyno`), the garage park). The
+//! Shops on the map: places to drive to for what changes a car (a showroom, the shops that work on
+//! parts, which are data (`parts`; see `fitting`), the alignment (`alignment`), paint (`paint`), fuel (`gas`), a dyno (`dyno`), the garage park). The
 //! server says where they are and what each sells (its own list, `--shops`, separate from
 //! the map, e.g. `assets/shops.cfg`; none without one) when a player joins (a local
 //! server, `tools/dev/run-local.sh`, has the repo's list).
 //!
 //! Each has a glowing marker exactly where the server's list puts it (on the road in front
 //! of it), and its name floats above it when near.
+
+mod parts;
+
+use std::sync::Arc;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
@@ -17,14 +20,18 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
 use crate::car::{Away, Car, CarSetup, Spectating};
+use crate::catalogue::Catalogue;
 use crate::input::{Action, Input, Nav, WheelConfig, WheelInput};
+use crate::items::Item;
 use crate::map::{MapLegend, MapMark, MapMarks, MapView};
 use crate::menu::ACCENT;
 use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::{Device, MenuFocus, MenuInput, MenuSet};
-use crate::net::wire::{fields, listed};
+use crate::net::wire::{Reader, Wire, fields};
 use crate::net::{Connection, Status, WantsGhost};
 use crate::terrain::Terrain;
+
+pub use parts::{Backdrop, Job, PartsShop, Prices, Trades, View};
 
 /// The repo's list (`assets/shops.cfg`), for tests: the server has none of its own.
 #[cfg(test)]
@@ -50,18 +57,15 @@ const LABEL_CLIMB: f32 = 0.1;
 /// this: about 2 km across a 1280-point window, a village like Gerach filling it.
 const MAP_NAMES_BELOW: f32 = 1.6;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What kind of shop one is: one the game knows, or one that works on parts, which is what the
+/// catalogue says it is.
+#[derive(Clone, PartialEq, Debug)]
 pub enum ShopKind {
     /// Stock cars (trims).
     Showroom,
-    /// Fits any part (but a long block's insides), selling stock parts; fits parts
-    /// brought too, aftermarket included.
-    Car,
-    /// Sells tuning parts, fits nothing (user's decision): a part bought goes into the
-    /// trunk, is held there or shipped (`fitting::Work::Buy`), and a car workshop fits it.
-    Tuning,
-    /// Rims and tires: the only place a tire goes onto a rim or off it.
-    Tire,
+    /// Takes parts off, fits and sells them (or only sells them: user's decision for the tuning
+    /// shops): what of it, its file in the catalogue says.
+    Parts(Arc<PartsShop>),
     /// Camber, toe, tire pressures and the brakes.
     Alignment,
     Paint,
@@ -71,10 +75,6 @@ pub enum ShopKind {
     Dyno,
     /// The garage park: everyone's own garage, for cars and parts.
     Garage,
-    /// Long blocks: what's inside them, rebores, engines swapped (one kept for you).
-    Engine,
-    /// Welds parts into the shell for good (a floor tunnel, flares): see `fitting`.
-    Chassis,
     /// Buys anything brought, sells worn parts (see `trade`).
     Used,
     /// Sells worn stock cars (see `trade`).
@@ -84,37 +84,45 @@ pub enum ShopKind {
 }
 
 impl ShopKind {
-    pub const ALL: [ShopKind; 14] = [
+    /// Those the game knows.
+    pub const BUILT: [ShopKind; 9] = [
         Self::Showroom,
-        Self::Car,
-        Self::Tuning,
-        Self::Tire,
         Self::Alignment,
         Self::Paint,
         Self::Gas,
         Self::Dyno,
         Self::Garage,
-        Self::Engine,
-        Self::Chassis,
         Self::Used,
         Self::UsedCars,
         Self::Market,
     ];
 
+    /// Every kind there is with `catalogue`.
+    pub fn all(catalogue: &Catalogue) -> impl Iterator<Item = ShopKind> {
+        (Self::BUILT.into_iter()).chain(catalogue.shops.iter().cloned().map(Self::Parts))
+    }
+
+    /// The kind called `word` in a list of shops.
+    pub fn called(catalogue: &Catalogue, word: &str) -> Option<ShopKind> {
+        Self::all(catalogue).find(|kind| kind.word() == word)
+    }
+
+    /// The repo's kind of parts shop `word`, for tests.
+    #[cfg(test)]
+    pub fn named(word: &str) -> ShopKind {
+        Self::called(&crate::catalogue::builtin(), word).unwrap_or_else(|| panic!("no {word}"))
+    }
+
     /// Its word in a list of shops.
-    pub fn word(self) -> &'static str {
+    pub fn word(&self) -> &str {
         match self {
             Self::Showroom => "showroom",
-            Self::Car => "car",
-            Self::Tuning => "tuning",
-            Self::Tire => "tire",
+            Self::Parts(shop) => &shop.word,
             Self::Alignment => "alignment",
             Self::Paint => "paint",
             Self::Gas => "gas",
             Self::Dyno => "dyno",
             Self::Garage => "garage",
-            Self::Engine => "engine",
-            Self::Chassis => "chassis",
             Self::Used => "used",
             Self::UsedCars => "usedcars",
             Self::Market => "market",
@@ -122,59 +130,105 @@ impl ShopKind {
     }
 
     /// What it is, for people.
-    pub fn title(self) -> &'static str {
+    pub fn title(&self) -> &str {
         match self {
             Self::Showroom => "Car dealer",
-            Self::Car => "Car workshop",
-            Self::Tuning => "Tuning shop",
-            Self::Tire => "Tire shop",
+            Self::Parts(shop) => &shop.title,
             Self::Alignment => "Alignment shop",
             Self::Paint => "Paint shop",
             Self::Gas => "Gas station",
             Self::Dyno => "Dyno",
             Self::Garage => "Garage park",
-            Self::Engine => "Engine shop",
-            Self::Chassis => "Chassis shop",
             Self::Used => "Used parts shop",
             Self::UsedCars => "Used car dealer",
             Self::Market => "Marketplace",
         }
     }
 
-    /// Whether it has the fitting window of the car's slots (see `fitting`): the shops
-    /// that fit parts, and tuning shops, where the window only sells.
-    pub fn fits_parts(self) -> bool {
-        matches!(
-            self,
-            Self::Car | Self::Tuning | Self::Tire | Self::Engine | Self::Chassis
-        )
+    /// What it does with parts, if it's a shop for that: such a shop has the fitting window of the
+    /// car's slots (see `fitting`).
+    pub fn parts(&self) -> Option<&PartsShop> {
+        match self {
+            Self::Parts(shop) => Some(shop),
+            _ => None,
+        }
+    }
+
+    /// Whether it does `job`.
+    pub fn does(&self, job: Job) -> bool {
+        self.parts().is_some_and(|shop| shop.does(job))
+    }
+
+    /// Whether it sells parts and fits none.
+    pub fn only_sells(&self) -> bool {
+        (self.parts()).is_some_and(|shop| matches!(shop.trades, Trades::Sells(_)))
     }
 
     /// Whether it keeps loose parts for players (and has "Trunk and parts"): the garage
-    /// park, the shops that fit parts (brought or waiting there to be fitted), and those
+    /// park, the shops that work on parts (brought or waiting there to be fitted), and those
     /// that buy them (sold from the trunk or from what's held there). Not the ones that
     /// never touch a loose part: gas, alignment, paint, dyno, the car dealers.
-    pub fn keeps_parts(self) -> bool {
-        self.fits_parts() || matches!(self, Self::Garage | Self::Used | Self::Market)
+    pub fn keeps_parts(&self) -> bool {
+        matches!(
+            self,
+            Self::Parts(_) | Self::Garage | Self::Used | Self::Market
+        )
     }
 
-    pub fn color(self) -> [u8; 3] {
+    /// Whether it has room for `part` besides `held`, what it keeps for a player, as far as it
+    /// minds what those are (an engine shop keeps few engines).
+    pub fn room_for(&self, catalogue: &Catalogue, held: &[Item], part: Option<&Item>) -> bool {
+        let most = self.parts().and_then(|shop| shop.engines_kept);
+        parts::room_for(catalogue, most, held, part)
+    }
+
+    /// Whether the rescue brings a car that can't drive on here.
+    pub fn rescues(&self) -> bool {
+        match self {
+            Self::Gas => true,
+            _ => self.parts().is_some_and(|shop| shop.rescue),
+        }
+    }
+
+    pub fn color(&self) -> [u8; 3] {
         match self {
             Self::Showroom => [80, 230, 120],
-            Self::Car => [200, 120, 255],
-            Self::Tuning => [255, 70, 70],
-            Self::Tire => [150, 150, 170],
+            Self::Parts(shop) => shop.color,
             Self::Alignment => [90, 200, 255],
             Self::Paint => [255, 110, 190],
             Self::Gas => [255, 200, 40],
             Self::Dyno => [255, 120, 30],
             Self::Garage => [230, 230, 230],
-            Self::Engine => [190, 160, 90],
-            Self::Chassis => [120, 140, 160],
             Self::Used => [140, 200, 90],
             Self::UsedCars => [40, 160, 100],
             Self::Market => [255, 225, 140],
         }
+    }
+}
+
+/// One the game knows by its place in `BUILT`, a parts shop by its word in the catalogue.
+impl Wire for ShopKind {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Parts(shop) => {
+                Self::BUILT.len().put(out);
+                shop.word.put(out);
+            }
+            _ => (Self::BUILT
+                .iter()
+                .position(|kind| kind == self)
+                .unwrap_or(0))
+            .put(out),
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let at: usize = r.get()?;
+        if let Some(built) = Self::BUILT.get(at) {
+            return Some(built.clone());
+        }
+        let word: String = r.get()?;
+        let shops = &r.catalogue()?.shops;
+        (shops.iter().find(|shop| shop.word == word)).map(|shop| Self::Parts(shop.clone()))
     }
 }
 
@@ -232,10 +286,21 @@ pub fn heading_word(word: Option<&str>) -> Option<f32> {
         .map(|h| h.rem_euclid(360.0))
 }
 
+/// A shop as a line of the list has it: what kind, still only a word.
+pub struct Line {
+    /// Which line (from 1).
+    pub at_line: usize,
+    pub word: String,
+    pub name: String,
+    pub at: Vec2,
+    pub heading: f32,
+    pub sells: Vec<String>,
+}
+
 /// Reads a list of shops: one per line, its kind, its marker's x and z and heading, and
 /// its name, with `#` comments and blank lines skipped. Lines starting with `sells` list what the shop above sells (ids,
 /// see `Shop::sells`).
-pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
+pub fn lines(text: &str) -> Result<Vec<Line>, String> {
     let mut shops = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -246,18 +311,12 @@ pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
         let mut words = line.split_whitespace();
         let word = words.next().unwrap_or("");
         if word == "sells" {
-            let shop: &mut Shop = shops
+            let shop: &mut Line = shops
                 .last_mut()
                 .ok_or_else(|| wrong("what a shop sells goes under its line"))?;
             shop.sells.extend(words.map(str::to_string));
             continue;
         }
-        let kind = (ShopKind::ALL.into_iter())
-            .find(|kind| kind.word() == word)
-            .ok_or_else(|| {
-                let kinds: Vec<_> = ShopKind::ALL.iter().map(|k| k.word()).collect();
-                wrong(&format!("not a kind of shop ({})", kinds.join(", ")))
-            })?;
         let mut number = || {
             (words.next())
                 .and_then(|w| w.parse::<f32>().ok())
@@ -271,8 +330,9 @@ pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
         if name.is_empty() {
             return Err(wrong("needs a name after the heading"));
         }
-        shops.push(Shop {
-            kind,
+        shops.push(Line {
+            at_line: n + 1,
+            word: word.to_string(),
             name,
             at,
             heading,
@@ -285,6 +345,37 @@ pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
     Ok(shops)
 }
 
+/// The shops a list has (`lines`), of the kinds there are with `catalogue`.
+pub fn parse(text: &str, catalogue: &Catalogue) -> Result<Vec<Shop>, String> {
+    let shop = |line: Line| {
+        let kind = ShopKind::called(catalogue, &line.word).ok_or_else(|| {
+            let kinds: Vec<_> = ShopKind::all(catalogue)
+                .map(|kind| kind.word().to_string())
+                .collect();
+            format!(
+                "line {}: {} isn't a kind of shop ({})",
+                line.at_line,
+                line.word,
+                kinds.join(", ")
+            )
+        })?;
+        Ok(Shop {
+            kind,
+            name: line.name,
+            at: line.at,
+            heading: line.heading,
+            sells: line.sells,
+        })
+    };
+    lines(text)?.into_iter().map(shop).collect()
+}
+
+/// The repo's shops, for tests.
+#[cfg(test)]
+pub fn listed() -> Vec<Shop> {
+    parse(LIST, &crate::catalogue::builtin()).unwrap_or_else(|why| panic!("{why}"))
+}
+
 fields!(Shop {
     kind,
     name,
@@ -292,7 +383,6 @@ fields!(Shop {
     heading,
     sells
 });
-listed!(ShopKind, ShopKind::ALL);
 
 /// A shop where the client put it.
 pub struct Placed {
@@ -347,8 +437,8 @@ impl Plugin for ShopsPlugin {
 #[derive(Resource, Default)]
 pub struct AtShop {
     pub shop: Option<usize>,
-    /// Per kind of shop, whether the car just came into one (until its window is shown).
-    came_in: [bool; ShopKind::ALL.len()],
+    /// The car just came into it (until its window is shown).
+    came_in: bool,
     /// The car was in a shop's scene last frame (`Away`): when it comes out, it's out of
     /// the shop, back at its marker with the prompt.
     was_away: bool,
@@ -363,12 +453,11 @@ pub struct AtShop {
 }
 
 impl AtShop {
-    /// Whether the car just came into a shop of `kind` (once): a shop with a scene goes
-    /// straight into it.
-    pub fn door(&mut self, shops: &Shops, kind: ShopKind) -> bool {
+    /// Whether the car just came into a shop that `is` one of some kind (once): a shop with a
+    /// scene goes straight into it.
+    pub fn door(&mut self, shops: &Shops, is: impl Fn(&ShopKind) -> bool) -> bool {
         let here = self.shop.and_then(|i| shops.list.get(i));
-        here.is_some_and(|placed| placed.shop.kind == kind)
-            && std::mem::take(&mut self.came_in[kind as usize])
+        here.is_some_and(|placed| is(&placed.shop.kind)) && std::mem::take(&mut self.came_in)
     }
 
     fn leave(&mut self) {
@@ -459,12 +548,12 @@ pub fn arrive(
         if let Some(mut connection) = connection
             && let Some(garage) = connection.carless
             && at.shop != Some(usize::from(garage))
-            && let Some(placed) = shops.list.get(usize::from(garage))
+            && shops.list.len() > usize::from(garage)
         {
             let said = connection.carless_said.take();
             at.leave();
             at.shop = Some(usize::from(garage));
-            at.came_in[placed.shop.kind as usize] = true;
+            at.came_in = true;
             at.said = said.filter(|said| !said.is_empty());
             at.straight_in = true;
         }
@@ -496,9 +585,7 @@ pub fn arrive(
         let placed = on.and_then(|i| shops.list.get(i));
         if choice.chosen(Some(&input)) {
             at.shop = on;
-            if let Some(placed) = placed {
-                at.came_in[placed.shop.kind as usize] = true;
-            }
+            at.came_in = placed.is_some();
             park();
         } else if let Some(placed) = placed {
             let shop = &placed.shop;
@@ -530,7 +617,7 @@ pub fn shop_window(
         // The trunk and parts screens are up in its place.
         return true;
     }
-    let came_in = std::mem::take(&mut at.came_in[kind as usize]);
+    let came_in = std::mem::take(&mut at.came_in);
     let title = format!("{} ({})", placed.shop.name, kind.title());
     let keeps_parts = kind.keeps_parts();
     let mut stash = false;
@@ -738,10 +825,13 @@ pub(crate) fn place(
         })
         .collect();
     marks.0.insert("shops", shop_marks);
-    let kinds = (ShopKind::ALL.into_iter())
-        .filter(|&kind| shops.list.iter().any(|placed| placed.shop.kind == kind))
-        .map(|kind| (kind.color(), kind.title().to_string()))
-        .collect();
+    let mut kinds: Vec<([u8; 3], String)> = Vec::new();
+    for placed in &shops.list {
+        let kind = &placed.shop.kind;
+        if !kinds.iter().any(|(_, title)| title == kind.title()) {
+            kinds.push((kind.color(), kind.title().to_string()));
+        }
+    }
     legend.0.insert("shops", kinds);
 }
 
@@ -882,7 +972,7 @@ fn labels(
         return Ok(());
     }
     let labels = (shops.list.iter()).map(|placed| {
-        let kind = placed.shop.kind;
+        let kind = &placed.shop.kind;
         (
             placed.marker,
             &*placed.shop.name,
@@ -973,18 +1063,19 @@ mod tests {
 
     #[test]
     fn the_list_reads() {
-        let shops = parse(LIST).unwrap();
-        for kind in ShopKind::ALL {
+        let shops = listed();
+        for kind in ShopKind::all(&crate::catalogue::builtin()) {
             assert!(shops.iter().any(|shop| shop.kind == kind), "no {kind:?}");
         }
     }
 
     #[test]
     fn a_wrong_line_says_where() {
+        let parse = |text: &str| parse(text, &crate::catalogue::builtin());
         assert_eq!(
             parse("gas 1 2 90 Pumps\n# a comment\n\nbakery 3 4 0 Bread").unwrap_err(),
-            "line 4: not a kind of shop (showroom, car, tuning, tire, alignment, paint, gas, \
-             dyno, garage, engine, chassis, used, usedcars, market): bakery 3 4 0 Bread"
+            "line 4: bakery isn't a kind of shop (showroom, alignment, paint, gas, dyno, garage, \
+             used, usedcars, market, car, chassis, engine, tire, tuning)"
         );
         assert_eq!(
             parse("gas 1 2 90 Pumps\n\ngas 1 2 Pumps").unwrap_err(),
@@ -1044,19 +1135,12 @@ mod tests {
             .chain(catalogue.trims.iter().map(|trim| trim.id.as_str()))
             .chain(catalogue.assemblies.iter().map(|a| a.id.as_str()))
             .collect();
-        for shop in parse(LIST).unwrap() {
+        for shop in listed() {
             assert_eq!(
                 shop.sells.is_empty(),
                 !matches!(
                     shop.kind,
-                    ShopKind::Showroom
-                        | ShopKind::Car
-                        | ShopKind::Tuning
-                        | ShopKind::Tire
-                        | ShopKind::Engine
-                        | ShopKind::Chassis
-                        | ShopKind::Used
-                        | ShopKind::UsedCars
+                    ShopKind::Showroom | ShopKind::Parts(_) | ShopKind::Used | ShopKind::UsedCars
                 ),
                 "{}",
                 shop.name
@@ -1081,7 +1165,7 @@ mod tests {
     fn every_shop_is_by_a_road() {
         let terrain = Terrain::baked();
         let mut markers: Vec<(Vec2, String)> = Vec::new();
-        for shop in parse(LIST).unwrap() {
+        for shop in listed() {
             let marker = shop.at;
             let (on, along, width) = terrain.paved_road_near(marker).unwrap();
             assert!(
@@ -1122,21 +1206,21 @@ mod tests {
     #[test]
     fn what_tuning_shops_sell_is_fitted_somewhere() {
         let catalogue = crate::catalogue::builtin();
-        let list = parse(LIST).unwrap();
+        let list = listed();
         let fitters: Vec<ShopKind> = (list.iter())
-            .map(|shop| shop.kind)
-            .filter(|kind| kind.fits_parts() && *kind != ShopKind::Tuning)
+            .map(|shop| shop.kind.clone())
+            .filter(|kind| kind.parts().is_some() && !kind.only_sells())
             .collect();
         let fitted = |def: &crate::items::PartDef| {
             (catalogue.defs.iter()).any(|holder| {
                 (holder.slots.iter()).any(|slot| {
                     slot.takes(def)
-                        && (fitters.iter()).any(|&kind| crate::fitting::fits_into(kind, slot))
+                        && (fitters.iter()).any(|kind| crate::fitting::fits_into(kind, slot))
                 })
             })
         };
         let mut nowhere = Vec::new();
-        for shop in list.iter().filter(|shop| shop.kind == ShopKind::Tuning) {
+        for shop in list.iter().filter(|shop| shop.kind.only_sells()) {
             for def in catalogue.defs.iter().filter(|def| shop.sells(&def.id)) {
                 if !def.absent && !fitted(def) {
                     nowhere.push(format!("{}: {}", shop.name, def.id));
@@ -1164,7 +1248,7 @@ mod tests {
     /// a shop of each of its kinds.
     #[test]
     fn gerach_sells_every_category_whole() {
-        use crate::items::{Does, Item, Kind, PartDef, Trades};
+        use crate::items::{Does, Item, Kind, PartDef};
         use crate::physics::drivetrain::Slip;
         const TUNING_STOCK: &[&str] = &["gearbox.k-6-speed-close-ratio-transverse"];
         let catalogue = crate::catalogue::builtin();
@@ -1178,37 +1262,43 @@ mod tests {
         for trim in &catalogue.trims {
             walk(&catalogue, &trim.car, &mut stock_ids);
         }
-        let fits = |def: &PartDef, trade: Trades| {
-            (catalogue.defs.iter())
-                .any(|holder| (holder.slots.iter()).any(|s| s.takes(def) && s.trades.has(trade)))
+        // Whether a shop called `word` fits it.
+        let fits = |def: &PartDef, word: &str| {
+            let shop = ShopKind::named(word);
+            (catalogue.defs.iter()).any(|holder| {
+                (holder.slots.iter()).any(|s| s.takes(def) && crate::fitting::fits_into(&shop, s))
+            })
         };
-        let workshop = |def: &PartDef| fits(def, Trades::WORKSHOP) && def.kind != Kind::LongBlock;
+        let workshop = |def: &PartDef| fits(def, "car") && def.kind != Kind::LongBlock;
         let stock = |def: &PartDef| workshop(def) && stock_ids.contains(&def.id);
         let tuning_stock = |def: &PartDef| {
             matches!(
                 def.kind,
                 Kind::EngineMounts | Kind::Manifold | Kind::Turbo | Kind::AntiRollBar
-            ) || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::ENGINE)
+            ) || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, "engine")
                 || matches!(def.does, Does::Differential(slip) if slip != Slip::Open)
                 || TUNING_STOCK.contains(&def.id.as_str())
         };
         // Whether a shop of `kind` is to sell `def` (None: it sells no parts).
-        let part = |kind: ShopKind, def: &PartDef| match kind {
-            ShopKind::Car => Some(stock(def)),
-            ShopKind::Tuning => Some(workshop(def) && (!stock(def) || tuning_stock(def))),
-            ShopKind::Tire => Some(matches!(def.kind, Kind::Rim | Kind::Tire)),
-            ShopKind::Engine => Some(
+        let part = |kind: &ShopKind, def: &PartDef| match kind.word() {
+            "car" => Some(stock(def)),
+            "tuning" => Some(workshop(def) && (!stock(def) || tuning_stock(def))),
+            "tire" => Some(matches!(def.kind, Kind::Rim | Kind::Tire)),
+            "engine" => Some(
                 matches!(def.kind, Kind::LongBlock | Kind::Head)
-                    || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::WORKSHOP),
+                    || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, "car"),
             ),
-            ShopKind::Chassis => Some(fits(def, Trades::CHASSIS)),
-            ShopKind::Used => Some(true),
+            "chassis" => Some(fits(def, "chassis")),
+            "used" => Some(true),
             _ => None,
         };
-        let list = parse(LIST).unwrap();
-        let sells = |kind: ShopKind, id: &str| {
-            (list.iter()).any(|shop| shop.kind == kind && shop.sells(id))
+        let list = listed();
+        let sells = |kind: &ShopKind, id: &str| {
+            (list.iter()).any(|shop| shop.kind == *kind && shop.sells(id))
         };
+        let kinds: Vec<ShopKind> = ShopKind::all(&catalogue)
+            .filter(|kind| *kind != ShopKind::Used)
+            .collect();
         let mut missing = Vec::new();
         let mut nowhere = Vec::new();
         for def in catalogue.defs.iter().filter(|def| !def.absent) {
@@ -1216,11 +1306,11 @@ mod tests {
                 continue;
             }
             let mut sold = false;
-            for kind in ShopKind::ALL.into_iter().filter(|&k| k != ShopKind::Used) {
+            for kind in &kinds {
                 if part(kind, def) == Some(true) {
                     sold = true;
                     if !sells(kind, &def.id) {
-                        missing.push(format!("{kind:?} {}", def.id));
+                        missing.push(format!("{} {}", kind.word(), def.id));
                     }
                 }
             }
@@ -1229,16 +1319,16 @@ mod tests {
             }
         }
         for assembly in &catalogue.assemblies {
-            for kind in [ShopKind::Car, ShopKind::Tuning] {
+            for kind in &["car", "tuning"].map(ShopKind::named) {
                 if !sells(kind, &assembly.id) {
-                    missing.push(format!("{kind:?} {}", assembly.id));
+                    missing.push(format!("{} {}", kind.word(), assembly.id));
                 }
             }
         }
         for trim in &catalogue.trims {
-            for kind in [ShopKind::Showroom, ShopKind::UsedCars] {
+            for kind in &[ShopKind::Showroom, ShopKind::UsedCars] {
                 if !sells(kind, &trim.id) {
-                    missing.push(format!("{kind:?} {}", trim.id));
+                    missing.push(format!("{} {}", kind.word(), trim.id));
                 }
             }
         }

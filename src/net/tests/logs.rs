@@ -21,7 +21,7 @@ fn the_server_records_a_log_of_a_programmable_ecu() {
     // (Parts for hardware the factory doesn't fit.)
     every_variant(&mut server);
     let shop = crate::shops::Shop {
-        kind: crate::shops::ShopKind::Car,
+        kind: crate::shops::ShopKind::named("car"),
         name: "Workshop".to_string(),
         at: Vec2::ZERO,
         heading: 0.0,
@@ -82,7 +82,7 @@ fn the_server_records_a_log_of_a_programmable_ecu() {
 /// The test server with a workshop selling ECUs where players start.
 fn with_ecu_shop(server: &mut App) {
     let shop = crate::shops::Shop {
-        kind: crate::shops::ShopKind::Car,
+        kind: crate::shops::ShopKind::named("car"),
         name: "Workshop".to_string(),
         at: Vec2::ZERO,
         heading: 0.0,

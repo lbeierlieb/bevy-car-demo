@@ -971,18 +971,18 @@ pub struct SlotDef {
     /// part goes in iff it's of the slot's kind and goes on this mount (`takes`). None: any
     /// part of its kind.
     pub mount: Option<String>,
-    /// Which shops fit parts into it.
-    pub trades: Trades,
+    /// The trade it's the work of: which shops fit parts into it.
+    pub craft: Craft,
     /// The part (its id) that goes in where nothing says which (`assemble`: a gearbox's
     /// differential).
     pub stock: Option<String>,
 }
 
 impl SlotDef {
-    /// Whether it's welded: only the chassis shop fits it, and what's fitted stays for
-    /// good (never taken off, swapped, sold or carried again), in the car's paint.
+    /// Whether it's welded: what's fitted stays for good (never taken off, swapped, sold or
+    /// carried again), in the car's paint.
     pub fn welded(&self) -> bool {
-        self.trades.has(Trades::CHASSIS)
+        self.craft == Craft::Welding
     }
 
     /// Whether a part of `def` goes into this slot: of its kind, and on its mount (a part
@@ -994,30 +994,53 @@ impl SlotDef {
     }
 }
 
-/// The kinds of shop that fit parts into a slot, as a set.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Trades(pub u8);
-
-impl Trades {
-    /// Car workshops and tuning shops.
-    pub const WORKSHOP: Trades = Trades(1);
-    /// Tire shops: wheels, rims and tires.
-    pub const TIRE: Trades = Trades(4);
-    /// Engine shops: what's inside an engine, and whole engines.
-    pub const ENGINE: Trades = Trades(8);
-    /// The chassis shop: what's welded into the shell (`SlotDef::welded`).
-    pub const CHASSIS: Trades = Trades(16);
-
-    pub fn has(self, other: Trades) -> bool {
-        self.0 & other.0 != 0
-    }
+/// The trades the work on a car is divided into: a slot is one's work, a shop does some of them
+/// (`shops::PartsShop`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum Craft {
+    /// Panels, mirrors, spoilers.
+    Body,
+    /// What's welded into the shell for good (`SlotDef::welded`): a floor tunnel, flares.
+    Welding,
+    /// Seats and sound deadening.
+    Interior,
+    /// The ECU, instruments, sensors for them, the horn.
+    Electronics,
+    /// Wheels on the hubs, and rims and tires.
+    Wheels,
+    Brakes,
+    /// Springs, dampers, bars, bushings, knuckles and hubs, the front subframe.
+    Suspension,
+    /// Gearboxes, clutches, axle drives, differentials, shafts, the rear subframe.
+    Drivetrain,
+    /// Whole engines and the mounts they're on.
+    Engines,
+    /// What's in a block, its head, and what's in that.
+    EngineInsides,
+    /// What's bolted onto an engine: intake, injectors, flywheel, supercharger, knock sensor.
+    BoltOns,
+    /// Exhaust manifolds, turbos and their valve, and all after them, with their sensors.
+    Exhaust,
+    Cooling,
 }
 
-impl std::ops::BitOr for Trades {
-    type Output = Trades;
-    fn bitor(self, other: Trades) -> Trades {
-        Trades(self.0 | other.0)
-    }
+impl Craft {
+    pub const ALL: [Craft; 13] = [
+        Craft::Body,
+        Craft::Welding,
+        Craft::Interior,
+        Craft::Electronics,
+        Craft::Wheels,
+        Craft::Brakes,
+        Craft::Suspension,
+        Craft::Drivetrain,
+        Craft::Engines,
+        Craft::EngineInsides,
+        Craft::BoltOns,
+        Craft::Exhaust,
+        Craft::Cooling,
+    ];
 }
 
 /// A part there is.
@@ -1181,6 +1204,11 @@ impl PartDef {
         self.variants
             .iter()
             .position(|variant| variant.size == size)
+    }
+
+    /// What one costs new in its size `variant` (cents).
+    pub fn price_of(&self, variant: usize) -> u32 {
+        (self.variants.get(variant).and_then(|made| made.price)).unwrap_or(self.price)
     }
 
     /// What `variant` of it weighs (kg): its own mass, else the part's.

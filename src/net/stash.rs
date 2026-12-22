@@ -3,14 +3,14 @@
 
 use bevy::prelude::*;
 
-use super::accounts::{Belongings, GARAGE, held_at};
+use super::accounts::{Accounts, Belongings, GARAGE, held_at};
 use super::protocol::ToClient;
 use super::server::Peer;
 use super::shadow::{BakedMaps, Spot};
 use crate::car::CarSetup;
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
-use crate::fitting::{Bench, Work, engine_shop_takes};
+use crate::fitting::{Bench, Work};
 use crate::geometry::Fit;
 use crate::geometry::fit::{self, Hit};
 use crate::items::Item;
@@ -18,6 +18,7 @@ use crate::owned::{GARAGE_CARS, GARAGE_PARTS, Owned, Parked, SHOP_HOLD, Source, 
 use crate::saved::{self, Condition};
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
+use crate::trade::euros;
 
 /// What `belongings` (as saved) come to: the car driven, if it reads, and the rest.
 pub fn read(
@@ -222,8 +223,8 @@ fn try_act(
                         shop.name
                     ));
                 }
-                if shop.kind == ShopKind::Engine && !engine_shop_takes(catalogue, held, part) {
-                    return Err(format!("{} keeps one of those for you at most", shop.name));
+                if !shop.kind.room_for(catalogue, held, Some(part)) {
+                    return Err(format!("{} keeps no more engines for you", shop.name));
                 }
                 held.push(part.clone());
             }
@@ -282,10 +283,8 @@ fn try_act(
                 ));
             }
             let part = &owned.parts[usize::from(item)];
-            if to.kind == ShopKind::Engine
-                && !engine_shop_takes(catalogue, owned.held_at(&to.name), part)
-            {
-                return Err(format!("{} keeps one of those for you at most", to.name));
+            if !(to.kind).room_for(catalogue, owned.held_at(&to.name), Some(part)) {
+                return Err(format!("{} keeps no more engines for you", to.name));
             }
             let part = owned.parts.remove(usize::from(item));
             owned.held_at_mut(&to.name).push(part);
@@ -328,9 +327,15 @@ pub fn work(
     shops: &[Shop],
     catalogue: &Shared,
     baked: &mut BakedMaps,
+    accounts: Option<&Accounts>,
 ) {
     let (why, misfits) = match try_work(peer, works, shops, catalogue, baked) {
-        Ok(said) => (said, Vec::new()),
+        Ok((said, price)) => {
+            if price != 0 {
+                peer.pay(-price, accounts, catalogue);
+            }
+            (said, Vec::new())
+        }
         Err(Refusal { why, misfits }) => {
             info!("Player {}: works not done: {why}", peer.id);
             (Some(why), misfits)
@@ -403,15 +408,15 @@ impl From<&str> for Refusal {
     }
 }
 
-/// The works done (what the player should hear about it, if anything: parts thrown away),
-/// or why not.
+/// The works done (what the player should hear about it, if anything: parts thrown away; and what
+/// they have to pay), or why not.
 fn try_work(
     peer: &mut Peer,
     works: &[Work],
     shops: &[Shop],
     catalogue: &Shared,
     baked: &mut BakedMaps,
-) -> Result<Option<String>, Refusal> {
+) -> Result<(Option<String>, i64), Refusal> {
     let here = peer.at_shop().filter(|&i| i < shops.len());
     let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
     let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
@@ -431,6 +436,11 @@ fn try_work(
         bench.work(work)?;
     }
     let done = bench.finish()?;
+    let price = crate::fitting::price(catalogue, &shop.kind, works);
+    if price > peer.money {
+        let (costs, has) = (euros(price), euros(peer.money));
+        return Err(format!("That costs {costs}, and there's {has} in your wallet").into());
+    }
     // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change
     // of the catalogue can do that to a car.)
     // (Settings that move the wheels count: `fit::key`.)
@@ -446,7 +456,7 @@ fn try_work(
     }
     let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
     if done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty() {
-        return Ok(None);
+        return Ok((None, 0));
     }
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
     // as it was (the server says so, not the game).
@@ -482,7 +492,7 @@ fn try_work(
                 .to_string(),
         );
     }
-    Ok((!said.is_empty()).then(|| said.join(". ")))
+    Ok(((!said.is_empty()).then(|| said.join(". ")), price))
 }
 
 /// Where parts bought to be shipped (`Dest::Ship`, from the shop `here`) go: `None` the
@@ -524,8 +534,8 @@ fn shipping<'s>(
                 to.name
             ));
         }
-        if to.kind == ShopKind::Engine && !engine_shop_takes(catalogue, &there, part) {
-            return Err(format!("{} keeps one of those for you at most", to.name));
+        if !to.kind.room_for(catalogue, &there, Some(part)) {
+            return Err(format!("{} keeps no more engines for you", to.name));
         }
         out.push((Some(to.name.as_str()), part.clone()));
     }

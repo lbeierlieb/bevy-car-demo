@@ -6,7 +6,7 @@
 //! file in `testdata/parts`.
 
 use super::files::Contents;
-use super::items::{Def, bolted, crank_mount, inside, moves_overhead_cams, on, rods_mount};
+use super::items::{Def, crank_mount, in_engine, moves_overhead_cams, on, rods_mount};
 use super::parts::*;
 use super::{Catalogue, ROOTS};
 use crate::items::{Does, Kind, OVERHEAD_CAMS, PartDef, Wear, pistons_for};
@@ -643,14 +643,16 @@ pub fn defs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def
             let name = format!("{} ({})", part.name, slot.name.to_lowercase());
             let (size, mass) = rough_size(s);
             let def = Def::new(&part.id, &name, kind, does, size, mass);
-            let bolted = |s: usize| bolted(catalogue, s);
+            let in_engine = |s: usize| in_engine(catalogue, s);
             let def = match s {
                 // The blower manifold carries the Roots blower.
-                INTAKE_MANIFOLD if p == BLOWER_MANIFOLD => {
-                    def.slots([THROTTLE_BODY, INJECTORS, ROOTS_BLOWER].map(bolted).into())
-                }
-                INTAKE_MANIFOLD => def.slots([THROTTLE_BODY, INJECTORS].map(bolted).into()),
-                THROTTLE_BODY => def.slots(vec![bolted(AIR_FILTER)]),
+                INTAKE_MANIFOLD if p == BLOWER_MANIFOLD => def.slots(
+                    [THROTTLE_BODY, INJECTORS, ROOTS_BLOWER]
+                        .map(in_engine)
+                        .into(),
+                ),
+                INTAKE_MANIFOLD => def.slots([THROTTLE_BODY, INJECTORS].map(in_engine).into()),
+                THROTTLE_BODY => def.slots(vec![in_engine(AIR_FILTER)]),
                 FLYWHEEL => def.slots(vec![super::items::slot("Clutch", Kind::Clutch, true)]),
                 HEAD_GASKET => def.wears(Wear::HeadGasket),
                 TURBO => def.wears(Wear::Turbo),
@@ -711,7 +713,7 @@ fn insides(catalogue: &Catalogue, add: &mut impl FnMut(Def)) {
                         .on(&crank_mount(&family.id, stroke))
                         .wears(Wear::Bearings)
                         .for_cylinders(cylinders)
-                        .slots(vec![on(inside(catalogue, CONNECTING_RODS), &mount)]));
+                        .slots(vec![on(in_engine(catalogue, CONNECTING_RODS), &mount)]));
                 }
                 for r in 0..rods {
                     if (c, r) == (0, 0) {
@@ -724,7 +726,7 @@ fn insides(catalogue: &Catalogue, add: &mut impl FnMut(Def)) {
                         .on(&mount)
                         .wears(Wear::Rods)
                         .for_cylinders(cylinders)
-                        .slots(vec![inside(catalogue, PISTONS)]));
+                        .slots(vec![in_engine(catalogue, PISTONS)]));
                 }
             }
         }

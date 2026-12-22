@@ -1038,7 +1038,16 @@ fn receive(
                 }
                 ToServer::Work { id, works } => {
                     let shops = &server.shops;
-                    super::stash::work(&mut peer, id, &works, shops, &catalogue.0, &mut baked);
+                    let accounts = server.accounts.as_ref();
+                    super::stash::work(
+                        &mut peer,
+                        id,
+                        &works,
+                        shops,
+                        &catalogue.0,
+                        &mut baked,
+                        accounts,
+                    );
                 }
                 ToServer::BakeFor { parts } => {
                     super::trials::ask(&mut peer, &parts, &baked, &mut trials);
@@ -1091,7 +1100,7 @@ fn receive(
                 }
                 ToServer::Rescue { to } => {
                     let to = server.shops.get(usize::from(to));
-                    let to = to.filter(|shop| matches!(shop.kind, ShopKind::Gas | ShopKind::Car));
+                    let to = to.filter(|shop| shop.kind.rescues());
                     if let Some(shop) = to {
                         peer.shadow.special_rescue(&terrain, shop.at, shop.yaw());
                     }

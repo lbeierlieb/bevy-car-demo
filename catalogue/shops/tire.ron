@@ -1,0 +1,13 @@
+// A tire shop: wheels on their hubs, and the only place a tire goes onto a rim or off it.
+(
+    title: "Tire shop",
+    color: (150, 150, 170),
+    scene: Lift,
+    view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    trades: Fits([Wheels]),
+    jobs: [Wheels],
+    opens_at: [Wheels],
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0),
+    about: "Tires go onto rims and off them only here. What comes off goes into the trunk while there's room, else the shop holds it.",
+    elsewhere: "Wheels, rims and tires are fitted at tire shops",
+)

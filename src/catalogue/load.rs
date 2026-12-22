@@ -10,6 +10,7 @@ use super::{
     Catalogue, Clutch, Paint, Shared, TireCompound, WheelDesign, chassis, engines, geometry, items,
 };
 use crate::chassis::Gearbox;
+use crate::shops::Trades;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -191,6 +192,7 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
             })
             .collect(),
         compounds,
+        shops: contents.shops.iter().cloned().map(Arc::new).collect(),
         families: engines::families(contents, &slots)?,
         slots,
         ..Catalogue::default()
@@ -261,6 +263,18 @@ fn finished(
                 contents.start
             )
         })?;
+    // Whatever a part has a place for is some shop's work.
+    let mut slots = catalogue.defs.iter().flat_map(|def| &def.slots);
+    if let Some(slot) = slots.find(|slot| {
+        !(catalogue.shops.iter())
+            .any(|shop| matches!(&shop.trades, Trades::Fits(all) if all.contains(&slot.craft)))
+    }) {
+        return Err(format!(
+            "shops/: no kind of shop fits {:?} (the {})",
+            slot.craft,
+            slot.name.to_lowercase()
+        ));
+    }
     catalogue.geometry = geometry::all(&catalogue, contents)?;
     catalogue.rehash();
     if !catalogue.holds_together() {
@@ -372,6 +386,7 @@ mod tests {
         const BLOCK: &str = "b-series/block/b16.ron";
         const HEAD: &str = "b-series/head/b16.ron";
         const SPACE: &str = "vireo/space.ron";
+        const TIRES: &str = "shops/tire.ron";
         // The block with a geometry in its file.
         let geometry = |text: &str, says: &str| {
             text.replacen(
@@ -539,6 +554,39 @@ mod tests {
                 }),
                 ["tire/other.ron", "another part wheel"],
             ),
+            // Kinds of shop.
+            (
+                with(TIRES, edit("Fits([Wheels])", "Fits([Wheel])")),
+                [TIRES, "Wheel"],
+            ),
+            (
+                with(TIRES, edit("Fits([Wheels])", "Fits([])")),
+                [TIRES, "a shop has a trade"],
+            ),
+            (
+                with(TIRES, edit("scene: Lift", "scene: Cave")),
+                [TIRES, "Cave"],
+            ),
+            (
+                with(TIRES, edit("fitting: 0", "fitting: -5")),
+                [TIRES, "out of bounds"],
+            ),
+            (
+                with(
+                    "shops/tuning.ron",
+                    edit("prices:", "jobs: [Rebores], prices:"),
+                ),
+                ["shops/tuning.ron", "only sells"],
+            ),
+            (
+                with("shops/gas.ron", |_| {
+                    let files = repo_files();
+                    let tires = files.iter().find(|file| file.path == TIRES);
+                    tires.expect("the tire shop").text.clone()
+                }),
+                ["shops/gas.ron", "gas is a kind of the game's own"],
+            ),
+            (gone(TIRES), ["shops/", "no kind of shop fits Wheels"]),
             // Engines that can't be put together.
             (
                 with(HEAD, edit("\"b-series\"", "\"q-series\"")),

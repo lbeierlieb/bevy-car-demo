@@ -102,7 +102,11 @@ fn a_server_without_name_tags_shows_no_names() {
 fn a_joining_player_is_told_the_shops_and_events() {
     let listener = LoopbackListener::default();
     let spawn = Spawn::parse("100 -200 90").unwrap();
-    let shops = crate::shops::parse("gas 10.5 20 123.4 Pumps\ndyno -5 7 -10 Rollers").unwrap();
+    let shops = crate::shops::parse(
+        "gas 10.5 20 123.4 Pumps\ndyno -5 7 -10 Rollers",
+        &crate::catalogue::builtin(),
+    )
+    .unwrap();
     let events = crate::events::parse("hunt 30 40.2 271.5 Hunt").unwrap();
     let mut server = app();
     server.add_plugins(ServerPlugin).insert_resource(

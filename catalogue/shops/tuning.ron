@@ -1,0 +1,12 @@
+// A tuning shop only sells: for the trades a car workshop fits.
+(
+    title: "Tuning shop",
+    color: (255, 70, 70),
+    scene: Lift,
+    view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    trades: Sells([
+        Body, Interior, Electronics, Brakes, Suspension, Drivetrain, Engines, BoltOns, Exhaust, Cooling,
+    ]),
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0),
+    about: "Tuning shops only sell: a part bought goes into the trunk, is held here, or is shipped to a shop that keeps parts, and a car workshop fits it. The car is here to look at.",
+)

@@ -1,0 +1,11 @@
+// A chassis shop welds parts into the shell: a floor tunnel, flares.
+(
+    title: "Chassis shop",
+    color: (120, 140, 160),
+    scene: Lift,
+    view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    trades: Fits([Welding]),
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0),
+    about: "Welding is for good: a part welded into the shell never comes out again, and takes the car's paint.",
+    elsewhere: "That's welded in at a chassis shop",
+)

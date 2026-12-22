@@ -7,7 +7,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
     let shop = crate::shops::Shop {
-        kind: crate::shops::ShopKind::Engine,
+        kind: crate::shops::ShopKind::named("engine"),
         name: "Engines".to_string(),
         at: Vec2::ZERO,
         heading: 0.0,
@@ -333,12 +333,12 @@ fn a_dyno_run_is_the_servers() {
     // (Parts for hardware the factory doesn't fit.)
     every_variant(&mut server);
     let shops = [
-        (crate::shops::ShopKind::Car, Vec2::ZERO),
+        (crate::shops::ShopKind::named("car"), Vec2::ZERO),
         (crate::shops::ShopKind::Dyno, Vec2::new(40.0, 0.0)),
     ];
     let shops = shops.map(|(kind, at)| crate::shops::Shop {
+        name: kind.word().into(),
         kind,
-        name: format!("{kind:?}"),
         at,
         heading: 0.0,
         sells: vec!["ecu.*".into()],

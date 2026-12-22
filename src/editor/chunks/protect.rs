@@ -81,7 +81,7 @@ pub fn places(terrain: &Terrain, shops: &str, events_list: &str, spawn: &Spawn) 
             });
         }
     };
-    match crate::shops::parse(shops) {
+    match crate::shops::lines(shops) {
         Ok(shops) => {
             for shop in shops {
                 place(format!("the shop {}", shop.name), vec![shop.at], KEEP_IN);

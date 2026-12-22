@@ -637,7 +637,7 @@ fn drive_without_long_frames(name: &str, path: &[Vec2], speed: f32) {
     let mut server = streaming_server(&listener, gerach.clone(), start.0);
     let with = server.world_mut().remove_resource::<Server>().unwrap();
     server.insert_resource(
-        with.with_shops(crate::shops::parse(crate::shops::LIST).unwrap())
+        with.with_shops(crate::shops::listed())
             .with_events(crate::events::parse(crate::events::LIST).unwrap()),
     );
     let mut ben = streamed_player(&listener, "Ben", memory(files_of(split)), start);

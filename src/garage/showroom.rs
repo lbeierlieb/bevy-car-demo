@@ -171,7 +171,9 @@ fn shop(
     mut factory: ResMut<FactoryLooks>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    let entering = scene::entering(&*hall, &cars, &mut at, &shops, &[ShopKind::Showroom]);
+    let entering = scene::entering(&*hall, &cars, &mut at, &shops, |kind| {
+        *kind == ShopKind::Showroom
+    });
     let Some((car, marker)) = entering else {
         return Ok(());
     };

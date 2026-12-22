@@ -6,7 +6,7 @@
 use serde::Deserialize;
 
 use super::{DIVERTER, EXHAUST, INTERCOOLER, RADIATOR};
-use crate::items::{Gadget, Kind, Panel, Seat, Trades};
+use crate::items::{Gadget, Kind, Panel, Seat};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum Role {
@@ -226,18 +226,6 @@ impl Role {
     /// doesn't say.
     pub fn required(self) -> bool {
         self.about().2
-    }
-
-    /// Which shops work on it.
-    pub fn trades(self) -> Trades {
-        match self {
-            FrontRims | FrontTires | RearRims | RearTires => Trades::TIRE,
-            // Whole engines are engine shops' work too.
-            EngineMounts => Trades::WORKSHOP | Trades::ENGINE,
-            // Welded.
-            FloorTunnel | RearFlares => Trades::CHASSIS,
-            _ => Trades::WORKSHOP,
-        }
     }
 
     fn about(self) -> (Kind, &'static [&'static str], bool) {

@@ -231,28 +231,28 @@ pub fn clear(commands: &mut Commands, things: &Query<(Entity, &InScene)>, part: 
     }
 }
 
-/// The marker of the shop the car just came into, if it's of one of `kinds` (once): a
+/// The marker of the shop the car just came into, if it `is` one of some kind (once): a
 /// shop with a scene goes straight into it.
-pub fn door(at: &mut AtShop, shops: &Shops, kinds: &[ShopKind]) -> Option<Vec2> {
+pub fn door(at: &mut AtShop, shops: &Shops, is: impl Fn(&ShopKind) -> bool) -> Option<Vec2> {
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let enter = kinds.iter().any(|&kind| at.door(shops, kind));
+    let enter = at.door(shops, is);
     marker.filter(|_| enter)
 }
 
-/// Coming into a shop of one of `kinds`, whose scene is `room`: the driven car and the
+/// Coming into a shop that `is` one, whose scene is `room`: the driven car and the
 /// shop's marker (`door`: once), unless we're in the room already or there's no car.
 pub fn entering<'a, R: Room>(
     room: &R,
     cars: &'a Query<&Car>,
     at: &mut AtShop,
     shops: &Shops,
-    kinds: &[ShopKind],
+    is: impl Fn(&ShopKind) -> bool,
 ) -> Option<(&'a Car, Vec2)> {
     if room.scene().inside {
         return None;
     }
     let car = cars.single().ok()?;
-    Some((car, door(at, shops, kinds)?))
+    Some((car, door(at, shops, is)?))
 }
 
 /// Where a scene `up` m over the ground at `marker` is (under it, negative).

@@ -26,7 +26,7 @@ use crate::net::Connection;
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::scene::{self, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
+use crate::shops::{AtShop, Backdrop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::wheels::Wheel;
 
@@ -49,12 +49,9 @@ const COLUMN: Vec2 = Vec2::new(0.3, 0.26);
 const STAND: Vec2 = Vec2::new(1.0, -3.1);
 /// The tire rack along the back wall: from where to where (x, m).
 const RACK_X: std::ops::Range<f32> = 1.2..5.9;
-/// The camera's place relative to the car's middle (in front and to its left), what it
-/// looks at, how far it may swing round (rad), how near and far it may zoom (a share of
+/// How far the camera may swing round (rad), how near and far it may zoom (a share of
 /// its distance), how far right of the car it looks (with the window up on the right),
-/// and how far inside the walls it keeps (m).
-const EYE: Vec3 = Vec3::new(-2.4, 1.6, -6.2);
-const TARGET: Vec3 = Vec3::new(0.0, RAISE + 0.3, -0.3);
+/// and how far inside the walls it keeps (m). Where it looks from is the shop's (`shops::View`).
 const VIEW_SWING: f32 = 1.5;
 const ZOOM: std::ops::RangeInclusive<f32> = 0.45..=1.25;
 const ASIDE: f32 = 0.9;
@@ -266,19 +263,21 @@ fn shop(
     mut bay: ResMut<Bay>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    let kinds = [
-        ShopKind::Car,
-        ShopKind::Tuning,
-        ShopKind::Tire,
-        ShopKind::Engine,
-        ShopKind::Chassis,
-    ];
-    let Some((car, marker)) = scene::entering(&*bay, &cars, &mut at, &shops, &kinds) else {
+    let here = |kind: &ShopKind| {
+        (kind.parts()).is_some_and(|shop| match shop.scene {
+            Backdrop::Lift => true,
+        })
+    };
+    let Some((car, marker)) = scene::entering(&*bay, &cars, &mut at, &shops, here) else {
+        return Ok(());
+    };
+    let placed = at.shop.and_then(|at| shops.list.get(at));
+    let Some(kind) = placed.and_then(|placed| placed.shop.kind.parts()) else {
         return Ok(());
     };
     // The camera keeps inside the walls.
     let room = Vec3::new(HALF_WIDTH - WALL_GAP, HEIGHT, HALF_LENGTH - WALL_GAP);
-    let orbit = Orbit::new(TARGET, EYE - TARGET)
+    let orbit = Orbit::new(kind.view.target, kind.view.eye)
         .swing(Swing::Within(VIEW_SWING))
         .zoom(ZOOM, 1.0)
         .walls(Walls::Box(-room, room))

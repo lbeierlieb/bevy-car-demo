@@ -43,7 +43,7 @@ fn swap(car: &Item, catalogue: &crate::catalogue::Catalogue, part: &str, at: Kin
 
 /// Anna in the Vireo at a car workshop that sells everything, on `catalogue`.
 fn at_a_workshop(catalogue: crate::catalogue::Shared) -> (App, App) {
-    at_a(crate::shops::ShopKind::Car, catalogue)
+    at_a(crate::shops::ShopKind::named("car"), catalogue)
 }
 
 /// Anna in the Vireo at a shop of `kind` that sells everything, on `catalogue`.
@@ -155,7 +155,7 @@ fn a_car_that_no_longer_fits_drives_and_is_only_refused_what_is_new() {
 #[test]
 fn a_tire_shop_refuses_a_tire_in_the_well_and_a_wheel_of_another_pattern() {
     let catalogue = crate::catalogue::builtin();
-    let (mut server, mut anna) = at_a(crate::shops::ShopKind::Tire, catalogue.clone());
+    let (mut server, mut anna) = at_a(crate::shops::ShopKind::named("tire"), catalogue.clone());
     let tree = car(&mut anna).setup.car.clone();
     let wheels = |rim: &str, tire: &str, size: &str| {
         let part = |id: &str, name: &str| {

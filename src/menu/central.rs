@@ -596,13 +596,22 @@ fn actions(
     kit::section(ui, "Special rescue");
     let stranded = can_reset && car.stranded();
     let p = car.body.position.xz();
-    for kind in [ShopKind::Gas, ShopKind::Car] {
-        let list = driving
-            .shops
-            .as_ref()
-            .map_or(&[][..], |shops| &shops.list[..]);
+    let list = driving
+        .shops
+        .as_ref()
+        .map_or(&[][..], |shops| &shops.list[..]);
+    let mut kinds: Vec<&ShopKind> = Vec::new();
+    for placed in list {
+        let kind = &placed.shop.kind;
+        if kind.rescues() && !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    // Gas stations first.
+    kinds.sort_by_key(|kind| **kind != ShopKind::Gas);
+    for kind in kinds {
         let nearest = (list.iter().enumerate())
-            .filter(|(_, placed)| placed.shop.kind == kind)
+            .filter(|(_, placed)| placed.shop.kind == *kind)
             .min_by(|(_, a), (_, b)| a.marker.distance(p).total_cmp(&b.marker.distance(p)));
         let Some((i, placed)) = nearest else {
             continue;

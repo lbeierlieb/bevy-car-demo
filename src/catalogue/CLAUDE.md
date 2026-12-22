@@ -72,6 +72,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
 - **`paints/*.ron`**: colours by their ids, a trim's by its id. The shops' are offered in
   the order they're listed in; the shops' come first in `Catalogue::paints`. Saved cars have
   the id (or, from before, the name).
+- **`shops/*.ron`** are the kinds of shop that work on parts ("Kinds of shop" in
+  `src/garage/CLAUDE.md`), no products: `shops/tire.ron` is the word `tire` in the shops file.
 - **A product** is its kind around one envelope (`files::Product`), the same for every
   kind: `Tire(maker, name, packed, mass, price, interfaces, geometry, data, variants)`.
   `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
@@ -393,14 +395,17 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   parts, so a swap goes a part at a time in any order, each step a car that maybe
   doesn't run or drive. `Bench::finish` checks the car and puts what came off into the
   trunk, else held at the shop, else thrown away (said).
-- **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`;
-  `fitting::fits_into`), never a rule by part. A shop's window lists the slots it works
+- **Who does what is the slot's** (`SlotDef::craft`, one `items::Craft` each, by the kind it
+  takes; which crafts a kind of shop fits is its file's: `fitting::fits_into`), never a rule by
+  part. A shop's window lists the slots it works
   on, looking through parts it doesn't (`fitting::worked_on`). What's fitted to the old
   part moves into the new one's empty slots that the shop works on (`take_over`): only
-  an engine shop moves everything, so only there does a bare block get the old one's
-  head and bolt-ons.
+  one that builds engines (`shops::Job::Engines`) moves everything, so only there does a bare
+  block get the old one's head and bolt-ons.
+- **What it costs** is `fitting::price`, by the shop's file (all 0 now): the server takes it with
+  the works, or refuses them; the dialogs show it when it's more than nothing.
 - **Tuning shops only sell** (user's decision): `fits_into` is false for them, so every
-  `Fit` and `Remove` there is refused (`fitting::ONLY_SELLS`); they sell with
+  `Fit` and `Remove` there is refused (`ShopKind::only_sells`); they sell with
   `Work::Buy` into the trunk, held, or shipped, for the slots a car workshop fits
   (`fitting::lists_into`). Car workshops fit anything brought, whoever sells it; their
   own new wares stay their stock parts.
@@ -425,11 +430,11 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - Tests fit at a car workshop selling `*` (helpers `fitting::with_part`, `supercharged`),
   standing for parts bought at a tuning shop and brought.
 
-**Engine shop** (`ShopKind::Engine`):
+**Engine shop** (`shops/engine.ron`):
 - Bores: `items::OVERSIZES`; a block's and its pistons' `variant` is the oversize step,
   which `Parts::bore` adds to the hardware's bore, so the maps change. `Work::Rebore`
   only goes bigger; new blocks come only with the stock bore.
-- It holds two engines per player (`fitting::engine_shop_takes`).
+- It holds few engines per player (its file's `engines_kept`, `ShopKind::room_for`).
 - **The server bakes** (`shadow.rs`): maps neither stock nor in `BakedMaps` bake on a
   thread at the lowest priority. A car already driving goes on as it was
   (`Shadow::pending`), then is built anew and the player told.
@@ -863,7 +868,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
 
 ## The chassis shop
 
-Shop kind `chassis` (`ShopKind::Chassis`): welds parts into the shell for good, bought
+Shop kind `chassis` (`shops/chassis.ron`): welds parts into the shell for good, bought
 like any part and fitted only there. A welded slot (`SlotDef::welded`) takes a part
 once: it's never taken off, swapped, sold or carried again, and takes the car's paint
 (user's decision: no shell variants, so welded parts combine). Welded now: the floor

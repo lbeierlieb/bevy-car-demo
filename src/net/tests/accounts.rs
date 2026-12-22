@@ -90,7 +90,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
             sells: Vec::new(),
         },
         Shop {
-            kind: ShopKind::Car,
+            kind: ShopKind::named("car"),
             name: "Parts".into(),
             at: Vec2::new(0.0, 500.0),
             heading: 0.0,
@@ -147,7 +147,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     assert!(trunk(&mut anna).is_empty());
     assert!(connection(&anna).refused.is_some());
     let mut workshop = shops.clone();
-    workshop[0].kind = ShopKind::Car;
+    workshop[0].kind = ShopKind::named("car");
     workshop[0].sells = vec!["clutch.*".into()];
     set_shops(&mut server, workshop);
     clutch(&mut anna);

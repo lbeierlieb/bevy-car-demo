@@ -64,6 +64,23 @@ markers share the prompt (`shops::Offer`, see "Events").
   nothing is unanswered the car is the server's, taken or not; the window shows
   `Connection::refusal`. Parts are asked for without a preview (`Connection::work`).
 
+### Kinds of shop
+
+The shops that work on parts are data (`docs/parts.md`, "Shops"): a file each kind in the catalogue
+(`catalogue/shops/*.ron`, `shops::PartsShop`, whose fields' docs say what each does), read, checked
+and sent with it. `ShopKind` is one of those (`Parts`) or one the game knows (`ShopKind::BUILT`:
+gas, alignment, paint, dyno, dealers, garage).
+
+- **A file says**: title and colour, the room (`scene`: only the lift's), where one looks from
+  (`view`), its `trades` (`Fits` or, for a shop that only sells, `Sells`, some `items::Craft`s), its
+  `jobs` besides (loose wheels, engines built, rebores), `prices`, whether the rescue goes there,
+  and its words. No code asks which shop it is, only what it does (`ShopKind::does`,
+  `fitting::fits_into`), on the server as in the game.
+- **A new kind** is a file, lines in the shops file, and code only for a job no shop has yet: a
+  `shops::Job`, a `Work` that `fitting::Bench` allows only where the job is, a `Screen` for it.
+- Every craft must be some shop's (`no kind of shop fits …` stops the server).
+- In tests `ShopKind::named("car")` is the repo's.
+
 **What scenes share** is `src/scene.rs` (the parents' house uses it too); each scene
 keeps its room, window and plugin.
 

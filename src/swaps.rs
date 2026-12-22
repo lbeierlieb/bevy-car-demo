@@ -6,8 +6,8 @@
 use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::GearboxKind;
 use crate::fitting::{Bench, Path, Supply, Work, choices, item_at, path_of};
-use crate::items::{Does, Item, Kind};
-use crate::shops::{Shop, ShopKind};
+use crate::items::{Craft, Does, Item, Kind};
+use crate::shops::{Shop, ShopKind, Trades};
 use crate::spec::CarSpec;
 
 /// A swap made (`swapped`): the car, its gearbox's name, the new parts it took (ids, the
@@ -38,6 +38,17 @@ pub fn shop_of_everything(kind: ShopKind) -> Shop {
         heading: 0.0,
         sells: vec!["*".into()],
     }
+}
+
+/// A car workshop that sells everything there is: the shop that brings swaps about, the one that
+/// fits both whole engines and what goes with them.
+fn workshop(catalogue: &Catalogue) -> Option<Shop> {
+    let fits = |kind: &ShopKind| {
+        let trades = kind.parts().map(|shop| &shop.trades);
+        matches!(trades, Some(Trades::Fits(all))
+            if [Craft::Engines, Craft::Drivetrain, Craft::Electronics].iter().all(|craft| all.contains(craft)))
+    };
+    ShopKind::all(catalogue).find(fits).map(shop_of_everything)
 }
 
 /// The engine mounts made for `car`'s own place for them and engines of `family` (their
@@ -84,7 +95,7 @@ pub fn swapped_if(
 ) -> Option<Result<Swap, Undone>> {
     // What hit, and the car with it.
     let mut hit: Option<Item> = None;
-    let workshop = shop_of_everything(ShopKind::Car);
+    let workshop = workshop(catalogue)?;
     let mut spec = before.clone();
     let mut held = Vec::new();
     let mut used = Vec::new();
@@ -142,7 +153,7 @@ pub fn swapped_if(
             &spec.car,
             &engine_at,
             &assembly.item,
-            ShopKind::Car,
+            &workshop.kind,
         );
         let swap = Work::Fit {
             slots: vec![engine_at.clone()],

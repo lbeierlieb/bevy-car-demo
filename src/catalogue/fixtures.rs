@@ -437,7 +437,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     );
     mounts.slots[0] = Some(k20);
     let workshop = Shop {
-        kind: ShopKind::Car,
+        kind: ShopKind::named("car"),
         name: "Shop".into(),
         at: Default::default(),
         heading: 0.0,

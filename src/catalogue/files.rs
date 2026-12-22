@@ -6,7 +6,7 @@
 //! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
 //! - `dials/*.ron`: how an instrument cluster looks (`cluster::Dials`), for the clusters of
 //!   that design.
-//!   whatever car they're made for.
+//! - `shops/*.ron`: a kind of shop that works on parts each (`shops::PartsShop`).
 //! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
 //! - Every other `.ron` file, in whatever folders: a product (`Part`), a stock car (`Trim`)
 //!   or an engine family (`Family`), or the room in and under a body (`Space`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
@@ -28,6 +28,7 @@ use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads}
 use crate::physics::drivetrain::{self, Coupler, MAX_GEARS, Slip};
 use crate::physics::springs::{self, Damper, Spring};
 use crate::physics::tire::Compound;
+use crate::shops::{PartsShop, ShopKind};
 use crate::wheels::{
     Bolts, Category, Construction, LOAD_INDICES, Material, Rating, SpeedIndex, TireSize,
 };
@@ -52,6 +53,7 @@ const MAKERS: &str = "makers/";
 const INTERFACES: &str = "interfaces/";
 const DIALS: &str = "dials/";
 const PAINTS: &str = "paints/";
+const SHOPS: &str = "shops/";
 
 /// The `.ron` files in `dir` and its folders, in the order of their paths.
 #[cfg(not(target_arch = "wasm32"))]
@@ -141,6 +143,7 @@ macro_rules! kinds {
             pub trims: Vec<Trim>,
             pub families: Vec<Family>,
             pub spaces: Vec<Space>,
+            pub shops: Vec<PartsShop>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -1260,6 +1263,18 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                 }
                 contents.paints.push(paint);
             }
+        } else if let Some(name) = file.path.strip_prefix(SHOPS) {
+            let shop = PartsShop {
+                word: id_of(name).map_err(at)?,
+                ..ron_of(file)?
+            };
+            if let Some(why) = shop.wrong() {
+                return Err(at(why.into()));
+            }
+            if ShopKind::BUILT.iter().any(|kind| kind.word() == shop.word) {
+                return Err(at(format!("{} is a kind of the game's own", shop.word)));
+            }
+            contents.shops.push(shop);
         } else {
             parts.push((file, ron_of::<Part>(file)?));
         }

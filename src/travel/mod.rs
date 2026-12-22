@@ -128,7 +128,7 @@ mod tests {
         /// and some.
         const CLEAR: f32 = 2.5;
         let terrain = Terrain::baked();
-        let mut markers: Vec<(Vec2, String)> = (crate::shops::parse(crate::shops::LIST))
+        let mut markers: Vec<(Vec2, String)> = (crate::shops::lines(crate::shops::LIST))
             .unwrap()
             .into_iter()
             .map(|shop| (shop.at, shop.name))

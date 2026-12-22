@@ -126,7 +126,7 @@ fn shop(
     // without a car, always in.
     let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
         && std::mem::take(&mut at.straight_in);
-    let door = scene::door(&mut at, &shops, &[ShopKind::Garage]);
+    let door = scene::door(&mut at, &shops, |kind| *kind == ShopKind::Garage);
     let Some(marker) = door.or(marker.filter(|_| straight_in || carless)) else {
         return Ok(());
     };

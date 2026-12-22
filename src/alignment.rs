@@ -151,7 +151,9 @@ fn shop(
     mut bay: ResMut<Bay>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    let entering = scene::entering(&*bay, &cars, &mut at, &shops, &[ShopKind::Alignment]);
+    let entering = scene::entering(&*bay, &cars, &mut at, &shops, |kind| {
+        *kind == ShopKind::Alignment
+    });
     let Some((car, marker)) = entering else {
         return Ok(());
     };
