@@ -180,7 +180,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim of a design
   (`Catalogue::designs`: its material), a `TireSize` and a compound. The chassis' `room` per axle limits what goes on; the body
   and arches stay built around the factory wheels. Grip, heat and stiffness follow from
-  the size; there is no per-chassis grip. `tires_are_sized_for_their_cars` holds the
+  the size, and stiffness and weight from the tire's own `wheels::Construction` besides (the
+  factory's are all 1: their figures were tuned so); there is no per-chassis grip. `tires_are_sized_for_their_cars` holds the
   cars to their tires.
 - **Anti-roll bars** (user's decision: a part, never adjustable; each chassis has its own
   sizes per axle, its parts' variants; `CarBuild::bars` has the bars themselves,

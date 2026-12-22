@@ -70,6 +70,15 @@ const CARCASS_AIR_SPEED: f32 = 3.0;
 /// wetness): a wet tire runs cooler, and a race compound may never come up to its best.
 const WET_SURFACE: f32 = 2.0;
 const WET_CARCASS: f32 = 0.5;
+/// Past the speed its index allows (`TireParams::limit`) a tire's tread has no time to come round
+/// before it meets the road again: a standing wave runs in the carcass and heats it, by this
+/// power (W, the reference tire's) times the square of how far past it is (a share of the
+/// limit). A tenth over, it runs some 20 K hotter; a quarter over, over 100 K.
+const STANDING_WAVE: f32 = 57_600.0;
+/// Driven so, a carcass hotter than this (°C) comes apart: its cords go (`Tread::cords`) at this
+/// share a second for each K over.
+const CARCASS_HOLDS: f32 = 130.0;
+const DELAMINATES: f32 = 0.001;
 /// How the sliding power is shared between the tread's surface and the road: the faster the
 /// road slides under the patch, the more of it the road takes (the tread gets `1 / (1 + this
 /// · √(m/s))`).
@@ -218,6 +227,10 @@ pub struct TireParams {
     /// Radius of the rim's bead seat (m) the tire sits on; 0 for a bare rim, which has no
     /// tire to pop.
     pub rim: f32,
+    /// How fast it may be driven (m/s: its speed index', `wheels::Rating::limit`): past it the
+    /// carcass takes on a standing wave and heats (`STANDING_WAVE`), far past it until it
+    /// bursts.
+    pub limit: f32,
 }
 
 /// A street tire, for tests.
@@ -254,6 +267,7 @@ impl TireParams {
             inflation: DESIGN_PRESSURE,
             relaxation: RELAXATION,
             rim: 0.233,
+            limit: f32::INFINITY,
         }
     }
 }
@@ -878,7 +892,12 @@ impl TireParams {
         let sideways = CORE_RIB * size;
         let life = self.compound.life * rib_size;
         let old = *tread;
-        let mut into_carcass = FLEX_CARCASS * flex;
+        // (Within its limit exactly nothing more: the same bits as without.)
+        let over = match contact {
+            Some(_) => (speed / self.limit - 1.0).max(0.0),
+            None => 0.0,
+        };
+        let mut into_carcass = FLEX_CARCASS * flex + STANDING_WAVE * size * over * over;
         for rib in 0..RIBS {
             let (surface, core) = (old.surface[rib], old.core[rib]);
             let share = if grip > 0.0 { grips[rib] / grip } else { 0.0 };
@@ -909,6 +928,10 @@ impl TireParams {
         let cooled = cooled * (1.0 + WET_CARCASS * wet);
         let carcass = into_carcass - cooled * (old.carcass - ambient);
         tread.carcass += carcass * dt / (CARCASS_CAPACITY * size);
+        let hot = tread.carcass - CARCASS_HOLDS;
+        if over > 0.0 && hot > 0.0 && self.rim > 0.0 {
+            tread.cords = (tread.cords + DELAMINATES * hot * dt).min(1.0);
+        }
     }
 
     /// Whether the tire pops with its tread as it is: its hot pressure over `BURST`, or its
@@ -1110,6 +1133,50 @@ mod tests {
         tread.set_wear(1.0);
         let warm = tire.compound.warmth(tread.surface[0]);
         assert!((tire.rib_condition(&tread, 0) - 0.75 * warm).abs() < 1e-6);
+    }
+
+    /// Within its speed index a tire runs as warm as it would without one; a tenth past it a
+    /// little hotter, for good; far past it the carcass cooks and it bursts within minutes. An
+    /// overloaded one is good for less.
+    #[test]
+    fn far_past_its_speed_index_a_tire_bursts() {
+        use crate::wheels::{Rating, SpeedIndex};
+        let rating = Rating {
+            load: 91,
+            speed: SpeedIndex::H,
+        };
+        assert_eq!(rating.carries(), 615.0);
+        assert_eq!(rating.limit(400.0), 210.0 / 3.6);
+        assert!((rating.limit(820.0) - 0.75 * 210.0 / 3.6).abs() < 0.1);
+        let run = |limit: f32, share: f32| {
+            let tire = TireParams {
+                limit,
+                ..Default::default()
+            };
+            let mut tread = Tread::default();
+            for second in 0..900 {
+                for _ in 0..100 {
+                    let patch = tire.patch([0.02; RIBS], 0.0, 0.0, 0.0, &tread);
+                    let contact = Some((&TireForce::default(), &patch));
+                    let speed = share * 210.0 / 3.6;
+                    tire.heat(&mut tread, contact, 0.0, 0.0, speed, 0.0, 0.01);
+                }
+                if tire.bursts(&tread) {
+                    return (tread, Some(second));
+                }
+            }
+            (tread, None)
+        };
+        let limit = 210.0 / 3.6;
+        assert_eq!(run(limit, 1.0), run(f32::INFINITY, 1.0));
+        let (over, burst) = run(limit, 1.1);
+        let (free, _) = run(f32::INFINITY, 1.1);
+        let hotter = over.carcass - free.carcass;
+        assert!(burst.is_none() && (8.0..35.0).contains(&hotter), "{hotter}");
+        assert_eq!(over.cords, 0.0);
+        let (_, burst) = run(limit, 1.3);
+        println!("a third past its index it bursts after {burst:?} s");
+        assert!((30..400).contains(&burst.expect("it bursts")), "{burst:?}");
     }
 
     #[test]

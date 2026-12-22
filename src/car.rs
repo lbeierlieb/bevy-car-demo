@@ -557,7 +557,7 @@ impl CarSetup {
                 wheel_inertia: catalogue.wheel_inertia(wheel) + HUB_INERTIA * hubs[i],
                 tire: TireParams {
                     inflation: build.pressure[i],
-                    ..wheel.tire.params(build.rubber(i))
+                    ..catalogue.tire_params(wheel, laden * share / 2.0 + unsprung_mass)
                 },
                 contact: true,
                 braked: true,

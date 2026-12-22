@@ -1255,7 +1255,16 @@ fn factory_clusters_read_their_trims() {
             .clone();
         let redline = setup.engine.redline_rpm();
         let chassis = setup.build.chassis;
+        // Its tires are made to carry it that fast (`tire::STANDING_WAVE` never starts).
+        let loads = setup.corner_loads(setup.tank.litres);
+        for axle in 0..2 {
+            let rating = catalogue.rating(&setup.build.wheels[axle]).expect("rated");
+            let stands = loads[2 * axle].max(loads[2 * axle + 1]) / crate::physics::G;
+            assert!(rating.carries() > stands, "{}: {stands:.0} kg", trim.id);
+        }
+        let good_for = 3.6 * setup.front.tire.limit.min(setup.rear.tire.limit);
         let top = top_speed(setup);
+        assert!(good_for >= top, "{}: {good_for:.0} km/h", trim.id);
         let speedo = ((top / 20.0).ceil() * 20.0) as u16;
         println!(
             "{}: top speed {top:.0} km/h, speedometer to {}; redline {redline:.0} rpm, \

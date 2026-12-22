@@ -156,6 +156,8 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
             id: tire.id.clone(),
             name: tire.data.compound.clone(),
             about: tire.data.about.clone(),
+            category: tire.data.category,
+            construction: tire.data.construction,
             rubber: tire.data.rubber,
         })
         .collect();
@@ -435,8 +437,8 @@ mod tests {
                 with(
                     STREET,
                     edit(
-                        "(size: (width: 185, aspect: 60, rim: 14)),",
-                        "(size: (width: 185, aspect: 65, rim: 14)),",
+                        "(size: (width: 185, aspect: 60, rim: 14,",
+                        "(size: (width: 185, aspect: 65, rim: 14,",
                     ),
                 ),
                 [STREET, "185/65 R14 is there twice"],
@@ -444,9 +446,20 @@ mod tests {
             (
                 with(
                     STREET,
-                    edit("(size: (width: 185, aspect: 60, rim: 14)),", ""),
+                    edit(
+                        "(width: 185, aspect: 60, rim: 14,",
+                        "(width: 185, aspect: 50, rim: 14,",
+                    ),
                 ),
                 [STREET, "the Vireo has it in 185/60 R14"],
+            ),
+            (
+                with(STREET, edit("speed: \"H\"", "speed: \"Q\"")),
+                [STREET, "\"Q\" is no speed index"],
+            ),
+            (
+                with(STREET, edit("stiffness: 1.0", "stiffness: 9.0")),
+                [STREET, "construction"],
             ),
             (
                 with("vireo/rim/steel.ron", edit("et: 45", "et: 40")),
@@ -864,14 +877,17 @@ mod tests {
                 (name: "right", at: (0.1, 0.0, 0.0), interface: "bead.15"),
             ]),
             data: (
+                category: Touring,
                 compound: "Heavy",
                 about: "For a test",
+                construction: (stiffness: 1.0, weight: 1.2),
                 rubber: (grip: 1.0, peak_angle: 0.2, peak_ratio: 0.1, c_lat: 1.3, c_long: 1.4,
                     best: 60.0, cold: 0.9, overheat: 30.0, life: 1e8, rolling: 1.0, wet: 1.0),
             ),
             variants: [
-                (size: (width: 195, aspect: 65, rim: 15)),
-                (name: "van", size: (width: 195, aspect: 70, rim: 15), mass: 12.5, price: 7000),
+                (size: (width: 195, aspect: 65, rim: 15, load: 91, speed: "H")),
+                (name: "van", size: (width: 195, aspect: 70, rim: 15, load: 104, speed: "S"),
+                    mass: 12.5, price: 7000),
             ],
         )"#;
         let contents = files::parse(&with("vans/tire.ron", |_| text.into())).unwrap();
@@ -883,6 +899,9 @@ mod tests {
         assert_eq!([def.mass_of(0), def.mass_of(1)], [9.0, 12.5]);
         assert_eq!((def.price, def.variants[1].price), (5000, Some(7000)));
         assert_eq!(def.mounts, ["bead.15"]);
+        let ratings: Vec<String> =
+            (def.variants.iter().map(|made| made.rating.unwrap().label())).collect();
+        assert_eq!(ratings, ["91H", "104S"]);
     }
 
     /// Every tire there is goes on a rim that's made: the cars' own, or (tires come in the usual

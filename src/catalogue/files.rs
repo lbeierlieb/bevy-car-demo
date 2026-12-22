@@ -28,7 +28,9 @@ use crate::items::{self, Size};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
-use crate::wheels::{Bolts, Material, TireSize};
+use crate::wheels::{
+    Bolts, Category, Construction, LOAD_INDICES, Material, Rating, SpeedIndex, TireSize,
+};
 
 pub use engines::*;
 pub use geometry::{Geometry, Space};
@@ -337,6 +339,10 @@ pub trait Sort {
     fn name(size: &Self::Size) -> Option<String> {
         Some(Self::size(size).label())
     }
+    /// A tire's load and speed indices in a size.
+    fn rating(_: &Self::Size) -> Option<Rating> {
+        None
+    }
     /// The interfaces a part has by its size: their names, and what they must be declared as.
     fn by_size(_: &Self::Size) -> Vec<(String, Meets)> {
         Vec::new()
@@ -360,25 +366,56 @@ pub trait Sort {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tire {
+    /// What it's made for.
+    pub category: Category,
     /// The compound's short name, for a wheel's label ("205/55 R16 street").
     pub compound: String,
     pub about: String,
+    pub construction: Construction,
     pub rubber: Compound,
 }
 
-impl Sort for Tire {
-    type Size = TireSize;
+/// A tire's size, and the load and speed indices it's made with in it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rated {
+    pub width: u16,
+    pub aspect: u8,
+    pub rim: u8,
+    pub load: u8,
+    pub speed: SpeedIndex,
+}
 
-    fn size(size: &TireSize) -> Size {
-        Size::Tire(*size)
+impl Rated {
+    pub fn tire(&self) -> TireSize {
+        TireSize {
+            width: self.width,
+            aspect: self.aspect,
+            rim: self.rim,
+        }
+    }
+}
+
+impl Sort for Tire {
+    type Size = Rated;
+
+    fn size(size: &Rated) -> Size {
+        Size::Tire(size.tire())
     }
 
-    fn by_size(size: &TireSize) -> Vec<(String, Meets)> {
+    fn rating(size: &Rated) -> Option<Rating> {
+        Some(Rating {
+            load: size.load,
+            speed: size.speed,
+        })
+    }
+
+    fn by_size(size: &Rated) -> Vec<(String, Meets)> {
         vec![bead(size.rim)]
     }
 
-    fn weighs(&self, size: &TireSize) -> Option<f32> {
-        Some(size.mass())
+    fn weighs(&self, size: &Rated) -> Option<f32> {
+        Some(size.tire().mass() * self.construction.weight)
     }
 
     fn wrong(&self) -> Option<String> {
@@ -396,15 +433,23 @@ impl Sort for Tire {
             r.rolling,
             r.wet,
         ];
+        let built = [self.construction.stiffness, self.construction.weight];
         (figures.iter().any(|x| !x.is_finite() || *x <= 0.0))
             .then(|| "every figure of a rubber is above 0".into())
+            .or_else(|| {
+                unless(
+                    built.iter().all(|x| (0.5..=2.0).contains(x)),
+                    "a tire's construction is 0.5 to 2 times what its size makes it",
+                )
+            })
     }
 
-    fn wrong_size(size: &TireSize) -> Option<String> {
+    fn wrong_size(size: &Rated) -> Option<String> {
         let fine = (100..=400).contains(&size.width)
             && (20..=90).contains(&size.aspect)
-            && (10..=24).contains(&size.rim);
-        (!fine).then(|| format!("{} isn't a tire's size", size.label()))
+            && (10..=24).contains(&size.rim)
+            && LOAD_INDICES.contains(&size.load);
+        (!fine).then(|| format!("{} isn't a tire's size", size.tire().label()))
     }
 }
 

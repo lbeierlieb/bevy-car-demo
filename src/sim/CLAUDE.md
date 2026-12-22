@@ -97,6 +97,11 @@ bot that floors it in a circle and catches the slide.
   - It pops when the hot pressure passes `tire::BURST` (`TireParams::bursts`), reachable
     only near the highest cold pressure on hot tires, or when the cords wear through
     after a rib's tread is gone.
+  - **Far past its speed index** (`TireParams::limit`, `wheels::Rating`: less for an overloaded
+    one) the carcass heats by a standing wave (`tire::STANDING_WAVE`) and comes apart within
+    minutes (its cords): a tenth over only warms it, a quarter over bursts it. Within the index
+    nothing changes, to the bit; every factory tire is good for its car's top speed and weight
+    (`factory_clusters_read_their_trims`). Numbers Claude's, to tune by driving.
   - A flat rolls on `TireParams::flat` (through `Corner::rolls_on`): its own tread only
     cools, never wears. A bare rim never pops.
   - R moves the car as it is: still flat. Elsewhere: the hint (`help.rs`), saved and sold

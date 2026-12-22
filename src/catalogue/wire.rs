@@ -31,7 +31,7 @@ use crate::physics::engine::parts::{
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
-use crate::wheels::{Material, WheelRoom};
+use crate::wheels::{Category, Construction, Material, Rating, SpeedIndex, WheelRoom};
 
 /// A share (0 to 1; anything past is the nearest end).
 fn share(r: &mut Reader) -> Option<f32> {
@@ -164,7 +164,20 @@ listed!(MakerKind, MakerKind::ALL);
 fields!(Maker { id as LongText, name as LongText, kinds, price_level, origin });
 listed!(Material, Material::ALL);
 fields!(WheelDesign { id as LongText, name as LongText, material });
-fields!(TireCompound { id as LongText, name as LongText, about as LongText, rubber });
+listed!(Category, Category::ALL);
+listed!(SpeedIndex, SpeedIndex::ALL);
+fields!(Rating { load, speed });
+fields!(Construction { stiffness, weight } check |made| {
+    [made.stiffness, made.weight].iter().all(|x| (0.5..=2.0).contains(x))
+});
+fields!(TireCompound {
+    id as LongText,
+    category,
+    construction,
+    name as LongText,
+    about as LongText,
+    rubber
+});
 fields!(Chassis {
     name as LongText,
     class as LongText,
@@ -697,7 +710,7 @@ tagged!(Size {
     1 => Rim(size),
     2 => Bar(diameter),
 });
-fields!(Variant { name as LongText, size, mass, price } check |v| {
+fields!(Variant { name as LongText, size, mass, price, rating } check |v| {
     v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
 });
 fields!(PartDef {

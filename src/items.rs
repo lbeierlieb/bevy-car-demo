@@ -18,7 +18,7 @@ use crate::chassis::{
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
-use crate::wheels::{Bolts, Rim, TireSize, Wheel};
+use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
 /// simulated).
@@ -853,6 +853,8 @@ pub struct Variant {
     /// Its own mass (kg) and price (cents), where they aren't its part's.
     pub mass: Option<f32>,
     pub price: Option<u32>,
+    /// A tire's load and speed indices.
+    pub rating: Option<Rating>,
 }
 
 /// What a variant's size is, by the kind of part.

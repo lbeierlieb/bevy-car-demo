@@ -241,6 +241,9 @@ pub struct WheelDesign {
 pub struct TireCompound {
     /// The tire's (`tire.street`).
     pub id: String,
+    /// What it's made for, and how it's built.
+    pub category: crate::wheels::Category,
+    pub construction: crate::wheels::Construction,
     pub name: String,
     pub about: String,
     pub rubber: Compound,
@@ -440,6 +443,28 @@ impl Catalogue {
             stated(Does::Tire(wheel.compound), Size::Tire(wheel.tire))
                 .unwrap_or_else(|| wheel.tire.mass()),
         ]
+    }
+
+    /// The indices of `wheel`'s tire in its size, if it's made in it.
+    pub fn rating(&self, wheel: &crate::wheels::Wheel) -> Option<crate::wheels::Rating> {
+        use crate::items::{Does, Size};
+        let does = Does::Tire(wheel.compound);
+        let def = self.defs.iter().find(|def| def.does == does)?;
+        def.variants[def.variant_of(Size::Tire(wheel.tire))?].rating
+    }
+
+    /// How `wheel`'s tire rolls carrying `load` (kg, standing).
+    pub fn tire_params(
+        &self,
+        wheel: &crate::wheels::Wheel,
+        load: f32,
+    ) -> crate::physics::tire::TireParams {
+        let made = &self.compounds[wheel.compound];
+        let built = wheel.tire.built(&made.rubber, made.construction);
+        crate::physics::tire::TireParams {
+            limit: (self.rating(wheel)).map_or(built.limit, |rating| rating.limit(load)),
+            ..built
+        }
     }
 
     /// The mass of a rim with its tire (kg).

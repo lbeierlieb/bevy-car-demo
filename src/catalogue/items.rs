@@ -79,6 +79,7 @@ fn made<K: Sort>(catalogue: &Catalogue, product: &Product<K>, kind: Kind, does: 
             size: K::size(&variant.size),
             mass: weighs(variant),
             price: variant.price,
+            rating: K::rating(&variant.size),
         })
         .collect();
     let mass = (product.mass)
@@ -103,6 +104,7 @@ fn in_every_size(def: Def, sizes: impl Iterator<Item = (Size, f32)>) -> Def {
                 size,
                 mass: Some(mass),
                 price: None,
+                rating: None,
             });
         }
     }
@@ -115,7 +117,8 @@ fn tire(catalogue: &Catalogue, c: usize, product: &Product<files::Tire>, all: bo
         .wears(Wear::Tread)
         .wears(Wear::Cords)
         .knobs(tire_knobs());
-    let sizes = TireSize::all().map(|size| (Size::Tire(size), size.mass()));
+    let weight = product.data.construction.weight;
+    let sizes = TireSize::all().map(|size| (Size::Tire(size), size.mass() * weight));
     if all { in_every_size(def, sizes) } else { def }
 }
 

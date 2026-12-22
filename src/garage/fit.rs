@@ -1447,6 +1447,7 @@ fn ware_screen(
                     kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
                 }
                 Does::Hub(hub) => hub_rows(ui, bench, &hub, path),
+                Does::Tire(_) => tire_rows(ui, bench, made, fitter.variant, path),
                 Does::Rim(design) => {
                     if let Some(Size::Rim(rim)) =
                         made.variants.get(fitter.variant).map(|made| made.size)
@@ -2439,6 +2440,10 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             f32::from(hub.bore) / 10.0
         ),
         Does::Rim(design) => catalogue.designs.get(design)?.material.name().into(),
+        Does::Tire(compound) => {
+            let made = catalogue.compounds.get(compound)?;
+            format!("{}: {}", made.category.name(), made.about)
+        }
         Does::EngineMounts { family } => {
             format!("Carry the {}", catalogue.families.get(family)?.name)
         }
@@ -2782,6 +2787,37 @@ fn rim_rows(
     }
 }
 
+/// A tire's figures in its size `variant`: what it's made for, what it carries and how fast it
+/// may go, with a warning where the car's corner at `path` stands on more.
+fn tire_rows(
+    ui: &mut egui::Ui,
+    bench: &Bench,
+    def: &crate::items::PartDef,
+    variant: usize,
+    path: &Path,
+) {
+    let catalogue = bench.catalogue;
+    let Does::Tire(compound) = def.does else {
+        return;
+    };
+    let made = &catalogue.compounds[compound];
+    kit::info(ui, "Category", made.category.name());
+    if let Some(rating) = def.variants.get(variant).and_then(|made| made.rating) {
+        kit::info(ui, "Indices", &rating.label());
+        let (carries, fast) = (rating.carries(), rating.speed.about());
+        kit::info(ui, "Good for", &format!("{carries:.0} kg, {fast}"));
+        if let Some(corner) = crate::items::corner_of(catalogue, bench.worn, path) {
+            let setup = &bench.car.setup;
+            let load = setup.corner_loads(setup.tank.litres)[corner.min(3)] / crate::physics::G;
+            if load > carries {
+                let why = format!("The car stands on it with {load:.0} kg: it would run hot.");
+                kit::warning(ui, &why);
+            }
+        }
+    }
+    kit::note(ui, &made.about);
+}
+
 /// A new wheel for the slot at `path`: a rim in a fitment that bolts to the hub there, and a
 /// tire in a size that goes on the rim and in the wheel well.
 fn new_wheel_screen(
@@ -2877,10 +2913,10 @@ fn new_wheel_screen(
             .unwrap_or(fitting[0]);
     }
     kit::pick(ui, "Size", &mut fitter.tire.1, &fitting, |t| t.label());
-    kit::note(ui, &catalogue.compounds[compound].about);
     let Some(t) = made.variant_of(Size::Tire(fitter.tire.1)) else {
         return;
     };
+    tire_rows(ui, bench, made, t, path);
     let supply = Supply::Wheel(
         Box::new(Supply::Part {
             def: fitter.rim.0 as u16,

@@ -65,7 +65,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         Ok(Wheel {
             rim: wheel.rim.size(&contents.rims[design], &whose)?.rim(),
             design,
-            tire: *wheel.tire.size(&contents.tires[compound], &whose)?,
+            tire: wheel.tire.size(&contents.tires[compound], &whose)?.tire(),
             compound,
         })
     };

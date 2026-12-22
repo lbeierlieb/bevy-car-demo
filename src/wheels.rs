@@ -298,6 +298,156 @@ impl Rim {
     }
 }
 
+/// What a tire is made for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum Category {
+    Economy,
+    #[default]
+    Touring,
+    Performance,
+    SemiSlick,
+    Slick,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::Economy,
+        Category::Touring,
+        Category::Performance,
+        Category::SemiSlick,
+        Category::Slick,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Economy => "Economy",
+            Category::Touring => "Touring",
+            Category::Performance => "Performance",
+            Category::SemiSlick => "Semi-slick",
+            Category::Slick => "Slick",
+        }
+    }
+}
+
+/// How a tire is built, against what its size makes it (1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct Construction {
+    /// The sidewalls' stiffness: stiffer, it gives less under the car and answers sooner.
+    pub stiffness: f32,
+    pub weight: f32,
+}
+
+/// A tire's speed index: how fast it may be driven.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedIndex {
+    S,
+    T,
+    H,
+    V,
+    W,
+    Y,
+    /// `(Y)`: past 300 km/h.
+    Over,
+}
+
+impl SpeedIndex {
+    pub const ALL: [SpeedIndex; 7] = [
+        SpeedIndex::S,
+        SpeedIndex::T,
+        SpeedIndex::H,
+        SpeedIndex::V,
+        SpeedIndex::W,
+        SpeedIndex::Y,
+        SpeedIndex::Over,
+    ];
+
+    /// How it's written.
+    pub fn label(self) -> &'static str {
+        match self {
+            SpeedIndex::S => "S",
+            SpeedIndex::T => "T",
+            SpeedIndex::H => "H",
+            SpeedIndex::V => "V",
+            SpeedIndex::W => "W",
+            SpeedIndex::Y => "Y",
+            SpeedIndex::Over => "(Y)",
+        }
+    }
+
+    /// The speed it's good for (km/h). (`(Y)` only says more than 300: as fast as the fastest
+    /// car here goes.)
+    pub fn kmh(self) -> f32 {
+        match self {
+            SpeedIndex::S => 180.0,
+            SpeedIndex::T => 190.0,
+            SpeedIndex::H => 210.0,
+            SpeedIndex::V => 240.0,
+            SpeedIndex::W => 270.0,
+            SpeedIndex::Y => 300.0,
+            SpeedIndex::Over => 370.0,
+        }
+    }
+
+    pub fn about(self) -> String {
+        match self {
+            SpeedIndex::Over => "over 300 km/h".into(),
+            _ => format!("{:.0} km/h", self.kmh()),
+        }
+    }
+}
+
+#[cfg(any(test, server))]
+impl<'de> serde::Deserialize<'de> for SpeedIndex {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(from)?;
+        (SpeedIndex::ALL.into_iter())
+            .find(|index| index.label() == text)
+            .ok_or_else(|| {
+                let all = SpeedIndex::ALL.map(SpeedIndex::label).join(", ");
+                serde::de::Error::custom(format!("{text:?} is no speed index ({all})"))
+            })
+    }
+}
+
+/// What a tire of a size may be driven with: its load and speed indices (`91V`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rating {
+    pub load: u8,
+    pub speed: SpeedIndex,
+}
+
+/// The load indices there are, and what each carries (kg), from the first on.
+pub const LOAD_INDICES: std::ops::RangeInclusive<u8> = 70..=116;
+const CARRIES: [u16; 47] = [
+    335, 345, 355, 365, 375, 387, 400, 412, 425, 437, 450, 462, 475, 487, 500, 515, 530, 545, 560,
+    580, 600, 615, 630, 650, 670, 690, 710, 730, 750, 775, 800, 825, 850, 875, 900, 925, 950, 975,
+    1000, 1030, 1060, 1090, 1120, 1150, 1180, 1215, 1250,
+];
+
+impl Rating {
+    /// The load it carries (kg).
+    pub fn carries(&self) -> f32 {
+        let at = self.load.clamp(*LOAD_INDICES.start(), *LOAD_INDICES.end()) - LOAD_INDICES.start();
+        f32::from(CARRIES[usize::from(at)])
+    }
+
+    /// How fast it may go (m/s) under `load` (kg): its index's speed, less when overloaded.
+    pub fn limit(&self, load: f32) -> f32 {
+        self.speed.kmh() / 3.6 * (self.carries() / load.max(1.0)).min(1.0)
+    }
+
+    /// `91V`.
+    pub fn label(&self) -> String {
+        format!("{}{}", self.load, self.speed.label())
+    }
+}
+
 /// A tire's size: its width (mm), its sidewall's height (% of the width), and the rim
 /// diameter it goes on (inches).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -358,6 +508,20 @@ impl TireSize {
             relaxation: RELAXATION * maths::powf(taller, SIDEWALL_RELAXATION),
             rim: self.rim_radius(),
             ..TireParams::of(*compound)
+        }
+    }
+
+    /// `params`, built as `construction` says.
+    pub fn built(&self, compound: &Compound, construction: Construction) -> TireParams {
+        let made = self.params(compound);
+        let stiffness = construction.stiffness;
+        TireParams {
+            stiffness: made.stiffness * stiffness,
+            damping: made.damping * stiffness,
+            // (As a lower sidewall does.)
+            sidewall: made.sidewall / stiffness.sqrt(),
+            relaxation: made.relaxation / stiffness.sqrt(),
+            ..made
         }
     }
 
@@ -586,6 +750,33 @@ mod tests {
         let rims: Vec<Rim> = Rim::all().collect();
         assert_eq!(plus.rim_width_near(70, &rims), 70);
         assert_eq!(plus.rim_width_near(55, &rims), 65);
+    }
+
+    /// A stiffer sidewall gives less and answers sooner; built as its size makes it, a tire's
+    /// figures are its size's to the bit.
+    #[test]
+    fn construction_is_the_tires_own() {
+        let street = crate::physics::tire::rubber("street");
+        let tire = size(205, 55, 16);
+        let built = |stiffness| {
+            let weight = 1.0;
+            tire.built(&street, Construction { stiffness, weight })
+        };
+        let (plain, stiff) = (built(1.0), built(1.2));
+        assert_eq!(format!("{plain:?}"), format!("{:?}", tire.params(&street)));
+        assert!(stiff.stiffness > plain.stiffness && stiff.damping > plain.damping);
+        assert!(stiff.sidewall < plain.sidewall && stiff.relaxation < plain.relaxation);
+        assert_eq!(stiff.mu, plain.mu);
+        for (load, kg) in [
+            (75, 387.0),
+            (82, 475.0),
+            (91, 615.0),
+            (100, 800.0),
+            (116, 1250.0),
+        ] {
+            let speed = SpeedIndex::V;
+            assert_eq!(Rating { load, speed }.carries(), kg, "{load}");
+        }
     }
 
     /// A rim goes on a hub of its own bolt pattern, over a centre no bigger than its bore.

@@ -66,6 +66,10 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   kit, and a spring's how far its perch goes. A chassis says the kit its own figures are
   for (`Chassis::suspension`), a trim's springs and dampers are of the one it's on; tests find
   one with `catalogue::kit`.
+- **A tire** (`tire/street.ron`) has a `category` (`wheels::Category`; only shown), its
+  `construction`, its `rubber`, and for each size its load and speed indices (`wheels::Rating`),
+  in the usual sizes of its kind, whether a rim is made for them or not. Tests of another
+  category or construction make their own. The touring tire is the tests' (`testdata/parts`).
 - **What's made for a chassis** is in a folder of its name (`vireo/brake/rear-drum.ron`)
   and goes on the chassis' own mounts, declared in `interfaces/vireo.ron`. The chassis
   (`vireo/chassis.ron`, stating its id `vireo`) and its trims (`vireo/trim/1-6.ron`, stating
