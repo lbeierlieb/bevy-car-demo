@@ -785,7 +785,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   its own: the hatch's made for its weight would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
     on its modified knuckles, coilovers on camber and caster plates
-    (at the factory's caster) with its own camber (the trim's `settings`: the front's past the kit's, so the loaded outside front, which the caster leans out
+    (at the factory's caster) with its own camber (the trim's `settings`: the front's past the chassis' own, so the loaded outside front, which the caster leans out
     at opposite lock, stands about upright 40° into a drift), bucket seats, the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed
     last, after the automatics, so the others keep their places.
