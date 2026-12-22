@@ -867,6 +867,17 @@ fn samples() -> Vec<Sample> {
         },
     );
     down("Done", ToClient::Done { id: 99 });
+    down(
+        "Tried",
+        ToClient::Tried {
+            id: 7,
+            why: Some("The cylinder head hits the left strut tower by 2 cm".into()),
+            hits: vec![crate::geometry::Collision {
+                says: "The cylinder head hits the left strut tower by 2 cm".into(),
+                solids: Vec::new(),
+            }],
+        },
+    );
     {
         use crate::geometry::{Collision, Fit, Pose, Solid};
         let turned = Pose::new(Vec3::new(0.1, 0.5, -1.2), Vec3::NEG_X, Vec3::Y).unwrap();
@@ -1088,6 +1099,16 @@ fn samples() -> Vec<Sample> {
             }),
         );
     }
+    data(
+        "ToServer.Try",
+        Message::Up(ToServer::Try {
+            id: 7,
+            works: vec![Work::Rebore {
+                at: vec![4],
+                size: 1,
+            }],
+        }),
+    );
     data(
         "ToClient.Looks",
         Message::Down(ToClient::Looks {

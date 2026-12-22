@@ -556,10 +556,15 @@ Engines and parts:
   way (step 5.6), clutches inside their bellhousing but for the diameter.
 - A clutch and a flywheel weigh nothing of their own in a whole car (the engine's mass has them), and a
   flywheel's inertia is with its crankshaft's.
+- A part that didn't fit the car already goes back where it was only until the player leaves the game:
+  which misfits a car has had is in memory (`Fitting::known`).
+- The fitting dialogs' sets (a brake, a clutch, an engine's crank) don't say what they cost, only the
+  part alone does: all is free now.
 - An engine drawn in a car isn't squeezed under a low bonnet any more: how high each bay lets one
   be is still the bay's own `height` for `Chassis::fit_in`, beside the geometry; the two could be one.
-- The shop's window doesn't say before asking that a part will hit something: the server could try
-  the works a dialog shows.
+- A dialog that fits a part with what goes with it (a brake, an engine on its mounts, a coilover with
+  its springs, a clutch) says what the part alone would hit, not what the set would: that's refused
+  when it's asked for (`Connection::try_out` tries one thing at a time).
 - Engine mounts for engine families the factory doesn't put in a car (swap mounts): back as
   mount kits, one at a time, in step 6 of `docs/parts.md`. The old ones, a file for each family
   that fits each bay, are the tests' (`src/catalogue/testdata/parts/<car>/engine-mounts/`);

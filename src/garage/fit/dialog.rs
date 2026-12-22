@@ -10,7 +10,7 @@ use super::*;
 pub(super) fn ware_screen(
     ui: &mut egui::Ui,
     fitter: &mut Fitter,
-    bench: &Bench,
+    bench: &mut Bench,
     ware: &Supply,
     from: Option<&Path>,
     asks: &mut Option<Vec<Work>>,
@@ -452,6 +452,14 @@ pub(super) fn ware_screen(
         }
     }
     price_row(ui, bench, &works);
+    // What the server says would be in what's way. (Why else it would refuse it, the dialog says.)
+    if !loose(path)
+        && let Some((Some(why), hits)) = bench.connection.try_out(&works)
+        && !hits.is_empty()
+    {
+        kit::warning(ui, &format!("It won't go on alone: {why}."));
+        fitter.would.clone_from(hits);
+    }
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
         *asks = Some(works);
     }

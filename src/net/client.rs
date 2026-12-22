@@ -544,6 +544,9 @@ pub struct Connection {
     /// Which of our car's parts are in each other's way, and what would have been, had what we
     /// last asked been done.
     pub fit: crate::geometry::Fit,
+    next_trial: u32,
+    /// What was last tried out (`try_out`).
+    trial: Option<Trial>,
     /// What the shop that trades we're at has, as the server last said.
     pub stock: Option<crate::trade::Stock>,
     /// The offers at the marketplace, as the server last said.
@@ -604,6 +607,16 @@ struct Report {
     late_count: usize,
 }
 
+/// What the server says to works tried out: why it would refuse them, what would hit what.
+pub type Tried = (Option<String>, Vec<crate::geometry::Collision>);
+
+/// Works tried out at a shop, and what came of it once it's known.
+struct Trial {
+    id: u32,
+    works: Vec<crate::fitting::Work>,
+    answer: Option<Tried>,
+}
+
 impl Connection {
     /// A new request's number, waiting for its answer.
     fn request(&mut self) -> u32 {
@@ -619,9 +632,38 @@ impl Connection {
         if works.is_empty() {
             return;
         }
+        // (Another car then: what was tried on this one is worth nothing.)
+        self.trial = None;
         self.ask_settings();
         let id = self.request();
         self.say(&ToServer::Work { id, works });
+    }
+
+    /// What the server would say to `works` on our car at the shop it's at, nothing done: why it
+    /// would refuse them, if it would, and what would hit what. None until it has answered; it's
+    /// asked one thing at a time, so what a dialog shows may change while an answer is on its way.
+    pub fn try_out(&mut self, works: &[crate::fitting::Work]) -> Option<&Tried> {
+        let same = |trial: &Trial| trial.works == works;
+        let busy = (self.trial.as_ref()).is_some_and(|trial| trial.answer.is_none());
+        if !self.trial.as_ref().is_some_and(same) && !busy && !self.waiting() {
+            let id = self.next_trial;
+            self.next_trial = id.wrapping_add(1);
+            let works = works.to_vec();
+            self.say(&ToServer::Try {
+                id,
+                works: works.clone(),
+            });
+            self.trial = Some(Trial {
+                id,
+                works,
+                answer: None,
+            });
+        }
+        self.trial
+            .as_ref()
+            .filter(|trial| same(trial))?
+            .answer
+            .as_ref()
     }
 
     /// Asks the server for settings of our car (`works`: knobs, paint, the tune) that a
@@ -791,6 +833,8 @@ impl Connection {
             owned: OwnedView::default(),
             refused: None,
             fit: Default::default(),
+            trial: None,
+            next_trial: 0,
             stock: None,
             market: None,
             tunes: Vec::new(),
@@ -1414,9 +1458,18 @@ fn receive(
             }
             ToClient::Owned { owned, why } => {
                 connection.owned = *owned;
+                // (What was brought may be another part now.)
+                connection.trial = None;
                 connection.refused = why.map(|why| (why, now));
             }
             ToClient::Fit(fit) => connection.fit = *fit,
+            ToClient::Tried { id, why, hits } => {
+                if let Some(trial) = &mut connection.trial
+                    && trial.id == id
+                {
+                    trial.answer = Some((why, hits));
+                }
+            }
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
             ToClient::Tunes(tunes) => connection.tunes = tunes,

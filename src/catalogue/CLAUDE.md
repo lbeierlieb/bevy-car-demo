@@ -303,7 +303,7 @@ The game is about tuning every aspect of a car.
   `Item::wear_of`/`set_wear`. Pistons carry both piston wear and scuffing (user's
   decision). Scuffing and a tire's popped cords never come from mileage. The server
   puts a car's live damage on its parts and reads it back around every shop's work
-  (`Condition::put_on`, `of_parts`, `stash::try_work`), so a part taken off keeps its
+  (`Condition::put_on`, `of_parts`, `stash::worked_out`), so a part taken off keeps its
   wear.
 - **How worn, for people** is one wording everywhere (shops, dealers, trunks):
   `trade::wear_note` (counting what's fitted inside, so an engine with failed pistons

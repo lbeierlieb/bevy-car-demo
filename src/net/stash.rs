@@ -357,12 +357,16 @@ pub fn work(
     peer.tell(&ToClient::Done { id });
 }
 
+/// How many cars' misfits are kept for a player.
+const KEPT: usize = 4;
+
 /// How the parts of a player's car fit it: worked out once for each change of the car, and what
 /// the player was told of it last.
 #[derive(Default)]
 pub struct Fitting {
-    /// What the car was built of and set to (`fit::key`), and what hits what in it.
-    found: Option<(u64, Vec<Hit>)>,
+    /// What hits what in the last few cars asked about (the one there is, those a dialog tries), by
+    /// what they're built of and set to (`fit::key`), the latest last.
+    found: Vec<(u64, Vec<Hit>)>,
     /// What hit what in the car since it's this one, each as deep as it was at the most: a part
     /// that didn't fit may go back where it was.
     known: Vec<Hit>,
@@ -379,10 +383,15 @@ impl Fitting {
     /// What hits what in `car`.
     fn of(&mut self, catalogue: &Shared, car: &Item) -> &[Hit] {
         let key = fit::key(catalogue, car);
-        if self.found.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.found = Some((key, fit::check(catalogue, car)));
+        let found = match self.found.iter().position(|(of, _)| *of == key) {
+            Some(at) => self.found.remove(at),
+            None => (key, fit::check(catalogue, car)),
+        };
+        if self.found.len() >= KEPT {
+            self.found.remove(0);
         }
-        self.found.as_ref().map_or(&[], |(_, hits)| hits)
+        self.found.push(found);
+        &self.found[self.found.len() - 1].1
     }
 }
 
@@ -423,6 +432,30 @@ impl From<&str> for Refusal {
     }
 }
 
+/// Tells `peer` what would come of `works` at the shop their car is at (their trial `id`): why
+/// they'd be refused, and what would hit what.
+pub fn try_out(peer: &mut Peer, id: u32, works: &[Work], shops: &[Shop], catalogue: &Shared) {
+    let refused = worked_out(peer, works, shops, catalogue).err();
+    let (why, hits) = refused.map_or((None, Vec::new()), |Refusal { why, misfits }| {
+        (Some(why), misfits.iter().map(Hit::collision).collect())
+    });
+    peer.tell(&ToClient::Tried { id, why, hits });
+}
+
+/// What comes of works, before any of it is so.
+struct Worked<'s> {
+    shop: &'s Shop,
+    done: crate::fitting::Done,
+    /// What the player has to pay for them (cents).
+    price: i64,
+    /// Where parts bought to be shipped go (`shipping`).
+    shipped: Vec<(Option<&'s str>, Item)>,
+    /// How the car is that they're done on, if it's not one still being built.
+    condition: Option<Condition>,
+    /// Nothing's any different.
+    same: bool,
+}
+
 /// The works done (what the player should hear about it, if anything: parts thrown away; and what
 /// they have to pay), or why not.
 fn try_work(
@@ -432,47 +465,15 @@ fn try_work(
     catalogue: &Shared,
     baked: &mut BakedMaps,
 ) -> Result<(Option<String>, i64), Refusal> {
-    let here = peer.at_shop().filter(|&i| i < shops.len());
-    let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
-    let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
-    if peer.shadow.lent() {
-        return Err("Not while you drive a lent car".into());
-    }
-    // The parts as worn as the car is now (unless the car driven is still the one before
-    // a change whose maps are baking: then the parts are as they went in).
-    let condition = (peer.shadow.kept())
-        .filter(|_| !peer.shadow.pending())
-        .map(|(_, car)| Condition::of(car));
-    if let Some(condition) = &condition {
-        condition.put_on(catalogue, &mut spec.car);
-    }
-    let mut bench = Bench::new(catalogue, shop, &spec, peer.owned.held_at(&shop.name));
-    for work in works {
-        bench.work(work)?;
-    }
-    let done = bench.finish()?;
-    let price = crate::fitting::price(catalogue, &shop.kind, works);
-    if price > peer.money {
-        let (costs, has) = (euros(price), euros(peer.money));
-        return Err(format!("That costs {costs}, and there's {has} in your wallet").into());
-    }
-    // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change
-    // of the catalogue can do that to a car.)
-    // (Settings that move the wheels count: `fit::key`.)
-    if fit::key(catalogue, &done.spec.car) != fit::key(catalogue, &spec.car) {
-        let fitting = &mut peer.fitting;
-        let had = fitting.of(catalogue, &spec.car).to_vec();
-        fit::remember(&mut fitting.known, had);
-        let after = fit::check(catalogue, &done.spec.car);
-        let misfits = fit::new_hits(&fitting.known, &after);
-        if let Some(why) = fit::line(&misfits) {
-            return Err(Refusal { why, misfits });
-        }
-        // (Worked out once: a slider dragged asks many times over.)
-        peer.fitting.found = Some((fit::key(catalogue, &done.spec.car), after));
-    }
-    let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
-    if done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty() {
+    let Worked {
+        shop,
+        done,
+        price,
+        shipped,
+        condition,
+        same,
+    } = worked_out(peer, works, shops, catalogue)?;
+    if same {
         return Ok((None, 0));
     }
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
@@ -510,6 +511,67 @@ fn try_work(
         );
     }
     Ok(((!said.is_empty()).then(|| said.join(". ")), price))
+}
+
+/// What comes of `works` on `peer`'s car at the shop it's at, or why they aren't done.
+fn worked_out<'s>(
+    peer: &mut Peer,
+    works: &[Work],
+    shops: &'s [Shop],
+    catalogue: &Shared,
+) -> Result<Worked<'s>, Refusal> {
+    let here = peer.at_shop().filter(|&i| i < shops.len());
+    let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
+    let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
+    if peer.shadow.lent() {
+        return Err("Not while you drive a lent car".into());
+    }
+    // The parts as worn as the car is now (unless the car driven is still the one before
+    // a change whose maps are baking: then the parts are as they went in).
+    let condition = (peer.shadow.kept())
+        .filter(|_| !peer.shadow.pending())
+        .map(|(_, car)| Condition::of(car));
+    if let Some(condition) = &condition {
+        condition.put_on(catalogue, &mut spec.car);
+    }
+    let mut bench = Bench::new(catalogue, shop, &spec, peer.owned.held_at(&shop.name));
+    for work in works {
+        bench.work(work)?;
+    }
+    let done = bench.finish()?;
+    let price = crate::fitting::price(catalogue, &shop.kind, works);
+    if price > peer.money {
+        let (costs, has) = (euros(price), euros(peer.money));
+        return Err(format!("That costs {costs}, and there's {has} in your wallet").into());
+    }
+    // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change
+    // of the catalogue can do that to a car.)
+    // (Settings that move the wheels count: `fit::key`.)
+    if fit::key(catalogue, &done.spec.car) != fit::key(catalogue, &spec.car) {
+        let fitting = &mut peer.fitting;
+        let had = fitting.of(catalogue, &spec.car).to_vec();
+        fit::remember(&mut fitting.known, had);
+        let misfits = {
+            let known = std::mem::take(&mut fitting.known);
+            let misfits = fit::new_hits(&known, fitting.of(catalogue, &done.spec.car));
+            fitting.known = known;
+            misfits
+        };
+        if let Some(why) = fit::line(&misfits) {
+            return Err(Refusal { why, misfits });
+        }
+    }
+    let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
+    let same =
+        done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty();
+    Ok(Worked {
+        shop,
+        done,
+        price,
+        shipped,
+        condition,
+        same,
+    })
 }
 
 /// Where parts bought to be shipped (`Dest::Ship`, from the shop `here`) go: `None` the

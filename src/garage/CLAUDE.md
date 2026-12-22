@@ -206,8 +206,11 @@ out).
     named at the top of the window (what was just refused over the list, `Panel::notice`, however far
     down that's scrolled) and drawn in red on the car on the lift, whose lids come off
     meanwhile (`bay::show_misfits`, `geometry::view`): what the server just refused for it (until
-    the next thing asked), and what doesn't fit already. The game can't say so before asking: it
-    has no geometry.
+    the next thing asked), what doesn't fit already, and what the part in the dialog would hit
+    (`Fitter::would`). The game has no geometry, so for the last it asks the server to try the
+    dialog's works without doing them (`Connection::try_out`, `ToServer::Try`, `stash::try_out`: the
+    same rules as the works', `worked_out`). One thing is tried at a time, so a dialog may try only
+    one a frame (two would push each other out forever): the part alone, not its sets.
 - **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
   (user's decision: runs wear the engine and burn fuel, and that's the server's).
   - A run is asked for (`Connection::ask_run`, `ToServer::Dyno`), and the server steps

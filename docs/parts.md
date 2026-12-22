@@ -61,7 +61,9 @@ with options:
    4. drivetrain and engine mounting (built: "Drivetrains made of parts" in
       `src/catalogue/CLAUDE.md`, "The drive" in `src/geometry/CLAUDE.md`; every factory car weighs and
       drives as before to the bit);
-   5. shops as data, with the generic blocks;
+   5. shops as data, with the generic blocks (built: "Kinds of shop" and "The shops" in
+      `src/garage/CLAUDE.md`; the shops do what they did, and every factory car drives as before to
+      the bit);
    6. exhaust, its missing parts and the fabrication shop;
    7. cooling and the fuel system;
    8. intake and its missing parts;
@@ -515,10 +517,11 @@ are. A test that would need a looser bound or another scenario is a question for
   parts where the lengths don't match. It fits what it makes.
 - **Tuning shops** only sell, as now. **The engine shop** keeps the engine's insides;
   headers are fitted at a workshop.
-- **Parts-fitting shops are data from the server** (the dyno, pumps and paint shop stay
-  code for now): scene, trades, views and prices.
+- **Parts-fitting shops are data from the server** (built: `catalogue/shops/`; the dyno, pumps,
+  alignment and paint shops stay code for now): scene, trades, views and prices.
   - They're put together from generic blocks in the game: zoom to the selected part,
-    collisions in red, a route view, the parts list, a fabrication form.
+    collisions in red, a route view, the parts list, the fitting dialog (built), and a fabrication
+    form (step 5.6: a `shops::Job` and a `Screen` of its own).
   - No scripting for now. Scripts could come later, on top of the same blocks.
 
 ## The catalogue viewer

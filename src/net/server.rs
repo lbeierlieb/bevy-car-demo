@@ -1049,6 +1049,9 @@ fn receive(
                         accounts,
                     );
                 }
+                ToServer::Try { id, works } => {
+                    super::stash::try_out(&mut peer, id, &works, &server.shops, &catalogue.0);
+                }
                 ToServer::BakeFor { parts } => {
                     super::trials::ask(&mut peer, &parts, &baked, &mut trials);
                 }

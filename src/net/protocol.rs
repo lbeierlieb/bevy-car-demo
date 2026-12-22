@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 266;
+pub const PROTOCOL: u32 = 267;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -107,6 +107,9 @@ pub enum ToServer {
     /// none; answered with the car (`YourCar`), what we own and why it wasn't done, if it
     /// wasn't (`Owned`), then `Done`.
     Work { id: u32, works: Vec<Work> },
+    /// What would come of such works on our car, nothing done (a shop's dialog asks before we do):
+    /// answered with `Tried`.
+    Try { id: u32, works: Vec<Work> },
     /// A car from the car dealer we're at: the catalogue's trim `trim`; the car we drove
     /// goes into the garage, or is traded in (gone, with what's in its trunk).
     Buy { trim: u16, trade_in: bool },
@@ -313,6 +316,13 @@ pub enum ToClient {
     /// refused for it (`Work`), as solids to draw: after joining if any are, and whenever that
     /// changes (`geometry::fit`).
     Fit(Box<crate::geometry::Fit>),
+    /// Why the works of the trial `id` (`ToServer::Try`) wouldn't be done, if they wouldn't, and what
+    /// would be in what's way.
+    Tried {
+        id: u32,
+        why: Option<String>,
+        hits: Vec<crate::geometry::Collision>,
+    },
     /// What the shop that trades we're at has, after we asked (`ToServer::Trade`).
     Stock(Box<Stock>),
     /// We have no car (come back without one): our game drops it and puts us in the hall
@@ -549,6 +559,7 @@ tagged!(ToServer {
     27 => LaptopTune(ecu),
     28 => Travel { to },
     29 => TripReady,
+    30 => Try { id, works: crate::fitting::read_works },
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -597,6 +608,7 @@ tagged!(ToClient {
     47 => TravelRefused(why),
     48 => Weather(told),
     49 => Fit(fit),
+    50 => Tried { id, why, hits },
 });
 
 fields!(NameTag { name, color });

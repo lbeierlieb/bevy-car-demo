@@ -115,6 +115,50 @@ fn a_shop_refuses_what_hits_something_and_says_what() {
     );
 }
 
+/// What the server says to works tried out, nothing done.
+fn try_out(server: &mut App, anna: &mut App, works: &[Work]) -> (Option<String>, usize) {
+    let ask = |anna: &mut App| {
+        let mut connection = anna.world_mut().resource_mut::<Connection>();
+        let answer = connection.try_out(works);
+        answer.map(|(why, hits)| (why.clone(), hits.len()))
+    };
+    assert_eq!(ask(anna), None);
+    run(&mut [server, anna], 30);
+    ask(anna).expect("an answer")
+}
+
+/// What a dialog shows is tried out before it's asked for: the server says what would hit what, and
+/// nothing is done. Something done, it's asked again.
+#[test]
+fn a_part_is_tried_before_its_asked_for() {
+    let catalogue = with_a_beam(0.715);
+    let (mut server, mut anna) = at_a_workshop(catalogue.clone());
+    let tree = car(&mut anna).setup.car.clone();
+    let at = path_of(&catalogue, &tree, Kind::EngineMounts).unwrap();
+    let mut engine = swap(&tree, &catalogue, "engine.k24", Kind::LongBlock);
+    if let Work::Fit { slots, .. } = &mut engine {
+        *slots = vec![[at.as_slice(), &[0]].concat()];
+    }
+    let mounts = swap(
+        &tree,
+        &catalogue,
+        "vireo.engine-mounts.k-series",
+        Kind::EngineMounts,
+    );
+    let (why, hits) = try_out(&mut server, &mut anna, &[mounts, engine]);
+    let why = why.expect("why not");
+    assert!(why.contains("hits the test beam by "), "{why}");
+    assert_eq!(hits, 1);
+    let clutch = [swap(&tree, &catalogue, "clutch.b-series", Kind::Clutch)];
+    assert_eq!(try_out(&mut server, &mut anna, &clutch), (None, 0));
+    // Nothing was done, refused or shown on the car.
+    assert_eq!(car(&mut anna).setup.car, tree);
+    assert_eq!(connection_of(&anna).fit, Default::default());
+    assert_eq!(connection_of(&anna).refused, None);
+    ask(&mut server, &mut anna, clutch.to_vec());
+    assert_eq!(try_out(&mut server, &mut anna, &clutch), (None, 0));
+}
+
 /// A car that doesn't fit any more (a change of the catalogue: here a beam its engine is in)
 /// loads and drives, its game is told what hits what, and works that have nothing to do with that
 /// are done. Another engine that hits it is new, and refused.

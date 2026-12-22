@@ -103,8 +103,8 @@ takes, as simple solids. What a car is like to drive never depends on it.
   is the room something needs; an engine and what's bolted to it move together and need none
   between them. Only the worst of the shapes with the same two names counts. Parts without a
   geometry (most still: `docs/parts.md`, step 5) aren't checked.
-- **Where it's asked**: `net::stash::try_work`, once for each change of what the car is built of
-  (`Fitting`; and of the settings that move something, the camber and the perches: `fit::key`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
+- **Where it's asked**: `net::stash::worked_out`, for works asked for and for those a dialog tries,
+  once for each change of what the car is built of (`Fitting` keeps the last few; and of the settings that move something, the camber and the perches: `fit::key`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
   has no geometry, and a car that doesn't fit after a change of the catalogue must load and drive
   (user's decision). **Only new misfits are refused** (`fit::new_hits`): a pair of parts that
   hit before, no deeper now, stays. Another part in the same place is new. Before is ever since the

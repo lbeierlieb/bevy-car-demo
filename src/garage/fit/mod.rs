@@ -119,6 +119,8 @@ pub struct Fitter {
     pub at: Option<Path>,
     /// The springs that go on with a damper (`spring_set`), for these works on this car.
     springs: Option<(Vec<Work>, Item, SpringSet)>,
+    /// What would hit what if the part in the dialog were fitted, as the server says.
+    pub would: Vec<crate::geometry::Collision>,
     /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
     open: std::collections::HashMap<Path, bool>,
 }
@@ -149,6 +151,7 @@ impl Default for Fitter {
             dest: None,
             at: None,
             springs: None,
+            would: Vec::new(),
             open: std::collections::HashMap::new(),
         }
     }
@@ -449,7 +452,7 @@ fn axle_of(catalogue: &Catalogue, car: &Item, path: &[u8]) -> usize {
 }
 
 /// The window's contents (in the shop's panel).
-pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
+pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, mut bench: Bench) {
     if fitter.screens.is_empty() {
         fitter.screens.push(Screen::Slot(Vec::new()));
     }
@@ -471,6 +474,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
         Screen::Ware(..) => fitter.at.take(),
         _ => None,
     };
+    fitter.would.clear();
     let mut ask = None;
     let mut asks = None;
     let mut go = None;
@@ -478,7 +482,9 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
         Screen::Slot(path) if path.is_empty() => car_screen(ui, fitter, &bench, &mut ask, &mut go),
         Screen::Slot(path) => slot_screen(ui, &bench, path, &mut ask, &mut asks, &mut go),
         Screen::Parts => parts_screen(ui, fitter, &bench, &mut go),
-        Screen::Ware(ware, from) => ware_screen(ui, fitter, &bench, ware, from.as_ref(), &mut asks),
+        Screen::Ware(ware, from) => {
+            ware_screen(ui, fitter, &mut bench, ware, from.as_ref(), &mut asks);
+        }
         Screen::NewWheel(path) => new_wheel_screen(ui, fitter, &bench, path, &mut ask),
         Screen::MakeWheel => make_wheel_screen(ui, fitter, &bench, &mut ask),
         Screen::Loose(path) => loose_screen(ui, &bench, path, &mut go),

@@ -993,7 +993,9 @@ fn show(
         return;
     };
     let (mut looks, motion) = looks_on_lift(car);
-    if connection.is_some_and(|connection| connection.fit != Fit::default()) {
+    if connection.is_some_and(|connection| connection.fit != Fit::default())
+        || !bay.fitter.would.is_empty()
+    {
         looks.car = view::opened(&looks.build.catalogue, &looks.car);
     } else if let Some(at) = &bay.fitter.at {
         looks.car = spot::uncovered(&looks.build.catalogue, &looks.car, at);
@@ -1088,7 +1090,8 @@ fn show_misfits(
     shown: Query<Entity, With<Misfits>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
-    let fit = connection.map_or_else(Fit::default, |connection| connection.fit.clone());
+    let mut fit = connection.map_or_else(Fit::default, |connection| connection.fit.clone());
+    fit.refused.extend(bay.fitter.would.iter().cloned());
     if bay.misfits_for == fit {
         return;
     }
