@@ -104,6 +104,9 @@ Chassis(
             tunnel: Kit,
             gearbox: "gearbox.k-5-speed-long-transverse",
             clutch: "clutch.k-series-225",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (-0.180, -0.418, 0.320),
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

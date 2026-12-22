@@ -6,6 +6,7 @@ EngineMounts(
     interfaces: ["skerry.engine-mounts"],
     data: (
         family: "d-series",
+        gearbox: 2000.0, // mm
         // As low as the floor lets it: the engine cover is close.
         moved: (0.0, 0.0, -0.022), // m: back, right, up
     ),

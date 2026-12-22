@@ -9,13 +9,22 @@ Gearbox(
         bellhousing: "K-series",
         // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
         clutch: (splines: "24-spline 26 mm input shaft", room: 230.0),
+        // Its case (mm): the bellhousing long and across, all of it from the engine, its
+        // differential's middle and the flange of its prop shaft away from the engine, up and
+        // across from the crankshaft.
+        case: (
+            bell: (130.0, 330.0),
+            long: 360.0,
+            axle: (130.0, -60.0, -160.0),
+            prop: (-58.0, -60.0, -240.0),
+        ),
         gears: [3.53, 2.04, 1.39, 1.03, 0.78],
         reverse: 3.58,
         final_drive: 4.76,
         torque: 290.0,
         shift_time: 0.26,
         engage_time: 0.16,
-        drive_shafts: "K-series drive shaft splines",
+        drive_shafts: "K-series AWD drive shaft splines",
         differential: (goes: "K-series differential", stock: "differential.k-series.open"),
         prop_shaft: "K-series transfer flange",
         centre: (goes: "K-series centre coupling", stock: "centre.k-series"),

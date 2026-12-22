@@ -137,6 +137,13 @@ enum PartKind {
     /// which doesn't (`rims`).
     Rotor,
     Caliper,
+    /// A drive shaft and its two joints, which turn with the wheel (`geometry::shafts`).
+    Shaft,
+    InnerJoint,
+    OuterJoint,
+    /// A live axle's axle drive, and the prop shaft to it (at the left corner).
+    AxleDrive,
+    PropShaft,
     /// The two links of an A-arm: (upper arm?, front link?); a trailing arm's, side by side.
     ArmLink {
         upper: bool,
@@ -184,8 +191,29 @@ struct SmallParts {
     mounts: bool,
     /// Each corner's disc and caliper, each if there.
     brakes: [[Option<Brake>; 2]; 4],
+    /// Each corner's drive shaft, if there's one that turns; a live axle's axle drive and prop shaft.
+    shafts: [Option<Shaft>; 4],
+    live: Option<LiveDrive>,
     /// Whether they're there.
     spawned: bool,
+}
+
+/// A drive shaft to draw: where its inner joint is (in the chassis' frame), how thick it is, and how
+/// wide and long its joints are (m).
+#[derive(Clone, Copy)]
+struct Shaft {
+    inner: Vec3,
+    thick: f32,
+    joints: [f32; 2],
+}
+
+/// A live axle's axle drive: its mesh about the axle's middle, how far ahead of that its pinion's
+/// flange is, and the prop shaft's end at the gearbox (in the chassis' frame) and thickness (m).
+#[derive(Clone)]
+struct LiveDrive {
+    mesh: Handle<Mesh>,
+    nose: f32,
+    prop: Option<(Vec3, f32)>,
 }
 
 /// A corner's spring and damper to draw: what they are, their meshes (a coil's, half a leaf
@@ -296,12 +324,15 @@ struct Shared {
     bar: Handle<Mesh>,
     /// A rod a metre long and wide, for what's round and straight (`bar`).
     rod: Handle<Mesh>,
+    /// A drive shaft's joint, as long and wide, with corners to see it turn by.
+    joint: Handle<Mesh>,
     /// Each coil and each damper's body by its catalogue, part and size.
     springs: HashMap<(u64, usize, usize), Handle<Mesh>>,
     /// Each rim by its catalogue, design and size, bare or not, and each tire by its size, whole and popped.
     rims: HashMap<(u64, usize, Rim, bool), Handle<Mesh>>,
     tires: HashMap<TireSize, [Handle<Mesh>; 2]>,
-    /// Each brake disc and caliper by its catalogue and part, a caliper with its pads or without.
+    /// Each brake disc and caliper by its catalogue and part, a caliper with its pads or without; a
+    /// live axle's axle drive.
     brakes: HashMap<(u64, usize, bool), Handle<Mesh>>,
     /// Each body with what's under it, one mesh (they share the material and the place):
     /// by catalogue, chassis, `Dress::key` (none before the game has the model) and the
@@ -454,16 +485,24 @@ impl Materials {
                 | PartKind::Caliper
                 | PartKind::Damper
                 | PartKind::Coil
-                | PartKind::Leaf { .. },
+                | PartKind::Leaf { .. }
+                | PartKind::AxleDrive,
             ) => &self.rim,
             Some(PartKind::Disc | PartKind::Rod) => &self.alloy,
-            Some(PartKind::Spoke(_) | PartKind::TopMount) => &self.dark,
+            Some(
+                PartKind::Spoke(_)
+                | PartKind::TopMount
+                | PartKind::InnerJoint
+                | PartKind::OuterJoint,
+            ) => &self.dark,
             Some(
                 PartKind::Upright
                 | PartKind::Seat
                 | PartKind::Beam
                 | PartKind::Bar
                 | PartKind::Lever
+                | PartKind::Shaft
+                | PartKind::PropShaft
                 | PartKind::ArmLink { .. },
             ) => &self.metal,
         }
@@ -499,6 +538,13 @@ fn add_car_meshes(
         shared.wheel = meshes.add(wheel_mesh());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
         shared.rod = meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10).build());
+    }
+    if shared.joint == Handle::default() {
+        let joint = Cylinder::new(0.5, 1.0).mesh().resolution(6).build();
+        let flat = joint
+            .with_duplicated_vertices()
+            .with_computed_flat_normals();
+        shared.joint = meshes.add(flat);
     }
     let fogged = || EndsInFog::with(graphics.as_deref());
     // Ours first, then the others nearest the camera first.
@@ -545,7 +591,9 @@ fn add_car_meshes(
                 });
                 let (shell, drawn) = {
                     let _span = crate::profile_span!("car meshes: a body");
-                    build.chassis().body.shell(&dress, under)
+                    let holes =
+                        crate::mechanicals::openings(&build.catalogue, build.chassis(), &looks.car);
+                    build.chassis().body.shell(&dress, &holes, under)
                 };
                 let key = (
                     shell_key.0,
@@ -687,6 +735,11 @@ fn add_car_meshes(
             let bar = bar.roll_bar(&build.catalogue)?;
             Some((bar.run, f32::from(bar.diameter) / 1000.0))
         });
+        let (shafts, live) = drive_looks(looks, build, |def, made| {
+            (shared.brakes.entry((key.0, def, false)))
+                .or_insert_with(|| meshes.add(made()))
+                .clone()
+        });
         let m = shared.materials(&mut materials, Finish::of(ghost, None, 0.0));
         let _span = crate::profile_span!("car meshes: spawned");
         // Dressed as it should be by `refinish`; the small parts come when it's near
@@ -701,6 +754,8 @@ fn add_car_meshes(
                     bars,
                     mounts,
                     brakes,
+                    shafts,
+                    live,
                     spawned: false,
                 },
             ))
@@ -813,10 +868,11 @@ fn near_parts(
         } else if !small.spawned && near(PARTS_AHEAD) {
             small.spawned = true;
             // (A car drawn this frame has no finish yet: `refinish` dresses them all.)
-            let rod = shared.rod.clone();
+            let (rod, joint) = (shared.rod.clone(), shared.joint.clone());
             let m = shared.materials(&mut materials, finish.copied().unwrap_or_default());
             let linkages = looks.axles.map(|axle| axle.geometry.linkage);
             let (bars, mounts) = (small.bars, small.mounts);
+            let (shafts, live) = (small.shafts, small.live.clone());
             let (springs, brakes) = (small.springs.clone(), small.brakes.clone());
             commands.entity(entity).with_children(|parent| {
                 for (corner, (spring, brake)) in springs.into_iter().zip(brakes).enumerate() {
@@ -872,6 +928,17 @@ fn near_parts(
                     let held = spring.damper.is_some() || coil;
                     if held && (mounts || corner >= 2) {
                         part(PartKind::TopMount, &rod);
+                    }
+                    if shafts[corner].is_some() {
+                        part(PartKind::Shaft, &rod);
+                        part(PartKind::InnerJoint, &joint);
+                        part(PartKind::OuterJoint, &joint);
+                    }
+                    if let Some(live) = live.as_ref().filter(|_| corner == 2) {
+                        part(PartKind::AxleDrive, &live.mesh);
+                        if live.prop.is_some() {
+                            part(PartKind::PropShaft, &rod);
+                        }
                     }
                     if bars[corner / 2].is_some() {
                         part(PartKind::Lever, &rod);
@@ -1216,6 +1283,47 @@ fn pose_parts(
                     ..default()
                 }
             }
+            PartKind::Shaft | PartKind::InnerJoint | PartKind::OuterJoint => {
+                let Some(shaft) = small.and_then(|small| small.shafts[corner]) else {
+                    continue;
+                };
+                let out = sprung.map_or(0.0, |made| made.out);
+                let outer = crate::geometry::shafts::outer_joint(&pose, side, out);
+                let [across, long] = shaft.joints;
+                // (Its length along the output's or the hub's axis, turning with the wheel.)
+                let joint = |at: Vec3, on: Quat| Transform {
+                    translation: at,
+                    rotation: on
+                        * Quat::from_rotation_x(-wheel_motion.spin)
+                        * Quat::from_rotation_z(-FRAC_PI_2),
+                    scale: Vec3::new(across, long, across),
+                };
+                match part.kind {
+                    PartKind::Shaft => bar(shaft.inner, outer, shaft.thick),
+                    PartKind::InnerJoint => joint(shaft.inner, Quat::IDENTITY),
+                    _ => joint(outer, pose.upright),
+                }
+            }
+            PartKind::AxleDrive | PartKind::PropShaft => {
+                let Some(live) = small.and_then(|small| small.live.as_ref()) else {
+                    continue;
+                };
+                let [left, right] =
+                    [2, 3].map(|n| looks.corner_pose(n, &motion.wheels).wheel_center);
+                let along = (right - left).normalize_or(Vec3::X);
+                let rotation = Quat::from_rotation_arc(Vec3::X, along);
+                let middle = (left + right) / 2.0;
+                match (part.kind, live.prop) {
+                    (PartKind::PropShaft, Some((from, thick))) => {
+                        bar(from, middle + rotation * Vec3::NEG_Z * live.nose, thick)
+                    }
+                    _ => Transform {
+                        translation: middle,
+                        rotation,
+                        ..default()
+                    },
+                }
+            }
             // (A rig's.)
             PartKind::Disc | PartKind::Spoke(_) => continue,
             // (A strut's is clamped to it, and goes on up.)
@@ -1270,6 +1378,69 @@ fn pose_parts(
             }
         });
     }
+}
+
+/// The drive shafts of a car's corners to draw, where their ends go into what turns them, and a live
+/// axle's axle drive (`mechanicals` draws the others').
+fn drive_looks(
+    looks: &Looks,
+    build: &crate::chassis::CarBuild,
+    mesh: impl FnOnce(usize, &dyn Fn() -> Mesh) -> Handle<Mesh>,
+) -> ([Option<Shaft>; 4], Option<LiveDrive>) {
+    use crate::geometry::shafts::{axle_drive, drive, in_the_axle, inner_joint, prop_joints};
+    use crate::items::{Does, Kind};
+    let (catalogue, car) = (&build.catalogue, &looks.car);
+    let runs = drive(catalogue, build.chassis(), car);
+    let fitted = crate::items::shafts(catalogue, car);
+    let misfits = crate::items::shaft_misfits(catalogue, car);
+    let does = |n: usize| {
+        let item = fitted[n].filter(|_| misfits[n].is_none())?;
+        Some(&item.def(catalogue).does)
+    };
+    let live = [0, 1].map(|axle| in_the_axle(looks.axles[axle].geometry.linkage));
+    let shafts = std::array::from_fn(|n| {
+        let axle = n / 2;
+        let Some(Does::DriveShafts(made)) = does(axle).filter(|_| !live[axle]) else {
+            return None;
+        };
+        let side = if n % 2 == 0 { -1.0 } else { 1.0 };
+        Some(Shaft {
+            inner: inner_joint(runs.sides[axle]?[n % 2], side) + looks.body_offset,
+            thick: made.diameter / 1000.0,
+            joints: made.joints.map(|mm| mm / 1000.0),
+        })
+    });
+    let subframe = car.fitted(catalogue, Kind::RearSubframe).next();
+    let made = subframe.and_then(|subframe| subframe.fitted(catalogue, Kind::AxleDrive).next());
+    let made = made
+        .filter(|_| live[1])
+        .and_then(|item| match &item.def(catalogue).does {
+            Does::AxleDrive(made) => Some((item.def, made)),
+            _ => None,
+        });
+    let live = made.map(|(def, made)| {
+        let at = crate::geometry::shafts::axle_drive_at(build.chassis(), 1);
+        let about = crate::geometry::Pose {
+            at: Vec3::ZERO,
+            ..at
+        };
+        let solids: Vec<_> = (axle_drive(&made.case).iter())
+            .map(|shape| shape.solid.placed(&about))
+            .collect();
+        let prop = match (does(crate::physics::drivetrain::PROP_SHAFT), runs.prop) {
+            (Some(Does::PropShaft(made)), Some(ends)) => {
+                let [from, _] = prop_joints(ends);
+                Some((from + looks.body_offset, made.diameter / 1000.0))
+            }
+            _ => None,
+        };
+        LiveDrive {
+            mesh: mesh(def, &|| crate::geometry::view::solid_mesh(&solids)),
+            nose: made.case.nose / 1000.0,
+            prop,
+        }
+    });
+    (shafts, live)
 }
 
 /// A mesh a metre high, about its middle, stretched to go from `a` to `b`.
@@ -1564,6 +1735,82 @@ mod tests {
                     assert!(high[5] > low[5] + 0.01, "{trim}: {low:?} {high:?}");
                 }
             }
+        }
+    }
+
+    /// A drive shaft goes from the gearbox to its hub however its wheel is: its outer end up with the
+    /// wheel, its inner one where it was; its joints turn with the wheel. The Corwin's axle drive goes
+    /// up with its live axle, its prop shaft's end with it.
+    #[test]
+    fn a_drive_shaft_follows_its_wheel() {
+        for (trim, corner) in [("vireo.2-0", 1), ("shrike.3-6", 3), ("corwin.4-7", 2)] {
+            let catalogue = crate::catalogue::builtin();
+            let setup = crate::car::CarSetup::of_trim(&catalogue, trim).unwrap();
+            let theta = |up: f32| setup.axle(corner < 2).geometry.angle_at(up);
+            let mut world = World::new();
+            world.init_resource::<Shared>();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<CarMaterial>>();
+            let car = (world.spawn((Looks::of(&setup), Motion::default()))).id();
+            let mut frame = Schedule::default();
+            frame.add_systems((add_car_meshes, near_parts, pose_parts).chain());
+            frame.run(&mut world);
+            let mut parts = world.query_filtered::<&mut ViewVisibility, With<Part>>();
+            for mut seen in parts.iter_mut(&mut world) {
+                *seen = ViewVisibility::VISIBLE;
+            }
+            // Where a part of the corner is, and which way it's turned about its length.
+            let mut drawn = |up: f32, spin: f32| {
+                let mut motion = world.get_mut::<Motion>(car).unwrap();
+                for wheel in &mut motion.wheels[corner / 2 * 2..corner / 2 * 2 + 2] {
+                    (wheel.theta, wheel.spin) = (theta(up), spin);
+                }
+                frame.run(&mut world);
+                let mut parts = world.query::<(&Part, &Transform)>();
+                let of = |kind: PartKind| {
+                    (parts.iter(&world))
+                        .find(|(part, _)| {
+                            part.corner == corner
+                                && std::mem::discriminant(&part.kind)
+                                    == std::mem::discriminant(&kind)
+                        })
+                        .map(|(_, at)| *at)
+                };
+                [
+                    PartKind::Shaft,
+                    PartKind::InnerJoint,
+                    PartKind::OuterJoint,
+                    PartKind::AxleDrive,
+                    PartKind::PropShaft,
+                ]
+                .map(of)
+            };
+            let (low, high) = (drawn(0.0, 0.0), drawn(0.06, 0.4));
+            if trim == "corwin.4-7" {
+                assert!(
+                    low[0].is_none() && low[1].is_none(),
+                    "{trim}'s are in its axle"
+                );
+                let [drive, prop] = [3, 4].map(|n| (low[n].unwrap(), high[n].unwrap()));
+                let up = drive.1.translation.y - drive.0.translation.y;
+                assert!((up - 0.06).abs() < 0.005, "{up}");
+                let up = prop.1.translation.y - prop.0.translation.y;
+                assert!((up - 0.03).abs() < 0.005, "{up}");
+                continue;
+            }
+            let [shaft, inner, outer] = [0, 1, 2].map(|n| (low[n].unwrap(), high[n].unwrap()));
+            assert_eq!(inner.0.translation, inner.1.translation, "{trim}");
+            let up = outer.1.translation.y - outer.0.translation.y;
+            assert!((up - 0.06).abs() < 0.01, "{trim}: {up}");
+            for ((shaft, outer), inner) in [(shaft.0, outer.0), (shaft.1, outer.1)]
+                .into_iter()
+                .zip([inner.0, inner.1])
+            {
+                let long = inner.translation.distance(outer.translation);
+                assert!((shaft.scale.y - long).abs() < 1e-4, "{trim}");
+            }
+            let turned = inner.0.rotation.angle_between(inner.1.rotation);
+            assert!((turned - 0.4).abs() < 1e-3, "{trim}: {turned}");
         }
     }
 

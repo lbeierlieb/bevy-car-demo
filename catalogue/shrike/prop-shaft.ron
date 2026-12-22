@@ -7,5 +7,7 @@ PropShaft(
         torque: 4800.0, // N·m it takes for good
         gearbox: "S-series transfer flange",
         axle: "shrike.prop-shaft",
+        diameter: 65.0, // mm
+        reach: (1685.0, 1720.0), // mm
     ),
 )

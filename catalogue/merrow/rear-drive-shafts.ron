@@ -7,5 +7,8 @@ DriveShafts(
         torque: 2600.0, // N·m each takes for good
         gearbox: "merrow.axle-drive.rear.splines",
         hub: "merrow.splines.rear",
+        diameter: 29.0, // mm
+        joints: (95.0, 110.0), // mm, across and long
+        reach: ((460.0, 500.0), (460.0, 500.0)), // mm, the left one and the right one
     ),
 )

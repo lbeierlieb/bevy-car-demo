@@ -59,7 +59,7 @@ Trim(
         Gearbox: "gearbox.t-6-speed-awd-transverse",
         Differential: "differential.t-series.viscous",
         CentreCoupling: "centre.t-series",
-        FrontDriveShafts: "pipit.drive-shafts",
+        FrontDriveShafts: "pipit.drive-shafts.awd",
         FloorTunnel: "pipit.tunnel",
         PropShaft: "pipit.prop-shaft",
         RearAxleDrive: ("pipit.rear-axle-drive", "3.94:1"),

@@ -112,6 +112,9 @@ Chassis(
             tunnel: Factory,
             gearbox: "gearbox.4-speed-inline-f-pattern",
             clutch: "clutch.f-series",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (0.992, 0.000, 0.220),
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

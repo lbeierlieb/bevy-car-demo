@@ -55,7 +55,7 @@ Trim(
         Gearbox: "gearbox.k-5-speed-awd-transverse",
         Differential: "differential.k-series.open",
         CentreCoupling: "centre.k-series",
-        FrontDriveShafts: "bothy.drive-shafts",
+        FrontDriveShafts: "bothy.drive-shafts.awd",
         PropShaft: "bothy.prop-shaft",
         RearAxleDrive: ("bothy.rear-axle-drive", "4.76:1"),
         RearDifferential: "bothy.differential.rear.open",

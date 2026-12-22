@@ -7,5 +7,8 @@ DriveShafts(
         torque: 7600.0, // N·m each takes for good
         gearbox: "S-series drive shaft splines",
         hub: "shrike.splines.rear",
+        diameter: 41.0, // mm
+        joints: (125.0, 140.0), // mm, across and long
+        reach: ((520.0, 575.0), (520.0, 575.0)), // mm, the left one and the right one
     ),
 )

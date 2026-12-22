@@ -25,7 +25,7 @@ use crate::items::Panel;
 
 pub mod model;
 
-pub(crate) use model::Model;
+pub(crate) use model::{Holes, Model};
 
 /// Colours of the parts that aren't painted.
 pub(crate) const DARK: [f32; 3] = [0.035, 0.035, 0.04];
@@ -494,13 +494,13 @@ impl Body {
 
     /// The body in `dress` with what's under it (`mechanicals::underside`) as one mesh,
     /// built straight into its lists, each made once at its size, the body's triangles
-    /// first; and whether the body is in it (none until the game has its model).
-    pub(crate) fn shell(&self, dress: &Dress, under: &Builder) -> (Mesh, bool) {
+    /// first, its floor open where `holes` say; and whether the body is in it (none until the game has its model).
+    pub(crate) fn shell(&self, dress: &Dress, holes: &Holes, under: &Builder) -> (Mesh, bool) {
         let model = Model::get(self.model);
         let body = model.as_ref().map_or(0, |model| model.triangles(dress));
         let mut builder = Builder::with_capacity(body + under.triangles());
         if let Some(model) = &model {
-            model.fill(dress, &mut builder);
+            model.fill(dress, holes, &mut builder);
         }
         builder.extend(under);
         (builder.build(), model.is_some())

@@ -4,5 +4,5 @@ EngineMounts(
     packed: (0.5, 0.3, 0.2),
     mass: 5.0,
     interfaces: ["corwin.engine-mounts"],
-    data: (family: "n-series"),
+    data: (family: "n-series", gearbox: 2000.0),
 )

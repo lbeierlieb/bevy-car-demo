@@ -34,7 +34,7 @@ use crate::terrain::Terrain;
 /// Wheel travel either side of the design ride height to the hard stops (m), whatever the
 /// linkage: up, the bump rubber squashed solid (`bump_stop`); down, the damper at its full
 /// length (the droop stop).
-const TRAVEL_LIMIT: f32 = 0.12;
+pub const TRAVEL_LIMIT: f32 = 0.12;
 /// The hard stops' stiffness, in N per metre of wheel travel past the limit: the droop
 /// stop's all of it; up, on top of the squashed rubber's own (its force there and its rate
 /// carried on).

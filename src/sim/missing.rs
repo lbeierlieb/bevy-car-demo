@@ -527,3 +527,37 @@ fn a_limited_slip_leaves_a_bare_hub_at_rest() {
         assert!(most.iter().all(|omega| *omega < 0.2), "{trim}: {most:?}");
     }
 }
+
+/// Without any one piece of the drive, from the clutch to the shafts, a car runs its engine and goes
+/// nowhere (or on its other axle, with all four driven), says why, and pushed it rolls.
+#[test]
+fn without_a_piece_of_the_drive_the_engine_runs_alone() {
+    for (trim, slot) in [
+        ("vireo.1-6", "Clutch"),
+        ("vireo.1-6", "Differential"),
+        ("vireo.1-6", "Front drive shafts"),
+        ("harlow.5-0", "Rear axle drive"),
+        ("harlow.5-0", "Differential"),
+        ("harlow.5-0", "Rear drive shafts"),
+        ("harlow.5-0", "Prop shaft"),
+        ("harlow.5-0-auto", "Clutch"),
+        ("shrike.3-6", "Clutch"),
+        ("shrike.3-6", "Rear drive shafts"),
+    ] {
+        let spec = without(trim, &[slot]);
+        let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
+        assert!(
+            !line.driven && line.problem.is_some(),
+            "{trim} without its {slot}"
+        );
+        let (car, ran) = run(&spec, 0.0, true, 0.5, 2.0);
+        assert!(ran, "{trim} without its {slot}");
+        assert!(car.forward_speed().abs() < 0.1, "{trim} without its {slot}");
+        let (car, _) = run(&spec, 5.0, false, 0.0, 1.0);
+        assert!(car.forward_speed() > 3.0, "{trim} without its {slot}");
+    }
+    let spec = without("shrike.3-7-tt", &["Front axle drive"]);
+    let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
+    assert!(line.driven && line.drive == Drive::Rear);
+    assert!(line.problem.unwrap().contains("front axle drive"));
+}

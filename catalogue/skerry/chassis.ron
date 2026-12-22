@@ -108,6 +108,9 @@ Chassis(
             tunnel: Never,
             gearbox: "gearbox.k-6-speed-sequential-transaxle",
             clutch: "clutch.k-series-twin-plate",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (2.848, 0.000, 0.188),
         ),
 
         // Where the master cylinder bolts on, on the pedal box: behind the front axle, above the

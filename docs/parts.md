@@ -58,7 +58,9 @@ with options:
    3. suspension (built: "Springs and dampers" and the sections after in
       `src/catalogue/CLAUDE.md`, "What a car rides on" in `src/geometry/CLAUDE.md`; every factory
       car drives as before to the bit);
-   4. drivetrain and engine mounting;
+   4. drivetrain and engine mounting (built: "Drivetrains made of parts" in
+      `src/catalogue/CLAUDE.md`, "The drive" in `src/geometry/CLAUDE.md`; every factory car weighs and
+      drives as before to the bit);
    5. shops as data, with the generic blocks;
    6. exhaust, its missing parts and the fabrication shop;
    7. cooling and the fuel system;

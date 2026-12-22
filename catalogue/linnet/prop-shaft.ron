@@ -7,5 +7,7 @@ PropShaft(
         torque: 700.0, // N·m it takes for good
         gearbox: "N-series prop shaft flange",
         axle: "linnet.prop-shaft",
+        diameter: 65.0, // mm
+        reach: (820.0, 855.0), // mm
     ),
 )

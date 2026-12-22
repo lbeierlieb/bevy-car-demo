@@ -74,6 +74,9 @@ terminal, else a line of stdin). NixOS (`nix/module.nix`): `database` (SQLite un
 - **`mechanicals.rs` draws parts by what they do, never by name** (`mechanicals::Engine`:
   the tree resolved, compared with its block's own as an engine of its size usually is): sizes
   and colours follow the hardware's figures against the stock ones'.
+- **The floor is open under the drive** (`mechanicals::openings`): the models have a flat one under
+  everything, so its faces are cut away (`body::Holes`) under the engine and the gearbox, along a prop
+  shaft (with a tunnel's sheet over it) and about a driven rear axle.
 - Where the engine is drawn follows `items::powertrain` (an engine subframe's at the
   rear).
 

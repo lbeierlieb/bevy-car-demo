@@ -10,6 +10,9 @@ Gearbox(
         // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
         clutch: (splines: "S-series dual-clutch input shafts", room: 250.0),
         shifts: DualClutch,
+        // Its case (mm): the bellhousing long and across, all of it from the engine, its
+        // differential's middle away from the engine, up and across from the crankshaft.
+        case: (bell: (140.0, 340.0), long: 580.0, axle: (150.0, -20.0, 0.0)),
         gears: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84],
         reverse: 3.8,
         final_drive: 4.7,

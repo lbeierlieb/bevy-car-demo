@@ -58,7 +58,7 @@ part	1	Spring, rear right	pipit.spring.rear-sport	-	1.6 R4
 part	1	Damper, rear right	pipit.damper.rear-sport	-	1.6 R4
 part	1	Front anti-roll bar	pipit.anti-roll-bar.front	-	20 mm
 part	1	Rear anti-roll bar	pipit.anti-roll-bar.rear	-	16 mm
-part	1	Front drive shafts	pipit.drive-shafts	-	0
+part	1	Front drive shafts	pipit.drive-shafts.awd	-	0
 part	1	Front subframe	pipit.front-subframe.wide	-	0
 part	2	Engine mounts	pipit.engine-mounts.t-series	-	0
 part	3	Engine	t-series.block.t16t	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=1

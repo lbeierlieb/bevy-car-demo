@@ -272,6 +272,8 @@ pub struct Drive {
     /// Parts' ids.
     pub gearbox: String,
     pub clutch: String,
+    /// `chassis::Chassis::gearbox_mount` (m).
+    pub gearbox_mount: [f32; 3],
 }
 
 #[derive(Clone, Debug, Deserialize)]

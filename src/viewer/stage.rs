@@ -16,7 +16,7 @@ use super::library::Library;
 use super::subject::Subject;
 use crate::car::CarSetup;
 use crate::geometry::fit::Bay;
-use crate::geometry::{Solid, view};
+use crate::geometry::{Pose, Solid, view};
 use crate::items::{self, Item, Kind};
 use crate::looks::Looks;
 use crate::visuals::CarMaterial;
@@ -352,6 +352,27 @@ fn show(
             mesh.map_or(nothing, |mesh| {
                 one(commands, mesh, meshes, MeshMaterial3d(material))
             })
+        }
+        Subject::Drive { def } => {
+            let solids: Vec<Solid> = match catalogue.defs[*def].does {
+                items::Does::Clutch(k) => {
+                    crate::geometry::shafts::clutch(&catalogue.clutches[k]).into()
+                }
+                _ => (catalogue.geometry.of(*def).iter())
+                    .flat_map(|geometry| &geometry.shapes)
+                    .map(|shape| shape.solid.clone())
+                    .collect(),
+            };
+            if solids.is_empty() {
+                return nothing;
+            }
+            // (Mounts lie as in their car: about their own middle here.)
+            let middle = solids.iter().map(Solid::middle).sum::<Vec3>() / solids.len() as f32;
+            let here = Pose::shifted(-middle);
+            let solids: Vec<Solid> = solids.iter().map(|solid| solid.placed(&here)).collect();
+            let mesh = view::solid_mesh(&solids);
+            let material = crate::visuals::body_material(materials);
+            one(commands, mesh, meshes, MeshMaterial3d(material))
         }
         Subject::Engine { trim } => {
             let car = car(*trim);

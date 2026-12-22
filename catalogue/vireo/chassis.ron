@@ -106,6 +106,9 @@ Chassis(
             tunnel: Never,
             gearbox: "gearbox.5-speed-transverse",
             clutch: "clutch.b-series",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (-0.120, -0.410, 0.300),
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

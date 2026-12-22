@@ -9,6 +9,7 @@ AxleDrive(
     data: (
         prop_shaft: "corwin.prop-shaft",
         drive_shafts: "corwin.axle-drive.rear.splines",
+        case: (wide: 300.0, high: 240.0, nose: 220.0), // mm
         differential: (goes: "corwin.differential.rear", stock: "corwin.differential.rear.viscous"),
     ),
     // The final drive.

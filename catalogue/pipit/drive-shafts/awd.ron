@@ -1,0 +1,15 @@
+// For the all-wheel-drive gearbox: the right one goes into its transfer case, and is shorter.
+DriveShafts(
+    maker: "driveline",
+    name: "Front drive shafts (AWD)",
+    packed: (0.8, 0.3, 0.15),
+    mass: 12.0,
+    data: (
+        torque: 1500.0, // N·m each takes for good
+        gearbox: "T-series AWD drive shaft splines",
+        hub: "pipit.splines.front",
+        diameter: 24.0, // mm
+        joints: (80.0, 95.0), // mm, across and long
+        reach: ((375.0, 415.0), (545.0, 580.0)), // mm, the left one and the right one
+    ),
+)

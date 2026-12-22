@@ -11,6 +11,9 @@ Gearbox(
         // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
         clutch: (splines: "24-spline 33 mm turbine shaft", room: 285.0),
         shifts: Converter,
+        // Its case (mm): the bellhousing long and across, all of it from the engine, the
+        // flange of its prop shaft away from the engine, up and across from the crankshaft.
+        case: (bell: (160.0, 340.0), long: 550.0, prop: (730.0, 0.0, 0.0)),
         gears: [2.46, 1.46, 1.0],
         reverse: 2.2,
         torque: 500.0,

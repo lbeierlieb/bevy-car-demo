@@ -7,5 +7,8 @@ DriveShafts(
         torque: 1500.0, // N·m each takes for good
         gearbox: "pipit.axle-drive.rear.splines",
         hub: "pipit.splines.rear",
+        diameter: 24.0, // mm
+        joints: (80.0, 95.0), // mm, across and long
+        reach: ((520.0, 550.0), (520.0, 550.0)), // mm, the left one and the right one
     ),
 )

@@ -9,9 +9,15 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::{Collision, Geometry, Point, Pose, Shape, Solid, apart, length};
+use super::suspension::{Fitted, bar_end, plated, room, top_mount};
+use super::{
+    Collision, Geometry, Pieces, Point, Pose, Shape, Solid, apart, length, shafts, suspension,
+};
+use crate::car::CarSetup;
 use crate::catalogue::{Catalogue, Shared};
-use crate::items::{Item, Kind};
+use crate::items::{Does, Item, Kind};
+use crate::physics::drivetrain::PROP_SHAFT;
+use crate::physics::suspension::{AxleSetup, CornerPose, TRAVEL_LIMIT};
 
 /// How much deeper than before a part that didn't fit may be in the other for it to be the same
 /// misfit (m): what the float's rounding makes.
@@ -29,43 +35,90 @@ pub struct Riding<'a> {
     pub shapes: Vec<Shape>,
 }
 
+/// A corner of a car: what it rides on there, and its linkage to stand it at any travel.
+struct Corner<'a> {
+    parts: crate::items::CornerParts<'a>,
+    fitted: Fitted,
+    axle: &'a AxleSetup,
+    side: f32,
+    z: f32,
+    /// How far the wheel's middle is out of its hub's bearing (m).
+    out: f32,
+    /// From the poses' frame (about the centre of mass) to the body's.
+    body: Vec3,
+}
+
+impl Corner<'_> {
+    /// Its upright and arms with the wheel `up` (m) from the design height.
+    fn pose(&self, up: f32) -> CornerPose {
+        let made = &self.axle.geometry;
+        made.pose(made.angle_at(up), 0.0, self.side, self.z)
+    }
+
+    fn stand(&self, pose: &CornerPose) -> suspension::Stand {
+        let linkage = self.axle.geometry.linkage;
+        suspension::stand(linkage, pose, self.side, self.out, &self.fitted)
+    }
+
+    /// The middle of its drive shaft's outer joint, and that joint's way out, in the body's frame.
+    fn joint(&self, pose: &CornerPose) -> (Vec3, Vec3) {
+        let at = shafts::outer_joint(pose, self.side, self.out) + self.body;
+        (at, pose.upright * Vec3::X * self.side)
+    }
+}
+
+/// `car`'s corners (`items::CORNERS`), as `setup` (its own) has them.
+fn corners<'a>(catalogue: &'a Catalogue, car: &'a Item, setup: &'a CarSetup) -> [Corner<'a>; 4] {
+    let parts = crate::items::corner_parts(catalogue, car);
+    let further = crate::items::wheels_out(catalogue, car);
+    let offset = setup.build.chassis().offset;
+    std::array::from_fn(|n| {
+        let axle = setup.axle(n < 2);
+        let corner = parts[n];
+        let plates = setup.build.plates.is_some();
+        Corner {
+            parts: corner,
+            fitted: Fitted {
+                spring: corner.spring_of(catalogue),
+                damper: corner.damper_of(catalogue).map(|(damper, _)| damper),
+                perch: (corner.damper)
+                    .and_then(|damper| damper.knob(catalogue, crate::items::PERCH))
+                    .unwrap_or(0.0),
+                plated: match n < 2 {
+                    true => plated(&setup.build, axle.geometry.linkage, plates),
+                    false => 0.0,
+                },
+            },
+            axle,
+            side: if n % 2 == 0 { -1.0 } else { 1.0 },
+            z: if n < 2 { setup.front_z } else { setup.rear_z },
+            out: offset[n / 2] + further[n / 2],
+            body: -setup.body_offset,
+        }
+    })
+}
+
 /// What `car` rides on, standing as `setup` (its own) has it.
-pub fn riding<'a>(
+pub fn riding<'a>(catalogue: &'a Catalogue, car: &'a Item, setup: &CarSetup) -> Vec<Riding<'a>> {
+    let corners = corners(catalogue, car, setup);
+    ridden(catalogue, car, setup, &corners)
+}
+
+fn ridden<'a>(
     catalogue: &'a Catalogue,
     car: &'a Item,
-    setup: &crate::car::CarSetup,
+    setup: &CarSetup,
+    corners: &[Corner],
 ) -> Vec<Riding<'a>> {
-    use super::suspension::{Fitted, bar_end, plated, room, stand, top_mount};
-    let corners = crate::items::corner_parts(catalogue, car);
-    let chassis = setup.build.chassis();
-    let further = crate::items::wheels_out(catalogue, car);
     let mounts = car.fitted(catalogue, Kind::TopMounts).next();
     let mut out = Vec::new();
     let mut poses = Vec::new();
+    // (The items for as long as the car's.)
+    let parts = crate::items::corner_parts(catalogue, car);
     for (n, corner) in corners.iter().enumerate() {
-        let (axle, side) = (setup.axle(n < 2), if n % 2 == 0 { -1.0 } else { 1.0 });
-        let z = if n < 2 { setup.front_z } else { setup.rear_z };
-        let geometry = &axle.geometry;
-        let pose = geometry.pose(geometry.angle_at(axle.stands), 0.0, side, z);
+        let pose = corner.pose(corner.axle.stands);
         poses.push(pose);
-        let fitted = Fitted {
-            spring: corner.spring_of(catalogue),
-            damper: corner.damper_of(catalogue).map(|(damper, _)| damper),
-            perch: (corner.damper)
-                .and_then(|damper| damper.knob(catalogue, crate::items::PERCH))
-                .unwrap_or(0.0),
-            plated: match n < 2 {
-                true => plated(&setup.build, geometry.linkage, setup.build.plates.is_some()),
-                false => 0.0,
-            },
-        };
-        let at = stand(
-            geometry.linkage,
-            &pose,
-            side,
-            chassis.offset[n / 2] + further[n / 2],
-            &fitted,
-        );
+        let at = corner.stand(&pose);
         let mut add = |item: Option<&'a Item>, shapes: Vec<Shape>| {
             let Some(item) = item else { return };
             out.push(Riding {
@@ -74,9 +127,9 @@ pub fn riding<'a>(
                 shapes,
             });
         };
-        let [damper, spring] = room(geometry.linkage, &at, &fitted);
-        add(corner.damper, damper);
-        add(corner.spring, spring);
+        let [damper, spring] = room(corner.axle.geometry.linkage, &at, &corner.fitted);
+        add(parts[n].damper, damper);
+        add(parts[n].spring, spring);
         if n < 2 {
             let solid = top_mount(&at);
             add(
@@ -121,6 +174,83 @@ pub fn riding<'a>(
         }
     }
     out
+}
+
+/// A shaft of a car's, and how it runs: a drive shaft of a corner, or the prop shaft.
+struct Shaft<'a> {
+    item: &'a Item,
+    corner: Option<usize>,
+    /// Between its joints' middles as the car stands, and as its wheel (its live axle) goes down to
+    /// the stop and up over a hard bump: how long it is (m).
+    long: [f32; 3],
+    solids: Vec<Solid>,
+}
+
+/// The shafts of `car`, standing as `setup` has it, those that go into what turns them.
+fn driving<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+    setup: &CarSetup,
+    corners: &[Corner],
+    drive: &shafts::Drive,
+) -> Vec<Shaft<'a>> {
+    let fitted = crate::items::shafts(catalogue, car);
+    let misfits = crate::items::shaft_misfits(catalogue, car);
+    let shaft = |n: usize| {
+        let item = fitted[n].filter(|_| misfits[n].is_none())?;
+        Some((item, &item.def(catalogue).does))
+    };
+    let mut out = Vec::new();
+    for (n, corner) in corners.iter().enumerate() {
+        let axle = n / 2;
+        let Some((item, Does::DriveShafts(made))) = shaft(axle) else {
+            continue;
+        };
+        let Some(sides) = drive.sides[axle] else {
+            continue;
+        };
+        let live = shafts::in_the_axle(corner.axle.geometry.linkage);
+        let runs = travels(setup, corner).map(|up| {
+            let (outer, way) = corner.joint(&corner.pose(up));
+            // (In a live axle's tubes: its middle goes with it, level enough.)
+            let end = sides[n % 2];
+            let end = if live { end.with_y(outer.y) } else { end };
+            ([shafts::inner_joint(end, corner.side), outer], way)
+        });
+        out.push(Shaft {
+            item,
+            corner: Some(n),
+            long: runs.map(|([inner, outer], _)| inner.distance(outer)),
+            solids: match live {
+                true => Vec::new(),
+                false => shafts::drive_shaft(made, runs[0].0, runs[0].1),
+            },
+        });
+    }
+    if let Some((item, Does::PropShaft(made))) = shaft(PROP_SHAFT)
+        && let Some([from, to]) = drive.prop
+    {
+        let rear = &corners[2];
+        let live = shafts::in_the_axle(rear.axle.geometry.linkage) && to.z > 0.0;
+        let runs = travels(setup, rear).map(|up| {
+            let up = if live { up } else { 0.0 };
+            shafts::prop_joints([from, to + Vec3::Y * up])
+        });
+        out.push(Shaft {
+            item,
+            corner: None,
+            long: runs.map(|[from, to]| from.distance(to)),
+            solids: shafts::prop_shaft(made, runs[0]),
+        });
+    }
+    out
+}
+
+/// Where the wheel at `corner` is as the car stands, hanging on its droop stop, and over a hard bump
+/// (m from the design height).
+fn travels(setup: &CarSetup, corner: &Corner) -> [f32; 3] {
+    let bumped = (corner.axle).bumped(setup.corner_mass(corner.z < 0.0));
+    [corner.axle.stands, -TRAVEL_LIMIT, bumped]
 }
 
 /// Every part's geometry, by its place in the catalogue's `defs`, and those of the sizes of the
@@ -293,10 +423,15 @@ fn put<'a>(
         nth,
     } = hung;
     let path = path.clone();
-    // (What the car rides on isn't placed by a point: `riding`.)
+    // (What the car rides on isn't placed by a point: `riding`; nor are the shafts: `driving`.)
     let rides = matches!(
         item.def(catalogue).kind,
-        Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::TopMounts
+        Kind::Spring
+            | Kind::Damper
+            | Kind::AntiRollBar
+            | Kind::TopMounts
+            | Kind::DriveShafts
+            | Kind::PropShaft
     );
     let geometry = (catalogue.geometry.in_size(item.def, item.variant))
         .filter(|_| !rides)
@@ -395,6 +530,10 @@ pub enum How {
     OutOf,
     /// A tire's in the top of its well over a hard bump.
     Bumped,
+    /// A shaft that's too short, or a mount that's too far away.
+    Short,
+    /// A shaft too long to go in.
+    Long,
 }
 
 impl Hit {
@@ -408,6 +547,8 @@ impl Hit {
                 How::Turned => format!("The {what} hits the {other} by {deep} at full lock"),
                 How::OutOf => format!("The {what} stands {deep} out of the {other}"),
                 How::Bumped => format!("The {what} hits the {other} by {deep} over a hard bump"),
+                How::Short => format!("The {what} doesn't reach the {other}: it's {deep} short"),
+                How::Long => format!("The {what} is {deep} too long to go onto the {other}"),
             }
         } else {
             let (is, should) = (length(-self.depth), length(self.short - self.depth));
@@ -484,12 +625,19 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         corner: Option<usize>,
         /// The engine it's bolted to: what is moves with it, and needs no room to do so.
         engine: Option<usize>,
-        /// Each with what it's called, its margin and its bounds.
-        shapes: Vec<(String, Solid, f32, [Vec3; 2])>,
+        /// Each with what it's called, its margin and its pieces.
+        shapes: Vec<(String, Solid, f32, Pieces)>,
         kind: Kind,
     }
     let setup = crate::car::CarSetup::looked_at(catalogue, car, &[]);
-    let all = placed_as(catalogue, car, setup.as_ref());
+    let setup = setup.as_ref();
+    let all = placed_as(catalogue, car, setup);
+    let standing_on = setup.map(|setup| corners(catalogue, car, setup));
+    let drive = setup.map(|setup| shafts::drive(catalogue, setup.build.chassis(), car));
+    let turning = match (setup, &standing_on, &drive) {
+        (Some(setup), Some(corners), Some(drive)) => driving(catalogue, car, setup, corners, drive),
+        _ => Vec::new(),
+    };
     let engine = |n: usize| {
         let mut at = Some(n);
         while let Some(n) = at {
@@ -505,11 +653,26 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             Some(corner) => format!("{} {name}", crate::items::CORNERS[corner]),
             None => name,
         };
-        let grown = Vec3::splat(margin);
-        let [low, high] = solid.bounds();
-        (name, solid, margin, [low - grown, high + grown])
+        let pieces = Pieces::of(&solid);
+        (name, solid, margin, pieces)
     };
-    let rides = (setup.as_ref()).map_or(Vec::new(), |setup| riding(catalogue, car, setup));
+    let rides = match (setup, &standing_on) {
+        (Some(setup), Some(corners)) => ridden(catalogue, car, setup, corners),
+        _ => Vec::new(),
+    };
+    // (A shaft goes with the engine it's turned by, as it rocks.)
+    let block = (all.iter()).position(|part| part.item.def(catalogue).kind == Kind::LongBlock);
+    let turned = turning.iter().map(|shaft| Part {
+        engine: block,
+        def: shaft.item.def,
+        joined: None,
+        corner: shaft.corner,
+        shell: false,
+        kind: shaft.item.def(catalogue).kind,
+        shapes: (shaft.solids.iter())
+            .map(|solid| shape(shaft_name(shaft).into(), solid.clone(), 0.0, shaft.corner))
+            .collect(),
+    });
     let standing = rides.iter().map(|part| Part {
         engine: None,
         def: part.item.def,
@@ -541,7 +704,10 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
                 .collect(),
         })
         .chain(standing)
+        .chain(turned)
         .collect();
+    // A welded floor tunnel is where the shell's floor was, and goes on through its firewall.
+    let tunnel = car.fitted(catalogue, Kind::Tunnel).next().is_some();
     let alone = |a: &Part, b: &Part| {
         // What a car rides on is held by the arms, the upright and the body, and by each other: it
         // only minds the wheel, the brake and the engine, and the bonnet over it. (A tire's as it
@@ -558,6 +724,25 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             _ => a.kind == Kind::AntiRollBar && (b.shell || b.kind == Kind::Knuckle),
         }
     };
+    let drives = |kind| matches!(kind, Kind::DriveShafts | Kind::PropShaft | Kind::AxleDrive);
+    // The drive's parts are joined to each other, and a drive shaft goes through its own upright:
+    // over its wheel's travel it only minds what's beside that (`over_travel`). Engine mounts are
+    // bolted to whatever they're by.
+    let in_line = |a: &Part, b: &Part| match a.kind {
+        Kind::EngineMounts => true,
+        Kind::DriveShafts => drives(b.kind) || b.kind == Kind::Gearbox || b.corner.is_some(),
+        Kind::PropShaft => drives(b.kind) || b.kind == Kind::Gearbox || b.corner.is_some(),
+        Kind::AxleDrive => drives(b.kind),
+        _ => false,
+    };
+    // What of the shell a part of the drive goes through: the wells, and the floor, whose models
+    // have no hollow for an axle drive.
+    let through = |kind: Kind, wall: &str| {
+        drives(kind)
+            && (wall.contains("wheel well")
+                || wall.contains("floor") && (kind != Kind::PropShaft || tunnel)
+                || wall == "firewall" && tunnel)
+    };
     let rides_on = |kind| {
         matches!(
             kind,
@@ -573,21 +758,23 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
                 true => alone(a, b) || alone(b, a),
                 false => cornered,
             };
-            if joined || (a.shell && b.shell) || apart_anyway {
+            let along = in_line(a, b) || in_line(b, a);
+            if joined || (a.shell && b.shell) || apart_anyway || along {
                 continue;
             }
             // (The part first, then the wall or panel it hits; else the one further on.)
             let (what, other) = if a.shell { (b, a) } else { (a, b) };
             let one = a.engine.is_some() && a.engine == b.engine;
-            for (name, solid, shape, bounds) in &what.shapes {
+            for (name, solid, shape, pieces) in &what.shapes {
                 for (wall, into, room, others) in &other.shapes {
-                    let clear =
-                        bounds[0].cmpgt(others[1]).any() || others[0].cmpgt(bounds[1]).any();
-                    if clear {
+                    if other.shell && through(what.kind, wall) {
                         continue;
                     }
-                    let depth = -apart(solid, into);
                     let margin = if one { 0.0 } else { shape.max(*room) };
+                    let Some(apart) = pieces.apart_within(others, margin) else {
+                        continue;
+                    };
+                    let depth = -apart;
                     let short = depth + margin;
                     if short <= TOUCH {
                         continue;
@@ -608,9 +795,138 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             }
         }
     }
-    super::wheels::check(catalogue, car, (&all, &rides), setup.as_ref(), &mut hits);
+    super::wheels::check(catalogue, car, (&all, &rides), setup, &mut hits);
+    if let (Some(setup), Some(corners), Some(drive)) = (setup, &standing_on, &drive) {
+        over_travel(catalogue, setup, corners, drive, &turning, &mut hits);
+        reaches(catalogue, setup, (&all, &turning), drive, &mut hits);
+    }
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
+}
+
+/// What a shaft's called, its corner before it.
+fn shaft_name(shaft: &Shaft) -> &'static str {
+    match shaft.corner {
+        Some(_) => "drive shaft",
+        None => "prop shaft",
+    }
+}
+
+/// Which drive shaft is in the way of the spring or the damper beside it, with its wheel where the car
+/// stands, hanging down and over a hard bump: into `hits`, the worst of each.
+fn over_travel(
+    catalogue: &Catalogue,
+    setup: &CarSetup,
+    corners: &[Corner],
+    drive: &shafts::Drive,
+    turning: &[Shaft],
+    hits: &mut Vec<Hit>,
+) {
+    for shaft in turning.iter().filter(|shaft| !shaft.solids.is_empty()) {
+        let Some(n) = shaft.corner else { continue };
+        let (corner, name) = (&corners[n], crate::items::CORNERS[n]);
+        let (Does::DriveShafts(made), Some(sides)) =
+            (&shaft.item.def(catalogue).does, drive.sides[n / 2])
+        else {
+            continue;
+        };
+        let mut worst: Option<Hit> = None;
+        for up in travels(setup, corner) {
+            let pose = corner.pose(up);
+            let (outer, way) = corner.joint(&pose);
+            let inner = shafts::inner_joint(sides[n % 2], corner.side);
+            let solids = shafts::drive_shaft(made, [inner, outer], way);
+            let at = corner.stand(&pose);
+            let beside = room(corner.axle.geometry.linkage, &at, &corner.fitted);
+            let parts = [corner.parts.damper, corner.parts.spring];
+            for (part, shapes) in parts.into_iter().zip(beside) {
+                let Some(part) = part else { continue };
+                for made in shapes {
+                    let other = made.solid.placed(&Pose::shifted(corner.body));
+                    for solid in &solids {
+                        let depth = -apart(solid, &other);
+                        let deeper = worst.as_ref().is_none_or(|worst| depth > worst.short);
+                        if depth > TOUCH && deeper {
+                            worst = Some(Hit {
+                                what: [
+                                    (shaft.item.def, format!("{name} drive shaft")),
+                                    (part.def, format!("{name} {}", made.name)),
+                                ],
+                                depth,
+                                short: depth,
+                                how: How::Into,
+                                solids: [solid.clone(), other.clone()],
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        hits.extend(worst);
+    }
+}
+
+/// What doesn't reach: a shaft too short or too long for its two ends anywhere in its wheel's travel,
+/// a gearbox whose mount is too far from where the car has the bolts for it.
+fn reaches(
+    catalogue: &Catalogue,
+    setup: &CarSetup,
+    (all, turning): (&[Placed], &[Shaft]),
+    drive: &shafts::Drive,
+    hits: &mut Vec<Hit>,
+) {
+    for shaft in turning {
+        let (reach, to) = match &shaft.item.def(catalogue).does {
+            Does::DriveShafts(made) => (made.reach[shaft.corner.unwrap_or(0) % 2], "hub"),
+            Does::PropShaft(made) => (made.reach, "axle drive"),
+            _ => continue,
+        };
+        let [short, long] = reach.map(|mm| mm / 1000.0);
+        let [least, most] =
+            [f32::min, f32::max].map(|of| shaft.long.into_iter().fold(shaft.long[0], of));
+        let (too, how) = match (most - long, short - least) {
+            (over, under) if over >= under => (over, How::Short),
+            (_, under) => (under, How::Long),
+        };
+        if too <= SAME {
+            continue;
+        }
+        let side = shaft
+            .corner
+            .map_or(String::new(), |n| format!("{} ", crate::items::CORNERS[n]));
+        let solid =
+            (shaft.solids.first().cloned()).unwrap_or(Solid::cuboid(Vec3::ZERO, Vec3::splat(0.01)));
+        let end = shaft.solids.last().cloned().unwrap_or(solid.clone());
+        hits.push(Hit::of_a_wheel(
+            (shaft.item.def, format!("{side}{}", shaft_name(shaft))),
+            (shaft.item.def, format!("{side}{to}")),
+            too,
+            how,
+            [solid, end],
+        ));
+    }
+    let kind = |kind: Kind| (all.iter()).find(|part| part.item.def(catalogue).kind == kind);
+    let (Some(mount), Some(gearbox), Some(mounts)) =
+        (drive.mount, kind(Kind::Gearbox), kind(Kind::EngineMounts))
+    else {
+        return;
+    };
+    let chassis = setup.build.chassis();
+    if setup.build.rear_bay.is_some() {
+        return;
+    }
+    let there = shafts::gearbox_mount(chassis);
+    let too = mount.distance(there) - mounts.geometry.reach;
+    if too > SAME {
+        let ball = |at: Vec3| Solid::cuboid(at, Vec3::splat(0.05));
+        hits.push(Hit::of_a_wheel(
+            (gearbox.item.def, "gearbox's mount".into()),
+            (setup.car.def, shafts::mounted_on(chassis).into()),
+            too,
+            How::Short,
+            [ball(mount), ball(there)],
+        ));
+    }
 }
 
 /// Whether `item` is at a corner: a knuckle, or what's on it.
@@ -724,9 +1040,18 @@ impl Bay {
             .into_iter()
             .flat_map(|part| part.shapes)
             .map(|shape| shape.solid);
+        let setup = CarSetup::looked_at(catalogue, car, &[]);
+        let shafts = setup.map_or(Vec::new(), |setup| {
+            let drive = shafts::drive(catalogue, setup.build.chassis(), car);
+            let corners = corners(catalogue, car, &setup);
+            let shafts = driving(catalogue, car, &setup, &corners, &drive);
+            shafts.into_iter().flat_map(|shaft| shaft.solids).collect()
+        });
         Self {
             walls: solids(true),
-            parts: solids(false).into_iter().chain(rides).collect(),
+            parts: (solids(false).into_iter().chain(rides))
+                .chain(shafts)
+                .collect(),
             hits: check(catalogue, car).iter().map(Hit::collision).collect(),
             engine: (placed.iter())
                 .find(|part| part.item.def(catalogue).kind == Kind::LongBlock)
@@ -884,5 +1209,65 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Prints how long a check of each factory car takes, and its parts: `cargo test --profile
+    /// release-dev how_long_a_check_takes -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn how_long_a_check_takes() {
+        let catalogue = builtin();
+        let timed = |what: &dyn Fn()| {
+            let started = std::time::Instant::now();
+            (0..100).for_each(|_| what());
+            started.elapsed().as_secs_f32() * 10.0
+        };
+        for trim in &catalogue.trims {
+            let car = &trim.car;
+            let setup = crate::car::CarSetup::looked_at(&catalogue, car, &[]).unwrap();
+            println!(
+                "{:18} {:.3} ms (the car's setup {:.3}, what's where {:.3}, what it rides on {:.3})",
+                trim.id,
+                timed(&|| drop(check(&catalogue, car))),
+                timed(&|| drop(crate::car::CarSetup::looked_at(&catalogue, car, &[]))),
+                timed(&|| drop(placed_as(&catalogue, car, Some(&setup)))),
+                timed(&|| drop(riding(&catalogue, car, &setup))),
+            );
+        }
+    }
+
+    /// Prints where each factory car's gearbox has its mount and how long its shafts are, as it stands,
+    /// hanging down and over a hard bump: what the files' `gearbox_mount` and `reach` are found by.
+    /// `cargo test --profile release-dev where_the_drive_runs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn where_the_drive_runs() {
+        let catalogue = builtin();
+        for trim in &catalogue.trims {
+            let setup = CarSetup::looked_at(&catalogue, &trim.car, &[]).unwrap();
+            let chassis = setup.build.chassis();
+            let drive = shafts::drive(&catalogue, chassis, &trim.car);
+            let mount = drive.mount.unwrap();
+            println!(
+                "{}: mount {:.3} {:.3} {:.3}",
+                trim.id,
+                mount.z + chassis.wheelbase / 2.0,
+                mount.x,
+                mount.y
+            );
+            let corners = corners(&catalogue, &trim.car, &setup);
+            for shaft in driving(&catalogue, &trim.car, &setup, &corners, &drive) {
+                let corner = shaft.corner.map_or("prop", |n| crate::items::CORNERS[n]);
+                println!(
+                    "  {} {corner}: {:?}",
+                    trim.id,
+                    shaft.long.map(|m| (m * 1000.0).round())
+                );
+            }
+            println!(
+                "  {} sides {:?} prop {:?}",
+                trim.id, drive.sides, drive.prop
+            );
+        }
     }
 }

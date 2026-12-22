@@ -7,5 +7,8 @@ DriveShafts(
         torque: 2000.0, // N·m each takes for good
         gearbox: "K-series transaxle drive shaft splines",
         hub: "skerry.splines.rear",
+        diameter: 26.0, // mm
+        joints: (90.0, 105.0), // mm, across and long
+        reach: ((455.0, 485.0), (455.0, 485.0)), // mm, the left one and the right one
     ),
 )

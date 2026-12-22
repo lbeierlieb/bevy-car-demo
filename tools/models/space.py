@@ -36,7 +36,7 @@ CARS = {
     "vireo": ACROSS,
     "tessel": ACROSS,
     "aldine": ACROSS,
-    "bothy": dict(ACROSS, tunnel=[(9.0, 0.08, 0.15)]),
+    "bothy": dict(ACROSS, tunnel=[(9.0, 0.08, 0.21)]),
     "pipit": ACROSS,
     "merrow": ALONG,
     "harlow": ALONG,

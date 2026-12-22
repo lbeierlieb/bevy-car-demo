@@ -6,6 +6,7 @@ EngineMounts(
     interfaces: ["skerry.engine-mounts"],
     data: (
         family: "k-series",
+        gearbox: 20.0, // mm
         // A dry sump, nearly on the floor: the taller 2.4 goes under the cover too.
         moved: (0.0, 0.0, -0.022), // m: back, right, up
     ),

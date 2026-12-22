@@ -209,6 +209,7 @@ fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)
         let gears: Vec<String> = gears.iter().map(|ratio| format!("{ratio:.2}")).collect();
         gears.join(" ")
     };
+    let long = |[short, long]: &[f32; 2]| format!("{short:.0} to {long:.0} mm");
     match &item.def(catalogue).does {
         Does::Gearbox(g) => {
             let made = &catalogue.gearboxes[*g];
@@ -303,10 +304,15 @@ fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)
         }
         Does::DriveShafts(made) => vec![
             ("Take", format!("{:.0} N·m each", made.torque)),
+            ("Left one", long(&made.reach[0])),
+            ("Right one", long(&made.reach[1])),
+            ("Thick", format!("{:.0} mm", made.diameter)),
             ("Into", made.gearbox.clone()),
         ],
         Does::PropShaft(made) => vec![
             ("Takes", format!("{:.0} N·m", made.torque)),
+            ("Length", long(&made.reach)),
+            ("Thick", format!("{:.0} mm", made.diameter)),
             ("Onto", made.gearbox.clone()),
         ],
         _ => Vec::new(),

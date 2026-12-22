@@ -17,6 +17,7 @@ pub mod brakes;
 pub mod engine;
 #[cfg(any(test, server))]
 pub mod fit;
+pub mod shafts;
 pub mod suspension;
 pub mod view;
 #[cfg(any(test, server))]
@@ -259,18 +260,60 @@ impl Solid {
     /// The box round it, along the axes: its lowest and highest corner (a wall's with what's
     /// behind its face).
     pub fn bounds(&self) -> [Vec3; 2] {
-        let mut bounds = [Vec3::MAX, Vec3::MIN];
-        for piece in self.pieces() {
-            let reach = Vec3::new(
-                piece.reach(Vec3::X),
-                piece.reach(Vec3::Y),
-                piece.reach(Vec3::Z),
-            );
-            bounds[0] = bounds[0].min(piece.centre - reach);
-            bounds[1] = bounds[1].max(piece.centre + reach);
-        }
-        bounds
+        round_all(self.pieces().iter().map(Convex::bounds))
     }
+}
+
+/// The box round all of `boxes`.
+fn round_all(boxes: impl Iterator<Item = [Vec3; 2]>) -> [Vec3; 2] {
+    boxes.fold([Vec3::MAX, Vec3::MIN], |[low, high], [a, b]| {
+        [low.min(a), high.max(b)]
+    })
+}
+
+/// A solid taken apart into its convex pieces, for many looks at what's near it (`fit::check`).
+#[cfg(any(test, server))]
+pub(crate) struct Pieces {
+    all: Vec<(Convex, [Vec3; 2])>,
+    /// The box round them.
+    pub bounds: [Vec3; 2],
+}
+
+#[cfg(any(test, server))]
+impl Pieces {
+    pub fn of(solid: &Solid) -> Self {
+        let all: Vec<_> = (solid.pieces().into_iter())
+            .map(|piece| {
+                let bounds = piece.bounds();
+                (piece, bounds)
+            })
+            .collect();
+        let bounds = round_all(all.iter().map(|(_, bounds)| *bounds));
+        Self { all, bounds }
+    }
+
+    /// How far `self` and `other` are apart, as `apart` has it, if that's `room` (m) at most: of the
+    /// pieces only those whose boxes are that near each other are measured.
+    pub fn apart_within(&self, other: &Pieces, room: f32) -> Option<f32> {
+        if !near(&self.bounds, &other.bounds, room) {
+            return None;
+        }
+        (self.all.iter())
+            .filter(|(_, bounds)| near(bounds, &other.bounds, room))
+            .flat_map(|(a, bounds)| {
+                (other.all.iter())
+                    .filter(move |(_, others)| near(bounds, others, room))
+                    .map(move |(b, _)| between(a, b))
+            })
+            .reduce(f32::min)
+    }
+}
+
+/// Whether two boxes are no more than `room` (m) apart along any axis.
+#[cfg(any(test, server))]
+fn near([low, high]: &[Vec3; 2], [others_low, others_high]: &[Vec3; 2], room: f32) -> bool {
+    let room = Vec3::splat(room);
+    (*low - room).cmple(*others_high).all() && (*others_low - room).cmple(*high).all()
 }
 
 /// `pose` turned the right way round where it's a mirror image (`Pose::mirrored`), for what's
@@ -289,7 +332,7 @@ pub(crate) fn columns(axes: &Mat3) -> [Vec3; 3] {
 
 /// A box of `half` its size along `axes`, with a disc across the first axis (`disc`, its
 /// radius: then it's a cylinder) or a ball (`ball`: then a rod round all over) rolled round it.
-struct Convex {
+pub(crate) struct Convex {
     centre: Vec3,
     axes: [Vec3; 3],
     half: Vec3,
@@ -307,6 +350,16 @@ impl Convex {
             + across[2].abs() * self.half.z
             + self.disc * square.sqrt()
             + self.ball
+    }
+
+    /// The box round it, along the axes.
+    fn bounds(&self) -> [Vec3; 2] {
+        let reach = Vec3::new(
+            self.reach(Vec3::X),
+            self.reach(Vec3::Y),
+            self.reach(Vec3::Z),
+        );
+        [self.centre - reach, self.centre + reach]
     }
 
     fn round(&self) -> bool {
@@ -410,6 +463,10 @@ pub struct Geometry {
     pub wells: Vec<wheels::Well>,
     #[cfg(any(test, server))]
     pub arches: Vec<wheels::Arch>,
+    /// How far from where a car has the bolts for it the gearbox's mount can be that comes with
+    /// these engine mounts (m).
+    #[cfg(any(test, server))]
+    pub reach: f32,
 }
 
 /// Two parts of a car in each other's way, for people and for drawing it (in the body's design
@@ -527,6 +584,28 @@ mod tests {
         let a = rod(Vec3::NEG_X, Vec3::X, 0.1);
         let b = rod(Vec3::new(0.0, 0.5, -1.0), Vec3::new(0.0, 0.5, 1.0), 0.2);
         near(apart(&a, &b), 0.2);
+    }
+
+    /// Taken apart, solids near each other are as far apart as they are whole, a ring's staves too;
+    /// what's further away than was asked isn't measured.
+    #[test]
+    fn pieces_are_as_far_apart_as_their_solids() {
+        let ring = Solid::Ring {
+            from: Vec3::NEG_X * 0.1,
+            to: Vec3::X * 0.1,
+            inner: 0.25,
+            outer: 0.3,
+        };
+        for x in 0..12 {
+            let at = Vec3::new(0.05, 0.05 * x as f32, 0.1);
+            let other = Solid::cuboid(at, Vec3::splat(0.08));
+            let [a, b] = [&ring, &other].map(Pieces::of);
+            let whole = apart(&ring, &other);
+            match a.apart_within(&b, 0.02) {
+                Some(there) => near(there, whole),
+                None => assert!(whole > 0.02, "{x}: {whole}"),
+            }
+        }
     }
 
     /// Whatever's come through a wall is as far in it as it's past its face; beside the wall it

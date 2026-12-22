@@ -7,5 +7,8 @@ DriveShafts(
         torque: 2100.0, // N·m each takes for good
         gearbox: "K-series drive shaft splines",
         hub: "bothy.splines.front",
+        diameter: 27.0, // mm
+        joints: (90.0, 105.0), // mm, across and long
+        reach: ((335.0, 365.0), (705.0, 735.0)), // mm, the left one and the right one
     ),
 )

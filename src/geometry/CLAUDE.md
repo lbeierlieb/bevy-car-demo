@@ -18,6 +18,27 @@ takes, as simple solids. What a car is like to drive never depends on it.
   `held` point (a gearbox: its bellhousing) goes to whatever part offers that interface,
   wherever its slot is, and is nowhere if none does. A point's x goes from the part it's on into
   what joins it, both sides' axes alike.
+- **The drive** (`shafts.rs`, of the parts' figures; `mechanicals` and `visuals` draw by the same
+  functions): a gearbox's outputs (`engine::gearbox_ends`, its `chassis::Case`), the axle drive over
+  its axle at the hubs' height, the drive shafts between joints on those and in the hubs, the prop
+  shaft between two flanges. As the springs, no point places the shafts (`fit::driving`).
+  - **Length**: a shaft's `reach` has to hold it with its wheel hanging, standing and over a hard bump
+    (`fit::reaches`): "The front right drive shaft doesn't reach the front right hub: it's 4 cm short".
+    The factory's come from the ignored `where_the_drive_runs`, with some play: a car's `track`,
+    `engine_at`, a hub or a case changed wants them again.
+  - **Room**: against the engine, bars, tank, rack, subframes and rails as the car stands, and against
+    its own corner's spring and damper over the wheel's travel (`fit::over_travel`). Not against its
+    own upright, the wells, nor the floor, which the models have flat under everything: only a prop
+    shaft minds that and its tunnel, unless one's welded in.
+  - **A damper beside a shaft**: shock absorbers of a driven axle stand off the axle
+    (`springs::Damper::beside`), as the simulation's line goes through the shaft. Only where it's
+    drawn and checked: the simulation doesn't know it.
+  - **The gearbox's mount** must come within what the engine mounts allow (their `gearbox`, mm) of the
+    car's own bolts (`Chassis::gearbox_mount`: on the front subframe, the tunnel's crossmember or the
+    rear subframe), else it's refused with how far it's off. The Harlow's bolts are midway between its
+    two engines' gearboxes.
+  - A live axle's shafts are in it, its axle drive goes up and down with it.
+  - Engine mounts aren't checked: they're bolted to what they're by.
 - **At the corners** (`wheels.rs`): a corner's frame is x out of the car on either side, the left
   one the right one's mirror image (`Pose::mirrored`). The subframe's arms have a point for each
   upright (one interface, the left one first: a part `held` by one of several takes the one its slot
@@ -75,7 +96,9 @@ takes, as simple solids. What a car is like to drive never depends on it.
     wheels.
   - `factory_dampers_and_springs_reach_as_far_as_their_wheels_go` holds the files' lengths to the
     stops.
-- **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`).
+- **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`), each
+  taken apart once (`Pieces`) and only the pieces near each other measured. What it takes:
+  the ignored `how_long_a_check_takes`; a new shape adds to every step of a dragged alignment slider.
   Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
   is the room something needs; an engine and what's bolted to it move together and need none
   between them. Only the worst of the shapes with the same two names counts. Parts without a
@@ -89,8 +112,9 @@ takes, as simple solids. What a car is like to drive never depends on it.
   - An engine's block, head and manifolds and a gearbox: worked out of their figures
     (`engine.rs`): bore, stroke, cylinders, layout, rods, and the family file's `shape`.
     **`mechanicals.rs` draws them by the same functions**: change a shape there, and the drawing
-    and the check stay together. Gearboxes have one shape for each `GearboxKind`; a head's is for
-    the first engine with it. The fuel tank's is `mechanicals::tank_box`.
+    and the check stay together. A gearbox's is by its kind and its own `case`; a head's is for
+    the first engine with it. The fuel tank's is `mechanicals::tank_box`:
+    left of the middle, clear of a prop shaft where the floor has room for one.
   - `catalogue/<car>/space.ron`: the room in and under a body, **measured off its model** by
     `tools/models/space.py` (below).
   - A product's own file (`geometry: (held, points, shapes)`; `catalogue/files/geometry.rs` says

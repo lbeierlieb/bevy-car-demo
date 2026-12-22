@@ -13,6 +13,7 @@ Damper(
         bumper: 35.0, // mm of wheel travel to the hard stop
         clicks: true,
         seat: 90.0, // mm over its lower end
+        beside: -95.0, // mm ahead of the axle, where the drive shaft passes
         thread: (inner: 60.0, perch: (-20.0, 34.0)), // mm: the springs it takes, and how far it turns down and up
         long: (316.0, 480.0), // mm, closed and pulled out
         body: (298.0, 50.0), // mm, long and across

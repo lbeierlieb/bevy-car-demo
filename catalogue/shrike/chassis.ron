@@ -117,6 +117,9 @@ Chassis(
             tunnel: Factory,
             gearbox: "gearbox.s-8-speed-dual-clutch-transaxle",
             clutch: "clutch-pack.s-series-750",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (2.023, 0.000, 0.270),
         ),
 
         // Where the brakes' booster bolts on, at the back of the front trunk: behind the front axle, above the

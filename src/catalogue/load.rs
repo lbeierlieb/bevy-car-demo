@@ -216,6 +216,7 @@ fn gearbox(product: &Product<files::Gearbox>) -> Gearbox {
         mass: product.mass.unwrap_or(0.0),
         drive_shafts: data.drive_shafts,
         prop_shaft: data.prop_shaft,
+        case: data.case,
         torque: data.torque,
         shift_time: data.shift_time,
         engage_time: data.engage_time,

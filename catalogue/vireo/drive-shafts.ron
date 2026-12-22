@@ -7,5 +7,8 @@ DriveShafts(
         torque: 1400.0, // N·m each takes for good
         gearbox: "B-series drive shaft splines",
         hub: "vireo.splines.front",
+        diameter: 23.0, // mm
+        joints: (80.0, 95.0), // mm, across and long
+        reach: ((310.0, 335.0), (660.0, 690.0)), // mm, the left one and the right one
     ),
 )

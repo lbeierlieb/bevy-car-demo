@@ -303,6 +303,7 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
         let does = Does::AxleDrive(AxleDrive {
             prop_shaft: data.prop_shaft.clone(),
             drive_shafts: data.drive_shafts.clone(),
+            case: data.case,
         });
         let differential = slot("Differential", Kind::Differential, true);
         add(made(catalogue, product, Kind::AxleDrive, does)
@@ -824,7 +825,8 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
     }
     for product in &contents.flywheels {
         // The clutch on the flywheel: it goes with the engine.
-        add(engine_part(catalogue, product).slots(vec![slot("Clutch", Kind::Clutch, true)]));
+        let clutch = mounted(slot("Clutch", Kind::Clutch, true), &product.data.family);
+        add(engine_part(catalogue, product).slots(vec![clutch]));
     }
     for product in &contents.turbos {
         add(engine_part(catalogue, product).wears(Wear::Turbo));

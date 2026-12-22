@@ -7,5 +7,7 @@ PropShaft(
         torque: 1050.0, // N·m it takes for good
         gearbox: "K-series transfer flange",
         axle: "bothy.prop-shaft",
+        diameter: 65.0, // mm
+        reach: (2210.0, 2240.0), // mm
     ),
 )

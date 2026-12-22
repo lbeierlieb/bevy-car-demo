@@ -12,6 +12,7 @@ Damper(
         bumper: 35.0,
         clicks: true,
         seat: 90.0,
+        beside: -95.0, // mm ahead of the axle, where the drive shaft passes
         thread: (inner: 60.0, perch: (-60.0, 60.0)),
         long: (316.0, 480.0),
         body: (298.0, 50.0),

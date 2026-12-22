@@ -596,6 +596,9 @@ pub(super) fn shafts(catalogue: &Catalogue, defs: &[PartDef]) -> Vec<PartDef> {
                         torque: TORQUE,
                         gearbox: end.clone(),
                         hub: mount.clone(),
+                        diameter: 26.0,
+                        joints: [90.0, 100.0],
+                        reach: [[50.0, 1500.0]; 2],
                     };
                     add(slot.kind, Does::DriveShafts(shafts), mount, end);
                 }
@@ -604,6 +607,8 @@ pub(super) fn shafts(catalogue: &Catalogue, defs: &[PartDef]) -> Vec<PartDef> {
                         torque: TORQUE,
                         gearbox: end.clone(),
                         axle: mount.clone(),
+                        diameter: 65.0,
+                        reach: [50.0, 3000.0],
                     };
                     add(slot.kind, Does::PropShaft(shaft), mount, end);
                 }

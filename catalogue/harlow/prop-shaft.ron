@@ -7,5 +7,7 @@ PropShaft(
         torque: 1800.0, // N·m it takes for good
         gearbox: "H/D-series prop shaft flange",
         axle: "harlow.prop-shaft",
+        diameter: 65.0, // mm
+        reach: (1165.0, 1215.0), // mm
     ),
 )

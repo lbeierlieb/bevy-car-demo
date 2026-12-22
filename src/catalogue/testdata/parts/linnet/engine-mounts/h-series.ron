@@ -6,6 +6,7 @@ EngineMounts(
     interfaces: ["linnet.engine-mounts"],
     data: (
         family: "h-series",
+        gearbox: 2000.0, // mm
         // Back to the firewall, where the bonnet's higher.
         moved: (0.1, 0.0, 0.0), // m: back, right, up
     ),

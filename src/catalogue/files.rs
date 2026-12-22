@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use super::Maker;
 use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
-use crate::chassis::{BarRun, GearboxKind, Plates, Shifts};
+use crate::chassis::{BarRun, Case, GearboxKind, Plates, Shifts};
 use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
@@ -1006,6 +1006,7 @@ pub struct Gearbox {
     pub prop_shaft: Option<String>,
     #[serde(default)]
     pub centre: Option<Inside>,
+    pub case: Case,
 }
 
 /// A gearbox's input shaft: its splines, an interface, and the widest clutch (or converter) there's
@@ -1064,6 +1065,21 @@ one_form!(
             )
         })
         .or_else(|| {
+            let [_, across] = made.case.bell;
+            unless(
+                made.case.fine() && across > made.clutch.room,
+                "a gearbox's case goes round the clutch it has room for, and is no longer than 1.2 m",
+            )
+        })
+        .or_else(|| {
+            let outputs = [made.drive_shafts.is_some(), made.prop_shaft.is_some()];
+            unless(
+                outputs == [made.case.axle.is_some(), made.case.prop.is_some()],
+                "a gearbox's case says where its drive shafts (`axle`) and its prop shaft (`prop`) \
+                 go in",
+            )
+        })
+        .or_else(|| {
             let own = [
                 made.differential.is_none(),
                 made.drive_shafts.is_none(),
@@ -1109,6 +1125,7 @@ pub struct AxleDrive {
     pub prop_shaft: String,
     pub drive_shafts: String,
     pub differential: Inside,
+    pub case: AxleCase,
 }
 
 impl Sort for AxleDrive {
@@ -1127,7 +1144,10 @@ impl Sort for AxleDrive {
     }
 
     fn wrong(&self) -> Option<String> {
-        None
+        unless(
+            self.case.fine(),
+            "an axle drive is 100 to 700 mm wide, 80 to 500 high, its nose 50 to 600 long",
+        )
     }
 
     fn wrong_size(size: &f32) -> Option<String> {
@@ -1181,15 +1201,21 @@ one_form!(
     |clutch| patterns([&clutch.splines])
 );
 
-pub use crate::physics::shafts::{DriveShafts, PropShaft};
+pub use crate::physics::shafts::{AxleCase, DriveShafts, PropShaft};
 one_form!(
     DriveShafts,
-    |shafts| unless(shafts.fine(), "shafts take some torque"),
+    |shafts| unless(
+        shafts.fine(),
+        "shafts take some torque, and are shorter pushed together than pulled out"
+    ),
     |shafts| patterns([&shafts.gearbox, &shafts.hub])
 );
 one_form!(
     PropShaft,
-    |shaft| unless(shaft.fine(), "a shaft takes some torque"),
+    |shaft| unless(
+        shaft.fine(),
+        "a shaft takes some torque, and is shorter pushed together than pulled out"
+    ),
     |shaft| patterns([&shaft.gearbox, &shaft.axle])
 );
 

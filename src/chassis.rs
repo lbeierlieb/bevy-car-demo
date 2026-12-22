@@ -102,6 +102,7 @@ pub struct Gearbox {
     /// the centre coupling that splits the torque.
     pub drive_shafts: Option<String>,
     pub prop_shaft: Option<String>,
+    pub case: Case,
     /// Most torque its gears take for good (N·m at the input shaft): more wears them.
     pub torque: f32,
     /// Time the clutch stays open for a gear change, and takes to close again (s); an
@@ -111,6 +112,35 @@ pub struct Gearbox {
     /// Straight-cut dogs and no synchros: up a gear flat out on an ignition cut, down
     /// blipped, the clutch staying shut (see `Drivetrain::shift_to`).
     pub dogs: bool,
+}
+
+/// A gearbox's case (mm; `geometry::engine::gearbox`): its bellhousing, long and across, and how far
+/// all of it goes from the engine's face. Where the middle of its differential is, and the flange its
+/// prop shaft goes on: away from the engine, up from the crankshaft's axis, and across from it (behind
+/// a transverse one: less than nothing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct Case {
+    pub bell: [f32; 2],
+    pub long: f32,
+    #[cfg_attr(any(test, server), serde(default))]
+    pub axle: Option<[f32; 3]>,
+    #[cfg_attr(any(test, server), serde(default))]
+    pub prop: Option<[f32; 3]>,
+}
+
+impl Case {
+    pub fn fine(&self) -> bool {
+        let [long, across] = self.bell;
+        (50.0..=400.0).contains(&long)
+            && (150.0..=500.0).contains(&across)
+            && (long..=1200.0).contains(&self.long)
+            && ([self.axle, self.prop].iter().flatten().flatten()).all(|mm| mm.abs() <= 1500.0)
+    }
 }
 
 /// How a gearbox is shifted, and so what turns its input (`drivetrain::Coupler`).
@@ -302,6 +332,10 @@ pub struct Chassis {
     /// place in the catalogue's: m behind the front axle, right of the middle, over the ground
     /// (`geometry::engine::seat`).
     pub seats: Vec<(usize, [f32; 3])>,
+    /// Where its gearbox's mount bolts on: on the front subframe (a transverse engine's), on a
+    /// crossmember in the tunnel (one along the car's), on the rear subframe (a transaxle's): behind
+    /// the front axle, right of the middle, above the ground (m).
+    pub gearbox_mount: [f32; 3],
     /// Whether its floor has room for a prop shaft to the rear axle (see `Tunnel`).
     pub tunnel: Tunnel,
     /// The factory's gearbox and clutch (in the catalogue's `gearboxes` and `clutches`), and

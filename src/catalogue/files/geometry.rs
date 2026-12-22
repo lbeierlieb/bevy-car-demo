@@ -252,6 +252,7 @@ impl Geometry {
                 })
                 .collect(),
             held,
+            reach: 0.0,
             points: self
                 .points
                 .iter()

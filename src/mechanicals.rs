@@ -8,11 +8,12 @@
 
 use bevy::prelude::*;
 
-use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
+use crate::body::{Body, Builder, CARPET, DARK, Holes, METAL, TRIM, Wheels};
 use crate::catalogue::{Catalogue, Shared};
-use crate::chassis::{Chassis, EngineBay, GearboxKind};
+use crate::chassis::{Chassis, Orientation, Tunnel};
 use crate::cockpit::{DASH_REACH, LAYER};
 use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
+use crate::geometry::shafts::{self, bay_of};
 use crate::geometry::{Pose, Shape, Solid, brakes, view};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::carburettor::Carburettor;
@@ -238,20 +239,6 @@ pub(crate) fn engine_alone(catalogue: &Shared, chassis: &Chassis, car: &Item) ->
     whole.build()
 }
 
-/// The bay `car`'s engine sits in (an engine subframe's, or the chassis' own) and what
-/// holds it and its gearbox (see `items::powertrain`).
-fn bay_of<'a>(
-    catalogue: &'a Catalogue,
-    chassis: &'a Chassis,
-    car: &'a Item,
-) -> (&'a EngineBay, &'a Item) {
-    let holder = crate::items::powertrain(catalogue, car);
-    match crate::items::engine_subframe(catalogue, car) {
-        Some((_, subframe, bay)) if std::ptr::eq(subframe, holder) => (bay, holder),
-        _ => (&chassis.bay, car),
-    }
-}
-
 /// What the front's struts and springs are held up to, in the shell's paint, dull: a strut's tower,
 /// closed to the engine down to the frame rail, its top reaching out over the wheel; a shelf off
 /// the wheel well over a spring in the bay. (The bodies' models have none.)
@@ -332,6 +319,106 @@ fn pedal_box(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &It
     }
     if let Some(Does::MasterCylinder(master)) = does(Kind::MasterCylinder) {
         draw(brakes::master_cylinder(master), &at);
+    }
+}
+
+/// Half as wide as the floor's tunnel is, and how high over the floor it goes (m; the catalogue's
+/// spaces say it too: `tools/models/space.py`), and as an open bay's or an axle's hole in the floor.
+const TUNNEL: [f32; 2] = [0.09, 0.27];
+const OPEN: f32 = 0.42;
+
+/// Where `car`'s floor is open from below: under its engine and gearbox, along a prop shaft, about an
+/// axle drive or a transaxle. The bodies' models have a flat floor under all of it.
+pub(crate) fn openings(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Holes {
+    let body = &chassis.body;
+    if body.open_wheels {
+        return Holes::default();
+    }
+    let drive = shafts::drive(catalogue, chassis, car);
+    let front = -chassis.wheelbase / 2.0;
+    let (bay, _) = bay_of(catalogue, chassis, car);
+    let mut open = Vec::new();
+    let mut hole = |half: f32, from: f32, to: f32| {
+        open.push([Vec2::new(-half, from), Vec2::new(half, to)]);
+    };
+    let ends = [-0.5, 0.5].map(|half| front + bay.engine_at + half * bay.length);
+    hole(OPEN, ends[0], ends[1]);
+    let mount = drive.mount.map(|mount| mount.z);
+    if let Some(mount) = mount.filter(|_| bay.orientation == Orientation::Longitudinal) {
+        let past = 0.12;
+        hole(
+            TUNNEL[0] + 0.05,
+            mount.min(ends[1]) - past,
+            mount.max(ends[0]) + past,
+        );
+    }
+    if let Some([from, to]) = drive.prop {
+        hole(TUNNEL[0], from.z.min(to.z), from.z.max(to.z));
+    }
+    for (axle, sides) in drive.sides.iter().enumerate() {
+        let transverse = axle == 0 && bay.orientation == Orientation::Transverse;
+        if sides.is_some() && !transverse {
+            let at = [front, -front][axle];
+            hole(OPEN, at - 0.24, at + 0.24);
+        }
+    }
+    Holes {
+        below: body.floor + 0.3,
+        open,
+    }
+}
+
+/// The drive past the gearbox, as the server's check has it (`geometry::shafts`): the gearbox's mount
+/// on the car, an axle drive, the prop shaft. The drive shafts swing with their wheels, and a live
+/// axle takes its axle drive along: `visuals` draws those.
+fn drive_line(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) {
+    let drive = shafts::drive(catalogue, chassis, car);
+    let live = shafts::in_the_axle(crate::items::linkages(catalogue, car)[1]);
+    if let Some(mount) = drive.mount.filter(|_| !chassis.body.open_wheels) {
+        let there = shafts::gearbox_mount(chassis);
+        b.bar(mount, there, 0.05, DARK);
+        b.cuboid(there, Vec3::new(0.09, 0.03, 0.07), BLACK);
+        // (Across the tunnel, for one along the car's.)
+        if chassis.bay.orientation == Orientation::Longitudinal {
+            let under = there - Vec3::Y * 0.02;
+            b.cuboid(under, Vec3::new(0.34, 0.012, 0.06), METAL);
+        }
+    }
+    let subframe = car.fitted(catalogue, Kind::RearSubframe).next();
+    for (axle, on) in [Some(car), subframe].into_iter().enumerate() {
+        let made = on.and_then(|on| on.fitted(catalogue, Kind::AxleDrive).next());
+        if let Some(Does::AxleDrive(made)) = made.map(|item| &item.def(catalogue).does)
+            && !(axle == 1 && live)
+        {
+            let at = shafts::axle_drive_at(chassis, axle);
+            for shape in shafts::axle_drive(&made.case) {
+                view::draw(b, &shape.solid.placed(&at), CAST);
+            }
+        }
+    }
+    // The sheet over them, where the floor is open (`openings`).
+    let floor = chassis.body.floor;
+    if let Some([from, to]) = drive.prop.filter(|_| !chassis.body.open_wheels) {
+        let (half, high) = (TUNNEL[0], TUNNEL[1]);
+        let (middle, long) = ((from.z + to.z) / 2.0, (from.z - to.z).abs());
+        let roof = Vec3::new(0.0, floor + high, middle);
+        b.cuboid(roof, Vec3::new(2.0 * half, 0.004, long), CARPET);
+        for side in [-half, half] {
+            let wall = Vec3::new(side, floor + high / 2.0, middle);
+            b.cuboid(wall, Vec3::new(0.004, high, long), CARPET);
+        }
+    }
+    let [_, _, prop] = crate::items::shafts(catalogue, car);
+    let [_, _, misfit] = crate::items::shaft_misfits(catalogue, car);
+    if let (Some(ends), Some(Does::PropShaft(made)), None) = (
+        drive.prop,
+        prop.map(|item| &item.def(catalogue).does),
+        misfit,
+    ) && !live
+    {
+        for solid in shafts::prop_shaft(made, shafts::prop_joints(ends)) {
+            view::draw(b, &solid, METAL);
+        }
     }
 }
 
@@ -439,7 +526,7 @@ fn engine_bay(
     let head = block.fitted(catalogue, Kind::Head).next().is_some();
     let gearbox = holder.find(catalogue, Kind::Gearbox).and_then(|gearbox| {
         match gearbox.def(catalogue).does {
-            Does::Gearbox(g) => Some(catalogue.gearboxes[g].kind),
+            Does::Gearbox(g) => Some(&catalogue.gearboxes[g]),
             _ => None,
         }
     });
@@ -791,103 +878,22 @@ fn engine_bay(
         };
         (vec![collector], mouth)
     };
-    // The gearbox on the flywheel's end; what turns a prop shaft is at the end of one along the
-    // car.
-    let mut prop_from = None;
-    if let Some(kind) = gearbox {
+    // The gearbox on the flywheel's end.
+    if let Some(made) = gearbox {
         let bell = placed.then(&measured.bell_at());
-        let shapes = gearbox_shapes(kind);
-        draw(b, &shapes, &bell, &|_| CAST);
-        if !transverse {
-            let reach = (shapes.iter()).fold(0.0, |far: f32, s| far.max(s.solid.bounds()[1].x));
-            let end = bell.point(Vec3::X * (reach - 0.02));
-            prop_from = Some((body.x(end.z, &frame.wheels), end.y));
+        draw(b, &gearbox_shapes(made.kind, &made.case), &bell, &|_| CAST);
+    }
+    if let Some(own) = holder.find(catalogue, Kind::EngineMounts) {
+        let family = matches!(own.def(catalogue).does,
+            Does::EngineMounts { family } if family == family_at);
+        for (n, solid) in measured.mounts(transverse).iter().enumerate() {
+            let color = if n % 2 == 0 { DARK } else { BLACK };
+            if family {
+                view::draw(b, &solid.placed(&placed), color);
+            }
         }
     }
-    // A prop shaft (behind an inline gearbox, or from a transverse one's transfer output)
-    // to the differential at the rear axle, with a shaft out to each wheel.
-    let rear_axle = (car.fitted(catalogue, Kind::RearSubframe)).any(|subframe| {
-        subframe
-            .fitted(catalogue, Kind::Differential)
-            .next()
-            .is_some()
-    });
-    // A transaxle's differential in its case at the rear axle, a shaft out to each wheel.
-    let transaxle = (holder.find(catalogue, Kind::Gearbox)).is_some_and(|gearbox| {
-        matches!(gearbox.def(catalogue).does,
-            Does::Gearbox(g) if catalogue.gearboxes[g].kind == GearboxKind::Transaxle)
-    });
-    let shafts = (car.fitted(catalogue, Kind::RearSubframe)).any(|subframe| {
-        subframe
-            .fitted(catalogue, Kind::DriveShafts)
-            .next()
-            .is_some()
-    });
-    if transaxle && shafts {
-        let wheels = &frame.wheels;
-        let axle = body.front_overhang + wheels.wheelbase;
-        let hub = wheels.radius[1];
-        let y = prop_from.map_or(hub, |(_, y)| y);
-        let reach = wheels.track[1] / 2.0 - wheels.width[1] / 2.0 - 0.04;
-        for side in [-1.0, 1.0] {
-            b.bar(
-                frame.at(axle, y, side * 0.12),
-                frame.at(axle, hub, side * reach),
-                0.05,
-                DARK,
-            );
-        }
-    }
-    // A rear transaxle's prop shaft forward to the front differential, a shaft out to
-    // each front wheel.
-    let front_axle = car.fitted(catalogue, Kind::Differential).next().is_some();
-    if transaxle && front_axle && car.fitted(catalogue, Kind::PropShaft).next().is_some() {
-        let (end, y) =
-            prop_from.unwrap_or((body.front_overhang + bay.gearbox_at - 0.3, bottom + 0.1));
-        let wheels = &frame.wheels;
-        let axle = body.front_overhang;
-        let hub = wheels.radius[0];
-        b.bar(
-            frame.at(end, y, 0.0),
-            frame.at(axle + 0.15, hub, 0.0),
-            0.07,
-            DARK,
-        );
-        b.cuboid(frame.at(axle, hub, 0.0), Vec3::new(0.26, 0.2, 0.26), CAST);
-        let reach = wheels.track[0] / 2.0 - wheels.width[0] / 2.0 - 0.04;
-        for side in [-1.0, 1.0] {
-            b.bar(
-                frame.at(axle, hub, side * 0.13),
-                frame.at(axle, hub, side * reach),
-                0.05,
-                DARK,
-            );
-        }
-    }
-    if car.fitted(catalogue, Kind::PropShaft).next().is_some() && rear_axle {
-        let (end, y) =
-            prop_from.unwrap_or((body.front_overhang + bay.gearbox_at + 0.1, bottom + 0.1));
-        let wheels = &frame.wheels;
-        let axle = body.front_overhang + wheels.wheelbase;
-        let hub = wheels.radius[1];
-        b.bar(
-            frame.at(end, y, 0.0),
-            frame.at(axle - 0.15, hub, 0.0),
-            0.07,
-            DARK,
-        );
-        b.cuboid(frame.at(axle, hub, 0.0), Vec3::new(0.3, 0.24, 0.3), CAST);
-        let reach = wheels.track[1] / 2.0 - wheels.width[1] / 2.0 - 0.04;
-        for side in [-1.0, 1.0] {
-            let (from, to) = (side * 0.15, side * reach);
-            b.bar(
-                frame.at(axle, hub, from),
-                frame.at(axle, hub, to),
-                0.05,
-                DARK,
-            );
-        }
-    }
+    drive_line(b, catalogue, chassis, car);
     // A turbo at each turbine inlet: the turbine's snail, the compressor's beside it
     // (towards the intake's end) and its pipe to the throttle (through the intercooler,
     // which the pipes don't show).
@@ -1161,10 +1167,20 @@ pub(crate) fn tank_box(chassis: &Chassis) -> Solid {
         0.8 * (litres / depth).sqrt(),
         1.25 * (litres / depth).sqrt(),
     );
-    let (across, middle) = if body.open_wheels {
-        (0.0, depth / 2.0 + 0.02)
+    // Left of the middle: over the exhaust, and beside a prop shaft where the floor has room for one,
+    // narrower and longer there.
+    let (length, width, across, middle) = if body.open_wheels {
+        (length, width, 0.0, depth / 2.0 + 0.02)
+    } else if chassis.tunnel != Tunnel::Never {
+        let [from, to] = [0.17, 0.55];
+        (
+            length * width / (to - from),
+            to - from,
+            -(from + to) / 2.0,
+            0.04,
+        )
     } else {
-        (-0.4 * width + 0.05, 0.04)
+        (length, width, -0.4 * width + 0.05, 0.04)
     };
     let x = match body.cockpit().filter(|_| body.open_wheels) {
         // (In the tub's back, whose wall is there.)
@@ -1684,7 +1700,7 @@ mod tests {
             let chassis = &catalogue.chassis[c];
             let dress = crate::items::dress(&catalogue, &trim.car);
             let under = underside(&catalogue, chassis, &trim.car);
-            let (shell, drawn) = chassis.body.shell(&dress, &under);
+            let (shell, drawn) = chassis.body.shell(&dress, &Holes::default(), &under);
             assert!(drawn, "{}", trim.name);
             let mut merged = chassis.body.mesh(&dress).unwrap();
             merged.merge(&under.build()).unwrap();
@@ -1700,7 +1716,11 @@ mod tests {
             &catalogue.chassis[crate::catalogue::car("Vireo")],
             car,
         );
-        let (shell, drawn) = body.shell(&crate::items::dress(&catalogue, car), &under);
+        let (shell, drawn) = body.shell(
+            &crate::items::dress(&catalogue, car),
+            &Holes::default(),
+            &under,
+        );
         assert!(!drawn);
         same(&shell, &under.build(), "no model");
     }
@@ -1722,12 +1742,13 @@ mod tests {
             let chassis = &catalogue.chassis[c];
             let dress = crate::items::dress(&catalogue, &trim.car);
             let (under, took) = measure(|| underside(&catalogue, chassis, &trim.car));
+            let holes = openings(&catalogue, chassis, &trim.car);
             unders = (unders.0 + took.allocs, unders.1 + took.allocated);
             // The first build reads the model.
-            std::hint::black_box(chassis.body.shell(&dress, &under));
+            std::hint::black_box(chassis.body.shell(&dress, &holes, &under));
             let mut times = Vec::new();
             for round in 0..20 {
-                let (shell, took) = measure(|| chassis.body.shell(&dress, &under));
+                let (shell, took) = measure(|| chassis.body.shell(&dress, &holes, &under));
                 std::hint::black_box(shell);
                 times.push(took.seconds);
                 if round == 0 {

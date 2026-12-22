@@ -11,6 +11,7 @@ Damper(
         past_knee: 0.45, // of the rate below it
         bumper: 60.0, // mm of wheel travel to the hard stop
         seat: 40.0, // mm over its lower end
+        beside: -72.0, // mm ahead of the axle, where the drive shaft passes
         long: (214.0, 386.0), // mm, closed and pulled out
         body: (196.0, 44.0), // mm, long and across
         rod: 13.0, // mm

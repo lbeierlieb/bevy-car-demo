@@ -59,7 +59,7 @@ part	1	Spring, rear right	bothy.spring.rear	-	2.4 AWD
 part	1	Damper, rear right	bothy.damper.rear	-	2.4 AWD
 part	1	Front anti-roll bar	bothy.anti-roll-bar.front	-	24 mm
 part	1	Rear anti-roll bar	bothy.anti-roll-bar.rear	-	16 mm
-part	1	Front drive shafts	bothy.drive-shafts	-	0
+part	1	Front drive shafts	bothy.drive-shafts.awd	-	0
 part	1	Front subframe	bothy.front-subframe	-	0
 part	2	Engine mounts	bothy.engine-mounts.k-series	-	0
 part	3	Engine	k-series.block.k24	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6

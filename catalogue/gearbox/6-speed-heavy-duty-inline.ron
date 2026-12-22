@@ -9,6 +9,9 @@ Gearbox(
         bellhousing: "R-series",
         // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
         clutch: (splines: "26-spline 32 mm input shaft", room: 255.0),
+        // Its case (mm): the bellhousing long and across, all of it from the engine, the
+        // flange of its prop shaft away from the engine, up and across from the crankshaft.
+        case: (bell: (160.0, 340.0), long: 550.0, prop: (730.0, 0.0, 0.0)),
         gears: [2.66, 1.78, 1.3, 1.0, 0.74, 0.5],
         reverse: 2.9,
         torque: 700.0,

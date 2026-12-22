@@ -124,6 +124,10 @@ pub struct Damper {
     /// lower end is on the arm, or the axle.)
     #[cfg_attr(any(test, server), serde(default))]
     pub foot: Option<[f32; 2]>,
+    /// How far behind the axle a shock absorber stands, its spring with it (less than nothing: ahead):
+    /// beside a drive shaft, which goes to the hub over the axle.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub beside: f32,
     /// Between its ends closed and pulled out: its travel is the difference.
     pub long: [f32; 2],
     /// Its body's length and diameter, and its rod's diameter.

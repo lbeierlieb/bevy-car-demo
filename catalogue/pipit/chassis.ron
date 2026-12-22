@@ -111,6 +111,9 @@ Chassis(
             tunnel: Kit,
             gearbox: "gearbox.t-6-speed-transverse",
             clutch: "clutch.t-series-200",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (-0.120, -0.374, 0.310),
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

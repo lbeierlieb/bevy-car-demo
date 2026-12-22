@@ -3555,6 +3555,35 @@ mod tests {
         shops.into_iter().find(|shop| shop.name == name).unwrap()
     }
 
+    /// Prints the parts list's rows for the trim `TRIM` at the car workshop, each with how many
+    /// presses down from the list's first row it is (for screenshots): `TRIM=vireo.1-6 cargo test
+    /// --profile release-dev rows_of_the_parts_list -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn rows_of_the_parts_list() {
+        let catalogue = crate::catalogue::builtin();
+        let trim = std::env::var("TRIM").unwrap_or("vireo.1-6".into());
+        let car = crate::car::CarSetup::of_trim(&catalogue, &trim)
+            .unwrap()
+            .car;
+        let entries = parts_list(&catalogue, &named("Werkstatt Knockäcker"), &car);
+        let mut row = 0;
+        for heading in GROUPS {
+            for later in [false, true] {
+                for entry in (entries.iter())
+                    .filter(|e| group(e.kind) == heading && e.needs.is_some() == later)
+                {
+                    row += 1;
+                    let needs = entry.needs.as_ref().map_or("", |(needs, _)| needs);
+                    println!(
+                        "{row:3} {heading}: {} {needs}",
+                        ware_name(&catalogue, &entry.ware)
+                    );
+                }
+            }
+        }
+    }
+
     /// The parts list for a stock Vireo at a car workshop has its stock parts the shop
     /// sells, each going into the slot it's in, and nothing that goes nowhere.
     #[test]

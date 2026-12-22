@@ -13,9 +13,9 @@ use super::items::{bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
 use super::{Catalogue, Shared};
 use crate::car::CarSetup;
-use crate::geometry::engine::{Measured, frame, gearbox, seat};
+use crate::geometry::engine::{Measured, frame, gearbox, gearbox_ends, seat};
 use crate::geometry::fit::{Geometries, placed};
-use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, suspension, wheels};
+use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, shafts, suspension, wheels};
 use crate::items::{Does, Kind, PartDef, Size};
 use crate::physics::engine::parts::{Change, Effect, Field};
 
@@ -111,14 +111,59 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
                 .map_or_else(Geometry::default, |own| (*own).clone());
             let mut points = own.points.clone();
             points.extend(mounted(catalogue, d, family));
-            all[d] = Some(Arc::new(Geometry { points, ..own }));
+            let made = (contents.engine_mounts.iter()).find(|product| product.id == def.id);
+            let reach = made.map_or(0.0, |product| product.data.gearbox / 1000.0);
+            // (Its brackets, of the family's first engine.)
+            let mut shapes = own.shapes.clone();
+            if let Some(at) = points.last() {
+                let made = &catalogue.families[family];
+                let engine = Measured::of(made, &made.versions[0].block);
+                let across = at.pose.axes.x_axis.x.abs() > 0.5;
+                shapes.extend(engine.mounts(across).iter().map(|solid| Shape {
+                    name: "engine mount".into(),
+                    solid: solid.placed(&at.pose),
+                    margin: 0.0,
+                }));
+            }
+            all[d] = Some(Arc::new(Geometry {
+                points,
+                shapes,
+                reach,
+                ..own
+            }));
         }
     }
     pedal_box(catalogue, contents, &mut all);
+    axle_drives(catalogue, &mut all);
     corners(catalogue, contents, &mut all);
     let mut geometries = Geometries(all, sizes(catalogue));
     room_to_steer(catalogue, &mut geometries);
     Ok(geometries)
+}
+
+/// Where each shell (for its front axle) and rear subframe with a place for an axle drive has it.
+fn axle_drives(catalogue: &Catalogue, all: &mut [Option<Arc<Geometry>>]) {
+    for shell in &catalogue.defs {
+        let Does::Chassis(c) = shell.does else {
+            continue;
+        };
+        for (d, def) in catalogue.defs.iter().enumerate() {
+            let axle = match def.kind {
+                Kind::Chassis if std::ptr::eq(def, shell) => 0,
+                Kind::RearSubframe if shell.slots.iter().any(|slot| slot.takes(def)) => 1,
+                _ => continue,
+            };
+            let slot = def.slots.iter().find(|slot| slot.kind == Kind::AxleDrive);
+            let Some(mount) = slot.and_then(|slot| slot.mount.as_deref()) else {
+                continue;
+            };
+            let at = shafts::axle_drive_at(&catalogue.chassis[c], axle);
+            let own = all[d].take();
+            let mut own = own.map_or_else(Geometry::default, |own| (*own).clone());
+            own.points.push(point("axle drive", mount, at));
+            all[d] = Some(Arc::new(own));
+        }
+    }
 }
 
 /// Where the brakes' booster bolts to each shell (without a place for one, the master cylinder),
@@ -454,16 +499,51 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
         }
         Does::Gearbox(g) => {
             let made = &catalogue.gearboxes[g];
+            let ends = gearbox_ends(made.kind, &made.case);
+            let at = |name: &str, interface: Option<&String>, at: Vec3, to: Vec3| Point {
+                name: name.into(),
+                interface: interface.cloned(),
+                pose: Pose::new(at, to, Vec3::Y).unwrap_or(Pose::shifted(at)),
+                opening: None,
+            };
+            let mut points = vec![at("mount", None, ends.mount, Vec3::X)];
+            for side in ends.sides.into_iter().flatten() {
+                let to = side - Vec3::from(made.case.axle.unwrap_or_default()) / 1000.0;
+                points.push(at("drive shaft", made.drive_shafts.as_ref(), side, to));
+            }
+            if let (Some(flange), Some(there)) = (&made.prop_shaft, ends.prop) {
+                let to = match made.kind {
+                    crate::chassis::GearboxKind::Transverse => Vec3::NEG_Z,
+                    _ => Vec3::X,
+                };
+                points.push(at("prop shaft", Some(flange), there, to));
+            }
             Some(Geometry {
                 held: Some(point(
                     "bellhousing",
                     &bellhousing_mount(&made.bellhousing),
                     Pose::HERE,
                 )),
-                shapes: gearbox(made.kind),
+                points,
+                shapes: gearbox(made.kind, &made.case),
                 ..Geometry::default()
             })
         }
+        Does::AxleDrive(ref made) => {
+            let nose = Vec3::X * made.case.nose / 1000.0;
+            let half = Vec3::Z * made.case.wide / 2000.0;
+            let side = |half: Vec3| Pose::new(half, half, Vec3::Y).unwrap_or(Pose::HERE);
+            Some(Geometry {
+                points: vec![
+                    point("prop shaft", &made.prop_shaft, Pose::shifted(nose)),
+                    point("drive shaft", &made.drive_shafts, side(-half)),
+                    point("drive shaft", &made.drive_shafts, side(half)),
+                ],
+                shapes: shafts::axle_drive(&made.case),
+                ..Geometry::default()
+            })
+        }
+        Does::DriveShafts(_) | Does::PropShaft(_) => shafts::alone(&def.does),
         _ => None,
     }
 }

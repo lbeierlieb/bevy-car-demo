@@ -6,6 +6,7 @@ EngineMounts(
     interfaces: ["harlow.engine-mounts"],
     data: (
         family: "r-series",
+        gearbox: 2000.0, // mm
         // Back, its long sump behind the subframe's crossmember.
         moved: (0.06, 0.0, 0.0), // m: back, right, up
     ),

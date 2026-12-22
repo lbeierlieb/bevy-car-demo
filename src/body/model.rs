@@ -209,6 +209,71 @@ pub(crate) struct Model {
     pub(crate) convex: [f32; 2],
 }
 
+/// Where a car's floor is open to what's in it: the models have a flat one under everything.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Holes {
+    /// How high the floor goes (m): what's over that and faces down is something else.
+    pub below: f32,
+    /// From one corner to the other, x and z, in the body's design frame (m).
+    pub open: Vec<[Vec2; 2]>,
+}
+
+impl Holes {
+    /// Whether a face is the floor's, and near a hole.
+    fn meets(&self, corners: &[Vec3; 3], normals: &[Vec3; 3]) -> bool {
+        let [a, b, c] = corners.map(|p| p.xz());
+        let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+        normals.iter().all(|normal| normal.y < -0.7)
+            && corners.iter().all(|corner| corner.y < self.below)
+            && (self.open.iter()).any(|[from, to]| low.cmplt(*to).all() && high.cmpgt(*from).all())
+    }
+
+    /// What the holes leave of a face.
+    fn cut(&self, corners: &[Vec3; 3]) -> Vec<[Vec3; 3]> {
+        let mut left = vec![corners.to_vec()];
+        for [from, to] in &self.open {
+            left = (left.into_iter())
+                .flat_map(|face| {
+                    // Off each side of the hole what's past it, the rest to the next side.
+                    let mut out = Vec::new();
+                    let mut rest = face;
+                    for (axis, at, way) in [
+                        (0, from.x, -1.0),
+                        (0, to.x, 1.0),
+                        (2, from.y, -1.0),
+                        (2, to.y, 1.0),
+                    ] {
+                        out.push(half(&rest, axis, at, way));
+                        rest = half(&rest, axis, at, -way);
+                    }
+                    out
+                })
+                .filter(|face| face.len() > 2)
+                .collect();
+        }
+        (left.iter())
+            .flat_map(|face| (2..face.len()).map(|n| [face[0], face[n - 1], face[n]]))
+            .collect()
+    }
+}
+
+/// The part of a flat face where `axis` is past `at`, the `way` it says.
+fn half(face: &[Vec3], axis: usize, at: f32, way: f32) -> Vec<Vec3> {
+    let past = |p: Vec3| (p[axis] - at) * way;
+    let mut out = Vec::new();
+    for (n, &p) in face.iter().enumerate() {
+        let next = face[(n + 1) % face.len()];
+        let (here, there) = (past(p), past(next));
+        if here >= 0.0 {
+            out.push(p);
+        }
+        if (here > 0.0) != (there > 0.0) && here != there {
+            out.push(p.lerp(next, here / (here - there)));
+        }
+    }
+    out
+}
+
 /// Which of a car's mirrors a glass is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MirrorKind {
@@ -389,7 +454,7 @@ impl Model {
 
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
         let mut builder = Builder::with_capacity(self.triangles(dress));
-        self.fill(dress, &mut builder);
+        self.fill(dress, &Holes::default(), &mut builder);
         builder.build()
     }
 
@@ -399,13 +464,20 @@ impl Model {
         (self.dressed(dress)).map(|(p, _)| p.triangles.len()).sum()
     }
 
-    /// Its pieces in `dress` into `builder`.
-    pub(crate) fn fill(&self, dress: &Dress, builder: &mut Builder) {
+    /// Its pieces in `dress` into `builder`, the shell's floor open where `holes` say.
+    pub(crate) fn fill(&self, dress: &Dress, holes: &Holes, builder: &mut Builder) {
         for (piece, paint) in self.dressed(dress) {
             // Each tone's colour in this paint, made linear once.
             let tones: [[f32; 4]; TONES] =
                 std::array::from_fn(|tone| mesh_color(tone as u8, paint));
+            let floor = piece.part == Part::Shell && !holes.open.is_empty();
             for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
+                if floor && holes.meets(&corners, &normals) {
+                    for left in holes.cut(&corners) {
+                        builder.shaded_linear(left, [normals[0]; 3], tones[usize::from(tone)]);
+                    }
+                    continue;
+                }
                 builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
             }
         }

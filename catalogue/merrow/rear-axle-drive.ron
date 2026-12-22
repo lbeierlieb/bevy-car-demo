@@ -8,6 +8,7 @@ AxleDrive(
     data: (
         prop_shaft: "merrow.prop-shaft",
         drive_shafts: "merrow.axle-drive.rear.splines",
+        case: (wide: 260.0, high: 220.0, nose: 190.0), // mm
         differential: (goes: "merrow.differential.rear", stock: "merrow.differential.rear.viscous"),
     ),
     // The final drive.

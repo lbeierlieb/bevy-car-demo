@@ -1111,12 +1111,15 @@ pub struct EngineMounts {
     /// back, right and up.
     #[serde(default)]
     pub moved: [f32; 3],
+    /// How far from where the car has the bolts for it the gearbox's mount can be that comes with
+    /// them (mm).
+    pub gearbox: f32,
 }
 one_form!(
     EngineMounts,
     |mounts| unless(
-        mounts.moved.iter().all(|by| by.abs() <= 0.5),
-        "mounts move an engine half a metre at most"
+        mounts.moved.iter().all(|by| by.abs() <= 0.5) && (0.0..=2000.0).contains(&mounts.gearbox),
+        "mounts move an engine half a metre at most, and reach 2 m for the gearbox's"
     ),
     |mounts| vec![(engine_mount(&mounts.family), Meets::Pattern)]
 );

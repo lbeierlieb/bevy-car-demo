@@ -2459,6 +2459,22 @@ mod tests {
             why.contains("it's 240 mm wide, and there's room for 215 mm"),
             "{why}"
         );
+        // A flywheel takes its family's clutches alone (the Harlow's two families share one).
+        let on = |flywheel: &str| -> Vec<&str> {
+            let slot = &catalogue.defs[usize::from(def(&catalogue, flywheel))].slots[0];
+            (catalogue.defs.iter().filter(|def| slot.takes(def)))
+                .map(|def| def.id.as_str())
+                .collect()
+        };
+        assert_eq!(
+            on("d-series.flywheel.d23t"),
+            ["clutch.h-d-series", "torque-converter.h-d-series"]
+        );
+        let k = on("k-series.flywheel.k20");
+        assert!(
+            k.len() == 5 && k.iter().all(|id| id.starts_with("clutch.k-series")),
+            "{k:?}"
+        );
     }
 
     /// The roadster's inline gearbox drives through its prop shaft to the differential in
@@ -3720,13 +3736,15 @@ mod tests {
             supply: Supply::Held(0),
             keep,
         };
-        // The engine's own: front drive only.
-        let (own, _) = at_shop(
-            &catalogue,
-            &workshop,
-            (&before, &shipped),
-            &[swap(Vec::new())],
-        );
+        // The engine's own: front drive only, once shafts for it are in (the all-wheel drive's go
+        // into a transfer case).
+        let own = [swap(Vec::new())];
+        let (bare, _) = at_shop(&catalogue, &workshop, (&before, &shipped), &own);
+        assert!(!crate::items::driveline(&catalogue, &bare.car).driven);
+        let (shafts, names) = drive_set(&catalogue, &workshop, &bare.car);
+        assert_eq!(names, ["pair of front drive shafts"]);
+        let own = [own.to_vec(), shafts].concat();
+        let (own, _) = at_shop(&catalogue, &workshop, (&before, &shipped), &own);
         let line = crate::items::driveline(&catalogue, &own.car);
         assert_eq!(line.drive, Drive::Front);
         assert!(line.problem.unwrap().contains("nothing to turn it"));

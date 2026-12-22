@@ -6,7 +6,7 @@ use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, Wh
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{
-    BarRun, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Shifts, Tunnel,
+    BarRun, Case, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Shifts, Tunnel,
 };
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
@@ -30,7 +30,7 @@ use crate::physics::engine::parts::{
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
-use crate::physics::shafts::{AxleDrive, DriveShafts, PropShaft};
+use crate::physics::shafts::{AxleCase, AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
 use crate::rims::{RimLook, Style};
@@ -122,11 +122,13 @@ fields!(Gearbox {
     mass,
     drive_shafts,
     prop_shaft,
+    case,
     torque,
     shift_time,
     engage_time,
     dogs,
 });
+fields!(Case { bell, long, axle, prop } check |case| case.fine());
 listed!(Shifts, Shifts::ALL);
 listed!(Facing, Facing::ALL);
 tagged!(Coupler {
@@ -156,6 +158,7 @@ fields!(Damper {
     seat,
     thread,
     foot,
+    beside,
     long,
     body,
     rod,
@@ -236,6 +239,7 @@ fields!(Chassis {
     tank,
     bay,
     seats,
+    gearbox_mount,
     tunnel,
     gearbox,
     clutch,
@@ -702,9 +706,23 @@ fields!(Steers { lock, ackermann } check |made| {
 });
 fields!(Hub { bolts, bore, face } check |hub| (0.0..=0.2).contains(&hub.face));
 
-fields!(AxleDrive { prop_shaft as LongText, drive_shafts as LongText });
-fields!(DriveShafts { torque, gearbox as LongText, hub as LongText } check |made| made.fine());
-fields!(PropShaft { torque, gearbox as LongText, axle as LongText } check |made| made.fine());
+fields!(AxleCase { wide, high, nose } check |case| case.fine());
+fields!(AxleDrive { prop_shaft as LongText, drive_shafts as LongText, case });
+fields!(DriveShafts {
+    torque,
+    gearbox as LongText,
+    hub as LongText,
+    diameter,
+    joints,
+    reach,
+} check |made| made.fine());
+fields!(PropShaft {
+    torque,
+    gearbox as LongText,
+    axle as LongText,
+    diameter,
+    reach,
+} check |made| made.fine());
 tagged!(Slip {
     0 => Open,
     1 => Viscous { coupling, limit },

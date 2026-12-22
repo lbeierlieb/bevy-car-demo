@@ -26,6 +26,8 @@ pub enum Subject {
     Brake { def: usize },
     /// A spring in its size with nothing on it, or a damper pulled halfway out.
     Spring { def: usize, variant: usize },
+    /// A gearbox, a clutch, an axle drive, shafts, engine mounts, as they're drawn under a car.
+    Drive { def: usize },
     /// A factory engine (its place in `assemblies`) as this trim has it.
     Engine { trim: usize },
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
@@ -116,6 +118,15 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
         },
         (Kind::Caliper | Kind::Disc, _) => Subject::Brake { def },
         (Kind::Spring | Kind::Damper, _) => Subject::Spring { def, variant },
+        (
+            Kind::Gearbox
+            | Kind::Clutch
+            | Kind::AxleDrive
+            | Kind::DriveShafts
+            | Kind::PropShaft
+            | Kind::EngineMounts,
+            _,
+        ) => Subject::Drive { def },
         (Kind::Chassis, _) => trim.map_or(none("It has no trims."), |trim| Subject::Car {
             trim,
             panels: true,
@@ -158,11 +169,8 @@ fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
                 false => "The game doesn't draw it.",
             }
         }
-        Kind::Gearbox => {
-            "It has no drawing of its own yet: the game draws a plain case beside the engine."
-        }
-        Kind::PropShaft | Kind::DriveShafts | Kind::Differential => {
-            "It has no drawing of its own yet: the game draws plain ones under the car."
+        Kind::Differential | Kind::Centre => {
+            "It has no drawing of its own: it's inside its gearbox or axle drive."
         }
         Kind::Pads => "It has no drawing of its own yet: it's seen in its caliper, on a car.",
         Kind::Seat(_) => "It has no drawing of its own yet: the game draws plain seats in the car.",
@@ -223,6 +231,9 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             "{}, as it's seen behind the wheel",
             catalogue.defs[*def].name
         ),
+        Subject::Drive { def } => {
+            format!("{}, as it's seen under a car", catalogue.defs[*def].name)
+        }
         Subject::Spring { def, .. } => {
             let how = match catalogue.defs[*def].kind {
                 Kind::Spring => "with nothing on it",

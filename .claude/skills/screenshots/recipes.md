@@ -74,8 +74,16 @@ must bake maps for a few seconds later).
   `src/catalogue/testdata/parts/vireo/brake/front-big` in `vireo/brake/`, then `Enter@486`, 506 frames.
 - Struts and springs: `PARKED=1 TIME=day TRIM=5,1 UNFIT="Bonnet,Fender" CARCAM="-1.7,1.05,2.0,1.4"`
   (the Harlow 5.0's, 100 frames; a well with its fender on is dark, `UNSLOT="Wheel, front left"`
-  lets the corner down). A leaf spring or an axle from below only in the workshop, its `EYE` and
-  `TARGET` (`garage/bay.rs`) changed for the shot. One alone: the viewer at `corwin.spring.rear`.
+  lets the corner down). One alone: the viewer at `corwin.spring.rear`.
+- From below: the car on its roof, `PARKED=1 TIME=day TRIM=5,1 TOPPLE="0,60" CARCAM="-1.5,4.2,0.1"`, 130
+  frames (the Harlow 5.0's gearbox, prop shaft and axle drive; `TRIM=9,1` the Pipit R4's
+  all-wheel drive). A drive shaft behind its brake: `TRIM=0,1 UNSLOT="Wheel, front left"
+  UNFIT="Fender,FrontBumper" CARCAM="-1.25,0.32,1.75,1.25"`, 240 frames.
+- A gearbox at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200;Enter@210`, 38
+  `ArrowDown`s 3 frames apart from 216, `Enter` (the automatic's dialog, which offers it with its
+  converter). Which row a part is: the ignored `rows_of_the_parts_list`.
+- A shaft too short, refused in red: `TRIM=9,0`, the same with 75 `ArrowDown`s (the wide front
+  subframe), then two more and `Enter`, 25 frames after it.
 - A spring at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200`, 18 `ArrowDown`s 3
   frames apart from 216 (the front right's), `Enter@276;ArrowDown*2@284;Enter@292` (a coilover
   spring's dialog, which says it doesn't go on the strut there); `ArrowDown*2@298;Enter@306` asks for

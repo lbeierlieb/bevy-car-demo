@@ -73,7 +73,8 @@ pub fn plated(build: &crate::chassis::CarBuild, linkage: Linkage, plates: bool) 
 pub fn stand(linkage: Linkage, pose: &CornerPose, side: f32, out: f32, fitted: &Fitted) -> Stand {
     let mm = |mm: f32| mm / 1000.0;
     let long = pose.spring_length();
-    let mut top = pose.spring_top - Vec3::X * (side * fitted.plated);
+    let beside = Vec3::Z * fitted.damper.map_or(0.0, |damper| mm(damper.beside));
+    let mut top = pose.spring_top - Vec3::X * (side * fitted.plated) + beside;
     let line = |from: Vec3| (top - from).normalize_or(Vec3::Y);
     let clamp = (fitted.damper)
         .and_then(|damper| damper.foot)
@@ -81,7 +82,7 @@ pub fn stand(linkage: Linkage, pose: &CornerPose, side: f32, out: f32, fitted: &
             let bearing = pose.wheel_center - pose.upright * Vec3::X * (side * out);
             bearing + pose.upright * Vec3::new(side * mm(x), mm(y), 0.0)
         });
-    let along = line(clamp.unwrap_or(pose.spring_bottom));
+    let along = line(clamp.unwrap_or(pose.spring_bottom + beside));
     let mut foot = top - along * long;
     if linkage == Linkage::LiveAxle {
         let beside = BESIDE_THE_LEAF * Vec3::new(side, 1.0, 1.0);

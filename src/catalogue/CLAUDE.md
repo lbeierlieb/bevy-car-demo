@@ -156,7 +156,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     rule"), or the server refuses the catalogue, naming it. A version needs its ECU
     (`ecu/`, `tuned_for` its code), a trim with it, and its line in the shops file's `sells`.
 - **Engine mounts** are files in a chassis' folder, one for each family its trims have (user's
-  decision: no others are made or sold until mount kits come back, `docs/parts.md`). Those for
+  decision: no others are made or sold until mount kits come back, `docs/parts.md`). How far from the
+  car's bolts the gearbox's mount may be that comes with them is theirs (`gearbox`, mm). Those for
   every other family that fits its bay are the tests' (`testdata/parts`;
   `every_family_that_fits_a_bay_has_mounts`).
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire

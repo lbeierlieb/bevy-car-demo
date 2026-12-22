@@ -41,6 +41,15 @@ pub fn mesh<'a>(solids: impl IntoIterator<Item = &'a Solid>, color: [f32; 3]) ->
     mesh
 }
 
+/// `solids` as one mesh of cast iron, lit as anything else on a car.
+pub(crate) fn solid_mesh(solids: &[Solid]) -> Mesh {
+    let mut b = Builder::default();
+    for solid in solids {
+        draw(&mut b, solid, [0.42, 0.43, 0.45]);
+    }
+    b.build()
+}
+
 /// `solid` into `b`: as it is, a wall as a thin sheet at its face.
 pub(crate) fn draw(b: &mut Builder, solid: &Solid, color: [f32; 3]) {
     match solid {

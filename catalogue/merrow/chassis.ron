@@ -104,6 +104,9 @@ Chassis(
             tunnel: Factory,
             gearbox: "gearbox.6-speed-heavy-duty-inline",
             clutch: "clutch.r-series",
+            // Where its gearbox's mount bolts on: behind the front axle, right of the middle, above
+            // the ground (m).
+            gearbox_mount: (1.247, 0.000, 0.180),
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

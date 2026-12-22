@@ -135,6 +135,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         bay: data.bay.clone(),
         // (`geometry::seats`, once there are engines.)
         seats: Vec::new(),
+        gearbox_mount: drive.gearbox_mount,
         tunnel: drive.tunnel,
         gearbox: place(
             contents.gearboxes.iter().map(|made| &made.id),

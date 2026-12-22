@@ -524,9 +524,8 @@ Engines and parts:
   cars' full lock, and where the struts, their feet and the uprights are is guessed.
 - Suspension's looks and room ("What a car rides on" in `src/geometry/CLAUDE.md`): a coil and its
   damper always lie together, as the simulation has them; the anti-roll bars run where the engines
-  leave room, not where a real one would; no links, bushes nor boots; on the front-drive wishbone cars (Vireo, Aldine, Bothy) the drive
-  shaft goes through the coilover standing on the lower arm over the axle (the shafts have no room of
-  their own yet, so nothing says it: step 5.4 of `docs/parts.md`); the front's sheet metal over
+  leave room, not where a real one would; no links, bushes nor boots; a driven axle's shock
+  absorbers stand 7 to 10 cm off it, for the drive shaft (`springs::Damper::beside`, a guess); the front's sheet metal over
   the struts is the game's (`mechanicals`), as the models have none.
 - The speed index's heat (`tire::STANDING_WAVE`) and what an overloaded tire takes are Claude's
   numbers, to tune by driving; the wheels' looks (`rims::RimLook`) are Claude's too.
@@ -550,8 +549,15 @@ Engines and parts:
   factory ones are made, and go on it alone ("Top mounts, camber and caster
   plates", "Parts with physics").
 - Geometry: the bodies' models have no tunnel wide enough for a gearbox, no steering rack, no
-  crossmember and no strut towers: `CARS` in `tools/models/space.py` states them by guess; gearboxes
-  have one shape for each kind, whatever its torque ("Geometry and fit").
+  crossmember and no strut towers: `CARS` in `tools/models/space.py` states them by guess ("Geometry
+  and fit").
+- The drive's shapes ("The drive" in `src/geometry/CLAUDE.md`) are Claude's guesses: the gearboxes'
+  cases (most of a kind alike), axle drives, joints, and where the mounts' bolts are (where the factory
+  gearbox comes to). Not modelled: how steep a joint may stand, a bearing halfway along a long prop
+  shaft, a shaft's intermediate one, the engine rocking its shafts, the exhaust in the prop shaft's
+  way (step 5.6), clutches inside their bellhousing but for the diameter.
+- A clutch and a flywheel weigh nothing of their own in a whole car (the engine's mass has them), and a
+  flywheel's inertia is with its crankshaft's.
 - An engine drawn in a car isn't squeezed under a low bonnet any more: how high each bay lets one
   be is still the bay's own `height` for `Chassis::fit_in`, beside the geometry; the two could be one.
 - The shop's window doesn't say before asking that a part will hit something: the server could try

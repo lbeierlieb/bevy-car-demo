@@ -7,5 +7,7 @@ PropShaft(
         torque: 1250.0, // N·m it takes for good
         gearbox: "F-series prop shaft flange",
         axle: "corwin.prop-shaft",
+        diameter: 65.0, // mm
+        reach: (1190.0, 1235.0), // mm
     ),
 )

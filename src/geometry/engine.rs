@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 use super::{Pose, Shape, Solid};
 use crate::body::{Body, Wheels};
-use crate::chassis::{Chassis, EngineBay, GearboxKind, Orientation};
+use crate::chassis::{Case, Chassis, EngineBay, GearboxKind, Orientation};
 use crate::maths;
 use crate::physics::engine::families::{Family, Layout};
 use crate::physics::engine::hardware::{EngineHardware, Made};
@@ -53,8 +53,15 @@ const PLENUM: f32 = 0.08;
 const OVER_COVERS: f32 = 0.02;
 /// How far a sump stays over the floor's height (m).
 const OVER_FLOOR: f32 = 0.03;
-/// How long a transverse gearbox is along the crank (m).
-pub const TRANSVERSE: f32 = 0.36;
+/// How long a transverse gearbox is along the crank as a rule (m): what an engine with one on its
+/// end is set across by.
+const TRANSVERSE: f32 = 0.36;
+/// A transverse gearbox's differential: from its middle to either side's drive shaft, and how big
+/// round (m); a transaxle's case, to either side.
+const DIFFERENTIAL: [f32; 2] = [0.11, 0.1];
+const TRANSAXLE: f32 = 0.115;
+/// How far a transverse gearbox's transfer case goes past its prop shaft's flange (m).
+const TRANSFER: f32 = 0.08;
 /// How near the bonnet and the bay's walls an engine may come, rocking on its mounts (m); its
 /// gearbox, bolted to it but hung near its middle, rocks less.
 const ROCKS: f32 = 0.01;
@@ -170,6 +177,34 @@ impl Measured {
     pub fn bell_at(&self) -> Pose {
         let at = Vec3::NEG_X * (self.length / 2.0);
         Pose::new(at, Vec3::NEG_X, Vec3::Y).expect("two axes")
+    }
+
+    /// The brackets of its mounts with the rubber at their ends, in turn, in its frame: of an engine
+    /// along the car to either side of its crankcase, of one across it past its front end and behind it
+    /// (its gearbox's mount holds the other end).
+    pub fn mounts(&self, transverse: bool) -> Vec<Solid> {
+        let (half, case) = (self.length / 2.0, self.stroke / 2.0 + CRANKCASE);
+        let arms = match transverse {
+            true => [
+                (Vec3::new(half, 0.12, 0.0), Vec3::new(0.13, 0.03, 0.0)),
+                (Vec3::new(0.0, -0.04, case), Vec3::new(0.0, -0.06, 0.09)),
+            ],
+            false => [-1.0, 1.0].map(|side| {
+                let out = Vec3::new(0.0, -0.05, side * 0.11);
+                (Vec3::new(0.04, -0.03, side * case), out)
+            }),
+        };
+        (arms.into_iter())
+            .flat_map(|(from, out)| {
+                let to = from + out;
+                let arm = Solid::Cylinder {
+                    from,
+                    to,
+                    radius: 0.022,
+                };
+                [arm, Solid::cuboid(to, Vec3::new(0.07, 0.05, 0.07))]
+            })
+            .collect()
     }
 
     pub fn shapes(&self) -> Shapes {
@@ -298,43 +333,88 @@ fn lean(layout: Layout) -> f32 {
     }
 }
 
-/// A gearbox of `kind`, in its frame.
-pub fn gearbox(kind: GearboxKind) -> Vec<Shape> {
+/// A point of a gearbox's case (mm), in its frame.
+fn on_case(at: Option<[f32; 3]>) -> Vec3 {
+    Vec3::from(at.unwrap_or_default()) / 1000.0
+}
+
+/// A gearbox of `kind` in `case`, in its frame.
+pub fn gearbox(kind: GearboxKind, case: &Case) -> Vec<Shape> {
     let cylinder = |from: Vec3, to: Vec3, radius: f32| Solid::Cylinder { from, to, radius };
-    // The bellhousing's length and radius, and the case past it.
-    let (bell, radius, case) = match kind {
-        GearboxKind::Transverse => (0.13, 0.165, TRANSVERSE),
-        GearboxKind::Inline => (0.16, 0.17, 0.55),
-        GearboxKind::Transaxle => (0.14, 0.17, 0.58),
-    };
+    let mm = |mm: f32| mm / 1000.0;
+    let (bell, radius, long) = (mm(case.bell[0]), mm(case.bell[1]) / 2.0, mm(case.long));
     let mut solids = vec![cylinder(Vec3::ZERO, Vec3::X * bell, radius)];
     match kind {
         GearboxKind::Transverse => {
             solids.push(between(
                 Vec3::new(bell, -0.15, -0.12),
-                Vec3::new(case, 0.1, 0.1),
+                Vec3::new(long, 0.1, 0.1),
             ));
             // The differential, on the drive shafts' line behind the crank.
-            let at = |x: f32| Vec3::new(x, -0.05, -0.16);
-            solids.push(cylinder(at(0.02), at(0.24), 0.1));
+            let [half, round] = DIFFERENTIAL;
+            let axle = on_case(case.axle);
+            let half = Vec3::X * half;
+            solids.push(cylinder(axle - half, axle + half, round));
+            // Beside it a transfer case, with a nose back to the prop shaft's flange.
+            if case.prop.is_some() {
+                let flange = on_case(case.prop);
+                let bevel = flange.with_z(axle.z);
+                solids.push(cylinder(bevel - Vec3::X * TRANSFER, axle - half, 0.075));
+                solids.push(cylinder(bevel, flange, 0.04));
+            }
         }
         GearboxKind::Inline => {
             solids.push(between(
                 Vec3::new(bell, -0.14, -0.1),
-                Vec3::new(case, 0.09, 0.1),
+                Vec3::new(long, 0.09, 0.1),
             ));
-            solids.push(cylinder(Vec3::X * case, Vec3::X * (case + 0.18), 0.055));
+            solids.push(cylinder(Vec3::X * long, on_case(case.prop), 0.055));
         }
         GearboxKind::Transaxle => {
             solids.push(between(
-                Vec3::new(bell, -0.14, -0.115),
-                Vec3::new(case, 0.1, 0.115),
+                Vec3::new(bell, -0.14, -TRANSAXLE),
+                Vec3::new(long, 0.1, TRANSAXLE),
             ));
+            if case.prop.is_some() {
+                let flange = on_case(case.prop);
+                solids.push(cylinder(flange.with_x(long), flange, 0.05));
+            }
         }
     }
     (solids.into_iter())
         .map(|solid| shape("gearbox", solid, GEARBOX_ROCKS))
         .collect()
+}
+
+/// What a gearbox has at its ends, in its frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ends {
+    /// Where its drive shafts go in, either side of its differential (none: an inline one).
+    pub sides: Option<[Vec3; 2]>,
+    /// The flange its prop shaft goes on, if it turns one.
+    pub prop: Option<Vec3>,
+    /// Its mount.
+    pub mount: Vec3,
+}
+
+pub fn gearbox_ends(kind: GearboxKind, case: &Case) -> Ends {
+    let (long, axle) = (case.long / 1000.0, on_case(case.axle));
+    let prop = case.prop.map(|_| on_case(case.prop));
+    let (sides, mount) = match kind {
+        GearboxKind::Transverse => {
+            let half = DIFFERENTIAL[0];
+            // (Out of the transfer case's far side, where there's one.)
+            let near = prop.map_or(axle.x - half, |flange| flange.x - TRANSFER);
+            let sides = [near, axle.x + half].map(|x| axle.with_x(x));
+            (Some(sides), Vec3::new(long, -0.02, 0.0))
+        }
+        GearboxKind::Inline => (None, Vec3::new(long - 0.05, -0.14, 0.0)),
+        GearboxKind::Transaxle => {
+            let sides = [-TRANSAXLE, TRANSAXLE].map(|z| axle.with_z(z));
+            (Some(sides), Vec3::new(long, -0.08, 0.0))
+        }
+    };
+    Ends { sides, prop, mount }
 }
 
 /// Where mounts put the crankshaft's middle of an engine of `family` in `bay` of a chassis with

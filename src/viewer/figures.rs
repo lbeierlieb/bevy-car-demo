@@ -254,6 +254,15 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         ("Differential", "limit" | "preload") => "N·m",
         ("Differential", "coupling") => "N·m for each rad/s between its sides",
         ("DriveShafts" | "PropShaft", "torque") => "N·m it takes for good",
+        ("DriveShafts" | "PropShaft", "diameter") => "mm",
+        ("DriveShafts" | "PropShaft", "reach") => {
+            "mm between its joints, pushed together and pulled out"
+        }
+        ("DriveShafts", "joints") => "mm, across and long",
+        ("Gearbox", "bell" | "long" | "axle") => "mm",
+        ("AxleDrive", "wide" | "high" | "nose") => "mm",
+        ("EngineMounts", "gearbox") => "mm the gearbox's mount can be from its bolts",
+        ("Chassis", "gearbox_mount") => "m",
         ("Injectors", "flow") => "cc/min each, held open",
         ("Injectors", "dead") => "ms to open",
         ("TopMounts", "further_in" | "further_out") => "degrees",
