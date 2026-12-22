@@ -72,6 +72,16 @@ must bake maps for a few seconds later).
   `ArrowRight@438;ArrowRight@442` (both at the front): its dialog, 460 frames; `ArrowDown@448;Enter@456`
   fits it with its disc and pads. Refused by the rim, in red: the same with a `CATALOGUE` that has
   `src/catalogue/testdata/parts/vireo/brake/front-big` in `vireo/brake/`, then `Enter@486`, 506 frames.
+- Struts and springs: `PARKED=1 TIME=day TRIM=5,1 UNFIT="Bonnet,Fender" CARCAM="-1.7,1.05,2.0,1.4"`
+  (the Harlow 5.0's, 100 frames; a well with its fender on is dark, `UNSLOT="Wheel, front left"`
+  lets the corner down). A leaf spring or an axle from below only in the workshop, its `EYE` and
+  `TARGET` (`garage/bay.rs`) changed for the shot. One alone: the viewer at `corwin.spring.rear`.
+- A spring at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200`, 18 `ArrowDown`s 3
+  frames apart from 216 (the front right's), `Enter@276;ArrowDown*2@284;Enter@292` (a coilover
+  spring's dialog, which says it doesn't go on the strut there); `ArrowDown*2@298;Enter@306` asks for
+  it, and it's refused.
+- The coilovers' perches at the alignment shop: `TRIM=7,0 PLACE="-1480,-1305,150" TAPS="Enter@190"`,
+  260 frames.
 - The brakes' balance at the alignment shop (only a car with a valve has it): `TRIM=7,0
   PLACE="-1480,-1305,150"`, `Enter@190`, nine `ArrowDown`s 4 frames apart from 215, 290 frames.
 - The tire shop with the Vireo 2.0, a new wheel's rim, tire and figures: `TRIM=0,1

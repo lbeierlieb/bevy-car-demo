@@ -197,3 +197,62 @@ fn a_tire_shop_refuses_a_tire_in_the_well_and_a_wheel_of_another_pattern() {
     assert_eq!(connection_of(&anna).refused, None);
     assert_eq!(car(&mut anna).setup.build.wheels[0].tire.width, 205);
 }
+
+/// An alignment shop's settings that move the wheels are checked too: a coilover's perch turned down
+/// under the biggest tires the arches take is refused, saying what would hit; the perch a little
+/// down is done, and so is any other setting on a car that didn't fit before.
+#[test]
+fn an_alignment_shop_refuses_a_height_that_puts_the_tires_in_the_wells() {
+    // Coilovers all round, on wells no higher than the car needs as it stands now.
+    let every = crate::catalogue::with_every_variant();
+    let mut coilovers = crate::catalogue::trim(&every, "vireo.1-6").car.clone();
+    crate::catalogue::on_track_springs(&every, &mut coilovers);
+    let setup = CarSetup::looked_at(&every, &coilovers, &[]).unwrap();
+    let up = setup.front.bumped(setup.corner_mass(true));
+    let top = 2.0 * setup.front.tire.radius + up + 0.002;
+    let catalogue = crate::catalogue::changed(&every, |catalogue| {
+        for trim in &mut catalogue.trims {
+            if trim.id == "vireo.1-6" {
+                trim.car = coilovers.clone();
+            }
+        }
+        let shell = crate::items::by_id(catalogue, "vireo").unwrap();
+        let mut geometry = (**catalogue.geometry.of(shell).unwrap()).clone();
+        for well in &mut geometry.wells {
+            well.top = top;
+        }
+        catalogue.geometry.0[shell] = Some(Arc::new(geometry));
+    });
+    let (mut server, mut anna) = at_a(crate::shops::ShopKind::Alignment, catalogue.clone());
+    let tree = car(&mut anna).setup.car.clone();
+    let slots = &tree.def(&catalogue).slots;
+    let front: Vec<u8> = (slots.iter().enumerate())
+        .filter(|(_, slot)| slot.kind == Kind::Damper)
+        .map(|(n, _)| n as u8)
+        .take(2)
+        .collect();
+    let perches = |to: f32| -> Vec<Work> {
+        (front.iter())
+            .map(|&at| Work::Knob {
+                at: vec![at],
+                knob: 0,
+                value: to,
+            })
+            .collect()
+    };
+    let fit = ask(&mut server, &mut anna, perches(-45.0));
+    assert!(fit.hits.is_empty() && !fit.refused.is_empty(), "{fit:?}");
+    let why = connection_of(&anna).refused.clone().expect("why not").0;
+    assert!(
+        why.starts_with("The front left tire hits the top of the front wheel well by "),
+        "{why}"
+    );
+    assert!(why.ends_with(" over a hard bump, on both sides"), "{why}");
+    assert_eq!(car(&mut anna).setup.car, tree);
+    assert_eq!(
+        ask(&mut server, &mut anna, perches(10.0)),
+        Default::default()
+    );
+    assert_eq!(connection_of(&anna).refused, None);
+    assert_eq!(car(&mut anna).setup.build.perches[0], Some(10.0));
+}

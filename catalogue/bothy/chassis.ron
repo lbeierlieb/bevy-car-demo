@@ -110,7 +110,7 @@ Chassis(
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
         // ground, left of the middle (m).
-        brakes_at: (0.15, 0.70, 0.42),
+        brakes_at: (0.15, 0.70, 0.405),
 
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (

@@ -27,25 +27,30 @@ takes, as simple solids. What a car is like to drive never depends on it.
   tire's radius and the springs make it.
 - **A wheel's room**: outwards the tread under the wing's lip over the wheel's middle (`Arch`; a
   widebody's or flare's is further out), inwards the tire off the well's walls, straight ahead and
-  turned to the knuckle's full lock about the steering axis (`Well`), and off the strut, spring or
-  leaf beside it (`Geometry::beside`, only a tire minds it). "The rear left tire stands 1 cm out of
+  turned to the knuckle's full lock about the steering axis (`Well`), off the strut, spring or
+  damper beside it, and under the well's top over a hard bump. "The rear left tire stands 1 cm out of
   the rear wing". What's at a corner isn't checked against the shell's solids (the wells are taken
   for everything else).
   - A rim and a tire are hollow (`Solid::Ring`), and only the hub and the tire are joined to a rim.
   - **Full lock**: some models' straight wells are drawn into where the car's own wheels turn (the
     Shrike's, the Corwin's, the Bothy's, the Harlow Drift's): there the wall counts as far as the
     factory's widest sweep (`wheels::with_room_to_steer`).
-  - **Travel isn't checked**: the models' wells are 5 cm over the tires at most, the simulation's
-    wheels travel twelve. A tire's height is still limited by `Chassis::room`, whose width is only
-    what an arch takes at all on any wheel.
+  - **Over a bump** (`AxleSetup::bumped`: the ground pushing with three times what it does standing,
+    so some way into the bump rubber): the models' wells are 5 cm over the tires at most, the
+    simulation's wheels go up nine and more, so the wall can't be the model's. The top (`Well::top`)
+    counts as high as the tallest tire the chassis takes at all (`Chassis::room`) comes on the factory
+    suspension that lets it up furthest. So every tire `room` allows goes on every factory
+    car, and a softer or shorter spring, a perch turned down or a shorter bump rubber wants a lower
+    tire. "The front left tire hits the top of the front wheel well by 8 mm over a hard bump".
   - A knuckle's file states its `joints` where the arms' usual ones (`ArmGeometry`) aren't inside
-    its wheels: the struts' clamps for the widest factory tires, the Skerry's small uprights.
-    Guessed, not measured: the models have no suspension.
+    its wheels: the struts' clamps for the widest factory tires (where the strut's `foot` is too:
+    keep them alike), the Skerry's small uprights. Guessed, not measured: the models have no
+    suspension.
   - Which sizes go where, and why not: the ignored `tires_in_the_arches`.
 - **The brakes** (`brakes.rs`, of the parts' figures: `mechanicals` and `rims` draw them by the same
   functions): a caliper about its knuckle's point (`brakes::MOUNT`), always behind the axle, alike
   above and below; a disc about the hub's face. They're checked inside the rim's barrel and behind
-  its middle, against each other, the knuckle and the strut or spring beside them: **that is what
+  its middle, against each other, the knuckle and the strut, spring or damper beside them: **that is what
   says which wheel goes over a brake**, no figure of a rim's size. "The front left rim hits the
   front left brake caliper by 2 mm". A caliper and the knuckle it's bolted to aren't checked.
   - `Caliper::at` and `Disc::depth` must agree (the hub's face less the depth is where the caliper
@@ -54,13 +59,29 @@ takes, as simple solids. What a car is like to drive never depends on it.
     before the driver) and offers the master cylinder's point; a shell without a place for a booster
     has that itself. With the booster out, the master cylinder is on nothing, so isn't checked.
   - Hoses aren't modelled.
+- **What a car rides on** (`suspension.rs`: `stand`, and `fit::riding`; `visuals` draws them by the
+  same functions): dampers, springs, top mounts and anti-roll bars go between the arms and the body,
+  so no point places them: they're worked out for the car as it stands on its springs
+  (`CarSetup::looked_at`, `AxleSetup::stands`), in the simulation's linkage.
+  - A damper lies along the simulation's spring line, the coil round it from its seat to `TOP` under
+    the line's end; a strut's line starts where the knuckle clamps it (`springs::Damper::foot`),
+    further from the tire than the simulation's, and is as long. All of a strut is called "the
+    strut", its spring too. A live axle's leaf goes from eye to eye, its damper beside it.
+  - Camber leans the tire (and a strut in its knuckle); camber plates push a strut's top in
+    for what's past the chassis' own (`plated`).
+  - They're checked against the tire, the rim and the brake at their corner, the engine, the gearbox
+    and what's bolted to them, and the bonnet; not the shell's other walls (they stand in its wells
+    and towers) nor each other. A bar (`chassis::BarRun`, in its file) minds the engine's side and the
+    wheels.
+  - `factory_dampers_and_springs_reach_as_far_as_their_wheels_go` holds the files' lengths to the
+    stops.
 - **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`).
   Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
   is the room something needs; an engine and what's bolted to it move together and need none
   between them. Only the worst of the shapes with the same two names counts. Parts without a
   geometry (most still: `docs/parts.md`, step 5) aren't checked.
 - **Where it's asked**: `net::stash::try_work`, once for each change of what the car is built of
-  (`Fitting`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
+  (`Fitting`; and of the settings that move something, the camber and the perches: `fit::key`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
   has no geometry, and a car that doesn't fit after a change of the catalogue must load and drive
   (user's decision). **Only new misfits are refused** (`fit::new_hits`): a pair of parts that
   hit before, no deeper now, stays. Another part in the same place is new.

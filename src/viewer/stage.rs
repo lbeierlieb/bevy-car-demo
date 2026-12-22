@@ -275,7 +275,7 @@ fn show(
                 return nothing;
             };
             let solids = || {
-                let shapes = geometry.shapes.iter().chain(&geometry.beside);
+                let shapes = geometry.shapes.iter();
                 shapes.map(|shape| &shape.solid)
             };
             let points = view::points(&geometry.points);
@@ -345,6 +345,13 @@ fn show(
             let mesh = mesh.rotated_by(Quat::from_rotation_y(std::f32::consts::PI));
             let material = crate::visuals::body_material(materials);
             one(commands, mesh, meshes, MeshMaterial3d(material))
+        }
+        Subject::Spring { def, variant } => {
+            let mesh = crate::springs::alone(&catalogue.defs[*def], *variant);
+            let material = crate::visuals::body_material(materials);
+            mesh.map_or(nothing, |mesh| {
+                one(commands, mesh, meshes, MeshMaterial3d(material))
+            })
         }
         Subject::Engine { trim } => {
             let car = car(*trim);

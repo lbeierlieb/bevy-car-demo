@@ -997,6 +997,13 @@ fn slot_screen(
         if matches!(kind, Kind::Caliper | Kind::Disc | Kind::Pads) && !loose(path) {
             brake_holds(ui, bench, path);
         }
+        if matches!(kind, Kind::Spring | Kind::Damper)
+            && !loose(path)
+            && let Some(corner) = crate::items::corner_of(catalogue, bench.worn, path)
+        {
+            let height = crate::garage::ride_height(&bench.car.setup, corner / 2);
+            kit::info(ui, STANDS[corner / 2], &height);
+        }
         if let Does::FrontSubframe { linkage, wider } | Does::RearSubframe { linkage, wider, .. } =
             item.def(catalogue).does
         {
@@ -2834,6 +2841,9 @@ fn facts_of(ui: &mut egui::Ui, bench: &Bench, def: usize, variant: usize) {
     }
 }
 
+/// How high the car is over an axle, on its springs.
+const STANDS: [&str; 2] = ["Front stands", "Rear stands"];
+
 /// The figures of the spring or damper `(def, variant)`, how high the car stands with it at `place`,
 /// and why it doesn't go with what's there, if it doesn't.
 fn spring_rows(ui: &mut egui::Ui, bench: &Bench, (def, variant): (usize, usize), place: &Place) {
@@ -2860,12 +2870,11 @@ fn spring_rows(ui: &mut egui::Ui, bench: &Bench, (def, variant): (usize, usize),
             .map(|setup| crate::garage::ride_height(&setup, axle))
     };
     if let (Some(now), Some(then)) = (stands(bench.worn), stands(&after)) {
-        let what = ["Front stands", "Rear stands"][axle];
         let text = match now == then {
             true => format!("{then}, as now"),
             false => format!("{then}, now {now}"),
         };
-        kit::info(ui, what, &text);
+        kit::info(ui, STANDS[axle], &text);
     }
     if let Some(why) =
         crate::items::corner_parts(catalogue, &after)[corner].spring_misfit(catalogue)

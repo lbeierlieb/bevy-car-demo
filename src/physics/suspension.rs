@@ -333,6 +333,23 @@ impl ArmGeometry {
         (self.lower_ball - self.lower_pivot).to_angle()
     }
 
+    /// The lower arm's angle (a live axle's travel) with the wheel `up` (m) from the design ride
+    /// height.
+    pub fn angle_at(&self, up: f32) -> f32 {
+        let rise = |theta: f32| self.pose(theta, 0.0, 1.0, 0.0).wheel_center.y;
+        let design = self.design_angle();
+        let level = rise(design);
+        let (mut low, mut high) = (design - 0.6, design + 0.6);
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            match rise(middle) - level < up {
+                true => low = middle,
+                false => high = middle,
+            }
+        }
+        (low + high) / 2.0
+    }
+
     /// What its poses share at any travel and steer (`Fixed`).
     fn fixed(&self) -> Fixed {
         match self.linkage {
@@ -935,6 +952,14 @@ impl AxleSetup {
         let steps = [0.0, -1.0, 1.0, -2.0, 2.0].map(|by| near + by);
         let best = steps.into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b)));
         self.geometry.ride = best.unwrap_or(near) / STEPS + 0.0;
+    }
+
+    /// How far up from the design ride height (m) a hard bump sends the wheel, the ground pushing it
+    /// with three times what it does standing, `corner_mass` of sprung mass on it: some way into the
+    /// bump rubber, further with a softer or a shorter spring.
+    pub fn bumped(&self, corner_mass: f32) -> f32 {
+        const HARD: f32 = 3.0;
+        self.travel_under(HARD * self.standing_load(corner_mass))
     }
 
     /// How far up from the design ride height the wheel is with the ground pushing it with `load`

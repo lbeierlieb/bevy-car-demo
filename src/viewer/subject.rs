@@ -24,6 +24,8 @@ pub enum Subject {
     },
     /// A brake's caliper (a drum's plate) or disc (a drum), as it's seen behind the wheels.
     Brake { def: usize },
+    /// A spring in its size with nothing on it, or a damper pulled halfway out.
+    Spring { def: usize, variant: usize },
     /// A factory engine (its place in `assemblies`) as this trim has it.
     Engine { trim: usize },
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
@@ -113,6 +115,7 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
             _ => none("No rim is made that takes this size."),
         },
         (Kind::Caliper | Kind::Disc, _) => Subject::Brake { def },
+        (Kind::Spring | Kind::Damper, _) => Subject::Spring { def, variant },
         (Kind::Chassis, _) => trim.map_or(none("It has no trims."), |trim| Subject::Car {
             trim,
             panels: true,
@@ -125,10 +128,6 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
 fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
     use crate::catalogue::{EXHAUST, INTERCOOLER, RADIATOR};
     match kind {
-        Kind::Spring | Kind::Damper => {
-            "It has no drawing of its own yet: every car's springs and dampers are the same plain \
-             bar, seen on the car."
-        }
         Kind::Knuckle => {
             "It has no drawing of its own yet: every car's knuckles are the same plain bar, seen \
              on the car."
@@ -224,6 +223,13 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             "{}, as it's seen behind the wheel",
             catalogue.defs[*def].name
         ),
+        Subject::Spring { def, .. } => {
+            let how = match catalogue.defs[*def].kind {
+                Kind::Spring => "with nothing on it",
+                _ => "pulled halfway out",
+            };
+            format!("{}, {how}", catalogue.defs[*def].name)
+        }
         Subject::Engine { trim } => {
             // (It's drawn where it sits: low behind the front bumper.)
             let cooler = Kind::EnginePart(crate::catalogue::INTERCOOLER);

@@ -12,17 +12,18 @@
 //!   the widebody's or the flare's further out);
 //! - **inwards** the tire stays off the wheel well's inner wall and its ends, straight ahead and
 //!   with a front wheel turned to its knuckle's full lock about the steering axis (`Well`);
-//! - **at its own corner** it stays off the strut or the spring beside it (`Geometry::beside`), as
-//!   the brake does.
-//!
-//! Up and down isn't checked: the models' wells are a few centimetres over the tires while the
-//! simulation's wheels travel twelve, so a tire's height is still limited by the chassis' own
-//! figure (`Chassis::room`).
+//! - **at its own corner** it stays off the strut, spring or damper beside it (`fit::riding`), as it
+//!   leans there (its camber);
+//! - **upwards**, over a hard bump (`AxleSetup::bumped`), it stays under its well's top. The models'
+//!   wells are a few centimetres over the tires while the simulation's wheels travel twelve, so the
+//!   top is where the tallest tire the chassis takes at all (`Chassis::room`) comes on its factory
+//!   suspension over the same bump, whatever the model has (`Well::top`).
 
 use bevy::prelude::*;
 
-use super::fit::{Hit, How, Placed};
-use super::{Geometry, Solid, apart};
+use super::fit::{Hit, How, Placed, Riding};
+use super::{Geometry, Pose, Solid, apart};
+use crate::car::CarSetup;
 use crate::catalogue::Catalogue;
 use crate::items::{CORNERS, Item, Kind, Size, Steers, corner_parts};
 use crate::maths;
@@ -54,6 +55,9 @@ pub struct Well {
     /// turned wheel has them.
     pub ends: [f32; 2],
     pub turned_ends: [f32; 2],
+    /// How high its top is over the ground, the car on its design height (m): as far as the car's
+    /// tallest tires come over a hard bump (`with_room_to_steer`).
+    pub top: f32,
 }
 
 /// How far out a wing's lip is over the wheel's middle (m from the car's middle).
@@ -118,23 +122,12 @@ pub fn upright(
             geometry
                 .shapes
                 .push(tube(name, vec![low, bearing, high], 0.018));
-            let (foot, top) = (
-                at(made
-                    .lower_pivot
-                    .lerp(made.lower_ball, made.spring_arm_fraction)),
-                at(made.spring_top),
-            );
-            geometry.beside.push(tube("spring", vec![foot, top], 0.055));
         }
         Linkage::Strut => {
             points.push(("strut", high));
             geometry
                 .shapes
                 .push(tube(name, vec![low, bearing, high], 0.018));
-            // (Its tube: the spring round it is over the tire.)
-            geometry
-                .beside
-                .push(tube("strut", vec![high, usual[1]], 0.026));
         }
         Linkage::Arm => {
             let end = Vec3::new(low.x - 0.1, low.y, -0.1);
@@ -147,11 +140,6 @@ pub fn upright(
                 vec![Vec3::new(leaf.x, 0.0, 0.0), bearing],
                 0.035,
             ));
-            geometry.beside.push(super::Shape {
-                name: "leaf spring".into(),
-                solid: Solid::cuboid(leaf, Vec3::new(0.06, 0.05, 1.2)),
-                margin: 0.0,
-            });
         }
     }
     if steers {
@@ -288,37 +276,18 @@ fn wheels(catalogue: &Catalogue, car: &Item, placed: &[Placed]) -> [Option<Wheel
 
 /// What of the tires on `car` stands out of a wing, or is in a wheel well's walls or the strut or
 /// spring at its own corner: `placed` are the car's parts.
-pub(super) fn check(catalogue: &Catalogue, car: &Item, placed: &[Placed], hits: &mut Vec<Hit>) {
+pub(super) fn check(
+    catalogue: &Catalogue,
+    car: &Item,
+    (placed, rides): (&[Placed], &[Riding]),
+    setup: Option<&CarSetup>,
+    hits: &mut Vec<Hit>,
+) {
     let steers = crate::items::steering(catalogue, car);
     let lock = steers.map(|steers| locks(catalogue, car, steers));
     let axis_in = axis(crate::items::linkages(catalogue, car)[0]);
     // How far the arms' own wheel is out: the axis goes by that, wherever this one's middle is.
     let further = crate::items::wheels_out(catalogue, car);
-    for part in placed {
-        // A brake off the strut or the spring beside it (the arms are the subframe's: no solids).
-        let Some(n) = part.corner else { continue };
-        if !matches!(part.item.def(catalogue).kind, Kind::Caliper | Kind::Disc) {
-            continue;
-        }
-        let knuckle = (placed.iter())
-            .find(|of| of.corner == Some(n) && of.item.def(catalogue).kind == Kind::Knuckle);
-        for shape in knuckle.map_or(&[][..], |knuckle| &knuckle.geometry.beside) {
-            let Some(knuckle) = knuckle else { continue };
-            let beside = shape.solid.placed(&knuckle.pose);
-            for (name, solid) in part.shapes() {
-                let short = -apart(&solid, &beside);
-                if short > MEASURED {
-                    hits.push(Hit::of_a_wheel(
-                        (part.item.def, format!("{} {name}", CORNERS[n])),
-                        (knuckle.item.def, format!("{} {}", CORNERS[n], shape.name)),
-                        short,
-                        How::Into,
-                        [solid, beside.clone()],
-                    ));
-                }
-            }
-        }
-    }
     for (n, wheel) in wheels(catalogue, car, placed).into_iter().enumerate() {
         let Some(wheel) = wheel else { continue };
         let (front, side) = (n < 2, if n % 2 == 0 { -1.0 } else { 1.0 });
@@ -406,23 +375,54 @@ pub(super) fn check(catalogue: &Catalogue, car: &Item, placed: &[Placed], hits: 
                 );
             }
         }
-        // What's beside it at its corner (a strut turns with the wheel, near enough).
-        if let Some(knuckle) = own(Kind::Knuckle) {
-            for shape in &knuckle.geometry.beside {
-                let solid = shape.solid.placed(&knuckle.pose);
-                let nearest = drawn.iter().map(|tire| apart(tire, &solid));
+        // The top of the well, over a hard bump.
+        if let (Some((def, well)), Some(setup)) = (well, setup) {
+            let bumped = setup.axle(front).bumped(setup.corner_mass(front));
+            let short = 2.0 * wheel.size.radius() + bumped - well.top;
+            let name = if front {
+                "top of the front wheel well"
+            } else {
+                "top of the rear wheel well"
+            };
+            let at = Vec3::new(side * wheel.out, well.top + 0.005, wheel.along);
+            let solid = Solid::cuboid(at, Vec3::new(0.2, 0.01, 0.3));
+            add((def, name.into()), short, How::Bumped, solid);
+        }
+        // What's beside it at its corner, the tire leaning there (a strut turns with the wheel, near
+        // enough).
+        let lean = Mat3::from_rotation_z(-side * wheel.camber);
+        let leaned = Pose {
+            at: tire.pose.at,
+            axes: lean * tire.pose.axes,
+        };
+        let leans: Vec<Solid> = (tire.geometry.shapes.iter())
+            .map(|shape| shape.solid.placed(&leaned))
+            .collect();
+        for part in rides.iter().filter(|part| part.corner == Some(n)) {
+            for shape in &part.shapes {
+                let nearest = leans.iter().map(|tire| apart(tire, &shape.solid));
                 let short = -nearest.fold(f32::MAX, f32::min);
                 let name = format!("{} {}", CORNERS[n], shape.name);
-                add((knuckle.item.def, name), short, How::Into, solid);
+                add((part.item.def, name), short, How::Into, shape.solid.clone());
             }
         }
     }
 }
 
-/// `well` with at least the room `car` (a factory's) needs to steer: where its model has a
-/// straight wall nearer than the car's own wheels come at full lock, the wall's taken as that
-/// far, for the car drives so.
-pub fn with_room_to_steer(catalogue: &Catalogue, car: &Item, placed: &[Placed], well: &mut Well) {
+/// `well` with at least the room `car` (a factory's, as `setup` has it) needs to steer and over a
+/// bump: where its model has a straight wall nearer than the car's own wheels come at full lock, the
+/// wall's taken as that far, for the car drives so; its top is as high as the tallest tire the
+/// chassis takes comes on the car's own suspension.
+pub fn with_room_to_steer(
+    catalogue: &Catalogue,
+    car: &Item,
+    placed: &[Placed],
+    setup: &CarSetup,
+    well: &mut Well,
+) {
+    let room = setup.build.chassis().room[usize::from(!well.front)];
+    let bumped = (setup.axle(well.front)).bumped(setup.corner_mass(well.front));
+    well.top = well.top.max(room.diameter + bumped);
     let Some(steers) = crate::items::steering(catalogue, car).filter(|_| well.front) else {
         return;
     };

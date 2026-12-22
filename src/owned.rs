@@ -373,12 +373,13 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
 pub fn name(catalogue: &Catalogue, item: &Item) -> String {
     let def = item.def(catalogue);
     match def.does {
-        crate::items::Does::Rim(_) | crate::items::Does::Tire(_) => {
-            match def.variants.get(item.variant) {
-                Some(variant) => format!("{} {}", def.name, variant.name),
-                None => def.name.clone(),
-            }
-        }
+        crate::items::Does::Rim(_)
+        | crate::items::Does::Tire(_)
+        | crate::items::Does::Spring { .. }
+        | crate::items::Does::Damper(_) => match def.variants.get(item.variant) {
+            Some(variant) => format!("{} {}", def.name, variant.name),
+            None => def.name.clone(),
+        },
         // A block with its head on is an engine.
         crate::items::Does::Block { family, version }
             if item

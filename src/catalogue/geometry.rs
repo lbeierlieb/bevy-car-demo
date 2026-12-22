@@ -12,9 +12,10 @@ use super::files::{Contents, Slots};
 use super::items::{bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
 use super::{Catalogue, Shared};
+use crate::car::CarSetup;
 use crate::geometry::engine::{Measured, frame, gearbox, seat};
 use crate::geometry::fit::{Geometries, placed};
-use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, wheels};
+use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, suspension, wheels};
 use crate::items::{Does, Kind, PartDef, Size};
 use crate::physics::engine::parts::{Change, Effect, Field};
 
@@ -178,7 +179,11 @@ fn sizes(catalogue: &Catalogue) -> BTreeMap<(usize, usize), Arc<Geometry>> {
                     shapes: wheels::tire(&tire).map(|solid| shape("tire", solid)).into(),
                     ..Geometry::default()
                 },
-                Size::Bar(_) | Size::Spring(_) | Size::Damper(_) => continue,
+                Size::Bar(_) | Size::Spring(_) => match suspension::alone(def, v) {
+                    Some(alone) => alone,
+                    None => continue,
+                },
+                Size::Damper(_) => continue,
             };
             all.insert((d, v), Arc::new(geometry));
         }
@@ -281,7 +286,6 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geo
                         });
                     }
                     own.shapes.extend(figured.shapes.iter().cloned());
-                    own.beside.extend(figured.beside.iter().cloned());
                 });
             }
         }
@@ -315,7 +319,7 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geo
     }
 }
 
-/// Every shell's front wells with the room its factory cars need to steer
+/// Every shell's wells with the room its factory cars need to steer and over a bump
 /// (`wheels::with_room_to_steer`).
 fn room_to_steer(catalogue: &Catalogue, geometries: &mut Geometries) {
     let mut catalogue = catalogue.clone();
@@ -323,11 +327,14 @@ fn room_to_steer(catalogue: &Catalogue, geometries: &mut Geometries) {
     let catalogue = Shared::new(catalogue);
     for trim in &catalogue.trims {
         let placed = placed(&catalogue, &trim.car);
+        let Some(setup) = CarSetup::looked_at(&catalogue, &trim.car, &[]) else {
+            continue;
+        };
         let Some(own) = &mut geometries.0[trim.car.def] else {
             continue;
         };
         for well in &mut Arc::make_mut(own).wells {
-            wheels::with_room_to_steer(&catalogue, &trim.car, &placed, well);
+            wheels::with_room_to_steer(&catalogue, &trim.car, &placed, &setup, well);
         }
     }
 }
@@ -385,6 +392,7 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
         Does::Caliper(caliper) => taking(brakes::caliper(&caliper)),
         Does::Disc(disc) => taking(brakes::disc(&disc)),
         Does::Booster(booster) => taking(brakes::booster(&booster)),
+        Does::Damper(_) | Does::TopMounts(_) => suspension::alone(def, 0),
         // (On the booster, or on the shell of a car without a place for one.)
         Does::MasterCylinder(master) => Some(Geometry {
             held: (def.mounts.first()).map(|mount| point("flange", mount, Pose::HERE)),

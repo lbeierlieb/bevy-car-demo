@@ -55,7 +55,9 @@ with options:
       car drives as before to the bit);
    2. brakes (built: "Brakes" in `src/catalogue/CLAUDE.md`, "The brakes" in
       `src/geometry/CLAUDE.md`; every factory car brakes as before to the bit);
-   3. suspension;
+   3. suspension (built: "Springs and dampers" and the sections after in
+      `src/catalogue/CLAUDE.md`, "What a car rides on" in `src/geometry/CLAUDE.md`; every factory
+      car drives as before to the bit);
    4. drivetrain and engine mounting;
    5. shops as data, with the generic blocks;
    6. exhaust, its missing parts and the fabrication shop;

@@ -242,6 +242,7 @@ impl Geometry {
                     turned: well.inner,
                     ends: well.ends,
                     turned_ends: well.ends,
+                    top: 0.0,
                 })
                 .collect(),
             arches: (self.arches.iter())
@@ -250,7 +251,6 @@ impl Geometry {
                     lip: arch.lip,
                 })
                 .collect(),
-            beside: Vec::new(),
             held,
             points: self
                 .points

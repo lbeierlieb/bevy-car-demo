@@ -518,12 +518,22 @@ Engines and parts:
   (`wheels::Material`: the factory cars' unsprung masses were to stay); every factory tire's
   construction is 1; no economy tire but the classic, and no semi-slick; most of the tires' sizes
   have no rim made for them until aftermarket wheels come.
-- The room for a wheel ("A wheel's room" in `src/geometry/CLAUDE.md`): the travel isn't checked
-  (the models' wells are too low), several models' front wells are too narrow for their own
-  cars' full lock, and where the struts and uprights are is guessed. A new camber or ride height
-  set at an alignment shop isn't checked, only parts.
+- The room for a wheel ("A wheel's room" in `src/geometry/CLAUDE.md`): the wells' tops are as high
+  as the tallest tires come, not the models' (which are too low), several models' front wells are
+  too narrow for their own
+  cars' full lock, and where the struts, their feet and the uprights are is guessed.
+- Suspension's looks and room ("What a car rides on" in `src/geometry/CLAUDE.md`): a coil and its
+  damper always lie together, as the simulation has them; the anti-roll bars run where the engines
+  leave room, not where a real one would; no links, bushes nor boots; on the front-drive wishbone cars (Vireo, Aldine, Bothy) the drive
+  shaft goes through the coilover standing on the lower arm over the axle (the shafts have no room of
+  their own yet, so nothing says it: step 5.4 of `docs/parts.md`); the front's sheet metal over
+  the struts is the game's (`mechanicals`), as the models have none.
 - The speed index's heat (`tire::STANDING_WAVE`) and what an overloaded tire takes are Claude's
   numbers, to tune by driving; the wheels' looks (`rims::RimLook`) are Claude's too.
+- Cars nobody drives (the showroom's, the garage park's, traffic's) are drawn at the design height
+  (`scene::at_rest`), a hot trim too, which stands lower once it's driven.
+- With a limited-slip differential a driven hub without its wheel turns at idle in neutral, and the
+  other tire smokes (seen on the Vireo 2.0 with a front wheel off; no part of the suspension's step).
 - A knuckle taken off takes the hub and the wheel along as one piece into the trunk
   ("Knuckles, hubs, wheels" in `src/catalogue/CLAUDE.md`).
 - Brakes ("Brakes" in `src/catalogue/CLAUDE.md`): the parts' looks, boosters, pistons and

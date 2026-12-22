@@ -197,6 +197,7 @@ pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Bu
     };
     let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
     pedal_box(&mut b, catalogue, chassis, car);
+    towers(&mut b, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);
     // An engine subframe's, or the chassis' own bay behind the rear axle.
     let rear = crate::items::rear_engine(catalogue, car).is_some()
@@ -248,6 +249,61 @@ fn bay_of<'a>(
     match crate::items::engine_subframe(catalogue, car) {
         Some((_, subframe, bay)) if std::ptr::eq(subframe, holder) => (bay, holder),
         _ => (&chassis.bay, car),
+    }
+}
+
+/// What the front's struts and springs are held up to, in the shell's paint, dull: a strut's tower,
+/// closed to the engine down to the frame rail, its top reaching out over the wheel; a shelf off
+/// the wheel well over a spring in the bay. (The bodies' models have none.)
+fn towers(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) {
+    use crate::physics::suspension::Linkage;
+    /// How thick the metal is, how long a tower is along the car, and how far in of the strut its
+    /// wall is (m).
+    const THICK: f32 = 0.006;
+    const LONG: f32 = 0.24;
+    const IN: f32 = 0.08;
+    /// The rails' height over the floor.
+    const RAIL: f32 = 0.3;
+    if chassis.body.open_wheels {
+        return;
+    }
+    let paint = (car.paint.and_then(|paint| catalogue.paints.get(paint)))
+        .map_or([0.4; 3], |paint| paint.color);
+    let sheet = paint.map(|c| 0.05 + 0.45 * c);
+    let linkage = crate::items::linkages(catalogue, car)[0];
+    let arms = crate::items::arms_track(catalogue, car)[0];
+    let corners = crate::items::corner_parts(catalogue, car);
+    let tire = (corners[..2].iter()).find_map(|corner| corner.rim_and_tire(catalogue).1);
+    let radius = tire.unwrap_or(chassis.wheels[0].tire).radius();
+    let top = crate::geometry::suspension::top(linkage, arms, radius);
+    let z = -chassis.wheelbase / 2.0;
+    for side in [-1.0, 1.0] {
+        // From `x0` to `x1` out from the middle, `y0` to `y1` up, about the axle.
+        let mut plate = |[x0, x1]: [f32; 2], [y0, y1]: [f32; 2], [z0, z1]: [f32; 2]| {
+            let at = Vec3::new(side * (x0 + x1) / 2.0, (y0 + y1) / 2.0, z + (z0 + z1) / 2.0);
+            b.cuboid(at, Vec3::new(x1 - x0, y1 - y0, z1 - z0), sheet);
+        };
+        let along = [-LONG / 2.0, LONG / 2.0];
+        let inner = top.x - IN;
+        let lid = [top.y, top.y + THICK];
+        match linkage {
+            Linkage::Strut => {
+                plate([inner, arms / 2.0 + 0.04], lid, along);
+                let rail = chassis.body.floor + RAIL;
+                plate([inner, inner + THICK], [rail, top.y], along);
+                // (Its ends as deep as the tire lets them be.)
+                let over = (2.0 * radius + 0.03).min(top.y - 0.05);
+                for end in along {
+                    plate([inner, top.x + IN], [over, top.y], [end, end + THICK]);
+                }
+            }
+            _ => {
+                // (No further than the well's wall.)
+                let outer = top.x + 0.02;
+                plate([inner, outer], lid, along);
+                plate([outer - THICK, outer], [top.y - 0.2, top.y], along);
+            }
+        }
     }
 }
 

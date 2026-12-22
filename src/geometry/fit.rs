@@ -19,6 +19,110 @@ const SAME: f32 = 0.001;
 /// Parts this far into each other only touch (m).
 const TOUCH: f32 = 0.0005;
 
+/// A corner's damper or spring, an axle's anti-roll bar or a top mount where it is on a standing car,
+/// in the body's design frame (`geometry::suspension`): it goes between the arms and the body, so it
+/// isn't placed by a point.
+pub struct Riding<'a> {
+    pub item: &'a Item,
+    /// Where on the car it is (`items::CORNERS`; none: a bar).
+    pub corner: Option<usize>,
+    pub shapes: Vec<Shape>,
+}
+
+/// What `car` rides on, standing as `setup` (its own) has it.
+pub fn riding<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+    setup: &crate::car::CarSetup,
+) -> Vec<Riding<'a>> {
+    use super::suspension::{Fitted, bar_end, plated, room, stand, top_mount};
+    let corners = crate::items::corner_parts(catalogue, car);
+    let chassis = setup.build.chassis();
+    let further = crate::items::wheels_out(catalogue, car);
+    let mounts = car.fitted(catalogue, Kind::TopMounts).next();
+    let mut out = Vec::new();
+    let mut poses = Vec::new();
+    for (n, corner) in corners.iter().enumerate() {
+        let (axle, side) = (setup.axle(n < 2), if n % 2 == 0 { -1.0 } else { 1.0 });
+        let z = if n < 2 { setup.front_z } else { setup.rear_z };
+        let geometry = &axle.geometry;
+        let pose = geometry.pose(geometry.angle_at(axle.stands), 0.0, side, z);
+        poses.push(pose);
+        let fitted = Fitted {
+            spring: corner.spring_of(catalogue),
+            damper: corner.damper_of(catalogue).map(|(damper, _)| damper),
+            perch: (corner.damper)
+                .and_then(|damper| damper.knob(catalogue, crate::items::PERCH))
+                .unwrap_or(0.0),
+            plated: match n < 2 {
+                true => plated(&setup.build, geometry.linkage, setup.build.plates.is_some()),
+                false => 0.0,
+            },
+        };
+        let at = stand(
+            geometry.linkage,
+            &pose,
+            side,
+            chassis.offset[n / 2] + further[n / 2],
+            &fitted,
+        );
+        let mut add = |item: Option<&'a Item>, shapes: Vec<Shape>| {
+            let Some(item) = item else { return };
+            out.push(Riding {
+                item,
+                corner: Some(n),
+                shapes,
+            });
+        };
+        let [damper, spring] = room(geometry.linkage, &at, &fitted);
+        add(corner.damper, damper);
+        add(corner.spring, spring);
+        if n < 2 {
+            let solid = top_mount(&at);
+            add(
+                mounts,
+                vec![Shape {
+                    name: "top mount".into(),
+                    solid,
+                    margin: 0.0,
+                }],
+            );
+        }
+    }
+    for axle in 0..2 {
+        let Some((item, bar)) = crate::items::bar_of(catalogue, car, axle)
+            .and_then(|item| Some((item, item.roll_bar(catalogue)?)))
+        else {
+            continue;
+        };
+        let z = [setup.front_z, setup.rear_z][axle];
+        let middle = Vec3::new(0.0, setup.body_offset.y, z);
+        let linkage = setup.axle(axle == 0).geometry.linkage;
+        let [left, right] = [(0, -1.0), (1, 1.0)]
+            .map(|(n, side)| bar_end(&bar.run, linkage, &poses[2 * axle + n], middle, side));
+        out.push(Riding {
+            item,
+            corner: None,
+            shapes: vec![Shape {
+                name: ["front anti-roll bar", "rear anti-roll bar"][axle].into(),
+                solid: Solid::Tube {
+                    path: vec![left[1], left[0], right[0], right[1]],
+                    radius: f32::from(bar.diameter) / 2000.0,
+                },
+                margin: 0.0,
+            }],
+        });
+    }
+    // (The poses are about the centre of mass.)
+    let body = Pose::shifted(-setup.body_offset);
+    for part in &mut out {
+        for shape in &mut part.shapes {
+            shape.solid = shape.solid.placed(&body);
+        }
+    }
+    out
+}
+
 /// Every part's geometry, by its place in the catalogue's `defs`, and those of the sizes of the
 /// parts that have one for each (a rim, a tire), by their places; worked out once as the
 /// catalogue is made. A part without any isn't checked.
@@ -116,6 +220,16 @@ fn sided(name: &str, at: Vec3, alike: &[Vec3]) -> String {
 /// `car`'s parts with a geometry, where they are, the shell first. What nothing on the car holds
 /// (a gearbox that doesn't bolt to the engine) isn't anywhere.
 pub fn placed<'a>(catalogue: &'a Shared, car: &'a Item) -> Vec<Placed<'a>> {
+    let setup = crate::car::CarSetup::looked_at(catalogue, car, &[]);
+    placed_as(catalogue, car, setup.as_ref())
+}
+
+/// `placed`, of a car that stands as `setup` (its own; none: it isn't a whole car) has it.
+fn placed_as<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+    setup: Option<&crate::car::CarSetup>,
+) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     // Those held by a point that isn't there (yet), and those they'd be put on.
     let mut waiting = vec![Hung {
@@ -125,7 +239,8 @@ pub fn placed<'a>(catalogue: &'a Shared, car: &'a Item) -> Vec<Placed<'a>> {
         joined: None,
         nth: 0,
     }];
-    let heights = hub_heights(catalogue, car, stands(catalogue, car));
+    let stands = setup.map(|setup| [true, false].map(|front| setup.axle(front).stands));
+    let heights = hub_heights(catalogue, car, stands);
     loop {
         let before = out.len();
         for hung in std::mem::take(&mut waiting) {
@@ -135,13 +250,6 @@ pub fn placed<'a>(catalogue: &'a Shared, car: &'a Item) -> Vec<Placed<'a>> {
             return out;
         }
     }
-}
-
-/// How far under its design height `car` (a car's tree) stands on its springs, front and rear (m;
-/// `AxleSetup::stand`). None if it isn't a car.
-fn stands(catalogue: &Shared, car: &Item) -> Option<[f32; 2]> {
-    let setup = crate::car::CarSetup::looked_at(catalogue, car, &[])?;
-    Some([true, false].map(|front| setup.axle(front).stands))
 }
 
 /// How high the hubs of `car` (a car's tree) are in its body's frame (m): it stands on its tires,
@@ -185,9 +293,13 @@ fn put<'a>(
         nth,
     } = hung;
     let path = path.clone();
-    let geometry = catalogue
-        .geometry
-        .in_size(item.def, item.variant)
+    // (What the car rides on isn't placed by a point: `riding`.)
+    let rides = matches!(
+        item.def(catalogue).kind,
+        Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::TopMounts
+    );
+    let geometry = (catalogue.geometry.in_size(item.def, item.variant))
+        .filter(|_| !rides)
         .map(Arc::as_ref);
     let corner = crate::items::corner_of(catalogue, car, &path);
     if let Some(held) = geometry.and_then(|geometry| geometry.held.as_ref()) {
@@ -281,6 +393,8 @@ pub enum How {
     Turned,
     /// A tire stands out of a wing.
     OutOf,
+    /// A tire's in the top of its well over a hard bump.
+    Bumped,
 }
 
 impl Hit {
@@ -293,6 +407,7 @@ impl Hit {
                 How::Into => format!("The {what} hits the {other} by {deep}"),
                 How::Turned => format!("The {what} hits the {other} by {deep} at full lock"),
                 How::OutOf => format!("The {what} stands {deep} out of the {other}"),
+                How::Bumped => format!("The {what} hits the {other} by {deep} over a hard bump"),
             }
         } else {
             let (is, should) = (length(-self.depth), length(self.short - self.depth));
@@ -360,7 +475,7 @@ impl Hit {
 /// What hits what in `car`, the worst first; two parts that are joined don't, and neither do a
 /// part's own shapes. Of shapes with the same names only the worst counts.
 pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
-    struct Part<'a> {
+    struct Part {
         def: usize,
         joined: Option<usize>,
         shell: bool,
@@ -369,9 +484,12 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         corner: Option<usize>,
         /// The engine it's bolted to: what is moves with it, and needs no room to do so.
         engine: Option<usize>,
-        shapes: Vec<(String, Solid, &'a Shape, [Vec3; 2])>,
+        /// Each with what it's called, its margin and its bounds.
+        shapes: Vec<(String, Solid, f32, [Vec3; 2])>,
+        kind: Kind,
     }
-    let all = placed(catalogue, car);
+    let setup = crate::car::CarSetup::looked_at(catalogue, car, &[]);
+    let all = placed_as(catalogue, car, setup.as_ref());
     let engine = |n: usize| {
         let mut at = Some(n);
         while let Some(n) = at {
@@ -382,32 +500,80 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         }
         at
     };
+    let shape = |name: String, solid: Solid, margin: f32, corner: Option<usize>| {
+        let name = match corner {
+            Some(corner) => format!("{} {name}", crate::items::CORNERS[corner]),
+            None => name,
+        };
+        let grown = Vec3::splat(margin);
+        let [low, high] = solid.bounds();
+        (name, solid, margin, [low - grown, high + grown])
+    };
+    let rides = (setup.as_ref()).map_or(Vec::new(), |setup| riding(catalogue, car, setup));
+    let standing = rides.iter().map(|part| Part {
+        engine: None,
+        def: part.item.def,
+        joined: None,
+        corner: part.corner,
+        shell: false,
+        kind: part.item.def(catalogue).kind,
+        shapes: (part.shapes.iter())
+            .map(|made| {
+                shape(
+                    made.name.clone(),
+                    made.solid.clone(),
+                    made.margin,
+                    part.corner,
+                )
+            })
+            .collect(),
+    });
     let parts: Vec<Part> = (all.iter().enumerate())
         .map(|(n, placed)| Part {
+            kind: placed.item.def(catalogue).kind,
             engine: engine(n),
             def: placed.item.def,
             joined: placed.joined,
             corner: placed.corner,
             shell: made_for_the_shell(catalogue, placed.item),
             shapes: (placed.shapes().into_iter().zip(&placed.geometry.shapes))
-                .map(|((name, solid), shape)| {
-                    let name = match placed.corner {
-                        Some(corner) => format!("{} {name}", crate::items::CORNERS[corner]),
-                        None => name,
-                    };
-                    let grown = Vec3::splat(shape.margin);
-                    let [low, high] = solid.bounds();
-                    (name, solid, shape, [low - grown, high + grown])
-                })
+                .map(|((name, solid), made)| shape(name, solid, made.margin, placed.corner))
                 .collect(),
         })
+        .chain(standing)
         .collect();
+    let alone = |a: &Part, b: &Part| {
+        // What a car rides on is held by the arms, the upright and the body, and by each other: it
+        // only minds the wheel, the brake and the engine, and the bonnet over it. (A tire's as it
+        // leans: `wheels::check`.)
+        let springs = |kind| matches!(kind, Kind::Spring | Kind::Damper | Kind::TopMounts);
+        match (springs(a.kind), springs(b.kind)) {
+            (true, true) => true,
+            (true, false) => match b.kind {
+                Kind::Knuckle | Kind::AntiRollBar | Kind::Tire => true,
+                Kind::Body(crate::items::Panel::Bonnet) => false,
+                _ => b.shell,
+            },
+            // (A bar's lever goes to the arm beside the upright.)
+            _ => a.kind == Kind::AntiRollBar && (b.shell || b.kind == Kind::Knuckle),
+        }
+    };
+    let rides_on = |kind| {
+        matches!(
+            kind,
+            Kind::Spring | Kind::Damper | Kind::TopMounts | Kind::AntiRollBar
+        )
+    };
     let mut hits: Vec<Hit> = Vec::new();
     for (n, b) in parts.iter().enumerate() {
         for (m, a) in parts[..n].iter().enumerate() {
             let joined = b.joined == Some(m) || a.joined == Some(n);
             let cornered = a.corner.is_some() && b.shell || b.corner.is_some() && a.shell;
-            if joined || (a.shell && b.shell) || cornered {
+            let apart_anyway = match rides_on(a.kind) || rides_on(b.kind) {
+                true => alone(a, b) || alone(b, a),
+                false => cornered,
+            };
+            if joined || (a.shell && b.shell) || apart_anyway {
                 continue;
             }
             // (The part first, then the wall or panel it hits; else the one further on.)
@@ -421,11 +587,7 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
                         continue;
                     }
                     let depth = -apart(solid, into);
-                    let margin = if one {
-                        0.0
-                    } else {
-                        shape.margin.max(room.margin)
-                    };
+                    let margin = if one { 0.0 } else { shape.max(*room) };
                     let short = depth + margin;
                     if short <= TOUCH {
                         continue;
@@ -446,7 +608,7 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             }
         }
     }
-    super::wheels::check(catalogue, car, &all, &mut hits);
+    super::wheels::check(catalogue, car, (&all, &rides), setup.as_ref(), &mut hits);
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
 }
@@ -547,7 +709,7 @@ pub struct Bay {
 impl Bay {
     pub fn of(catalogue: &Shared, car: &Item) -> Self {
         let placed = placed(catalogue, car);
-        let solids = |shell: bool| {
+        let solids = |shell: bool| -> Vec<Solid> {
             (placed.iter())
                 .filter(|part| made_for_the_shell(catalogue, part.item) == shell)
                 // (The wheels aren't in the bay.)
@@ -555,9 +717,16 @@ impl Bay {
                 .flat_map(|part| part.shapes().into_iter().map(|(_, solid)| solid))
                 .collect()
         };
+        // (With what it rides on: the struts stand in the bay.)
+        let setup = crate::car::CarSetup::looked_at(catalogue, car, &[]);
+        let rides = setup.map_or(Vec::new(), |setup| riding(catalogue, car, &setup));
+        let rides = rides
+            .into_iter()
+            .flat_map(|part| part.shapes)
+            .map(|shape| shape.solid);
         Self {
             walls: solids(true),
-            parts: solids(false),
+            parts: solids(false).into_iter().chain(rides).collect(),
             hits: check(catalogue, car).iter().map(Hit::collision).collect(),
             engine: (placed.iter())
                 .find(|part| part.item.def(catalogue).kind == Kind::LongBlock)

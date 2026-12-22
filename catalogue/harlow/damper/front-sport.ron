@@ -12,7 +12,7 @@ Damper(
         past_knee: 0.4, // of the rate below it
         bumper: 45.0, // mm of wheel travel to the hard stop
         seat: 15.0, // mm over its lower end
-        foot: (-145.0, 130.0), // mm out and up of the hub's bearing
+        foot: (-157.0, 130.0), // mm out and up of the hub's bearing
         long: (133.0, 370.0), // mm, closed and pulled out
         body: (122.0, 50.0), // mm, long and across
         rod: 20.0, // mm

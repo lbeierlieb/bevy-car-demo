@@ -196,7 +196,7 @@ impl Damper {
             return None;
         };
         match (self.thread, anywhere) {
-            (Some(thread), _) if thread.inner != inner => Some(format!(
+            (Some(thread), true) if thread.inner != inner => Some(format!(
                 "the coilover's perch takes springs {:.0} mm wide inside, and this one is {inner:.0} mm",
                 thread.inner
             )),

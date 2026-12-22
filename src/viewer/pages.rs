@@ -551,6 +551,19 @@ impl On<'_> {
             self.part_link(ui, part.item.def, part.item.variant);
             ui.indent(&part.path, |ui| _ = ui.weak(counted(&names)));
         }
+        let setup = crate::car::CarSetup::looked_at(catalogue, car, &[]);
+        let rides = setup.map_or(Vec::new(), |setup| fit::riding(catalogue, car, &setup));
+        for (n, part) in rides.iter().enumerate() {
+            let names = part.shapes.iter().map(|shape| match part.corner {
+                Some(corner) => format!("{} {}", crate::items::CORNERS[corner], shape.name),
+                None => shape.name.clone(),
+            });
+            ui.add_space(4.0);
+            self.part_link(ui, part.item.def, part.item.variant);
+            ui.indent(("rides", n), |ui| {
+                _ = ui.weak(counted(&names.collect::<Vec<_>>()))
+            });
+        }
     }
 
     /// A part's connection points and the room it takes, in its own frame.
@@ -582,12 +595,6 @@ impl On<'_> {
             .collect();
         if !names.is_empty() {
             row(ui, "Takes room", |ui| _ = ui.label(counted(&names)));
-        }
-        let names: Vec<String> = (geometry.beside.iter())
-            .map(|shape| shape.name.clone())
-            .collect();
-        if !names.is_empty() {
-            row(ui, "Beside the wheel", |ui| _ = ui.label(counted(&names)));
         }
         let axle = |front: bool| if front { "Front" } else { "Rear" };
         for well in &geometry.wells {

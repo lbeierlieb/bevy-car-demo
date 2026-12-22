@@ -5,7 +5,7 @@ Spring(
     packed: (0.3, 0.15, 0.15),
     mass: 2.0,
     interfaces: ["vireo.spring.front"],
-    data: Coil(inner: 86.0, wire: 13.0), // mm
+    data: Coil(inner: 78.0, wire: 13.0), // mm
     // How stiff along it (N/m), and how long with nothing on it (m).
     variants: [
         (name: "1.6", size: (rate: 55571.906, free: 0.38444512)),

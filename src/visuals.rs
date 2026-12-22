@@ -20,15 +20,18 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use crate::chassis::BarRun;
+use crate::geometry::suspension::{Fitted, Stand, plated};
 use crate::graphics::{EndsInFog, Graphics};
 use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::Lenses;
-use crate::physics::suspension::CornerPose;
+use crate::physics::springs::{Damper, Spring};
+use crate::physics::suspension::{CornerPose, Linkage};
 use crate::wading::Wade;
 use crate::wheels::{Rim, TireSize};
 
 /// How far from the camera another car's small parts are drawn (m): the arms, uprights,
-/// coilovers, brakes and spokes (`PartKind::small`). Beyond, they're a pixel or two, and a moving
+/// springs, dampers, brakes and spokes (`PartKind::small`). Beyond, they're a pixel or two, and a moving
 /// car's would all be posed and prepared again every frame; popping in is fine (user's
 /// decision). Our own car's always are; every close view (the chase and driver's cameras,
 /// the shops' scenes, watching) is well within.
@@ -41,6 +44,10 @@ const PARTS_AHEAD: f32 = 5.0;
 const PARTS_GONE: f32 = 15.0;
 /// Fore-aft spacing of each A-arm's two inner mounts.
 const ARM_SPREAD: f32 = 0.18;
+/// How far either way a trailing arm's two pivots are from its middle, and how thick a spring's seat
+/// is (m).
+const FORK: f32 = 0.13;
+const SEAT: f32 = 0.006;
 /// How opaque a ghost is.
 const GHOST_ALPHA: f32 = 0.35;
 /// How wet a car looks, in steps (of wet through), and its water's line on the body in
@@ -110,12 +117,27 @@ enum PartKind {
     Disc,
     Spoke(f32),
     Upright,
-    Coilover,
+    /// The damper's body, its rod out of it, the seat its spring stands on, and the coil, which
+    /// gets shorter (`geometry::suspension::stand`).
+    Damper,
+    Rod,
+    Seat,
+    Coil,
+    /// Half of a live axle's leaf spring, ahead of the axle or behind it, and half of its beam.
+    Leaf {
+        rear: bool,
+    },
+    Beam,
+    /// What holds the upper ends to the body.
+    TopMount,
+    /// An anti-roll bar's straight (at the left corners), and the lever to the arm.
+    Bar,
+    Lever,
     /// A brake's disc or drum, which turns with the wheel, and its caliper or backing plate,
     /// which doesn't (`rims`).
     Rotor,
     Caliper,
-    /// The two links of an A-arm: (upper arm?, front link?).
+    /// The two links of an A-arm: (upper arm?, front link?); a trailing arm's, side by side.
     ArmLink {
         upper: bool,
         front: bool,
@@ -153,12 +175,28 @@ type Brake = (Handle<Mesh>, f32);
 /// near (`near_parts`).
 #[derive(Component)]
 struct SmallParts {
-    /// Which corners have a spring or a damper.
-    coilovers: [bool; 4],
+    /// Each corner's spring and damper, with their meshes, and how far its wheel's middle is out of
+    /// the bearing (m).
+    springs: [Sprung; 4],
+    /// Each axle's anti-roll bar: where it runs and its diameter (m).
+    bars: [Option<(BarRun, f32)>; 2],
+    /// Whether the front's top mounts are there.
+    mounts: bool,
     /// Each corner's disc and caliper, each if there.
     brakes: [[Option<Brake>; 2]; 4],
     /// Whether they're there.
     spawned: bool,
+}
+
+/// A corner's spring and damper to draw: what they are, their meshes (a coil's, half a leaf
+/// spring's; a damper's body),
+/// and how far the wheel's middle is out of the knuckle's bearing (m).
+#[derive(Clone, Default)]
+struct Sprung {
+    fitted: Fitted,
+    spring: Option<Handle<Mesh>>,
+    damper: Option<Handle<Mesh>>,
+    out: f32,
 }
 
 /// A wheel as a car's is drawn, standing on the ground on its own (for the catalogue viewer):
@@ -221,6 +259,9 @@ impl Sighted<'_, '_> {
     }
 }
 
+/// A corner as it stands: its linkage, and its spring and damper.
+type Posed = (CornerPose, Stand);
+
 /// A car's meshes (its body and parts), which go when its looks change.
 type CarMeshes = Or<(With<Body>, With<Part>)>;
 
@@ -253,6 +294,10 @@ struct Shared {
     /// A rig's wheels'.
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
+    /// A rod a metre long and wide, for what's round and straight (`bar`).
+    rod: Handle<Mesh>,
+    /// Each coil and each damper's body by its catalogue, part and size.
+    springs: HashMap<(u64, usize, usize), Handle<Mesh>>,
     /// Each rim by its catalogue, design and size, bare or not, and each tire by its size, whole and popped.
     rims: HashMap<(u64, usize, Rim, bool), Handle<Mesh>>,
     tires: HashMap<TireSize, [Handle<Mesh>; 2]>,
@@ -359,7 +404,6 @@ struct Materials {
     alloy: Handle<CarMaterial>,
     dark: Handle<CarMaterial>,
     metal: Handle<CarMaterial>,
-    spring: Handle<CarMaterial>,
 }
 
 impl Materials {
@@ -395,7 +439,6 @@ impl Materials {
             alloy: flat(Color::srgb(0.62, 0.64, 0.67), 0.4),
             dark: flat(Color::srgb(0.12, 0.12, 0.13), 0.6),
             metal: flat(Color::srgb(0.4, 0.42, 0.45), 0.7),
-            spring: flat(Color::srgb(0.90, 0.30, 0.10), 0.7),
         }
     }
 
@@ -404,12 +447,25 @@ impl Materials {
         match part {
             None => &self.paint,
             Some(PartKind::Tire) => &self.rubber,
-            // (The brakes' colours are in their vertices too.)
-            Some(PartKind::Rim | PartKind::Rotor | PartKind::Caliper) => &self.rim,
-            Some(PartKind::Disc) => &self.alloy,
-            Some(PartKind::Spoke(_)) => &self.dark,
-            Some(PartKind::Coilover) => &self.spring,
-            Some(PartKind::Upright | PartKind::ArmLink { .. }) => &self.metal,
+            // (The brakes', dampers' and coils' colours are in their vertices too.)
+            Some(
+                PartKind::Rim
+                | PartKind::Rotor
+                | PartKind::Caliper
+                | PartKind::Damper
+                | PartKind::Coil
+                | PartKind::Leaf { .. },
+            ) => &self.rim,
+            Some(PartKind::Disc | PartKind::Rod) => &self.alloy,
+            Some(PartKind::Spoke(_) | PartKind::TopMount) => &self.dark,
+            Some(
+                PartKind::Upright
+                | PartKind::Seat
+                | PartKind::Beam
+                | PartKind::Bar
+                | PartKind::Lever
+                | PartKind::ArmLink { .. },
+            ) => &self.metal,
         }
     }
 }
@@ -442,6 +498,7 @@ fn add_car_meshes(
     if shared.wheel == Handle::default() {
         shared.wheel = meshes.add(wheel_mesh());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+        shared.rod = meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10).build());
     }
     let fogged = || EndsInFog::with(graphics.as_deref());
     // Ours first, then the others nearest the camera first.
@@ -519,9 +576,8 @@ fn add_car_meshes(
             Some((mesh, glow.lamps.clone()))
         });
         // Each corner as it is: no wheel where there's none (the upright and the arms stay), a
-        // rim without a tire bare, no coilover without a spring or a damper.
+        // rim without a tire bare.
         let parts = crate::items::corner_parts(&build.catalogue, &looks.car);
-        let coilovers = parts.map(|corner| corner.spring.is_some() || corner.damper.is_some());
         let wheels = parts.map(|corner| {
             let (rim, tire) = corner.rim_and_tire(&build.catalogue);
             let bare = tire.is_none();
@@ -579,6 +635,58 @@ fn add_car_meshes(
                 mesh(corner.caliper, corner.pads.is_some()).map(|mesh| (mesh, bearing)),
             ]
         });
+        let top = (looks
+            .car
+            .fitted(&build.catalogue, crate::items::Kind::TopMounts)
+            .next())
+        .map(|mounts| &mounts.def(&build.catalogue).does);
+        let plates = matches!(top, Some(crate::items::Does::TopMounts(Some(_))));
+        let mounts = top.is_some();
+        let springs = std::array::from_fn(|n| {
+            let corner = &parts[n];
+            let mut mesh = |part: Option<&crate::items::Item>, made: &dyn Fn() -> Option<Mesh>| {
+                let part = part?;
+                let key = (key.0, part.def, part.variant);
+                if let Some(mesh) = shared.springs.get(&key) {
+                    return Some(mesh.clone());
+                }
+                let mesh = meshes.add(made()?);
+                shared.springs.insert(key, mesh.clone());
+                Some(mesh)
+            };
+            let catalogue = &build.catalogue;
+            let spring = corner.spring_of(catalogue);
+            let damper = corner.damper_of(catalogue).map(|(damper, _)| damper);
+            let coilover = |part: &crate::items::Item| {
+                let does = &part.def(catalogue).does;
+                matches!(does, crate::items::Does::Spring { coilover: true, .. })
+            };
+            Sprung {
+                spring: mesh(corner.spring, &|| {
+                    let (spring, size) = spring?;
+                    let coilover = corner.spring.is_some_and(coilover);
+                    Some(crate::springs::spring_mesh(&spring, &size, coilover))
+                }),
+                damper: mesh(corner.damper, &|| Some(crate::springs::body_mesh(&damper?))),
+                fitted: Fitted {
+                    spring,
+                    damper,
+                    perch: (corner.damper)
+                        .and_then(|part| part.knob(catalogue, crate::items::PERCH))
+                        .unwrap_or(0.0),
+                    plated: match n < 2 {
+                        true => plated(build, looks.axles[0].geometry.linkage, plates),
+                        false => 0.0,
+                    },
+                },
+                out: build.chassis().offset[n / 2] + further[n / 2],
+            }
+        });
+        let bars = [0, 1].map(|axle| {
+            let bar = crate::items::bar_of(&build.catalogue, &looks.car, axle)?;
+            let bar = bar.roll_bar(&build.catalogue)?;
+            Some((bar.run, f32::from(bar.diameter) / 1000.0))
+        });
         let m = shared.materials(&mut materials, Finish::of(ghost, None, 0.0));
         let _span = crate::profile_span!("car meshes: spawned");
         // Dressed as it should be by `refinish`; the small parts come when it's near
@@ -589,7 +697,9 @@ fn add_car_meshes(
             .insert((
                 Visibility::default(),
                 SmallParts {
-                    coilovers,
+                    springs,
+                    bars,
+                    mounts,
                     brakes,
                     spawned: false,
                 },
@@ -677,6 +787,7 @@ fn near_parts(
     mut cars: Query<(
         Entity,
         &mut SmallParts,
+        &Looks,
         Option<&Transform>,
         Has<crate::car::Car>,
         Option<&Finish>,
@@ -689,7 +800,7 @@ fn near_parts(
     graphics: Option<Res<Graphics>>,
 ) {
     let eye = cameras.iter().next().map(GlobalTransform::translation);
-    for (entity, mut small, at, ours, finish, children) in &mut cars {
+    for (entity, mut small, looks, at, ours, finish, children) in &mut cars {
         let away = (eye.zip(at)).map(|(eye, at)| eye.distance(at.translation));
         let near = |reach: f32| ours || away.is_none_or(|away| away < PARTS_RANGE + reach);
         if small.spawned && !near(PARTS_GONE) {
@@ -702,11 +813,13 @@ fn near_parts(
         } else if !small.spawned && near(PARTS_AHEAD) {
             small.spawned = true;
             // (A car drawn this frame has no finish yet: `refinish` dresses them all.)
-            let bar = shared.bar.clone();
+            let rod = shared.rod.clone();
             let m = shared.materials(&mut materials, finish.copied().unwrap_or_default());
-            let (coilovers, brakes) = (small.coilovers, small.brakes.clone());
+            let linkages = looks.axles.map(|axle| axle.geometry.linkage);
+            let (bars, mounts) = (small.bars, small.mounts);
+            let (springs, brakes) = (small.springs.clone(), small.brakes.clone());
             commands.entity(entity).with_children(|parent| {
-                for (corner, (coilover, brake)) in coilovers.into_iter().zip(brakes).enumerate() {
+                for (corner, (spring, brake)) in springs.into_iter().zip(brakes).enumerate() {
                     for (kind, made) in [PartKind::Rotor, PartKind::Caliper].into_iter().zip(brake)
                     {
                         let Some((mesh, out)) = made else { continue };
@@ -717,17 +830,53 @@ fn near_parts(
                         // (In the tire's shadow, or the wheel well's.)
                         part.insert(NotShadowCaster);
                     }
-                    let mut part = |kind| {
-                        let bar = bar.clone();
-                        spawn_part(parent, m, (corner, kind), bar, !ours, &graphics);
+                    let mut part = |kind, mesh: &Handle<Mesh>| {
+                        let mesh = mesh.clone();
+                        let mut part =
+                            spawn_part(parent, m, (corner, kind), mesh, !ours, &graphics);
+                        // (In the wheel's or the body's shadow.)
+                        part.insert(NotShadowCaster);
                     };
-                    part(PartKind::Upright);
-                    if coilover {
-                        part(PartKind::Coilover);
+                    let linkage = linkages[corner / 2];
+                    match linkage {
+                        Linkage::LiveAxle => part(PartKind::Beam, &rod),
+                        Linkage::Arm => {}
+                        _ => part(PartKind::Upright, &rod),
                     }
-                    for upper in [false, true] {
+                    let arms: &[bool] = match linkage {
+                        Linkage::Wishbone => &[false, true],
+                        Linkage::Strut | Linkage::Arm => &[false],
+                        Linkage::LiveAxle => &[],
+                    };
+                    for &upper in arms {
                         for front in [false, true] {
-                            part(PartKind::ArmLink { upper, front });
+                            part(PartKind::ArmLink { upper, front }, &rod);
+                        }
+                    }
+                    if let Some(body) = &spring.damper {
+                        part(PartKind::Damper, body);
+                        part(PartKind::Rod, &rod);
+                    }
+                    let coil = matches!(spring.fitted.spring, Some((Spring::Coil { .. }, _)));
+                    match &spring.spring {
+                        Some(mesh) if coil => {
+                            part(PartKind::Coil, mesh);
+                            part(PartKind::Seat, &rod);
+                        }
+                        Some(mesh) => {
+                            part(PartKind::Leaf { rear: false }, mesh);
+                            part(PartKind::Leaf { rear: true }, mesh);
+                        }
+                        None => {}
+                    }
+                    let held = spring.damper.is_some() || coil;
+                    if held && (mounts || corner >= 2) {
+                        part(PartKind::TopMount, &rod);
+                    }
+                    if bars[corner / 2].is_some() {
+                        part(PartKind::Lever, &rod);
+                        if corner % 2 == 0 {
+                            part(PartKind::Bar, &rod);
                         }
                     }
                 }
@@ -808,6 +957,7 @@ fn add_rig_meshes(
     if shared.wheel == Handle::default() {
         shared.wheel = meshes.add(wheel_mesh());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+        shared.rod = meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10).build());
     }
     let fogged = || EndsInFog::with(graphics.as_deref());
     for (entity, rig, children) in &rigs {
@@ -972,8 +1122,14 @@ fn pose_rig_wheels(
 /// Another car's part that no view saw last frame (beyond `PARTS_RANGE`, out of sight,
 /// hidden) isn't posed (`stale`) until one does: it shows its last pose for that frame.
 /// A car's corner is posed once a run for all its parts (`poses`, emptied every run).
+#[allow(clippy::type_complexity)]
 fn pose_parts(
-    cars: Query<(&Looks, Ref<Motion>, Has<crate::car::Car>)>,
+    cars: Query<(
+        &Looks,
+        Ref<Motion>,
+        Has<crate::car::Car>,
+        Option<&SmallParts>,
+    )>,
     mut parts: Query<(
         &mut Part,
         &ChildOf,
@@ -981,12 +1137,12 @@ fn pose_parts(
         &mut Mesh3d,
         Option<&ViewVisibility>,
     )>,
-    mut poses: Local<HashMap<Entity, [Option<CornerPose>; 4]>>,
+    mut poses: Local<HashMap<Entity, [Option<Posed>; 4]>>,
 ) {
     poses.clear();
     for (mut part, child_of, mut transform, mut mesh, seen) in &mut parts {
         let car = child_of.parent();
-        let Ok((looks, motion, ours)) = cars.get(car) else {
+        let Ok((looks, motion, ours, small)) = cars.get(car) else {
             continue;
         };
         if !motion.is_changed() && !part.is_added() && !part.stale {
@@ -1007,8 +1163,28 @@ fn pose_parts(
             }
         }
         let corner = part.corner;
-        let pose = *poses.entry(car).or_default()[corner]
-            .get_or_insert_with(|| looks.corner_pose(corner, &motion.wheels));
+        let side = if corner.is_multiple_of(2) { -1.0 } else { 1.0 };
+        let axle = &looks.axles[corner / 2];
+        let linkage = axle.geometry.linkage;
+        let sprung = small.map(|small| &small.springs[corner]);
+        let (pose, stand) = *poses.entry(car).or_default()[corner].get_or_insert_with(|| {
+            let pose = looks.corner_pose(corner, &motion.wheels);
+            let (fitted, out) =
+                sprung.map_or((Fitted::default(), 0.0), |made| (made.fitted, made.out));
+            let stand = crate::geometry::suspension::stand(linkage, &pose, side, out, &fitted);
+            (pose, stand)
+        });
+        let mm = |of: fn(&Damper) -> f32| {
+            sprung
+                .and_then(|made| made.fitted.damper)
+                .map_or(0.0, |damper| of(&damper) / 1000.0)
+        };
+        let run = small.and_then(|small| small.bars[corner / 2]);
+        let end = |side: f32| {
+            let (run, _) = run.unwrap_or_default();
+            let middle = Vec3::new(0.0, looks.body_offset.y, axle.z);
+            crate::geometry::suspension::bar_end(&run, linkage, &pose, middle, side)
+        };
         // Spinning about the axle (x); its outside is x, turned round on the left.
         let outwards = match corner % 2 {
             0 => Quat::from_rotation_y(std::f32::consts::PI),
@@ -1042,8 +1218,47 @@ fn pose_parts(
             }
             // (A rig's.)
             PartKind::Disc | PartKind::Spoke(_) => continue,
-            PartKind::Upright => bar(pose.lower_ball, pose.upper_ball, 0.06),
-            PartKind::Coilover => bar(pose.spring_bottom, pose.spring_top, 0.07),
+            // (A strut's is clamped to it, and goes on up.)
+            PartKind::Upright => {
+                let top = match linkage {
+                    Linkage::Strut => stand.foot,
+                    _ => pose.upper_ball,
+                };
+                bar(pose.lower_ball, top, 0.045)
+            }
+            PartKind::Damper => along(stand.foot, stand.body),
+            PartKind::Coil => along(stand.coil[0], stand.coil[1]),
+            PartKind::Rod => bar(stand.body, stand.head, mm(|damper| damper.rod)),
+            PartKind::Seat => {
+                let (at, up) = (stand.coil[0], stand.along());
+                bar(
+                    at - up * SEAT,
+                    at,
+                    crate::springs::seat(sprung.map(|made| &made.fitted)),
+                )
+            }
+            PartKind::TopMount => {
+                let (from, to, radius) = crate::geometry::suspension::mount(&stand);
+                bar(from, to, 2.0 * radius)
+            }
+            PartKind::Leaf { rear } => {
+                crate::springs::leaf(&stand, sprung.map(|made| &made.fitted), rear)
+            }
+            PartKind::Beam => bar(pose.upper_pivot, pose.wheel_center, 0.075),
+            PartKind::Bar => bar(
+                end(-1.0)[0],
+                end(1.0)[0],
+                run.map_or(0.0, |(_, across)| across),
+            ),
+            PartKind::Lever => {
+                let [bush, link] = end(side);
+                bar(bush, link, run.map_or(0.0, |(_, across)| across))
+            }
+            // (A trailing arm is a fork, its pivots side by side.)
+            PartKind::ArmLink { front, .. } if linkage == Linkage::Arm => {
+                let apart = Vec3::X * if front { -FORK } else { FORK };
+                bar(pose.lower_pivot + apart, pose.lower_ball, 0.045)
+            }
             PartKind::ArmLink { upper, front } => {
                 let (pivot, ball) = if upper {
                     (pose.upper_pivot, pose.upper_ball)
@@ -1057,12 +1272,20 @@ fn pose_parts(
     }
 }
 
-/// A unit cube stretched into a bar from `a` to `b`.
+/// A mesh a metre high, about its middle, stretched to go from `a` to `b`.
+fn along(a: Vec3, b: Vec3) -> Transform {
+    Transform {
+        scale: Vec3::new(1.0, a.distance(b).max(1e-3), 1.0),
+        ..bar(a, b, 1.0)
+    }
+}
+
+/// A unit cube (or rod) stretched into a bar from `a` to `b`.
 pub(crate) fn bar(a: Vec3, b: Vec3, thickness: f32) -> Transform {
     let d = b - a;
     Transform {
         translation: (a + b) / 2.0,
-        rotation: Quat::from_rotation_arc(Vec3::Y, d.normalize()),
+        rotation: Quat::from_rotation_arc(Vec3::Y, d.normalize_or(Vec3::Y)),
         scale: Vec3::new(thickness, d.length(), thickness),
     }
 }
@@ -1278,6 +1501,69 @@ mod tests {
             let caliper = calipers[corner].rotation;
             assert!((caliper * Vec3::X).x * out > 0.99);
             assert!((caliper * Vec3::Z).z > 0.99);
+        }
+    }
+
+    /// A wheel going up shortens its spring as drawn, and the damper's rod, not its body; the bar's
+    /// straight stays on the body, its lever goes with the arm. Every linkage has its parts.
+    #[test]
+    fn a_spring_is_drawn_shorter_as_its_wheel_goes_up() {
+        for (trim, corner) in [
+            ("vireo.2-0", 1),
+            ("harlow.5-0", 1),
+            ("bothy.2-4", 3),
+            ("corwin.4-7", 3),
+        ] {
+            let catalogue = crate::catalogue::builtin();
+            let setup = crate::car::CarSetup::of_trim(&catalogue, trim).unwrap();
+            let theta = |up: f32| setup.axle(corner < 2).geometry.angle_at(up);
+            let mut world = World::new();
+            world.init_resource::<Shared>();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<CarMaterial>>();
+            let car = (world.spawn((Looks::of(&setup), Motion::default()))).id();
+            let mut frame = Schedule::default();
+            frame.add_systems((add_car_meshes, near_parts, pose_parts).chain());
+            frame.run(&mut world);
+            let mut parts = world.query_filtered::<&mut ViewVisibility, With<Part>>();
+            for mut seen in parts.iter_mut(&mut world) {
+                *seen = ViewVisibility::VISIBLE;
+            }
+            let mut drawn = |up: f32| {
+                for n in [corner - 1, corner] {
+                    world.get_mut::<Motion>(car).unwrap().wheels[n].theta = theta(up);
+                }
+                frame.run(&mut world);
+                let mut parts = world.query::<(&Part, &Transform)>();
+                let mut long = [0.0; 6];
+                for (part, at) in parts.iter(&world) {
+                    if part.corner != corner && !matches!(part.kind, PartKind::Bar) {
+                        continue;
+                    }
+                    let (n, long_as) = match part.kind {
+                        PartKind::Coil => (0, at.scale.y),
+                        PartKind::Rod => (1, at.scale.y),
+                        PartKind::Damper => (2, at.scale.y),
+                        PartKind::Leaf { rear: false } => (3, at.scale.z),
+                        PartKind::Bar if part.corner / 2 == corner / 2 => (4, at.translation.y),
+                        PartKind::Lever => (5, at.translation.y),
+                        _ => continue,
+                    };
+                    long[n] = long_as;
+                }
+                long
+            };
+            let (low, high) = (drawn(0.0), drawn(0.06));
+            assert!(low[1] > high[1] + 0.03, "{trim}: {low:?} {high:?}");
+            assert!((low[2] - high[2]).abs() < 0.003 && low[2] > 0.1, "{trim}");
+            match trim {
+                "corwin.4-7" => assert!(low[0] == 0.0 && low[3] > 0.6, "{low:?}"),
+                _ => {
+                    assert!(low[0] > high[0] + 0.03, "{trim}: {low:?} {high:?}");
+                    assert_eq!(low[4], high[4], "{trim}");
+                    assert!(high[5] > low[5] + 0.01, "{trim}: {low:?} {high:?}");
+                }
+            }
         }
     }
 

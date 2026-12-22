@@ -11,11 +11,11 @@ Damper(
         past_knee: 0.45, // of the rate below it
         bumper: 60.0, // mm of wheel travel to the hard stop
         seat: 15.0, // mm over its lower end
-        foot: (-145.0, 130.0), // mm out and up of the hub's bearing
+        foot: (-157.0, 130.0), // mm out and up of the hub's bearing
         long: (133.0, 370.0), // mm, closed and pulled out
         body: (122.0, 50.0), // mm, long and across
         rod: 20.0, // mm
-        color: (0.07, 0.07, 0.08),
+        color: (0.17, 0.18, 0.2),
     ),
     // Each trim's own, for its weight (N·s/m).
     variants: [

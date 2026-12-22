@@ -436,10 +436,13 @@ fn try_work(
     // (Settings that move the wheels count: `fit::key`.)
     if fit::key(catalogue, &done.spec.car) != fit::key(catalogue, &spec.car) {
         let before = peer.fitting.of(catalogue, &spec.car);
-        let misfits = fit::new_hits(before, &fit::check(catalogue, &done.spec.car));
+        let after = fit::check(catalogue, &done.spec.car);
+        let misfits = fit::new_hits(before, &after);
         if let Some(why) = fit::line(&misfits) {
             return Err(Refusal { why, misfits });
         }
+        // (Worked out once: a slider dragged asks many times over.)
+        peer.fitting.found = Some((fit::key(catalogue, &done.spec.car), after));
     }
     let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
     if done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty() {

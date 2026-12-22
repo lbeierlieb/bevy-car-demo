@@ -4236,6 +4236,87 @@ mod tests {
         assert!(run(&catalogue, &workshop, &before, &[fit(springs)]).is_err());
     }
 
+    /// A shorter, stiffer spring lets the car down as far as its rate and length say, and a heavier
+    /// engine does on the springs it has: no height is stated anywhere.
+    #[test]
+    fn a_car_stands_as_its_springs_hold_it() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let blank = crate::physics::engine::maps::EngineMaps::blank;
+        let before = spec_in(&catalogue, 0);
+        let slots = slots_of(&catalogue, &before.car, Kind::Spring);
+        let fit = Work::Fit {
+            slots: slots[..2].iter().map(|&at| vec![at]).collect(),
+            supply: new(&catalogue, "vireo.lowering-spring"),
+            keep: Vec::new(),
+        };
+        let low = run(&catalogue, &workshop, &before, &[fit]).unwrap().spec;
+        let (stock, low) = (before.setup_with(blank()), low.setup_with(blank()));
+        assert_eq!(low.front.spring_rate, 70_000.0);
+        let lower = low.front.stands - stock.front.stands;
+        assert!((0.025..0.035).contains(&lower), "{lower}");
+        assert!((low.rear.stands - stock.rear.stands).abs() < 1e-3);
+        // The K20 on the Vireo's own springs: heavier over the front, so the nose is lower, and
+        // they're as stiff as they were.
+        let heavy = crate::swaps::swapped(&catalogue, &before, "K20", 0)
+            .unwrap()
+            .unwrap();
+        let heavy = heavy.spec.setup_with(blank());
+        assert_eq!(heavy.front.spring_rate, stock.front.spring_rate);
+        assert!(heavy.corner_mass(true) > stock.corner_mass(true) + 5.0);
+        assert!(heavy.front.stands > stock.front.stands + 0.002);
+    }
+
+    /// Coilover springs go on dampers with a threaded body of their width alone, a car's own springs
+    /// on its own dampers; the shops list them so.
+    #[test]
+    fn a_spring_goes_on_a_damper_it_fits() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let before = spec_in(&catalogue, 0);
+        let of = |kind| -> Vec<Path> {
+            let slots = slots_of(&catalogue, &before.car, kind);
+            slots[..2].iter().map(|&at| vec![at]).collect()
+        };
+        let fit = |kind, id: &str| Work::Fit {
+            slots: of(kind),
+            supply: new(&catalogue, id),
+            keep: Vec::new(),
+        };
+        let springs = fit(Kind::Spring, "coilover-spring.track");
+        let dampers = fit(Kind::Damper, "vireo.damper.front-track");
+        let why = run(
+            &catalogue,
+            &workshop,
+            &before,
+            std::slice::from_ref(&springs),
+        )
+        .unwrap_err();
+        assert!(why.contains("needs a damper with a threaded body"), "{why}");
+        let why = run(
+            &catalogue,
+            &workshop,
+            &before,
+            std::slice::from_ref(&dampers),
+        )
+        .unwrap_err();
+        assert!(why.contains("takes coilover springs"), "{why}");
+        let both = run(&catalogue, &workshop, &before, &[dampers, springs])
+            .unwrap()
+            .spec;
+        assert_eq!(both.build.perches, [Some(0.0), None]);
+        let slot = &before.car.def(&catalogue).slots;
+        let slot = |kind| slot.iter().find(|slot| slot.kind == kind).unwrap();
+        let listed = |catalogue: &Catalogue, id: &str| {
+            let def = &catalogue.defs[crate::items::by_id(catalogue, id).unwrap()];
+            crate::items::spring_for(catalogue, slot(Kind::Damper), def)
+        };
+        assert!(listed(&catalogue, "coilover-spring.linear"));
+        // (From the factory the Vireo has no coilovers.)
+        assert!(!listed(&builtin(), "coilover-spring.linear"));
+        assert!(listed(&builtin(), "vireo.spring.front"));
+    }
+
     #[test]
     fn knobs_are_set_where_they_belong() {
         let catalogue = builtin();
