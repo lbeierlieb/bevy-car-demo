@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Aldine alloy wheel",
     packed: (0.46, 0.46, 0.20),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 9, // spokes
+            cover: 0.5, waist: 0.75, // of the circle at the rim; at the hub of that
+            inset: 10.0, // mm inside the lip
+            color: (0.68, 0.69, 0.71),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 16, width: 65, et: 50, bolts: "5x114.3", bore: 64.1)),

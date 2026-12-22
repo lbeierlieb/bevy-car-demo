@@ -344,10 +344,11 @@ fn show(
             let material = crate::visuals::body_material(materials);
             one(commands, mesh, meshes, MeshMaterial3d(material))
         }
-        Subject::Wheel { rim, tire } => {
+        Subject::Wheel { design, rim, tire } => {
+            let look = &catalogue.designs[*design].look;
             let mut top: f32 = 0.0;
             for (mesh, material, place) in
-                crate::visuals::wheel_alone(*rim, *tire, &mut *meshes, &mut *materials)
+                crate::visuals::wheel_alone(look, *rim, *tire, &mut *meshes, &mut *materials)
             {
                 top = top.max(2.0 * place.translation.y);
                 commands.spawn((Shown, Mesh3d(mesh), MeshMaterial3d(material), place));

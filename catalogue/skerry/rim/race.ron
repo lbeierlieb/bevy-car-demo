@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Skerry wheel",
     packed: (0.36, 0.36, 0.29),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 8, // spokes
+            cover: 0.45, waist: 0.7, // of the circle at the rim; at the hub of that
+            inset: 6.0, // mm inside the lip
+            color: (0.3, 0.29, 0.27),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 13, width: 85, et: 20, bolts: "centre-lock", bore: 68.0)),

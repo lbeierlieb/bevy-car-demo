@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Pipit R4 wheel",
     packed: (0.49, 0.49, 0.22),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 10, // spokes
+            cover: 0.42, waist: 0.85, // of the circle at the rim; at the hub of that
+            inset: 8.0, // mm inside the lip
+            color: (0.25, 0.25, 0.27),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 18, width: 80, et: 45, bolts: "5x114.3", bore: 60.1)),

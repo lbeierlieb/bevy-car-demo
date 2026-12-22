@@ -4,7 +4,7 @@ Rim(
     maker: "wheels-road",
     name: "Alloy rim",
     packed: (0.5, 0.5, 0.22),
-    data: (material: Cast),
+    data: (material: Cast, look: (style: Spokes, count: 8, cover: 0.5, waist: 0.8, inset: 8.0, color: (0.6, 0.6, 0.6))),
     variants: [
         (size: (diameter: 14, width: 55, et: 45, bolts: "4x100", bore: 73.1)),
     ],

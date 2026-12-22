@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Vireo steel wheel",
     packed: (0.39, 0.39, 0.16),
-    data: (material: Steel),
+    data: (
+        material: Steel,
+        look: (
+            style: Pressed,
+            count: 10, // slots
+            cover: 0.45, waist: 1.0, // of the circle at the rim; at the hub of that
+            inset: 8.0, // mm inside the lip
+            color: (0.55, 0.56, 0.58),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 14, width: 55, et: 45, bolts: "4x100", bore: 56.1)),

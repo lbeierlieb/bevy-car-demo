@@ -45,12 +45,14 @@ with options:
    pictures, and what fits where as the shops have it.
 4. **Geometry and fit** (built: `src/geometry/CLAUDE.md`): connection points, collision
    shapes, the check and its view in the viewer and the shops, and each chassis' own geometry
-   (keep-out spaces, bumper openings, wings, hangers, the bonnet's underside). Only the
-   engines, their manifolds and the gearboxes have shapes yet: parts get theirs with their
-   system's step; the check covers the parts that have one. Factory cars stay identical.
+   (keep-out spaces, bumper openings, wings, hangers, the bonnet's underside). Parts get their
+   shapes with their system's step; the check covers the parts that have one. Factory cars stay
+   identical.
 5. **The systems, a step each,** every one with its parts' geometry, its factory parts
    and its physics:
-   1. wheels, hubs, knuckles and tyres;
+   1. wheels, hubs, knuckles and tyres (built: "Parts with physics" in
+      `src/catalogue/CLAUDE.md`, "A wheel's room" in `src/geometry/CLAUDE.md`; every factory
+      car drives as before to the bit);
    2. brakes;
    3. suspension;
    4. drivetrain and engine mounting;

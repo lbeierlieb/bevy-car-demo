@@ -61,6 +61,12 @@ must bake maps for a few seconds later).
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=harlow.knuckle.front-modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
+- A car's wheels from the front corner: `PARKED=1 TRIM=9,1 TIME=day CARCAM="-3.0,1.0,3.0,0.7"`,
+  130 frames.
+- The tire shop with the Vireo 2.0, a new wheel's rim, tire and figures: `TRIM=0,1
+  PLACE="-2502,-1763,150" TAPS="Enter@200;ArrowDown*16@220;Enter@265;ArrowDown*3@275;Enter@290"`,
+  360 frames; refused because it hits the well at full lock (205/55 R15 on all four): then
+  `;ArrowDown*3@300;ArrowRight*3@312;ArrowDown*3@324;Enter@336`, 420 frames.
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo

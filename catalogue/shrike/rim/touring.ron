@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Shrike 3.6 wheel",
     packed: (0.54, 0.54, 0.29),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 5, // spokes
+            cover: 0.6, waist: 0.7, // of the circle at the rim; at the hub of that
+            inset: 10.0, // mm inside the lip
+            color: (0.74, 0.75, 0.77),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 19, width: 85, et: 53, bolts: "5x130", bore: 71.6)),

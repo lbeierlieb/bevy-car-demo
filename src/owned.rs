@@ -201,6 +201,57 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
     (0..n).map(|_| Some((r.get()?, loose(r)?))).collect()
 }
 
+/// What a wheel, a rim, a tire, a hub or a knuckle is, in its size, as rows for people (a wheel's:
+/// its rim's and its tire's); nothing for other parts.
+pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
+    use crate::items::Does;
+    let mm = |tenths: u16| format!("{:.1} mm", f32::from(tenths) / 10.0);
+    match item.def(catalogue).does {
+        Does::Wheel => (item.slots.iter().flatten())
+            .flat_map(|part| facts(catalogue, part))
+            .collect(),
+        Does::Rim(design) => {
+            let Some(rim) = item.rim(catalogue) else {
+                return Vec::new();
+            };
+            let material = (catalogue.designs.get(design))
+                .map_or_else(String::new, |design| design.material.name().into());
+            vec![
+                (
+                    "Rim",
+                    format!("{}, {}", rim.label(), material.to_lowercase()),
+                ),
+                ("Offset", format!("ET {} mm", rim.et)),
+                (
+                    "Bolts",
+                    format!("{}, {} bore", rim.bolts.label(), mm(rim.bore)),
+                ),
+            ]
+        }
+        Does::Tire(compound) => {
+            let category = (catalogue.compounds.get(compound)).map(|made| made.category.name());
+            let rating = (item.def(catalogue).variants.get(item.variant))
+                .and_then(|made| made.rating)
+                .map(|rating| {
+                    let (carries, fast) = (rating.carries(), rating.speed.about());
+                    let good = format!("{carries:.0} kg, {fast}");
+                    [("Indices", rating.label()), ("Good for", good)]
+                });
+            (category
+                .map(|category| ("Category", category.into()))
+                .into_iter())
+            .chain(rating.into_iter().flatten())
+            .collect()
+        }
+        Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
+        Does::Knuckle(Some(steers)) => vec![
+            ("Steering lock", format!("{:.0}°", steers.lock.to_degrees())),
+            ("Ackermann", format!("{:.0} %", steers.ackermann)),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// What a part is called, for people.
 pub fn name(catalogue: &Catalogue, item: &Item) -> String {
     let def = item.def(catalogue);

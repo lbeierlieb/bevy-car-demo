@@ -31,6 +31,7 @@ use crate::physics::engine::parts::{
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
+use crate::rims::{RimLook, Style};
 use crate::wheels::{Category, Construction, Material, Rating, SpeedIndex, WheelRoom};
 
 /// A share (0 to 1; anything past is the nearest end).
@@ -163,7 +164,9 @@ fields!(Compound {
 listed!(MakerKind, MakerKind::ALL);
 fields!(Maker { id as LongText, name as LongText, kinds, price_level, origin });
 listed!(Material, Material::ALL);
-fields!(WheelDesign { id as LongText, name as LongText, material });
+listed!(Style, Style::ALL);
+fields!(RimLook { style, count, cover, waist, inset, color } check |look| look.fine());
+fields!(WheelDesign { id as LongText, name as LongText, material, look });
 listed!(Category, Category::ALL);
 listed!(SpeedIndex, SpeedIndex::ALL);
 fields!(Rating { load, speed });

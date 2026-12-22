@@ -13,34 +13,22 @@ pub enum Subject {
     /// Nothing, and why.
     None(String),
     /// A trim, with its body's panels on or off (its place in `trims`).
-    Car {
-        trim: usize,
-        panels: bool,
-    },
+    Car { trim: usize, panels: bool },
     /// A body panel (the rear flares without one) where it sits on this trim.
-    Panel {
-        trim: usize,
-        panel: Option<Panel>,
-    },
+    Panel { trim: usize, panel: Option<Panel> },
+    /// A rim of a design (its place in `designs`), with a tire on it or bare.
     Wheel {
+        design: usize,
         rim: Rim,
         tire: Option<TireSize>,
     },
     /// A factory engine (its place in `assemblies`) as this trim has it.
-    Engine {
-        trim: usize,
-    },
+    Engine { trim: usize },
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
-    Room {
-        def: usize,
-        variant: usize,
-    },
+    Room { def: usize, variant: usize },
     /// A car without its panels, called `name`: the room taken in and under its body, what its
     /// parts take, and in red what hits what.
-    Bay {
-        name: String,
-        car: Box<Item>,
-    },
+    Bay { name: String, car: Box<Item> },
 }
 
 /// The trims that have part `def` from the factory, those with it in `variant` first.
@@ -52,34 +40,24 @@ fn trims_with(library: &Library, def: usize, variant: usize) -> Option<usize> {
         .map(|(&trim, _)| trim)
 }
 
-/// The rim or tire that's with one of `size` on some factory car.
-fn other_half(catalogue: &Catalogue, size: Size) -> Option<Size> {
+/// A rim that takes `tire`, and its design: one it's on from the factory, else any made.
+fn rim_for(catalogue: &Catalogue, tire: TireSize) -> Option<(usize, Rim)> {
     fn wheels<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<&'a Item> {
         car.find_all(catalogue, Kind::Wheel)
     }
     (catalogue.trims.iter())
         .flat_map(|trim| wheels(catalogue, &trim.car))
         .find_map(|wheel| {
-            let rim = wheel.fitted(catalogue, Kind::Rim).next()?.size(catalogue)?;
-            let tire = wheel
-                .fitted(catalogue, Kind::Tire)
-                .next()?
-                .size(catalogue)?;
-            match size {
-                _ if rim == size => Some(tire),
-                _ if tire == size => Some(rim),
-                _ => None,
-            }
+            let made = crate::fitting::wheel_of(catalogue, wheel)?;
+            (made.tire == tire).then_some((made.design, made.rim))
         })
         .or_else(|| {
-            // None has it: any rim made that takes the tire.
-            let Size::Tire(tire) = size else {
-                return None;
-            };
-            (catalogue.defs.iter())
-                .flat_map(|def| &def.variants)
-                .map(|variant| variant.size)
-                .find(|other| matches!(other, Size::Rim(rim) if tire.fits(rim)))
+            (catalogue.defs.iter()).find_map(|def| match def.does {
+                Does::Rim(design) => (def.rims())
+                    .find(|(_, rim)| tire.fits(rim))
+                    .map(|(_, rim)| (design, rim)),
+                _ => None,
+            })
         })
 }
 
@@ -116,9 +94,17 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
             none("No factory car has them, so there's no model they're part of."),
             |trim| Subject::Panel { trim, panel: None },
         ),
-        (Kind::Rim, Some(Size::Rim(rim))) => Subject::Wheel { rim, tire: None },
-        (Kind::Tire, Some(Size::Tire(tire))) => match other_half(catalogue, Size::Tire(tire)) {
-            Some(Size::Rim(rim)) => Subject::Wheel {
+        (Kind::Rim, Some(Size::Rim(rim))) => match part.does {
+            Does::Rim(design) => Subject::Wheel {
+                design,
+                rim,
+                tire: None,
+            },
+            _ => none("It's no rim."),
+        },
+        (Kind::Tire, Some(Size::Tire(tire))) => match rim_for(catalogue, tire) {
+            Some((design, rim)) => Subject::Wheel {
+                design,
                 rim,
                 tire: Some(tire),
             },
@@ -227,7 +213,7 @@ pub fn words(library: &Library, subject: &Subject) -> String {
              the parts take, red what hits something"
         ),
         Subject::Panel { trim, .. } => format!("As it sits on the {}", name(*trim)),
-        Subject::Wheel { rim, tire } => match tire {
+        Subject::Wheel { rim, tire, .. } => match tire {
             Some(tire) => format!("{} on a {} rim", tire.label(), rim.label()),
             None => format!("{}, bare", rim.label()),
         },

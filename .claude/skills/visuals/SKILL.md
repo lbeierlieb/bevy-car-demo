@@ -275,7 +275,7 @@ its early and late halves (occlusion culling), the late one empty.
 - Each cascade draws every caster whose box it touches, and a chunk's casters are one
   mesh per layer (`scenery::Layer`), so a cascade draws whole chunks: the shadow pass
   costs about the casters' triangles near the camera times the cascades.
-- What casts: houses, trees, cars (not a rim or its spokes inside a tire: the tire's
+- What casts: houses, trees, cars (not a rim inside a tire: the tire's
   shadow covers theirs), bridges and piers, closed fences, walls and hedges from
   `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
   and the objects and tall things (`things::casts`, power lines' supports too; a
@@ -460,7 +460,7 @@ before a server has told its weather, there's none of it.
   picture, and such a car isn't posed, drawn or in the shadows (bevy judges a range
   from the camera for the sun's cascades too, which end well short of the fog). The
   server sends cars much further out. Something new drawn per car takes it too.
-- Another car's small parts (arms, uprights, coilovers, spokes: `PartKind::small`; a
+- Another car's small parts (arms, uprights, coilovers: `PartKind::small`; a
   rig's spokes) are drawn only within `PARTS_RANGE` of the camera (an abrupt
   `VisibilityRange`; popping is fine, user's decision); our own car's always. Every
   close view (chase, driver's seat, shops' scenes, watching) is well within: keep it so
@@ -471,7 +471,12 @@ before a server has told its weather, there's none of it.
   `PARTS_GONE` (so a car at the edge isn't spawned anew every frame); our own car's
   always. Bevy propagates a hidden entity's transform all the same, so far cars' parts
   cost every frame while they existed. A rig's spokes are always there (few rigs).
-- A popped tire is the tire's own entity with the flat mesh (`Part::flat`, swapped by
+- A car's wheel is two meshes of its real size (`src/rims.rs`): the rim of its design
+  (`RimLook` in the rim's file: spokes, pairs or a pressed disc, from the hub's face to its lip,
+  so width and offset show) and the tire, one for each design and size, shared by all cars on
+  them; some 200 triangles each at any distance, no spokes of their own. A rig's are still the
+  shared cylinder with two bars.
+- A popped tire is the tire's own entity with the flat mesh (`Part::tire`, swapped by
   `pose_parts`), unspun.
 - What a moving car still costs every frame: its other meshes (body, lamps, tires,
   rims) moved, so extracted and prepared again, and near, its small parts. Count them

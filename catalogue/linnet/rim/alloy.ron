@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Linnet alloy wheel",
     packed: (0.39, 0.39, 0.16),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 7, // spokes
+            cover: 0.48, waist: 0.7, // of the circle at the rim; at the hub of that
+            inset: 12.0, // mm inside the lip
+            color: (0.76, 0.77, 0.78),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 14, width: 55, et: 45, bolts: "4x100", bore: 54.1)),

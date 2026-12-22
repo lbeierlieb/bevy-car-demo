@@ -167,6 +167,7 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
                 id: rim.id.clone(),
                 name: rim.name.clone(),
                 material: rim.data.material,
+                look: rim.data.look,
             })
             .collect(),
         makers: contents.makers.clone(),

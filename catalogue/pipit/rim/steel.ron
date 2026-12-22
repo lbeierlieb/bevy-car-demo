@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Pipit steel wheel",
     packed: (0.41, 0.41, 0.17),
-    data: (material: Steel),
+    data: (
+        material: Steel,
+        look: (
+            style: Pressed,
+            count: 12, // slots
+            cover: 0.45, waist: 1.0, // of the circle at the rim; at the hub of that
+            inset: 8.0, // mm inside the lip
+            color: (0.5, 0.51, 0.53),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 15, width: 60, et: 45, bolts: "4x100", bore: 54.1)),

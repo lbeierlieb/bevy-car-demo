@@ -3,7 +3,16 @@ Rim(
     maker: "wheels-road",
     name: "Merrow wheel",
     packed: (0.46, 0.46, 0.31),
-    data: (material: Cast),
+    data: (
+        material: Cast,
+        look: (
+            style: Spokes,
+            count: 5, // spokes
+            cover: 0.55, waist: 0.9, // of the circle at the rim; at the hub of that
+            inset: 18.0, // mm inside the lip
+            color: (0.78, 0.79, 0.8),
+        ),
+    ),
     // Widths in tenths of an inch, the offset (ET) and the bore in mm.
     variants: [
         (size: (diameter: 17, width: 95, et: 35, bolts: "6x114.3", bore: 71.5)),

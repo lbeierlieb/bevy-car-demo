@@ -471,6 +471,8 @@ fn bolt_circle(bolts: Bolts) -> (String, Meets) {
 #[serde(deny_unknown_fields)]
 pub struct Rim {
     pub material: Material,
+    /// How it's drawn.
+    pub look: crate::rims::RimLook,
 }
 
 /// A size and how it goes on: its diameter (inches), its width (tenths of an inch), its offset
@@ -519,7 +521,10 @@ impl Sort for Rim {
     }
 
     fn wrong(&self) -> Option<String> {
-        None
+        unless(
+            self.look.fine(),
+            "a rim has 3 to 24 spokes or slots, taking up some of its circle",
+        )
     }
 
     fn wrong_size(size: &Fitment) -> Option<String> {

@@ -41,8 +41,6 @@ const PARTS_AHEAD: f32 = 5.0;
 const PARTS_GONE: f32 = 15.0;
 /// Fore-aft spacing of each A-arm's two inner mounts.
 const ARM_SPREAD: f32 = 0.18;
-/// How far the rim's flange stands out past its bead seat (m).
-const FLANGE: f32 = 0.012;
 /// How opaque a ghost is.
 const GHOST_ALPHA: f32 = 0.35;
 /// How wet a car looks, in steps (of wet through), and its water's line on the body in
@@ -103,10 +101,13 @@ impl Plugin for VisualsPlugin {
 
 #[derive(Clone, Copy)]
 enum PartKind {
-    /// Drawn popped (`flat_tire_mesh`, flattened at the bottom) while `WheelMotion::flat`.
+    /// Drawn popped (`rims::flat_tire_mesh`, flattened at the bottom) while
+    /// `WheelMotion::flat`.
     Tire,
+    /// A car's, of its design (`rims::rim_mesh`).
     Rim,
-    /// One of the rim's two crossed spokes, at this angle around the axle.
+    /// A rig's rim, and one of its two crossed spokes, at this angle around the axle.
+    Disc,
     Spoke(f32),
     Upright,
     Coilover,
@@ -120,7 +121,7 @@ enum PartKind {
 impl PartKind {
     /// Whether another car draws it only within `PARTS_RANGE`.
     fn small(self) -> bool {
-        !matches!(self, PartKind::Tire | PartKind::Rim)
+        !matches!(self, PartKind::Tire | PartKind::Rim | PartKind::Disc)
     }
 }
 
@@ -132,9 +133,8 @@ struct Body;
 struct Part {
     corner: usize,
     kind: PartKind,
-    wheel: WheelLooks,
-    /// A tire's mesh popped (the tire's own is `Shared::wheel`).
-    flat: Option<Handle<Mesh>>,
+    /// A tire's mesh whole and popped.
+    tire: Option<[Handle<Mesh>; 2]>,
     /// Left unposed while no view saw it (`pose_parts`).
     stale: bool,
 }
@@ -143,101 +143,35 @@ struct Part {
 /// near (`near_parts`).
 #[derive(Component)]
 struct SmallParts {
-    corners: [Corner; 4],
+    /// Which corners have a spring or a damper.
+    coilovers: [bool; 4],
     /// Whether they're there.
     spawned: bool,
-}
-
-/// A corner's wheel as it looks and what's fitted there.
-#[derive(Clone, Copy)]
-struct Corner {
-    wheel: WheelLooks,
-    tire: bool,
-    rim: bool,
-    coilover: bool,
-}
-
-/// How big a corner's wheel is drawn: its rolling radius, its width, and its rim's radius
-/// with the flange (m). A tire on a rim is its axle's (as the simulation rolls it); a bare
-/// rim is its own, rolling on its flange.
-#[derive(Clone, Copy)]
-struct WheelLooks {
-    radius: f32,
-    width: f32,
-    rim: f32,
-}
-
-impl WheelLooks {
-    /// A bare rim's.
-    fn bare(rim: Rim) -> Self {
-        Self {
-            radius: rim.radius() + FLANGE,
-            width: rim.width_inches() * 0.0254,
-            rim: rim.radius() + FLANGE,
-        }
-    }
-
-    /// A tire's rolling at `radius`, on `rim`.
-    fn on(rim: Rim, tire: TireSize, radius: f32) -> Self {
-        Self {
-            radius,
-            width: tire.width_m(),
-            rim: rim.radius() + FLANGE,
-        }
-    }
-
-    /// How one of the wheel's parts (a tire, a rim, a spoke) is turned and scaled out of its
-    /// mesh, the wheel turned `spinning`. The rim and its spokes stand a little proud of the
-    /// tire's sides.
-    fn part(&self, kind: PartKind, spinning: Quat) -> Option<(Quat, Vec3)> {
-        let WheelLooks { radius, width, rim } = *self;
-        match kind {
-            PartKind::Tire => Some((spinning, Vec3::new(radius, width, radius))),
-            PartKind::Rim => Some((spinning, Vec3::new(rim, width + 0.01, rim))),
-            PartKind::Spoke(angle) => Some((
-                spinning * Quat::from_rotation_y(angle),
-                Vec3::new(1.9 * rim, width + 0.02, 0.22 * radius),
-            )),
-            _ => None,
-        }
-    }
 }
 
 /// A wheel as a car's is drawn, standing on the ground on its own (for the catalogue viewer):
 /// each part's mesh, material and place.
 #[cfg(editors)]
 pub(crate) fn wheel_alone(
+    look: &crate::rims::RimLook,
     rim: Rim,
     tire: Option<TireSize>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<CarMaterial>,
 ) -> Vec<(Handle<Mesh>, Handle<CarMaterial>, Transform)> {
-    let looks = match tire {
-        Some(tire) => WheelLooks::on(rim, tire, tire.radius()),
-        None => WheelLooks::bare(rim),
-    };
-    let round = meshes.add(wheel_mesh());
-    let bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let of = Materials::new(materials, Finish::default());
-    let spinning = Quat::from_rotation_z(FRAC_PI_2);
-    [
-        (PartKind::Tire, &round),
-        (PartKind::Rim, &round),
-        (PartKind::Spoke(0.0), &bar),
-        (PartKind::Spoke(FRAC_PI_2), &bar),
-    ]
-    .into_iter()
-    .filter(|(kind, _)| tire.is_some() || !matches!(kind, PartKind::Tire))
-    .filter_map(|(kind, mesh)| {
-        let (rotation, scale) = looks.part(kind, spinning)?;
-        let place = Transform {
-            translation: Vec3::Y * looks.radius,
-            rotation,
-            scale,
-        };
-        Some((mesh.clone(), of.of(Some(kind)).clone(), place))
-    })
-    .collect()
+    let radius = tire.map_or(rim.radius() + 0.012, |tire| tire.radius());
+    // (Its outside to the camera.)
+    let place = Transform::from_translation(Vec3::Y * radius)
+        .with_rotation(Quat::from_rotation_y(std::f32::consts::PI));
+    let rim = (
+        PartKind::Rim,
+        crate::rims::rim_mesh(&rim, look, tire.is_none()),
+    );
+    let tire = tire.map(|tire| (PartKind::Tire, crate::rims::tire_mesh(&tire)));
+    ([Some(rim), tire].into_iter().flatten())
+        .map(|(kind, mesh)| (meshes.add(mesh), of.of(Some(kind)).clone(), place))
+        .collect()
 }
 
 /// The material of a car's body, dry: its colours are in its mesh.
@@ -246,35 +180,14 @@ pub(crate) fn body_material(materials: &mut Assets<CarMaterial>) -> Handle<CarMa
     Materials::new(materials, Finish::default()).paint
 }
 
-/// Every tire's and rim's mesh: a cylinder about y, scaled to each one's size.
+/// Every rig's tire's and rim's mesh: a cylinder about y, scaled to each one's size.
 fn wheel_mesh() -> Mesh {
     Cylinder::new(1.0, 1.0).mesh().resolution(14).build()
 }
 
-/// How far down a popped tire reaches, as a share of its radius: to where it rolls flat
-/// (`tire::flat_radius`) less what its carcass gives under the car, never into the rim.
+/// How much less far down a popped tire reaches than it rolls on (`tire::flat_radius`): what its
+/// carcass gives under the car (m).
 const FLAT_GIVES: f32 = 0.025;
-/// How much wider than the tire a flat's squashed bottom bulges.
-const FLAT_BULGE: f32 = 0.25;
-
-/// The tire's mesh popped: the shared wheel's cylinder (axis y, radius 1, `bottom` the
-/// share of the radius left under the axle) cut flat at the bottom, bulging out there.
-/// Posed as the tire is, unspun (the local -x is down), so the flat stays on the road.
-fn flat_tire_mesh(bottom: f32) -> Mesh {
-    use bevy::mesh::VertexAttributeValues;
-    let mut mesh = Cylinder::new(1.0, 1.0).mesh().resolution(36).build();
-    if let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
-    {
-        for p in positions.iter_mut() {
-            // Down from the bottom's height to the tire's: 0 to 1.
-            let squashed = ((-p[0] - (bottom - 0.15)) / (1.15 - bottom)).clamp(0.0, 1.0);
-            p[1] *= 1.0 + FLAT_BULGE * squashed;
-            p[0] = p[0].max(-bottom);
-        }
-    }
-    mesh
-}
 
 /// Whether any view saw a car last frame, by its body's meshes (`Body`): a camera's, or
 /// a light's for its shadow.
@@ -325,10 +238,12 @@ type NewCar = (
 #[derive(Resource, Default)]
 struct Shared {
     materials: HashMap<Finish, Materials>,
+    /// A rig's wheels'.
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
-    /// Flat tires' meshes by how far down they reach (hundredths of the radius).
-    flats: HashMap<u32, Handle<Mesh>>,
+    /// Each rim by its catalogue, design and size, bare or not, and each tire by its size, whole and popped.
+    rims: HashMap<(u64, usize, Rim, bool), Handle<Mesh>>,
+    tires: HashMap<TireSize, [Handle<Mesh>; 2]>,
     /// Each body with what's under it, one mesh (they share the material and the place):
     /// by catalogue, chassis, `Dress::key` (none before the game has the model) and the
     /// underside's `mechanicals::key`.
@@ -425,6 +340,8 @@ pub fn rained(rain: f32, roads: f32) -> f32 {
 struct Materials {
     paint: Handle<CarMaterial>,
     rubber: Handle<CarMaterial>,
+    /// A car's rims (their colours are in their vertices), a rig's.
+    rim: Handle<CarMaterial>,
     alloy: Handle<CarMaterial>,
     dark: Handle<CarMaterial>,
     metal: Handle<CarMaterial>,
@@ -460,6 +377,7 @@ impl Materials {
             // The body's colours are in its vertices.
             paint,
             rubber: flat(Color::srgb(0.06, 0.06, 0.06), 0.9),
+            rim: flat(Color::WHITE, 0.35),
             alloy: flat(Color::srgb(0.62, 0.64, 0.67), 0.4),
             dark: flat(Color::srgb(0.12, 0.12, 0.13), 0.6),
             metal: flat(Color::srgb(0.4, 0.42, 0.45), 0.7),
@@ -472,7 +390,8 @@ impl Materials {
         match part {
             None => &self.paint,
             Some(PartKind::Tire) => &self.rubber,
-            Some(PartKind::Rim) => &self.alloy,
+            Some(PartKind::Rim) => &self.rim,
+            Some(PartKind::Disc) => &self.alloy,
             Some(PartKind::Spoke(_)) => &self.dark,
             Some(PartKind::Coilover) => &self.spring,
             Some(PartKind::Upright | PartKind::ArmLink { .. }) => &self.metal,
@@ -584,40 +503,41 @@ fn add_car_meshes(
             };
             Some((mesh, glow.lamps.clone()))
         });
-        let wheel = shared.wheel.clone();
-        // Each axle's tire popped.
-        let flats = [0, 1].map(|axle| {
-            let size = &build.wheels[axle];
-            let radius = looks.axles[axle].radius;
-            let rim = size.rim.radius();
-            let bottom = crate::physics::tire::flat_radius(radius, rim) - FLAT_GIVES;
-            let bottom = (bottom.max(rim + FLANGE + 0.005) / radius).min(1.0);
-            (shared.flats)
-                .entry((bottom * 100.0).round() as u32)
-                .or_insert_with(|| meshes.add(flat_tire_mesh(bottom)))
-                .clone()
+        // Each corner as it is: no wheel where there's none (the upright and the arms stay), a
+        // rim without a tire bare, no coilover without a spring or a damper.
+        let parts = crate::items::corner_parts(&build.catalogue, &looks.car);
+        let coilovers = parts.map(|corner| corner.spring.is_some() || corner.damper.is_some());
+        let wheels = parts.map(|corner| {
+            let (rim, tire) = corner.rim_and_tire(&build.catalogue);
+            let bare = tire.is_none();
+            let rim = rim.and_then(|rim| {
+                let made = corner
+                    .wheel?
+                    .fitted(&build.catalogue, crate::items::Kind::Rim)
+                    .next()?;
+                let crate::items::Does::Rim(design) = made.def(&build.catalogue).does else {
+                    return None;
+                };
+                let look = &build.catalogue.designs.get(design)?.look;
+                let mesh = (shared.rims)
+                    .entry((key.0, design, rim, bare))
+                    .or_insert_with(|| meshes.add(crate::rims::rim_mesh(&rim, look, bare)));
+                Some(mesh.clone())
+            });
+            let tire = tire.map(|tire| {
+                let made = shared.tires.entry(tire).or_insert_with(|| {
+                    let bead = tire.rim_radius();
+                    let bottom = crate::physics::tire::flat_radius(tire.radius(), bead);
+                    let bottom = (bottom - FLAT_GIVES).max(bead + 0.017);
+                    let flat = crate::rims::flat_tire_mesh(&tire, bottom.min(tire.radius()));
+                    [meshes.add(crate::rims::tire_mesh(&tire)), meshes.add(flat)]
+                });
+                made.clone()
+            });
+            (rim, tire)
         });
         let m = shared.materials(&mut materials, Finish::of(ghost, None, 0.0));
         let _span = crate::profile_span!("car meshes: spawned");
-        // Each corner as it is: no wheel where there's none (the upright and the arms
-        // stay), a rim without a tire bare, no coilover without a spring or a damper.
-        let parts = crate::items::corner_parts(&build.catalogue, &looks.car);
-        let corners = std::array::from_fn(|corner| {
-            let fitted = &parts[corner];
-            let axle = corner / 2;
-            let size = &build.wheels[axle];
-            let (rim, tire) = fitted.rim_and_tire(&build.catalogue);
-            let wheel = match (rim, tire) {
-                (Some(rim), None) => WheelLooks::bare(rim),
-                _ => WheelLooks::on(size.rim, size.tire, looks.axles[axle].radius),
-            };
-            Corner {
-                wheel,
-                tire: tire.is_some(),
-                rim: rim.is_some(),
-                coilover: fitted.spring.is_some() || fitted.damper.is_some(),
-            }
-        });
         // Dressed as it should be by `refinish`; the small parts come when it's near
         // (`near_parts`).
         commands
@@ -626,7 +546,7 @@ fn add_car_meshes(
             .insert((
                 Visibility::default(),
                 SmallParts {
-                    corners,
+                    coilovers,
                     spawned: false,
                 },
             ))
@@ -652,31 +572,22 @@ fn add_car_meshes(
                             ));
                         }
                     });
-                for (corner, c) in corners.iter().enumerate() {
-                    if c.tire {
-                        let flat = Some(flats[corner / 2].clone());
-                        spawn_part(
-                            parent,
-                            m,
-                            (corner, c),
-                            PartKind::Tire,
-                            &wheel,
-                            flat,
-                            other,
-                            &graphics,
-                        );
+                for (corner, (rim, tire)) in wheels.into_iter().enumerate() {
+                    let shod = tire.is_some();
+                    if let Some(tire) = tire {
+                        let (kind, mesh) = (PartKind::Tire, tire[0].clone());
+                        let mut part =
+                            spawn_part(parent, m, (corner, kind), mesh, other, &graphics);
+                        part.entry::<Part>()
+                            .and_modify(|mut part| part.tire = Some(tire));
                     }
-                    if c.rim {
-                        spawn_part(
-                            parent,
-                            m,
-                            (corner, c),
-                            PartKind::Rim,
-                            &wheel,
-                            None,
-                            other,
-                            &graphics,
-                        );
+                    if let Some(rim) = rim {
+                        let kind = PartKind::Rim;
+                        let mut part = spawn_part(parent, m, (corner, kind), rim, other, &graphics);
+                        // (Inside the tire's shadow.)
+                        if shod {
+                            part.insert(NotShadowCaster);
+                        }
                     }
                 }
             });
@@ -684,28 +595,23 @@ fn add_car_meshes(
 }
 
 /// A part of a car's `corner`, as it looks there, with its range: another car's small
-/// parts only within `PARTS_RANGE`, everything else to the fog's end. A rim and its spokes
-/// with a tire on cast no shadow: the tire's covers theirs from any side.
-#[allow(clippy::too_many_arguments)]
-fn spawn_part(
-    parent: &mut bevy::ecs::hierarchy::ChildSpawnerCommands,
+/// parts only within `PARTS_RANGE`, everything else to the fog's end.
+fn spawn_part<'a>(
+    parent: &'a mut bevy::ecs::hierarchy::ChildSpawnerCommands,
     m: &Materials,
-    (corner, c): (usize, &Corner),
-    kind: PartKind,
-    mesh: &Handle<Mesh>,
-    flat: Option<Handle<Mesh>>,
+    (corner, kind): (usize, PartKind),
+    mesh: Handle<Mesh>,
     other: bool,
     graphics: &Option<Res<Graphics>>,
-) {
+) -> EntityCommands<'a> {
     let mut part = parent.spawn((
         Part {
             corner,
             kind,
-            wheel: c.wheel,
-            flat,
+            tire: None,
             stale: false,
         },
-        Mesh3d(mesh.clone()),
+        Mesh3d(mesh),
         MeshMaterial3d(m.of(Some(kind)).clone()),
     ));
     if other && kind.small() {
@@ -713,9 +619,7 @@ fn spawn_part(
     } else {
         part.insert(EndsInFog::with(graphics.as_deref()));
     }
-    if c.tire && matches!(kind, PartKind::Rim | PartKind::Spoke(_)) {
-        part.insert(NotShadowCaster);
-    }
+    part
 }
 
 /// Another car's small parts (`PartKind::small`) are there only while it's near the
@@ -755,19 +659,15 @@ fn near_parts(
             // (A car drawn this frame has no finish yet: `refinish` dresses them all.)
             let bar = shared.bar.clone();
             let m = shared.materials(&mut materials, finish.copied().unwrap_or_default());
-            let corners = small.corners;
+            let coilovers = small.coilovers;
             commands.entity(entity).with_children(|parent| {
-                for (corner, c) in corners.iter().enumerate() {
+                for (corner, coilover) in coilovers.into_iter().enumerate() {
                     let mut part = |kind| {
-                        let corner = (corner, c);
-                        spawn_part(parent, m, corner, kind, &bar, None, !ours, &graphics);
+                        let bar = bar.clone();
+                        spawn_part(parent, m, (corner, kind), bar, !ours, &graphics);
                     };
-                    if c.rim {
-                        part(PartKind::Spoke(0.0));
-                        part(PartKind::Spoke(FRAC_PI_2));
-                    }
                     part(PartKind::Upright);
-                    if c.coilover {
+                    if coilover {
                         part(PartKind::Coilover);
                     }
                     for upper in [false, true] {
@@ -946,7 +846,7 @@ fn add_rig_meshes(
                                 }
                             };
                             part(PartKind::Tire, &wheel);
-                            part(PartKind::Rim, &wheel);
+                            part(PartKind::Disc, &wheel);
                             part(PartKind::Spoke(0.0), &bar);
                             part(PartKind::Spoke(FRAC_PI_2), &bar);
                         }
@@ -996,7 +896,7 @@ fn pose_rig_wheels(
         let rim = 0.62 * radius;
         let (rotation, scale) = match wheel.kind {
             PartKind::Tire => (spinning, Vec3::new(radius, width, radius)),
-            PartKind::Rim => (spinning, Vec3::new(rim, width + 0.01, rim)),
+            PartKind::Disc => (spinning, Vec3::new(rim, width + 0.01, rim)),
             PartKind::Spoke(angle) => (
                 spinning * Quat::from_rotation_y(angle),
                 Vec3::new(1.9 * rim, width + 0.02, 0.22 * radius),
@@ -1027,7 +927,6 @@ fn pose_parts(
         Option<&ViewVisibility>,
     )>,
     mut poses: Local<HashMap<Entity, [Option<CornerPose>; 4]>>,
-    shared: Res<Shared>,
 ) {
     poses.clear();
     for (mut part, child_of, mut transform, mut mesh, seen) in &mut parts {
@@ -1045,9 +944,9 @@ fn pose_parts(
             continue;
         }
         // A tire popped is drawn flat.
-        let flat = (part.flat.as_ref()).filter(|_| wheel_motion.flat);
-        if let PartKind::Tire = part.kind {
-            let want = flat.unwrap_or(&shared.wheel);
+        let flat = wheel_motion.flat && part.tire.is_some();
+        if let Some(tire) = &part.tire {
+            let want = &tire[usize::from(flat)];
             if mesh.0 != *want {
                 mesh.0 = want.clone();
             }
@@ -1055,28 +954,23 @@ fn pose_parts(
         let corner = part.corner;
         let pose = *poses.entry(car).or_default()[corner]
             .get_or_insert_with(|| looks.corner_pose(corner, &motion.wheels));
-        let WheelLooks { radius, width, .. } = part.wheel;
-        // Spinning about the axle (x); a cylinder's own axis is y.
-        let spinning = pose.upright
-            * Quat::from_rotation_x(-wheel_motion.spin)
-            * Quat::from_rotation_z(FRAC_PI_2);
-        let wheel = |rotation: Quat, scale: Vec3| Transform {
+        // Spinning about the axle (x); its outside is x, turned round on the left.
+        let outwards = match corner % 2 {
+            0 => Quat::from_rotation_y(std::f32::consts::PI),
+            _ => Quat::IDENTITY,
+        };
+        let spinning = pose.upright * Quat::from_rotation_x(-wheel_motion.spin) * outwards;
+        let wheel = |rotation: Quat| Transform {
             translation: pose.wheel_center,
             rotation,
-            scale,
+            ..default()
         };
         transform.set_if_neq(match part.kind {
             // A flat one unspun (its flat stays on the road).
-            PartKind::Tire if flat.is_some() => wheel(
-                pose.upright * Quat::from_rotation_z(FRAC_PI_2),
-                Vec3::new(radius, width, radius),
-            ),
-            PartKind::Tire | PartKind::Rim | PartKind::Spoke(_) => {
-                let Some((rotation, scale)) = part.wheel.part(part.kind, spinning) else {
-                    continue;
-                };
-                wheel(rotation, scale)
-            }
+            PartKind::Tire if flat => wheel(pose.upright),
+            PartKind::Tire | PartKind::Rim => wheel(spinning),
+            // (A rig's.)
+            PartKind::Disc | PartKind::Spoke(_) => continue,
             PartKind::Upright => bar(pose.lower_ball, pose.upper_ball, 0.06),
             PartKind::Coilover => bar(pose.spring_bottom, pose.spring_top, 0.07),
             PartKind::ArmLink { upper, front } => {
@@ -1325,7 +1219,7 @@ mod tests {
             let mut tires = world.query::<(&Part, &Mesh3d)>();
             (tires.iter(world))
                 .filter(|(part, _)| matches!(part.kind, PartKind::Tire))
-                .map(|(part, mesh)| (part.corner, part.flat.as_ref() == Some(&mesh.0)))
+                .map(|(part, mesh)| (part.corner, part.tire.as_ref().unwrap()[1] == mesh.0))
                 .collect::<Vec<_>>()
         };
         world.get_mut::<Motion>(car).unwrap().wheels[1].flat = true;

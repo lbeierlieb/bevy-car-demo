@@ -514,6 +514,18 @@ Engines and parts:
 
 - A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
   years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
+- Wheels (step 5.1 of `docs/parts.md`): a steel rim weighs as much as a cast one of its size
+  (`wheels::Material`: the factory cars' unsprung masses were to stay); every factory tire's
+  construction is 1; no economy tire but the classic, and no semi-slick; most of the tires' sizes
+  have no rim made for them until aftermarket wheels come.
+- The room for a wheel ("A wheel's room" in `src/geometry/CLAUDE.md`): the travel isn't checked
+  (the models' wells are too low), several models' front wells are too narrow for their own
+  cars' full lock, and where the struts and uprights are is guessed. A new camber or ride height
+  set at an alignment shop isn't checked, only parts.
+- The speed index's heat (`tire::STANDING_WAVE`) and what an overloaded tire takes are Claude's
+  numbers, to tune by driving; the wheels' looks (`rims::RimLook`) are Claude's too.
+- A knuckle taken off takes the hub and the wheel along as one piece into the trunk
+  ("Knuckles, hubs, wheels" in `src/catalogue/CLAUDE.md`).
 - A front brake goes on a rear hub (both are the chassis' `hub` interface, so the shops fit
   either to either axle, on every car): meant or not, the user's to say; step 5.2 of
   `docs/parts.md` gives brakes mounts of their own.

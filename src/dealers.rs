@@ -112,6 +112,9 @@ fn refusal(connection: &Connection, time: &Time<Real>) -> Option<String> {
 fn part_rows(ui: &mut bevy_egui::egui::Ui, catalogue: &Catalogue, item: &Item) {
     let def = item.def(catalogue);
     kit::info(ui, "Part", &name(catalogue, item));
+    for (what, value) in crate::owned::facts(catalogue, item) {
+        kit::info(ui, what, &value);
+    }
     kit::info(ui, "Condition", &trade::condition(catalogue, item));
     kit::info(
         ui,

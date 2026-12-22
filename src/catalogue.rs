@@ -234,6 +234,7 @@ pub struct WheelDesign {
     pub id: String,
     pub name: String,
     pub material: crate::wheels::Material,
+    pub look: crate::rims::RimLook,
 }
 
 /// A tire's compound as it's offered, and its rubber: each tire product has its own.

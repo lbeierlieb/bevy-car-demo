@@ -793,6 +793,11 @@ impl On<'_> {
             }
         }
         let variant = self.looking.variant;
+        let mut made = Item::new(catalogue, d, 0);
+        made.variant = variant.min(def.variant_count() - 1);
+        for (what, value) in crate::owned::facts(catalogue, &made) {
+            row(ui, what, |ui| _ = ui.label(value));
+        }
         section(ui, "From the factory in");
         let trims: Vec<usize> = (uses.trims.iter())
             .filter(|(_, sizes)| def.variants.is_empty() || sizes.contains(&variant))
@@ -813,17 +818,20 @@ impl On<'_> {
         }
         section(ui, "Interfaces");
         row(ui, "Goes on", |ui| {
-            // (A rim and a tire meet by their size.)
-            let bead = def
+            // (A rim and a tire meet by their size, a rim and its hub by the bolts.)
+            let size = def
                 .variants
                 .get(variant)
                 .and_then(|variant| match variant.size {
-                    items::Size::Rim(rim) => Some(rim.diameter),
-                    items::Size::Tire(tire) => Some(tire.rim),
+                    items::Size::Rim(rim) => {
+                        let bolts = rim.bolts.label();
+                        Some(format!("bead.{}, {bolts}", rim.diameter))
+                    }
+                    items::Size::Tire(tire) => Some(format!("bead.{}", tire.rim)),
                     items::Size::Bar(_) => None,
                 });
-            let mounts = match (bead, def.mounts.is_empty()) {
-                (Some(inches), _) => format!("bead.{inches}, by its size"),
+            let mounts = match (size, def.mounts.is_empty()) {
+                (Some(size), _) => format!("{size}, by its size"),
                 (None, true) => "any place for its kind".to_string(),
                 (None, false) => def.mounts.join(", "),
             };

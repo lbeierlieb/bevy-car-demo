@@ -221,6 +221,9 @@ fn window(
                     };
                     let def = item.def(catalogue);
                     kit::info(ui, "Part", &name(catalogue, item));
+                    for (what, value) in crate::owned::facts(catalogue, item) {
+                        kit::info(ui, what, &value);
+                    }
                     let mass = crate::cargo::mass(catalogue, item);
                     kit::info(ui, "Mass", &format!("{mass:.0} kg"));
                     let condition = crate::trade::condition(catalogue, item);
