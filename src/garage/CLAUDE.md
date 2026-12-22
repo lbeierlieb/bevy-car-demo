@@ -158,7 +158,7 @@ out).
   model's `Motion::engine`, heard by `hear_others`. Buying builds the car and goes
   straight out to it, in neutral with the parking brake on.
 - **Car workshops, tuning shops, tire shops, engine and chassis shops**
-  (`garage/bay.rs`, the fitting window `garage/fit.rs`; see "Fitting at shops" in
+  (`garage/bay.rs`, the fitting window `garage/fit/`; see "Fitting at shops" in
   "Owning cars and parts"):
   - The window shows the car's tree exactly as it is, each part with "Take it off" and
     "Replace with new", and a flat list by category of what the shop sells that fits

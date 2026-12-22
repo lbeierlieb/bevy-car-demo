@@ -383,7 +383,7 @@ Read the reference's "The body in pieces" before changing either file.
 - **Special rescue**: `ToServer::Rescue`, `Shadow::special_rescue`, only for
   `Car::stranded`.
 
-### Fitting at shops (`fitting.rs`, `garage/fit.rs`)
+### Fitting at shops (`fitting.rs`, `garage/fit/`)
 
 `fitting.rs` is shared: the server's rules and the game's previews. Works (`Work`) go
 as `ToServer::Work`; the game builds the server's car once all its requests are
