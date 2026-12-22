@@ -4,6 +4,8 @@
     (name: "linnet.anti-roll-bar.rear", is: Pattern),
     (name: "linnet.bonnet", is: Pattern),
     (name: "linnet.booster", is: Pattern),
+    (name: "linnet.brake-ducts.front", is: Pattern),
+    (name: "linnet.brake-ducts.rear", is: Pattern),
     (name: "linnet.caliper.front", is: Pattern),
     (name: "linnet.caliper.rear", is: Pattern),
     (name: "linnet.damper", is: Pattern),

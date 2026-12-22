@@ -12,8 +12,7 @@
 
 use crate::catalogue::Catalogue;
 use crate::chassis::{
-    BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar,
-    TOES,
+    BRAKE_BALANCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar, TOES,
 };
 use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
@@ -221,6 +220,11 @@ pub enum Kind {
     /// The brakes' master cylinder and booster, on the shell.
     MasterCylinder,
     Booster,
+    /// What sets how much of the braking is the front's: a proportioning valve in the lines, or a
+    /// race car's balance bar on the pedal (its knob).
+    BrakeValve,
+    /// Ducts blowing outside air on an axle's brakes, the pair.
+    BrakeDucts,
     Spring,
     Damper,
     AntiRollBar,
@@ -310,6 +314,11 @@ pub enum Does {
     Pads(crate::physics::brakes::Pads),
     MasterCylinder(crate::physics::brakes::Master),
     Booster(crate::physics::brakes::Booster),
+    /// A proportioning valve or a balance bar: its knob is the balance (`CarBuild::brake_balance`).
+    BrakeValve,
+    /// Brake ducts, and how much more of the air driving moves past the discs they blow on them (a
+    /// share).
+    BrakeDucts(f32),
     /// A spring and a damper from the catalogue's suspension kits (by its place).
     Spring(usize),
     Damper(usize),
@@ -681,6 +690,20 @@ pub fn brake_pressures(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
         _ => None,
     };
     crate::physics::brakes::pressures(master, booster)
+}
+
+/// How much more air the ducts fitted to `car` blow on the front and the rear brakes (a share of
+/// what driving moves past them; none without any).
+pub fn brake_ducts(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let mut axles = (car.def(catalogue).slots.iter().zip(&car.slots))
+        .filter(|(slot, _)| slot.kind == Kind::BrakeDucts)
+        .map(
+            |(_, ducts)| match ducts.as_ref().map(|ducts| &ducts.def(catalogue).does) {
+                Some(Does::BrakeDucts(more)) => *more,
+                _ => 0.0,
+            },
+        );
+    [0, 1].map(|_| axles.next().unwrap_or(0.0))
 }
 
 /// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
@@ -1228,8 +1251,6 @@ impl Item {
         let made = &catalogue.chassis[chassis];
         let mut build = CarBuild::factory_in(catalogue, chassis);
         build.paint = self.paint.unwrap_or(made.paint);
-        build.brake_force = self.knobs[0];
-        build.brake_balance = self.knobs[1];
         // Each axle's wheels, alignment, ride height and bar are its first corner's that
         // has the part (the left one, as a whole car has them); an axle with none keeps
         // the factory's figures (what isn't there counts for nothing: `CarSetup`).
@@ -1301,6 +1322,9 @@ impl Item {
         // is driven then: `driveline`).
         let holder = powertrain(catalogue, self);
         build.rear_bay = (!std::ptr::eq(holder, self)).then_some(holder.def);
+        if let Some(valve) = self.fitted(catalogue, Kind::BrakeValve).next() {
+            build.brake_balance = Some(valve.knobs.first().copied().unwrap_or(0.0));
+        }
         // Camber and caster plates on the shell: the front's camber further, its caster
         // their knob.
         if let Some(plates) = self.fitted(catalogue, Kind::Plates).next()
@@ -2303,8 +2327,6 @@ fn assemble_into(
             .clone(),
     };
     let repaint = car.paint != Some(build.paint);
-    car.knobs[0] = build.brake_force;
-    car.knobs[1] = build.brake_balance;
     // With the engine in an engine subframe, the car's own bay stays empty.
     let rear = rear_engine(catalogue, &car).is_some();
     let block = Does::Block {
@@ -2439,6 +2461,9 @@ impl Settle<'_> {
                 })?;
             }
             Kind::Plates => set_knob(catalogue, item, build.caster),
+            Kind::BrakeValve => {
+                set_knob(catalogue, item, build.brake_balance.unwrap_or(0.0));
+            }
             Kind::FinalDrive => {
                 if let Some(ratio) = item.knobs.first_mut() {
                     *ratio = build.final_drive;
@@ -2641,23 +2666,11 @@ pub fn paint_all(item: &mut Item, paint: usize) {
     }
 }
 
-/// The knobs every chassis has (the brakes' force and balance, until there are brake
-/// bias valves to have them).
-pub fn chassis_knobs() -> Vec<Knob> {
-    vec![
-        knob(
-            "Brake force",
-            *BRAKE_FORCES.start(),
-            *BRAKE_FORCES.end(),
-            1.0,
-        ),
-        knob(
-            "Brake balance",
-            *BRAKE_BALANCES.start(),
-            *BRAKE_BALANCES.end(),
-            0.0,
-        ),
-    ]
+/// A brake balance valve's knob: how far it moves the balance to the front (a share of the
+/// braking) from what the car's parts make it.
+pub fn valve_knobs() -> Vec<Knob> {
+    let (low, high) = (*BRAKE_BALANCES.start(), *BRAKE_BALANCES.end());
+    vec![knob("Brake balance", low, high, 0.0)]
 }
 
 /// A spring's knob: the ride height its perch sets (mm over the design height; less than

@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 260;
+pub const PROTOCOL: u32 = 261;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -925,8 +925,7 @@ impl Wire for CarBuild {
             pressure: r.get()?,
             // Not sent: nobody else sees them.
             toe: FACTORY_TOE,
-            brake_force: 1.0,
-            brake_balance: 0.0,
+            brake_balance: None,
             ride_height: [0.0; 2],
             wing: 0.0,
             rear_bay: r.get()?,
@@ -1112,6 +1111,8 @@ mod tests {
             looks.build.wing = 0.0;
             // Nor the springs' ride height (a hot trim leaves the factory lowered).
             looks.build.ride_height = [0.0; 2];
+            // Nor the brakes' balance (the formula car has a balance bar).
+            looks.build.brake_balance = None;
             let reply = ToClient::Looks {
                 car: 3,
                 looks: Box::new(looks),

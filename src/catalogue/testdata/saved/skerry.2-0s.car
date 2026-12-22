@@ -1,7 +1,7 @@
 # car-sim car
-version 9
+version 10
 fuel 21.5 95
-part	0	-	skerry	primer-grey	0	Brake force=1	Brake balance=0
+part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
 part	2	Front wing	skerry.front-lip	primer-grey	0	Wing angle=6
 part	1	Engine cover	skerry.bonnet	primer-grey	0
@@ -89,6 +89,7 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20s	-	0
 part	1	Instrument cluster	cluster.standard.280-10000-8600	-	0
 part	1	Brake master cylinder	skerry.brake.master-cylinder	-	0
+part	1	Brake balance bar	skerry.brake.balance-bar	-	0	Brake balance=0
 cargo
 tune
 # car-sim ECU tune

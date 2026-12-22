@@ -1,0 +1,18 @@
+// No factory car has them: kept for tuning parts to come back. From the front bumper's outer
+// openings back to the wheel wells, onto the discs.
+BrakeDucts(
+    maker: "brakes-sport",
+    name: "Front brake ducts",
+    packed: (0.5, 0.25, 0.15),
+    mass: 1.2,
+    interfaces: ["vireo.brake-ducts.front"],
+    geometry: (
+        shapes: [
+            (name: "brake duct", solid: Tube(path: [(-0.477, 0.345, -2.0), (-0.57, 0.29, -1.88), (-0.59, 0.27, -1.67)], radius: 0.03)),
+            (name: "brake duct", solid: Tube(path: [(0.477, 0.345, -2.0), (0.57, 0.29, -1.88), (0.59, 0.27, -1.67)], radius: 0.03)),
+        ],
+    ),
+    data: (
+        air: 0.4,
+    ),
+)

@@ -4,6 +4,8 @@
     (name: "corwin.anti-roll-bar.rear", is: Pattern),
     (name: "corwin.bonnet", is: Pattern),
     (name: "corwin.booster", is: Pattern),
+    (name: "corwin.brake-ducts.front", is: Pattern),
+    (name: "corwin.brake-ducts.rear", is: Pattern),
     (name: "corwin.caliper.front", is: Pattern),
     (name: "corwin.caliper.rear", is: Pattern),
     (name: "corwin.damper", is: Pattern),

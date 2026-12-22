@@ -4,6 +4,8 @@
     (name: "shrike.anti-roll-bar.rear", is: Pattern),
     (name: "shrike.bonnet", is: Pattern),
     (name: "shrike.booster", is: Pattern),
+    (name: "shrike.brake-ducts.front", is: Pattern),
+    (name: "shrike.brake-ducts.rear", is: Pattern),
     (name: "shrike.caliper.front", is: Pattern),
     (name: "shrike.caliper.rear", is: Pattern),
     (name: "shrike.damper", is: Pattern),

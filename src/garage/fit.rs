@@ -1469,8 +1469,17 @@ fn ware_screen(
                         *asks = Some(works);
                     }
                 }
-                Does::Pads(_) | Does::MasterCylinder(_) | Does::Booster(_) => {
+                Does::Pads(_)
+                | Does::MasterCylinder(_)
+                | Does::Booster(_)
+                | Does::BrakeDucts(_) => {
                     facts_of(ui, bench, d, 0);
+                }
+                Does::BrakeValve => {
+                    kit::note(
+                        ui,
+                        "Set at an alignment shop: how much of the braking the front wheels do.",
+                    );
                 }
                 Does::Rim(_) => rim_rows(ui, bench, d, fitter.variant, path),
                 Does::Knuckle(Some(steers)) => {
@@ -2270,7 +2279,13 @@ fn group(kind: Kind) -> &'static str {
         Kind::Seat(_) | Kind::Deadening => "Interior",
         Kind::Gadget(_) | Kind::Ecu | Kind::Horn | Kind::Cluster => "Electronics",
         Kind::Wheel | Kind::Rim | Kind::Tire => "Wheels",
-        Kind::Caliper | Kind::Disc | Kind::Pads | Kind::MasterCylinder | Kind::Booster => "Brakes",
+        Kind::Caliper
+        | Kind::Disc
+        | Kind::Pads
+        | Kind::MasterCylinder
+        | Kind::Booster
+        | Kind::BrakeValve
+        | Kind::BrakeDucts => "Brakes",
         Kind::Spring
         | Kind::Damper
         | Kind::AntiRollBar
@@ -2461,6 +2476,7 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             format!("Takes {size} {what}")
         }
         Does::Disc(disc) => format!("{}, {}", disc.label(), disc.make()),
+        Does::BrakeValve => "The brakes' balance is set with it, at an alignment shop".into(),
         Does::Pads(pads) => format!(
             "Friction {:.2}, fading from {:.0} °C",
             pads.friction,

@@ -1,7 +1,7 @@
 # car-sim car
-version 9
+version 10
 fuel 21.5 95
-part	0	-	linnet	dove-grey	0	Brake force=1	Brake balance=0
+part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
 part	1	Bonnet	linnet.bonnet	dove-grey	0
 part	1	Left fender	linnet.fender	dove-grey	0

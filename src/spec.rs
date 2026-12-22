@@ -5,7 +5,7 @@
 //! offer, and that the engine fits the car.
 
 use crate::car::CarSetup;
-use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CarBuild, PRESSURES, TOES};
+use crate::chassis::{BRAKE_BALANCES, CarBuild, PRESSURES, TOES};
 use crate::items::Item;
 use crate::net::wire::{Reader, Wire, fields};
 use crate::physics::engine::EngineBuild;
@@ -114,8 +114,7 @@ impl Wire for CarSpec {
                 && (build.dampers[axle].iter().flatten())
                     .all(|click| within(*click, &build.click_range(axle)))
         }) && within(build.caster, &build.caster_range())
-            && within(build.brake_force, &BRAKE_FORCES)
-            && within(build.brake_balance, &BRAKE_BALANCES)
+            && within(build.brake_balance.unwrap_or(0.0), &BRAKE_BALANCES)
             && within(build.final_drive, &(2.0..=6.0));
         // A locked ECU runs its own maps; any other a tune for the engine's cylinders. An
         // engine that can't run keeps whatever tune it had (`fitting::Bench::finish`).
@@ -334,7 +333,10 @@ mod tests {
         // A knob past its range, a part that isn't in the catalogue, a part in a slot of
         // another kind.
         let mut spec = CarSpec::of(&CarSetup::default());
-        spec.car.knobs[0] = 5.0;
+        let catalogue = spec.build.catalogue.clone();
+        let damper = crate::fitting::path_of(&catalogue, &spec.car, crate::items::Kind::Damper);
+        let damper = crate::fitting::item_mut(&mut spec.car, &damper.unwrap()).unwrap();
+        damper.knobs[1] = 5.0;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let defs = CarSetup::default().build.catalogue.defs.len();
         let mut spec = CarSpec::of(&CarSetup::default());

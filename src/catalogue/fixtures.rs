@@ -173,7 +173,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
         "build",
         format!(
             "chassis {} gearbox {} clutch {} final {:?} suspension {} {} bars {} wheels {} \
-             camber {:?} pressure {:?} toe {:?} brakes {:?} {:?} ride {:?} wing {:?}",
+             camber {:?} pressure {:?} toe {:?} brakes {:?} ride {:?} wing {:?}",
             id(setup, Does::Chassis(build.chassis)),
             id(setup, Does::Gearbox(build.gearbox)),
             id(setup, Does::Clutch(build.clutch)),
@@ -192,7 +192,6 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             build.camber,
             build.pressure,
             build.toe,
-            build.brake_force,
             build.brake_balance,
             build.ride_height,
             build.wing

@@ -1,0 +1,10 @@
+// On the pedal, between the two halves of the master cylinder: turned, it leans the foot's push to
+// the front brakes or the rear ones, as in race cars of its kind.
+BrakeValve(
+    maker: "brakes-sport",
+    name: "Skerry brake balance bar",
+    packed: (0.12, 0.05, 0.05),
+    mass: 0.4,
+    interfaces: ["skerry.balance-bar"],
+    data: (),
+)

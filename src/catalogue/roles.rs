@@ -52,6 +52,10 @@ pub enum Role {
     RearPads,
     MasterCylinder,
     BrakeBooster,
+    /// What the brakes' balance is set with, where a car has it.
+    BrakeValve,
+    FrontBrakeDucts,
+    RearBrakeDucts,
     FrontSprings,
     RearSprings,
     FrontDampers,
@@ -123,7 +127,7 @@ const BODY: [Role; 14] = [
     PassengerSeat,
     RearBench,
 ];
-const REST: [Role; 31] = [
+const REST: [Role; 34] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
@@ -155,6 +159,9 @@ const REST: [Role; 31] = [
     InstrumentCluster,
     MasterCylinder,
     BrakeBooster,
+    BrakeValve,
+    FrontBrakeDucts,
+    RearBrakeDucts,
 ];
 /// An axle's corners' places.
 const FRONT_CORNER: [Role; 3] = [FrontKnuckles, FrontSprings, FrontDampers];
@@ -287,6 +294,9 @@ impl Role {
             FrontPads | RearPads => (Kind::Pads, &["Brake pads"], true),
             MasterCylinder => (Kind::MasterCylinder, &["Brake master cylinder"], true),
             BrakeBooster => (Kind::Booster, &["Brake booster"], true),
+            BrakeValve => (Kind::BrakeValve, &["Brake balance valve"], false),
+            FrontBrakeDucts => (Kind::BrakeDucts, &["Front brake ducts"], false),
+            RearBrakeDucts => (Kind::BrakeDucts, &["Rear brake ducts"], false),
             FrontSprings => (
                 Kind::Spring,
                 &["Spring, front left", "Spring, front right"],
@@ -376,6 +386,7 @@ impl Role {
             Kind::Spring => axle(FrontSprings, RearSprings, n),
             Kind::Damper => axle(FrontDampers, RearDampers, n),
             Kind::AntiRollBar => Some([FrontAntiRollBar, RearAntiRollBar][n.min(1)]),
+            Kind::BrakeDucts => Some([FrontBrakeDucts, RearBrakeDucts][n.min(1)]),
             Kind::Seat(Seat::Front) => Some([DriverSeat, PassengerSeat][n.min(1)]),
             Kind::Differential => Some(match on {
                 Kind::Gearbox => Differential,

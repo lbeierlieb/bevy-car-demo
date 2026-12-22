@@ -279,6 +279,9 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             ),
         ],
         Does::Booster(booster) => vec![("Pushes", format!("{} times the foot", booster.gain))],
+        Does::BrakeDucts(more) => {
+            vec![("Air on the brakes", format!("{:+.0} %", more * 100.0))]
+        }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
         Does::Knuckle(Some(steers)) => vec![
             ("Steering lock", format!("{:.0}°", steers.lock.to_degrees())),

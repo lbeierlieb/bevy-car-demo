@@ -4,6 +4,8 @@
     (name: "tessel.anti-roll-bar.rear", is: Pattern),
     (name: "tessel.bonnet", is: Pattern),
     (name: "tessel.booster", is: Pattern),
+    (name: "tessel.brake-ducts.front", is: Pattern),
+    (name: "tessel.brake-ducts.rear", is: Pattern),
     (name: "tessel.caliper.front", is: Pattern),
     (name: "tessel.caliper.rear", is: Pattern),
     (name: "tessel.damper", is: Pattern),

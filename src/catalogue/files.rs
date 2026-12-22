@@ -231,6 +231,8 @@ kinds! {
     BrakePads => pads,
     MasterCylinder => master_cylinders,
     BrakeBooster => boosters,
+    BrakeValve => brake_valves,
+    BrakeDucts => brake_ducts,
     Spring => springs,
     Damper => dampers,
     AntiRollBar => bars,
@@ -843,6 +845,25 @@ one_form!(
     ),
     |made| vec![(made.master.clone(), Meets::Pattern)]
 );
+
+/// What the brakes' balance is set with: a proportioning valve, a race car's balance bar
+/// (`items::valve_knobs`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrakeValve {}
+one_form!(BrakeValve, |_| None);
+
+/// Brake ducts, an axle's pair: how much more of the air that driving moves past the discs they blow
+/// on them (a share). Where they run is their file's `geometry`, in the car's frame.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrakeDucts {
+    pub air: f32,
+}
+one_form!(BrakeDucts, |ducts| unless(
+    (0.0..=3.0).contains(&ducts.air),
+    "ducts blow up to 3 times as much more air"
+));
 
 /// A setting's range, and where it starts (`items::Knob`).
 #[derive(Clone, Copy, Debug, Deserialize)]

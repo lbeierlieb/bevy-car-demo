@@ -9,7 +9,7 @@ use bevy_egui::egui;
 
 use crate::car::{Car, CarSetup};
 use crate::catalogue::Shared;
-use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CLICKS, CarBuild, PRESSURES, TOES};
+use crate::chassis::{BRAKE_BALANCES, CLICKS, CarBuild, PRESSURES, TOES};
 use crate::items::{Kind, Panel};
 use crate::menu::kit;
 
@@ -105,7 +105,8 @@ pub fn corner_weights(setup: &CarSetup, litres: f32) -> [f32; 4] {
 }
 
 /// Camber (within what the suspension kit allows), cold tire pressure and toe per axle,
-/// with the pressure the tires suit standing; and the brakes' force and balance. `setup`
+/// with the pressure the tires suit standing; and the brakes' balance with a valve
+/// to set it. `setup`
 /// is the car as it is now (for the loads and the factory brake balance).
 pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
     let loads = static_loads(setup);
@@ -205,36 +206,26 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
              more on the straights.",
         );
     }
-    kit::section(ui, "Brakes");
-    let factory_torque = setup.brake_torque / setup.build.brake_force;
-    let factory_bias = setup.brake_bias - setup.build.brake_balance;
-    let mut percent = build.brake_force * 100.0;
-    kit::slider(
-        ui,
-        "Force",
-        &mut percent,
-        BRAKE_FORCES.start() * 100.0..=BRAKE_FORCES.end() * 100.0,
-        1.0,
-        |v| format!("{v:.0} % ({:.0} N·m)", factory_torque * v / 100.0),
-    );
-    build.brake_force = percent / 100.0;
-    let mut front = (factory_bias + build.brake_balance) * 100.0;
-    kit::slider(
-        ui,
-        "Balance",
-        &mut front,
-        (factory_bias + BRAKE_BALANCES.start()) * 100.0
-            ..=(factory_bias + BRAKE_BALANCES.end()) * 100.0,
-        1.0,
-        |v| format!("{v:.0} % front (factory {:.0} %)", factory_bias * 100.0),
-    );
-    build.brake_balance = front / 100.0 - factory_bias;
-    kit::note(
-        ui,
-        "Stronger brakes stop shorter until the tires lock (ABS holds them back). More at \
-         the front keeps the rear wheels from locking first; more at the rear stops harder \
-         until the rear steps out.",
-    );
+    // The brakes' balance, where a proportioning valve (or a balance bar) sets it; without one it's
+    // what the brakes' parts make it, and nothing to set.
+    if let Some(balance) = &mut build.brake_balance {
+        kit::section(ui, "Brakes");
+        let made = setup.brake_bias - setup.build.brake_balance.unwrap_or(0.0);
+        let mut front = (made + *balance) * 100.0;
+        let range = (made + BRAKE_BALANCES.start()) * 100.0..=(made + BRAKE_BALANCES.end()) * 100.0;
+        let slider = kit::slider(ui, "Balance", &mut front, range, 1.0, |v| {
+            format!("{v:.0} % front (as made {:.0} %)", made * 100.0)
+        });
+        // (Not set by the rounding there and back.)
+        if slider.changed() {
+            *balance = front / 100.0 - made;
+        }
+        kit::note(
+            ui,
+            "More at the front keeps the rear wheels from locking first; more at the rear stops \
+             harder until the rear steps out.",
+        );
+    }
     build.clamp_alignment();
 }
 

@@ -502,7 +502,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   every car's own, no others): the caliper is on the knuckle (its front or rear mount), the pads
   in it (a mount for each caliper), the disc on the hub under the wheel, on the hub's bolts. A
   drum is a disc, its backing plate a caliper, its shoes pads (`Acts::Drum`, `Cast::Drum`). The
-  master cylinder and the booster are on the shell.
+  master cylinder and the booster are on the shell, and where a car has them a proportioning
+  valve and an axle's ducts.
   - A caliper goes over discs of one size, a disc over a hub's centre no wider than its bore
     (`CornerParts::brake_misfit`): `Bench::finish` refuses what's new, a trim is refused for it.
     So a bigger brake goes on whole (the dialog's "Fit it with a new disc and pads",
@@ -520,6 +521,13 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
     nothing, the handbrake still holds; without the booster the foot presses alone. An axle's
     figures are its left brake's, as its wheel's. Tests: `a_brakes_parts_go_together`,
     `sim/missing.rs`.
+  - **The balance is set only with a valve** (user's decision): the knob is the valve's
+    (`Kind::BrakeValve`, `CarBuild::brake_balance`, none without one), so without it neither the
+    alignment shop shows it nor the server has anything to set
+    (`the_brakes_balance_needs_a_valve`). It moves the share of the braking, none of it lost. The
+    brakes' force can't be set at all: it's the parts'. From the factory only the Skerry has one, a
+    race car's balance bar, which goes on no other car; the valve for the others, and ducts
+    (`Does::BrakeDucts`: more of the air driving moves), are the tests'.
   - The disc's inertia isn't its own yet: it's in `wheels::HUB_INERTIA`'s share of the hub's
     mass.
 - **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): phasers

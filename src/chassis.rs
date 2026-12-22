@@ -132,10 +132,8 @@ pub const CASTERS: std::ops::RangeInclusive<f32> = -1.0..=3.0;
 /// valving as made (0), and the factor each click puts on that way's rate.
 pub const CLICKS: std::ops::RangeInclusive<f32> = -6.0..=6.0;
 pub const DAMPER_CLICK: f32 = 1.08;
-/// How much stronger or weaker the brakes can be set than the factory's (a share of its
-/// torque), and how far their balance can be moved from the factory's (a share of the
-/// braking at the front).
-pub const BRAKE_FORCES: std::ops::RangeInclusive<f32> = 0.7..=1.3;
+/// How far a proportioning valve moves the brakes' balance from what their parts make it (a share
+/// of the braking at the front).
 pub const BRAKE_BALANCES: std::ops::RangeInclusive<f32> = -0.1..=0.1;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -372,10 +370,9 @@ pub struct CarBuild {
     pub pressure: [f32; 2],
     /// Toe-in (degrees), front and rear.
     pub toe: [f32; 2],
-    /// The brakes' torque as a share of the factory's, and their balance moved this far
-    /// to the front from the factory's (a share of the braking).
-    pub brake_force: f32,
-    pub brake_balance: f32,
+    /// How far the brakes' balance is moved to the front from what their parts make it (a share of
+    /// the braking): the knob of the proportioning valve; none without one, which can't be set.
+    pub brake_balance: Option<f32>,
     /// The ride height the springs' perches set, front and rear: mm over the design height
     /// (less than nothing: lower). The springs' knob, where they have one.
     pub ride_height: [f32; 2],
@@ -421,8 +418,7 @@ impl CarBuild {
             camber: made.camber,
             pressure: made.pressure,
             toe: FACTORY_TOE,
-            brake_force: 1.0,
-            brake_balance: 0.0,
+            brake_balance: None,
             ride_height: [0.0; 2],
             wing: 0.0,
             rear_bay: None,
@@ -516,10 +512,9 @@ impl CarBuild {
             self.pressure[axle] = pressure.clamp(*PRESSURES.start(), *PRESSURES.end());
             self.toe[axle] = self.toe[axle].clamp(*TOES.start(), *TOES.end());
         }
-        (self.brake_force, self.brake_balance) = (
-            (self.brake_force).clamp(*BRAKE_FORCES.start(), *BRAKE_FORCES.end()),
-            (self.brake_balance).clamp(*BRAKE_BALANCES.start(), *BRAKE_BALANCES.end()),
-        );
+        if let Some(balance) = &mut self.brake_balance {
+            *balance = balance.clamp(*BRAKE_BALANCES.start(), *BRAKE_BALANCES.end());
+        }
     }
 
     pub fn chassis(&self) -> &Chassis {

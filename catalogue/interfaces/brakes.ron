@@ -1,0 +1,4 @@
+// What's between the brakes' lines on any road car: a proportioning valve goes there.
+[
+    (name: "brake-valve", is: Pattern),
+]

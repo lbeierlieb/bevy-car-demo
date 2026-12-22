@@ -4,6 +4,8 @@
     (name: "aldine.anti-roll-bar.rear", is: Pattern),
     (name: "aldine.bonnet", is: Pattern),
     (name: "aldine.booster", is: Pattern),
+    (name: "aldine.brake-ducts.front", is: Pattern),
+    (name: "aldine.brake-ducts.rear", is: Pattern),
     (name: "aldine.caliper.front", is: Pattern),
     (name: "aldine.caliper.rear", is: Pattern),
     (name: "aldine.damper", is: Pattern),

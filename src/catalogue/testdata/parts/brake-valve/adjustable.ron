@@ -1,0 +1,9 @@
+// No factory car has it: kept for tuning parts to come back.
+BrakeValve(
+    maker: "brakes-sport",
+    name: "Adjustable brake proportioning valve",
+    packed: (0.1, 0.06, 0.06),
+    mass: 0.3,
+    interfaces: ["brake-valve"],
+    data: (),
+)

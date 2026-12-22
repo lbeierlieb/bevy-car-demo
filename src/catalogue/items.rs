@@ -19,8 +19,8 @@ use super::{Catalogue, Shared};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers, TUNNEL,
-    Trades, Variant, Wear, carburettor_knobs, chassis_knobs, damper_knobs, engine_knobs, knob,
-    plate_knobs, spring_knobs, tire_knobs, wing_knobs,
+    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knob, plate_knobs,
+    spring_knobs, tire_knobs, valve_knobs, wing_knobs,
 };
 use crate::physics::engine::families::Family;
 use crate::physics::engine::hardware::CamDrive;
@@ -230,6 +230,14 @@ fn brakes(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
     for product in &contents.boosters {
         let does = Does::Booster(product.data.figures());
         add(made(catalogue, product, Kind::Booster, does));
+    }
+    for product in &contents.brake_valves {
+        let def = made(catalogue, product, Kind::BrakeValve, Does::BrakeValve);
+        add(def.knobs(valve_knobs()));
+    }
+    for product in &contents.brake_ducts {
+        let does = Does::BrakeDucts(product.data.air);
+        add(made(catalogue, product, Kind::BrakeDucts, does));
     }
 }
 
@@ -621,7 +629,6 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
     for (c, shell) in shells(contents).into_iter().enumerate() {
         let def = made(catalogue, shell, Kind::Chassis, Does::Chassis(c))
             .painted()
-            .knobs(chassis_knobs())
             .slots(shell_slots(&shell.data.slots));
         add(match shell.data.drive.tunnel {
             Tunnel::Factory => def.provides(TUNNEL),

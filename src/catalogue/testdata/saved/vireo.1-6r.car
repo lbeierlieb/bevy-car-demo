@@ -1,7 +1,7 @@
 # car-sim car
-version 9
+version 10
 fuel 21.5 95
-part	0	-	vireo	putty	0	Brake force=1	Brake balance=0
+part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
 part	1	Bonnet	vireo.bonnet	putty	0
 part	1	Left fender	vireo.fender	putty	0

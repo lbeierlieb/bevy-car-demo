@@ -30,6 +30,7 @@ Trim(
         RearDiscs: "skerry.brake.rear-vented.disc",
         RearPads: "skerry.brake.rear-vented.pads",
         MasterCylinder: "skerry.brake.master-cylinder",
+        BrakeValve: "skerry.brake.balance-bar",
         FrontKnuckles: "skerry.knuckle.front",
         RearKnuckles: "skerry.knuckle.rear",
         FrontHubs: "skerry.hub.front",

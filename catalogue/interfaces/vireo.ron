@@ -4,6 +4,8 @@
     (name: "vireo.anti-roll-bar.rear", is: Pattern),
     (name: "vireo.bonnet", is: Pattern),
     (name: "vireo.booster", is: Pattern),
+    (name: "vireo.brake-ducts.front", is: Pattern),
+    (name: "vireo.brake-ducts.rear", is: Pattern),
     (name: "vireo.caliper.front", is: Pattern),
     (name: "vireo.caliper.rear", is: Pattern),
     (name: "vireo.damper", is: Pattern),

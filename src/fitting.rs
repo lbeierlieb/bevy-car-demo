@@ -288,9 +288,12 @@ pub fn slot_in<'a>(
 /// Which kind of shop sets the knobs of a part of `kind`.
 pub fn knobs_at(kind: Kind, shop: ShopKind) -> bool {
     match kind {
-        Kind::Chassis | Kind::Damper | Kind::Tire | Kind::Spring | Kind::Body(_) | Kind::Plates => {
-            shop == ShopKind::Alignment
-        }
+        Kind::Damper
+        | Kind::Tire
+        | Kind::Spring
+        | Kind::Body(_)
+        | Kind::Plates
+        | Kind::BrakeValve => shop == ShopKind::Alignment,
         // The engine's cam gears and boost, a carburettor's jets and advance.
         Kind::LongBlock | Kind::Ecu => shop == ShopKind::Dyno,
         Kind::FinalDrive => shop == ShopKind::Car,
@@ -1528,6 +1531,7 @@ mod tests {
     use super::*;
     use crate::car::CarSetup;
     use crate::catalogue::{builtin, with_every_variant};
+    use crate::chassis::CarBuild;
     use crate::items::{Panel, Seat, Size};
     use crate::maths;
     use crate::net::wire::{decode, encode};
@@ -4236,6 +4240,86 @@ mod tests {
             value: -40.0,
         };
         assert!(run(&catalogue, &aligner, &before, &[far]).is_err());
+    }
+
+    /// Only a car with a proportioning valve (or a balance bar) has its brakes' balance set: the
+    /// game can't ask it of another, however its build says it, nor does the server set it.
+    #[test]
+    fn the_brakes_balance_needs_a_valve() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let aligner = shop(ShopKind::Alignment, &[]);
+        let to = |car: &CarSpec, balance: f32| {
+            let setup = car.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+            let build = CarBuild {
+                brake_balance: Some(balance),
+                ..setup.build.clone()
+            };
+            let engine = setup.engine.build.clone();
+            CarSpec::of(&setup.changed(build, setup.engine.parts.clone(), engine))
+        };
+        let plain = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
+        assert_eq!(plain.build.brake_balance, None);
+        let asked = to(&plain, 0.05);
+        assert_eq!(settings(&plain.car, &asked.car), []);
+        assert_eq!(asked.car, plain.car);
+        let slot = slots_of(&catalogue, &plain.car, Kind::BrakeValve)[0];
+        let knob = |at: Path, knob| Work::Knob {
+            at,
+            knob,
+            value: 0.05,
+        };
+        for at in [vec![slot], Vec::new()] {
+            for n in 0..2 {
+                assert!(run(&catalogue, &aligner, &plain, &[knob(at.clone(), n)]).is_err());
+            }
+        }
+        // With one it's set, and moves the braking to the front, none of it lost.
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let fit = Work::Fit {
+            slots: vec![vec![slot]],
+            supply: new(&catalogue, "brake-valve.adjustable"),
+            keep: Vec::new(),
+        };
+        let valve = run(&catalogue, &workshop, &plain, &[fit]).unwrap().spec;
+        let brakes = |spec: &CarSpec| {
+            let setup = spec.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+            (setup.brake_torque, setup.brake_bias)
+        };
+        assert_eq!(brakes(&valve), brakes(&plain));
+        let works = settings(&valve.car, &to(&valve, 0.05).car);
+        assert_eq!(works, [knob(vec![slot], 0)]);
+        let set = run(&catalogue, &aligner, &valve, &works).unwrap().spec;
+        let ((torque, bias), (was, before)) = (brakes(&set), brakes(&plain));
+        assert_eq!(torque, was);
+        assert!((bias - before - 0.05).abs() < 1e-6, "{before} to {bias}");
+        // The Skerry has its balance bar from the factory.
+        let skerry = CarSpec::of(&CarSetup::of_trim(&catalogue, "skerry.2-0").unwrap());
+        assert_eq!(skerry.build.brake_balance, Some(0.0));
+    }
+
+    /// Ducts cool the brakes they blow on, driving; at their own axle.
+    #[test]
+    fn ducts_cool_the_brakes() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.2-0").unwrap());
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let slot = slots_of(&catalogue, &before.car, Kind::BrakeDucts)[0];
+        let fit = Work::Fit {
+            slots: vec![vec![slot]],
+            supply: new(&catalogue, "vireo.brake.front-ducts"),
+            keep: Vec::new(),
+        };
+        let done = run(&catalogue, &workshop, &before, &[fit]).unwrap().spec;
+        let brakes = |spec: &CarSpec| {
+            let setup = spec.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+            setup.brakes.map(|brake| brake.cooling)
+        };
+        let ([front, rear], [was, was_rear]) = (brakes(&done), brakes(&before));
+        assert_eq!((front[0], rear), (was[0], was_rear));
+        assert!(front[1] > 1.3 * was[1], "{front:?} {was:?}");
+        // They go from the bumper's opening to the wheel well, past everything.
+        let hits = crate::geometry::fit::check(&catalogue, &done.car);
+        assert_eq!(crate::geometry::fit::line(&hits), None);
     }
 
     #[test]

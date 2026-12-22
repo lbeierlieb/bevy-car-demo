@@ -529,7 +529,9 @@ Engines and parts:
 - Brakes ("Brakes" in `src/catalogue/CLAUDE.md`): the parts' looks, boosters, pistons and
   frictions are Claude's numbers, found so that every trim brakes as before; discs don't wear, a
   heavier one doesn't turn harder, a pad has no grip of its own cold; no hoses, no dust shields, no
-  studs drawn on a bare hub.
+  studs drawn on a bare hub. A proportioning valve moves the balance both ways, not only off the
+  rears. For step 6: the valve for road cars and brake ducts (tests' parts now; the Shrike 4.0 R's
+  and the Skerry's real kinds have ducts from the factory).
 - The shops' words for a part that doesn't go there aren't grammatical for plurals and vowels
   ("mounts doesn't", "a aldine"; `fitting::Bench::fit`).
 - Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
@@ -565,7 +567,8 @@ Engines and parts:
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
   the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
   low-drag wing), wider arches for every car, sport and track kits, big brakes and other discs and
-  drums beyond the trims' (whole sets: caliper, disc, pads), stiffer bushings, sport and race clutches, the touring tire, the air horn, the
+  drums beyond the trims' (whole sets: caliper, disc, pads), a brake
+  proportioning valve and brake ducts, stiffer bushings, sport and race clutches, the touring tire, the air horn, the
   close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,
   cranks, rods, turbos, manifolds, intercoolers, radiators, intake and exhaust parts).
 - Injectors: short pulses aren't linear, no wear or clogging; the dyno's injector flow

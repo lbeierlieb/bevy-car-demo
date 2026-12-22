@@ -4,6 +4,8 @@
     (name: "harlow.anti-roll-bar.rear", is: Pattern),
     (name: "harlow.bonnet", is: Pattern),
     (name: "harlow.booster", is: Pattern),
+    (name: "harlow.brake-ducts.front", is: Pattern),
+    (name: "harlow.brake-ducts.rear", is: Pattern),
     (name: "harlow.caliper.front", is: Pattern),
     (name: "harlow.caliper.rear", is: Pattern),
     (name: "harlow.damper", is: Pattern),

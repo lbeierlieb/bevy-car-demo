@@ -88,7 +88,7 @@ bot that floors it in a circle and catches the slide.
     comes aligned to its extra camber and allows ± its `Suspension::reach`, camber
     plates more at the front (`CarBuild::plates`, `camber_range`) and the
     front's caster (`CarBuild::caster`, `caster_range`). Set at alignment shops with
-    `toe`, `brake_force` and `brake_balance`; not sent to others; applied live by
+    `toe` and, with a valve, `brake_balance`; not sent to others; applied live by
     `Car::rebuilt`.
   - The heat, wear, camber and pressure numbers aren't tuned by driving yet.
 - **Tires that pop** (user's wish: too much pressure, or worn out; numbers picked by

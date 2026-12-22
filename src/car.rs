@@ -251,7 +251,8 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::Differential => 0.0,
                 Kind::AntiRollBar => axle(1),
                 Kind::Flares => made.wheelbase,
-                Kind::MasterCylinder | Kind::Booster => made.brakes_at[0],
+                Kind::MasterCylinder | Kind::Booster | Kind::BrakeValve => made.brakes_at[0],
+                Kind::BrakeDucts => axle(1),
                 // The exhaust from the catalyst back, and cooling (in the car).
                 Kind::EnginePart(s) => {
                     match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
@@ -476,11 +477,12 @@ impl CarSetup {
         let corners = crate::items::corner_parts(catalogue, &car);
         // The brakes front and rear, as the line's pressure works them, and what an axle's weigh.
         let pressures = crate::items::brake_pressures(catalogue, &car);
+        let ducts = crate::items::brake_ducts(catalogue, &car);
         let brakes = [0, 1].map(|i| {
             (corners[2 * i..2 * i + 2].iter())
                 .find_map(|corner| {
                     let (caliper, disc, pads) = corner.brake(catalogue)?;
-                    let brake = Brake::of(&caliper, &disc, &pads, pressures[i], 0.0);
+                    let brake = Brake::of(&caliper, &disc, &pads, pressures[i], ducts[i]);
                     Some((brake, corner.brake_mass(catalogue)))
                 })
                 .unwrap_or((NO_BRAKE, 0.0))
@@ -634,9 +636,10 @@ impl CarSetup {
 
         let [a, b, c, d] = corner_setups.map(|corner| corner.unsprung_mass);
         let mass = laden + ((a + b) + (c + d));
-        // Each axle's brakes' share of the braking, and moved as the alignment shop set it.
+        // Each axle's brakes' share of the braking, and moved as a proportioning valve is set.
         let [front, rear] = brakes.map(|(brake, _)| brake.torque);
-        let brake_bias = (front / (front + rear).max(1.0) + build.brake_balance).clamp(0.3, 0.95);
+        let brake_bias =
+            (front / (front + rear).max(1.0) + build.brake_balance.unwrap_or(0.0)).clamp(0.3, 0.95);
         let line = crate::items::driveline(catalogue, &car);
         // The air: each body part's (at its knobs), each piece missing.
         let mut aero = Aero::default();
@@ -714,7 +717,7 @@ impl CarSetup {
                     1.0 / given
                 },
             },
-            brake_torque: 2.0 * (front + rear) * build.brake_force,
+            brake_torque: 2.0 * (front + rear),
             brake_bias,
             brakes: brakes.map(|(brake, _)| brake),
             handbrake_torque: 2.0 * mass,

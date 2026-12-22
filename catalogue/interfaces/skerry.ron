@@ -2,7 +2,10 @@
 [
     (name: "skerry.anti-roll-bar.front", is: Pattern),
     (name: "skerry.anti-roll-bar.rear", is: Pattern),
+    (name: "skerry.balance-bar", is: Pattern),
     (name: "skerry.bonnet", is: Pattern),
+    (name: "skerry.brake-ducts.front", is: Pattern),
+    (name: "skerry.brake-ducts.rear", is: Pattern),
     (name: "skerry.caliper.front", is: Pattern),
     (name: "skerry.caliper.rear", is: Pattern),
     (name: "skerry.damper", is: Pattern),

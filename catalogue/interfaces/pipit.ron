@@ -4,6 +4,8 @@
     (name: "pipit.anti-roll-bar.rear", is: Pattern),
     (name: "pipit.bonnet", is: Pattern),
     (name: "pipit.booster", is: Pattern),
+    (name: "pipit.brake-ducts.front", is: Pattern),
+    (name: "pipit.brake-ducts.rear", is: Pattern),
     (name: "pipit.caliper.front", is: Pattern),
     (name: "pipit.caliper.rear", is: Pattern),
     (name: "pipit.damper", is: Pattern),

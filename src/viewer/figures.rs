@@ -235,6 +235,7 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         ("MasterCylinder", "rear") => "of the pressure to the rear brakes",
         ("BrakeBooster", "gain") => "times the foot's push",
         ("BrakeBooster", "diameter" | "depth") => "mm",
+        ("BrakeDucts", "air") => "more of what driving moves past the brakes",
         ("Chassis", "brakes_at") => "m",
         ("Spring", "height") => "mm over the design ride height",
         ("AntiRollBar", "rate") => "N·m/rad a 20 mm bar gives the axle",
