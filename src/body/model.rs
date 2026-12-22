@@ -452,6 +452,17 @@ impl Model {
         (builder.triangles() > 0).then(|| builder.build())
     }
 
+    /// The box round the panels and flares `dress` has (its lowest and highest corner), if the model
+    /// has any of them.
+    pub(crate) fn panel_bounds(&self, dress: &Dress) -> Option<[Vec3; 2]> {
+        let corners = || {
+            (self.dressed(dress))
+                .filter(|(piece, _)| matches!(piece.part, Part::Panel(..) | Part::Flare(_)))
+                .flat_map(|(piece, _)| piece.triangles.iter().flat_map(|(corners, _)| *corners))
+        };
+        Some([corners().reduce(Vec3::min)?, corners().reduce(Vec3::max)?])
+    }
+
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
         let mut builder = Builder::with_capacity(self.triangles(dress));
         self.fill(dress, &Holes::default(), &mut builder);

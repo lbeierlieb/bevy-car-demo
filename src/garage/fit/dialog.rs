@@ -38,6 +38,7 @@ pub(super) fn ware_screen(
     }
     let place = &places[fitter.place];
     let path = &place.slots[0];
+    fitter.at = (!loose(path)).then(|| path.clone());
     if bench.kinds(path).is_none() {
         return;
     };

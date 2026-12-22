@@ -188,23 +188,92 @@ impl Frame<'_> {
 /// triangles, built into one mesh with the body (`Body::shell`).
 pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Builder {
     let mut b = Builder::default();
-    // The wheels where the car's subframes put them (the drive shafts reach out to them).
+    exhaust_after(&mut b, catalogue, chassis, car);
+    b
+}
+
+/// `underside` into `b`, and how the exhaust runs.
+fn exhaust_after(
+    b: &mut Builder,
+    catalogue: &Shared,
+    chassis: &Chassis,
+    car: &Item,
+) -> Option<(Vec<Vec<Vec3>>, f32)> {
+    let exhaust = above(b, catalogue, chassis, car);
     let frame = Frame {
         body: &chassis.body,
-        wheels: Wheels {
-            track: crate::items::track(catalogue, car),
-            ..chassis.wheels()
-        },
+        wheels: wheels_of(catalogue, chassis, car),
     };
-    let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
-    pedal_box(&mut b, catalogue, chassis, car);
-    towers(&mut b, catalogue, chassis, car);
-    cabin(&mut b, &frame, catalogue, chassis, car);
     // An engine subframe's, or the chassis' own bay behind the rear axle.
     let rear = crate::items::rear_engine(catalogue, car).is_some()
         || chassis.bay.engine_at > chassis.wheelbase;
-    underneath(&mut b, &frame, chassis, exhaust, rear);
-    b
+    underneath(b, &frame, chassis, exhaust, rear)
+}
+
+/// `chassis`' wheels where `car`'s subframes put them (the drive shafts reach out to them).
+fn wheels_of(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Wheels {
+    Wheels {
+        track: crate::items::track(catalogue, car),
+        ..chassis.wheels()
+    }
+}
+
+/// Everything of `underside` but the tank and the exhaust line, into `b`; where that starts and the
+/// engine it's of.
+fn above(
+    b: &mut Builder,
+    catalogue: &Shared,
+    chassis: &Chassis,
+    car: &Item,
+) -> Option<(Vec<Vec3>, Engine)> {
+    let frame = Frame {
+        body: &chassis.body,
+        wheels: wheels_of(catalogue, chassis, car),
+    };
+    let exhaust = engine_bay(b, &frame, catalogue, chassis, car);
+    pedal_box(b, catalogue, chassis, car);
+    towers(b, catalogue, chassis, car);
+    cabin(b, &frame, catalogue, chassis, car);
+    exhaust
+}
+
+/// How the exhaust of `car` runs as it's drawn under `chassis`' body: from where it leaves the
+/// engine from bend to bend, its lines where it has several, and its pipe's radius (m).
+pub(crate) fn exhaust_line(
+    catalogue: &Shared,
+    chassis: &Chassis,
+    car: &Item,
+) -> Option<(Vec<Vec<Vec3>>, f32)> {
+    exhaust_after(&mut Builder::default(), catalogue, chassis, car)
+}
+
+/// Where what `with` has and `without` hasn't is drawn under `chassis`' body (the exhaust line
+/// aside: `exhaust_line`): its middle, and how far most of it reaches from there (m). None if
+/// nothing of it is drawn.
+pub(crate) fn drawn(
+    catalogue: &Shared,
+    chassis: &Chassis,
+    with: &Item,
+    without: &Item,
+) -> Option<(Vec3, f32)> {
+    let draw = |car: &Item| {
+        let mut b = Builder::default();
+        above(&mut b, catalogue, chassis, car);
+        b
+    };
+    let bits = |corners: [Vec3; 3]| corners.map(|corner| corner.to_array().map(f32::to_bits));
+    let bare: std::collections::HashSet<_> = draw(without).corners().map(bits).collect();
+    // (By area, so that a long thin shaft that goes with it weighs little.)
+    let left: Vec<(Vec3, f32)> = (draw(with).corners())
+        .filter(|corners| !bare.contains(&bits(*corners)))
+        .map(|[a, b, c]| ((a + b + c) / 3.0, (b - a).cross(c - a).length() / 2.0))
+        .collect();
+    let area: f32 = left.iter().map(|(_, area)| area).sum();
+    (area > 1e-5).then(|| {
+        let middle = left.iter().map(|(at, area)| *at * *area).sum::<Vec3>() / area;
+        let spread = (left.iter()).map(|(at, area)| at.distance_squared(middle) * area);
+        (middle, 1.6 * (spread.sum::<f32>() / area).sqrt() + 0.05)
+    })
 }
 
 /// `car`'s engine alone as it's drawn in `chassis` (a car's tree, fitted): with the gearbox
@@ -1203,14 +1272,14 @@ pub(crate) fn tank_box(chassis: &Chassis) -> Solid {
 
 /// The fuel tank and the exhaust line under the floor, from where it leaves the engine
 /// to the tailpipe under the rear bumper (`rear`: from an engine at the rear, straight
-/// back under the bumper).
+/// back under the bumper). Returns how that runs, and the pipe's radius.
 fn underneath(
     b: &mut Builder,
     frame: &Frame,
     chassis: &Chassis,
     from: Option<(Vec<Vec3>, Engine)>,
     rear: bool,
-) {
+) -> Option<(Vec<Vec<Vec3>>, f32)> {
     let body = frame.body;
     let floor = body.floor;
     let tank = body.front_overhang + chassis.tank.at;
@@ -1219,8 +1288,12 @@ fn underneath(
     let [low, high] = tank_box.bounds();
     let length = high.z - low.z;
 
-    let Some((starts, engine)) = from.filter(|(starts, _)| !starts.is_empty()) else {
-        return;
+    let (starts, engine) = from.filter(|(starts, _)| !starts.is_empty())?;
+    // (Each start's own way, the first's on to the end.)
+    let gathered = |starts: &[Vec3], on: &[Vec3]| -> Vec<Vec<Vec3>> {
+        let mut lines: Vec<Vec<Vec3>> = starts.iter().map(|&start| vec![start, on[0]]).collect();
+        lines[0].extend_from_slice(&on[1..]);
+        lines
     };
     // The pipe, catalyst and silencer as much wider than stock as they flow more; none
     // where the engine has none.
@@ -1259,7 +1332,7 @@ fn underneath(
             None => pipe(b, cat_out, can_end),
         }
         b.cylinder(can_end, tip, 1.3 * radius, 8, DARK);
-        return;
+        return Some((gathered(&starts, &[gather, cat_out, can_end, tip]), radius));
     }
     let catalyst = |b: &mut Builder, from: Vec3, to: Vec3| match cat {
         None => pipe(b, from, to),
@@ -1283,6 +1356,7 @@ fn underneath(
             [one] => vec![(*one, -1.0), (*one, 1.0)],
             all => (all.iter()).map(|p| (*p, p.x.signum())).collect(),
         };
+        let mut lines = Vec::new();
         for (start, side) in sides {
             let x = body.x(start.z, wheels);
             let cat_in = frame.at(x + 0.25, low + 0.02, side * 0.34);
@@ -1306,8 +1380,9 @@ fn underneath(
                 }
                 None => b.cylinder(front, back, 1.4 * radius, 8, METAL),
             }
+            lines.push(vec![start, cat_in, cat_out, under, front, back]);
         }
-        return;
+        return Some((lines, radius));
     }
     let side = (high.x + radius + 0.04).max(0.12);
     let from = starts[0];
@@ -1344,6 +1419,7 @@ fn underneath(
         }
     }
     let can_in = frame.at(can_at, floor + 0.04, side.max(0.3));
+    let mut on = vec![down, cat_in, cat_out];
     if rear {
         pipe(b, cat_out, can_in);
     } else {
@@ -1352,9 +1428,11 @@ fn underneath(
         let along_tank = frame.at(tank + length / 2.0 + 0.1, low, side);
         pipe(b, past_tank, along_tank);
         pipe(b, along_tank, can_in);
+        on.extend([past_tank, along_tank]);
     }
     let tip_y = floor + UNDER_TIP;
     let can_out = frame.at(tail - 0.1, tip_y, can_in.x);
+    on.extend([can_in, can_out, frame.at(tail + 0.03, tip_y, can_in.x)]);
     match silencer {
         Some(wider) => {
             let (tall, wide) = (0.14 * wider, 0.26 * wider);
@@ -1384,6 +1462,7 @@ fn underneath(
             );
         }
     }
+    Some((gathered(&starts, &on), radius))
 }
 
 /// How far above the floor the tailpipe leaves under the rear bumper.

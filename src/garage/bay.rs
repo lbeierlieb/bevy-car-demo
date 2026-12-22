@@ -17,9 +17,12 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Garage;
 use super::fit::{self, Fitter};
+use super::spot::{self, Spot};
 use crate::car::Car;
 use crate::catalogue::Current;
-use crate::geometry::{Fit, view};
+use crate::fitting::Path;
+use crate::geometry::{Fit, Solid, view};
+use crate::items::Item;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
@@ -56,6 +59,11 @@ const VIEW_SWING: f32 = 1.5;
 const ZOOM: std::ops::RangeInclusive<f32> = 0.45..=1.25;
 const ASIDE: f32 = 0.9;
 const WALL_GAP: f32 = 0.3;
+/// How far from a part it's looked at closer, by how far it reaches.
+const CLOSER: f32 = 1.9;
+/// How far beside it the camera looks then, by how far away it is: it's in the middle of what the
+/// window leaves free.
+const CLOSER_ASIDE: f32 = 0.3;
 
 pub struct BayPlugin;
 
@@ -64,7 +72,7 @@ impl Plugin for BayPlugin {
         scene::room::<Bay>(app)
             .add_systems(
                 Update,
-                scene::update::<Bay, _>((show, refit, show_misfits))
+                scene::update::<Bay, _>((show, (refit, look_closer), show_misfits).chain())
                     .run_if(resource_exists::<Garage>),
             )
             .add_systems(
@@ -89,6 +97,10 @@ struct Bay {
     misfits_for: Fit,
     /// The fitting window's screens.
     fitter: Fitter,
+    /// The part looked at closer (the slot picked in the window, on the car as it's built), and
+    /// where it is; none: the whole car.
+    closer: Option<(Path, Item)>,
+    spot: Option<Spot>,
 }
 
 impl Room for Bay {
@@ -280,7 +292,7 @@ fn shop(
     let orbit = Orbit::new(kind.view.target, kind.view.eye)
         .swing(Swing::Within(VIEW_SWING))
         .zoom(ZOOM, 1.0)
-        .walls(Walls::Box(-room, room))
+        .walls(Walls::Box(Vec3::new(-room.x, 0.12, -room.z), room))
         .aside(ASIDE);
     let kit = Kit::new(&mut meshes, &mut materials);
     *bay = Bay {
@@ -970,7 +982,7 @@ fn build_tires(b: &mut Builder, wheels: &[Wheel; 2]) {
 }
 
 /// The car on the lift as the driven car is now; with its lids off while something in it is in
-/// the way of something (`show_misfits`).
+/// the way of something (`show_misfits`), and what's over the part looked at (`look_closer`).
 fn show(
     bay: Res<Bay>,
     connection: Option<Res<Connection>>,
@@ -983,9 +995,84 @@ fn show(
     let (mut looks, motion) = looks_on_lift(car);
     if connection.is_some_and(|connection| connection.fit != Fit::default()) {
         looks.car = view::opened(&looks.build.catalogue, &looks.car);
+    } else if let Some(at) = &bay.fitter.at {
+        looks.car = spot::uncovered(&looks.build.catalogue, &looks.car, at);
     }
     for model in &mut models {
         scene::show_model(model, model_at(&bay, &looks), &looks, motion);
+    }
+}
+
+/// How a tube runs that's looked at, over the car on the lift.
+#[derive(Component)]
+struct Routed;
+
+/// The camera goes to the part the window is at (`Fitter::at`), so close that it fills the picture,
+/// and back to the shop's own view when it's the whole car again. A tube is seen along all its
+/// length, its route drawn through whatever is in front of it, where the shop's file wants that.
+fn look_closer(
+    mut commands: Commands,
+    mut bay: ResMut<Bay>,
+    (shops, at): (Res<Shops>, Res<AtShop>),
+    cars: Query<&Car>,
+    shown: Query<Entity, With<Routed>>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let Ok(car) = cars.single() else {
+        return;
+    };
+    let same = match (&bay.closer, &bay.fitter.at) {
+        (None, None) => true,
+        (Some((was, on)), Some(now)) => was == now && *on == car.setup.car,
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    let shop = at.shop.and_then(|at| shops.list.get(at));
+    let Some(kind) = shop.and_then(|placed| placed.shop.kind.parts()) else {
+        return;
+    };
+    let was = bay.closer.take().map(|(path, _)| path);
+    bay.closer = (bay.fitter.at.clone()).map(|path| (path, car.setup.car.clone()));
+    let (looks, motion) = looks_on_lift(car);
+    let path = bay.closer.as_ref().map(|(path, _)| path);
+    let mut spot = path.and_then(|path| spot::of(&looks, &motion, path));
+    if let Some(spot) = spot.as_mut().filter(|_| !kind.routes) {
+        spot.route = None;
+    }
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
+    if let Some(route) = spot.as_ref().and_then(|spot| spot.route.as_ref()) {
+        let tubes = (route.lines.iter()).map(|line| Solid::Tube {
+            path: line.clone(),
+            radius: 1.15 * route.radius,
+        });
+        let joints = (route.lines.iter().flatten())
+            .map(|&at| Solid::cuboid(at, Vec3::splat(3.2 * route.radius)));
+        let solids: Vec<Solid> = tubes.chain(joints).collect();
+        commands.spawn((
+            InScene::Workshop,
+            Routed,
+            Mesh3d(meshes.add(view::mesh(&solids, [1.0; 3]))),
+            MeshMaterial3d(materials.add(view::through(view::ROUTE))),
+            Transform::from_translation(bay.scene.origin + Vec3::Y * RAISE),
+        ));
+    }
+    let moved = was.as_ref() != path;
+    let (target, eye, aside) = match &spot {
+        Some(spot) => {
+            let away = (CLOSER * spot.reach + 0.6).clamp(1.1, 5.0);
+            let eye = spot.from.normalize_or(Vec3::NEG_Z) * away;
+            (spot.middle + Vec3::Y * RAISE, eye, CLOSER_ASIDE * away)
+        }
+        None => (kind.view.target, kind.view.eye, ASIDE),
+    };
+    bay.spot = spot;
+    // (The same part swapped for another: as the player has turned it.)
+    if moved {
+        bay.scene.orbit.turn(target, eye, aside);
     }
 }
 
@@ -1123,6 +1210,7 @@ fn window(
     // The parts as worn as the car is now.
     let mut worn = car.setup.car.clone();
     crate::saved::Condition::of(car).put_on(&catalogue.0, &mut worn);
+    let route = bay.spot.as_ref().and_then(|spot| spot.route.clone());
     let ctx = contexts.ctx_mut()?;
     bay.fitter.refocus(ctx);
     if !at.stash.is_empty() {
@@ -1145,6 +1233,7 @@ fn window(
                 connection: &mut connection,
                 shops: &shops.list,
                 here,
+                route: route.as_ref(),
             };
             fit::window(ui, &mut bay.fitter, bench);
             kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");

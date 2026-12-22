@@ -27,6 +27,9 @@ pub struct PartsShop {
     pub scene: Backdrop,
     /// Where one looks from, coming in.
     pub view: View,
+    /// A tube that's picked (an exhaust's part, a shaft, a bar) is shown along all its length.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub routes: bool,
     pub trades: Trades,
     /// What it does besides taking parts off and fitting them.
     #[cfg_attr(any(test, server), serde(default))]
@@ -161,6 +164,7 @@ fields!(PartsShop {
     color,
     scene,
     view,
+    routes,
     trades,
     jobs,
     opens_at,

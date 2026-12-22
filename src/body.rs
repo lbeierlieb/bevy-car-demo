@@ -380,6 +380,11 @@ impl Builder {
         self.positions.len() / 3
     }
 
+    /// Its triangles' corners.
+    pub(crate) fn corners(&self) -> impl Iterator<Item = [Vec3; 3]> {
+        (self.positions.as_chunks::<3>().0.iter()).map(|corners| corners.map(Vec3::from))
+    }
+
     /// `other`'s triangles after these.
     pub(crate) fn extend(&mut self, other: &Builder) {
         self.positions.extend_from_slice(&other.positions);

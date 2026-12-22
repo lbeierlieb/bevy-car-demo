@@ -101,7 +101,8 @@ pub struct Orbit {
     pub ease: f32,
     swung: f32,
     zoomed: f32,
-    at: Option<Vec3>,
+    /// Where the eye is now, and what it's looking at.
+    at: Option<[Vec3; 2]>,
     over: f32,
 }
 
@@ -154,6 +155,13 @@ impl Orbit {
         Self { ease, ..self }
     }
 
+    /// Looks at `target` from `eye` away from it from now on, easing over, `aside` to the right of
+    /// it: how the player had swung and zoomed is forgotten.
+    pub fn turn(&mut self, target: Vec3, eye: Vec3, aside: f32) {
+        (self.target, self.eye, self.aside) = (target, eye, aside);
+        (self.swung, self.zoomed) = (0.0, 1.0);
+    }
+
     /// The camera after `dt`, dragged `drag` (points across, if the button's held) and the
     /// wheel turned `wheel`, in a scene at `origin`.
     fn update(&mut self, origin: Vec3, drag: Option<f32>, wheel: f32, dt: f32) -> Transform {
@@ -177,8 +185,10 @@ impl Orbit {
         };
         let (eye, target) = (origin + eye, origin + self.target);
         let ease = 1.0 - (-self.ease * dt).exp();
-        let now = self.at.map_or(eye, |was| was.lerp(eye, ease));
-        self.at = Some(now);
+        let [now, target] = (self.at).map_or([eye, target], |[was, at]| {
+            [was.lerp(eye, ease), at.lerp(target, ease)]
+        });
+        self.at = Some([now, target]);
         self.over += (1.0 - self.over) * ease * 0.5;
         let right = (target - now).cross(Vec3::Y).normalize_or_zero();
         let looked_at = target + right * self.aside * self.over * self.zoomed;

@@ -27,6 +27,7 @@ mod wheels;
 
 use bevy_egui::egui;
 
+use super::spot::Route;
 use crate::car::Car;
 use crate::catalogue::Catalogue;
 use crate::chassis::RollBar;
@@ -111,6 +112,8 @@ pub struct Fitter {
     only_now: bool,
     /// Where a part bought goes (a tuning shop's dialog), as picked.
     dest: Option<Dest>,
+    /// Where on the car what the screen is about is (its slot), for looking at it.
+    pub at: Option<Path>,
     /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
     open: std::collections::HashMap<Path, bool>,
 }
@@ -139,6 +142,7 @@ impl Default for Fitter {
             more: false,
             only_now: false,
             dest: None,
+            at: None,
             open: std::collections::HashMap::new(),
         }
     }
@@ -216,6 +220,8 @@ pub struct Bench<'a> {
     /// The server's shops (where a part bought can be shipped), and this one's place.
     pub shops: &'a [crate::shops::Placed],
     pub here: usize,
+    /// How what's looked at runs, if it's a tube.
+    pub route: Option<&'a Route>,
 }
 
 impl<'a> Bench<'a> {
@@ -449,6 +455,16 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
         pick_for(fitter, &bench, &screen);
         fitter.picks_for = Some(screen.clone());
     }
+    fitter.at = match &screen {
+        Screen::Slot(path) | Screen::NewWheel(path) | Screen::Rebore(path)
+            if !path.is_empty() && !loose(path) =>
+        {
+            Some(path.clone())
+        }
+        // (Its dialog says where it goes.)
+        Screen::Ware(..) => fitter.at.take(),
+        _ => None,
+    };
     let mut ask = None;
     let mut asks = None;
     let mut go = None;
@@ -727,6 +743,30 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Prints the car's tree as the car workshop opens it for the trim `TRIM`, each row that can be
+    /// chosen with how many presses down from the window's first row it is (for screenshots), as
+    /// `rows_of_the_parts_list` does.
+    #[test]
+    #[ignore]
+    fn rows_of_the_tree() {
+        let catalogue = crate::catalogue::builtin();
+        let trim = std::env::var("TRIM").unwrap_or("vireo.1-6".into());
+        let car = crate::car::CarSetup::of_trim(&catalogue, &trim)
+            .unwrap()
+            .car;
+        let engine = crate::fitting::path_of(&catalogue, &car, Kind::LongBlock).unwrap();
+        let open = |path: &[u8]| open_at_first(std::slice::from_ref(&engine), path);
+        let hidden = |path: &[u8]| hidden(&catalogue, &car, path);
+        let shop = named("Werkstatt Knockäcker").kind;
+        for (row, at) in tree_rows(&catalogue, &car, &open, &hidden)
+            .iter()
+            .filter(|row| row.branches || fits_into(&shop, row.slot))
+            .zip(1..)
+        {
+            println!("{at:3} {}", row.slot.name);
         }
     }
 

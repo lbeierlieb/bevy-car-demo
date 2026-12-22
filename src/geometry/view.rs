@@ -83,14 +83,17 @@ pub fn through(color: Color) -> StandardMaterial {
         base_color: color,
         unlit: true,
         alpha_mode: AlphaMode::Blend,
-        // (In steps of the depth buffer, enough for a metre at some metres away.)
-        depth_bias: 4e6,
+        // (In steps of the depth buffer: through whatever is further off than a fifth of the way.)
+        depth_bias: 3e7,
         ..default()
     }
 }
 
 /// What's in the way of what (`through`).
 pub const RED: Color = Color::srgba(1.0, 0.1, 0.06, 0.55);
+
+/// How a tube runs (`through`).
+pub const ROUTE: Color = Color::srgba(1.0, 0.72, 0.1, 0.5);
 
 /// `car` as it's shown with something to see in its bay: without the lids over it.
 pub fn opened(catalogue: &Catalogue, car: &Item) -> Item {

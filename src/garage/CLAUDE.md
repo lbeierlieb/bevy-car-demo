@@ -72,7 +72,7 @@ and sent with it. `ShopKind` is one of those (`Parts`) or one the game knows (`S
 gas, alignment, paint, dyno, dealers, garage).
 
 - **A file says**: title and colour, the room (`scene`: only the lift's), where one looks from
-  (`view`), its `trades` (`Fits` or, for a shop that only sells, `Sells`, some `items::Craft`s), its
+  (`view`), whether tubes are shown along their length (`routes`), its `trades` (`Fits` or, for a shop that only sells, `Sells`, some `items::Craft`s), its
   `jobs` besides (loose wheels, engines built, rebores), `prices`, whether the rescue goes there,
   and its words. No code asks which shop it is, only what it does (`ShopKind::does`,
   `fitting::fits_into`), on the server as in the game.
@@ -175,6 +175,15 @@ out).
     (`fit::places`), what moves over from the old part (`fitting::moves_over`), what
     stays per slot (`Fitter::keep`, from `fitting::choices`, sent as `Work::Fit`'s
     `keep`).
+  - **Looking closer** (`bay::look_closer`): the camera goes to the slot the window is at
+    (`Fitter::at`) and back out with it; what's over it is off the car meanwhile (`spot::uncovered`:
+    the lids, the wheel at that corner). Where a part is (`garage/spot.rs`) is read off what's
+    drawn: a panel's box in the model, a corner's pose, or what `mechanicals` draws with the part
+    and not without it, so a new drawing is found by itself; what's drawn nowhere is looked for
+    where its holder is.
+  - **How a tube runs** (`spot::Route`, for shops whose file says `routes`): the exhaust's whole line
+    (`mechanicals::exhaust_line`, whichever part of it is picked), shafts and bars, drawn through
+    everything (`Routed`), with its length and width in the slot's screen.
   - Swaps go a part at a time: the dialog warns where the gearbox, the clutch or a shaft wouldn't go
     together (and offers what goes with it at once, `fitting::drive_set`)
     (`fit::bolting_rows`), but fitting the part alone stays.

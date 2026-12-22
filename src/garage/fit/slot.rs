@@ -39,6 +39,14 @@ pub(super) fn slot_screen(
             "Mass",
             &format!("{:.1} kg", crate::cargo::mass(catalogue, item)),
         );
+        if let Some(route) = bench.route {
+            let (long, across) = (route.length(), 2000.0 * route.radius);
+            let what = match route.lines.len() {
+                1 => format!("{long:.2} m, {across:.0} mm across"),
+                n => format!("{n} runs, {long:.2} m in all, {across:.0} mm across"),
+            };
+            kit::info(ui, "Its line", &what);
+        }
         if wears(catalogue, item) {
             kit::info(ui, "Condition", &crate::trade::condition(catalogue, item));
         }

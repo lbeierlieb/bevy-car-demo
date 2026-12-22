@@ -6,6 +6,8 @@
     scene: Lift,
     // From in front of the car and to its left (m).
     view: (eye: (-2.4, 1.6, -6.2), target: (0.0, 1.6, -0.3)),
+    // Exhausts, shafts and bars are shown along their whole length.
+    routes: true,
     trades: Fits([
         Body, Interior, Electronics, Brakes, Suspension, Drivetrain, Engines, BoltOns, Exhaust, Cooling,
     ]),

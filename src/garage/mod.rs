@@ -18,6 +18,7 @@ pub mod fit;
 mod gift;
 pub mod park;
 mod showroom;
+mod spot;
 
 pub struct GaragePlugin;
 
