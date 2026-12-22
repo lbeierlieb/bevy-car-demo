@@ -1,0 +1,11 @@
+// A plain pressed steel wheel, made in every size (`Rim::plain`): for tests of what other
+// wheels do on a car.
+Rim(
+    maker: "wheels-road",
+    name: "Steel rim",
+    packed: (0.5, 0.5, 0.22),
+    data: (material: Steel),
+    variants: [
+        (size: (diameter: 14, width: 55, et: 45, bolts: "4x100", bore: 73.1)),
+    ],
+)

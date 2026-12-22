@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in, on the end of its arm, and the brake's mount.
+Knuckle(
+    maker: "cars-hatch-small",
+    name: "Pipit rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 2.5,
+    interfaces: ["pipit.knuckle.rear"],
+    data: (
+        hub: "pipit.hub.rear",
+        caliper: "pipit.caliper.rear",
+    ),
+)

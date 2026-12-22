@@ -1,0 +1,12 @@
+// The saloon's cast wheels, an inch bigger on the 2.4.
+Rim(
+    maker: "wheels-road",
+    name: "Aldine alloy wheel",
+    packed: (0.46, 0.46, 0.20),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 16, width: 65, et: 50, bolts: "5x114.3", bore: 64.1)),
+        (size: (diameter: 17, width: 70, et: 50, bolts: "5x114.3", bore: 64.1)),
+    ],
+)

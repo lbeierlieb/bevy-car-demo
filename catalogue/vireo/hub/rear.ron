@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the rear hub carrier on its bearing.
+Hub(
+    maker: "cars-everyday",
+    name: "Vireo rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.0,
+    interfaces: ["vireo.hub.rear"],
+    data: (
+        bolts: "4x100",
+        bore: 56.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 52.0, // mm
+        splines: "vireo.splines.rear",
+    ),
+)

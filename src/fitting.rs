@@ -412,11 +412,14 @@ pub fn new_paints(catalogue: &Catalogue, car: &Item) -> Vec<usize> {
 pub fn wheel_of(catalogue: &Catalogue, wheel: &Item) -> Option<Wheel> {
     let rim = wheel.fitted(catalogue, Kind::Rim).next()?;
     let tire = wheel.fitted(catalogue, Kind::Tire).next()?;
-    let Does::Tire(compound) = tire.def(catalogue).does else {
+    let (&Does::Rim(design), &Does::Tire(compound)) =
+        (&rim.def(catalogue).does, &tire.def(catalogue).does)
+    else {
         return None;
     };
     Some(Wheel {
         rim: rim.rim(catalogue)?,
+        design,
         tire: tire.tire(catalogue)?,
         compound,
     })
@@ -439,10 +442,11 @@ fn take_over(
 ) -> Result<Vec<Item>, String> {
     let slots = &catalogue.defs[part.def].slots;
     let old_slots = &catalogue.defs[old.def].slots;
-    // The first part fitted to `old` that `slot` takes, taken off it.
+    // The first part fitted to `old` that goes into `slot`, taken off it.
+    let holder = &catalogue.defs[part.def];
     let take_from = |old: &mut Item, slot: &SlotDef| {
         (old_slots.iter().zip(&mut old.slots))
-            .find(|(_, i)| (i.as_ref()).is_some_and(|i| slot.takes(i.def(catalogue))))
+            .find(|(_, i)| (i.as_ref()).is_some_and(|i| goes_into(catalogue, holder, slot, i)))
             .and_then(|(_, i)| i.take())
     };
     let mut off = Vec::new();
@@ -474,7 +478,8 @@ fn take_over(
     let all_mounts = slots.iter().filter(|s| s.kind == Kind::Turbo).count();
     let turbos_move = mounts(old_slots, &old.slots) == all_mounts;
     for (slot, item) in slots.iter().zip(&mut part.slots) {
-        let works = fits_into(shop, slot) || shop == ShopKind::Engine;
+        // (Whoever swaps a hub puts the wheel back on.)
+        let works = fits_into(shop, slot) || shop == ShopKind::Engine || slot.kind == Kind::Wheel;
         if item.is_some() || slot.kind == Kind::Turbo && !turbos_move || !works {
             continue;
         }
@@ -621,6 +626,33 @@ pub fn choices(
         .collect()
 }
 
+/// Whether `item` goes into `slot` of `holder`: as the slot takes it (`SlotDef::takes`), and a
+/// wheel on a hub if its rim bolts to it.
+pub fn goes_into(catalogue: &Catalogue, holder: &PartDef, slot: &SlotDef, item: &Item) -> bool {
+    let bolts = match holder.does {
+        Does::Hub(hub) => item
+            .fitted(catalogue, Kind::Rim)
+            .find_map(|rim| rim.rim(catalogue)?.misbolt(hub.bolts, hub.bore))
+            .is_none(),
+        _ => true,
+    };
+    bolts && slot.takes(item.def(catalogue))
+}
+
+/// The hub the wheel's slot at `path` (or a slot of the wheel's in it) is on, in `tree`.
+pub fn hub_at(
+    catalogue: &Catalogue,
+    tree: (&Item, &[Item], &[Item]),
+    path: &[u8],
+) -> Option<crate::items::Hub> {
+    (path.len().saturating_sub(2)..path.len()).find_map(|n| {
+        match item_in(tree, &path[..n])?.def(catalogue).does {
+            Does::Hub(hub) => Some(hub),
+            _ => None,
+        }
+    })
+}
+
 /// The path of the first slot of `kind` in `item`'s tree (depth first).
 pub fn path_of(catalogue: &Catalogue, item: &Item, kind: Kind) -> Option<Path> {
     let slots = &item.def(catalogue).slots;
@@ -640,6 +672,9 @@ pub fn path_of(catalogue: &Catalogue, item: &Item, kind: Kind) -> Option<Path> {
 pub struct Bench<'a> {
     catalogue: &'a Shared,
     shop: &'a Shop,
+    /// Why each corner's wheel didn't bolt to its hub before the works, where it didn't (a
+    /// change of the catalogue): only what's new is refused.
+    unbolted: [Option<String>; 4],
     pub car: Item,
     pub ecu: Ecu,
     pub cargo: Vec<Item>,
@@ -670,6 +705,8 @@ impl<'a> Bench<'a> {
         Self {
             catalogue,
             shop,
+            unbolted: crate::items::corner_parts(catalogue, &spec.car)
+                .map(|corner| corner.misbolt(catalogue)),
             car: spec.car.clone(),
             ecu: spec.ecu.clone(),
             cargo: spec.cargo.clone(),
@@ -1121,6 +1158,10 @@ impl<'a> Bench<'a> {
                     return Err(format!("{}: {why}", crate::items::CORNERS[n]));
                 }
             }
+            let misbolt = corner.misbolt(catalogue);
+            if let Some(why) = misbolt.filter(|why| self.unbolted[n].as_ref() != Some(why)) {
+                return Err(format!("{}: {why}", crate::items::CORNERS[n]));
+            }
             let (rim, _) = corner.rim_and_tire(catalogue);
             if let (Some(Does::Brake(brake)), Some(rim)) =
                 (corner.brake.map(|brake| &brake.def(catalogue).does), rim)
@@ -1516,6 +1557,20 @@ mod tests {
         }
     }
 
+    /// The paths of the car's wheels, corner by corner.
+    fn wheels_of(catalogue: &Catalogue, car: &Item) -> Vec<Path> {
+        let hub = |knuckle: u8| {
+            path_of(
+                catalogue,
+                car.slots[usize::from(knuckle)].as_ref()?,
+                Kind::Wheel,
+            )
+        };
+        (slots_of(catalogue, car, Kind::Knuckle).into_iter())
+            .map(|knuckle| under(&[knuckle], &hub(knuckle).expect("a hub")))
+            .collect()
+    }
+
     /// `path` and then `more`.
     fn under(path: &[u8], more: &[u8]) -> Path {
         [path, more].concat()
@@ -1719,18 +1774,19 @@ mod tests {
     #[test]
     fn modified_knuckles_give_more_lock_as_a_pair() {
         let catalogue = builtin();
-        let tuning = shop(ShopKind::Car, &["knuckle.modified"]);
+        let tuning = shop(ShopKind::Car, &["harlow.knuckle.front-modified"]);
         let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap());
         let knuckles = slots_of(&catalogue, &before.car, Kind::Knuckle);
-        assert_eq!(knuckles.len(), 2);
+        assert_eq!(knuckles.len(), 4);
+        let knuckles = &knuckles[..2];
         let standard = before.setup_with(crate::physics::engine::maps::EngineMaps::blank());
         assert_eq!(standard.max_steer, 0.52);
         let fit = |slots: &[u8]| Work::Fit {
             slots: slots.iter().map(|&at| vec![at]).collect(),
-            supply: new(&catalogue, "knuckle.modified"),
+            supply: new(&catalogue, "harlow.knuckle.front-modified"),
             keep: Vec::new(),
         };
-        let done = run(&catalogue, &tuning, &before, &[fit(&knuckles)]).unwrap();
+        let done = run(&catalogue, &tuning, &before, &[fit(knuckles)]).unwrap();
         let modified = (done.spec).setup_with(crate::physics::engine::maps::EngineMaps::blank());
         assert_eq!(modified.max_steer, 0.52 * 1.5);
         let heavier = modified.front.unsprung_mass - standard.front.unsprung_mass;
@@ -1739,8 +1795,67 @@ mod tests {
         let err = run(&catalogue, &tuning, &before, &[fit(&knuckles[..1])]).unwrap_err();
         assert!(err.contains("same kind"), "{err}");
         // Only the tuning shop sells them; car workshops the standard ones.
-        let workshop = shop(ShopKind::Car, &["knuckle.standard"]);
-        assert!(run(&catalogue, &workshop, &before, &[fit(&knuckles)]).is_err());
+        let workshop = shop(ShopKind::Car, &["harlow.knuckle.front"]);
+        assert!(run(&catalogue, &workshop, &before, &[fit(knuckles)]).is_err());
+    }
+
+    /// Five-stud hubs on the Pipit 1.5, from its R4: its four-stud wheels come off with the old
+    /// hubs (a workshop puts them back on a hub of their own pattern), and the R4's go on. On the
+    /// four-stud hubs a tire shop refuses them, and says why.
+    #[test]
+    fn another_hub_is_another_bolt_pattern() {
+        let catalogue = builtin();
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "pipit.1-5").unwrap());
+        let r4 = &crate::catalogue::trim(&catalogue, "pipit.1-6-r4").car;
+        let (workshop, tires) = (shop(ShopKind::Car, &["*"]), shop(ShopKind::Tire, &["*"]));
+        let wheels = wheels_of(&catalogue, &before.car);
+        let hubs: Vec<Path> = wheels.iter().map(|w| w[..w.len() - 1].to_vec()).collect();
+        let swap = |ids: [&str; 2]| -> Vec<Work> {
+            [0, 1]
+                .map(|axle| Work::Fit {
+                    slots: hubs[2 * axle..2 * axle + 2].to_vec(),
+                    supply: new(&catalogue, ids[axle]),
+                    keep: Vec::new(),
+                })
+                .to_vec()
+        };
+        let on = |spec: &CarSpec| (spec.car.find_all(&catalogue, Kind::Wheel)).len();
+        // The same hubs new: the wheels stay on.
+        let same = swap(["pipit.hub.front", "pipit.hub.rear"]);
+        let done = run(&catalogue, &workshop, &before, &same).unwrap();
+        assert_eq!((on(&done.spec), done.spec.cargo.len()), (4, 4));
+        // The R4's wheels don't go on them.
+        let theirs = r4.find_all(&catalogue, Kind::Wheel);
+        let part = |item: &Item| {
+            Box::new(Supply::Part {
+                def: item.def as u16,
+                variant: item.variant as u16,
+                paint: 0,
+            })
+        };
+        let [rim, tire] = [Kind::Rim, Kind::Tire].map(|kind| {
+            let part = theirs[0].fitted(&catalogue, kind).next();
+            part.unwrap().clone()
+        });
+        let fit = Work::Fit {
+            slots: wheels.clone(),
+            supply: Supply::Wheel(part(&rim), part(&tire)),
+            keep: Vec::new(),
+        };
+        let why = run(&catalogue, &tires, &before, std::slice::from_ref(&fit)).unwrap_err();
+        assert_eq!(
+            why,
+            "front left: the wheel is drilled 5×114.3, and the hub is 4×100"
+        );
+        // Its hubs on: they do, and the old wheels are off.
+        let five = swap(["pipit.hub.front-five-stud", "pipit.hub.rear-five-stud"]);
+        let done = run(&catalogue, &workshop, &before, &five).unwrap();
+        assert_eq!(on(&done.spec), 0);
+        let done = run(&catalogue, &tires, &done.spec, &[fit]).unwrap();
+        assert_eq!(on(&done.spec), 4);
+        assert_eq!(done.spec.build.wheels[0].rim.bolts.label(), "5×114.3");
+        let setup = (done.spec).setup_with(crate::physics::engine::maps::EngineMaps::blank());
+        assert_eq!(setup.track, setup.build.chassis().track);
     }
 
     /// Every road car leaves the factory on rubber bushings, which give as the chassis
@@ -2167,7 +2282,7 @@ mod tests {
         let before = spec_in(&catalogue, 0);
         let workshop = shop(ShopKind::Car, &["*"]);
         let engine = slots_of(&catalogue, &before.car, Kind::LongBlock);
-        let wheel = slots_of(&catalogue, &before.car, Kind::Wheel)[0];
+        let wheel = wheels_of(&catalogue, &before.car)[0].clone();
         let pistons = Work::Fit {
             slots: vec![in_block(&catalogue, &before.car, "pistons.b16.race-forged").0],
             supply: new(&catalogue, "pistons.b16.race-forged"),
@@ -2176,7 +2291,7 @@ mod tests {
         let err = run(&catalogue, &workshop, &before, &[pistons]).unwrap_err();
         assert!(err.contains("engine shop"), "{err}");
         let tire = Work::Fit {
-            slots: vec![vec![wheel, 1]],
+            slots: vec![under(&wheel, &[1])],
             supply: new(&catalogue, "tire.sport"),
             keep: Vec::new(),
         };
@@ -3529,7 +3644,7 @@ mod tests {
     fn wide_arches() -> Shared {
         use crate::catalogue::items::test_part;
         let arch = Does::Arch { wider: 40 };
-        crate::catalogue::with_parts(vec![
+        let parts = vec![
             test_part(
                 "vireo.fender.wide",
                 "Widebody fender",
@@ -3548,7 +3663,11 @@ mod tests {
                 6.0,
                 Vec::new(),
             ),
-        ])
+        ];
+        // (With the tests' own rims.)
+        crate::catalogue::changed(&crate::catalogue::with_every_variant(), |catalogue| {
+            catalogue.defs.extend(parts);
+        })
     }
 
     /// Tires too wide for the hatch's arches go on once widebody fenders (front) and welded
@@ -3575,8 +3694,8 @@ mod tests {
             Some((rim, tire))
         };
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
-        let fit_tires = |at: &[u8], (rim, tire): (usize, usize)| Work::Fit {
-            slots: at.iter().map(|&w| vec![w]).collect(),
+        let fit_tires = |at: &[Path], (rim, tire): (usize, usize)| Work::Fit {
+            slots: at.to_vec(),
             supply: Supply::Wheel(
                 Box::new(Supply::Part {
                     def: def(&catalogue, "rim.alloy"),
@@ -3591,7 +3710,7 @@ mod tests {
             ),
             keep: Vec::new(),
         };
-        let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
+        let wheels = wheels_of(&catalogue, &before.car);
         let (fronts, rears) = (&wheels[..2], &wheels[2..]);
         let (Some(wide_front), Some(wide_rear)) = (wider(front), wider(rear)) else {
             panic!("no wider tire for the rims");
@@ -3643,10 +3762,10 @@ mod tests {
         let catalogue = builtin();
         let before = spec(0);
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
-        let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
+        let wheels = wheels_of(&catalogue, &before.car);
         let size = in_size(&catalogue, "tire.sport", before.build.wheels[0].tire);
         let fit = Work::Fit {
-            slots: wheels.iter().map(|&w| vec![w, 1]).collect(),
+            slots: wheels.iter().map(|w| under(w, &[1])).collect(),
             supply: Supply::Part {
                 def: def(&catalogue, "tire.sport"),
                 variant: size,
@@ -3683,7 +3802,7 @@ mod tests {
             .unwrap()
             .0 as u16;
         let wrong = Work::Fit {
-            slots: vec![vec![wheels[0], 1]],
+            slots: vec![under(&wheels[0], &[1])],
             supply: Supply::Part {
                 def: def(&catalogue, "tire.sport"),
                 variant: other,
@@ -4024,11 +4143,12 @@ mod tests {
 
     #[test]
     fn a_wheel_is_made_and_taken_apart() {
-        let catalogue = builtin();
-        let before = spec(0);
+        // (On the tests' own rims.)
+        let catalogue = crate::catalogue::with_every_variant();
+        let before = spec_in(&catalogue, 0);
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
         let rim = catalogue.defs[usize::from(def(&catalogue, "rim.alloy"))]
-            .variant_of(Size::Rim(before.build.wheels[0].rim))
+            .variant_of(Size::Rim(crate::wheels::Rim::plain(14, 55)))
             .unwrap() as u16;
         let size = in_size(&catalogue, "tire.race", before.build.wheels[0].tire);
         let make = Work::MakeWheel(Supply::Wheel(
@@ -4056,12 +4176,13 @@ mod tests {
 
     #[test]
     fn a_tire_shop_fits_new_wheels_on_an_axle_or_all_four() {
-        let catalogue = builtin();
-        let before = spec(0);
+        // (On the tests' own rims.)
+        let catalogue = crate::catalogue::with_every_variant();
+        let before = spec_in(&catalogue, 0);
         let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
-        let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
+        let wheels = wheels_of(&catalogue, &before.car);
         let rim = catalogue.defs[usize::from(def(&catalogue, "rim.alloy"))]
-            .variant_of(Size::Rim(before.build.wheels[0].rim))
+            .variant_of(Size::Rim(crate::wheels::Rim::plain(14, 55)))
             .unwrap() as u16;
         let size = in_size(&catalogue, "tire.race", before.build.wheels[0].tire);
         let wheel = |tire: Supply| {
@@ -4079,24 +4200,24 @@ mod tests {
             variant: size,
             paint: 0,
         };
-        let race_id = |spec: &CarSpec, w: u8| {
-            let wheel = spec.car.slots[usize::from(w)].as_ref().unwrap();
+        let race_id = |spec: &CarSpec, w: &Path| {
+            let wheel = item_at(&spec.car, w).unwrap();
             (wheel.slots.iter().flatten())
                 .map(|part| part.def(&catalogue).id.clone())
                 .collect::<Vec<_>>()
         };
         for slots in [&wheels[..2], &wheels[..]] {
             let fit = Work::Fit {
-                slots: slots.iter().map(|&w| vec![w]).collect(),
+                slots: slots.to_vec(),
                 supply: wheel(race.clone()),
                 keep: Vec::new(),
             };
             let done = run(&catalogue, &tires, &before, &[fit]).unwrap();
-            for &w in &wheels {
+            for w in &wheels {
                 let ids = race_id(&done.spec, w);
                 assert_eq!(
                     ids.contains(&"tire.race".to_string()),
-                    slots.contains(&w),
+                    slots.contains(w),
                     "{ids:?}"
                 );
             }
@@ -4107,7 +4228,7 @@ mod tests {
         tire.variant = usize::from(size);
         with_tire.cargo.push(tire);
         let brought = Work::Fit {
-            slots: wheels[..2].iter().map(|&w| vec![w]).collect(),
+            slots: wheels[..2].to_vec(),
             supply: wheel(Supply::Trunk(0)),
             keep: Vec::new(),
         };

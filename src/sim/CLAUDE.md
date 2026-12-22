@@ -56,7 +56,7 @@ bot that floors it in a circle and catches the slide.
   steered wheels and moves the load through the axis. A front-drive car's steering then
   damps itself less on centre; the rack's own damping (`steering::RACK_DAMPING`) keeps the
   Vireo's wheel settling hands off (`the_wheel_settles_hands_off_with_the_bases_damper`).
-- **Steering lock** is the chassis' `max_steer` times the front knuckles' factor (see
+- **Steering lock** is the front knuckles' (`CarSetup::max_steer`; see
   "Parts with physics"). The steering wheel's range stays the full lock, so more lock is
   a quicker ratio (user's decision; nothing on the input side changes). `max_steer` and
   `Controls::steer` are the steering's own angle (a bicycle's front wheel's, which sets

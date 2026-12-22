@@ -154,7 +154,7 @@ impl Fitting<'_> {
         self.placed.contains(&role)
     }
 
-    /// Fills the places on `on` and on what's in them (`front`: it's a front wheel). What's
+    /// Fills the places on `on` and on what's in them (`front`: it's at a front corner). What's
     /// there and isn't listed stays (the engine's own parts); a place that needs a part and
     /// has none listed is an error.
     fn fill(&mut self, on: &mut Item, front: bool) -> Result<(), String> {
@@ -164,15 +164,13 @@ impl Fitting<'_> {
         for (slot, place) in def.slots.iter().zip(&mut on.slots) {
             let n = counts.iter().filter(|(kind, _)| *kind == slot.kind).count();
             counts.push((slot.kind, n));
+            // A wheel is what holds its rim and tire together.
+            if slot.kind == Kind::Wheel && place.is_none() {
+                let wheel = find_part(catalogue, "wheel").ok_or("there's no wheel")?;
+                *place = Some(Item::new(catalogue, wheel, self.paint));
+            }
             let front = match slot.kind {
-                // A wheel is what holds its rim and tire together.
-                Kind::Wheel => {
-                    if place.is_none() {
-                        let wheel = find_part(catalogue, "wheel").ok_or("there's no wheel")?;
-                        *place = Some(Item::new(catalogue, wheel, self.paint));
-                    }
-                    n < 2
-                }
+                Kind::Knuckle => n < 2,
                 _ => front,
             };
             if let Some(role) = Role::of(def.kind, slot.kind, n, front) {
@@ -248,9 +246,12 @@ fn problem(catalogue: &Shared, car: &Item) -> Option<String> {
             Ok(resolved) => resolved,
             Err(why) => return Some(why.0),
         };
-        [0, 1]
-            .into_iter()
+        ([0, 1].into_iter())
             .find_map(|axle| items::wheel_room(catalogue, car, axle).misfit(&build.wheels[axle]))
+            .or_else(|| {
+                let bolted = items::corner_parts(catalogue, car);
+                bolted.iter().find_map(|corner| corner.misbolt(catalogue))
+            })
     };
     set.or_else(needs)
         .or_else(|| items::drivetrain_misfit(catalogue, car))

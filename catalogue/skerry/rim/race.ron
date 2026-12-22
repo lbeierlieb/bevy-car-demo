@@ -1,0 +1,12 @@
+// The single-seater's wheels, held by one nut each.
+Rim(
+    maker: "wheels-road",
+    name: "Skerry wheel",
+    packed: (0.36, 0.36, 0.29),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 13, width: 85, et: 20, bolts: "centre-lock", bore: 68.0)),
+        (size: (diameter: 13, width: 105, et: 10, bolts: "centre-lock", bore: 68.0)),
+    ],
+)

@@ -152,13 +152,17 @@ pub struct Chassis {
     pub mass_at: f32,
     pub cg_height: f32,
     pub wheelbase: f32,
-    /// Front and rear: track (m), the factory's rims and tires, the room in the wheel
-    /// wells, and the unsprung mass of a corner without its wheel, brake and knuckle (the
-    /// hub and, at the rear, the upright; kg).
+    /// Front and rear: track on the factory's hubs and wheels (m), the factory's rims and
+    /// tires, the room in the wheel wells, and what the arms and shafts add to the unsprung
+    /// mass of a corner's wheel, brake, hub and knuckle (kg).
     pub track: [f32; 2],
     pub wheels: [Wheel; 2],
     pub room: [WheelRoom; 2],
-    pub hub: [f32; 2],
+    pub arms: [f32; 2],
+    /// How far out of its knuckle's bearing a factory wheel stands on its factory hub, front
+    /// and rear (m; `wheels::out`): `track` is with that, another rim's or hub's moves it
+    /// (`items::track`).
+    pub offset: [f32; 2],
     /// Ride frequency front and rear (Hz), and damping ratio.
     pub ride: [f32; 2],
     pub damping: f32,
@@ -198,8 +202,10 @@ pub struct Chassis {
     pub pressure: [f32; 2],
     /// Front wheels' angle at full lock (radians): the steering's own angle, a bicycle's
     /// front wheel's on the axle's middle (each wheel's is that with the Ackermann's split).
+    /// This and the Ackermann are the factory's front knuckles' (the base trim's), standing in
+    /// on a car without any (`items::steering`).
     pub max_steer: f32,
-    /// The steering's Ackermann (per cent, with standard knuckles; see
+    /// The steering's Ackermann (per cent; see
     /// `steering::wheel_steer`): 100 both front wheels' axes meet on the rear axle's line,
     /// the inside wheel of a turn steered more; 0 parallel; less than nothing the outside
     /// wheel steered more.

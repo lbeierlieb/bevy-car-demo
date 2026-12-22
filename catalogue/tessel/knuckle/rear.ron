@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in and the arms hold, and the brake's mount.
+Knuckle(
+    maker: "cars-everyday",
+    name: "Tessel rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 3.0,
+    interfaces: ["tessel.knuckle.rear"],
+    data: (
+        hub: "tessel.hub.rear",
+        caliper: "tessel.caliper.rear",
+    ),
+)

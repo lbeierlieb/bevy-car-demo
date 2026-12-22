@@ -1,0 +1,11 @@
+// The 1.6 R4's cast wheels, on its five-stud hubs.
+Rim(
+    maker: "wheels-road",
+    name: "Pipit R4 wheel",
+    packed: (0.49, 0.49, 0.22),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 18, width: 80, et: 45, bolts: "5x114.3", bore: 60.1)),
+    ],
+)

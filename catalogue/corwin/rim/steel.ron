@@ -1,0 +1,11 @@
+// A sixties car's pressed steel wheels: next to no offset.
+Rim(
+    maker: "wheels-road",
+    name: "Corwin steel wheel",
+    packed: (0.39, 0.39, 0.17),
+    data: (material: Steel),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 14, width: 60, et: 10, bolts: "5x114.3", bore: 70.6)),
+    ],
+)

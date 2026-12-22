@@ -1,0 +1,12 @@
+// The live axle's ends: what each hub turns in, on the end of the beam, and the brake's plate.
+Knuckle(
+    maker: "cars-muscle",
+    name: "Corwin axle end",
+    packed: (0.3, 0.25, 0.2),
+    mass: 10.0,
+    interfaces: ["corwin.knuckle.rear"],
+    data: (
+        hub: "corwin.hub.rear",
+        caliper: "corwin.caliper.rear",
+    ),
+)

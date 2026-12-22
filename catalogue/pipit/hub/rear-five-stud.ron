@@ -1,0 +1,15 @@
+// The 1.6 R4's: five studs on a wider circle, for its bigger wheels.
+Hub(
+    maker: "cars-hatch-small",
+    name: "Pipit rear hub, five-stud",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.0,
+    interfaces: ["pipit.hub.rear"],
+    data: (
+        bolts: "5x114.3",
+        bore: 60.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 50.0, // mm
+        splines: "pipit.splines.rear",
+    ),
+)

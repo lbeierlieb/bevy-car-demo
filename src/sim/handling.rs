@@ -603,26 +603,19 @@ pub(super) fn cornering_heat_with(
 fn tires_are_sized_for_their_cars() {
     // A heavier hatch runs its tires hotter at the same share of its grip, wider ones less.
     use crate::catalogue::tire;
-    let catalogue = crate::catalogue::builtin_changed(|c| {
+    let catalogue = crate::catalogue::changed(&crate::catalogue::with_every_variant(), |c| {
         c.chassis[crate::catalogue::car("Vireo")].mass += 450.0
     });
     let hottest = |wide: bool| {
         let factory = CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut build = factory.build.clone().on_compound(tire("street"));
         if wide {
-            let wheel = crate::wheels::Wheel {
-                rim: crate::wheels::Rim {
-                    diameter: 17,
-                    width: 75,
-                },
-                tire: crate::wheels::TireSize {
-                    width: 235,
-                    aspect: 40,
-                    rim: 17,
-                },
-                compound: tire("street"),
+            let size = crate::wheels::TireSize {
+                width: 235,
+                aspect: 40,
+                rim: 17,
             };
-            build.wheels = [wheel; 2];
+            build.wheels = [crate::wheels::Wheel::plain(17, 75, size, tire("street")); 2];
         }
         let setup = CarSetup::new(build, factory.engine.parts, factory.engine.build);
         let [front, rear] = cornering_heat(setup, 40.0, 0.7, 60.0);
@@ -1514,22 +1507,48 @@ fn the_live_axle_replays_to_the_bit() {
     crate::snapshot::assert_drives_on(&car, &flat);
 }
 
-/// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
+/// The stock car `trim` on its own front knuckles (`knuckle.standard`), or on a pair modified
+/// as the Harlow 5.0 Drift's are (`knuckle.modified`: half as much lock again, no Ackermann,
+/// half a kilo more; other cars' made for the test).
 pub(super) fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
-    use crate::items::{Item, Kind};
-    let catalogue = crate::catalogue::builtin();
-    let def = crate::items::by_id(&catalogue, knuckle).expect("a knuckle");
-    let trim = (catalogue.trims.iter())
-        .find(|t| t.id == trim)
-        .expect("a trim");
-    let mut car = trim.car.clone();
-    let slots = car.def(&catalogue).slots.clone();
-    for (slot, item) in slots.iter().zip(&mut car.slots) {
-        if slot.kind == Kind::Knuckle {
-            *item = Some(Item::new(&catalogue, def, 0));
+    knuckles_and(trim, knuckle, &|_| {})
+}
+
+/// `with_knuckles`, its build changed by `change`.
+fn knuckles_and(
+    trim: &str,
+    knuckle: &str,
+    change: &dyn Fn(&mut crate::chassis::CarBuild),
+) -> CarSetup {
+    use crate::items::Does;
+    let mut catalogue = crate::catalogue::builtin();
+    let mut car = crate::catalogue::trim(&catalogue, trim).car.clone();
+    let front = {
+        let corners = crate::items::corner_parts(&catalogue, &car);
+        corners[0].knuckle.expect("a knuckle").def
+    };
+    let modified = match knuckle {
+        "knuckle.standard" => front,
+        _ => crate::items::by_id(&catalogue, "harlow.knuckle.front-modified")
+            .filter(|_| trim.starts_with("harlow"))
+            .unwrap_or_else(|| {
+                catalogue = crate::catalogue::changed(&catalogue, |catalogue| {
+                    let made = &mut catalogue.defs[front];
+                    made.mass += 0.5;
+                    if let Does::Knuckle(Some(steers)) = &mut made.does {
+                        (steers.lock, steers.ackermann) = (1.5 * steers.lock, 0.0);
+                    }
+                });
+                front
+            }),
+    };
+    for knuckle in car.slots.iter_mut().flatten() {
+        if knuckle.def == front {
+            knuckle.def = modified;
         }
     }
-    let (build, parts) = car.resolve(&catalogue).expect("a car");
+    let (mut build, parts) = car.resolve(&catalogue).expect("a car");
+    change(&mut build);
     let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
     CarSetup::with_car(build, parts, engine, car)
 }
@@ -2200,23 +2219,7 @@ fn balance_by_speed() {
 
 /// The Harlow 5.0 with modified knuckles, its build changed by `change`.
 fn drift_variant(change: &dyn Fn(&mut crate::chassis::CarBuild)) -> CarSetup {
-    use crate::items::{Item, Kind};
-    let catalogue = crate::catalogue::builtin();
-    let def = crate::items::by_id(&catalogue, "knuckle.modified").expect("a knuckle");
-    let trim = (catalogue.trims.iter())
-        .find(|t| t.id == "harlow.5-0")
-        .expect("a trim");
-    let mut car = trim.car.clone();
-    let slots = car.def(&catalogue).slots.clone();
-    for (slot, item) in slots.iter().zip(&mut car.slots) {
-        if slot.kind == Kind::Knuckle {
-            *item = Some(Item::new(&catalogue, def, 0));
-        }
-    }
-    let (mut build, parts) = car.resolve(&catalogue).expect("a car");
-    change(&mut build);
-    let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
-    CarSetup::with_car(build, parts, engine, car)
+    knuckles_and("harlow.5-0", "knuckle.modified", change)
 }
 
 /// Compares drift setups of the Harlow 5.0 on modified knuckles: tires, camber, toe and

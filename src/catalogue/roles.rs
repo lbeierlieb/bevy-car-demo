@@ -30,17 +30,19 @@ pub enum Role {
     DriverSeat,
     PassengerSeat,
     RearBench,
-    /// A chassis has places for wheels, a trim says their rims and tires.
-    FrontWheels,
-    RearWheels,
+    /// The corners' uprights: the steered ones, and what holds the rear hubs.
+    FrontKnuckles,
+    RearKnuckles,
+    /// In the knuckles.
+    FrontHubs,
+    RearHubs,
+    /// Of the wheels on the hubs.
     FrontRims,
     FrontTires,
     RearRims,
     RearTires,
     FrontBrakes,
     RearBrakes,
-    /// The steered corners'.
-    Knuckles,
     FrontSprings,
     RearSprings,
     FrontDampers,
@@ -143,23 +145,16 @@ const REST: [Role; 29] = [
     CamberPlates,
     InstrumentCluster,
 ];
-/// An axle's corners' places (the rear one's without knuckles).
-const FRONT_CORNER: [Role; 5] = [
-    FrontWheels,
-    FrontBrakes,
-    Knuckles,
-    FrontSprings,
-    FrontDampers,
-];
-const REAR_CORNER: [Role; 4] = [RearWheels, RearBrakes, RearSprings, RearDampers];
+/// An axle's corners' places.
+const FRONT_CORNER: [Role; 4] = [FrontKnuckles, FrontBrakes, FrontSprings, FrontDampers];
+const REAR_CORNER: [Role; 4] = [RearKnuckles, RearBrakes, RearSprings, RearDampers];
 
 /// What the simulation needs a place for on every shell (`items::corner_parts` counts them).
-pub const EVERY_SHELL: [Role; 13] = [
-    FrontWheels,
-    RearWheels,
+pub const EVERY_SHELL: [Role; 12] = [
+    FrontKnuckles,
+    RearKnuckles,
     FrontBrakes,
     RearBrakes,
-    Knuckles,
     FrontSprings,
     RearSprings,
     FrontDampers,
@@ -220,9 +215,7 @@ impl Role {
     /// Which shops work on it.
     pub fn trades(self) -> Trades {
         match self {
-            FrontWheels | RearWheels | FrontRims | FrontTires | RearRims | RearTires => {
-                Trades::TIRE
-            }
+            FrontRims | FrontTires | RearRims | RearTires => Trades::TIRE,
             // Whole engines are engine shops' work too.
             EngineMounts => Trades::WORKSHOP | Trades::ENGINE,
             // Welded.
@@ -264,16 +257,20 @@ impl Role {
             DriverSeat => (Kind::Seat(Seat::Front), &["Driver's seat"], true),
             PassengerSeat => (Kind::Seat(Seat::Front), &["Passenger seat"], false),
             RearBench => (Kind::Seat(Seat::RearBench), &["Rear bench"], false),
-            FrontWheels => (
-                Kind::Wheel,
-                &["Wheel, front left", "Wheel, front right"],
+            FrontKnuckles => (
+                Kind::Knuckle,
+                &[
+                    "Steering knuckle, front left",
+                    "Steering knuckle, front right",
+                ],
                 true,
             ),
-            RearWheels => (
-                Kind::Wheel,
-                &["Wheel, rear left", "Wheel, rear right"],
+            RearKnuckles => (
+                Kind::Knuckle,
+                &["Hub carrier, rear left", "Hub carrier, rear right"],
                 true,
             ),
+            FrontHubs | RearHubs => (Kind::Hub, &["Hub"], true),
             FrontRims | RearRims => (Kind::Rim, &["Rim"], true),
             FrontTires | RearTires => (Kind::Tire, &["Tire"], true),
             FrontBrakes => (
@@ -284,14 +281,6 @@ impl Role {
             RearBrakes => (
                 Kind::Brake,
                 &["Brake, rear left", "Brake, rear right"],
-                true,
-            ),
-            Knuckles => (
-                Kind::Knuckle,
-                &[
-                    "Steering knuckle, front left",
-                    "Steering knuckle, front right",
-                ],
                 true,
             ),
             FrontSprings => (
@@ -367,12 +356,14 @@ impl Role {
     }
 
     /// The role of the `n`th slot of `kind` on a part of the kind `on`, `front` saying which
-    /// axle's wheel it is (a rim's, a tire's); none: the engine's, or a wheel's own (its rim
-    /// and tire have theirs).
+    /// axle's corner it's at (a hub's, a rim's, a tire's); none: the engine's, or a wheel's own
+    /// (its rim and tire have theirs).
     pub fn of(on: Kind, kind: Kind, n: usize, front: bool) -> Option<Role> {
         let axle = |front: Role, rear: Role, n: usize| Some([front, rear][(n / 2).min(1)]);
         match kind {
             Kind::Wheel => None,
+            Kind::Knuckle => axle(FrontKnuckles, RearKnuckles, n),
+            Kind::Hub => Some(if front { FrontHubs } else { RearHubs }),
             Kind::Rim => Some(if front { FrontRims } else { RearRims }),
             Kind::Tire => Some(if front { FrontTires } else { RearTires }),
             Kind::Brake => axle(FrontBrakes, RearBrakes, n),
@@ -391,14 +382,7 @@ impl Role {
             }),
             // The rest have a role each.
             _ => (BODY.iter().chain(&REST))
-                .chain(&[
-                    Knuckles,
-                    FrontLip,
-                    EngineMounts,
-                    Clutch,
-                    FinalDrive,
-                    CentreCoupling,
-                ])
+                .chain(&[FrontLip, EngineMounts, Clutch, FinalDrive, CentreCoupling])
                 .copied()
                 .find(|role| role.kind() == kind),
         }

@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-formula",
+    name: "Skerry front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["skerry.hub.front"],
+    data: (
+        bolts: "centre-lock",
+        bore: 68.0, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 45.0, // mm
+        splines: "skerry.splines.front",
+    ),
+)

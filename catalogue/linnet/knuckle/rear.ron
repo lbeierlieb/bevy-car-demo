@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in and the arms hold, and the brake's mount.
+Knuckle(
+    maker: "cars-roadster-small",
+    name: "Linnet rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 6.5,
+    interfaces: ["linnet.knuckle.rear"],
+    data: (
+        hub: "linnet.hub.rear",
+        caliper: "linnet.caliper.rear",
+    ),
+)

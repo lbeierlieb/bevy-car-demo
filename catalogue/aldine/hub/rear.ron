@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the rear hub carrier on its bearing.
+Hub(
+    maker: "cars-everyday",
+    name: "Aldine rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["aldine.hub.rear"],
+    data: (
+        bolts: "5x114.3",
+        bore: 64.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 54.0, // mm
+        splines: "aldine.splines.rear",
+    ),
+)

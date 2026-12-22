@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-roadster-v10",
+    name: "Merrow front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 5.0,
+    interfaces: ["merrow.hub.front"],
+    data: (
+        bolts: "6x114.3",
+        bore: 71.5, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 60.0, // mm
+        splines: "merrow.splines.front",
+    ),
+)

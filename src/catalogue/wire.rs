@@ -2,15 +2,17 @@
 //! checks that it holds together (every place it refers to is in it, every list that must
 //! have something does), so a car built from it can't index out of it.
 
-use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, Suspension, TireCompound};
+use super::{
+    Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, Suspension, TireCompound, WheelDesign,
+};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
 use crate::items::{
-    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
-    Trades, Trim, Variant, Wear,
+    Aero, Assembly, Does, Gadget, Horn, Hub, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
+    Steers, Trades, Trim, Variant, Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
@@ -29,7 +31,7 @@ use crate::physics::engine::parts::{
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
-use crate::wheels::WheelRoom;
+use crate::wheels::{Material, WheelRoom};
 
 /// A share (0 to 1; anything past is the nearest end).
 fn share(r: &mut Reader) -> Option<f32> {
@@ -160,6 +162,8 @@ fields!(Compound {
 });
 listed!(MakerKind, MakerKind::ALL);
 fields!(Maker { id as LongText, name as LongText, kinds, price_level, origin });
+listed!(Material, Material::ALL);
+fields!(WheelDesign { id as LongText, name as LongText, material });
 fields!(TireCompound { id as LongText, name as LongText, about as LongText, rubber });
 fields!(Chassis {
     name as LongText,
@@ -172,7 +176,8 @@ fields!(Chassis {
     track,
     wheels,
     room,
-    hub,
+    arms,
+    offset,
     ride,
     damping,
     bars,
@@ -535,6 +540,7 @@ tagged!(Kind {
     28 => EngineMounts,
     29 => Flares,
     30 => Knuckle,
+    37 => Hub,
     31 => Gadget(gadget),
     32 => Horn,
     33 => Deadening,
@@ -547,7 +553,7 @@ tagged!(Does {
     0 => Chassis(c),
     1 => Nothing,
     2 => Wheel,
-    3 => Rim,
+    3 => Rim(d),
     4 => Tire(c),
     5 => Brake(brake),
     6 => Spring(k),
@@ -572,7 +578,8 @@ tagged!(Does {
     27 => FrontSubframe { linkage, wider: track_wider },
     28 => EngineMounts { family },
     29 => Arch { wider: arch },
-    30 => Knuckle { lock: knuckle_lock, ackermann: knuckle_ackermann },
+    30 => Knuckle(steers),
+    36 => Hub(hub),
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
@@ -648,16 +655,10 @@ fn arch(r: &mut Reader) -> Option<u16> {
     Some(r.get::<u16>()?.min(200))
 }
 
-/// A knuckle's steering lock: half to twice the chassis'.
-fn knuckle_lock(r: &mut Reader) -> Option<f32> {
-    Some(r.get::<f32>()?.clamp(0.5, 2.0))
-}
-
-/// A knuckle's factor on the chassis' Ackermann: reversing it at most as far as it goes.
-fn knuckle_ackermann(r: &mut Reader) -> Option<f32> {
-    let factor = r.get::<f32>()?;
-    factor.is_finite().then_some(factor.clamp(-1.0, 2.0))
-}
+fields!(Steers { lock, ackermann } check |made| {
+    (0.1..=1.2).contains(&made.lock) && (-100.0..=150.0).contains(&made.ackermann)
+});
+fields!(Hub { bolts, bore, face } check |hub| (0.0..=0.2).contains(&hub.face));
 
 fields!(Differential {
     coupling,
@@ -822,6 +823,7 @@ impl Wire for Catalogue {
         self.suspensions.put(out);
         self.paints.put(out);
         self.compounds.put(out);
+        self.designs.put(out);
         self.families.put(out);
         self.slots.put(out);
         self.start.put(out);
@@ -839,6 +841,7 @@ impl Wire for Catalogue {
             suspensions: r.get()?,
             paints: r.get()?,
             compounds: r.get()?,
+            designs: r.get()?,
             families: r.get()?,
             slots: r.get()?,
             start: r.get()?,
@@ -870,7 +873,9 @@ impl Catalogue {
     /// Whether every place it refers to is in it, and the lists cars need have something.
     pub fn holds_together(&self) -> bool {
         let wheels = |wheels: &[crate::wheels::Wheel; 2]| {
-            (wheels.iter()).all(|wheel| wheel.compound < self.compounds.len())
+            (wheels.iter()).all(|wheel| {
+                wheel.compound < self.compounds.len() && wheel.design < self.designs.len()
+            })
         };
         let chassis = |chassis: &Chassis| {
             chassis.gearbox < self.gearboxes.len()
@@ -902,6 +907,7 @@ impl Catalogue {
         let does = |def: &PartDef| match def.does {
             Does::Chassis(c) => c < self.chassis.len(),
             Does::Tire(c) => c < self.compounds.len(),
+            Does::Rim(d) => d < self.designs.len(),
             Does::Spring(k) | Does::Damper(k) => k < self.suspensions.len(),
             Does::Gearbox(g) => g < self.gearboxes.len(),
             Does::Clutch(k) => k < self.clutches.len(),
@@ -930,7 +936,7 @@ impl Catalogue {
                 (def.variants.iter()).all(|made| matches!(made.size, Size::Bar(_)))
                     && !def.variants.is_empty()
             }
-            Does::Rim => def.rims().count() == def.variants.len() && !def.variants.is_empty(),
+            Does::Rim(_) => def.rims().count() == def.variants.len() && !def.variants.is_empty(),
             _ => def.variants.is_empty(),
         };
         let def = |def: &PartDef| {

@@ -1,0 +1,12 @@
+// The roadster's cast wheels, two inches wider behind.
+Rim(
+    maker: "wheels-road",
+    name: "Merrow wheel",
+    packed: (0.46, 0.46, 0.31),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 17, width: 95, et: 35, bolts: "6x114.3", bore: 71.5)),
+        (size: (diameter: 17, width: 115, et: 25, bolts: "6x114.3", bore: 71.5)),
+    ],
+)

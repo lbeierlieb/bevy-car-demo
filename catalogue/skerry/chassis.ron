@@ -28,13 +28,13 @@ Chassis(
 
         // Front and rear: what the corners stand on, the room in the arches (the largest
         // tire, m across and mm wide, and the smallest rim, inches), and what a corner
-        // weighs without its wheel, brake and knuckle.
+        // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.75, // m
             track: (1.56, 1.5), // m
             wheels: (
-                (rim: ("rim.alloy", "13×8.5"), tire: ("tire.race", "235/40 R13")),
-                (rim: ("rim.alloy", "13×10.5"), tire: ("tire.race", "295/45 R13")),
+                (rim: ("skerry.rim.race", "13×8.5 ET20 centre lock"), tire: ("tire.race", "235/40 R13")),
+                (rim: ("skerry.rim.race", "13×10.5 ET10 centre lock"), tire: ("tire.race", "295/45 R13")),
             ),
             // Open wheels: only the suspension and the bodywork beside them limit their
             // size.
@@ -42,8 +42,8 @@ Chassis(
                 (diameter: 0.6, width: 285, min_rim: 13),
                 (diameter: 0.66, width: 345, min_rim: 13),
             ),
-            // Without the brakes.
-            hub: (6.0, 11.0), // kg a corner
+            // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
+            arms: (2.5, 2.5), // kg a corner
             pressure: (1.4, 1.4), // bar, cold
         ),
 
@@ -73,10 +73,6 @@ Chassis(
         ),
 
         steering: (
-            max_steer: 0.38, // radians
-            // Next to none, as a single-seater's: it turns no tight corners, and at speed
-            // both fronts slip alike.
-            ackermann: 10.0, // per cent
             wheel_range: 240.0, // degrees, lock to lock
         ),
 
@@ -144,12 +140,11 @@ Chassis(
             Diffuser: (mount: "skerry.diffuser"),
             DriverSeat: (),
             // The corners: rod ends, no bushings.
-            FrontWheels: (),
             FrontBrakes: (mount: "skerry.hub"),
-            Knuckles: (),
+            FrontKnuckles: (mount: "skerry.knuckle.front"),
             FrontSprings: (mount: "skerry.spring"),
             FrontDampers: (mount: "skerry.damper"),
-            RearWheels: (),
+            RearKnuckles: (mount: "skerry.knuckle.rear"),
             RearBrakes: (mount: "skerry.hub"),
             RearSprings: (mount: "skerry.spring"),
             RearDampers: (mount: "skerry.damper"),

@@ -202,6 +202,7 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::Damper
         | Kind::AntiRollBar
         | Kind::Knuckle
+        | Kind::Hub
         | Kind::Bushings
         | Kind::Plates
         | Kind::FrontSubframe
@@ -278,7 +279,8 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::FrontSubframe => "Front subframes",
         Kind::EngineMounts => "Engine mounts",
         Kind::Flares => "Rear flares",
-        Kind::Knuckle => "Steering knuckles",
+        Kind::Knuckle => "Knuckles and hub carriers",
+        Kind::Hub => "Hubs",
         Kind::Gadget(_) => "Sensors, gauges, laptop",
         Kind::Horn => "Horns",
         Kind::Deadening => "Sound deadening",

@@ -205,7 +205,7 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
 pub fn name(catalogue: &Catalogue, item: &Item) -> String {
     let def = item.def(catalogue);
     match def.does {
-        crate::items::Does::Rim | crate::items::Does::Tire(_) => {
+        crate::items::Does::Rim(_) | crate::items::Does::Tire(_) => {
             match def.variants.get(item.variant) {
                 Some(variant) => format!("{} {}", def.name, variant.name),
                 None => def.name.clone(),
@@ -248,7 +248,7 @@ mod tests {
     fn what_a_player_owns_goes_over_the_wire() {
         let catalogue = builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
-        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
+        let wheel = car.find(&catalogue, Kind::Wheel).unwrap().clone();
         let view = OwnedView {
             money: 123_456,
             cars: vec![ParkedView {
@@ -285,7 +285,7 @@ mod tests {
         use crate::shops::{Shop, ShopKind};
         let catalogue = builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
-        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
+        let wheel = car.find(&catalogue, Kind::Wheel).unwrap().clone();
         let shop = |kind, name: &str| Shop {
             kind,
             name: name.into(),

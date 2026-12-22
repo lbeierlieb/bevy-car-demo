@@ -18,7 +18,7 @@ use crate::chassis::{
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
-use crate::wheels::{Rim, TireSize, Wheel};
+use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
 /// simulated).
@@ -256,9 +256,12 @@ pub enum Kind {
     EngineMounts,
     /// Flares welded onto the rear quarters: room in the rear arches for wider wheels.
     Flares,
-    /// A front corner's steering knuckle (the upright the hub turns in and the brake's
-    /// caliper bolts to): its steering arm sets how far the wheel turns.
+    /// A corner's upright, made for its chassis (the hub turns in it, the brake's caliper bolts
+    /// to it): a front one is a steering knuckle, whose steering arm sets how far the wheel
+    /// turns; a rear one, called a hub carrier, doesn't steer.
     Knuckle,
+    /// A hub in a knuckle: the wheel bolts to it, the drive shaft goes into it.
+    Hub,
     /// An instrument or electronics in the car (see `Gadget`).
     Gadget(Gadget),
     /// The horn (every road car has a slot for one: see `Horn`).
@@ -288,8 +291,9 @@ pub enum Does {
     Body(Aero),
     /// A wheel: holds a rim and a tire.
     Wheel,
-    /// A rim, in the sizes its variants are.
-    Rim,
+    /// A rim of the catalogue's design (by its place in `designs`), in the fitments its
+    /// variants are.
+    Rim(usize),
     /// A tire of the catalogue's compound (by its place), in the sizes its variants are.
     Tire(usize),
     Brake(crate::physics::brakes::Brake),
@@ -380,14 +384,11 @@ pub enum Does {
     Arch {
         wider: u16,
     },
-    /// A steering knuckle: the chassis' steering lock times `lock` (a shorter steering
-    /// arm turns the wheel further for the same rack travel), and its Ackermann times
-    /// `ackermann` (the steering arm's angle). Both front corners take the same kind
-    /// (`knuckle_misfit`).
-    Knuckle {
-        lock: f32,
-        ackermann: f32,
-    },
+    /// A corner's upright, and how it steers (none: a rear hub carrier). Both front corners
+    /// take the same kind (`knuckle_misfit`).
+    Knuckle(Option<Steers>),
+    /// A hub.
+    Hub(Hub),
     /// A horn of its kind.
     Horn(Horn),
     /// Sound deadening, as much of the shell's full lining as it is (a share: 1 the full
@@ -404,6 +405,27 @@ pub enum Does {
     Cluster(crate::cluster::Cluster),
 }
 
+/// How a front knuckle steers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steers {
+    /// The steering's own angle at full lock (radians; `CarSetup::max_steer`): a shorter
+    /// steering arm turns the wheel further for the same rack travel.
+    pub lock: f32,
+    /// The Ackermann (per cent; `Chassis::ackermann`): the steering arm's angle.
+    pub ackermann: f32,
+}
+
+/// What a wheel bolts to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hub {
+    pub bolts: Bolts,
+    /// The diameter of its centre, which the wheel's bore goes over (tenths of a mm).
+    pub bore: u16,
+    /// How far its face, where the wheel sits, is out of the middle of its bearing in the
+    /// knuckle (m).
+    pub face: f32,
+}
+
 /// The factor on the chassis' compliance a car's bushings give (1 without any: what's
 /// missing keeps the factory's figures).
 pub fn bushing_give(catalogue: &Catalogue, car: &Item) -> f32 {
@@ -416,32 +438,26 @@ pub fn bushing_give(catalogue: &Catalogue, car: &Item) -> f32 {
     }
 }
 
-/// The factors on the chassis' steering lock and Ackermann a car's knuckles give (the left
-/// one counts; 1 without any).
-pub fn knuckle_steering(catalogue: &Catalogue, car: &Item) -> (f32, f32) {
-    match car.fitted(catalogue, Kind::Knuckle).next() {
-        Some(knuckle) => match knuckle.def(catalogue).does {
-            Does::Knuckle { lock, ackermann } => (lock, ackermann),
-            _ => (1.0, 1.0),
-        },
-        None => (1.0, 1.0),
+/// How `car`'s front knuckles steer (the left one's; none without any: what's missing keeps the
+/// factory's figures).
+pub fn steering(catalogue: &Catalogue, car: &Item) -> Option<Steers> {
+    let corners = corner_parts(catalogue, car);
+    let knuckle = corners[..2].iter().find_map(|corner| corner.knuckle)?;
+    match knuckle.def(catalogue).does {
+        Does::Knuckle(steers) => steers,
+        _ => None,
     }
-}
-
-/// What a front knuckle of `car` weighs (kg; the left one's, 0 without).
-pub fn knuckle_mass(catalogue: &Catalogue, car: &Item) -> f32 {
-    car.fitted(catalogue, Kind::Knuckle)
-        .next()
-        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass)
 }
 
 /// The parts at one of a car's corners (see `corner_parts`), each if fitted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CornerParts<'a> {
+    /// The upright, the hub in it, and the wheel on that: without one, those on it aren't
+    /// there either.
+    pub knuckle: Option<&'a Item>,
+    pub hub: Option<&'a Item>,
     pub wheel: Option<&'a Item>,
     pub brake: Option<&'a Item>,
-    /// A front corner's steering knuckle (none at the rear: nothing to fit there).
-    pub knuckle: Option<&'a Item>,
     pub spring: Option<&'a Item>,
     pub damper: Option<&'a Item>,
 }
@@ -453,21 +469,17 @@ pub enum Rolls {
     Tire,
     /// A bare rim (of this size): hard and slippery.
     Rim(Rim),
-    /// Nothing touches the ground there: no wheel, a wheel without its rim, or a front
-    /// wheel without the knuckle it turns in.
+    /// Nothing touches the ground there: no wheel (or no hub or knuckle to have one on), or a
+    /// wheel without its rim.
     Nothing,
 }
 
 impl CornerParts<'_> {
-    /// What the corner's wheel rolls on (`front`: a steered corner, whose wheel hangs on
-    /// its knuckle).
-    pub fn rolls(&self, catalogue: &Catalogue, front: bool) -> Rolls {
+    /// What the corner's wheel rolls on.
+    pub fn rolls(&self, catalogue: &Catalogue) -> Rolls {
         let Some(wheel) = self.wheel else {
             return Rolls::Nothing;
         };
-        if front && self.knuckle.is_none() {
-            return Rolls::Nothing;
-        }
         let rim = wheel.fitted(catalogue, Kind::Rim).next();
         let Some(rim) = rim.and_then(|rim| rim.rim(catalogue)) else {
             return Rolls::Nothing;
@@ -488,24 +500,50 @@ impl CornerParts<'_> {
             (wheel.fitted(catalogue, Kind::Tire).next()).and_then(|tire| tire.tire(catalogue));
         (rim, tire)
     }
+
+    /// What the upright and the hub weigh (kg), those that are there.
+    pub fn hub_mass(&self, catalogue: &Catalogue) -> f32 {
+        let mass = |part: Option<&Item>| part.map_or(0.0, |part| part.def(catalogue).mass);
+        mass(self.knuckle) + mass(self.hub)
+    }
+
+    /// The hub's figures.
+    pub fn hub_of(&self, catalogue: &Catalogue) -> Option<Hub> {
+        match self.hub?.def(catalogue).does {
+            Does::Hub(hub) => Some(hub),
+            _ => None,
+        }
+    }
+
+    /// How far the wheel's middle stands out of the knuckle's bearing (m; `wheels::out`), with
+    /// a hub and a rim.
+    pub fn out(&self, catalogue: &Catalogue) -> Option<f32> {
+        let (hub, (rim, _)) = (self.hub_of(catalogue)?, self.rim_and_tire(catalogue));
+        Some(crate::wheels::out(hub.face, &rim?))
+    }
+
+    /// Why the rim doesn't bolt to the hub, if it doesn't.
+    pub fn misbolt(&self, catalogue: &Catalogue) -> Option<String> {
+        let (hub, (rim, _)) = (self.hub_of(catalogue)?, self.rim_and_tire(catalogue));
+        rim?.misbolt(hub.bolts, hub.bore)
+    }
 }
 
 /// The parts at each of `car`'s (a car's tree) corners, in `CORNERS`' order: the shell's
-/// wheel, brake, knuckle, spring and damper slots, the `n`th slot of each kind at corner
-/// `n` (knuckles only at the front), fitted or not.
+/// knuckle, brake, spring and damper slots, the `n`th slot of each kind at corner `n`, fitted or
+/// not, and the hub and the wheel on each knuckle.
 pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts<'a>; 4] {
     let mut corners = [CornerParts::default(); 4];
-    let mut counts = [0usize; 5];
+    let mut counts = [0usize; 4];
     let Some(def) = catalogue.defs.get(car.def) else {
         return corners;
     };
     for (slot, item) in def.slots.iter().zip(&car.slots) {
         let kind = match slot.kind {
-            Kind::Wheel => 0,
+            Kind::Knuckle => 0,
             Kind::Brake => 1,
-            Kind::Knuckle => 2,
-            Kind::Spring => 3,
-            Kind::Damper => 4,
+            Kind::Spring => 2,
+            Kind::Damper => 3,
             _ => continue,
         };
         let n = counts[kind];
@@ -514,15 +552,45 @@ pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts
             continue;
         };
         let place = match kind {
-            0 => &mut corner.wheel,
+            0 => &mut corner.knuckle,
             1 => &mut corner.brake,
-            2 => &mut corner.knuckle,
-            3 => &mut corner.spring,
+            2 => &mut corner.spring,
             _ => &mut corner.damper,
         };
         *place = item.as_ref();
     }
+    for corner in &mut corners {
+        corner.hub = (corner.knuckle).and_then(|on| on.fitted(catalogue, Kind::Hub).next());
+        corner.wheel = (corner.hub).and_then(|on| on.fitted(catalogue, Kind::Wheel).next());
+    }
     corners
+}
+
+/// Which of a car's corners (`CORNERS`) the slot at `path` in `car` (a car's tree) is at, if it's
+/// at one: its knuckle's, brake's, spring's or damper's slot on the shell, or one below.
+pub fn corner_of(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<usize> {
+    let slots = &car.def(catalogue).slots;
+    let top = usize::from(*path.first()?);
+    let kind = slots.get(top)?.kind;
+    let corner = matches!(
+        kind,
+        Kind::Knuckle | Kind::Brake | Kind::Spring | Kind::Damper
+    );
+    (corner && car.def(catalogue).kind == Kind::Chassis)
+        .then(|| slots[..top].iter().filter(|slot| slot.kind == kind).count())
+}
+
+/// What the slot at `path` in `car` (a car's tree, or a loose part's) is called: with its corner
+/// where the part it's on is alike at every one ("Wheel, front left").
+pub fn slot_name(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<String> {
+    let (&last, rest) = path.split_last()?;
+    let holder = crate::fitting::item_at(car, rest)?;
+    let slot = holder.def(catalogue).slots.get(usize::from(last))?;
+    let corner = corner_of(catalogue, car, path).filter(|_| !rest.is_empty());
+    Some(match corner.and_then(|n| CORNERS.get(n)) {
+        Some(corner) => format!("{}, {corner}", slot.name),
+        None => slot.name.clone(),
+    })
 }
 
 /// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
@@ -534,11 +602,9 @@ pub fn bar_of<'a>(catalogue: &'a Catalogue, car: &'a Item, axle: usize) -> Optio
 /// Why a car's front knuckles don't go together, if they don't: both must be the same
 /// kind, or the wheels would turn by different angles.
 pub fn knuckle_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
-    let mut knuckles = car.fitted(catalogue, Kind::Knuckle).map(|item| item.def);
-    let first = knuckles.next()?;
-    knuckles
-        .any(|def| def != first)
-        .then(|| "Both front steering knuckles must be the same kind".into())
+    let corners = corner_parts(catalogue, car);
+    let [left, right] = [corners[0], corners[1]].map(|corner| corner.knuckle.map(|item| item.def));
+    (left? != right?).then(|| "Both front steering knuckles must be the same kind".into())
 }
 
 /// What a body part does to the air flowing round the car (see `CarSetup::aero`). The
@@ -803,7 +869,7 @@ impl Size {
     pub fn label(&self) -> String {
         match self {
             Size::Tire(size) => size.label(),
-            Size::Rim(size) => size.label(),
+            Size::Rim(size) => size.fitment(),
             Size::Bar(diameter) => format!("{diameter} mm"),
         }
     }
@@ -1089,8 +1155,12 @@ impl Item {
                 let Does::Tire(compound) = tire.def(catalogue).does else {
                     return Err(Unfit("not a tire".into()));
                 };
+                let Does::Rim(design) = rim.def(catalogue).does else {
+                    return Err(Unfit("not a rim".into()));
+                };
                 build.wheels[axle] = Wheel {
                     rim: (rim.rim(catalogue)).ok_or(Unfit("no such rim".into()))?,
+                    design,
                     tire: (tire.tire(catalogue)).ok_or(Unfit("no such tire".into()))?,
                     compound,
                 };
@@ -1809,8 +1879,10 @@ pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::whee
         .map(|(_, item)| wider(item.as_ref()))
         .collect();
     room.width += arches.into_iter().min().unwrap_or(0);
-    // A wider track moves the wheel out by half of what it adds: as much less width fits.
-    let out = (track_wider(catalogue, car)[axle.min(1)] * 1000.0).round();
+    // A wider track moves the wheel out by half of what it adds: as much less width fits. So
+    // does a rim with less offset.
+    let further = 2.0 * wheels_out(catalogue, car)[axle.min(1)].max(0.0);
+    let out = ((track_wider(catalogue, car)[axle.min(1)] + further) * 1000.0).round();
     room.width = (f32::from(room.width) - out).max(0.0) as u16;
     room
 }
@@ -1829,14 +1901,36 @@ pub fn track_wider(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
     ]
 }
 
-/// The track of `car` (a car's tree), front and rear (m): its chassis', wider by what its
-/// subframes add (`track_wider`).
-pub fn track(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+/// How much further out of the knuckles than on the factory's hubs and rims `car`'s (a car's
+/// tree) wheels stand, front and rear (m a side): by the hub's face and the rim's offset (an
+/// axle's first corner that has both; none with neither).
+pub fn wheels_out(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return [0.0; 2];
+    };
+    let corners = corner_parts(catalogue, car);
+    std::array::from_fn(|axle| {
+        let out = (corners[2 * axle..2 * axle + 2].iter()).find_map(|corner| corner.out(catalogue));
+        out.map_or(0.0, |out| out - catalogue.chassis[c].offset[axle])
+    })
+}
+
+/// How far apart the arms of `car` (a car's tree) hold an axle's uprights, front and rear (m), as
+/// the track its factory wheels have on them: its chassis', wider by what its subframes add
+/// (`track_wider`).
+pub fn arms_track(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
     let Does::Chassis(c) = car.def(catalogue).does else {
         return [0.0; 2];
     };
     let (made, wider) = (catalogue.chassis[c].track, track_wider(catalogue, car));
     [made[0] + wider[0], made[1] + wider[1]]
+}
+
+/// The track of `car` (a car's tree), front and rear (m), between its wheels' middles: its arms'
+/// (`arms_track`), and as much further as its wheels stand out on its hubs (`wheels_out`).
+pub fn track(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let (arms, out) = (arms_track(catalogue, car), wheels_out(catalogue, car));
+    [arms[0] + 2.0 * out[0], arms[1] + 2.0 * out[1]]
 }
 
 /// The linkages `car`'s (a car's tree) subframes give its axles, front and rear: an
@@ -2132,6 +2226,7 @@ fn assemble_into(
         parts,
         block: catalogue.defs.iter().find(|def| def.does == block),
         counts: Vec::new(),
+        corner: 0,
         kept: Vec::new(),
     };
     settle.walk(&mut car, rear, fresh)?;
@@ -2148,8 +2243,10 @@ struct Settle<'a> {
     parts: &'a Parts,
     /// The definition of the engine's block (what its pistons are made for).
     block: Option<&'a PartDef>,
-    /// How many slots of each kind were settled so far (the `n`th wheel is at corner `n`).
+    /// How many slots of each kind were settled so far (the `n`th knuckle is at corner `n`).
     counts: Vec<(Kind, usize)>,
+    /// The corner of the knuckle being settled.
+    corner: usize,
     /// The differential and centre coupling of the gearbox coming out, for a new one.
     kept: Vec<(Kind, usize)>,
 }
@@ -2173,7 +2270,7 @@ impl Settle<'_> {
         let (build, parts) = (self.build, self.parts);
         Some(match kind {
             Kind::Wheel => Does::Wheel,
-            Kind::Rim => Does::Rim,
+            Kind::Rim => Does::Rim(build.wheels[self.wheel()].design),
             Kind::Tire => Does::Tire(build.wheels[self.wheel()].compound),
             Kind::Spring => Does::Spring(build.suspension),
             Kind::Damper => Does::Damper(build.suspension),
@@ -2206,12 +2303,9 @@ impl Settle<'_> {
         })
     }
 
-    /// The axle of the wheel being settled (the last one counted).
+    /// The axle of the wheel being settled.
     fn wheel(&self) -> usize {
-        let n = (self.counts.iter())
-            .find(|(k, _)| *k == Kind::Wheel)
-            .map_or(0, |(_, n)| *n);
-        (n.saturating_sub(1) / 2).min(1)
+        (self.corner / 2).min(1)
     }
 
     /// Sets `item`'s variant and knobs as the build says (the `n`th of its slot's kind).
@@ -2335,6 +2429,9 @@ impl Settle<'_> {
             if car && rear && matches!(slot.kind, Kind::LongBlock | Kind::Gearbox) {
                 continue;
             }
+            if car && slot.kind == Kind::Knuckle {
+                self.corner = self.count(slot.kind);
+            }
             let place = &mut holder.slots[s];
             // The gearbox's own differential and centre coupling: kept (into another
             // gearbox too), else the slot's stock ones.
@@ -2352,9 +2449,7 @@ impl Settle<'_> {
                 }
                 kind => {
                     let n = match kind {
-                        Kind::Wheel | Kind::Spring | Kind::Damper | Kind::AntiRollBar => {
-                            self.count(kind)
-                        }
+                        Kind::Spring | Kind::Damper | Kind::AntiRollBar => self.count(kind),
                         _ => 0,
                     };
                     match self.does(kind, n) {
@@ -2600,7 +2695,7 @@ mod tests {
             ]
         );
         let rims = |car: &Item| -> Vec<String> {
-            (car.fitted(&catalogue, Kind::Wheel))
+            (car.find_all(&catalogue, Kind::Wheel).into_iter())
                 .flat_map(|wheel| wheel.fitted(&catalogue, Kind::Rim))
                 .map(|rim| rim.def(&catalogue).id.clone())
                 .collect()
@@ -2612,8 +2707,8 @@ mod tests {
             .is_some()
         };
         let [base, sport] = ["vireo.1-6", "vireo.2-0"].map(crate::car::CarSetup::named);
-        assert_eq!(rims(&base.car), ["rim.steel"; 4]);
-        assert_eq!(rims(&sport.car), ["rim.alloy"; 4]);
+        assert_eq!(rims(&base.car), ["vireo.rim.steel"; 4]);
+        assert_eq!(rims(&sport.car), ["vireo.rim.alloy"; 4]);
         assert!(!spoiler(&base.car) && spoiler(&sport.car));
         let lsd = crate::physics::drivetrain::Differential::LIMITED_SLIP;
         assert!(base.engine.differentials[0] != lsd && sport.engine.differentials[0] == lsd);
@@ -2627,11 +2722,11 @@ mod tests {
         let parts = base.engine.parts.clone();
         let changed = base.changed(build, parts, base.engine.build.clone());
         let catalogue = &changed.build.catalogue;
-        let rims: Vec<&str> = (changed.car.fitted(catalogue, Kind::Wheel))
+        let rims: Vec<&str> = (changed.car.find_all(catalogue, Kind::Wheel).into_iter())
             .flat_map(|wheel| wheel.fitted(catalogue, Kind::Rim))
             .map(|rim| rim.def(catalogue).id.as_str())
             .collect();
-        assert_eq!(rims, ["rim.steel"; 4]);
+        assert_eq!(rims, ["vireo.rim.steel"; 4]);
     }
 
     #[test]

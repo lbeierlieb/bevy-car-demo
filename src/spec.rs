@@ -366,8 +366,7 @@ mod tests {
         let mut spec = CarSpec::of(&CarSetup::default());
         let wheel = spec
             .car
-            .fitted(&spec.build.catalogue, crate::items::Kind::Wheel)
-            .next()
+            .find(&spec.build.catalogue, crate::items::Kind::Wheel)
             .unwrap()
             .clone();
         spec.cargo = vec![wheel.clone()];
@@ -384,8 +383,7 @@ mod tests {
         let mut spec = CarSpec::of(&setup);
         let wheel = spec
             .car
-            .fitted(&spec.build.catalogue, crate::items::Kind::Wheel)
-            .next()
+            .find(&spec.build.catalogue, crate::items::Kind::Wheel)
             .unwrap()
             .clone();
         spec.cargo = vec![wheel];
@@ -393,7 +391,11 @@ mod tests {
         let terrain = Terrain::flat();
         let [empty, laden] =
             [setup, laden].map(|setup| crate::car::Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0));
-        assert!((laden.body.mass - empty.body.mass - 18.0).abs() < 1e-3);
+        // (A 14" steel rim and its tire, as heavy as on the car.)
+        let wheel = laden.setup.build.wheels[0];
+        let wheel = laden.setup.build.catalogue.wheel_mass(&wheel);
+        assert!((laden.body.mass - empty.body.mass - wheel).abs() < 1e-3);
+        assert!((12.0..16.0).contains(&wheel), "{wheel} kg");
         // In the trunk, behind the centre of mass.
         assert!(laden.body.center.z > empty.body.center.z);
     }

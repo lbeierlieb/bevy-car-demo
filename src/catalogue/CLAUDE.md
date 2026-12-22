@@ -80,8 +80,9 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   in one form (`files::one_form!`: a seat, a horn) has no `variants`. A variant may have
   its own `name`, `mass` and `price`; it's saved by its name (a tire's is its size's
   label, a rim's too), and an `Item::variant` is its place in `PartDef::variants`. `mass`
-  is what a part weighs loose; a tire or rim on a car still weighs what its size says
-  (`TireSize::mass`, `Rim::mass`).
+  is what a part weighs; a rim's and a tire's file leaves it out, and it follows from the size
+  (`Sort::weighs`: `Rim::mass`, by its material, and `TireSize::mass`), loose as on the car
+  (`Catalogue::wheel_masses`).
 - **`geometry`**: where a part connects and the room it takes (checked, not sent): "Geometry and
   fit" (`src/geometry/CLAUDE.md`). A car's `space.ron` is made by `tools/models/space.py`, never
   by hand.
@@ -92,7 +93,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   bellhousing or where such a box hangs on the shell), so its file lists no `interfaces`;
   the block also says the parts that go into its empty slots.
 - **Interfaces**: `interfaces/*.ron` lists names with what each is (`files::Meets`): a
-  rim's bead seat of a diameter, a bellhousing, or a pattern that's only a name. Using one
+  rim's bead seat of a diameter, a wheel's bolt pattern, a bellhousing, or a pattern that's only a name. Using one
   that isn't declared is an error. A product's `interfaces` become its `PartDef::mounts`.
 - **An error stops the server**, naming the file and the problem. Loading goes in stages
   (`load.rs`): the hardware, the engines' maps (one without shipped maps is refused by
@@ -116,7 +117,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     its trims (`chassis::factory`), the base trim's first.
   - **A trim** lists a part for each place but the engine's own insides and bolt-ons, which
     come with the engine (named by its code): `"vireo.bonnet"`, or with its size
-    `("rim.steel", "14×5.5")` (an x does too). A place that needs a part and isn't listed, a
+    `("tire.street", "185/60 R14")` (an x does for a ×). A place that needs a part and isn't listed, a
     part that's listed and has no place, one that doesn't go there, an engine too big for the
     bay, wheels the arches have no room for, springs of another kit than the dampers' (a car has one,
     `CarBuild::suspension`), a car that can't run or drive: each refuses the
@@ -169,7 +170,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   manifolds, programmable ECUs), has the engine parts of `catalogue/tuning.rs` (what a part
   can do to an engine beyond the files: `Parts::factory` builds on it, `Parts::fit`,
   `fit_head`, `fit_manifold`, `fit_turbo` fit them), and tires and
-  rims in every size and every kit's springs and dampers for every road car. The web's one
+  rims (`rim.alloy`, `rim.steel`: `Rim::plain`) in every size and every kit's springs and dampers for every road car. The web's one
   test has no folders to read: `build.rs` puts the files into its build.
 
 ## Owning cars and parts
@@ -230,7 +231,7 @@ The game is about tuning every aspect of a car.
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 
 - **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`), a
-  tire or rim in the usual sizes of its kind besides the factory's: what the trims and
+  tire in the usual sizes of its kind besides the factory's: what the trims and
   factory engines are built of, the
   gadgets (sensors, gauges, the laptop) and the "None" parts (`every_part_is_the_factorys`
   holds it). The physics of other hardware stays, so a part can come back as data: tests
@@ -441,7 +442,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   carries everything in its body, and trims that differ from it in such parts weigh
   differently. **Two tests hold this, keep both passing**:
   `factory_bodies_weigh_what_the_shells_did` and the fixtures' fingerprint. Counted
-  elsewhere: seats, wheels, brakes, knuckles (unsprung), the engine (`built_mass`), the
+  elsewhere: seats, brakes, knuckles with what's on them (unsprung), the engine (`built_mass`), the
   gearbox. Traffic weighs the factory car (`car::factory_body`). The engine parts'
   masses are placeholders per slot.
 - What else must hold: aero is `Does::Body` with an `Aero`, scaled by ride height and
@@ -453,7 +454,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - **The track is the subframes'** (`items::track`): the chassis' `track`, wider by what
   the fitted front and rear subframe add (`wider` in `Does::FrontSubframe` and
   `Does::RearSubframe`; an engine subframe adds nothing). `CarSetup::track` is what the
-  linkages, the bars' leverage, the hull and the drawn drive shafts go by: for a built
+  bars' leverage, the hull and the drawn drive shafts go by (the linkages by `items::arms_track`): for a built
   car never read `Chassis::track`, which is what the body model and traffic are built
   on.
 - **Superchargers** (user's decision): the centrifugal one is universal, on the block's
@@ -475,12 +476,24 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
   the manifold (`catalogue::EXHAUST`), so a trim's sport silencer leaves its engine the
   factory's.
-- **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
-  two parts for any car, no subframe arms or rack slot): `Does::Knuckle` with its lock
-  and its factor on the Ackermann (the steering arm's angle); `CarSetup::max_steer` and
-  `CarSetup::ackermann` are the chassis' times `items::knuckle_steering`'s. The modified
-  ones steer parallel, as drift knuckles do. A mixed pair
-  doesn't make a car, so the window fits them only as a pair. See "Handling".
+- **Knuckles, hubs, wheels** (user's decision: each car's own, no others): each corner of the
+  shell has a knuckle (a rear one is called a hub carrier and doesn't steer), in it a hub, on
+  that the wheel (`items::corner_parts`). What's off takes what's on it along; another knuckle
+  or hub takes the old one's over (a wheel only if it bolts on), so swaps keep the wheels.
+  - `Does::Knuckle` has a front one's steering lock and Ackermann (`items::steering`), absolute;
+    `Chassis::max_steer` and `Chassis::ackermann` are the base trim's, standing in without any. A
+    mixed front pair doesn't make a car, so the window fits them only as a pair. The Harlow 5.0
+    Drift's modified ones steer parallel, as drift knuckles do. See "Handling".
+  - `Does::Hub` has the bolt pattern (the wheel's slot's mount), its centre and its face. A rim
+    is drilled for one pattern, with an offset and a bore (`wheels::Rim`): `Rim::misbolt` says
+    why it doesn't go on, which `Bench::finish` refuses where it's new and a trim is refused for.
+    The Pipit 1.6 R4 has five-stud hubs, the 1.5 four-stud ones.
+  - **Where a wheel sits** is the hub's face less its offset (`wheels::out`). `Chassis::track` is
+    with the factory's (`Chassis::offset`), so all trims of a chassis need the same sum
+    (`offset_moves_the_wheel_out_of_the_same_arms`); other ones move the wheel on the same arms
+    (`items::wheels_out`): the track and the scrub radius follow.
+  - `Chassis::arms` is what the arms and shafts add to a corner's unsprung mass.
+  - A slot's name in a corner says which: "Wheel, front left" (`items::slot_name`).
 - **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): phasers
   and switching cams need `OVERHEAD_CAMS`, a prop shaft `TUNNEL`. `BONNET_CUT_OUT` is
   provided by no bonnet at all (user's decision), and nothing in the catalogue needs it
@@ -729,7 +742,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: the hatch's made for its weight would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
-    on modified knuckles, the track kit on camber and caster plates
+    on its modified knuckles, the track kit on camber and caster plates
     (at the factory's caster) with its own camber (the trim's `settings`: the front's past the kit's, so the loaded outside front, which the caster leans out
     at opposite lock, stands about upright 40° into a drift), bucket seats, the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed
@@ -814,9 +827,9 @@ Shrikes' flares).
 - **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
-  `Bench::finish` and the tire shop's sizes check every wheel against it. The wheel
-  stays centred on the track (no rim offset), so the limit is the width, less what a
-  wider subframe moves the wheel out (see "Parts with physics").
+  `Bench::finish` and the tire shop's sizes check every wheel against it. The limit is
+  the width, less what a wider subframe or less offset moves the wheel out (see "Parts with
+  physics").
 - They are drawn where the car's model has the pieces (`body::Dress`'s `wide` and
   `flares`; the Pipit's has): elsewhere a widebody fender is drawn as the stock one and
   flares not at all.

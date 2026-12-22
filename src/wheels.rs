@@ -4,6 +4,10 @@
 //! A tire size is written the usual way, `205/55 R16`: 205 mm wide, its sidewall 55 % of
 //! that high, on a 16" rim. A rim is a diameter and a width (in inches). Each axle of a car
 //! has its own rims and tires, of a compound in the catalogue's `compounds`.
+//!
+//! A rim is bolted to a hub: its pattern (`Bolts`) is the hub's, its bore goes over the hub's
+//! centre, and its offset (ET) says how far its middle is inside of where it meets the hub:
+//! less offset, and the wheel stands further out.
 
 use crate::maths;
 pub use crate::physics::tire::RIM_GRIP;
@@ -11,9 +15,6 @@ use crate::physics::tire::{Compound, GRIP, RELAXATION, RIM_FLANGE, ROLLING, Tire
 
 /// Metres in an inch.
 const INCH: f32 = 0.0254;
-/// A rim's mass (kg): this much, and this much per inch of diameter times inch of width.
-const RIM_MASS: f32 = 1.0;
-const RIM_MASS_PER_SIZE: f32 = 0.068;
 /// A tire's mass per area (kg/m²) of its tread (width times circumference) and of its
 /// sidewalls (both rings between the rim and the tread).
 const TREAD_MASS: f32 = 19.0;
@@ -70,16 +71,118 @@ pub const TIRE_WIDTH_STEP: usize = 10;
 pub const ASPECTS: std::ops::RangeInclusive<u8> = 25..=75;
 pub const ASPECT_STEP: usize = 5;
 
-/// A rim: its diameter (inches) and width (tenths of an inch).
+/// What a rim is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum Material {
+    /// Pressed out of sheet and welded.
+    Steel,
+    /// Cast aluminium.
+    #[default]
+    Cast,
+    /// Forged aluminium: as strong with less of it.
+    Forged,
+}
+
+impl Material {
+    pub const ALL: [Material; 3] = [Material::Steel, Material::Cast, Material::Forged];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Material::Steel => "Steel",
+            Material::Cast => "Cast aluminium",
+            Material::Forged => "Forged aluminium",
+        }
+    }
+
+    /// What a rim of it weighs (kg): this much, and this much per inch of diameter times inch
+    /// of width. (A cheap cast rim of an everyday size saves next to nothing over a pressed
+    /// one; a forged one about a fifth.)
+    fn mass(self) -> (f32, f32) {
+        match self {
+            Material::Steel | Material::Cast => (1.0, 0.068),
+            Material::Forged => (0.8, 0.054),
+        }
+    }
+}
+
+/// A bolt pattern: how many studs, and the circle they're on (tenths of a mm). A centre lock's
+/// is one nut, on no circle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    any(test, server),
-    derive(serde::Deserialize),
-    serde(deny_unknown_fields)
-)]
+pub struct Bolts {
+    pub studs: u8,
+    pub circle: u16,
+}
+
+impl Bolts {
+    #[cfg(any(test, server))]
+    const CENTRE_LOCK: &'static str = "centre-lock";
+
+    /// As a file writes it (`4x100`, `5x114.3`, `centre-lock`).
+    #[cfg(any(test, server))]
+    pub fn parse(text: &str) -> Option<Bolts> {
+        if text == Self::CENTRE_LOCK {
+            return Some(Bolts {
+                studs: 1,
+                circle: 0,
+            });
+        }
+        let (studs, circle) = text.split_once('x')?;
+        let circle: f32 = circle.parse().ok()?;
+        let made = Bolts {
+            studs: studs.parse().ok()?,
+            circle: (circle * 10.0).round() as u16,
+        };
+        ((3..=8).contains(&made.studs) && (800..=2500).contains(&made.circle)).then_some(made)
+    }
+
+    fn written(&self, times: &str) -> String {
+        let (whole, tenth) = (self.circle / 10, self.circle % 10);
+        match tenth {
+            0 => format!("{}{times}{whole}", self.studs),
+            _ => format!("{}{times}{whole}.{tenth}", self.studs),
+        }
+    }
+
+    /// The interface a hub offers and its wheels name: `bolts.5x114.3`.
+    #[cfg(any(test, server))]
+    pub fn interface(&self) -> String {
+        match self.circle {
+            0 => format!("bolts.{}", Self::CENTRE_LOCK),
+            _ => format!("bolts.{}", self.written("x")),
+        }
+    }
+
+    /// For people: `5×114.3`.
+    pub fn label(&self) -> String {
+        match self.circle {
+            0 => "centre lock".into(),
+            _ => self.written("×"),
+        }
+    }
+}
+
+#[cfg(any(test, server))]
+impl<'de> serde::Deserialize<'de> for Bolts {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(from)?;
+        Bolts::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "{text:?} is no bolt pattern (5x114.3, centre-lock)"
+            ))
+        })
+    }
+}
+
+/// A rim: its diameter (inches) and width (tenths of an inch), its offset (`et`, mm: its middle
+/// is this far inside of where it meets the hub), its bolt pattern and its bore (tenths of a mm).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rim {
     pub diameter: u8,
     pub width: u8,
+    pub et: i16,
+    pub bolts: Bolts,
+    pub bore: u16,
 }
 
 impl Rim {
@@ -93,13 +196,34 @@ impl Rim {
         f32::from(self.diameter) * INCH / 2.0
     }
 
-    pub fn mass(&self) -> f32 {
-        RIM_MASS + RIM_MASS_PER_SIZE * f32::from(self.diameter) * self.width_inches()
+    /// What one of `material` weighs, unless its file states it (`Catalogue::rim_mass`).
+    pub fn mass(&self, material: Material) -> f32 {
+        let (least, per_size) = material.mass();
+        least + per_size * f32::from(self.diameter) * self.width_inches()
     }
 
-    /// Moment of inertia about the axle (kg·m²).
-    pub fn inertia(&self) -> f32 {
-        RIM_INERTIA * self.mass() * maths::powi(self.radius(), 2)
+    /// Moment of inertia about the axle (kg·m²) of one weighing `mass`.
+    pub fn inertia(&self, mass: f32) -> f32 {
+        RIM_INERTIA * mass * maths::powi(self.radius(), 2)
+    }
+
+    /// Why it doesn't bolt to a hub of `bolts` with a centre of `bore` (tenths of a mm), if it
+    /// doesn't.
+    pub fn misbolt(&self, bolts: Bolts, bore: u16) -> Option<String> {
+        if self.bolts != bolts {
+            return Some(format!(
+                "the wheel is drilled {}, and the hub is {}",
+                self.bolts.label(),
+                bolts.label()
+            ));
+        }
+        (self.bore < bore).then(|| {
+            format!(
+                "the wheel's {:.1} mm bore doesn't go over the hub's {:.1} mm centre",
+                f32::from(self.bore) / 10.0,
+                f32::from(bore) / 10.0
+            )
+        })
     }
 
     /// What it rolls on bare, without a tire (see `RIM_GRIP`): its flange's radius and
@@ -137,11 +261,39 @@ impl Rim {
         format!("{}×{:.1}\"", self.diameter, self.width_inches())
     }
 
-    /// Every size there might be (what's made is the catalogue's: `PartDef::rims`).
+    /// With all of what it's made in: `16×7.0 ET45 5×114.3`.
+    pub fn fitment(&self) -> String {
+        format!(
+            "{}×{:.1} ET{} {}",
+            self.diameter,
+            self.width_inches(),
+            self.et,
+            self.bolts.label()
+        )
+    }
+
+    /// One of the tests' own rims (`rim.alloy`, `rim.steel`), made in every size
+    /// (`with_every_variant`): 4×100 studs, an offset of 45.
+    #[cfg(any(test, server))]
+    pub fn plain(diameter: u8, width: u8) -> Rim {
+        Rim {
+            diameter,
+            width,
+            et: 45,
+            bolts: Bolts {
+                studs: 4,
+                circle: 1000,
+            },
+            bore: 731,
+        }
+    }
+
+    /// Every size there might be, of `plain` rims (what's made is the catalogue's:
+    /// `PartDef::rims`).
     #[cfg(any(test, server))]
     pub fn all() -> impl Iterator<Item = Rim> {
         RIM_DIAMETERS.flat_map(|diameter| {
-            (RIM_WIDTHS.step_by(RIM_WIDTH_STEP)).map(move |width| Rim { diameter, width })
+            (RIM_WIDTHS.step_by(RIM_WIDTH_STEP)).map(move |width| Rim::plain(diameter, width))
         })
     }
 }
@@ -256,6 +408,7 @@ impl TireSize {
 
     /// The width (tenths of an inch) of those of `rims` that suit this tire nearest `width`
     /// (`width` if none does).
+    #[cfg(test)]
     pub fn rim_width_near(&self, width: u8, rims: &[Rim]) -> u8 {
         (rims.iter().filter(|rim| self.fits(rim)))
             .map(|rim| rim.width)
@@ -274,24 +427,36 @@ impl TireSize {
     }
 }
 
-/// An axle's wheels: rims, and tires of a size and a compound (in the catalogue's `compounds`).
+/// An axle's wheels: rims of a design (in the catalogue's `designs`), and tires of a size and
+/// a compound (in its `compounds`). What they weigh is the catalogue's (`Catalogue::wheel_mass`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Wheel {
     pub rim: Rim,
+    pub design: usize,
     pub tire: TireSize,
     pub compound: usize,
 }
 
 impl Wheel {
-    /// Mass of one rim with its tire (kg).
-    pub fn mass(&self) -> f32 {
-        self.rim.mass() + self.tire.mass()
+    /// The same wheel's rim a plain one of `diameter` and `width` with `tire` on it, of the
+    /// tests' own design (`with_every_variant`).
+    #[cfg(test)]
+    pub fn plain(diameter: u8, width: u8, tire: TireSize, compound: usize) -> Self {
+        let catalogue = crate::catalogue::with_every_variant();
+        let design = (catalogue.designs.iter()).position(|design| design.id == "rim.alloy");
+        Self {
+            rim: Rim::plain(diameter, width),
+            design: design.expect("the tests' rim"),
+            tire,
+            compound,
+        }
     }
+}
 
-    /// Moment of inertia of one rim with its tire (kg·m²).
-    pub fn inertia(&self) -> f32 {
-        self.rim.inertia() + self.tire.inertia()
-    }
+/// How far (m) a wheel on `rim` stands out of the knuckle's bearing on a hub whose face is
+/// `face` (m) out of it: its middle, less than nothing inside of it.
+pub fn out(face: f32, rim: &Rim) -> f32 {
+    face - f32::from(rim.et) / 1000.0
 }
 
 /// The room in a wheel well: the largest tire (outside diameter, m, and width, mm), and the
@@ -359,13 +524,14 @@ mod tests {
         assert!((size(165, 65, 14).mass() - 6.5).abs() < 0.3);
         assert!((tire.mass() - 8.8).abs() < 0.3);
         assert!((size(245, 40, 18).mass() - 10.5).abs() < 0.4);
-        let rim = Rim {
-            diameter: 16,
-            width: 70,
-        };
-        assert!((rim.mass() - 8.6).abs() < 0.2);
+        let rim = Rim::plain(16, 70);
+        let mass = rim.mass(Material::Cast);
+        assert!((mass - 8.6).abs() < 0.2);
+        // Forged, it weighs about a fifth less.
+        let forged = rim.mass(Material::Forged) / mass;
+        assert!((0.75..0.85).contains(&forged), "{forged}");
         // A wheel and tire spins with about 1 kg·m².
-        let inertia = rim.inertia() + tire.inertia();
+        let inertia = rim.inertia(mass) + tire.inertia();
         assert!(inertia > 0.8 && inertia < 1.1, "{inertia}");
     }
 
@@ -386,7 +552,7 @@ mod tests {
     #[test]
     fn tires_go_on_rims_of_their_size() {
         let tire = size(205, 55, 16);
-        let rim = |diameter, width| Rim { diameter, width };
+        let rim = Rim::plain;
         assert!(tire.fits(&rim(16, 65)) && tire.fits(&rim(16, 75)));
         assert!(!tire.fits(&rim(17, 70)) && !tire.fits(&rim(16, 90)));
         let room = WheelRoom {
@@ -396,6 +562,7 @@ mod tests {
         };
         let wheel = |rim, tire| Wheel {
             rim,
+            design: 0,
             tire,
             compound: 0,
         };
@@ -419,5 +586,32 @@ mod tests {
         let rims: Vec<Rim> = Rim::all().collect();
         assert_eq!(plus.rim_width_near(70, &rims), 70);
         assert_eq!(plus.rim_width_near(55, &rims), 65);
+    }
+
+    /// A rim goes on a hub of its own bolt pattern, over a centre no bigger than its bore.
+    #[test]
+    fn rims_bolt_to_hubs_of_their_pattern() {
+        let bolts = |text| Bolts::parse(text).unwrap_or_else(|| panic!("{text}"));
+        for (text, label) in [
+            ("4x100", "4×100"),
+            ("5x114.3", "5×114.3"),
+            ("centre-lock", "centre lock"),
+        ] {
+            assert_eq!(bolts(text).label(), label);
+            assert_eq!(bolts(text).interface(), format!("bolts.{text}"));
+        }
+        for text in ["", "5", "0x100", "5x9000", "5xwide"] {
+            assert_eq!(Bolts::parse(text), None, "{text}");
+        }
+        let rim = Rim::plain(15, 60);
+        assert_eq!(rim.misbolt(bolts("4x100"), 561), None);
+        let why = rim.misbolt(bolts("5x114.3"), 561).unwrap();
+        assert_eq!(why, "the wheel is drilled 4×100, and the hub is 5×114.3");
+        let why = rim.misbolt(bolts("4x100"), 740).unwrap();
+        assert!(
+            why.contains("73.1 mm bore") && why.contains("74.0 mm"),
+            "{why}"
+        );
+        assert_eq!(rim.fitment(), "15×6.0 ET45 4×100");
     }
 }

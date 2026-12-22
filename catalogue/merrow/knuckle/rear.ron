@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in and the arms hold, and the brake's mount.
+Knuckle(
+    maker: "cars-roadster-v10",
+    name: "Merrow rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 9.0,
+    interfaces: ["merrow.knuckle.rear"],
+    data: (
+        hub: "merrow.hub.rear",
+        caliper: "merrow.caliper.rear",
+    ),
+)

@@ -27,21 +27,21 @@ Chassis(
 
         // Front and rear: what the corners stand on, the room in the arches (the largest
         // tire, m across and mm wide, and the smallest rim, inches), and what a corner
-        // weighs without its wheel, brake and knuckle.
+        // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.57, // m
             track: (1.48, 1.475), // m
             // The 2.0's wheels; the 2.0R has its own.
             wheels: (
-                (rim: ("rim.alloy", "15×6.5"), tire: ("tire.street", "195/60 R15")),
-                (rim: ("rim.alloy", "15×6.5"), tire: ("tire.street", "195/60 R15")),
+                (rim: ("tessel.rim.alloy", "15×6.5 ET45 5×114.3"), tire: ("tire.street", "195/60 R15")),
+                (rim: ("tessel.rim.alloy", "15×6.5 ET45 5×114.3"), tire: ("tire.street", "195/60 R15")),
             ),
             room: (
                 (diameter: 0.65, width: 225, min_rim: 15),
                 (diameter: 0.65, width: 225, min_rim: 14),
             ),
-            // Without the brakes.
-            hub: (6.0, 7.0), // kg a corner
+            // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
+            arms: (2.5, 2.0), // kg a corner
             pressure: (2.55, 1.95), // bar, cold
         ),
 
@@ -73,9 +73,6 @@ Chassis(
         ),
 
         steering: (
-            max_steer: 0.55, // radians
-            // Half, as a hatch's, for town.
-            ackermann: 50.0, // per cent
             wheel_range: 540.0, // degrees, lock to lock
         ),
 
@@ -146,12 +143,11 @@ Chassis(
             RearBumper: (mount: "tessel.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontWheels: (),
             FrontBrakes: (mount: "tessel.hub"),
-            Knuckles: (),
+            FrontKnuckles: (mount: "tessel.knuckle.front"),
             FrontSprings: (mount: "tessel.spring"),
             FrontDampers: (mount: "tessel.damper"),
-            RearWheels: (),
+            RearKnuckles: (mount: "tessel.knuckle.rear"),
             RearBrakes: (mount: "tessel.hub"),
             RearSprings: (mount: "tessel.spring"),
             RearDampers: (mount: "tessel.damper"),

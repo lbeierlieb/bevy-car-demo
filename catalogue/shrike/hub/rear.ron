@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the rear hub carrier on its bearing.
+Hub(
+    maker: "cars-rear-engined",
+    name: "Shrike rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["shrike.hub.rear"],
+    data: (
+        bolts: "5x130",
+        bore: 71.6, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 62.0, // mm
+        splines: "shrike.splines.rear",
+    ),
+)

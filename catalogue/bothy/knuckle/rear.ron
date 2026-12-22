@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in, on the end of its arm, and the brake's mount.
+Knuckle(
+    maker: "cars-everyday",
+    name: "Bothy rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 4.0,
+    interfaces: ["bothy.knuckle.rear"],
+    data: (
+        hub: "bothy.hub.rear",
+        caliper: "bothy.caliper.rear",
+    ),
+)

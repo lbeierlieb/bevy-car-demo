@@ -1,0 +1,18 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-roadster-small",
+    name: "Linnet front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 6.0,
+    interfaces: ["linnet.knuckle.front"],
+    data: (
+        hub: "linnet.hub.front",
+        caliper: "linnet.caliper.front",
+        steering: (
+            lock: 0.58, // radians, the steering's own at full lock
+            // Partial, as a light roadster's.
+            ackermann: 35.0, // per cent
+        ),
+    ),
+)

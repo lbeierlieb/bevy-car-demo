@@ -4,6 +4,7 @@
 
 use super::files::{self, Contents, Pick, Product};
 use super::models;
+use super::roles::Role;
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, RollBar};
@@ -57,13 +58,13 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
     }
     let (engines, paint) = factory(contents, shell)?;
     let wheel = |wheel: &files::Wheel| -> Result<Wheel, String> {
-        let rim = (contents.rims.iter())
-            .find(|rim| rim.id == wheel.rim.part)
+        let design = place(contents.rims.iter().map(|rim| &rim.id), &wheel.rim.part)
             .ok_or_else(|| lacks(&wheel.rim.part))?;
         let compound = place(contents.tires.iter().map(|tire| &tire.id), &wheel.tire.part)
             .ok_or_else(|| lacks(&wheel.tire.part))?;
         Ok(Wheel {
-            rim: *wheel.rim.size(rim, &whose)?,
+            rim: wheel.rim.size(&contents.rims[design], &whose)?.rim(),
+            design,
             tire: *wheel.tire.size(&contents.tires[compound], &whose)?,
             compound,
         })
@@ -77,6 +78,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
             rate: bar.data.rate,
         })
     };
+    let hung = corners(contents, shell)?;
     let [front_wheel, rear_wheel] = &data.axles.wheels;
     let [front_bar, rear_bar] = &data.suspension.bars;
     let (axles, suspension, drive) = (&data.axles, &data.suspension, &data.drive);
@@ -90,14 +92,15 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         name: name.clone(),
         class: data.class.clone(),
         about: data.about.split_whitespace().collect::<Vec<_>>().join(" "),
-        mass: shell.mass,
+        mass: shell.mass.unwrap_or(0.0),
         mass_at: data.weight.at,
         cg_height: data.weight.height,
         wheelbase: axles.wheelbase,
         track: axles.track,
         wheels: [wheel(front_wheel)?, wheel(rear_wheel)?],
         room: axles.room,
-        hub: axles.hub,
+        arms: axles.arms,
+        offset: hung.offset,
         ride: suspension.ride,
         damping: suspension.damping,
         bars: [
@@ -116,8 +119,8 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         recession: suspension.recession,
         recession_steer: suspension.recession_steer,
         pressure: axles.pressure,
-        max_steer: data.steering.max_steer,
-        ackermann: data.steering.ackermann,
+        max_steer: hung.steering.lock,
+        ackermann: hung.steering.ackermann,
         wheel_range: data.steering.wheel_range,
         drag_area: data.air.drag_area,
         downforce_area: data.air.downforce_area,
@@ -164,6 +167,49 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
                 .collect(),
         },
     })
+}
+
+/// What the hubs and front knuckles `shell`'s base trim has make of its corners, whatever goes
+/// on them later.
+struct Corners {
+    steering: files::Steering,
+    /// `Chassis::offset`.
+    offset: [f32; 2],
+}
+
+fn corners(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Corners, String> {
+    let base = trims(contents, &shell.id)
+        .into_iter()
+        .find(|trim| trim.base);
+    let base = base.ok_or_else(|| format!("{}: none of its trims is its `base`", shell.file))?;
+    let picked = |role| (base.parts.0.iter()).find(|(of, _)| *of == role);
+    let part = |role| {
+        (picked(role).map(|(_, pick)| &pick.part))
+            .ok_or_else(|| format!("{}: it says nothing for {role:?}", base.file))
+    };
+    let lacks = |id: &str| {
+        let (file, car) = (&base.file, &shell.name);
+        format!("{file}: there's no {id}, which the {car} {} has", base.name)
+    };
+    let id = part(Role::FrontKnuckles)?;
+    let knuckle = (contents.knuckles.iter())
+        .find(|made| made.id == *id)
+        .ok_or_else(|| lacks(id))?;
+    let steering = (knuckle.data.steering)
+        .ok_or_else(|| format!("{}: a front knuckle steers (`steering`)", knuckle.file))?;
+    let mut offset = [0.0; 2];
+    for (axle, role) in [Role::FrontHubs, Role::RearHubs].into_iter().enumerate() {
+        let id = part(role)?;
+        let hub = (contents.hubs.iter()).find(|made| made.id == *id);
+        let face = hub.ok_or_else(|| lacks(id))?.data.face;
+        let pick = &shell.data.axles.wheels[axle].rim;
+        let rim = (contents.rims.iter())
+            .find(|rim| rim.id == pick.part)
+            .ok_or_else(|| lacks(&pick.part))?;
+        let rim = pick.size(rim, &format!("the {}", shell.name))?;
+        offset[axle] = crate::wheels::out(face / 1000.0, &rim.rim());
+    }
+    Ok(Corners { steering, offset })
 }
 
 /// What `shell`'s trims make of it: the engines the factory offers in it, the base trim's
@@ -242,7 +288,12 @@ mod tests {
             // The factory's wheels fit, on the sizes on offer.
             for (room, wheel) in made.room.iter().zip(&made.wheels) {
                 assert_eq!(room.misfit(wheel), None, "{}", made.name);
-                assert!(Rim::all().any(|rim| rim == wheel.rim), "{}", made.name);
+                let size = |rim: Rim| (rim.diameter, rim.width);
+                assert!(
+                    Rim::all().any(|rim| size(rim) == size(wheel.rim)),
+                    "{}",
+                    made.name
+                );
                 assert!(TireSize::all().any(|tire| tire == wheel.tire));
             }
             for (option, code) in made.engines.iter().enumerate() {

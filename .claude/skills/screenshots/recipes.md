@@ -59,7 +59,7 @@ must bake maps for a few seconds later).
 - The K cars: `PARKED=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`.
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
-  FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
+  FITIDS=harlow.knuckle.front-modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1

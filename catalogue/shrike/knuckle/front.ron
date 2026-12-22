@@ -1,0 +1,18 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-rear-engined",
+    name: "Shrike front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 4.0,
+    interfaces: ["shrike.knuckle.front"],
+    data: (
+        hub: "shrike.hub.front",
+        caliper: "shrike.caliper.front",
+        steering: (
+            lock: 0.56, // radians, the steering's own at full lock
+            // Little, as a sports car's: the front wheels work alike at speed.
+            ackermann: 30.0, // per cent
+        ),
+    ),
+)

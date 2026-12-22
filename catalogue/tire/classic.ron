@@ -3,7 +3,6 @@ Tire(
     maker: "tires-classic",
     name: "Classic tire",
     packed: (0.65, 0.65, 0.22),
-    mass: 8.0,
     data: (
         compound: "Classic",
         about: "A sixties car's tire in today's sizes: a hard compound with little grip that lets go early and softly, easy to feel; lasts long",

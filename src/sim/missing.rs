@@ -206,18 +206,16 @@ fn a_part_the_engine_needs_stays_off_when_saved() {
 }
 
 /// Trim `trim` with the parts in the slots `slots` of the shell taken off (wherever they
-/// are), and the tires off the wheels in `bare` (wheel slots' names), as a game sends it and
+/// are), and the tires off the wheels in `bare` (their slots' names), as a game sends it and
 /// as it's saved (see `changed`).
 fn stripped(trim: &str, slots: &[&str], bare: &[&str]) -> CarSpec {
     changed(trim, |catalogue, car| {
         if !slots.is_empty() {
             fit(catalogue, car, slots, None);
         }
-        let names = car.def(catalogue).slots.clone();
-        for (slot, place) in names.iter().zip(&mut car.slots) {
-            if let (true, Some(wheel)) = (bare.contains(&slot.name.as_str()), place) {
-                fit(catalogue, wheel, &["Tire"], None);
-            }
+        for wheel in bare {
+            let tire = wheel.replace("Wheel", "Tire");
+            fit(catalogue, car, &[&tire], None);
         }
     })
 }
@@ -359,7 +357,7 @@ fn three_wheels_rest() {
     assert_eq!(contact, [true, true, true, false]);
     let stock = CarSetup::of_trim(&builtin(), "vireo.1-6").unwrap();
     let gone = stock.corners[3].unsprung_mass - setup.corners[3].unsprung_mass;
-    let wheel = stock.build.wheels[1].mass();
+    let wheel = (stock.build.catalogue).wheel_mass(&stock.build.wheels[1]);
     assert!((gone - wheel).abs() < 1e-3, "{gone} {wheel}");
     let (car, flat) = rest(&spec, &Terrain::flat(), 0.0, 30.0);
     assert_rests("three wheels, flat", &flat);

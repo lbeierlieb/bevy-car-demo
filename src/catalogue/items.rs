@@ -18,9 +18,9 @@ use super::roles::{Role, on_shell};
 use super::{Catalogue, Shared};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
-    Aero, Assembly, Does, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, TUNNEL, Trades,
-    Variant, Wear, carburettor_knobs, chassis_knobs, damper_knobs, engine_knobs, knob, plate_knobs,
-    spring_knobs, tire_knobs, wing_knobs,
+    Aero, Assembly, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers, TUNNEL,
+    Trades, Variant, Wear, carburettor_knobs, chassis_knobs, damper_knobs, engine_knobs, knob,
+    plate_knobs, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::engine::families::Family;
 use crate::physics::engine::hardware::CamDrive;
@@ -68,39 +68,40 @@ pub(super) fn find_part(catalogue: &Catalogue, id: &str) -> Option<usize> {
 
 /// The part a product's file makes: of `kind`, doing `does`, the rest as its envelope says.
 fn made<K: Sort>(catalogue: &Catalogue, product: &Product<K>, kind: Kind, does: Does) -> Def {
-    let variants = (product.variants.iter())
+    // (What a size weighs by its kind's rule, where nothing's said.)
+    let weighs = |variant: &files::Variant<K::Size>| match (variant.mass, product.mass) {
+        (None, None) => product.data.weighs(&variant.size),
+        (own, _) => own,
+    };
+    let variants: Vec<Variant> = (product.variants.iter())
         .map(|variant| Variant {
             name: variant.name.clone().unwrap_or_default(),
             size: K::size(&variant.size),
-            mass: variant.mass,
+            mass: weighs(variant),
             price: variant.price,
         })
         .collect();
+    let mass = (product.mass)
+        .or_else(|| variants.first().and_then(|variant| variant.mass))
+        .unwrap_or(0.0);
     Def {
         maker: (catalogue.makers.iter()).position(|maker| maker.id == product.maker),
         mounts: product.interfaces.clone(),
         price: product.price,
         variants,
-        ..Def::new(
-            &product.id,
-            &product.name,
-            kind,
-            does,
-            product.packed,
-            product.mass,
-        )
+        ..Def::new(&product.id, &product.name, kind, does, product.packed, mass)
     }
 }
 
-/// `def` in every one of `sizes` (their names with them) besides its own, for tests.
-fn in_every_size(def: Def, sizes: impl Iterator<Item = (String, Size)>) -> Def {
+/// `def` in every one of `sizes` (with what each weighs) besides its own, for tests.
+fn in_every_size(def: Def, sizes: impl Iterator<Item = (Size, f32)>) -> Def {
     let mut def = def;
-    for (name, size) in sizes {
+    for (size, mass) in sizes {
         if def.variants.iter().all(|variant| variant.size != size) {
             def.variants.push(Variant {
-                name,
+                name: size.label(),
                 size,
-                mass: None,
+                mass: Some(mass),
                 price: None,
             });
         }
@@ -114,19 +115,50 @@ fn tire(catalogue: &Catalogue, c: usize, product: &Product<files::Tire>, all: bo
         .wears(Wear::Tread)
         .wears(Wear::Cords)
         .knobs(tire_knobs());
-    let sizes = TireSize::all().map(|size| (size.label(), Size::Tire(size)));
+    let sizes = TireSize::all().map(|size| (Size::Tire(size), size.mass()));
     if all { in_every_size(def, sizes) } else { def }
 }
 
-/// The part a rim's file makes.
-fn rim(catalogue: &Catalogue, product: &Product<files::Rim>, all: bool) -> Def {
-    let def = made(catalogue, product, Kind::Rim, Does::Rim);
-    let sizes = Rim::all().map(|size| (size.label(), Size::Rim(size)));
-    if all { in_every_size(def, sizes) } else { def }
+/// The part a rim's file makes, the catalogue's design `d`; `all`: the tests' own plain ones in
+/// every size.
+fn rim(catalogue: &Catalogue, d: usize, product: &Product<files::Rim>, all: bool) -> Def {
+    let def = made(catalogue, product, Kind::Rim, Does::Rim(d));
+    let material = product.data.material;
+    let sizes = Rim::all().map(|size| (Size::Rim(size), size.mass(material)));
+    if all && product.id.starts_with("rim.") {
+        in_every_size(def, sizes)
+    } else {
+        def
+    }
 }
 
-/// The simple universal parts' (seats, horns, knuckles, bushings, plates, gadgets, instrument
-/// clusters): each a product in one form.
+/// A corner's uprights with a place for a hub, and the hubs with one for a wheel of their bolt
+/// pattern.
+fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+    for product in &contents.knuckles {
+        let does = Does::Knuckle(product.data.steering.map(|made| Steers {
+            lock: made.lock,
+            ackermann: made.ackermann,
+        }));
+        let hub = on(slot("Hub", Kind::Hub, true), &product.data.hub);
+        add(made(catalogue, product, Kind::Knuckle, does).slots(vec![hub]));
+    }
+    for product in &contents.hubs {
+        let files::Hub {
+            bolts, bore, face, ..
+        } = product.data;
+        let does = Does::Hub(Hub {
+            bolts,
+            bore: (bore * 10.0).round() as u16,
+            face: face / 1000.0,
+        });
+        let wheel = by(slot("Wheel", Kind::Wheel, true), Trades::TIRE);
+        add(made(catalogue, product, Kind::Hub, does).slots(vec![on(wheel, &bolts.interface())]));
+    }
+}
+
+/// The simple universal parts' (seats, horns, bushings, plates, gadgets, instrument clusters):
+/// each a product in one form.
 fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     for product in &contents.seats {
         let kind = Kind::Seat(product.data.place);
@@ -135,11 +167,6 @@ fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
     for product in &contents.horns {
         let does = Does::Horn(product.data.sound);
         add(made(catalogue, product, Kind::Horn, does));
-    }
-    for product in &contents.knuckles {
-        let files::Knuckle { lock, ackermann } = product.data;
-        let does = Does::Knuckle { lock, ackermann };
-        add(made(catalogue, product, Kind::Knuckle, does));
     }
     for product in &contents.bushings {
         let does = Does::Bushings(product.data.give);
@@ -886,6 +913,7 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
     shells_and_theirs(catalogue, contents, &mut add);
     engine_mounts(catalogue, contents, &mut add);
     simple(catalogue, contents, &mut add);
+    hubs(catalogue, contents, &mut add);
     corners(catalogue, contents, &mut add);
     if all {
         every_kit(catalogue, contents, &mut add);
@@ -902,8 +930,8 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
         by(slot("Rim", Kind::Rim, true), Trades::TIRE),
         by(slot("Tire", Kind::Tire, true), Trades::TIRE),
     ]));
-    for product in &contents.rims {
-        add(rim(catalogue, product, all));
+    for (d, product) in contents.rims.iter().enumerate() {
+        add(rim(catalogue, d, product, all));
     }
     for (c, product) in contents.tires.iter().enumerate() {
         add(tire(catalogue, c, product, all));

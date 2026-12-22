@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-rear-engined",
+    name: "Shrike front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["shrike.hub.front"],
+    data: (
+        bolts: "5x130",
+        bore: 71.6, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 56.0, // mm
+        splines: "shrike.splines.front",
+    ),
+)

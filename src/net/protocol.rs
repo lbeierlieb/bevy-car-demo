@@ -36,10 +36,10 @@ use crate::physics::suspension::ArmGeometry;
 use crate::shops::Shop;
 use crate::spec::CarSpec;
 use crate::trade::{Market, Stock, Trade};
-use crate::wheels::{Rim, TireSize, Wheel};
+use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 255;
+pub const PROTOCOL: u32 = 256;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -950,6 +950,7 @@ impl Wire for CarBuild {
             && (build.bars.iter()).all(|bar| (0.0..=1e5).contains(&bar.rate))
             && build.wheels.iter().all(|w| {
                 w.compound < catalogue.compounds.len()
+                    && w.design < catalogue.designs.len()
                     && (10..=24).contains(&w.rim.diameter)
                     && (100..=1000).contains(&w.tire.width)
                     && (20..=90).contains(&w.tire.aspect)
@@ -960,10 +961,18 @@ impl Wire for CarBuild {
 
 fields!(Wheel {
     rim,
+    design,
     tire,
     compound
 });
-fields!(Rim { diameter, width });
+fields!(Rim {
+    diameter,
+    width,
+    et,
+    bolts,
+    bore
+});
+fields!(Bolts { studs, circle });
 fields!(RollBar { diameter, rate });
 fields!(TireSize { width, aspect, rim });
 

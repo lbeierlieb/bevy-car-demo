@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-muscle",
+    name: "Harlow front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 4.5,
+    interfaces: ["harlow.hub.front"],
+    data: (
+        bolts: "5x114.3",
+        bore: 70.6, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 55.0, // mm
+        splines: "harlow.splines.front",
+    ),
+)

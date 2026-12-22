@@ -3,7 +3,6 @@ Tire(
     maker: "tires-road",
     name: "Touring tire",
     packed: (0.65, 0.65, 0.22),
-    mass: 8.0,
     data: (
         compound: "Touring",
         about: "Made to last and to roll easily: grips from cold and never overheats on the road, but has the least grip and lets go early",

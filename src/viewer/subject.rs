@@ -54,7 +54,7 @@ fn trims_with(library: &Library, def: usize, variant: usize) -> Option<usize> {
 /// The rim or tire that's with one of `size` on some factory car.
 fn other_half(catalogue: &Catalogue, size: Size) -> Option<Size> {
     fn wheels<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<&'a Item> {
-        car.fitted(catalogue, Kind::Wheel).collect()
+        car.find_all(catalogue, Kind::Wheel)
     }
     (catalogue.trims.iter())
         .flat_map(|trim| wheels(catalogue, &trim.car))

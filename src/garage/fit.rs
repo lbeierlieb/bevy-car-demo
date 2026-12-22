@@ -24,8 +24,8 @@ use crate::catalogue::Catalogue;
 use crate::chassis::RollBar;
 use crate::fitting::{
     Dest, HELD, IN_TRUNK, Path, Supply, Work, bore_name, choices, drives_nothing, engine_on,
-    fits_into, item_in, lists_into, loose, mounts, new_paints, slot_at, slot_in, wares, wares_of,
-    wheel_of, with_fitted, worked_on,
+    fits_into, goes_into, hub_at, item_in, lists_into, loose, mounts, new_paints, root_of, slot_at,
+    slot_in, wares, wares_of, wheel_of, with_fitted, worked_on,
 };
 use crate::items::{Does, Item, Kind, OVERSIZES, Size, drivetrain_misfit};
 use crate::menu::kit;
@@ -34,7 +34,7 @@ use crate::owned::name;
 use crate::physics::engine::hardware::{Collector, Made};
 use crate::shops::{Shop, ShopKind};
 use crate::trade::worn_name;
-use crate::wheels::{Rim, TireSize, Wheel};
+use crate::wheels::{TireSize, Wheel};
 
 /// The window's screens, in a stack (the first the car's slots).
 #[derive(Clone, Debug, PartialEq)]
@@ -72,8 +72,9 @@ pub struct Fitter {
     /// A new part's size (`PartDef::variants`) and paint.
     variant: usize,
     paint: usize,
-    /// A new wheel's rim and tire: definition and size each.
-    rim: (usize, Rim),
+    /// A new wheel's rim (its definition and fitment: `PartDef::variants`) and tire (its
+    /// definition and size).
+    rim: (usize, usize),
     tire: (usize, TireSize),
     /// A loose wheel's rim, among the rims brought (trunk first, then what's held).
     brought_rim: usize,
@@ -112,13 +113,7 @@ impl Default for Fitter {
             picks_for: None,
             variant: 0,
             paint: 0,
-            rim: (
-                0,
-                Rim {
-                    diameter: 14,
-                    width: 60,
-                },
-            ),
+            rim: (0, 0),
             tire: (0, tire),
             brought_rim: 0,
             ratio: None,
@@ -268,7 +263,13 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
         return Vec::new();
     };
     let block = block_above(catalogue, tree, path);
+    let hub = hub_at(catalogue, tree, path);
     (wares(catalogue, shop, slot).into_iter())
+        // A rim that bolts to the hub in one of its fitments at least.
+        .filter(|ware| match (ware_def(catalogue, ware), hub) {
+            (Some(def), Some(hub)) if def.kind == Kind::Rim => bolts_on(def, hub),
+            _ => true,
+        })
         .filter(|ware| match (ware, block) {
             (Supply::Part { def, .. }, Some(block)) => crate::items::made_for_block(
                 catalogue,
@@ -278,6 +279,18 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
             _ => true,
         })
         .collect()
+}
+
+/// Whether the rim `def` is made in a fitment that bolts to `hub`.
+fn bolts_on(def: &crate::items::PartDef, hub: crate::items::Hub) -> bool {
+    (def.rims()).any(|(_, rim)| rim.misbolt(hub.bolts, hub.bore).is_none())
+}
+
+/// What the slot at `path` in `tree` is called (`items::slot_name`).
+fn slot_title(catalogue: &Catalogue, tree: Tree, path: &[u8]) -> String {
+    root_of(tree.0, tree.1, tree.2, path)
+        .and_then(|(root, rest)| crate::items::slot_name(catalogue, root, rest))
+        .unwrap_or_default()
 }
 
 /// The long block the slot at `path` in `tree` is in, if it's in one.
@@ -329,7 +342,8 @@ fn ware_name(catalogue: &Catalogue, ware: &Supply) -> String {
 }
 
 /// The slots like the one at `path` at every corner (the car's slots of its kind, if
-/// there are four, with what's under them): those on the same axle, and all four.
+/// there are four, with what's under them): those on the same axle, and all four (none where
+/// the other axle's isn't there, or offers another mount).
 fn corners(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<(Vec<Path>, Vec<Path>)> {
     let top = usize::from(*path.first()?);
     let slots = &car.def(catalogue).slots;
@@ -347,39 +361,35 @@ fn corners(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<(Vec<Path>,
         p.extend_from_slice(&path[1..]);
         p
     };
+    let mount = |path: &[u8]| Some(slot_at(catalogue, car, path)?.mount.clone());
+    let alike = |paths: Vec<Path>| -> Vec<Path> {
+        let here = mount(path);
+        match paths.iter().all(|other| mount(other) == here) {
+            true => paths,
+            false => Vec::new(),
+        }
+    };
     let axle = same[corner / 2 * 2..corner / 2 * 2 + 2]
         .iter()
         .map(|&i| at(i))
         .collect();
-    Some((axle, same.iter().map(|&i| at(i)).collect()))
+    Some((alike(axle), alike(same.iter().map(|&i| at(i)).collect())))
 }
 
 /// Both front knuckles' slots, if the slot at `path` is one of them (else none).
 fn knuckle_pair(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Vec<Path> {
-    let slots = &car.def(catalogue).slots;
-    let knuckle = |at: usize| slots.get(at).is_some_and(|slot| slot.kind == Kind::Knuckle);
-    match path {
-        [top] if knuckle(usize::from(*top)) => (0..slots.len())
-            .filter(|&at| knuckle(at))
-            .map(|at| vec![at as u8])
-            .collect(),
-        _ => Vec::new(),
+    let steers = path.len() == 1
+        && slot_at(catalogue, car, path).is_some_and(|slot| slot.kind == Kind::Knuckle)
+        && axle_of(catalogue, car, path) == 0;
+    match steers {
+        true => corners(catalogue, car, path).map_or_else(Vec::new, |(axle, _)| axle),
+        false => Vec::new(),
     }
 }
 
 /// Which axle the slot at `path` is on (its corner's), if it's at a corner.
 fn axle_of(catalogue: &Catalogue, car: &Item, path: &[u8]) -> usize {
-    let Some(&top) = path.first() else {
-        return 0;
-    };
-    let slots = &car.def(catalogue).slots;
-    let Some(kind) = slots.get(usize::from(top)).map(|slot| slot.kind) else {
-        return 0;
-    };
-    let before = (slots.iter().take(usize::from(top)))
-        .filter(|slot| slot.kind == kind)
-        .count();
-    if before >= 2 { 1 } else { 0 }
+    crate::items::corner_of(catalogue, car, path).map_or(0, |corner| (corner / 2).min(1))
 }
 
 /// The window's contents (in the shop's panel).
@@ -479,7 +489,9 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
                     .or(defs.first().copied())
                     .unwrap_or(0)
             };
-            fitter.rim = (first(Kind::Rim), wheel.rim);
+            let rim = first(Kind::Rim);
+            let made = &catalogue.defs[rim];
+            fitter.rim = (rim, made.variant_of(Size::Rim(wheel.rim)).unwrap_or(0));
             fitter.tire = (first(Kind::Tire), wheel.tire);
         }
         Screen::MakeWheel => {
@@ -567,7 +579,8 @@ impl<'a> Lacks<'a> {
             Kind::LongBlock | Kind::EngineMounts if self.block.is_none() => {
                 says("No engine: nothing drives the wheels", Alarm)
             }
-            Kind::Wheel if top => says("The car rests on its body here", Alarm),
+            Kind::Wheel => says("The car rests on its body here", Alarm),
+            Kind::Hub => says("There's nothing to bolt a wheel to here", Alarm),
             Kind::Knuckle if top => says("The wheel here hangs on nothing", Alarm),
             Kind::Rim if in_wheel => says("The wheel touches nothing without it", Alarm),
             Kind::Tire if in_wheel => {
@@ -725,6 +738,12 @@ fn tree_screen(ui: &mut egui::Ui, fitter: &mut Fitter, bench: &Bench, go: &mut O
         .filter(|row| (row.why.as_ref()).is_some_and(|(_, tone)| *tone != kit::Tone::Quiet))
         .map(|row| row.path)
         .chain(engine.clone())
+        // (A tire shop's work is the wheels, deep in the corners.)
+        .chain(
+            (worked_on(catalogue, bench.shop.kind, car, &[]).into_iter())
+                .filter(|(_, slot, _)| slot.kind == Kind::Wheel)
+                .map(|(path, ..)| path),
+        )
         .collect();
     let opened = fitter.open.clone();
     let open =
@@ -926,7 +945,7 @@ fn slot_screen(
     let fitted = bench.at(path);
     // A turbo's mount: every mount of the manifold takes one alike.
     let mounts = mounts(catalogue, bench.tree(), path);
-    kit::section(ui, &slot.name);
+    kit::section(ui, &slot_title(catalogue, bench.tree(), path));
     kit::info(ui, "Fitted", &fitted_name(catalogue, fitted));
     if kind == Kind::Turbo
         && let Some(litres) = behind_mount(bench, holder_path)
@@ -1061,7 +1080,7 @@ fn slot_screen(
         }
     }
     kit::section(ui, "Brought");
-    let fits = |item: &Item| slot.takes(item.def(catalogue));
+    let fits = |item: &Item| goes_into(catalogue, holder.def(catalogue), slot, item);
     let trunk = &bench.car.setup.cargo;
     if mounts.len() > 1 {
         // Turbos brought go on every mount at once: as many alike as there are mounts.
@@ -1223,10 +1242,12 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
     let axle = axle_of(catalogue, car, path);
     let room = &crate::items::wheel_room(bench.catalogue, bench.worn, axle);
     match made.does {
-        Does::Rim => {
+        Does::Rim(_) => {
             let tire = wheel.and_then(|w| w.fitted(catalogue, Kind::Tire).next());
             let tire = tire.and_then(|t| t.tire(catalogue));
+            let hub = hub_at(catalogue, bench.tree(), path);
             made.rims()
+                .filter(|(_, rim)| hub.is_none_or(|hub| rim.misbolt(hub.bolts, hub.bore).is_none()))
                 .filter(|(_, rim)| tire.is_none_or(|tire| tire.fits(rim)))
                 .filter(|(_, rim)| rim.diameter >= room.min_rim)
                 .map(|(i, _)| i)
@@ -1240,6 +1261,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
                     rim.is_none_or(|rim| {
                         room.misfit(&Wheel {
                             rim,
+                            design: 0,
                             tire: *tire,
                             compound,
                         })
@@ -1260,7 +1282,7 @@ fn size_name(bench: &Bench, def: usize, variant: usize) -> String {
         return bore_name(variant);
     }
     match catalogue.defs[def].does {
-        Does::Rim | Does::Tire(_) => (catalogue.defs[def].variants.get(variant))
+        Does::Rim(_) | Does::Tire(_) => (catalogue.defs[def].variants.get(variant))
             .map_or_else(String::new, |variant| variant.name.clone()),
         Does::AntiRollBar { rate, .. } => {
             match (catalogue.defs[def].variants.get(variant)).map(|made| made.size) {
@@ -1314,14 +1336,14 @@ fn fit_buttons(
         });
     }
     if let Some((axle, all)) = corners(bench.catalogue, car, path) {
-        if kit::button(ui, "Fit both on this axle").clicked() {
+        if !axle.is_empty() && kit::button(ui, "Fit both on this axle").clicked() {
             *ask = Some(Work::Fit {
                 slots: axle,
                 supply: supply.clone(),
                 keep: Vec::new(),
             });
         }
-        if kit::button(ui, "Fit all four").clicked() {
+        if !all.is_empty() && kit::button(ui, "Fit all four").clicked() {
             *ask = Some(Work::Fit {
                 slots: all,
                 supply,
@@ -1424,19 +1446,20 @@ fn ware_screen(
                 Does::PropShaft { torque } => {
                     kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
                 }
-                Does::Knuckle { lock, ackermann } => {
+                Does::Hub(hub) => hub_rows(ui, bench, &hub, path),
+                Does::Rim(design) => {
+                    if let Some(Size::Rim(rim)) =
+                        made.variants.get(fitter.variant).map(|made| made.size)
+                    {
+                        rim_rows(ui, bench, design, &rim, path);
+                    }
+                }
+                Does::Knuckle(Some(steers)) => {
                     let chassis = bench.car.setup.build.chassis();
-                    kit::info(
-                        ui,
-                        "Steering lock",
-                        &format!("{:.0}°", (chassis.max_steer * lock).to_degrees()),
-                    );
-                    kit::info(
-                        ui,
-                        "Ackermann",
-                        &format!("{:.0} %", chassis.ackermann * ackermann),
-                    );
-                    if lock > 1.0 {
+                    let lock = format!("{:.0}°", steers.lock.to_degrees());
+                    kit::info(ui, "Steering lock", &lock);
+                    kit::info(ui, "Ackermann", &format!("{:.0} %", steers.ackermann));
+                    if more_lock(chassis, &steers) {
                         kit::note(
                             ui,
                             "Made for steering wheels: the wheels turn further for drifting, \
@@ -1988,8 +2011,9 @@ fn brought_into(bench: &Bench, part: &Item) -> Vec<Path> {
     }
     (all_slots(catalogue, bench.worn).into_iter())
         .filter(|(path, slot, _)| {
+            let holder = bench.at(&path[..path.len() - 1]);
             fits_into(bench.shop.kind, slot)
-                && slot.takes(def)
+                && holder.is_some_and(|on| goes_into(catalogue, on.def(catalogue), slot, part))
                 && mounts(catalogue, bench.tree(), path).len() <= 1
         })
         .map(|(path, _, _)| path)
@@ -2002,8 +2026,7 @@ fn brought_into(bench: &Bench, part: &Item) -> Vec<Path> {
 fn places(bench: &Bench, ware: &Supply, from: Option<&Path>) -> Vec<Place> {
     let catalogue = bench.catalogue;
     let car = bench.worn;
-    let slot_name =
-        |p: &[u8]| slot_in(catalogue, bench.tree(), p).map_or(String::new(), |s| s.name.clone());
+    let slot_name = |p: &[u8]| slot_title(catalogue, bench.tree(), p);
     if let Some(from) = from.filter(|p| loose(p)) {
         return vec![Place {
             label: slot_name(from),
@@ -2051,17 +2074,15 @@ fn places(bench: &Bench, ware: &Supply, from: Option<&Path>) -> Vec<Place> {
         }
         add(&mut singles, &slot_name(p), vec![p.clone()]);
         if let Some((axle, all)) = corners(catalogue, car, p) {
-            let front = axle_of(catalogue, car, p) == 0;
-            add(
-                &mut groups,
-                if front {
-                    "Both at the front"
-                } else {
-                    "Both at the rear"
-                },
-                axle,
-            );
-            add(&mut groups, "All four", all);
+            let label = match axle_of(catalogue, car, p) {
+                0 => "Both at the front",
+                _ => "Both at the rear",
+            };
+            for (label, slots) in [(label, axle), ("All four", all)] {
+                if !slots.is_empty() {
+                    add(&mut groups, label, slots);
+                }
+            }
         }
     }
     // A name that's there more than once says what it's on.
@@ -2238,6 +2259,7 @@ fn group(kind: Kind) -> &'static str {
         | Kind::AntiRollBar
         | Kind::FrontSubframe
         | Kind::Knuckle
+        | Kind::Hub
         | Kind::Bushings
         | Kind::Plates => "Suspension",
         Kind::Gearbox
@@ -2337,6 +2359,14 @@ fn parts_list(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<Entry> {
             Some((i, here))
         })
         .collect();
+    let wheels = &crate::items::SlotDef {
+        name: String::new(),
+        kind: Kind::Rim,
+        required: false,
+        mount: None,
+        trades: crate::items::Trades::TIRE,
+        stock: None,
+    };
     for ware in sold(catalogue, shop) {
         if entries.iter().any(|e| same_ware(&e.ware, &ware)) {
             continue;
@@ -2347,8 +2377,12 @@ fn parts_list(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<Entry> {
         if drives_nothing(catalogue, car, def) {
             continue;
         }
-        let holds = |&&(h, _): &&(usize, bool)| {
-            (catalogue.defs[h].slots.iter()).any(|s| s.takes(def) && lists_into(shop.kind, s))
+        let holds = |&&(h, _): &&(usize, bool)| match catalogue.defs[h].does {
+            // Rims for other hubs than the car's.
+            Does::Hub(hub) => {
+                def.kind == Kind::Rim && lists_into(shop.kind, wheels) && bolts_on(def, hub)
+            }
+            _ => (catalogue.defs[h].slots.iter()).any(|s| s.takes(def) && lists_into(shop.kind, s)),
         };
         let candidates: Vec<&(usize, bool)> = holders.iter().filter(holds).collect();
         let Some(&&(h, here)) = (candidates.iter().find(|(_, here)| *here)).or(candidates.first())
@@ -2394,7 +2428,17 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::DriveShafts { torque } => format!("Take {torque:.0} N·m each"),
         Does::PropShaft { torque } => format!("Takes {torque:.0} N·m"),
-        Does::Knuckle { lock, .. } if lock > 1.0 => "More steering lock, for drifting".into(),
+        Does::Knuckle(Some(steers)) => format!(
+            "{:.0}° of steering lock, {:.0} % Ackermann",
+            steers.lock.to_degrees(),
+            steers.ackermann
+        ),
+        Does::Hub(hub) => format!(
+            "{}, {:.1} mm centre",
+            hub.bolts.label(),
+            f32::from(hub.bore) / 10.0
+        ),
+        Does::Rim(design) => catalogue.designs.get(design)?.material.name().into(),
         Does::EngineMounts { family } => {
             format!("Carry the {}", catalogue.families.get(family)?.name)
         }
@@ -2430,8 +2474,7 @@ fn parts_screen(ui: &mut egui::Ui, fitter: &mut Fitter, bench: &Bench, go: &mut 
     if entries.is_empty() {
         kit::note(ui, "Nothing sold here goes on this car.");
     }
-    let slot_name =
-        |p: &[u8]| slot_at(catalogue, bench.worn, p).map_or(String::new(), |s| s.name.clone());
+    let slot_name = |p: &[u8]| slot_title(catalogue, bench.tree(), p);
     for heading in GROUPS {
         let rows: Vec<&Entry> = (entries.iter())
             .filter(|e| group(e.kind) == heading && (!fitter.only_now || e.needs.is_none()))
@@ -2509,8 +2552,7 @@ fn brought_rows(ui: &mut egui::Ui, bench: &Bench, go: &mut Option<Screen>) {
         return;
     }
     kit::section(ui, "Brought");
-    let slot_name =
-        |p: &[u8]| slot_at(catalogue, bench.worn, p).map_or(String::new(), |s| s.name.clone());
+    let slot_name = |p: &[u8]| slot_title(catalogue, bench.tree(), p);
     for (place, supply, item, into) in rows {
         let value = match into.as_slice() {
             [one] => slot_name(one),
@@ -2682,8 +2724,66 @@ fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after: Option<Ite
     kit::warning(ui, &format!("{why} Fitted, nothing drives the wheels."));
 }
 
-/// A new wheel for the slot at `path`: rim (kind, diameter, width) and tire (kind and a size
-/// that goes on the rim and in the wheel well).
+/// Whether `steers` turn the wheels further than `chassis`' own knuckles do.
+fn more_lock(chassis: &crate::chassis::Chassis, steers: &crate::items::Steers) -> bool {
+    steers.lock > chassis.max_steer + 1e-3
+}
+
+/// How far the wheel at `path` would stand out (or in) of where it is now, for people.
+fn moves_out(ui: &mut egui::Ui, bench: &Bench, path: &Path, out: f32) {
+    let catalogue = bench.catalogue;
+    let Some(corner) = crate::items::corner_of(catalogue, bench.worn, path) else {
+        return;
+    };
+    let now = crate::items::corner_parts(catalogue, bench.worn)[corner].out(catalogue);
+    let mm = now.map_or(0.0, |now| (out - now) * 1000.0).round();
+    if mm != 0.0 {
+        let way = if mm > 0.0 { "out" } else { "in" };
+        let note = format!("{:.0} mm further {way} a side", mm.abs());
+        kit::info(ui, "The wheel stands", &note);
+    }
+}
+
+/// A hub's figures.
+fn hub_rows(ui: &mut egui::Ui, bench: &Bench, hub: &crate::items::Hub, path: &Path) {
+    kit::info(ui, "Bolts", &hub.bolts.label());
+    let bore = format!("{:.1} mm", f32::from(hub.bore) / 10.0);
+    kit::info(ui, "Centre", &bore);
+    let corner = crate::items::corner_of(bench.catalogue, bench.worn, path);
+    let on = corner.map(|n| crate::items::corner_parts(bench.catalogue, bench.worn)[n]);
+    if let Some(rim) = on.and_then(|corner| corner.rim_and_tire(bench.catalogue).0) {
+        match rim.misbolt(hub.bolts, hub.bore) {
+            Some(why) => kit::warning(ui, &format!("The wheel comes off: {why}.")),
+            None => moves_out(ui, bench, path, crate::wheels::out(hub.face, &rim)),
+        }
+    }
+}
+
+/// A rim's figures: what it's of, its offset, what it bolts to.
+fn rim_rows(
+    ui: &mut egui::Ui,
+    bench: &Bench,
+    design: usize,
+    rim: &crate::wheels::Rim,
+    path: &Path,
+) {
+    if let Some(design) = bench.catalogue.designs.get(design) {
+        kit::info(ui, "Material", design.material.name());
+    }
+    kit::info(ui, "Offset", &format!("ET {} mm", rim.et));
+    let bolts = format!(
+        "{}, {:.1} mm bore",
+        rim.bolts.label(),
+        f32::from(rim.bore) / 10.0
+    );
+    kit::info(ui, "Bolts", &bolts);
+    if let Some(hub) = hub_at(bench.catalogue, bench.tree(), path) {
+        moves_out(ui, bench, path, crate::wheels::out(hub.face, rim));
+    }
+}
+
+/// A new wheel for the slot at `path`: a rim in a fitment that bolts to the hub there, and a
+/// tire in a size that goes on the rim and in the wheel well.
 fn new_wheel_screen(
     ui: &mut egui::Ui,
     fitter: &mut Fitter,
@@ -2700,53 +2800,53 @@ fn new_wheel_screen(
             })
             .collect()
     };
-    let (rims, tires) = (defs(Kind::Rim), defs(Kind::Tire));
+    let hub = hub_at(catalogue, bench.tree(), path);
+    let mut rims = defs(Kind::Rim);
+    rims.retain(|&d| hub.is_none_or(|hub| bolts_on(&catalogue.defs[d], hub)));
+    let tires = defs(Kind::Tire);
     if rims.is_empty() || tires.is_empty() {
-        kit::note(ui, "This shop hasn't got rims and tires.");
+        kit::note(ui, "This shop hasn't got rims for this hub, or no tires.");
         return;
     }
     let axle = axle_of(catalogue, &bench.car.setup.car, path);
     let room = &crate::items::wheel_room(bench.catalogue, bench.worn, axle);
     kit::section(ui, "Rim");
     let name = |d: usize| catalogue.defs[d].name.clone();
+    if !rims.contains(&fitter.rim.0) {
+        fitter.rim = (rims[0], 0);
+    }
     kit::pick(ui, "Rim", &mut fitter.rim.0, &rims, name);
-    // The sizes it's made in that clear the brakes; not made in the one there: the first.
-    let made: Vec<Rim> = (catalogue.defs[fitter.rim.0].rims())
-        .map(|(_, rim)| rim)
-        .filter(|rim| rim.diameter >= room.min_rim)
+    // The fitments it's made in that go on the hub and clear the brakes; not made in the one
+    // there: the first.
+    let made = &catalogue.defs[fitter.rim.0];
+    let fitments: Vec<usize> = (made.rims())
+        .filter(|(_, rim)| rim.diameter >= room.min_rim)
+        .filter(|(_, rim)| hub.is_none_or(|hub| rim.misbolt(hub.bolts, hub.bore).is_none()))
+        .map(|(at, _)| at)
         .collect();
-    let Some(&first) = made.first() else {
+    let Some(&first) = fitments.first() else {
         kit::warning(ui, "That rim isn't made in a size that clears the brakes.");
         return;
     };
-    let mut diameters: Vec<u8> = made.iter().map(|rim| rim.diameter).collect();
-    diameters.sort_unstable();
-    diameters.dedup();
-    let rim = &mut fitter.rim.1;
-    if !diameters.contains(&rim.diameter) {
-        *rim = first;
+    if !fitments.contains(&fitter.rim.1) {
+        fitter.rim.1 = first;
     }
-    if kit::pick(ui, "Diameter", &mut rim.diameter, &diameters, |d| {
-        format!("{d}\"")
+    let rim_at = |at: usize| (made.rims()).find(|(n, _)| *n == at).map(|(_, rim)| rim);
+    let Some(mut rim) = rim_at(fitter.rim.1) else {
+        return;
+    };
+    if kit::pick(ui, "Size", &mut fitter.rim.1, &fitments, |at| {
+        rim_at(at).map_or_else(String::new, |rim| rim.label())
     }) {
+        rim = rim_at(fitter.rim.1).unwrap_or(rim);
         // The tire as near its outside diameter as it goes.
         let tire = fitter.tire.1;
         fitter.tire.1 = TireSize::nearest(tire.width, rim.diameter, 2.0 * tire.radius());
-        rim.width = fitter.tire.1.rim_width_near(rim.width, &made);
     }
-    let widths: Vec<u8> = (made.iter())
-        .filter(|made| made.diameter == rim.diameter)
-        .map(|made| made.width)
-        .collect();
-    if !widths.contains(&rim.width) {
-        rim.width = (widths.iter().copied())
-            .min_by_key(|width| width.abs_diff(rim.width))
-            .unwrap_or(rim.width);
-    }
-    kit::pick(ui, "Width", &mut rim.width, &widths, |w| {
-        format!("{:.1}\"", f32::from(w) / 10.0)
-    });
-    let rim = *rim;
+    let Does::Rim(design) = made.does else {
+        return;
+    };
+    rim_rows(ui, bench, design, &rim, path);
     kit::section(ui, "Tire");
     kit::pick(ui, "Tire", &mut fitter.tire.0, &tires, name);
     let Does::Tire(compound) = catalogue.defs[fitter.tire.0].does else {
@@ -2758,6 +2858,7 @@ fn new_wheel_screen(
         .filter(|&tire| {
             room.misfit(&Wheel {
                 rim,
+                design,
                 tire,
                 compound,
             })
@@ -2777,16 +2878,13 @@ fn new_wheel_screen(
     }
     kit::pick(ui, "Size", &mut fitter.tire.1, &fitting, |t| t.label());
     kit::note(ui, &catalogue.compounds[compound].about);
-    let (Some(r), Some(t)) = (
-        catalogue.defs[fitter.rim.0].variant_of(Size::Rim(rim)),
-        made.variant_of(Size::Tire(fitter.tire.1)),
-    ) else {
+    let Some(t) = made.variant_of(Size::Tire(fitter.tire.1)) else {
         return;
     };
     let supply = Supply::Wheel(
         Box::new(Supply::Part {
             def: fitter.rim.0 as u16,
-            variant: r as u16,
+            variant: fitter.rim.1 as u16,
             paint: 0,
         }),
         Box::new(Supply::Part {

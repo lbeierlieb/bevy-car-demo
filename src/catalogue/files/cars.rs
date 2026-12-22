@@ -102,7 +102,7 @@ impl Slots {
 }
 
 /// A part picked: a product's id, and its variant's name where it comes in several:
-/// `"vireo.bonnet"`, `("rim.steel", "14×5.5")`.
+/// `"vireo.bonnet"`, `("tire.street", "185/60 R14")`.
 #[derive(Clone, Debug)]
 pub struct Pick {
     pub part: String,
@@ -218,7 +218,7 @@ pub struct Axles {
     /// The wheels the body is built round, and an axle without any counts as having.
     pub wheels: [Wheel; 2],
     pub room: [WheelRoom; 2],
-    pub hub: [f32; 2],
+    pub arms: [f32; 2],
     pub pressure: [f32; 2],
 }
 
@@ -251,8 +251,6 @@ pub struct Suspension {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Steering {
-    pub max_steer: f32,
-    pub ackermann: f32,
     pub wheel_range: f32,
 }
 

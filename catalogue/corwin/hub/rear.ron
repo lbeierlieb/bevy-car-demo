@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the axle end on its bearing.
+Hub(
+    maker: "cars-muscle",
+    name: "Corwin rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 5.0,
+    interfaces: ["corwin.hub.rear"],
+    data: (
+        bolts: "5x114.3",
+        bore: 70.6, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 55.0, // mm
+        splines: "corwin.splines.rear",
+    ),
+)

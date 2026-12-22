@@ -1,0 +1,11 @@
+// The 2.0's cast wheels.
+Rim(
+    maker: "wheels-road",
+    name: "Tessel alloy wheel",
+    packed: (0.41, 0.41, 0.19),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 15, width: 65, et: 45, bolts: "5x114.3", bore: 64.1)),
+    ],
+)

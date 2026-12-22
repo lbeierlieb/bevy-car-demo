@@ -844,36 +844,31 @@ fn dress(
 /// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say (see `dress`),
 /// then empties the slots UNSLOT names anywhere in the tree (`;` apart, as the shop's
 /// window names them: UNSLOT="Wheel, front left;Engine") and takes the tires off the
-/// wheels in the shell's slots BARE names (BARE="Wheel, rear left").
+/// wheels BARE names (BARE="Wheel, rear left").
 fn dress_up(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) {
     dress_body(catalogue, car);
     use crate::items::Item;
     let list = |name: &str| std::env::var(name).unwrap_or_default();
     let (unslot, bare) = (list("UNSLOT"), list("BARE"));
     let named = |list: &str, name: &str| list.split(';').any(|s| s == name);
-    fn empty(
-        catalogue: &crate::catalogue::Catalogue,
-        item: &mut Item,
-        wanted: &dyn Fn(&str) -> bool,
-    ) {
-        let slots = item.def(catalogue).slots.clone();
-        for (slot, place) in slots.iter().zip(&mut item.slots) {
-            if wanted(&slot.name) {
+    // (By their paths: a wheel's slot is called with its corner, `items::slot_name`.)
+    let was = car.clone();
+    fn empty(item: &mut Item, path: &[u8], wanted: &dyn Fn(&[u8]) -> bool) {
+        for (n, place) in item.slots.iter_mut().enumerate() {
+            let path = [path, &[n as u8]].concat();
+            if wanted(&path) {
                 *place = None;
             } else if let Some(child) = place {
-                empty(catalogue, child, wanted);
+                empty(child, &path, wanted);
             }
         }
     }
-    if !unslot.is_empty() {
-        empty(catalogue, car, &|name| named(&unslot, name));
-    }
-    let slots = car.def(catalogue).slots.clone();
-    for (slot, place) in slots.iter().zip(&mut car.slots) {
-        if let (true, Some(wheel)) = (named(&bare, &slot.name), place) {
-            empty(catalogue, wheel, &|name| name == "Tire");
-        }
-    }
+    let wanted = |path: &[u8]| {
+        crate::items::slot_name(catalogue, &was, path).is_some_and(|name| {
+            named(&unslot, &name) || named(&bare.replace("Wheel", "Tire"), &name)
+        })
+    };
+    empty(car, &[], &wanted);
 }
 
 /// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say.
@@ -902,20 +897,26 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     // FITIDS="shrike.wing,t.manifold.turbo": parts by id, each into the first slot of its
     // kind in the tree, taking over what was on the part it replaces (WING="angle" sets a
     // wing's); a turbo onto every mount of the first manifold with mounts (so the manifold
-    // goes first: FITIDS="t.manifold.turbo,turbocharger.45-mm"); "knuckle.modified" into
-    // both front corners; a fender into both sides ("pipit.fender.wide").
+    // goes first: FITIDS="t.manifold.turbo,turbocharger.45-mm"); "harlow.knuckle.front-modified"
+    // into both front corners; a fender into both sides ("pipit.fender.wide").
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();
         // Turbos on every mount, knuckles at both front corners, fenders on both sides.
+        let takes = |slot: &crate::items::SlotDef| slot.takes(part.def(catalogue));
         if matches!(
             kind,
             Kind::Turbo | Kind::Knuckle | Kind::Body(Panel::Fender)
-        ) && slots.iter().any(|slot| slot.kind == kind)
+        ) && slots.iter().any(takes)
         {
             for (slot, place) in slots.iter().zip(&mut item.slots) {
-                if slot.kind == kind {
-                    *place = Some(part.clone());
+                if takes(slot) {
+                    let mut part = part.clone();
+                    // (A knuckle takes over the hub, with the wheel on it.)
+                    if let (Kind::Knuckle, Some(old)) = (kind, place.take()) {
+                        part.slots = old.slots;
+                    }
+                    *place = Some(part);
                 }
             }
             return true;

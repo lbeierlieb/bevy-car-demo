@@ -107,6 +107,7 @@ pub struct Catalogue {
     /// The paint shops' (`Paint::shop`) and the dull ones cars leave the factory in.
     pub paints: Vec<Paint>,
     pub compounds: Vec<TireCompound>,
+    pub designs: Vec<WheelDesign>,
     pub families: Vec<Family>,
     /// The kinds of engine part, each with the parts there are of it.
     pub slots: Vec<Slot>,
@@ -226,6 +227,15 @@ impl MakerKind {
     pub const ALL: [MakerKind; 3] = [MakerKind::Cars, MakerKind::Supplier, MakerKind::Aftermarket];
 }
 
+/// A rim's design (each rim product's own): what its `Does::Rim` and a `Wheel` go by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WheelDesign {
+    /// The rim's (`vireo.rim.steel`).
+    pub id: String,
+    pub name: String,
+    pub material: crate::wheels::Material,
+}
+
 /// A tire's compound as it's offered, and its rubber: each tire product has its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TireCompound {
@@ -245,7 +255,7 @@ impl Catalogue {
     /// FNV-1a over everything in it.
     fn hash(&self) -> u64 {
         let text = format!(
-            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
             self.makers,
             self.chassis,
             self.gearboxes,
@@ -253,6 +263,7 @@ impl Catalogue {
             self.suspensions,
             self.paints,
             self.compounds,
+            self.designs,
             self.families,
             self.slots,
             self.start,
@@ -415,6 +426,34 @@ pub fn changed(catalogue: &Shared, change: impl FnOnce(&mut Catalogue)) -> Share
 }
 
 impl Catalogue {
+    /// What `wheel`'s rim, and its tire, weigh (kg): as their files say, else by their sizes.
+    pub fn wheel_masses(&self, wheel: &crate::wheels::Wheel) -> [f32; 2] {
+        use crate::items::{Does, Size};
+        let stated = |does: Does, size: Size| {
+            let def = self.defs.iter().find(|def| def.does == does)?;
+            Some(def.mass_of(def.variant_of(size)?))
+        };
+        let material = self.designs[wheel.design].material;
+        [
+            stated(Does::Rim(wheel.design), Size::Rim(wheel.rim))
+                .unwrap_or_else(|| wheel.rim.mass(material)),
+            stated(Does::Tire(wheel.compound), Size::Tire(wheel.tire))
+                .unwrap_or_else(|| wheel.tire.mass()),
+        ]
+    }
+
+    /// The mass of a rim with its tire (kg).
+    pub fn wheel_mass(&self, wheel: &crate::wheels::Wheel) -> f32 {
+        let [rim, tire] = self.wheel_masses(wheel);
+        rim + tire
+    }
+
+    /// Moment of inertia of a rim with its tire (kg·m²).
+    pub fn wheel_inertia(&self, wheel: &crate::wheels::Wheel) -> f32 {
+        let [rim, tire] = self.wheel_masses(wheel);
+        wheel.rim.inertia(rim) + wheel.tire.inertia() * (tire / wheel.tire.mass())
+    }
+
     /// E.g. `205/55 R16 street on 16×7.0"`.
     pub fn wheel_label(&self, wheel: &crate::wheels::Wheel) -> String {
         format!(

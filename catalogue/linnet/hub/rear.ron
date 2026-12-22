@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the rear hub carrier on its bearing.
+Hub(
+    maker: "cars-roadster-small",
+    name: "Linnet rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 4.0,
+    interfaces: ["linnet.hub.rear"],
+    data: (
+        bolts: "4x100",
+        bore: 54.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 50.0, // mm
+        splines: "linnet.splines.rear",
+    ),
+)

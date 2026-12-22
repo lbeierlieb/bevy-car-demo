@@ -1,0 +1,19 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-formula",
+    name: "Skerry front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 4.0,
+    interfaces: ["skerry.knuckle.front"],
+    data: (
+        hub: "skerry.hub.front",
+        caliper: "skerry.caliper.front",
+        steering: (
+            lock: 0.38, // radians, the steering's own at full lock
+            // Next to none, as a single-seater's: it turns no tight corners, and at speed
+            // both fronts slip alike.
+            ackermann: 10.0, // per cent
+        ),
+    ),
+)

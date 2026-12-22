@@ -151,7 +151,7 @@ enum Hung {
 /// `Hung`), each part with what's in it: the subframes, shafts and engine mounts, and
 /// each other slot of the shell's (body panels with their add-ons, springs, dampers,
 /// anti-roll bars, flares, the exhaust from the catalyst back, cooling, the ECU,
-/// gadgets). Counted elsewhere: seats, wheels, brakes and knuckles, and the engine and
+/// gadgets). Counted elsewhere: seats, brakes and knuckles (with the wheels), and the engine and
 /// gearbox (`Family::built_mass`, the gearbox's own mass), with the intercooler where
 /// the engine's mass already has it (a supercharger's). An absent part ("None") weighs
 /// nothing. A group nothing of which is fitted isn't there.
@@ -184,7 +184,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
     let slots = &car.def(catalogue).slots;
     for (place, (slot, item)) in slots.iter().zip(&car.slots).enumerate() {
         let group = match slot.kind {
-            Kind::Seat(_) | Kind::Wheel | Kind::Brake | Kind::Knuckle | Kind::Gearbox => continue,
+            Kind::Seat(_) | Kind::Brake | Kind::Knuckle | Kind::Gearbox => continue,
             Kind::EnginePart(crate::catalogue::INTERCOOLER) if charged => continue,
             Kind::RearSubframe => Hung::RearSubframe,
             Kind::DriveShafts => Hung::FrontShafts,
@@ -365,15 +365,13 @@ pub fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
 }
 
 /// The unsprung mass of a corner of a car of `chassis` as it leaves the factory, on the
-/// factory's wheels, without the brake (kg): the hub, the knuckle at the front, the wheel.
+/// factory's wheels, without the brake (kg): the arms' share, the knuckle, the hub, the wheel.
 pub fn factory_unsprung(catalogue: &Catalogue, chassis: usize, axle: usize) -> f32 {
     let made = &catalogue.chassis[chassis];
-    let knuckle = (crate::items::factory_car(catalogue, chassis).into_iter())
-        .flat_map(|car| car.fitted(catalogue, Kind::Knuckle))
-        .next()
-        .filter(|_| axle == 0)
-        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass);
-    made.hub[axle] + knuckle + made.wheels[axle].mass()
+    let hub = crate::items::factory_car(catalogue, chassis).map_or(0.0, |car| {
+        crate::items::corner_parts(catalogue, car)[2 * axle].hub_mass(catalogue)
+    });
+    made.arms[axle] + hub + catalogue.wheel_mass(&made.wheels[axle])
 }
 
 impl CarSetup {
@@ -487,20 +485,29 @@ impl CarSetup {
                 .find_map(|corner| brake_of(corner.brake))
                 .unwrap_or((NO_BRAKE, 0.0))
         });
-        // The front knuckles (the first one's mass for both), at the hub.
-        let knuckles = [crate::items::knuckle_mass(catalogue, &car), 0.0];
-        let unsprung =
-            |i: usize| chassis.hub[i] + knuckles[i] + build.wheels[i].mass() + brakes[i].1;
+        // The knuckles and hubs with the arms' share (the axle's first corner's that has any).
+        let hubs = [0, 1].map(|i| {
+            let pair = &corners[2 * i..2 * i + 2];
+            let hub = (pair.iter()).find(|corner| corner.knuckle.is_some());
+            chassis.arms[i] + hub.map_or(0.0, |corner| corner.hub_mass(catalogue))
+        });
+        let unsprung = |i: usize| hubs[i] + catalogue.wheel_mass(&build.wheels[i]) + brakes[i].1;
+        // Where the arms hold the uprights, and how much further out than the factory's the
+        // wheels stand on their hubs.
+        let arms = crate::items::arms_track(catalogue, &car);
+        let further = crate::items::wheels_out(catalogue, &car);
         let linkages = crate::items::linkages(catalogue, &car);
         let axle = |i: usize| {
             let wheel = &build.wheels[i];
             let radius = wheel.tire.radius();
             let share = share(i);
-            // The subframe's linkage, moved out to the track and to the wheel's height
-            // below the centre of mass.
+            // The subframe's linkage, moved out to its track and to the wheel's height
+            // below the centre of mass. The wheel stands out of it as its hub and offset have
+            // it: the steering axis stays, so its scrub radius changes with them.
             let base = ArmGeometry::of(linkages[i]);
-            let shift = Vec2::new(track[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
+            let shift = Vec2::new(arms[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
             let mut geometry = base.moved(shift);
+            geometry.wheel_center.x += further[i];
             geometry.static_camber = build.camber[i].to_radians();
             // The front's steering axis leans back by the chassis' caster, its foot where
             // the axis meets the road `MECHANICAL_TRAIL` ahead of the patch. Caster set
@@ -547,7 +554,7 @@ impl CarSetup {
                 bumper: kit.bumper,
                 roll_bar,
                 unsprung_mass,
-                wheel_inertia: wheel.inertia() + HUB_INERTIA * (chassis.hub[i] + knuckles[i]),
+                wheel_inertia: catalogue.wheel_inertia(wheel) + HUB_INERTIA * hubs[i],
                 tire: TireParams {
                     inflation: build.pressure[i],
                     ..wheel.tire.params(build.rubber(i))
@@ -588,24 +595,28 @@ impl CarSetup {
         let corner_setups: [AxleSetup; 4] = std::array::from_fn(|n| {
             let (i, parts) = (n / 2, &corners[n]);
             let mut corner = axles[i];
-            let knuckle = match parts.knuckle {
-                Some(knuckle) if i == 0 => knuckle.def(catalogue).mass,
-                _ => 0.0,
-            };
+            let hub = chassis.arms[i] + parts.hub_mass(catalogue);
             let brake = brake_of(parts.brake).map_or(0.0, |(_, mass)| mass);
-            let rolls = parts.rolls(catalogue, i == 0);
+            let rolls = parts.rolls(catalogue);
             let (rim, tire) = parts.rim_and_tire(catalogue);
-            let (wheel_mass, wheel_inertia) = match (rolls, rim, tire) {
-                (crate::items::Rolls::Tire, _, _) => {
-                    (build.wheels[i].mass(), build.wheels[i].inertia())
-                }
-                _ => (
-                    rim.map_or(0.0, |rim| rim.mass()) + tire.map_or(0.0, |tire| tire.mass()),
-                    rim.map_or(0.0, |rim| rim.inertia()) + tire.map_or(0.0, |tire| tire.inertia()),
+            let (wheel_mass, wheel_inertia) = match rolls {
+                crate::items::Rolls::Tire => (
+                    catalogue.wheel_mass(&build.wheels[i]),
+                    catalogue.wheel_inertia(&build.wheels[i]),
                 ),
+                _ => {
+                    let mass = |kind| {
+                        let part = parts.wheel.and_then(|w| w.fitted(catalogue, kind).next());
+                        part.map_or(0.0, |part| part.mass(catalogue))
+                    };
+                    let (rim_mass, tire_mass) = (mass(Kind::Rim), mass(Kind::Tire));
+                    let spins = rim.map_or(0.0, |rim| rim.inertia(rim_mass))
+                        + tire.map_or(0.0, |tire| tire.inertia() * (tire_mass / tire.mass()));
+                    (rim_mass + tire_mass, spins)
+                }
             };
-            corner.unsprung_mass = chassis.hub[i] + knuckle + wheel_mass + brake;
-            corner.wheel_inertia = wheel_inertia + HUB_INERTIA * (chassis.hub[i] + knuckle);
+            corner.unsprung_mass = hub + wheel_mass + brake;
+            corner.wheel_inertia = wheel_inertia + HUB_INERTIA * hub;
             match rolls {
                 crate::items::Rolls::Tire => {}
                 crate::items::Rolls::Rim(rim) => corner.tire = rim.params(build.rubber(i)),
@@ -654,7 +665,11 @@ impl CarSetup {
         }
         let [eye_x, eye_y, eye_left] = chassis.eye;
         let wheels = chassis.wheels();
-        let knuckles = crate::items::knuckle_steering(catalogue, &car);
+        // Without any front knuckles the factory's lock and Ackermann stand in.
+        let steers = crate::items::steering(catalogue, &car).unwrap_or(crate::items::Steers {
+            lock: chassis.max_steer,
+            ackermann: chassis.ackermann,
+        });
         let mut hull = body_box(chassis, track, &build.wheels);
         hull.center += body_offset;
         Self {
@@ -671,10 +686,8 @@ impl CarSetup {
             front: axles[0],
             rear: axles[1],
             corners: corner_setups,
-            // The chassis' lock, as far as the knuckles turn the wheels, and its Ackermann
-            // as their steering arms make it.
-            max_steer: chassis.max_steer * knuckles.0,
-            ackermann: (chassis.ackermann / 100.0 * knuckles.1).clamp(-1.0, 1.5),
+            max_steer: steers.lock,
+            ackermann: (steers.ackermann / 100.0).clamp(-1.0, 1.5),
             engine: EngineSetup {
                 parts,
                 build: engine,
@@ -2442,6 +2455,68 @@ mod tests {
         assert_eq!(room(&wide, 1), room(&stock, 1) - 80);
     }
 
+    /// A wheel with less offset stands further out of the same arms: the track and its
+    /// leverage, the hull and the room in the arches follow, and the steering axis stays where
+    /// it was, so the patch moves out from it (the scrub radius). As much more face on the hub
+    /// does the same. On its factory's hubs and wheels every car has its chassis' track.
+    #[test]
+    fn offset_moves_the_wheel_out_of_the_same_arms() {
+        use crate::wheels::{Rim, TireSize, Wheel};
+        let builtin = crate::catalogue::builtin();
+        for trim in &builtin.trims {
+            assert_eq!(crate::items::wheels_out(&builtin, &trim.car), [0.0; 2]);
+        }
+        let every = crate::catalogue::with_every_variant();
+        let own = Rim::plain(14, 55);
+        let out = Rim { et: 25, ..own };
+        let catalogue = crate::catalogue::changed(&every, |catalogue| {
+            let made = (catalogue.defs.iter_mut()).find(|def| def.id == "rim.alloy");
+            let variant = &mut made.unwrap().variants[0];
+            (variant.size, variant.name) = (crate::items::Size::Rim(out), out.fitment());
+        });
+        let tire = TireSize {
+            width: 185,
+            aspect: 60,
+            rim: 14,
+        };
+        let on = |catalogue: &crate::catalogue::Shared, rim: Rim| {
+            let stock = CarSetup::of_trim(catalogue, "vireo.1-6").unwrap();
+            let mut build = stock.build.clone();
+            let compound = build.wheels[0].compound;
+            build.wheels = [Wheel {
+                rim,
+                ..Wheel::plain(14, 55, tire, compound)
+            }; 2];
+            CarSetup::new(build, stock.engine.parts, stock.engine.build)
+        };
+        let (was, now) = (on(&every, own), on(&catalogue, out));
+        assert_eq!(was.track, was.build.chassis().track);
+        for (i, front) in [(0, true), (1, false)] {
+            assert!((now.track[i] - was.track[i] - 0.04).abs() < 1e-6);
+            let (a, b) = (was.axle(front), now.axle(front));
+            assert_eq!(a.geometry.lower_ball, b.geometry.lower_ball);
+            assert_eq!(a.geometry.upper_ball, b.geometry.upper_ball);
+            let moved = b.geometry.wheel_center - a.geometry.wheel_center;
+            assert!((moved.x - 0.02).abs() < 1e-6 && moved.y == 0.0);
+            assert!(b.roll_bar < a.roll_bar);
+            assert_eq!(a.unsprung_mass, b.unsprung_mass);
+            let room = |setup: &CarSetup| {
+                crate::items::wheel_room(&setup.build.catalogue, &setup.car, i).width
+            };
+            assert_eq!(room(&now), room(&was) - 40);
+        }
+        // The same from the hubs.
+        let hubs = crate::catalogue::changed(&every, |catalogue| {
+            for def in &mut catalogue.defs {
+                if let (true, Does::Hub(hub)) = (def.id.starts_with("vireo."), &mut def.does) {
+                    hub.face += 0.02;
+                }
+            }
+        });
+        let faced = on(&hubs, own);
+        assert!((faced.track[0] - now.track[0]).abs() < 1e-6);
+    }
+
     /// The parts hung on the shell carry their own masses, and a car as it leaves the
     /// factory carries them in its body as the chassis' mass did before (traffic weighs
     /// this): to the bit, so stock cars drive as they did.
@@ -2974,22 +3049,34 @@ pub mod tests_with_parts {
     }
 
     /// `car` with a new part `id` (none: nothing) in every slot called one of `slots`,
-    /// wherever it is in the tree (a door's "Mirror").
+    /// wherever it is in the tree (a door's "Mirror", a hub's "Wheel, front left").
     pub fn fit(catalogue: &Catalogue, car: &mut Item, slots: &[&str], id: Option<&str>) {
-        fn walk(catalogue: &Catalogue, item: &mut Item, slots: &[&str], id: Option<&str>) -> bool {
+        fn walk(
+            catalogue: &Catalogue,
+            (item, path): (&mut Item, &[u8]),
+            called: &dyn Fn(&str, &[u8]) -> bool,
+            id: Option<&str>,
+        ) -> bool {
             let names = item.def(catalogue).slots.clone();
             let mut any = false;
-            for (slot, place) in names.iter().zip(&mut item.slots) {
-                if slots.contains(&slot.name.as_str()) {
+            for (n, (slot, place)) in names.iter().zip(&mut item.slots).enumerate() {
+                let path = [path, &[n as u8]].concat();
+                if called(&slot.name, &path) {
                     *place = id.map(|id| Item::new(catalogue, def(catalogue, id), 0));
                     any = true;
                 } else if let Some(child) = place {
-                    any |= walk(catalogue, child, slots, id);
+                    any |= walk(catalogue, (child, &path), called, id);
                 }
             }
             any
         }
-        assert!(walk(catalogue, car, slots, id), "no slot {slots:?}");
+        let was = car.clone();
+        let called = |name: &str, path: &[u8]| {
+            let whole = crate::items::slot_name(catalogue, &was, path);
+            slots.contains(&name) || whole.is_some_and(|name| slots.contains(&name.as_str()))
+        };
+        let any = walk(catalogue, (car, &[]), &called, id);
+        assert!(any, "no slot {slots:?}");
     }
 
     /// A car on flat ground at rest after `seconds` with the brakes on.

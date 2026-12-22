@@ -387,15 +387,17 @@ fn detail(hint: Hint, car: &Car) -> String {
             }
         }
         Hint::NoWheel => {
-            // What each corner touching nothing lacks: its wheel, a front wheel's
-            // knuckle, the wheel's rim. Said for those lacking what the first one lacks.
+            // What each corner touching nothing lacks: what its wheel hangs on, its wheel,
+            // the wheel's rim. Said for those lacking what the first one lacks.
             let parts = crate::items::corner_parts(catalogue, tree);
             let lacks = |n: usize| {
                 let corner = &parts[n];
-                if corner.wheel.is_none() {
+                if corner.knuckle.is_none() {
+                    ["steering knuckle", "hub carrier"][n / 2]
+                } else if corner.hub.is_none() {
+                    "hub"
+                } else if corner.wheel.is_none() {
                     "wheel"
-                } else if n < 2 && corner.knuckle.is_none() {
-                    "steering knuckle"
                 } else {
                     "rim"
                 }
@@ -757,12 +759,7 @@ mod tests {
             "No steering knuckle at front right"
         );
         let rim = hatch(|catalogue, car| {
-            let names = car.def(catalogue).slots.clone();
-            for (slot, place) in names.iter().zip(&mut car.slots) {
-                if let (true, Some(wheel)) = (slot.name == "Wheel, rear left", place) {
-                    fit(catalogue, wheel, &["Tire"], None);
-                }
-            }
+            fit(catalogue, car, &["Tire, rear left"], None);
         });
         assert_eq!(detail(Hint::BareRim, &rim), "Bare rim at rear left");
         let mut flat = hatch(|_, _| {});

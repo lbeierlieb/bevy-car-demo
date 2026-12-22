@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-everyday",
+    name: "Tessel front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["tessel.hub.front"],
+    data: (
+        bolts: "5x114.3",
+        bore: 64.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 50.0, // mm
+        splines: "tessel.splines.front",
+    ),
+)

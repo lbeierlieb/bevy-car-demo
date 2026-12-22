@@ -28,14 +28,14 @@ Chassis(
 
         // Front and rear: what the corners stand on, the room in the arches (the largest
         // tire, m across and mm wide, and the smallest rim, inches), and what a corner
-        // weighs without its wheel, brake and knuckle.
+        // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.56, // m
             track: (1.49, 1.49), // m
             // The 1.5's wheels (the model is built round them); the 1.6 R4 has its own.
             wheels: (
-                (rim: ("rim.steel", "15×6.0"), tire: ("tire.street", "185/60 R15")),
-                (rim: ("rim.steel", "15×6.0"), tire: ("tire.street", "185/60 R15")),
+                (rim: ("pipit.rim.steel", "15×6.0 ET45 4×100"), tire: ("tire.street", "185/60 R15")),
+                (rim: ("pipit.rim.steel", "15×6.0 ET45 4×100"), tire: ("tire.street", "185/60 R15")),
             ),
             // The wide-track subframes move the wheels out: with them, tires this wide need
             // the widebody arches.
@@ -43,8 +43,8 @@ Chassis(
                 (diameter: 0.66, width: 225, min_rim: 14),
                 (diameter: 0.66, width: 225, min_rim: 14),
             ),
-            // Without the brakes.
-            hub: (5.0, 6.0), // kg a corner
+            // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
+            arms: (2.0, 1.5), // kg a corner
             pressure: (2.4, 2.0), // bar, cold
         ),
 
@@ -78,9 +78,6 @@ Chassis(
         ),
 
         steering: (
-            max_steer: 0.55, // radians
-            // Much, as a small town car's, for its tight turning circle.
-            ackermann: 55.0, // per cent
             wheel_range: 540.0, // degrees, lock to lock
         ),
 
@@ -151,12 +148,11 @@ Chassis(
             RearBumper: (mount: "pipit.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontWheels: (),
             FrontBrakes: (mount: "pipit.hub"),
-            Knuckles: (),
+            FrontKnuckles: (mount: "pipit.knuckle.front"),
             FrontSprings: (mount: "pipit.spring"),
             FrontDampers: (mount: "pipit.damper"),
-            RearWheels: (),
+            RearKnuckles: (mount: "pipit.knuckle.rear"),
             RearBrakes: (mount: "pipit.hub"),
             RearSprings: (mount: "pipit.spring"),
             RearDampers: (mount: "pipit.damper"),

@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in and the arms hold, and the brake's mount.
+Knuckle(
+    maker: "cars-formula",
+    name: "Skerry rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 5.0,
+    interfaces: ["skerry.knuckle.rear"],
+    data: (
+        hub: "skerry.hub.rear",
+        caliper: "skerry.caliper.rear",
+    ),
+)

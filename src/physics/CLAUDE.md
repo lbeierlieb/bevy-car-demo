@@ -86,7 +86,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     The arms' own mass isn't in the corner's inertia (a few per cent of the unsprung
     mass, nothing to feel). Printer: `anti_geometry`.
   - **Ackermann** (`Chassis::ackermann`, a percentage; `CarSetup::ackermann`, a share,
-    the chassis' times the knuckles' factor; `steering::wheel_steer`): each front
+    the front knuckles'; `steering::wheel_steer`): each front
     wheel's steer is the steering's own angle (`max_steer` at full lock: a bicycle's on
     the axle's middle, so the turning circle is as without) moved that share of the way
     to where its axis passes through the bicycle's turning centre on the rear axle's
@@ -142,7 +142,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.
-  - No wheel, no rim, or a front one without its knuckle (`items::Rolls::Nothing`):
+  - No wheel, no rim, or no hub or knuckle to have one on (`items::Rolls::Nothing`):
     `AxleSetup::contact` false; the corner never touches the ground and the body rests
     there on the hull's collision. A bare rim (`Rolls::Rim`) rolls on `Rim::params`.
   - No spring: its bump rubber holds it. No damper:
@@ -177,8 +177,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   wind-up is `Corner::windup` (state); other linkages have none. No axle tramp comes of it
   (backlog).
 - **Rims and tires** (`wheels.rs`; user's decision: sizes like real ones, every car on a
-  matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim, a
-  `TireSize` and a compound. The chassis' `room` per axle limits what goes on; the body
+  matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim of a design
+  (`Catalogue::designs`: its material), a `TireSize` and a compound. The chassis' `room` per axle limits what goes on; the body
   and arches stay built around the factory wheels. Grip, heat and stiffness follow from
   the size; there is no per-chassis grip. `tires_are_sized_for_their_cars` holds the
   cars to their tires.

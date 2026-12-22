@@ -1,0 +1,9 @@
+// The wheels' bolt patterns: how many studs, and the circle they're on (mm); a centre lock's one
+// nut. A wheel goes on a hub of its pattern whose centre is no bigger than its bore.
+[
+    (name: "bolts.4x100", is: Bolts(studs: 4, circle: 100.0)),
+    (name: "bolts.5x114.3", is: Bolts(studs: 5, circle: 114.3)),
+    (name: "bolts.5x130", is: Bolts(studs: 5, circle: 130.0)),
+    (name: "bolts.6x114.3", is: Bolts(studs: 6, circle: 114.3)),
+    (name: "bolts.centre-lock", is: Bolts(studs: 1, circle: 0.0)),
+]

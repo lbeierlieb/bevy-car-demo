@@ -1,0 +1,12 @@
+// The rear uprights: what each hub turns in and the arms hold, and the brake's mount.
+Knuckle(
+    maker: "cars-everyday",
+    name: "Aldine rear hub carrier",
+    packed: (0.3, 0.25, 0.2),
+    mass: 3.5,
+    interfaces: ["aldine.knuckle.rear"],
+    data: (
+        hub: "aldine.hub.rear",
+        caliper: "aldine.caliper.rear",
+    ),
+)

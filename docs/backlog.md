@@ -524,7 +524,8 @@ Engines and parts:
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car
   workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
 - Camber and caster plates and modified knuckles for other cars: only the Harlow 5.0 Drift's
-  factory ones are made, and they fit any car ("Camber and caster plates", "Parts with physics").
+  factory ones are made; the plates fit any car, the knuckles its own ("Camber and caster
+  plates", "Parts with physics").
 - Geometry: the bodies' models have no tunnel wide enough for a gearbox, no steering rack, no
   crossmember and no strut towers: `CARS` in `tools/models/space.py` states them by guess; gearboxes
   have one shape for each kind, whatever its torque ("Geometry and fit").
@@ -601,8 +602,7 @@ Engines and parts:
   so `car::lacking_mass` splits roughly; what's in a gearbox isn't counted ("Parts with
   physics").
 - Car tree: ports for drive and exhaust (`items::driveline` walks known places), arms
-  as a slot, unsprung masses from subframes and arms (`Chassis::hub`), rim offset in the
-  arch check, factory gearbox and engines only in the trims ("Owning cars and parts").
+  as a slot, unsprung masses from subframes and arms (`Chassis::arms`), factory gearbox and engines only in the trims ("Owning cars and parts").
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
   parts; an intercooler needing a bumper opening ("Fitting at shops").
 - ECU logs: oil and fuel pressure sensors as parts; logging on stock ECUs with a plug-in
@@ -818,7 +818,7 @@ On real hardware, by ear, by eye:
   defaults with the base's damper up; whether the game can set the rotation range, and
   the soft lock where it can't ("Wheel support", `src/input/NOTES-reference.md`).
 - Wheel: modified steering knuckles: whether the force feedback should weigh more with
-  them (`items::knuckle_steering`), and the pull into the lock at walking pace ("Handling").
+  them (`items::steering`), and the pull into the lock at walking pace ("Handling").
 - Never driven with a real wheel, clutch pedal and H-shifter: the pedal clutch, drag
   race launches, the automatics; drag races never by two real games at once nor in a
   browser ("Cars", "Drag races").

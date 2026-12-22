@@ -1,0 +1,18 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-everyday",
+    name: "Tessel front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 4.0,
+    interfaces: ["tessel.knuckle.front"],
+    data: (
+        hub: "tessel.hub.front",
+        caliper: "tessel.caliper.front",
+        steering: (
+            lock: 0.55, // radians, the steering's own at full lock
+            // Half, as a hatch's, for town.
+            ackermann: 50.0, // per cent
+        ),
+    ),
+)

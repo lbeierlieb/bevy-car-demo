@@ -5,11 +5,16 @@
 // go much the same way, and Ackermann's toe-out at that much lock has them fight).
 Knuckle(
     maker: "suspension-sport",
-    name: "Modified knuckle",
+    name: "Harlow modified front knuckle",
     packed: (0.35, 0.25, 0.2),
-    mass: 3.5,
+    mass: 7.5,
+    interfaces: ["harlow.knuckle.front"],
     data: (
-        lock: 1.5,
-        ackermann: 0.0,
+        hub: "harlow.hub.front",
+        caliper: "harlow.caliper.front",
+        steering: (
+            lock: 0.78, // radians: half as much again as the others'
+            ackermann: 0.0, // per cent
+        ),
     ),
 )

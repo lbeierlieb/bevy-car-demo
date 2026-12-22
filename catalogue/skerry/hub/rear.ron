@@ -1,0 +1,15 @@
+// What the rear wheels bolt to, turning in the rear hub carrier on its bearing.
+Hub(
+    maker: "cars-formula",
+    name: "Skerry rear hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 3.5,
+    interfaces: ["skerry.hub.rear"],
+    data: (
+        bolts: "centre-lock",
+        bore: 68.0, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 48.0, // mm
+        splines: "skerry.splines.rear",
+    ),
+)

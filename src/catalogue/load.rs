@@ -6,7 +6,9 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::files::File;
 use super::files::{self, Contents, Product};
-use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, geometry, items};
+use super::{
+    Catalogue, Clutch, Paint, Shared, TireCompound, WheelDesign, chassis, engines, geometry, items,
+};
 use crate::chassis::Gearbox;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
@@ -158,6 +160,13 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
         })
         .collect();
     let mut catalogue = Catalogue {
+        designs: (contents.rims.iter())
+            .map(|rim| WheelDesign {
+                id: rim.id.clone(),
+                name: rim.name.clone(),
+                material: rim.data.material,
+            })
+            .collect(),
         makers: contents.makers.clone(),
         chassis: chassis::all(contents)?,
         gearboxes: (contents.gearboxes.iter()).map(gearbox).collect(),
@@ -197,7 +206,7 @@ fn gearbox(product: &Product<files::Gearbox>) -> Gearbox {
         transfer: data.transfer,
         gears: data.gears,
         reverse: data.reverse,
-        mass: product.mass,
+        mass: product.mass.unwrap_or(0.0),
         clutch_torque: data.clutch_torque,
         torque: data.torque,
         shift_time: data.shift_time,
@@ -386,7 +395,7 @@ mod tests {
                 [STREET, "maker \"nobody\""],
             ),
             (
-                with(STREET, edit("mass: 8.0,", "mass: 8.0, colour: 3,")),
+                with(STREET, edit("    data:", "    colour: 3, data:")),
                 [STREET, "colour"],
             ),
             (
@@ -400,7 +409,7 @@ mod tests {
             (
                 with(
                     STREET,
-                    edit("mass: 8.0,", "mass: 8.0, interfaces: [\"bolts.5x100\"],"),
+                    edit("    data:", "    interfaces: [\"bolts.5x100\"], data:"),
                 ),
                 [STREET, "\"bolts.5x100\" isn't declared"],
             ),
@@ -408,15 +417,15 @@ mod tests {
                 with(
                     STREET,
                     edit(
-                        "mass: 8.0,",
-                        "mass: 8.0, geometry: (points: [(name: \"in\", at: (0, 0, 0), interface: \"flange\")]),",
+                        "    data:",
+                        "    geometry: (points: [(name: \"in\", at: (0, 0, 0), interface: \"flange\")]), data:",
                     ),
                 ),
                 [STREET, "\"flange\" isn't declared"],
             ),
             (
                 with("interfaces/beads.ron", edit("diameter: 15", "diameter: 16")),
-                ["rim/alloy.ron", "bead.15"],
+                ["pipit/rim/steel.ron", "bead.15"],
             ),
             (
                 with("interfaces/beads.ron", edit("bead.14", "bead.13")),
@@ -440,21 +449,50 @@ mod tests {
                 [STREET, "the Vireo has it in 185/60 R14"],
             ),
             (
-                with(
-                    "rim/steel.ron",
-                    edit("(size: (diameter: 14, width: 55)),", ""),
-                ),
-                ["rim/steel.ron", "the Vireo has it in 14×5.5"],
+                with("vireo/rim/steel.ron", edit("et: 45", "et: 40")),
+                ["vireo/rim/steel.ron", "the Vireo has it in 14×5.5 ET45"],
             ),
             (
-                with(
-                    "rim/alloy.ron",
-                    edit("(size: (diameter: 15, width: 60)),", ""),
-                ),
+                with("vireo/rim/alloy.ron", edit("width: 60", "width: 65")),
                 [
                     "vireo/trim/2-0.ron",
-                    "the Vireo 2.0 has it in 15×6.0, which isn't a variant of rim/alloy.ron",
+                    "the Vireo 2.0 has it in 15×6.0 ET45 4×100, which isn't a variant of \
+                     vireo/rim/alloy.ron",
                 ],
+            ),
+            (
+                with("vireo/rim/alloy.ron", edit("\"4x100\"", "\"4 of them\"")),
+                ["vireo/rim/alloy.ron", "\"4 of them\" is no bolt pattern"],
+            ),
+            (
+                with("vireo/rim/alloy.ron", edit("\"4x100\"", "\"4x108\"")),
+                ["vireo/rim/alloy.ron", "\"bolts.4x108\""],
+            ),
+            (
+                with("vireo/hub/rear.ron", edit("\"4x100\"", "\"5x130\"")),
+                [TRIM, "drilled 4×100, and the hub is 5×130"],
+            ),
+            (
+                with("vireo/hub/rear.ron", edit("bore: 56.1", "bore: 60.1")),
+                [TRIM, "56.1 mm bore"],
+            ),
+            (
+                with("vireo/knuckle/front.ron", |text| {
+                    let steering = text.find("        steering:").unwrap();
+                    format!("{}    ),\n)\n", &text[..steering])
+                }),
+                ["vireo/knuckle/front.ron", "a front knuckle steers"],
+            ),
+            (
+                with(TRIM, edit("vireo.knuckle.front", "tessel.knuckle.front")),
+                [
+                    TRIM,
+                    "FrontKnuckles: the tessel.knuckle.front goes on tessel",
+                ],
+            ),
+            (
+                with(TRIM, edit("RearHubs: \"vireo.hub.rear\",", "")),
+                [TRIM, "it says nothing for RearHubs"],
             ),
             (
                 with("tire/Street 2.ron", street),
@@ -557,8 +595,8 @@ mod tests {
                 ["b-series/pistons/b16.ron", "5 to 20:1"],
             ),
             (
-                gone("knuckle/modified.ron"),
-                ["knuckle.modified", "the Harlow 5.0 Drift has"],
+                gone("harlow/knuckle/front-modified.ron"),
+                ["harlow.knuckle.front-modified", "the Harlow 5.0 Drift has"],
             ),
             (
                 gone("suspension-kits/track.ron"),
@@ -604,7 +642,7 @@ mod tests {
             ),
             (gone("catalogue.ron"), ["catalogue.ron", "no"]),
             (gone("tire/race.ron"), ["tire.race", "no"]),
-            (gone("rim/steel.ron"), ["rim.steel", "Vireo"]),
+            (gone("vireo/rim/steel.ron"), ["vireo.rim.steel", "Vireo"]),
             (gone("makers/cars-muscle.ron"), ["corwin/", "cars-muscle"]),
             (
                 with(SHELL, edit("model: \"vireo\"", "model: \"virago\"")),
@@ -693,8 +731,11 @@ mod tests {
                 [SHELL, "no place for EngineMounts"],
             ),
             (
-                with(SHELL, edit("Knuckles: (),", "")),
-                [SHELL, "a place for Knuckles"],
+                with(
+                    SHELL,
+                    edit("FrontKnuckles: (mount: \"vireo.knuckle.front\"),", ""),
+                ),
+                [SHELL, "a place for FrontKnuckles"],
             ),
             (
                 with(SHELL, edit("RearBench: (),", "")),
@@ -844,14 +885,16 @@ mod tests {
         assert_eq!(def.mounts, ["bead.15"]);
     }
 
-    /// Every tire there is goes on a rim that's made.
+    /// Every tire there is goes on a rim that's made: the cars' own, or (tires come in the usual
+    /// sizes besides the factory's) one of the tests' (`testdata/parts/rim`), which stand for the
+    /// wheels to come.
     #[test]
     fn every_tire_has_a_rim() {
-        let catalogue = builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let rims: Vec<_> = (catalogue.defs.iter())
             .flat_map(|def| def.rims().map(|(_, rim)| rim))
             .collect();
-        for def in &catalogue.defs {
+        for def in &builtin().defs {
             for (_, tire) in def.tires() {
                 let goes = rims.iter().any(|rim| tire.fits(rim));
                 assert!(goes, "{} in {}", def.id, tire.label());

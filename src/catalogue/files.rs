@@ -28,7 +28,7 @@ use crate::items::{self, Size};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
-use crate::wheels::TireSize;
+use crate::wheels::{Bolts, Material, TireSize};
 
 pub use engines::*;
 pub use geometry::{Geometry, Space};
@@ -102,6 +102,9 @@ struct Interface {
 pub enum Meets {
     /// A rim's bead seats and a tire's beads, of this diameter (inches).
     Bead { diameter: u8 },
+    /// A hub's studs and the wheel's holes for them: how many, on a circle of this diameter
+    /// (mm; a centre lock's one nut on none), named `bolts.<studs>x<circle>`.
+    Bolts { studs: u8, circle: f32 },
     /// The bolts between an engine and a gearbox, named `<pattern> bellhousing`.
     Bellhousing,
     /// Only its name: made for each other (a car's door hinges, an engine family's head).
@@ -216,6 +219,7 @@ kinds! {
     Seat => seats,
     Horn => horns,
     Knuckle => knuckles,
+    Hub => hubs,
     Bushings => bushings,
     Plates => plates,
     Gadget => gadgets,
@@ -288,8 +292,10 @@ pub struct Product<K: Sort> {
     pub name: String,
     /// The box it's packed in: length, width, height (m).
     pub packed: [f32; 3],
-    /// What it weighs in a trunk (kg) and costs (cents), unless a variant says otherwise.
-    pub mass: f32,
+    /// What it weighs (kg; none only for a kind whose sizes say so: `Sort::weighs`) and costs
+    /// (cents), unless a variant says otherwise.
+    #[serde(default)]
+    pub mass: Option<f32>,
     #[serde(default)]
     pub price: u32,
     /// The interfaces it goes on (any one of them; none: any place for its kind).
@@ -331,8 +337,14 @@ pub trait Sort {
     fn name(size: &Self::Size) -> Option<String> {
         Some(Self::size(size).label())
     }
-    /// The interface a part has by its size: its name, and what it must be declared as.
-    fn interface(size: &Self::Size) -> Option<(String, Meets)>;
+    /// The interfaces a part has by its size: their names, and what they must be declared as.
+    fn by_size(_: &Self::Size) -> Vec<(String, Meets)> {
+        Vec::new()
+    }
+    /// What one of `size` weighs (kg), where its file doesn't say, if its kind has a rule for it.
+    fn weighs(&self, _: &Self::Size) -> Option<f32> {
+        None
+    }
     /// The interfaces its block names, and what they must be declared as.
     fn interfaces(&self) -> Vec<(String, Meets)> {
         Vec::new()
@@ -361,9 +373,12 @@ impl Sort for Tire {
         Size::Tire(*size)
     }
 
-    fn interface(size: &TireSize) -> Option<(String, Meets)> {
-        let diameter = size.rim;
-        Some((format!("bead.{diameter}"), Meets::Bead { diameter }))
+    fn by_size(size: &TireSize) -> Vec<(String, Meets)> {
+        vec![bead(size.rim)]
+    }
+
+    fn weighs(&self, size: &TireSize) -> Option<f32> {
+        Some(size.mass())
     }
 
     fn wrong(&self) -> Option<String> {
@@ -393,31 +408,81 @@ impl Sort for Tire {
     }
 }
 
-/// A rim, in sizes whose bead seats take tires of their diameter (`bead.<inches>`). On a
-/// car it weighs what its size says (`wheels::Rim::mass`).
+/// The interface of the bead seats of rims of `diameter` (inches), and of tires for them.
+fn bead(diameter: u8) -> (String, Meets) {
+    (format!("bead.{diameter}"), Meets::Bead { diameter })
+}
+
+/// A hub's bolt pattern as an interface.
+fn bolt_circle(bolts: Bolts) -> (String, Meets) {
+    let circle = f32::from(bolts.circle) / 10.0;
+    let studs = bolts.studs;
+    (bolts.interface(), Meets::Bolts { studs, circle })
+}
+
+/// A wheel design, in the fitments it's made in. What each weighs follows from its material and
+/// size (`wheels::Rim::mass`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Rim {}
+pub struct Rim {
+    pub material: Material,
+}
+
+/// A size and how it goes on: its diameter (inches), its width (tenths of an inch), its offset
+/// ET (mm: how far its middle is inside of where it meets the hub), the hubs' bolt pattern it's
+/// drilled for, and its bore (mm). Its bead seats take tires of its diameter (`bead.<inches>`).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fitment {
+    pub diameter: u8,
+    pub width: u8,
+    pub et: i16,
+    pub bolts: Bolts,
+    pub bore: f32,
+}
+
+impl Fitment {
+    pub fn rim(&self) -> crate::wheels::Rim {
+        crate::wheels::Rim {
+            diameter: self.diameter,
+            width: self.width,
+            et: self.et,
+            bolts: self.bolts,
+            bore: tenths(self.bore),
+        }
+    }
+}
+
+/// `mm` in tenths.
+fn tenths(mm: f32) -> u16 {
+    (mm * 10.0).round() as u16
+}
 
 impl Sort for Rim {
-    type Size = crate::wheels::Rim;
+    type Size = Fitment;
 
-    fn size(size: &Self::Size) -> Size {
-        Size::Rim(*size)
+    fn size(size: &Fitment) -> Size {
+        Size::Rim(size.rim())
     }
 
-    fn interface(size: &Self::Size) -> Option<(String, Meets)> {
-        let diameter = size.diameter;
-        Some((format!("bead.{diameter}"), Meets::Bead { diameter }))
+    fn by_size(size: &Fitment) -> Vec<(String, Meets)> {
+        vec![bead(size.diameter), bolt_circle(size.bolts)]
+    }
+
+    fn weighs(&self, size: &Fitment) -> Option<f32> {
+        Some(size.rim().mass(self.material))
     }
 
     fn wrong(&self) -> Option<String> {
         None
     }
 
-    fn wrong_size(size: &Self::Size) -> Option<String> {
-        let fine = (10..=24).contains(&size.diameter) && (30..=150).contains(&size.width);
-        (!fine).then(|| format!("{} isn't a rim's size", size.label()))
+    fn wrong_size(size: &Fitment) -> Option<String> {
+        let fine = (10..=24).contains(&size.diameter)
+            && (30..=150).contains(&size.width)
+            && (-60..=90).contains(&size.et)
+            && (40.0..=200.0).contains(&size.bore);
+        (!fine).then(|| format!("{} isn't a rim's size", size.rim().fitment()))
     }
 }
 
@@ -437,10 +502,6 @@ macro_rules! one_form {
             const SIZED: bool = false;
 
             fn size(size: &OneForm) -> Size {
-                match *size {}
-            }
-
-            fn interface(size: &OneForm) -> Option<(String, Meets)> {
                 match *size {}
             }
 
@@ -486,18 +547,69 @@ pub struct Horn {
 }
 one_form!(Horn, |_| None);
 
-/// A front corner's steering knuckle, any car's: factors on the chassis' steering lock and
-/// Ackermann (`Does::Knuckle`).
+/// The upright at a chassis' corner: a front one's steering knuckle, a rear one's hub carrier.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Knuckle {
+    /// The interface of the hubs that go into it, and that of the brake's caliper (or a drum's
+    /// plate) on it.
+    pub hub: String,
+    pub caliper: String,
+    /// A steering knuckle's: how its steering arm turns the wheel. None: it doesn't steer.
+    #[serde(default)]
+    pub steering: Option<Steering>,
+}
+
+/// `chassis::Chassis`' `max_steer` (radians) and `ackermann` (per cent), as a car's front
+/// knuckles make them.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Steering {
     pub lock: f32,
     pub ackermann: f32,
 }
-one_form!(Knuckle, |knuckle| unless(
-    (0.5..=2.0).contains(&knuckle.lock) && (-1.0..=2.0).contains(&knuckle.ackermann),
-    "a knuckle's lock is 0.5 to 2 times the chassis', its Ackermann -1 to 2 times"
-));
+one_form!(
+    Knuckle,
+    |knuckle| unless(
+        knuckle.steering.is_none_or(|made| {
+            (0.1..=1.2).contains(&made.lock) && (-100.0..=150.0).contains(&made.ackermann)
+        }),
+        "a knuckle's lock is 0.1 to 1.2 radians, its Ackermann -100 to 150 per cent"
+    ),
+    |knuckle| [&knuckle.hub, &knuckle.caliper]
+        .map(|name| (name.clone(), Meets::Pattern))
+        .to_vec()
+);
+
+/// A hub, for a knuckle's (or a rear carrier's) bearing: what its wheels bolt to.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hub {
+    /// Its studs, and the diameter of the centre a wheel's bore goes over (mm).
+    pub bolts: Bolts,
+    pub bore: f32,
+    /// How far its face, which the wheel meets, stands out of the middle of its bearing (mm).
+    pub face: f32,
+    /// The interface of the drive shaft that goes into it (none: only for an axle never driven).
+    #[serde(default)]
+    pub splines: Option<String>,
+}
+one_form!(
+    Hub,
+    |hub| unless(
+        (20.0..=200.0).contains(&hub.bore) && (0.0..=200.0).contains(&hub.face),
+        "a hub's centre is 20 to 200 mm across, its face 0 to 200 mm out"
+    ),
+    |hub| {
+        let splines = hub
+            .splines
+            .iter()
+            .map(|name| (name.clone(), Meets::Pattern));
+        std::iter::once(bolt_circle(hub.bolts))
+            .chain(splines)
+            .collect()
+    }
+);
 
 /// The suspension's bushings: how much they give (`Does::Bushings`).
 #[derive(Clone, Debug, Deserialize)]
@@ -616,10 +728,6 @@ impl Sort for AntiRollBar {
 
     fn size(size: &u8) -> Size {
         Size::Bar(*size)
-    }
-
-    fn interface(_: &u8) -> Option<(String, Meets)> {
-        None
     }
 
     fn wrong(&self) -> Option<String> {
@@ -934,7 +1042,13 @@ impl Known {
             return Err(at(why));
         }
         let weighs = |mass: f32| mass.is_finite() && mass >= 0.0;
-        if !weighs(product.mass) || !(product.packed.iter()).all(|x| x.is_finite() && *x > 0.0) {
+        let by_rule =
+            (product.variants.iter()).all(|made| product.data.weighs(&made.size).is_some());
+        let massless = product.mass.is_none() && (product.variants.is_empty() || !by_rule);
+        if massless
+            || !product.mass.is_none_or(weighs)
+            || !(product.packed.iter()).all(|x| x.is_finite() && *x > 0.0)
+        {
             return Err(at("a part has a size and a mass".into()));
         }
         if K::SIZED == product.variants.is_empty() {
@@ -956,12 +1070,13 @@ impl Known {
             if variant.mass.is_some_and(|mass| !weighs(mass)) {
                 return Err(at(format!("the variant {name} has no mass")));
             }
-            if let Some((interface, meets)) = K::interface(&variant.size)
-                && self.interfaces.get(&interface) != Some(&meets)
-            {
-                return Err(at(format!(
-                    "the variant {name} needs the interface {interface:?}, declared as {meets:?}"
-                )));
+            for (interface, meets) in K::by_size(&variant.size) {
+                if self.interfaces.get(&interface) != Some(&meets) {
+                    return Err(at(format!(
+                        "the variant {name} needs the interface {interface:?}, declared as \
+                         {meets:?}"
+                    )));
+                }
             }
             variant.name = Some(name.clone());
             names.push(name);

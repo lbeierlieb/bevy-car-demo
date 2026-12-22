@@ -26,20 +26,20 @@ Chassis(
 
         // Front and rear: what the corners stand on, the room in the arches (the largest
         // tire, m across and mm wide, and the smallest rim, inches), and what a corner
-        // weighs without its wheel, brake and knuckle.
+        // weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.575, // m
             track: (1.565, 1.565), // m
             wheels: (
-                (rim: ("rim.steel", "16×6.5"), tire: ("tire.street", "215/70 R16")),
-                (rim: ("rim.steel", "16×6.5"), tire: ("tire.street", "215/70 R16")),
+                (rim: ("bothy.rim.steel", "16×6.5 ET45 5×114.3"), tire: ("tire.street", "215/70 R16")),
+                (rim: ("bothy.rim.steel", "16×6.5 ET45 5×114.3"), tire: ("tire.street", "215/70 R16")),
             ),
             room: (
                 (diameter: 0.74, width: 245, min_rim: 16),
                 (diameter: 0.74, width: 245, min_rim: 15),
             ),
-            // Without the brakes.
-            hub: (8.0, 9.0), // kg a corner
+            // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
+            arms: (2.5, 2.5), // kg a corner
             pressure: (2.65, 2.1), // bar, cold
         ),
 
@@ -73,9 +73,6 @@ Chassis(
         ),
 
         steering: (
-            max_steer: 0.58, // radians
-            // Much, as a town car's, for its tight turning circle.
-            ackermann: 55.0, // per cent
             wheel_range: 540.0, // degrees, lock to lock
         ),
 
@@ -146,12 +143,11 @@ Chassis(
             RearBumper: (mount: "bothy.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontWheels: (),
             FrontBrakes: (mount: "bothy.hub"),
-            Knuckles: (),
+            FrontKnuckles: (mount: "bothy.knuckle.front"),
             FrontSprings: (mount: "bothy.spring"),
             FrontDampers: (mount: "bothy.damper"),
-            RearWheels: (),
+            RearKnuckles: (mount: "bothy.knuckle.rear"),
             RearBrakes: (mount: "bothy.hub"),
             RearSprings: (mount: "bothy.spring"),
             RearDampers: (mount: "bothy.damper"),

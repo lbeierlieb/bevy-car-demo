@@ -1,0 +1,18 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-everyday",
+    name: "Bothy front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 5.0,
+    interfaces: ["bothy.knuckle.front"],
+    data: (
+        hub: "bothy.hub.front",
+        caliper: "bothy.caliper.front",
+        steering: (
+            lock: 0.58, // radians, the steering's own at full lock
+            // Much, as a town car's, for its tight turning circle.
+            ackermann: 55.0, // per cent
+        ),
+    ),
+)

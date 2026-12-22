@@ -1,0 +1,15 @@
+// What the front wheels bolt to, turning in the knuckle on its bearing.
+Hub(
+    maker: "cars-hatch-small",
+    name: "Pipit front hub",
+    packed: (0.16, 0.16, 0.12),
+    mass: 2.5,
+    interfaces: ["pipit.hub.front"],
+    data: (
+        bolts: "4x100",
+        bore: 54.1, // mm
+        // How far the wheel's seat stands out of the knuckle's bearing.
+        face: 48.0, // mm
+        splines: "pipit.splines.front",
+    ),
+)

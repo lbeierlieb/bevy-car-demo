@@ -1,0 +1,11 @@
+// The 2.0's and the 1.6R's cast wheels.
+Rim(
+    maker: "wheels-road",
+    name: "Vireo alloy wheel",
+    packed: (0.41, 0.41, 0.17),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 15, width: 60, et: 45, bolts: "4x100", bore: 56.1)),
+    ],
+)

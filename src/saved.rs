@@ -42,7 +42,7 @@ use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -138,7 +138,7 @@ impl Condition {
                 Wear::Tread | Wear::Cords | Wear::Pads | Wear::Shaft => Vec::new(),
             });
         });
-        for (corner, tire) in tires_mut(catalogue, car).into_iter().enumerate() {
+        for (corner, tire) in tires_mut(catalogue, car) {
             if let (Some(tread), Some(&cords)) = (self.treads.get(corner), self.cords.get(corner)) {
                 let def = &catalogue.defs[tire.def];
                 tire.set_wear(def, |wear| match wear {
@@ -148,7 +148,7 @@ impl Condition {
                 });
             }
         }
-        for (corner, brake) in brakes_mut(catalogue, car).into_iter().enumerate() {
+        for (corner, brake) in brakes_mut(catalogue, car) {
             if let Some(&wear) = self.pads.get(corner) {
                 brake.wear = trimmed(vec![wear]);
             }
@@ -192,7 +192,7 @@ impl Condition {
         }
         let (mut treads, mut cords) = ([[0.0; RIBS]; 4], [0.0; 4]);
         let mut car = car.clone();
-        for (corner, tire) in tires_mut(catalogue, &mut car).into_iter().enumerate() {
+        for (corner, tire) in tires_mut(catalogue, &mut car) {
             let def = &catalogue.defs[tire.def];
             if let Some(tread) = treads.get_mut(corner) {
                 let worn = tire.wear_of(def, Wear::Tread);
@@ -209,7 +209,7 @@ impl Condition {
             }
         }
         let mut pads = [0.0; 4];
-        for (corner, brake) in brakes_mut(catalogue, &mut car).into_iter().enumerate() {
+        for (corner, brake) in brakes_mut(catalogue, &mut car) {
             if let Some(wear) = pads.get_mut(corner) {
                 *wear = brake.wear.first().copied().unwrap_or(0.0);
             }
@@ -259,12 +259,13 @@ fn shaft_mut<'a>(catalogue: &Catalogue, car: &'a mut Item, shaft: usize) -> Opti
     }
 }
 
-/// The brakes at a car's corners, in the order of its brake slots.
-fn brakes_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<&'a mut Item> {
+/// The brakes at a car's corners, each with its corner.
+fn brakes_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mut Item)> {
     let slots = &catalogue.defs[car.def].slots;
     (slots.iter().zip(&mut car.slots))
         .filter(|(slot, _)| slot.kind == Kind::Brake)
-        .filter_map(|(_, brake)| brake.as_mut())
+        .enumerate()
+        .filter_map(|(corner, (_, brake))| Some((corner, brake.as_mut()?)))
         .collect()
 }
 
@@ -276,26 +277,24 @@ fn each_mut(item: &mut Item, f: &mut impl FnMut(&mut Item)) {
     }
 }
 
-/// The tires on a car's wheels, in the order of its wheel slots (its corners).
-fn tires_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<&'a mut Item> {
-    let slots = &catalogue.defs[car.def].slots;
-    let mut tires = Vec::new();
-    for (slot, wheel) in slots.iter().zip(&mut car.slots) {
-        if slot.kind != Kind::Wheel {
-            continue;
-        }
-        let Some(wheel) = wheel else {
-            continue;
-        };
-        let inner = &catalogue.defs[wheel.def].slots;
-        let tire = (inner.iter().zip(&mut wheel.slots))
-            .find(|(slot, _)| slot.kind == Kind::Tire)
-            .and_then(|(_, tire)| tire.as_mut());
-        if let Some(tire) = tire {
-            tires.push(tire);
-        }
+/// The tires on a car's wheels, each with its corner.
+fn tires_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mut Item)> {
+    fn on<'a>(catalogue: &Catalogue, item: &'a mut Item, kind: Kind) -> Option<&'a mut Item> {
+        let slots = &catalogue.defs[item.def].slots;
+        (slots.iter().zip(&mut item.slots))
+            .find(|(slot, _)| slot.kind == kind)
+            .and_then(|(_, item)| item.as_mut())
     }
-    tires
+    let slots = &catalogue.defs[car.def].slots;
+    (slots.iter().zip(&mut car.slots))
+        .filter(|(slot, _)| slot.kind == Kind::Knuckle)
+        .enumerate()
+        .filter_map(|(corner, (_, knuckle))| {
+            let down = [Kind::Hub, Kind::Wheel, Kind::Tire].into_iter();
+            let tire = down.fold(knuckle.as_mut(), |item, kind| on(catalogue, item?, kind));
+            Some((corner, tire?))
+        })
+        .collect()
 }
 
 /// Wear values without the zeros at the end (none: new), each within 0..1.
@@ -893,10 +892,10 @@ mod tests {
         assert_eq!(worn("b-series.crankshaft.b16"), [0.1]);
         assert!(worn("b-series.head-gasket.stock").is_empty());
         let tires = tires_mut(&catalogue, &mut tree);
-        assert_eq!(tires[0].wear, [1.0; RIBS + 1]);
-        assert_eq!(tires[3].wear, [0.1, 0.2, 0.3, 0.2, 0.15]);
+        assert_eq!(tires[0].1.wear, [1.0; RIBS + 1]);
+        assert_eq!(tires[3].1.wear, [0.1, 0.2, 0.3, 0.2, 0.15]);
         // A popped tire is worth nothing.
-        assert_eq!(crate::trade::worn_value(&catalogue, tires[0]), 0);
+        assert_eq!(crate::trade::worn_value(&catalogue, tires[0].1), 0);
         let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.octane);
         assert_eq!(back, condition);
         // Both kinds of the pistons' wear come back from a save and over the wire.
@@ -945,10 +944,7 @@ mod tests {
     fn loose_parts_read_back() {
         let catalogue = crate::catalogue::builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.2-0").car;
-        let wheel = car
-            .fitted(&catalogue, crate::items::Kind::Wheel)
-            .next()
-            .unwrap();
+        let wheel = car.find(&catalogue, crate::items::Kind::Wheel).unwrap();
         let engine = car.find(&catalogue, crate::items::Kind::LongBlock).unwrap();
         let items = vec![wheel.clone(), engine.clone()];
         let text = write_items(&catalogue, &items);
@@ -1116,7 +1112,7 @@ mod tests {
     fn what_is_in_a_part_gone_goes_with_it() {
         let catalogue = crate::catalogue::builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.2-0").car;
-        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap();
+        let wheel = car.find(&catalogue, Kind::Wheel).unwrap();
         assert!(wheel.find(&catalogue, Kind::Tire).is_some());
         let text = write_items(&catalogue, std::slice::from_ref(wheel));
         assert_eq!(read_items(&catalogue, &text), std::slice::from_ref(wheel));

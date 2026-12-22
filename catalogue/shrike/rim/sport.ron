@@ -1,0 +1,12 @@
+// The 4.0 R's and the 3.7 TT's cast wheels.
+Rim(
+    maker: "wheels-road",
+    name: "Shrike R wheel",
+    packed: (0.54, 0.54, 0.30),
+    data: (material: Cast),
+    // Widths in tenths of an inch, the offset (ET) and the bore in mm.
+    variants: [
+        (size: (diameter: 20, width: 85, et: 53, bolts: "5x130", bore: 71.6)),
+        (size: (diameter: 20, width: 110, et: 60, bolts: "5x130", bore: 71.6)),
+    ],
+)

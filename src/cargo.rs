@@ -381,7 +381,7 @@ mod tests {
     fn the_hatch_carries_more_with_its_seats_out() {
         let catalogue = builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
-        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
+        let wheel = car.find(&catalogue, Kind::Wheel).unwrap().clone();
         // A wheel lies in the trunk; a second has no room.
         assert!(fits(&catalogue, car, &[], &wheel));
         assert!(!fits(&catalogue, car, std::slice::from_ref(&wheel), &wheel));
@@ -409,7 +409,7 @@ mod tests {
         let half = catalogue.chassis[crate::catalogue::car("Vireo")].wheelbase / 2.0;
         assert!(masses[0].1.z > half && masses[0].1.y > 0.4, "{masses:?}");
         // The same packing whatever order they're loaded in.
-        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
+        let wheel = car.find(&catalogue, Kind::Wheel).unwrap().clone();
         let open = without(&catalogue, car, &["Rear bench"]);
         let seat = def(&catalogue, "seat.stock");
         let a = vec![seat.clone(), wheel.clone()];

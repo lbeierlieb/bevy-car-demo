@@ -1,0 +1,18 @@
+// The front uprights: what the hub turns in and the arms hold, the brake's caliper on it, and
+// the steering arm.
+Knuckle(
+    maker: "cars-hatch-small",
+    name: "Pipit front knuckle",
+    packed: (0.35, 0.25, 0.2),
+    mass: 3.5,
+    interfaces: ["pipit.knuckle.front"],
+    data: (
+        hub: "pipit.hub.front",
+        caliper: "pipit.caliper.front",
+        steering: (
+            lock: 0.55, // radians, the steering's own at full lock
+            // Much, as a small town car's, for its tight turning circle.
+            ackermann: 55.0, // per cent
+        ),
+    ),
+)
