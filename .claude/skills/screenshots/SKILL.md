@@ -127,8 +127,8 @@ the strip; recipes in `recipes.md`, "Drag races").
 - Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
   `FIT="RearSpoiler"` (the catalogue's first part of that panel), `FITPAINT=0`;
   `FITIDS="id,…"` puts parts by id into the first slot of their kind (manifold first;
-  fills every mount; a fender goes on both sides, e.g. `pipit.fender.wide`; an engine whole by its assembly's id, after
-  the mounts for its family: `corwin.engine-mounts.h-series,engine.h50,ecu.h50`), as a
+  fills every mount; a fender goes on both sides, e.g. `pipit.fender.wide`; an engine whole by its assembly's id: `engine.b16r,ecu.b16r` in the Vireo;
+  one of a family the car has no mounts for from the factory doesn't go in), as a
   shop does;
   a part put in comes empty, so list what goes on it after it (a manifold, then
   `lambda-sensor.narrowband`; an intake manifold, then `injectors.<code>`, the

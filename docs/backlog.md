@@ -525,6 +525,10 @@ Engines and parts:
   workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
 - Camber and caster plates and modified knuckles for other cars: only the Harlow 5.0 Drift's
   factory ones are made, and they fit any car ("Camber and caster plates", "Parts with physics").
+- Engine mounts for engine families the factory doesn't put in a car (swap mounts): back as
+  mount kits, one at a time, in step 6 of `docs/parts.md`. The old ones, a file for each family
+  that fits each bay, are the tests' (`src/catalogue/testdata/parts/<car>/engine-mounts/`);
+  `IMPOSSIBLE` in `every_swap_drives` says which give no car that drives.
 - Adapter plates joining a gearbox to another family's bellhousing (K-to-R; K-to-N, the N
   gearbox taking a K four within its 200 N·m: user's decisions); `K_ALONG` in `every_swap_drives`.
 - The nose limiting intercooler and radiator sizes per chassis (mounts by room, as

@@ -1476,7 +1476,7 @@ pub fn with_part(catalogue: &Shared, trim: &str, kind: Kind, id: &str) -> CarSpe
 mod tests {
     use super::*;
     use crate::car::CarSetup;
-    use crate::catalogue::builtin;
+    use crate::catalogue::{builtin, with_every_variant};
     use crate::items::{Panel, Seat, Size};
     use crate::maths;
     use crate::net::wire::{decode, encode};
@@ -2857,9 +2857,9 @@ mod tests {
     /// The roadster as it leaves the factory, and engine mounts for it with the factory
     /// engine `code` on them (whatever fits; without a gearbox on its bellhousing).
     fn roadster_with(code: &str) -> (CarSpec, Item) {
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let merrow = catalogue.find_chassis("Merrow").unwrap();
-        let before = CarSpec::of(&CarSetup::factory(merrow, 0));
+        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, merrow, 0));
         let (family, _) = catalogue.find_engine(code).unwrap();
         // The roadster's mounts for the family (named by its pattern, or by the family
         // where families share one).
@@ -2901,7 +2901,7 @@ mod tests {
     #[test]
     fn a_k_goes_into_the_hatch_on_its_engine_mounts() {
         use crate::physics::drivetrain::Drive;
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let shops = crate::shops::parse(crate::shops::LIST).unwrap();
         // What the tuning shop sells, fitted as a car workshop fits it once bought.
         let bastei = shops.iter().find(|s| s.name == "Tuning Bastei").unwrap();
@@ -2909,7 +2909,7 @@ mod tests {
             kind: ShopKind::Car,
             ..bastei.clone()
         };
-        let before = spec(0);
+        let before = spec_in(&catalogue, 0);
         let mounts = slots_of(&catalogue, &before.car, Kind::EngineMounts);
         let k20 = (catalogue.assemblies.iter())
             .position(|a| a.id == "engine.k20")
@@ -2984,7 +2984,7 @@ mod tests {
 
     #[test]
     fn a_b_doesnt_bolt_to_the_roadsters_gearbox() {
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let (before, b16) = roadster_with("B16");
         let engine = slots_of(&catalogue, &before.car, Kind::EngineMounts);
         let after = with_fitted(
@@ -3015,7 +3015,7 @@ mod tests {
     #[test]
     fn a_d_or_h_goes_into_the_roadster_with_its_own_gearbox() {
         use crate::physics::drivetrain::Drive;
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let tuning = shop(ShopKind::Car, &["merrow.engine-mounts.*", "gearbox.*"]);
         for code in ["D23T", "H50"] {
             let (before, engine) = roadster_with(code);
@@ -3307,9 +3307,9 @@ mod tests {
     /// `chassis`' first trim with the factory engine `code` swapped in, the gearbox of
     /// `route` on it (`crate::swaps::swapped`).
     fn swapped(chassis: &str, code: &str, route: usize) -> Option<Result<Swap, String>> {
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let c = catalogue.find_chassis(chassis).unwrap();
-        let before = CarSpec::of(&CarSetup::factory(c, 0));
+        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, c, 0));
         crate::swaps::swapped(&catalogue, &before, code, route)
     }
 
@@ -3377,9 +3377,9 @@ mod tests {
     #[test]
     fn an_engine_swap_keeps_the_cluster() {
         use crate::cluster::Cluster;
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let corwin = catalogue.find_chassis("Corwin").unwrap();
-        let before = CarSpec::of(&CarSetup::factory(corwin, 0));
+        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, corwin, 0));
         let cluster = Cluster::of(&catalogue, &before.car).unwrap().clone();
         // (The first gearbox that bolts to it and drives.)
         let swap = (0..)
@@ -3401,7 +3401,7 @@ mod tests {
     /// be in `STALLS`.
     fn every_swap_into(chassis: &str) {
         use crate::shops::ShopKind::{Car, Engine, Tuning};
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let shops = crate::shops::parse(crate::shops::LIST).unwrap();
         let id = chassis.to_lowercase();
         let mut wrong = Vec::new();
@@ -3515,7 +3515,7 @@ mod tests {
 
     #[test]
     fn what_a_new_part_would_make_is_seen_before() {
-        let catalogue = builtin();
+        let catalogue = with_every_variant();
         let (before, k20) = roadster_with("K20");
         let engine = slots_of(&catalogue, &before.car, Kind::EngineMounts);
         let after =

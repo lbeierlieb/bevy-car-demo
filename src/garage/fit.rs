@@ -3224,10 +3224,11 @@ mod tests {
     #[test]
     fn the_k20_for_the_linnet_needs_its_engine_mounts_first() {
         use crate::fitting::{Bench, Work};
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let shop = named("Motorteile am Feldrand");
         let linnet = catalogue.find_chassis("Linnet").unwrap();
-        let spec = crate::spec::CarSpec::of(&crate::car::CarSetup::factory(linnet, 0));
+        let spec =
+            crate::spec::CarSpec::of(&crate::car::CarSetup::factory_in(&catalogue, linnet, 0));
         let k20 = |list: &[Entry]| {
             let at = (catalogue.assemblies.iter()).position(|a| a.id == "engine.k20");
             let k20 = Supply::Assembly(at.unwrap() as u16);

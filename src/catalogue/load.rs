@@ -781,11 +781,12 @@ mod tests {
         }
     }
 
-    /// A chassis has engine mounts for every engine family that fits its bay, and no other.
+    /// A chassis has engine mounts for every engine family that fits its bay, and no other: the
+    /// factory's and the tests' own (`testdata/parts`), which stand for the kits to come.
     #[test]
     fn every_family_that_fits_a_bay_has_mounts() {
         use crate::items::Does;
-        let catalogue = builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         for (c, chassis) in catalogue.chassis.iter().enumerate() {
             let shell = (catalogue.defs.iter()).find(|def| def.does == Does::Chassis(c));
             let start = format!("{}.engine-mounts.", shell.expect("its shell").id);

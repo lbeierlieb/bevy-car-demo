@@ -155,8 +155,10 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   - **A new engine, or another figure on its cylinder side, needs its maps baked** ("Re-bake
     rule"), or the server refuses the catalogue, naming it. A version needs its ECU
     (`ecu/`, `tuned_for` its code), a trim with it, and its line in the shops file's `sells`.
-- **Engine mounts** are files in a chassis' folder, one for each family that fits its bay
-  (`every_family_that_fits_a_bay_has_mounts`).
+- **Engine mounts** are files in a chassis' folder, one for each family its trims have (user's
+  decision: no others are made or sold until mount kits come back, `docs/parts.md`). Those for
+  every other family that fits its bay are the tests' (`testdata/parts`;
+  `every_family_that_fits_a_bay_has_mounts`).
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire
   no factory car has fails `every_part_is_the_factorys` until tuning parts come back. **To
   add a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`, what
@@ -230,7 +232,7 @@ The game is about tuning every aspect of a car.
 
 - **The catalogue holds the factory's parts only** (user's decision; `docs/parts.md`), a
   tire or rim in the usual sizes of its kind besides the factory's: what the trims and
-  factory engines are built of, engine mounts for swaps between factory engines, the
+  factory engines are built of, the
   gadgets (sensors, gauges, the laptop) and the "None" parts (`every_part_is_the_factorys`
   holds it). The physics of other hardware stays, so a part can come back as data: tests
   build it on `catalogue::with_every_variant` or with parts made for them
@@ -245,8 +247,10 @@ The game is about tuning every aspect of a car.
   one of its `mounts` is the slot's (a part with none goes on any slot of its kind).
   Taking a part off takes what's on it. Mounts are made in `catalogue/items.rs`.
 - **Engines sit on subframes** (user's decision): every shell has a required front
-  subframe with a slot for engine mounts. Mounts are made for every family that fits
-  the shell's bay (files in the chassis' folder) and carry an engine of their family. A swap to another family is new mounts with the engine on them.
+  subframe with a slot for engine mounts. Mounts are made for the families
+  a chassis has from the factory and carry an engine of their family: a swap in play is
+  between engines of one family (or the Harlow's two). A swap to another family is new
+  mounts with the engine on them, in the tests alone for now.
 - **The engine is the long block** (`Kind::LongBlock`, on the mounts). Its insides
   and head (`HEAD_SLOTS`) are engine shop work. A **transverse
   gearbox is on its bellhousing**, so it stays with its family and comes out with the
@@ -410,7 +414,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - **Every swap drives or is a known gap**: `fitting::tests::every_swap_drives` (a test
   per chassis; `every_chassis_is_here` keeps the list whole) swaps (`swaps::swapped`, the
   viewer's too) every factory engine
-  of every family a chassis has mounts for into its bay and checks it pulls away and
+  of every family a chassis has mounts for (the tests' own too: the shipped ones are only for
+  a car's own families) into its bay and checks it pulls away and
   that a Gerach shop sells every part. Pairs no gearbox makes drive are in
   `IMPOSSIBLE`, routes that stall pulling away in `STALLS`. A change that makes one
   drive or breaks another fails the test: update the lists (and the backlog).

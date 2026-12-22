@@ -298,7 +298,8 @@ fn fingerprints(catalogue: &Shared) -> String {
 /// fingerprint says.
 #[test]
 fn saved_cars_load_as_their_fingerprints() {
-    let catalogue = builtin();
+    // (With the tests' own parts: the K20's mounts for the Vireo aren't the factory's.)
+    let catalogue = crate::catalogue::with_every_variant();
     let now = fingerprints(&catalogue);
     if std::env::var_os("CAR_SIM_BLESS").is_some() {
         let path = concat!(
@@ -352,7 +353,8 @@ fn the_vented_diverter_valve_runs_on_the_stock_maps() {
 #[test]
 #[ignore]
 fn write_saved_cars() {
-    let catalogue = builtin();
+    // (With the tests' own parts: the K20's mounts for the Vireo aren't the factory's.)
+    let catalogue = crate::catalogue::with_every_variant();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/catalogue/testdata/saved");
     std::fs::create_dir_all(dir).unwrap();
     for (name, spec) in changed_cars(&catalogue) {

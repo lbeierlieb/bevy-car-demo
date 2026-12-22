@@ -982,8 +982,7 @@ mod tests {
     use crate::items::{Item, Kind};
 
     /// The built-in catalogue is the factory's: every part is in a trim or a factory engine,
-    /// but engine mounts (for swaps between the factory engines), the universal sensors,
-    /// gauges and laptop, and what stands for nothing (put in when a part comes off).
+    /// but the universal sensors, gauges and laptop, and what stands for nothing (put in when a part comes off).
     #[test]
     fn every_part_is_the_factorys() {
         use super::super::parts::{EGT_PROBE, KNOCK_SENSOR, LAMBDA_SENSOR};
@@ -1005,9 +1004,7 @@ mod tests {
             .filter(|(def, fitted)| {
                 let universal = matches!(
                     def.kind,
-                    Kind::EngineMounts
-                        | Kind::Gadget(_)
-                        | Kind::EnginePart(LAMBDA_SENSOR | KNOCK_SENSOR | EGT_PROBE)
+                    Kind::Gadget(_) | Kind::EnginePart(LAMBDA_SENSOR | KNOCK_SENSOR | EGT_PROBE)
                 );
                 !**fitted && !universal && !def.absent
             })

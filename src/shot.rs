@@ -946,8 +946,8 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     }
     let ids = list("FITIDS");
     for id in ids.split(',').filter(|id| !id.is_empty()) {
-        // An engine whole by its assembly's id ("engine.h50", after the mounts for its
-        // family: "corwin.engine-mounts.h-series").
+        // An engine whole by its assembly's id ("engine.b16r"; one of another
+        // family after its mounts, where the server's catalogue has any).
         let assembly = (catalogue.assemblies.iter()).find(|assembly| assembly.id == id);
         let mut part = match assembly {
             Some(assembly) => assembly.item.clone(),

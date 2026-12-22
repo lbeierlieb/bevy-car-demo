@@ -2697,7 +2697,8 @@ mod tests {
     /// series' gearbox in place of its own: the D23T's own car comes later.)
     #[test]
     fn a_factory_turbo_engine_goes_into_the_tree_whole() {
-        let catalogue = builtin();
+        // (The factory makes no such mounts: the tests' own.)
+        let catalogue = crate::catalogue::with_every_variant();
         let trim = (catalogue.trims.iter())
             .find(|trim| trim.id == "merrow.r80")
             .unwrap();

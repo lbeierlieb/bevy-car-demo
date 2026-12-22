@@ -19,11 +19,13 @@ with options:
 1. **Reset the catalogue to the factory parts** (built: "Items" in
    `src/catalogue/CLAUDE.md`). There are no saves anywhere, so it's a plain reset with no
    migration.
-   - Kept: every factory trim with its own parts, engine swaps between factory engines,
-     sensors and gauges (universal), and all physics capabilities. The code stays, so a
+   - Kept: every factory trim with its own parts, engine swaps within a car's factory engine
+     families (on its factory mounts), sensors and gauges (universal), and all physics
+     capabilities. The code stays, so a
      part can come back later as data.
-   - Removed: aftermarket parts, and the special fitting rules (mount lists, adapters,
-     bolting tables).
+   - Removed: aftermarket parts, engine mounts no trim has from the factory (user's
+     decision: they come back as mount kits in step 6), and the special fitting rules (mount
+     lists, adapters, bolting tables).
    - The special cases go to the backlog, to come back later: the hatchbacks' rear
      subframe with engine mounts, camber plates, the modified knuckles.
    - Tests built on aftermarket parts either test the physics directly or go with their

@@ -22,7 +22,7 @@ must bake maps for a few seconds later).
   needle moves); an indicator arrow lit: `STEP=0.05 TAPS="Period@40"` (right; `Comma`
   left) with `ALSO="110;112;114;116;118"`, and pick a frame it's lit in (8 of each 14).
   Another engine with the car's old cluster (the red band stale, the needle at the
-  stop): `TRIM=6,0 FITIDS="corwin.engine-mounts.h-series,engine.h50,ecu.h50"
+  stop): `TRIM=0,0 FITIDS="engine.b16r,ecu.b16r"
   KEYSHELD=80,141`, 140 frames, keys `cw`.
 - The cockpit far from the origin (the motorway, where layered parts flicker first, see
   `tools/models/CLAUDE.md`): without `PARKED`, `TRIM=1,0 PLACE="11023,-8900,70;11023,-8900,95"
@@ -127,10 +127,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   print `fit::parts_list` in a test (entries in the tree's slot order, what fits now
   first in each group).
 - A tuning shop's dialog ("Buy it", "Where it goes" with the ship-to choice): the
-  Linnet with K mounts on, the K20 (sixth in the list): `TRIM=8,0
-  FITIDS="linnet.engine-mounts.k-series" PLACE="-1950,-3160,150"`, taps
-  `Enter@200;Enter@210`, six `ArrowDown` 3 frames apart from 216, `Enter@237`, 255
-  frames: it doesn't fit the Linnet's trunk, so "To" shows the nearest car workshop.
+  Linnet's N16: `TRIM=8,0 PLACE="-1950,-3160,150"`, taps `Enter@200;Enter@210`,
+  `ArrowDown`s 3 frames apart from 216 to its row, `Enter`, some 255 frames: it doesn't
+  fit the Linnet's trunk, so "To" shows the nearest car workshop.
 - The tree (below the list's row) is in the shell's slot order (body
   panels, seats, corners, bars, drive shafts, front subframe → engine mounts → engine,
   …). Its rows need taps a few frames apart (`ArrowDown*10@206` moves only ~4): build
