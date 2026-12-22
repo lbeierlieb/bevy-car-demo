@@ -30,6 +30,12 @@ test = false
 required-features = ["editors"]
 
 [[bin]]
+name = "catalogue"
+path = "src/bin/catalogue.rs"
+test = false
+required-features = ["editors"]
+
+[[bin]]
 name = "server"
 path = "src/bin/server.rs"
 test = false
@@ -42,7 +48,8 @@ required-features = ["server"]
 # the web.
 # `server`: the server's side (`net::server` and the rest it runs, the accounts' database,
 # the catalogue's making from its files, the events' games, baking engine maps), for the `server` app.
-# `editors`: the map and race editors (`editor`, `race_editor`).
+# `editors`: the map and race editors (`editor`, `race_editor`) and the catalogue viewer
+# (`viewer`).
 # The dev shell, `check.sh` and the tests have them both (default); the Nix packages pick
 # (the game: none, the server: `server`). Both mean nothing on the web (`build.rs`
 # makes the cfgs of the same names that the code asks, native only).

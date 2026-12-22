@@ -56,6 +56,11 @@ mod wire;
 
 #[cfg(server)]
 pub use load::{load, message};
+#[cfg(editors)]
+pub use {
+    files::File,
+    load::{Opened, folder, open},
+};
 
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).

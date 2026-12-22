@@ -23,6 +23,7 @@ bash tools/dev/run-local.sh        # the game on a server of your own on this ma
 cargo run                          # the game alone (optimised, fast rebuilds): joins servers
 cargo run --bin editor             # the map editor
 cargo run --bin races              # the race editor: a race's grid and checkpoints
+cargo run --bin catalogue          # the catalogue viewer: the cars, engines and parts
 cargo test --profile release-dev   # the tests (they need the optimisation)
 ```
 

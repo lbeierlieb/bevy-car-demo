@@ -21,20 +21,51 @@ pub fn load(dir: Option<&std::path::Path>) -> Result<Shared, String> {
         Some(dir) => dir.to_path_buf(),
         None => folder()?,
     };
+    Ok(read(&dir)?.2)
+}
+
+/// The catalogue in `dir`, as `load` has it, with its files and what they say.
+#[cfg(not(target_arch = "wasm32"))]
+fn read(dir: &std::path::Path) -> Result<(Vec<files::File>, Contents, Shared), String> {
     let within = |why: String| format!("The catalogue in {}: {why}", dir.display());
-    let contents = files::parse(&files::read(&dir)?).map_err(within)?;
+    let files = files::read(dir)?;
+    let contents = files::parse(&files).map_err(within)?;
     let hardware = hardware(&contents, false).map_err(within)?;
     shipped(&hardware).map_err(within)?;
     let catalogue = Arc::new(finished(hardware, &contents, false).map_err(within)?);
     sendable(&catalogue).map_err(within)?;
-    Ok(catalogue)
+    Ok((files, contents, catalogue))
+}
+
+/// A catalogue with the files it was made from (the catalogue viewer's).
+#[cfg(editors)]
+pub struct Opened {
+    pub catalogue: Shared,
+    /// Every file, in the order of their paths.
+    pub files: Vec<files::File>,
+    /// The file (its path in the folder) of every product, trim and engine family, by id.
+    pub paths: std::collections::BTreeMap<String, String>,
+}
+
+/// The catalogue in `dir`, read as the server reads it (`load`), with its files.
+#[cfg(editors)]
+pub fn open(dir: &std::path::Path) -> Result<Opened, String> {
+    let (files, contents, catalogue) = read(dir)?;
+    let paths = (contents.ids().into_iter())
+        .map(|(id, file)| (id.to_string(), file.to_string()))
+        .collect();
+    Ok(Opened {
+        catalogue,
+        files,
+        paths,
+    })
 }
 
 /// Where the catalogue's files are: beside the packaged server
 /// (`<package>/share/car-sim/catalogue`), else in the working directory, else in the source
 /// tree this was built from (as `Terrain::file` looks for the map).
 #[cfg(not(target_arch = "wasm32"))]
-fn folder() -> Result<std::path::PathBuf, String> {
+pub fn folder() -> Result<std::path::PathBuf, String> {
     let packaged = (std::env::current_exe().ok()).and_then(|exe| {
         let package = exe.parent()?.parent()?;
         Some(package.join("share/car-sim").join(FOLDER))

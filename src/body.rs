@@ -268,6 +268,15 @@ impl Builder {
         self.shaded_linear(corners, normals, linear(color));
     }
 
+    /// Without its first `triangles` (as `triangles` counts them).
+    #[cfg(editors)]
+    pub(crate) fn drop_first(&mut self, triangles: usize) {
+        let corners = (3 * triangles).min(self.positions.len());
+        self.positions.drain(..corners);
+        self.normals.drain(..corners);
+        self.colors.drain(..corners);
+    }
+
     /// `shaded` with the colour already linear (`linear`): converting it is most of a
     /// triangle's cost, and a model has few colours.
     pub(crate) fn shaded_linear(

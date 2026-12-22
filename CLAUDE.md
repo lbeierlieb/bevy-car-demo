@@ -118,6 +118,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Quick travel (the rocket) | `src/travel/CLAUDE.md` | |
 | Railway | `src/rail/CLAUDE.md` | |
 | Traffic | `src/traffic/CLAUDE.md` | |
+| The catalogue viewer | `src/viewer/CLAUDE.md` | |
 | Weather, the forecast | `src/weather/CLAUDE.md` | |
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |
@@ -169,10 +170,13 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   native only (`editors` feature), have no `CorePlugin` (no cars):
   `editor::EditorPlugin` and `race_editor::RaceEditorPlugin` both stand on
   `editor::BasePlugin` (see "Race editor").
+- the catalogue viewer (`src/bin/catalogue.rs`, native only, `editors` feature):
+  `viewer::ViewerPlugin`, without a map or a car to drive. What there is, how it looks and
+  what fits where; `--report` prints it (see `src/viewer/CLAUDE.md`).
 
 Cargo features (user's decision): `server`, the server's side (the server app and all
 only it runs: `net::server` and the rest, the accounts' database, the catalogue's
-making from its files, the events' games, the engine maps' bake); `editors`, the two editors (needs
+making from its files, the events' games, the engine maps' bake); `editors`, the two editors and the catalogue viewer (needs
 `server`). Both are default (so the dev shell's game is built beside the server's side
 it doesn't use): the dev shell, `check.sh`, the tests. The Nix game and Windows
 packages are built without any (they only join servers, as the web build does), the

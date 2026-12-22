@@ -49,6 +49,9 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   (share/car-sim/catalogue beside its bin folder), `catalogue/` in the working directory, the
   source tree's. The NixOS module's `services.car-sim.catalogue` gives another. A change
   needs a restarted server, no compile. The race editor reads it too (its cars' size).
+- **To look at it**: the catalogue viewer (`cargo run --bin catalogue`, `src/viewer/CLAUDE.md`)
+  reads the files again as they change and says what fits where; its `--report` lists parts
+  nothing has and places nothing's made for.
 - **The files**: `catalogue.ron` (the start car, a trim's id); `makers/*.ron`;
   `interfaces/*.ron`; `suspension-kits/*.ron` and `dials/*.ron` (below); any other `.ron`
   file is a product (other types are left alone).
@@ -405,7 +408,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   so the new engine runs on the old one's (often locked) maps until its own ECU is
   fitted. `engine.k20s` comes without a gearbox (the Skerry's is on the shell).
 - **Every swap drives or is a known gap**: `fitting::tests::every_swap_drives` (a test
-  per chassis; `every_chassis_is_here` keeps the list whole) swaps every factory engine
+  per chassis; `every_chassis_is_here` keeps the list whole) swaps (`swaps::swapped`, the
+  viewer's too) every factory engine
   of every family a chassis has mounts for into its bay and checks it pulls away and
   that a Gerach shop sells every part. Pairs no gearbox makes drive are in
   `IMPOSSIBLE`, routes that stall pulling away in `STALLS`. A change that makes one

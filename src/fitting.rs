@@ -1481,6 +1481,7 @@ mod tests {
     use crate::maths;
     use crate::net::wire::{decode, encode};
     use crate::physics::engine::parts::Fitted;
+    use crate::swaps::Swap;
 
     fn shop(kind: ShopKind, sells: &[&str]) -> Shop {
         Shop {
@@ -3303,166 +3304,13 @@ mod tests {
     /// engine, the gearbox; another gearbox then pulls away.
     const STALLS: &[(&str, &str, &str)] = &[];
 
-    /// `chassis`' first trim with the factory engine `code` swapped in at a car workshop
-    /// selling everything (standing for the parts bought and brought): the family's engine
-    /// mounts unless the car has them (then the car's gearbox stays where it bolts,
-    /// `choices`' defaults), the engine, the gearbox of `route`, and the engine's own stock
-    /// ECU (the car's is locked to the old engine). Route 0 is the gearbox the swap leaves,
-    /// each further one another factory gearbox of the kind the slot takes (the shell's,
-    /// else the engine's bellhousing) that bolts, in the catalogue's order. None past the
-    /// last route; else the car, the gearbox's name and the ids of the new parts it took,
-    /// or why it doesn't drive.
+    /// `chassis`' first trim with the factory engine `code` swapped in, the gearbox of
+    /// `route` on it (`crate::swaps::swapped`).
     fn swapped(chassis: &str, code: &str, route: usize) -> Option<Result<Swap, String>> {
         let catalogue = builtin();
-        let workshop = shop(ShopKind::Car, &["*"]);
         let c = catalogue.find_chassis(chassis).unwrap();
-        let id = chassis.to_lowercase();
-        let (family, _) = catalogue.find_engine(code).unwrap();
-        let mut spec = CarSpec::of(&CarSetup::factory(c, 0));
-        let mut held = Vec::new();
-        let mut used = Vec::new();
-        let own = |kind: Kind| {
-            (catalogue.defs[spec.car.def].slots.iter())
-                .position(|slot| slot.kind == kind)
-                .map(|at| at as u8)
-        };
-        let fit = |slot: Path, part: &str, used: &mut Vec<String>| {
-            used.push(part.to_string());
-            Work::Fit {
-                slots: vec![slot],
-                supply: new(&catalogue, part),
-                keep: Vec::new(),
-            }
-        };
-        let subframe = own(Kind::FrontSubframe).unwrap();
-        let (ecu, shell_gearbox) = (own(Kind::Ecu).unwrap(), own(Kind::Gearbox));
-        let mut work = |spec: &mut CarSpec, work: Work| {
-            let mut bench = Bench::new(&catalogue, &workshop, spec, &held);
-            bench
-                .work(&work)
-                .map_err(|why| format!("{work:?}: {why}"))?;
-            let done = bench.finish()?;
-            if !done.thrown.is_empty() {
-                return Err(format!("thrown away: {:?}", done.thrown));
-            }
-            (*spec, held) = (done.spec, done.held);
-            Ok::<_, String>(())
-        };
-        let made = (|| {
-            let at = vec![subframe, 0];
-            let mounts = (catalogue.defs.iter())
-                .find(|def| {
-                    def.id.starts_with(&format!("{id}.engine-mounts."))
-                        && def.does == Does::EngineMounts { family }
-                })
-                .unwrap();
-            if item_at(&spec.car, &at).is_none_or(|item| item.def(&catalogue).id != mounts.id) {
-                let mounts = fit(at.clone(), &mounts.id, &mut used);
-                work(&mut spec, mounts)?;
-            }
-            let engine = format!("engine.{}", code.to_lowercase());
-            let Supply::Assembly(a) = assembly(&catalogue, &engine) else {
-                unreachable!()
-            };
-            let part = &catalogue.assemblies[usize::from(a)].item;
-            let engine_at = under(&at, &[0]);
-            let keep = choices(&catalogue, &spec.car, &engine_at, part, ShopKind::Car);
-            let swap = Work::Fit {
-                slots: vec![engine_at.clone()],
-                supply: Supply::Assembly(a),
-                keep: (keep.iter().filter(|(_, kept)| *kept))
-                    .map(|(slot, _)| *slot)
-                    .collect(),
-            };
-            used.push(engine);
-            work(&mut spec, swap)?;
-            Ok(engine_at)
-        })();
-        let engine_at = match made {
-            Ok(at) => at,
-            Err(why) => return (route == 0).then_some(Err(why)),
-        };
-        // The gearbox's slot and the kind it takes, and what's in it.
-        let (slot, kind) = match shell_gearbox {
-            Some(slot) => (
-                vec![slot],
-                catalogue.gearboxes[catalogue.chassis[c].gearbox].kind,
-            ),
-            None => {
-                let block = item_at(&spec.car, &engine_at).unwrap();
-                let bellhousing = path_of(&catalogue, block, Kind::Gearbox).unwrap();
-                (
-                    under(&engine_at, &bellhousing),
-                    crate::chassis::GearboxKind::Transverse,
-                )
-            }
-        };
-        let there = item_at(&spec.car, &slot).map(|item| item.def);
-        let others: Vec<usize> = (0..catalogue.gearboxes.len())
-            .filter(|&g| catalogue.gearboxes[g].kind == kind)
-            .filter(|&g| catalogue.bolts(g, family))
-            .filter(|&g| (catalogue.defs.iter()).any(|def| def.does == Does::Gearbox(g)))
-            .filter(|&g| there.is_none_or(|def| catalogue.defs[def].does != Does::Gearbox(g)))
-            .collect();
-        let gearbox = match route {
-            0 => None,
-            n => Some(*others.get(n - 1)?),
-        };
-        let geared = (|| {
-            if let Some(g) = gearbox {
-                let def = (catalogue.defs.iter())
-                    .find(|def| def.does == Does::Gearbox(g))
-                    .unwrap();
-                let gearbox_on = fit(slot.clone(), &def.id, &mut used);
-                work(&mut spec, gearbox_on)?;
-                // A new gearbox comes bare: a final drive and a differential where none
-                // moved over.
-                for (kind, part) in [
-                    (Kind::FinalDrive, "final-drive"),
-                    (Kind::Differential, "differential.open"),
-                ] {
-                    let gearbox = item_at(&spec.car, &slot).unwrap();
-                    let at = (def.slots.iter().zip(&gearbox.slots))
-                        .position(|(hole, item)| hole.kind == kind && item.is_none());
-                    if let Some(at) = at {
-                        let part = fit(under(&slot, &[at as u8]), part, &mut used);
-                        work(&mut spec, part)?;
-                    }
-                }
-            }
-            let own_ecu = fit(
-                vec![ecu],
-                &format!("ecu.{}", code.to_lowercase()),
-                &mut used,
-            );
-            work(&mut spec, own_ecu)?;
-            let line = crate::items::driveline(&catalogue, &spec.car);
-            if !line.driven {
-                return Err(line.problem.unwrap_or_default());
-            }
-            if let Some(why) = crate::items::drivetrain_misfit(&catalogue, &spec.car) {
-                return Err(why);
-            }
-            if !spec.parts.runs() {
-                return Err("the engine doesn't run".to_string());
-            }
-            Ok(())
-        })();
-        Some(geared.map(|()| {
-            let gearbox = spec.build.gearbox().name.clone();
-            Swap {
-                spec,
-                gearbox,
-                used,
-            }
-        }))
-    }
-
-    /// A swap made (`swapped`): the car, its gearbox's name, the new parts it took.
-    struct Swap {
-        spec: CarSpec,
-        gearbox: String,
-        used: Vec<String>,
+        let before = CarSpec::of(&CarSetup::factory(c, 0));
+        crate::swaps::swapped(&catalogue, &before, code, route)
     }
 
     /// Every car has an instrument cluster, and any cluster fits any car at a car

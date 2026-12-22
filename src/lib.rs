@@ -1,7 +1,7 @@
 //! The game's library, shared by its apps: the sandbox (`main.rs`: driving, shops, with
 //! the developer tools), the dedicated server (`bin/server.rs`, native only, headless),
-//! the map editor (`bin/editor.rs`) and the race editor (`bin/races.rs`; both native
-//! only, no cars). Each app is the plugins it adds; `CorePlugin` is what a driving app
+//! the map editor (`bin/editor.rs`), the race editor (`bin/races.rs`; both native
+//! only, no cars) and the catalogue viewer (`bin/catalogue.rs`, native only). Each app is the plugins it adds; `CorePlugin` is what a driving app
 //! has: the world, driving a car, and seeing and hearing it.
 
 /// A span over the rest of the block for Tracy (`--features profile`, see "Profiling" in
@@ -133,6 +133,8 @@ pub mod spec;
 #[allow(clippy::disallowed_methods)]
 pub mod spray;
 pub mod storage;
+#[cfg(any(test, editors))]
+pub mod swaps;
 pub mod terrain;
 pub mod things;
 pub mod tire_marks;
@@ -143,6 +145,9 @@ pub mod trees;
 pub mod trunk;
 pub mod tunes;
 pub mod ui;
+#[cfg(editors)]
+#[allow(clippy::disallowed_methods)]
+pub mod viewer;
 pub mod visuals;
 pub mod wading;
 #[allow(clippy::disallowed_methods)]

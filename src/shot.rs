@@ -1589,6 +1589,61 @@ impl Plugin for EditorShotPlugin {
     }
 }
 
+/// The catalogue viewer's hook: screenshots, clicks and taps (egui's), no map; and
+/// `DRAG="across,down,notches,frame"`, the picture dragged with the left button and the wheel
+/// turned over ten frames from that one (put the pointer over it first: `UICLICK`).
+pub struct ViewerShotPlugin;
+impl Plugin for ViewerShotPlugin {
+    fn build(&self, app: &mut App) {
+        if std::env::var("SHOT").is_ok() {
+            app.add_systems(PreUpdate, shot.after(bevy::input::InputSystems));
+            app.add_systems(PreUpdate, click::<true>.before(bevy::input::InputSystems));
+            app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
+            app.add_systems(PreUpdate, drag.before(bevy::input::InputSystems));
+        }
+    }
+}
+
+/// `DRAG` (`ViewerShotPlugin`).
+fn drag(
+    mut frame: Local<u32>,
+    windows: Query<Entity, With<Window>>,
+    mut buttons: MessageWriter<bevy::input::mouse::MouseButtonInput>,
+    mut motion: MessageWriter<bevy::input::mouse::MouseMotion>,
+    mut wheel: MessageWriter<bevy::input::mouse::MouseWheel>,
+) {
+    use bevy::input::ButtonState::{Pressed, Released};
+    *frame += 1;
+    let (Ok(spec), Ok(window)) = (std::env::var("DRAG"), windows.single()) else {
+        return;
+    };
+    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    let at = v[3] as u32;
+    let state = match *frame {
+        now if now == at => Pressed,
+        now if now == at + 11 => Released,
+        _ => {
+            if (at + 1..=at + 10).contains(&*frame) {
+                let delta = Vec2::new(v[0], v[1]) / 10.0;
+                motion.write(bevy::input::mouse::MouseMotion { delta });
+                wheel.write(bevy::input::mouse::MouseWheel {
+                    unit: bevy::input::mouse::MouseScrollUnit::Line,
+                    x: 0.0,
+                    y: v[2] / 10.0,
+                    window,
+                    phase: bevy::input::touch::TouchPhase::Moved,
+                });
+            }
+            return;
+        }
+    };
+    buttons.write(bevy::input::mouse::MouseButtonInput {
+        button: MouseButton::Left,
+        state,
+        window,
+    });
+}
+
 fn edit_cam(
     mut frame: Local<u32>,
     terrain: Res<crate::terrain::Terrain>,

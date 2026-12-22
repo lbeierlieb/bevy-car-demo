@@ -514,6 +514,11 @@ Engines and parts:
 
 - A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
   years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
+- A front brake goes on a rear hub (both are the chassis' `hub` interface, so the shops fit
+  either to either axle, on every car): meant or not, the user's to say; step 5.2 of
+  `docs/parts.md` gives brakes mounts of their own.
+- The shops' words for a part that doesn't go there aren't grammatical for plurals and vowels
+  ("mounts doesn't", "a aldine"; `fitting::Bench::fit`).
 - Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
   `src/catalogue/CLAUDE.md`; their fitting code and tests are in git before the reset):
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car

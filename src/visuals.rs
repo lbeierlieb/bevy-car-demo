@@ -25,6 +25,7 @@ use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::Lenses;
 use crate::physics::suspension::CornerPose;
 use crate::wading::Wade;
+use crate::wheels::{Rim, TireSize};
 
 /// How far from the camera another car's small parts are drawn (m): the arms, uprights,
 /// coilovers and spokes (`PartKind::small`). Beyond, they're a pixel or two, and a moving
@@ -164,6 +165,90 @@ struct WheelLooks {
     radius: f32,
     width: f32,
     rim: f32,
+}
+
+impl WheelLooks {
+    /// A bare rim's.
+    fn bare(rim: Rim) -> Self {
+        Self {
+            radius: rim.radius() + FLANGE,
+            width: rim.width_inches() * 0.0254,
+            rim: rim.radius() + FLANGE,
+        }
+    }
+
+    /// A tire's rolling at `radius`, on `rim`.
+    fn on(rim: Rim, tire: TireSize, radius: f32) -> Self {
+        Self {
+            radius,
+            width: tire.width_m(),
+            rim: rim.radius() + FLANGE,
+        }
+    }
+
+    /// How one of the wheel's parts (a tire, a rim, a spoke) is turned and scaled out of its
+    /// mesh, the wheel turned `spinning`. The rim and its spokes stand a little proud of the
+    /// tire's sides.
+    fn part(&self, kind: PartKind, spinning: Quat) -> Option<(Quat, Vec3)> {
+        let WheelLooks { radius, width, rim } = *self;
+        match kind {
+            PartKind::Tire => Some((spinning, Vec3::new(radius, width, radius))),
+            PartKind::Rim => Some((spinning, Vec3::new(rim, width + 0.01, rim))),
+            PartKind::Spoke(angle) => Some((
+                spinning * Quat::from_rotation_y(angle),
+                Vec3::new(1.9 * rim, width + 0.02, 0.22 * radius),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// A wheel as a car's is drawn, standing on the ground on its own (for the catalogue viewer):
+/// each part's mesh, material and place.
+#[cfg(editors)]
+pub(crate) fn wheel_alone(
+    rim: Rim,
+    tire: Option<TireSize>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<CarMaterial>,
+) -> Vec<(Handle<Mesh>, Handle<CarMaterial>, Transform)> {
+    let looks = match tire {
+        Some(tire) => WheelLooks::on(rim, tire, tire.radius()),
+        None => WheelLooks::bare(rim),
+    };
+    let round = meshes.add(wheel_mesh());
+    let bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let of = Materials::new(materials, Finish::default());
+    let spinning = Quat::from_rotation_z(FRAC_PI_2);
+    [
+        (PartKind::Tire, &round),
+        (PartKind::Rim, &round),
+        (PartKind::Spoke(0.0), &bar),
+        (PartKind::Spoke(FRAC_PI_2), &bar),
+    ]
+    .into_iter()
+    .filter(|(kind, _)| tire.is_some() || !matches!(kind, PartKind::Tire))
+    .filter_map(|(kind, mesh)| {
+        let (rotation, scale) = looks.part(kind, spinning)?;
+        let place = Transform {
+            translation: Vec3::Y * looks.radius,
+            rotation,
+            scale,
+        };
+        Some((mesh.clone(), of.of(Some(kind)).clone(), place))
+    })
+    .collect()
+}
+
+/// The material of a car's body, dry: its colours are in its mesh.
+#[cfg(editors)]
+pub(crate) fn body_material(materials: &mut Assets<CarMaterial>) -> Handle<CarMaterial> {
+    Materials::new(materials, Finish::default()).paint
+}
+
+/// Every tire's and rim's mesh: a cylinder about y, scaled to each one's size.
+fn wheel_mesh() -> Mesh {
+    Cylinder::new(1.0, 1.0).mesh().resolution(14).build()
 }
 
 /// How far down a popped tire reaches, as a share of its radius: to where it rolls flat
@@ -421,7 +506,7 @@ fn add_car_meshes(
 ) {
     let shared = &mut *shared;
     if shared.wheel == Handle::default() {
-        shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
+        shared.wheel = meshes.add(wheel_mesh());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
     let fogged = || EndsInFog::with(graphics.as_deref());
@@ -523,16 +608,8 @@ fn add_car_meshes(
             let size = &build.wheels[axle];
             let (rim, tire) = fitted.rim_and_tire(&build.catalogue);
             let wheel = match (rim, tire) {
-                (Some(rim), None) => WheelLooks {
-                    radius: rim.radius() + FLANGE,
-                    width: rim.width_inches() * 0.0254,
-                    rim: rim.radius() + FLANGE,
-                },
-                _ => WheelLooks {
-                    radius: looks.axles[axle].radius,
-                    width: size.tire.width_m(),
-                    rim: size.rim.radius() + FLANGE,
-                },
+                (Some(rim), None) => WheelLooks::bare(rim),
+                _ => WheelLooks::on(size.rim, size.tire, looks.axles[axle].radius),
             };
             Corner {
                 wheel,
@@ -774,7 +851,7 @@ fn add_rig_meshes(
 ) {
     let shared = &mut *shared;
     if shared.wheel == Handle::default() {
-        shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
+        shared.wheel = meshes.add(wheel_mesh());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
     let fogged = || EndsInFog::with(graphics.as_deref());
@@ -978,7 +1055,7 @@ fn pose_parts(
         let corner = part.corner;
         let pose = *poses.entry(car).or_default()[corner]
             .get_or_insert_with(|| looks.corner_pose(corner, &motion.wheels));
-        let WheelLooks { radius, width, rim } = part.wheel;
+        let WheelLooks { radius, width, .. } = part.wheel;
         // Spinning about the axle (x); a cylinder's own axis is y.
         let spinning = pose.upright
             * Quat::from_rotation_x(-wheel_motion.spin)
@@ -994,13 +1071,12 @@ fn pose_parts(
                 pose.upright * Quat::from_rotation_z(FRAC_PI_2),
                 Vec3::new(radius, width, radius),
             ),
-            PartKind::Tire => wheel(spinning, Vec3::new(radius, width, radius)),
-            // The rim and its spokes stand a little proud of the tire's sides.
-            PartKind::Rim => wheel(spinning, Vec3::new(rim, width + 0.01, rim)),
-            PartKind::Spoke(angle) => wheel(
-                spinning * Quat::from_rotation_y(angle),
-                Vec3::new(1.9 * rim, width + 0.02, 0.22 * radius),
-            ),
+            PartKind::Tire | PartKind::Rim | PartKind::Spoke(_) => {
+                let Some((rotation, scale)) = part.wheel.part(part.kind, spinning) else {
+                    continue;
+                };
+                wheel(rotation, scale)
+            }
             PartKind::Upright => bar(pose.lower_ball, pose.upper_ball, 0.06),
             PartKind::Coilover => bar(pose.spring_bottom, pose.spring_top, 0.07),
             PartKind::ArmLink { upper, front } => {

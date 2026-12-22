@@ -201,6 +201,38 @@ pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Bu
     b
 }
 
+/// `car`'s engine alone as it's drawn in `chassis` (a car's tree, fitted): with the gearbox
+/// and what's bolted to it, without the shafts, and without the radiator and the battery,
+/// which are there with no engine too. For the catalogue viewer.
+#[cfg(editors)]
+pub(crate) fn engine_alone(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
+    fn without(catalogue: &Catalogue, item: &mut Item, kinds: &[Kind]) {
+        let slots = &item.def(catalogue).slots;
+        for (slot, fitted) in slots.iter().zip(&mut item.slots) {
+            match fitted {
+                Some(_) if kinds.contains(&slot.kind) => *fitted = None,
+                Some(fitted) => without(catalogue, fitted, kinds),
+                None => {}
+            }
+        }
+    }
+    let mut car = car.clone();
+    let shafts = [Kind::PropShaft, Kind::RearSubframe, Kind::DriveShafts];
+    without(catalogue, &mut car, &shafts);
+    let mut bare = car.clone();
+    without(catalogue, &mut bare, &[Kind::LongBlock]);
+    let frame = Frame {
+        body: &chassis.body,
+        wheels: chassis.wheels(),
+    };
+    let [mut whole, mut bay] = [Builder::default(), Builder::default()];
+    engine_bay(&mut whole, &frame, catalogue, chassis, &car);
+    engine_bay(&mut bay, &frame, catalogue, chassis, &bare);
+    // (The bay's own comes first.)
+    whole.drop_first(bay.triangles());
+    whole.build()
+}
+
 /// The bay `car`'s engine sits in (an engine subframe's, or the chassis' own) and what
 /// holds it and its gearbox (see `items::powertrain`).
 fn bay_of<'a>(

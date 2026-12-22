@@ -366,6 +366,27 @@ impl Model {
         Some(builder.build())
     }
 
+    /// Only the pieces of `panel` (the rear flares without one), as `dress` has them, where
+    /// they sit on the car (for the catalogue viewer), if the model has any.
+    #[cfg(editors)]
+    pub(crate) fn panel_mesh(&self, dress: &Dress, panel: Option<Panel>) -> Option<Mesh> {
+        let mut builder = Builder::default();
+        for (piece, paint) in self.dressed(dress) {
+            let wanted = match piece.part {
+                Part::Panel(of, _, _) => panel == Some(of),
+                Part::Flare(_) => panel.is_none(),
+                _ => false,
+            };
+            if !wanted {
+                continue;
+            }
+            for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
+                builder.shaded_linear(corners, normals, mesh_color(tone, paint));
+            }
+        }
+        (builder.triangles() > 0).then(|| builder.build())
+    }
+
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
         let mut builder = Builder::with_capacity(self.triangles(dress));
         self.fill(dress, &mut builder);

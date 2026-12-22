@@ -12,7 +12,7 @@ The hook is `src/shot.rs`, in the apps only with the `shot` cargo feature (nativ
 `check.sh` clippies it). `tools/dev/shot.sh out.png [frames] [keys]` builds the app (and
 the server) with `--features shot` (the first shot after a plain build rebuilds the
 crate) and renders headless, saving a screenshot (`BIN=editor` for the editor,
-`BIN=races` for the race editor). `shot.sh` fetches Mesa and Xvfb from the pinned
+`BIN=races` for the race editor, `BIN=catalogue` for the catalogue viewer). `shot.sh` fetches Mesa and Xvfb from the pinned
 nixpkgs on first use. A game shot of 150 frames takes about 2 min (some 10 s of it the
 server starting), the first after a map change a minute more (the split).
 
@@ -236,6 +236,11 @@ with x2, y2), `UICLICK` is the window-event click for egui (the map, buttons; `x
 drags, with the right or middle button),
 `EDITKEYS="Digit2@25;ControlLeft+KeyS@60"` taps keys. Saving or baking in a shot writes
 the real map and terrain files: `git checkout map assets`.
+
+The catalogue viewer (`BIN=catalogue`, `ViewerShotPlugin`): `ARGS="vireo.bonnet"` opens at
+something, `UICLICK` and `TAPS` work its panels, `DRAG="across,down,notches,frame"` turns and
+zooms the picture (with the pointer put over it before, by a `UICLICK` there). What fits where
+is there from some 100 frames on: 170 frames.
 
 ## Two players
 
