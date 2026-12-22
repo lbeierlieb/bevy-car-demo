@@ -1,8 +1,7 @@
 //! The viewer's pages, on the right: the overview, a car, a trim, an engine, a family, a
 //! maker, a part; and the wide table of engines in cars. Everything named is a link to its
-//! page. (A part's connection points and collision shape, and a car's bay with what collides
-//! in it, come with step 4 of `docs/parts.md`: a section of `part` between what it goes on
-//! and its figures, a tab of `trim`.)
+//! page. A part's connection points and the room it takes are a section of its page, a car's bay
+//! with what hits what in it a tab of a trim's (and of a cell of the table).
 
 use std::collections::BTreeMap;
 
@@ -12,10 +11,14 @@ use super::figures::{self, Entry, Value};
 use super::fits::{self, Fits, Outcome, Place, Swap, Ware};
 use super::library::{Library, figures_of, indexed};
 use super::report;
+use super::subject::Subject;
 use super::ui::{AMBER, Asked, GREEN, Looking, RED};
 use super::{Page, Viewer, kind_name};
+use crate::geometry::fit;
 use crate::items::{self, Does, Item, Kind};
 
+/// The tab of a trim's page with its bay.
+pub const BAY: usize = 2;
 /// How wide the names before the values are (points).
 const NAMES: f32 = 130.0;
 /// A list in a file longer than this is only counted (an outline's points).
@@ -116,6 +119,7 @@ fn swap_word(swap: &Swap) -> (Color32, &'static str) {
     match swap {
         Swap::Factory => (Color32::WHITE, "factory"),
         Swap::Drives { .. } => (GREEN, "swap"),
+        Swap::Hits(_) => (RED, "hits"),
         Swap::No { mounted: true, .. } => (AMBER, "no drive"),
         Swap::No { mounted: false, .. } => (Color32::from_gray(120), "-"),
     }
@@ -127,6 +131,7 @@ enum How {
     Factory,
     Goes,
     But,
+    Hits,
     No,
 }
 
@@ -136,6 +141,7 @@ impl How {
             How::Factory => (Color32::WHITE, "From the factory"),
             How::Goes => (GREEN, "Goes on"),
             How::But => (AMBER, "Goes on, but then"),
+            How::Hits => (RED, "Goes there, but hits something"),
             How::No => (RED, "Doesn't go on"),
         }
     }
@@ -144,6 +150,7 @@ impl How {
         match outcome {
             Outcome::Goes => (How::Goes, ""),
             Outcome::But(why) => (How::But, why),
+            Outcome::Hits(why) => (How::Hits, why),
             Outcome::No(why) => (How::No, why),
         }
     }
@@ -420,13 +427,15 @@ impl On<'_> {
             Swap::Factory => 0,
             Swap::Drives { .. } => 1,
             Swap::No { mounted: true, .. } => 2,
-            Swap::No { mounted: false, .. } => 3,
+            Swap::Hits(_) => 3,
+            Swap::No { mounted: false, .. } => 4,
         };
         for (rank, title) in [
             (0, "From the factory"),
             (1, "Swaps that drive"),
             (2, "Goes in, but nothing drives the wheels"),
-            (3, "Doesn't go in"),
+            (3, "Hits something in the car"),
+            (4, "Doesn't go in"),
         ] {
             let these: Vec<_> = (swaps.iter()).filter(|(_, s)| order(s) == rank).collect();
             if these.is_empty() {
@@ -471,7 +480,7 @@ impl On<'_> {
                 }
                 ui.weak(format!("Drives through the {gearbox}"));
             }
-            Swap::No { why, .. } => _ = ui.label(why),
+            Swap::Hits(why) | Swap::No { why, .. } => _ = ui.label(why),
         }
     }
 
@@ -500,7 +509,7 @@ impl On<'_> {
         if let Some(paint) = trim.car.paint.and_then(|paint| catalogue.paints.get(paint)) {
             row(ui, "Paint", |ui| _ = ui.label(&paint.name));
         }
-        match self.tabs(ui, &["Parts", "What fits", "Figures"]) {
+        match self.tabs(ui, &["Parts", "What fits", "Bay", "Figures"]) {
             0 => self.tree(ui, &trim.car, 0),
             1 => {
                 ui.weak(
@@ -513,9 +522,66 @@ impl On<'_> {
                     ui.weak("Being worked out…");
                 }
             }
+            BAY => self.bay(ui, &trim.car),
             _ => self.figures(ui, id),
         }
         Some(())
+    }
+
+    /// What hits what in `car`, and what's looked at: the parts with a geometry and the room
+    /// taken in the shell.
+    fn bay(&mut self, ui: &mut egui::Ui, car: &Item) {
+        let catalogue = self.library.catalogue();
+        let hits = fit::check(catalogue, car);
+        if hits.is_empty() {
+            ui.colored_label(GREEN, "Nothing in it is in anything's way.");
+        }
+        for hit in &hits {
+            ui.colored_label(RED, hit.says());
+        }
+        ui.weak(
+            "Only parts that have a geometry are checked. Parts joined to each other don't count.",
+        );
+        for part in fit::placed(catalogue, car) {
+            let names: Vec<String> = part.shapes().into_iter().map(|(name, _)| name).collect();
+            if names.is_empty() {
+                continue;
+            }
+            ui.add_space(4.0);
+            self.part_link(ui, part.item.def, part.item.variant);
+            ui.indent(&part.path, |ui| _ = ui.weak(counted(&names)));
+        }
+    }
+
+    /// A part's connection points and the room it takes, in its own frame.
+    fn geometry(&mut self, ui: &mut egui::Ui, def: usize) {
+        let Some(geometry) = self.library.catalogue().geometry.of(def).cloned() else {
+            ui.weak("It has none yet, so nothing checks whether it's in something's way.");
+            return;
+        };
+        ui.checkbox(&mut self.looking.room, "Show it in the picture");
+        if let Some(held) = &geometry.held {
+            row(ui, "Held at", |ui| {
+                ui.label(held.interface.as_deref().unwrap_or(&held.name));
+            });
+        }
+        let cm = |x: f32| format!("{:.1}", x * 100.0);
+        for point in &geometry.points {
+            row(ui, &point.name, |ui| {
+                let at = point.pose.at.to_array().map(cm).join(", ");
+                ui.label(format!("at {at} cm"));
+                if let Some([wide, high]) = point.opening {
+                    ui.label(format!("open {} by {} cm", cm(wide), cm(high)));
+                }
+                ui.weak(point.interface.as_deref().unwrap_or(""));
+            });
+        }
+        let names: Vec<String> = (geometry.shapes.iter())
+            .map(|shape| shape.name.clone())
+            .collect();
+        if !names.is_empty() {
+            row(ui, "Takes room", |ui| _ = ui.label(counted(&names)));
+        }
     }
 
     fn engine(&mut self, ui: &mut egui::Ui, code: &str) -> Option<()> {
@@ -747,6 +813,8 @@ impl On<'_> {
                 ui.weak(slot.mount.as_deref().unwrap_or("any of its kind"));
             });
         }
+        section(ui, "Geometry");
+        self.geometry(ui, d);
         section(ui, "Where it goes");
         self.where_it_goes(ui, d, variant);
         section(ui, "Figures");
@@ -846,7 +914,9 @@ impl On<'_> {
         let catalogue = self.library.catalogue();
         for (p, place) in places.iter().enumerate() {
             let goes = (place.tries.iter())
-                .filter(|(_, sizes)| sizes.iter().any(|o| !matches!(o, Outcome::No(_))))
+                .filter(|(_, sizes)| {
+                    (sizes.iter()).any(|o| !matches!(o, Outcome::No(_) | Outcome::Hits(_)))
+                })
                 .count();
             let title = match (goes, place.made) {
                 (0, false) => format!("{} (nothing's made for it)", place.name),
@@ -881,7 +951,7 @@ impl On<'_> {
                         ordered.push((how, why, *ware, note));
                     }
                     ordered.sort_by_key(|(how, why, ..)| (*how, *why));
-                    let no = ordered.partition_point(|(how, ..)| *how != How::No);
+                    let no = ordered.partition_point(|(how, ..)| *how < How::Hits);
                     let refused = ordered.split_off(no);
                     self.wares(ui, &ordered);
                     // (Mostly every other car's: out of the way.)
@@ -1067,6 +1137,10 @@ impl On<'_> {
                 "it runs and drives with new parts",
             ),
             (
+                Swap::Hits(String::new()),
+                "it's mounted, but something's in its way: the shop refuses it",
+            ),
+            (
                 Swap::No {
                     mounted: true,
                     why: String::new(),
@@ -1108,8 +1182,49 @@ impl On<'_> {
         let (color, word) = swap_word(swap);
         ui.colored_label(color, RichText::new(word).strong());
         self.swap(ui, swap);
+        if swapped(self.library, engine, chassis, fits).is_some() {
+            ui.checkbox(&mut self.looking.see_cell, "Show it in the bay");
+        }
         Some(())
     }
+}
+
+/// The car `chassis` with `engine` in it, to look into its bay, if it's mounted.
+pub fn swapped(library: &Library, engine: usize, chassis: usize, fits: &Fits) -> Option<Subject> {
+    let catalogue = library.catalogue();
+    let car = match fits.swaps.get(engine)?.get(chassis)? {
+        Swap::Factory => {
+            let trim = (items::trims_of(catalogue, chassis).into_iter()).find(|trim| {
+                let block = catalogue.assemblies[engine].item.def;
+                (trim.car.find(catalogue, Kind::LongBlock)).is_some_and(|had| had.def == block)
+            })?;
+            trim.car.clone()
+        }
+        _ => fits.swapped[engine][chassis].clone()?,
+    };
+    let code = fits::code_of(catalogue, engine)?;
+    Some(Subject::Bay {
+        name: format!("{} with the {code}", catalogue.chassis[chassis].name),
+        car: Box::new(car),
+    })
+}
+
+/// `names` in words, each once with how many there are.
+fn counted(names: &[String]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for name in names {
+        match counts.iter_mut().find(|(had, _)| had == name) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((name, 1)),
+        }
+    }
+    (counts.iter())
+        .map(|(name, n)| match n {
+            1 => (*name).to_string(),
+            n => format!("{name} (in {n} pieces)"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `sizes`' outcomes of `ware` as one: how and why the best of them goes, and which sizes do,
@@ -1128,7 +1243,7 @@ fn in_sizes<'a>(
         return (best.0, best.1, String::new());
     }
     let fine: Vec<&str> = (sizes.iter().zip(variants))
-        .filter(|(outcome, _)| !matches!(outcome, Outcome::No(_)))
+        .filter(|(outcome, _)| !matches!(outcome, Outcome::No(_) | Outcome::Hits(_)))
         .map(|(_, variant)| variant.name.as_str())
         .collect();
     let note = match fine.len() {
@@ -1188,7 +1303,7 @@ pub fn table(ui: &mut egui::Ui, library: &Library, viewer: &Viewer, looking: &mu
                                 Swap::Drives { needs, gearbox } => {
                                     format!("With {}.\nGearbox: {gearbox}", needs.join(", "))
                                 }
-                                Swap::No { why, .. } => why.clone(),
+                                Swap::Hits(why) | Swap::No { why, .. } => why.clone(),
                             };
                             if (ui.selectable_label(picked, text).on_hover_text(hover)).clicked() {
                                 looking.cell = Some((engine, chassis));

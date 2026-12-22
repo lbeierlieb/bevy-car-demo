@@ -10,12 +10,13 @@ simple). `cargo run --bin catalogue [-- NAME]` opens it (at a part's id, a car, 
 text without a window. It only reads: nothing's edited in it.
 
 - **Nothing here knows a rule**: what goes where is what the shops' bench says
-  (`fits.rs`: `fitting::Bench` at `swaps::shop_of_everything`, then `items::engine_lacks` and
-  `items::driveline` for "goes on, but"), engines in cars are `swaps::swapped`, which
-  `fitting::tests::every_swap_drives` tests too. A new refusal in the shops shows by itself.
+  (`fits.rs`: `fitting::Bench` at `swaps::shop_of_everything`, then the geometric check as the
+  server does it (`geometry::fit`: "goes there, but hits something"), then
+  `items::engine_lacks` and `items::driveline` for "goes on, but"), engines in cars are `swaps::swapped_if`
+  with that check, which `fitting::tests::every_swap_drives` tests without it (`swapped`). A new refusal in the shops shows by itself.
   Each engine's places are tried in a trim that has it; a car's leave the engine's own out. A
   swap is only checked to run and be connected, not driven (the test does that).
-- **All of it is worked out once a load** on threads (`fits::all`, about a second), never in a
+- **All of it is worked out once a load** on threads (`fits::all`, a few seconds), never in a
   frame; `Fits::tried` finds a part's tries. The reading thread (`library::watch`) looks at the
   files' times, reads them as the server does (`catalogue::open`, the same way as
   `catalogue::load`), and tells the app by `News`. A mistake is only told: `Viewer::library`
@@ -24,12 +25,14 @@ text without a window. It only reads: nothing's edited in it.
 - **Pictures are the game's own drawing** (`subject.rs` says which, `stage.rs` draws them): cars
   by `visuals` from their `Looks`, panels as pieces of the car's model (`Model::panel_mesh`),
   wheels by `visuals::wheel_alone`, engines by `mechanicals::engine_alone`. What the game has no
-  drawing of says so (`subject::undrawn`): no stand-ins. When a kind gets a
-  drawing, change its line there.
+  drawing of is shown by the room it takes if it has a geometry (`Subject::Room`), else says so
+  (`subject::undrawn`): no stand-ins. When a kind gets a drawing, change its line there.
 - **Figures** are read from the file's text (`figures.rs`), with the comment beside each; a unit
   the files don't say is in `figures::unit` (a new kind's go there).
 - egui is on a camera of its own; the 3D camera's viewport is the space between the panels
   (`Stage::rect`).
-- **For step 4** (`docs/parts.md`): a collision is another `fits::Outcome`; points and shapes are
-  drawn on a `Subject`; their section and the bay's tab go where the head of `pages.rs` says.
+- **Geometry** (`src/geometry/CLAUDE.md`): a part's page has a section with its points and the room
+  it takes, a trim's a "Bay" tab, a cell of the table "Show it in the bay" (`Subject::Bay`: the
+  body's walls blue, the parts' room yellow, what hits something red). Straight there:
+  `catalogue -- vireo.1-6/bay`, `catalogue -- k24/tessel`.
 - Screenshots: `BIN=catalogue` ("Editors" in the `screenshots` skill).

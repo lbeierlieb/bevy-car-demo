@@ -1,9 +1,9 @@
 //! What fits where, as the shops have it today: every part tried in every place for its
 //! kind on every factory car, every engine part on every factory engine, and every factory
 //! engine swapped into every car. All of it is done on a shop's bench (`fitting::Bench`,
-//! what the server fits parts with) by a shop that sells everything, and what the bench says
-//! is what's shown: there are no rules here. (Step 4 of `docs/parts.md` adds the geometry: a
-//! part that goes on by its interfaces but hits something will be another `Outcome`.)
+//! what the server fits parts with) by a shop that sells everything, then checked for what hits
+//! what (`geometry::fit`, as the server does), and what those say is what's shown: there are no
+//! rules here.
 //!
 //! It takes seconds, so it's worked out once for each catalogue read, on threads (`all`).
 
@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::car::CarSetup;
 use crate::catalogue::{Catalogue, Shared};
 use crate::fitting::{self, Bench, Path, Supply, Work};
+use crate::geometry::fit::{self, Hit};
 use crate::items::{self, Item, Kind, Size};
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
@@ -26,6 +27,8 @@ pub enum Outcome {
     Goes,
     /// It goes on, but the car doesn't run or drive as it is then (what else it needs).
     But(String),
+    /// It's made to go there, but it hits something in this car: the shop refuses it.
+    Hits(String),
     /// The shop refuses it, and says why.
     No(String),
 }
@@ -82,6 +85,8 @@ pub enum Swap {
     Factory,
     /// It drives with these new parts (ids), and this gearbox.
     Drives { needs: Vec<String>, gearbox: String },
+    /// It's mounted, but hits something: the shop refuses it.
+    Hits(String),
     /// The engine or its mounts don't go in (`mounted` false), or it's in and nothing drives
     /// it.
     No { mounted: bool, why: String },
@@ -106,6 +111,8 @@ pub struct Fits {
     pub engines: Vec<Vec<Place>>,
     /// Each factory engine in each chassis: `swaps[engine][chassis]`.
     pub swaps: Vec<Vec<Swap>>,
+    /// Each car with each engine in it, as far as the swap got (none that isn't mounted).
+    pub swapped: Vec<Vec<Option<Item>>>,
     /// Where each part was tried.
     pub tried: BTreeMap<Ware, Vec<At>>,
 }
@@ -170,7 +177,7 @@ pub fn all(catalogue: &Shared, progress: impl Fn(usize, usize) + Sync) -> Fits {
     enum Done {
         Car(usize, Vec<Place>),
         Engine(usize, Vec<Place>),
-        Swap(usize, usize, Swap),
+        Swap(usize, usize, Box<(Swap, Option<Item>)>),
     }
     let (cars, engines) = (catalogue.trims.len(), catalogue.assemblies.len());
     let chassis = catalogue.chassis.len();
@@ -193,7 +200,7 @@ pub fn all(catalogue: &Shared, progress: impl Fn(usize, usize) + Sync) -> Fits {
                     let made = match *job {
                         Job::Car(t) => Done::Car(t, car(catalogue, &shops, t)),
                         Job::Engine(e) => Done::Engine(e, engine(catalogue, &shops, e)),
-                        Job::Swap(e, c) => Done::Swap(e, c, swap(catalogue, e, c)),
+                        Job::Swap(e, c) => Done::Swap(e, c, Box::new(swap(catalogue, e, c))),
                     };
                     done.lock().unwrap_or_else(|e| e.into_inner()).push(made);
                     progress(finished.fetch_add(1, Ordering::Relaxed) + 1, jobs.len());
@@ -205,13 +212,14 @@ pub fn all(catalogue: &Shared, progress: impl Fn(usize, usize) + Sync) -> Fits {
         cars: vec![Vec::new(); cars],
         engines: vec![Vec::new(); engines],
         swaps: vec![vec![Swap::Factory; chassis]; engines],
+        swapped: vec![vec![None; chassis]; engines],
         tried: BTreeMap::new(),
     };
     for made in done.into_inner().unwrap_or_else(|e| e.into_inner()) {
         match made {
             Done::Car(t, places) => fits.cars[t] = places,
             Done::Engine(e, places) => fits.engines[e] = places,
-            Done::Swap(e, c, swap) => fits.swaps[e][c] = swap,
+            Done::Swap(e, c, made) => (fits.swaps[e][c], fits.swapped[e][c]) = *made,
         }
     }
     fits.index();
@@ -237,15 +245,22 @@ pub fn trim_with(catalogue: &Catalogue, engine: usize) -> Option<usize> {
     catalogue.trims.iter().position(|trim| has(&trim.car))
 }
 
-fn swap(catalogue: &Shared, engine: usize, chassis: usize) -> Swap {
+/// What `after` has in the way of anything that `before` didn't, as a shop says it.
+fn hits(catalogue: &Catalogue, before: &Item, after: &Item) -> Option<String> {
+    let had = fit::check(catalogue, before);
+    fit::line(&fit::new_hits(&had, &fit::check(catalogue, after)))
+}
+
+/// The factory engine `engine` in `chassis`' base trim, and the car with it in.
+fn swap(catalogue: &Shared, engine: usize, chassis: usize) -> (Swap, Option<Item>) {
     let block = catalogue.assemblies[engine].item.def;
     let factory = (items::trims_of(catalogue, chassis).iter())
         .filter_map(|trim| trim.car.find(catalogue, Kind::LongBlock))
         .any(|fitted| fitted.def == block);
     if factory {
-        return Swap::Factory;
+        return (Swap::Factory, None);
     }
-    let no = |mounted: bool, why: String| Swap::No { mounted, why };
+    let no = |mounted: bool, why: String| (Swap::No { mounted, why }, None);
     let (Some(code), Some(base)) = (
         code_of(catalogue, engine),
         items::base_trim(catalogue, chassis),
@@ -273,20 +288,31 @@ fn swap(catalogue: &Shared, engine: usize, chassis: usize) -> Swap {
         return no(false, "the car it goes into isn't one".into());
     };
     let before = CarSpec::of(&setup);
-    let mut why = None;
+    let mut first = None;
+    let check = |before: &Item, after: &Item| hits(catalogue, before, after);
     for route in 0.. {
-        match swaps::swapped(catalogue, &before, code, route) {
+        match swaps::swapped_if(catalogue, &before, code, route, check) {
             None => break,
             Some(Ok(swap)) => {
-                return Swap::Drives {
+                let drives = Swap::Drives {
                     needs: swap.used,
                     gearbox: swap.gearbox,
                 };
+                return (drives, Some(swap.spec.car));
             }
-            Some(Err(not)) => _ = why.get_or_insert(not),
+            Some(Err(not)) => _ = first.get_or_insert(not),
         }
     }
-    no(true, why.unwrap_or_default())
+    first.map_or_else(
+        || no(true, String::new()),
+        |swaps::Undone { why, hits, car }| {
+            let swap = match hits {
+                true => Swap::Hits(why),
+                false => Swap::No { mounted: true, why },
+            };
+            (swap, Some(*car))
+        },
+    )
 }
 
 /// A slot in a tree: its path, and what's in it.
@@ -471,6 +497,7 @@ fn tries(
             .first()
             .map_or(0, |&paint| paint as u16),
     };
+    let had = &fit::check(catalogue, &spec.car);
     let mut out = Vec::new();
     for (d, def) in catalogue.defs.iter().enumerate() {
         // (A bare block is no engine: whole ones are tried below.)
@@ -483,19 +510,19 @@ fn tries(
         let outcomes = (0..sizes)
             .map(|variant| match place.kind {
                 Kind::Rim | Kind::Tire => {
-                    on_a_wheel(catalogue, shop, spec, place, &part, (d, variant))
+                    on_a_wheel(catalogue, shop, (spec, had), place, &part, (d, variant))
                 }
-                _ => fit(catalogue, shop, spec, &place.paths, part(d, variant)),
+                _ => fitted(catalogue, shop, (spec, had), &place.paths, part(d, variant)),
             })
             .collect();
         out.push((Ware::Part(d), outcomes));
     }
     for (a, assembly) in catalogue.assemblies.iter().enumerate() {
         if assembly.item.def(catalogue).kind == place.kind {
-            let outcome = fit(
+            let outcome = fitted(
                 catalogue,
                 shop,
-                spec,
+                (spec, had),
                 &place.paths,
                 Supply::Assembly(a as u16),
             );
@@ -506,8 +533,15 @@ fn tries(
 }
 
 /// `supply` fitted into every one of `paths` on `spec` at `shop`, as a player's game asks it
-/// with nothing changed (`fitting::choices`' defaults for which gearbox stays).
-fn fit(catalogue: &Shared, shop: &Shop, spec: &CarSpec, paths: &[Path], supply: Supply) -> Outcome {
+/// with nothing changed (`fitting::choices`' defaults for which gearbox stays); `had`: what hits
+/// what in it before.
+fn fitted(
+    catalogue: &Shared,
+    shop: &Shop,
+    (spec, had): (&CarSpec, &[Hit]),
+    paths: &[Path],
+    supply: Supply,
+) -> Outcome {
     let whole = match &supply {
         Supply::Assembly(a) => Some(&catalogue.assemblies[usize::from(*a)].item),
         _ => None,
@@ -528,6 +562,9 @@ fn fit(catalogue: &Shared, shop: &Shop, spec: &CarSpec, paths: &[Path], supply: 
         Err(why) => return Outcome::No(why),
     };
     let car = &done.spec.car;
+    if let Some(why) = fit::line(&fit::new_hits(had, &fit::check(catalogue, car))) {
+        return Outcome::Hits(why);
+    }
     if let Some(why) = items::engine_lacks(catalogue, car) {
         return Outcome::But(why);
     }
@@ -545,21 +582,21 @@ fn fit(catalogue: &Shared, shop: &Shop, spec: &CarSpec, paths: &[Path], supply: 
 fn on_a_wheel(
     catalogue: &Shared,
     shop: &Shop,
-    spec: &CarSpec,
+    car: (&CarSpec, &[Hit]),
     place: &Place,
     supply: &dyn Fn(usize, usize) -> Supply,
     (def, variant): (usize, usize),
 ) -> Outcome {
     let paths = &place.paths;
-    let first = fit(catalogue, shop, spec, paths, supply(def, variant));
-    let Outcome::No(why) = first else {
+    let first = fitted(catalogue, shop, car, paths, supply(def, variant));
+    if matches!(first, Outcome::Goes | Outcome::But(_)) {
         return first;
-    };
+    }
     let size = |def: usize, variant: usize| {
         (catalogue.defs[def].variants.get(variant)).map(|variant| variant.size)
     };
     let Some(own) = size(def, variant) else {
-        return Outcome::No(why);
+        return first;
     };
     // The wheels these are on.
     let wheels: Vec<Path> = (paths.iter())
@@ -582,13 +619,13 @@ fn on_a_wheel(
                 Box::new(supply(rim.1.0, rim.1.1)),
                 Box::new(supply(tire.1.0, tire.1.1)),
             );
-            match fit(catalogue, shop, spec, &wheels, wheel) {
-                Outcome::No(why) => last = Some(why),
+            match fitted(catalogue, shop, car, &wheels, wheel) {
+                refused @ (Outcome::No(_) | Outcome::Hits(_)) => last = Some(refused),
                 goes => return goes,
             }
         }
     }
-    Outcome::No(last.unwrap_or(why))
+    last.unwrap_or(first)
 }
 
 /// How each part is used by the factory: the trims (their places in `trims`) and the engines

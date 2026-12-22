@@ -140,6 +140,22 @@ impl Library {
             .map(|file| (file.path.as_str(), file.text.as_str()))
     }
 
+    /// `page`, and the bay to look into there: `<trim>/bay`, or `<engine's code>/<car>` for the
+    /// engine in the car.
+    pub fn opened(&self, name: &str) -> Option<(Page, Option<super::Look>)> {
+        let Some((what, into)) = name.split_once('/') else {
+            return Some((self.page(name)?, None));
+        };
+        if into == "bay" {
+            return Some((self.page(what)?, Some(super::Look::Bay)));
+        }
+        let catalogue = self.catalogue();
+        let engine = crate::swaps::whole_engine(catalogue, what)?;
+        let car = (catalogue.chassis.iter())
+            .position(|chassis| chassis.name.to_lowercase() == into.to_lowercase())?;
+        Some((Page::Table, Some(super::Look::Cell(engine, car))))
+    }
+
     /// The page something on the command line means: a part's, trim's, engine family's or
     /// maker's id, a car's name, an engine's code, or `engines` for the table.
     pub fn page(&self, name: &str) -> Option<Page> {

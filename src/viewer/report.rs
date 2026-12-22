@@ -64,7 +64,8 @@ pub fn misfits(catalogue: &Catalogue, fits: &Fits) -> Vec<String> {
             let Some((_, sizes)) = tried.filter(|_| !place.welded) else {
                 continue;
             };
-            if let Some(Outcome::But(why) | Outcome::No(why)) = sizes.get(variant).or(sizes.first())
+            if let Some(Outcome::But(why) | Outcome::Hits(why) | Outcome::No(why)) =
+                sizes.get(variant).or(sizes.first())
             {
                 wrong.push(format!("{whose}, {}: {why}", place.name));
             }
@@ -84,6 +85,7 @@ pub fn cell(swap: &Swap) -> &'static str {
     match swap {
         Swap::Factory => "factory",
         Swap::Drives { .. } => "swap",
+        Swap::Hits(_) => "hits",
         Swap::No { mounted: true, .. } => "no drive",
         Swap::No { mounted: false, .. } => "-",
     }
@@ -135,7 +137,7 @@ pub fn report(opened: &Opened, fits: &Fits) -> String {
     }
 
     out += "\nEngines in cars (\"swap\": it drives with new parts; \"no drive\": it goes in, but \
-            nothing takes its power to the wheels; \"-\": it doesn't go in)\n";
+            nothing takes its power to the wheels; \"hits\": it's in something's way; \"-\": it doesn't go in)\n";
     table(&mut out, catalogue, fits);
     out += "\nWhat a swap needs\n";
     for (engine, cars) in fits.swaps.iter().enumerate() {
@@ -153,7 +155,7 @@ pub fn report(opened: &Opened, fits: &Fits) -> String {
     for (engine, cars) in fits.swaps.iter().enumerate() {
         let code = fits::code_of(catalogue, engine).unwrap_or("?");
         for (chassis, swap) in cars.iter().enumerate() {
-            let Swap::No { why, .. } = swap else {
+            let (Swap::No { why, .. } | Swap::Hits(why)) = swap else {
                 continue;
             };
             let car = catalogue.chassis[chassis].name.as_str();
@@ -190,10 +192,39 @@ pub fn report(opened: &Opened, fits: &Fits) -> String {
     let wrong = misfits(catalogue, fits);
     let title = "Factory parts a shop wouldn't put back";
     list(&mut out, title, wrong.len(), wrong);
+    let wrong = in_the_way(catalogue, fits);
+    let title = "Parts that go there but hit something";
+    list(&mut out, title, wrong.len(), wrong);
     let sizes = nowhere(catalogue, fits);
     let title = "Rims and tires that go on no car";
     list(&mut out, title, sizes.len(), sizes);
     out
+}
+
+/// The parts made for a place on a factory car or engine that hit something there: which, in what,
+/// and what they hit.
+fn in_the_way(catalogue: &Catalogue, fits: &Fits) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut look = |whose: &str, places: &[Place]| {
+        for place in places {
+            for (ware, sizes) in &place.tries {
+                let why = sizes.iter().find_map(|outcome| match outcome {
+                    Outcome::Hits(why) => Some(why),
+                    _ => None,
+                });
+                if let Some(why) = why {
+                    found.push(format!("{} in the {whose}: {why}", ware.id(catalogue)));
+                }
+            }
+        }
+    };
+    for (trim, places) in catalogue.trims.iter().zip(&fits.cars) {
+        look(&trim.name, places);
+    }
+    for (engine, places) in fits.engines.iter().enumerate() {
+        look(fits::code_of(catalogue, engine).unwrap_or("?"), places);
+    }
+    found
 }
 
 /// The sizes of rims and tires that go on no factory car, with any rim or tire.
@@ -205,7 +236,8 @@ fn nowhere(catalogue: &Catalogue, fits: &Fits) -> Vec<String> {
         }
         let tried = || (fits.tried.get(&Ware::Part(d)).into_iter()).flatten();
         for (v, variant) in def.variants.iter().enumerate() {
-            let goes = |at: &fits::At| !matches!(fits.at(*at).1[v], Outcome::No(_));
+            let goes =
+                |at: &fits::At| !matches!(fits.at(*at).1[v], Outcome::No(_) | Outcome::Hits(_));
             if !tried().any(goes) {
                 sizes.push(format!("{} in {}", def.id, variant.name));
             }

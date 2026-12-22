@@ -48,6 +48,7 @@ impl Plugin for ViewerPlugin {
         .insert_resource(Viewer {
             folder: self.folder.clone(),
             open: self.open.clone(),
+            look: None,
             news: Mutex::new(news),
             library: None,
             read: 0,
@@ -92,11 +93,20 @@ pub enum Page {
     Part(String),
 }
 
+/// A bay to look into: a trim's own, or a cell of the table's (an engine in a car).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Bay,
+    Cell(usize, usize),
+}
+
 /// What's been read, and where the user is in it.
 #[derive(Resource)]
 pub struct Viewer {
     pub folder: PathBuf,
     open: Option<String>,
+    /// What to look at on the page opened first: the bay (`Looking` takes it).
+    pub look: Option<Look>,
     news: Mutex<Receiver<News>>,
     /// The last catalogue without a mistake, and how many have been read.
     pub library: Option<Arc<Library>>,
@@ -156,8 +166,8 @@ fn listen(mut viewer: ResMut<Viewer>) {
                 viewer.fits = None;
                 viewer.read += 1;
                 if let Some(open) = viewer.open.take() {
-                    match library.page(&open) {
-                        Some(page) => viewer.page = page,
+                    match library.opened(&open) {
+                        Some((page, look)) => (viewer.page, viewer.look) = (page, look),
                         None => warn!("There's no {open} in the catalogue"),
                     }
                 }

@@ -18,6 +18,16 @@ pub struct Swap {
     pub used: Vec<String>,
 }
 
+/// Why a swap isn't done, or doesn't drive.
+pub struct Undone {
+    pub why: String,
+    /// Something's in something else's way.
+    pub hits: bool,
+    /// The car as far as it got, with the engine in it if that went in; with what hits, if that's
+    /// why.
+    pub car: Box<Item>,
+}
+
 /// A shop of `kind` that sells everything there is, standing for parts bought anywhere and
 /// brought.
 pub fn shop_of_everything(kind: ShopKind) -> Shop {
@@ -59,6 +69,21 @@ pub fn swapped(
     code: &str,
     route: usize,
 ) -> Option<Result<Swap, String>> {
+    let done = swapped_if(catalogue, before, code, route, |_, _| None)?;
+    Some(done.map_err(|undone| undone.why))
+}
+
+/// `swapped`, each work only done if `hits` finds nothing new in the way of anything, of the car
+/// before it and after (else it says what is).
+pub fn swapped_if(
+    catalogue: &Shared,
+    before: &CarSpec,
+    code: &str,
+    route: usize,
+    hits: impl Fn(&Item, &Item) -> Option<String>,
+) -> Option<Result<Swap, Undone>> {
+    // What hit, and the car with it.
+    let mut hit: Option<Item> = None;
     let workshop = shop_of_everything(ShopKind::Car);
     let mut spec = before.clone();
     let mut held = Vec::new();
@@ -87,6 +112,10 @@ pub fn swapped(
         let done = bench.finish()?;
         if !done.thrown.is_empty() {
             return Err(format!("thrown away: {:?}", done.thrown));
+        }
+        if let Some(why) = hits(&spec.car, &done.spec.car) {
+            hit = Some(done.spec.car);
+            return Err(why);
         }
         (*spec, held) = (done.spec, done.held);
         Ok::<_, String>(())
@@ -128,7 +157,15 @@ pub fn swapped(
     })();
     let (engine_at, family) = match made {
         Ok(at) => at,
-        Err(why) => return (route == 0).then_some(Err(why)),
+        Err(why) => {
+            return (route == 0).then(|| {
+                Err(Undone {
+                    why,
+                    hits: hit.is_some(),
+                    car: Box::new(hit.unwrap_or(spec.car)),
+                })
+            });
+        }
     };
     // The gearbox's slot and the kind it takes, and what's in it.
     let (slot, kind) = match own(Kind::Gearbox) {
@@ -196,12 +233,19 @@ pub fn swapped(
         }
         Ok(())
     })();
-    Some(geared.map(|()| {
-        let gearbox = spec.build.gearbox().name.clone();
-        Swap {
-            spec,
-            gearbox,
-            used,
+    Some(match geared {
+        Ok(()) => {
+            let gearbox = spec.build.gearbox().name.clone();
+            Ok(Swap {
+                spec,
+                gearbox,
+                used,
+            })
         }
-    }))
+        Err(why) => Err(Undone {
+            why,
+            hits: hit.is_some(),
+            car: Box::new(hit.unwrap_or(spec.car)),
+        }),
+    })
 }

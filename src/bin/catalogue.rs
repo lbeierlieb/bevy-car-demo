@@ -28,7 +28,8 @@ fn main() {
             "Usage: catalogue [--catalogue DIR] [--report] [NAME]\n\
              DIR: the catalogue's folder (by default the one the server takes: catalogue/ here)\n\
              --report: what fits where and what may be a mistake as text, no window\n\
-             NAME: what to open at, e.g. vireo.bonnet, Vireo, engine.b16, engines (the table)"
+             NAME: what to open at, e.g. vireo.bonnet, Vireo, engine.b16, engines (the table); \
+             vireo.1-6/bay (a trim's bay), h50/tessel (an engine in a car's bay)"
         );
         std::process::exit(2);
     }

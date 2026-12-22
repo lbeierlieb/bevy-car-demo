@@ -5,6 +5,7 @@
 
 use bevy::camera::Viewport;
 use bevy::camera::primitives::MeshAabb;
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -14,6 +15,8 @@ use super::Viewer;
 use super::library::Library;
 use super::subject::Subject;
 use crate::car::CarSetup;
+use crate::geometry::fit::Bay;
+use crate::geometry::{Solid, view};
 use crate::items::{self, Item, Kind};
 use crate::looks::Looks;
 use crate::visuals::CarMaterial;
@@ -166,7 +169,7 @@ fn put(
     mut stage: ResMut<Stage>,
     old: Query<Entity, With<Shown>>,
     mut floor: Query<&mut Visibility, With<Floor>>,
-    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<CarMaterial>>),
+    mut assets: Drawn,
 ) {
     let Some(library) = &viewer.library else {
         return;
@@ -183,10 +186,17 @@ fn put(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let (middle, radius) = show(&mut commands, library, &now.0, &mut meshes, &mut materials);
+    let (middle, radius) = show(&mut commands, library, &now.0, &mut assets);
     (stage.middle, stage.radius) = (middle, radius);
     if !same {
         stage.face();
+        if let Subject::Bay { .. } = now.0 {
+            // Into it from above, from the end the engine's nearer to.
+            stage.pitch = 0.85;
+            if stage.middle.z > 0.0 {
+                stage.yaw += std::f32::consts::PI;
+            }
+        }
     }
     let nothing = matches!(now.0, Subject::None(_));
     for mut seen in &mut floor {
@@ -198,13 +208,38 @@ fn put(
     stage.shown = Some(now);
 }
 
+/// What a subject is drawn of.
+#[derive(SystemParam)]
+struct Drawn<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<CarMaterial>>,
+    plain: ResMut<'w, Assets<StandardMaterial>>,
+}
+
+impl Drawn<'_> {
+    /// `solids` in `material`, `up` over the floor.
+    fn solids<'a>(
+        &mut self,
+        commands: &mut Commands,
+        solids: impl IntoIterator<Item = &'a Solid>,
+        material: StandardMaterial,
+        up: f32,
+    ) {
+        commands.spawn((
+            Shown,
+            Mesh3d(self.meshes.add(view::mesh(solids, [1.0; 3]))),
+            MeshMaterial3d(self.plain.add(material)),
+            Transform::from_xyz(0.0, up, 0.0),
+        ));
+    }
+}
+
 /// Spawns `subject`; its middle and how far it reaches from there (m).
 fn show(
     commands: &mut Commands,
     library: &Library,
     subject: &Subject,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<CarMaterial>,
+    assets: &mut Drawn,
 ) -> (Vec3, f32) {
     let catalogue = library.catalogue();
     let car = |trim: usize| &catalogue.trims[trim].car;
@@ -213,6 +248,9 @@ fn show(
         _ => None,
     };
     let nothing = (Vec3::ZERO, 1.0);
+    let Drawn {
+        meshes, materials, ..
+    } = assets;
     match subject {
         Subject::None(_) => nothing,
         Subject::Car { trim, panels } => {
@@ -231,6 +269,58 @@ fn show(
             let radius = 0.5 * setup.build.chassis().body.length;
             commands.spawn((Shown, looks, motion, place));
             (middle, radius)
+        }
+        Subject::Room { def } => {
+            let Some(geometry) = catalogue.geometry.of(*def).cloned() else {
+                return nothing;
+            };
+            let solids = || geometry.shapes.iter().map(|shape| &shape.solid);
+            let points = view::points(&geometry.points);
+            // (A wall is seen at its face, not as deep as it counts.)
+            let mesh = view::mesh(solids(), [1.0; 3]);
+            let bounds = [&mesh, &points]
+                .into_iter()
+                .filter_map(|mesh| mesh.get_aabb());
+            let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+            for bounds in bounds {
+                low = low.min(bounds.min().into());
+                high = high.max(bounds.max().into());
+            }
+            if low.x > high.x {
+                return nothing;
+            }
+            // (What's given in the car's frame is over the ground already.)
+            let up = (0.03 - low.y).max(0.0);
+            let walls =
+                (geometry.shapes.iter()).all(|shape| matches!(shape.solid, Solid::Wall { .. }));
+            let color = if walls { view::WALL } else { view::ROOM };
+            assets.solids(commands, solids(), view::glass(color), up);
+            commands.spawn((
+                Shown,
+                Mesh3d(assets.meshes.add(points)),
+                MeshMaterial3d(assets.plain.add(StandardMaterial::default())),
+                Transform::from_xyz(0.0, up, 0.0),
+            ));
+            let middle = (low + high) / 2.0 + Vec3::Y * up;
+            (middle, (high - low).length().max(0.2) / 2.0)
+        }
+        Subject::Bay { car, .. } => {
+            let bay = Bay::of(catalogue, car);
+            let mut stripped = (**car).clone();
+            strip(catalogue, &mut stripped);
+            if let Some(setup) = CarSetup::looked_at(catalogue, &stripped, &[]) {
+                let looks = Looks::of(&setup);
+                let motion = crate::scene::at_rest(&looks);
+                let place = Transform::from_translation(-looks.body_offset);
+                commands.spawn((Shown, looks, motion, place));
+            }
+            assets.solids(commands, &bay.walls, view::glass(view::WALL), 0.0);
+            assets.solids(commands, &bay.parts, view::glass(view::ROOM), 0.0);
+            let hits: Vec<&Solid> = bay.hits.iter().flat_map(|hit| &hit.solids).collect();
+            if !hits.is_empty() {
+                assets.solids(commands, hits, view::through(view::RED), 0.0);
+            }
+            (bay.engine.unwrap_or(Vec3::Y * 0.4), 0.9)
         }
         Subject::Panel { trim, panel } => {
             let car = car(*trim);
@@ -254,7 +344,7 @@ fn show(
         Subject::Wheel { rim, tire } => {
             let mut top: f32 = 0.0;
             for (mesh, material, place) in
-                crate::visuals::wheel_alone(*rim, *tire, meshes, materials)
+                crate::visuals::wheel_alone(*rim, *tire, &mut *meshes, &mut *materials)
             {
                 top = top.max(2.0 * place.translation.y);
                 commands.spawn((Shown, Mesh3d(mesh), MeshMaterial3d(material), place));

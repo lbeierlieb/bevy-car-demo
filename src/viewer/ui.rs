@@ -9,7 +9,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use super::library::{By, Library};
 use super::stage::Stage;
 use super::subject::{self, Subject};
-use super::{Page, Viewer, pages};
+use super::{Look, Page, Viewer, pages};
 
 pub const RED: Color32 = Color32::from_rgb(255, 120, 110);
 pub const AMBER: Color32 = Color32::from_rgb(245, 190, 90);
@@ -40,6 +40,10 @@ pub struct Looking {
     pub panels_off: bool,
     /// The table's cell looked at: the engine and the car.
     pub cell: Option<(usize, usize)>,
+    /// The cell's car with the engine in it is shown in the table's place.
+    pub see_cell: bool,
+    /// The room a part takes is shown, not its picture.
+    pub room: bool,
     /// The list scrolls to the page's row once.
     scroll: bool,
 }
@@ -99,6 +103,14 @@ fn panels(
         let same_page = (looking.of.as_ref()).is_some_and(|(page, _)| *page == now.0);
         if !same_page {
             (looking.tab, looking.panels_off, looking.cell) = (0, false, None);
+            (looking.see_cell, looking.room) = (false, false);
+            match viewer.look.take() {
+                Some(Look::Bay) => looking.tab = pages::BAY,
+                Some(Look::Cell(engine, car)) => {
+                    (looking.cell, looking.see_cell) = (Some((engine, car)), true);
+                }
+                None => {}
+            }
             looking.variant = pages::first_variant(&library, &now.0);
             looking.scroll = true;
         }
@@ -111,7 +123,10 @@ fn panels(
         .show(&mut root, |ui| {
             lists(ui, &library, viewer, &mut looking, &mut asked);
         });
-    let wide = viewer.page == Page::Table;
+    let seen = (looking.cell.filter(|_| looking.see_cell))
+        .zip(viewer.fits.as_deref())
+        .and_then(|((engine, car), fits)| pages::swapped(&library, engine, car, fits));
+    let wide = viewer.page == Page::Table && seen.is_none();
     egui::Panel::right("page")
         .default_size(PAGE)
         .size_range(320.0..=900.0)
@@ -124,7 +139,7 @@ fn panels(
         });
         stage.rect = None;
     } else {
-        let want = wanted(&library, &viewer.page, &looking);
+        let want = seen.unwrap_or_else(|| wanted(&library, &viewer.page, &looking));
         if stage.want != want {
             stage.want = want;
         }
@@ -146,6 +161,12 @@ fn wanted(library: &Library, page: &Page, looking: &Looking) -> Subject {
     match page {
         Page::Overview => subject::of_car(library, start, panels),
         Page::Table => Subject::None(String::new()),
+        Page::Trim(id) if looking.tab == pages::BAY => (catalogue.trims.iter())
+            .find(|trim| trim.id == *id)
+            .map_or(Subject::None(String::new()), |trim| Subject::Bay {
+                name: trim.name.clone(),
+                car: Box::new(trim.car.clone()),
+            }),
         Page::Car(id) | Page::Trim(id) => subject::of_car(library, id, panels),
         Page::Engine(code) => subject::of_engine(library, code),
         Page::Family(id) => (catalogue.families.iter())
@@ -155,10 +176,14 @@ fn wanted(library: &Library, page: &Page, looking: &Looking) -> Subject {
                 subject::of_engine(library, &version.code)
             }),
         Page::Maker(_) => Subject::None("Pick something they make.".into()),
-        Page::Part(id) => crate::items::by_id(catalogue, id)
-            .map_or(Subject::None(String::new()), |def| {
+        Page::Part(id) => {
+            crate::items::by_id(catalogue, id).map_or(Subject::None(String::new()), |def| {
+                if looking.room && subject::has_room(library, def) {
+                    return Subject::Room { def };
+                }
                 subject::of_part(library, def, looking.variant)
-            }),
+            })
+        }
     }
 }
 

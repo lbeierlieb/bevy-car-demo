@@ -8,8 +8,6 @@ use crate::catalogue::Catalogue;
 use crate::items::{Does, Item, Kind, Panel, Size};
 use crate::wheels::{Rim, TireSize};
 
-/// (When parts have geometry of their own (step 4 of `docs/parts.md`), it's shown on the
-/// subject: a part's connection points and collision shape, a car's keep-out spaces.)
 #[derive(Clone, Debug, PartialEq)]
 pub enum Subject {
     /// Nothing, and why.
@@ -31,6 +29,16 @@ pub enum Subject {
     /// A factory engine (its place in `assemblies`) as this trim has it.
     Engine {
         trim: usize,
+    },
+    /// The room this part takes and where things connect to it (`geometry`), without a picture.
+    Room {
+        def: usize,
+    },
+    /// A car without its panels, called `name`: the room taken in and under its body, what its
+    /// parts take, and in red what hits what.
+    Bay {
+        name: String,
+        car: Box<Item>,
     },
 }
 
@@ -74,8 +82,22 @@ fn other_half(catalogue: &Catalogue, size: Size) -> Option<Size> {
         })
 }
 
-/// What's shown for part `def` in its size `variant`.
+/// Whether part `def` has a geometry with something to see.
+pub fn has_room(library: &Library, def: usize) -> bool {
+    let geometry = library.catalogue().geometry.of(def);
+    geometry.is_some_and(|of| !of.shapes.is_empty() || !of.points.is_empty())
+}
+
+/// What's shown for part `def` in its size `variant`: the room it takes where there's no picture
+/// of it.
 pub fn of_part(library: &Library, def: usize, variant: usize) -> Subject {
+    match picture(library, def, variant) {
+        Subject::None(_) if has_room(library, def) => Subject::Room { def },
+        subject => subject,
+    }
+}
+
+fn picture(library: &Library, def: usize, variant: usize) -> Subject {
     let catalogue = library.catalogue();
     let part = &catalogue.defs[def];
     let none = |why: &str| Subject::None(why.into());
@@ -195,6 +217,14 @@ pub fn words(library: &Library, subject: &Subject) -> String {
     match subject {
         Subject::None(_) => String::new(),
         Subject::Car { trim, .. } => format!("The {} as the game draws it", name(*trim)),
+        Subject::Room { def } => format!(
+            "{}: the room it takes, and where things connect to it",
+            catalogue.defs[*def].name
+        ),
+        Subject::Bay { name, .. } => format!(
+            "{name}, without its panels: blue the room taken in and under the body, yellow what \
+             the parts take, red what hits something"
+        ),
         Subject::Panel { trim, .. } => format!("As it sits on the {}", name(*trim)),
         Subject::Wheel { rim, tire } => match tire {
             Some(tire) => format!("{} on a {} rim", tire.label(), rim.label()),
