@@ -3,6 +3,9 @@ PropShaft(
     name: "Prop shaft",
     packed: (1.8, 0.15, 0.15),
     mass: 14.0,
-    interfaces: ["shrike.prop-shaft"],
-    data: (torque: 4800.0),
+    data: (
+        torque: 4800.0, // N·m it takes for good
+        gearbox: "S-series transfer flange",
+        axle: "shrike.prop-shaft",
+    ),
 )

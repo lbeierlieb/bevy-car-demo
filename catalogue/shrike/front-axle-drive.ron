@@ -1,0 +1,18 @@
+// The ring gear and the pinion, and the differential in it. Geared as the gearbox's own final
+// drive, or the axles would fight each other.
+AxleDrive(
+    maker: "cars-rear-engined",
+    name: "Front axle drive",
+    packed: (0.4, 0.35, 0.3),
+    mass: 6.5, // without its differential
+    interfaces: ["shrike.axle-drive.front"],
+    data: (
+        prop_shaft: "shrike.prop-shaft",
+        drive_shafts: "shrike.axle-drive.front.splines",
+        differential: (goes: "shrike.differential.front", stock: "shrike.differential.front.open"),
+    ),
+    // The final drive.
+    variants: [
+        (size: 3.15),
+    ],
+)

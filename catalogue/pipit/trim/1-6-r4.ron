@@ -55,15 +55,15 @@ Trim(
         FrontSubframe: "pipit.front-subframe.wide",
         EngineMounts: "pipit.engine-mounts.t-series",
         RearSubframe: "pipit.rear-subframe.wide",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.t-series-235",
         Gearbox: "gearbox.t-6-speed-awd-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
-        CentreCoupling: "centre.reactive",
+        Differential: "differential.t-series.viscous",
+        CentreCoupling: "centre.t-series",
         FrontDriveShafts: "pipit.drive-shafts",
         FloorTunnel: "pipit.tunnel",
         PropShaft: "pipit.prop-shaft",
-        RearDifferential: "differential.open",
+        RearAxleDrive: ("pipit.rear-axle-drive", "3.94:1"),
+        RearDifferential: "pipit.differential.rear.open",
         RearDriveShafts: "pipit.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -79,5 +79,5 @@ Trim(
         Horn: "horn.dual",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
-    settings: (final_drive: 3.94, camber: (-1.6, -2.0)),
+    settings: (camber: (-1.6, -2.0)),
 )

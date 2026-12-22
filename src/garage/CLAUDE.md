@@ -155,7 +155,8 @@ out).
     (`fit::places`), what moves over from the old part (`fitting::moves_over`), what
     stays per slot (`Fitter::keep`, from `fitting::choices`, sent as `Work::Fit`'s
     `keep`).
-  - Swaps go a part at a time: the dialog warns where the gearbox wouldn't bolt
+  - Swaps go a part at a time: the dialog warns where the gearbox, the clutch or a shaft wouldn't go
+    together (and offers what goes with it at once, `fitting::drive_set`)
     (`fit::bolting_rows`), but fitting the part alone stays.
   - **Tuning shops only sell** (user's decision; `Bench::sells_only`): the tree is to
     look at, the list is what they sell for the slots a car workshop fits

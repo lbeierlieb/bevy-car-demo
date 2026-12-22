@@ -3,16 +3,19 @@ Gearbox(
     maker: "gearboxes-manual",
     name: "6-speed close-ratio (transverse)",
     packed: (0.6, 0.45, 0.4),
-    mass: 42.0,
+    mass: 36.0, // without its differential
     data: (
         kind: Transverse,
         bellhousing: "B-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "22-spline 24 mm input shaft", room: 215.0),
         gears: [3.3, 2.05, 1.48, 1.14, 0.92, 0.76],
         reverse: 3.3,
-        clutch_torque: 380.0,
+        final_drive: 4.25,
         torque: 360.0,
         shift_time: 0.22,
         engage_time: 0.15,
-        differential: "differential.open",
+        drive_shafts: "B-series drive shaft splines",
+        differential: (goes: "B-series differential", stock: "differential.b-series.open"),
     ),
 )

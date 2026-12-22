@@ -143,7 +143,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         .ok_or_else(|| lacks(&drive.gearbox))?,
         clutch: place(contents.clutches.iter().map(|made| &made.id), &drive.clutch)
             .ok_or_else(|| lacks(&drive.clutch))?,
-        final_drive: drive.final_drive,
+        final_drive: hung.final_drive,
         engines,
         paint,
         body: Body {
@@ -182,6 +182,8 @@ struct Corners {
     steering: files::Steering,
     /// `Chassis::offset`.
     offset: [f32; 2],
+    /// How many turns of the gearbox's output make one of the wheels.
+    final_drive: f32,
 }
 
 fn corners(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Corners, String> {
@@ -216,7 +218,27 @@ fn corners(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Corne
         let rim = pick.size(rim, &format!("the {}", shell.name))?;
         offset[axle] = crate::wheels::out(face / 1000.0, &rim.rim());
     }
-    Ok(Corners { steering, offset })
+    // The final drive: its gearbox's own, or the axle drive's the base trim has.
+    let gearbox = (contents.gearboxes.iter())
+        .find(|made| made.id == shell.data.drive.gearbox)
+        .ok_or_else(|| lacks(&shell.data.drive.gearbox))?;
+    let final_drive = match gearbox.data.final_drive {
+        Some(ratio) => ratio,
+        None => {
+            let (_, pick) = picked(Role::RearAxleDrive)
+                .ok_or_else(|| format!("{}: it says nothing for RearAxleDrive", base.file))?;
+            let made = (contents.axle_drives.iter()).find(|made| made.id == pick.part);
+            *pick.size(
+                made.ok_or_else(|| lacks(&pick.part))?,
+                &format!("the {}", shell.name),
+            )?
+        }
+    };
+    Ok(Corners {
+        steering,
+        offset,
+        final_drive,
+    })
 }
 
 /// What `shell`'s trims make of it: the engines the factory offers in it, the base trim's
@@ -465,10 +487,10 @@ mod tests {
         assert!(widest("6-speed close-ratio") < widest("5-speed") - 0.15);
         // Only the AWD one has a transfer output; otherwise it's the short one.
         let (awd, short) = (k("5-speed AWD"), k("5-speed short"));
-        assert!(awd.transfer && !short.transfer && awd.mass > short.mass);
+        assert!(awd.transfer() && !short.transfer() && awd.mass > short.mass);
         assert_eq!(awd.gears, short.gears);
         // (The other gearbox with one is the T series'.)
-        let transfers = catalogue.gearboxes.iter().filter(|g| g.transfer);
+        let transfers = catalogue.gearboxes.iter().filter(|g| g.transfer());
         assert_eq!(transfers.filter(|g| g.bellhousing == "K-series").count(), 1);
     }
 
@@ -550,7 +572,7 @@ mod tests {
             [4.70, 2.99, 2.15, 1.80, 1.52, 1.28, 1.00, 0.85, 0.69, 0.64]
         );
         assert_eq!((made.reverse, made.mass, made.torque), (4.87, 95.0, 800.0));
-        assert!(made.automatic.is_some_and(|a| a.lockup > made.torque));
+        assert_eq!(made.shifts, crate::chassis::Shifts::Converter);
         for (manual, automatic, name) in [
             ("harlow.2-3t", "harlow.2-3t-auto", "Harlow 2.3T Automatic"),
             ("harlow.5-0", "harlow.5-0-auto", "Harlow 5.0 Automatic"),
@@ -559,7 +581,8 @@ mod tests {
             assert_eq!(trim.map(|t| t.name.as_str()), Some(name));
             let [manual, automatic] =
                 [manual, automatic].map(|id| CarSetup::of_trim(&catalogue, id).unwrap());
-            assert!(automatic.engine.automatic.is_some() && manual.engine.automatic.is_none());
+            let converter = automatic.engine.automatic.expect("a converter");
+            assert!(converter.lockup > made.torque && manual.engine.automatic.is_none());
             assert_eq!(automatic.build.final_drive, 3.15);
             let heavier = automatic.kerb_mass_with(0.0) - manual.kerb_mass_with(0.0);
             assert!((heavier - 40.0).abs() < 0.01, "{heavier} kg");
@@ -581,14 +604,17 @@ mod tests {
             .find(|g| g.name == "6-speed (inline, H/D pattern)")
             .expect("the D and H series' gearbox");
         assert_eq!(made.kind, GearboxKind::Inline);
-        assert!(!made.transfer);
+        assert!(!made.transfer());
         assert_eq!(made.gears, [3.66, 2.43, 1.69, 1.32, 1.0, 0.65]);
         assert!((50.0..60.0).contains(&made.mass));
         // The H50 makes ~558 N·m (`the_pony_engines_make_their_numbers`, up to its 570
         // target), the D23T ~375.
-        assert!(made.torque >= 1.05 * 570.0 && made.clutch_torque >= made.torque);
-        // Its part goes on an inline gearbox's mount, with a final drive and an adapter
-        // plate's slot but no differential (that's in the rear subframe).
+        let clutch = crate::car::CarSetup::named("harlow.5-0")
+            .engine
+            .clutch_torque;
+        assert!(made.torque >= 1.05 * 570.0 && clutch >= made.torque);
+        // Its part goes on an inline gearbox's mount, without a differential (that's in the rear
+        // axle drive).
         let def = (catalogue.defs.iter())
             .find(|d| d.id == "gearbox.6-speed-inline-h-d-pattern")
             .expect("its part");

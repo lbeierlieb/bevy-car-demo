@@ -4,16 +4,19 @@ Gearbox(
     maker: "gearboxes-manual",
     name: "S 6-speed (transaxle)",
     packed: (0.6, 0.45, 0.4),
-    mass: 58.0,
+    mass: 52.0, // without its differential
     data: (
         kind: Transaxle,
         bellhousing: "S-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "24-spline 28 mm input shaft", room: 250.0),
         gears: [3.82, 2.26, 1.64, 1.29, 1.06, 0.88],
         reverse: 3.55,
-        clutch_torque: 560.0,
+        final_drive: 3.44,
         torque: 560.0,
         shift_time: 0.2,
         engage_time: 0.14,
-        differential: "differential.open",
+        drive_shafts: "S-series drive shaft splines",
+        differential: (goes: "S-series differential", stock: "differential.s-series.viscous"),
     ),
 )

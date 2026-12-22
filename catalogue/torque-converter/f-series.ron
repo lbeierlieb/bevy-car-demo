@@ -1,0 +1,18 @@
+// A loose one (stalling the F47 at about 2200 rpm) without a lock-up clutch, as they had then.
+Clutch(
+    maker: "gearboxes-automatic",
+    name: "F-series torque converter, 280 mm",
+    packed: (0.35, 0.35, 0.2),
+    mass: 16.0,
+    interfaces: ["f-series clutch"],
+    data: (
+        splines: "24-spline 33 mm turbine shaft",
+        diameter: 280.0, // mm
+        does: Converter(
+            capacity: 121.0, // rpm for each √(N·m)
+            stall_ratio: 2.1,
+            coupling: 0.85,
+            lockup: 0.0, // N·m
+        ),
+    ),
+)

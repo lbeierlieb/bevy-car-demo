@@ -23,7 +23,6 @@
     (name: "skerry.mirror", is: Pattern),
     (name: "skerry.pads.front-vented", is: Pattern),
     (name: "skerry.pads.rear-vented", is: Pattern),
-    (name: "skerry.rear-drive-shafts", is: Pattern),
     (name: "skerry.rear-spoiler", is: Pattern),
     (name: "skerry.rear-subframe", is: Pattern),
     (name: "skerry.splines.front", is: Pattern),

@@ -1,5 +1,5 @@
 # car-sim car
-version 11
+version 12
 fuel 21.5 95
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -57,7 +57,7 @@ part	1	Spring, rear right	vireo.spring.rear	-	1.6
 part	1	Damper, rear right	vireo.damper.rear	-	1.6
 part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	20 mm
 part	1	Rear anti-roll bar	vireo.anti-roll-bar.rear	-	16 mm
-part	1	Front drive shafts	vireo.drive-shafts	-	0
+part	1	Front drive shafts	test.drive-shafts.vireo.splines.front.K-series drive shaft splines	-	0
 part	1	Front subframe	vireo.front-subframe	-	0
 part	2	Engine mounts	vireo.engine-mounts.k-series	-	0
 part	3	Engine	k-series.block.k20	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
@@ -78,11 +78,10 @@ part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
 part	4	Flywheel	k-series.flywheel.k20	-	0
-part	5	Clutch	clutch.stock	-	0
+part	5	Clutch	clutch.k-series-212	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Gearbox	gearbox.k-5-speed-transverse	-	0
-part	5	Final drive	final-drive	-	0	Ratio=4.29
-part	5	Differential	differential.open	-	0
+part	5	Differential	differential.k-series.open	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	vireo.rear-subframe	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0

@@ -109,7 +109,7 @@ fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
     run(&mut [&mut server, &mut anna], 60);
     let catalogue = car(&mut anna).setup.build.catalogue.clone();
     let clutch = Supply::Part {
-        def: crate::items::by_id(&catalogue, "clutch.race").unwrap() as u16,
+        def: crate::items::by_id(&catalogue, "clutch.b-series-race").unwrap() as u16,
         variant: 0,
         paint: 0,
     };

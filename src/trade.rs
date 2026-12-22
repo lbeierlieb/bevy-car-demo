@@ -122,7 +122,7 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::Damper => 90,
         Kind::AntiRollBar => 70,
         Kind::Gearbox => 700,
-        Kind::FinalDrive => 150,
+        Kind::AxleDrive => 350,
         Kind::Differential => 250,
         Kind::RearSubframe => 300,
         Kind::FrontSubframe => 300,

@@ -49,11 +49,11 @@ Trim(
         FrontSubframe: "harlow.front-subframe",
         EngineMounts: "harlow.engine-mounts.d-series",
         RearSubframe: "harlow.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "torque-converter.h-d-series",
         Gearbox: "gearbox.10-speed-automatic-inline-h-d-pattern",
-        FinalDrive: "final-drive",
         PropShaft: "harlow.prop-shaft",
-        RearDifferential: "differential.open",
+        RearAxleDrive: ("harlow.rear-axle-drive", "3.15:1"),
+        RearDifferential: "harlow.differential.rear.open",
         RearDriveShafts: "harlow.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -68,5 +68,4 @@ Trim(
         InstrumentCluster: "cluster.standard.300-8000-6500",
         Horn: "horn.low-dual",
     },
-    settings: (final_drive: 3.15),
 )

@@ -3,6 +3,7 @@
     (name: "f-series air filter", is: Pattern),
     (name: "f-series cam phasers", is: Pattern),
     (name: "f-series camshafts", is: Pattern),
+    (name: "f-series clutch", is: Pattern),
     (name: "f-series connecting rods, 72.9 mm stroke", is: Pattern),
     (name: "f-series crankshaft, 72.9 mm stroke", is: Pattern),
     (name: "f-series engine", is: Pattern),

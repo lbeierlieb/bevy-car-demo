@@ -1,7 +1,0 @@
-Differential(
-    maker: "driveline",
-    name: "Limited-slip differential",
-    packed: (0.3, 0.3, 0.25),
-    mass: 6.0,
-    data: (limited_slip: true),
-)

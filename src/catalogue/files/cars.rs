@@ -272,7 +272,6 @@ pub struct Drive {
     /// Parts' ids.
     pub gearbox: String,
     pub clutch: String,
-    pub final_drive: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -492,14 +491,14 @@ pub struct Trim {
     /// What's in each place but the engine's own. A place left out is empty, which only one
     /// that's `required` can't be.
     pub parts: ByRole<Pick>,
+    #[serde(default)]
     pub settings: Settings,
 }
 
 /// What a trim is set to as it leaves the factory; what isn't said is as the part comes.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    pub final_drive: f32,
     /// Front and rear (degrees), where it isn't the chassis' own.
     #[serde(default)]
     pub camber: Option<[f32; 2]>,

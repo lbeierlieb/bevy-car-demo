@@ -19,12 +19,13 @@ use super::{Catalogue, Shared};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers, TUNNEL,
-    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knob, knuckle_knobs,
+    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knuckle_knobs,
     tire_knobs, top_mount_knobs, valve_knobs, wing_knobs,
 };
 use crate::physics::engine::families::Family;
 use crate::physics::engine::hardware::CamDrive;
 use crate::physics::engine::parts::{Change, Effect, Field, Part};
+use crate::physics::shafts::AxleDrive;
 use crate::wheels::{Rim, TireSize};
 
 /// What's in a cylinder head: the work on its ports, the camshafts, the springs, the phasers.
@@ -271,21 +272,24 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: bool, add: &mut impl
     }
 }
 
-/// The drive's parts: gearboxes with what goes into them, clutches, and the shafts made for
-/// a chassis. The gearboxes' and clutches' places are the catalogue's (`load::hardware`
+/// `slot` for what goes into `place` of a housing.
+fn inside_of(slot: SlotDef, place: &files::Inside) -> SlotDef {
+    stocked(on(slot, &place.goes), &place.stock)
+}
+
+/// The drive's parts: gearboxes and axle drives with what goes into them, clutches, and the shafts
+/// made for a chassis. The gearboxes' and clutches' places are the catalogue's (`load::hardware`
 /// makes the lists of the same products).
 fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     for (g, product) in contents.gearboxes.iter().enumerate() {
         let data = &product.data;
-        // Its differential, unless it's inline (then the differential is at the rear
-        // axle, in the rear subframe), and a centre coupling with a transfer output.
-        let mut slots = vec![slot("Final drive", Kind::FinalDrive, true)];
-        if let Some(id) = &data.differential {
-            slots.push(stocked(slot("Differential", Kind::Differential, true), id));
-        }
-        if let Some(id) = &data.centre {
-            slots.push(stocked(slot("Centre coupling", Kind::Centre, false), id));
-        }
+        // Its differential, unless it's inline (then it's in the axle drive), and a centre
+        // coupling with a transfer output.
+        let differential = (data.differential.iter())
+            .map(|place| inside_of(slot("Differential", Kind::Differential, true), place));
+        let centre = (data.centre.iter())
+            .map(|place| inside_of(slot("Centre coupling", Kind::Centre, false), place));
+        let slots = differential.chain(centre).collect();
         // A transverse gearbox on its engine's bellhousing (it stays with its engine
         // family: they don't all turn the same way), the others on the shell.
         let def = made(catalogue, product, Kind::Gearbox, Does::Gearbox(g))
@@ -294,14 +298,18 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
             .slots(slots);
         add(def);
     }
-    for product in &contents.final_drives {
-        let files::Setting { low, high, default } = product.data.ratio;
-        add(made(catalogue, product, Kind::FinalDrive, Does::FinalDrive)
-            .knobs(vec![knob("Ratio", low, high, default)]));
+    for product in &contents.axle_drives {
+        let data = &product.data;
+        let does = Does::AxleDrive(AxleDrive {
+            prop_shaft: data.prop_shaft.clone(),
+            drive_shafts: data.drive_shafts.clone(),
+        });
+        let differential = slot("Differential", Kind::Differential, true);
+        add(made(catalogue, product, Kind::AxleDrive, does)
+            .slots(vec![inside_of(differential, &data.differential)]));
     }
     for product in &contents.differentials {
-        let limited_slip = product.data.limited_slip;
-        let does = Does::Differential { limited_slip };
+        let does = Does::Differential(product.data.slip);
         add(made(catalogue, product, Kind::Differential, does));
     }
     for product in &contents.centres {
@@ -313,14 +321,15 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
         add(made(catalogue, product, Kind::Clutch, Does::Clutch(k)).wears(Wear::Clutch));
     }
     for product in &contents.drive_shafts {
-        let torque = product.data.torque;
-        let does = Does::DriveShafts { torque };
-        add(made(catalogue, product, Kind::DriveShafts, does).wears(Wear::Shaft));
+        let does = Does::DriveShafts(product.data.clone());
+        add(made(catalogue, product, Kind::DriveShafts, does)
+            .on(&product.data.hub)
+            .wears(Wear::Shaft));
     }
     for product in &contents.prop_shafts {
-        let torque = product.data.torque;
-        let does = Does::PropShaft { torque };
+        let does = Does::PropShaft(product.data.clone());
         add(made(catalogue, product, Kind::PropShaft, does)
+            .on(&product.data.axle)
             .needs(TUNNEL)
             .wears(Wear::Shaft));
     }
@@ -626,7 +635,7 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
     for product in &contents.rear_subframes {
         let data = &product.data;
         let does = Does::RearSubframe {
-            mount: data.slots.get(Role::RearDifferential).is_some(),
+            mount: data.slots.get(Role::RearAxleDrive).is_some(),
             linkage: data.linkage,
             wider: data.wider,
         };
@@ -930,6 +939,8 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
     #[cfg(test)]
     if all {
         super::tuning::defs(catalogue, contents, &mut add);
+        let made = super::tuning::shafts(catalogue, &defs);
+        defs.extend(made);
     }
     defs
 }

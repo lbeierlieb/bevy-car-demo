@@ -90,7 +90,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   one (`everything_has_a_maker`); no menu shows them yet.
 - **A gearbox's mount follows from its block** (`files::Gearbox::mount`: its pattern's
   bellhousing or where such a box hangs on the shell), so its file lists no `interfaces`;
-  the block also says the parts that go into its empty slots.
+  the block also says what its places take and the parts that go into them empty (`files::Inside`).
+  A shaft's mount is its outer end (`hub`, `axle`): see "Drivetrains made of parts".
 - **Interfaces**: `interfaces/*.ron` lists names with what each is (`files::Meets`): a
   rim's bead seat of a diameter, a wheel's bolt pattern, a bellhousing, or a pattern that's only a name. Using one
   that isn't declared is an error. A product's `interfaces` become its `PartDef::mounts`.
@@ -124,7 +125,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   - `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
     but nothing shows or uses them yet.
   - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's.
-    A rear subframe has a mount for a differential iff it has a place for one.
+    A rear subframe has a mount for an axle drive iff it has a place for one.
 - **Engines** (`files/engines.rs`, made by `catalogue/engines.rs`): a family has a folder
   (`b-series/`), with what's made for it in a folder each kind.
   - `family.ron` (its `id` is what its parts name as their `family`), no product: the size,
@@ -166,7 +167,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
   `testdata/parts` (the touring tire, big brakes, clutches, a gearbox, headers and turbo
-  manifolds, programmable ECUs), has the engine parts of `catalogue/tuning.rs` (what a part
+  manifolds, programmable ECUs), has shafts made to measure for every gearbox in every car
+  (`tuning::shafts`, ids `test.…`), has the engine parts of `catalogue/tuning.rs` (what a part
   can do to an engine beyond the files: `Parts::factory` builds on it, `Parts::fit`,
   `fit_head`, `fit_manifold`, `fit_turbo` fit them), and tires and
   rims (`rim.alloy`, `rim.steel`: `Rim::plain`) in every size, and the anti-roll bars in more.
@@ -443,7 +445,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   differently. **Two tests hold this, keep both passing**:
   `factory_bodies_weigh_what_the_shells_did` and the fixtures' fingerprint. Counted
   elsewhere: seats, knuckles with what's on them (the brakes too, unsprung), the engine (`built_mass`), the
-  gearbox. Traffic weighs the factory car (`car::factory_body`). The engine parts'
+  gearbox (its own mass and its differential's). Traffic weighs the factory car (`car::factory_body`). The engine parts'
   masses are placeholders per slot.
 - What else must hold: aero is `Does::Body` with an `Aero`, scaled by ride height and
   pitch (`CarSetup::downforce`), and a missing piece adds `Panel::missing_drag`;
@@ -823,7 +825,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   lid. Its wide rear subframe carries only drive shafts, as behind any transaxle.
   - **All-wheel drive from a rear transaxle** (the TT): the gearbox's transfer output
     through its centre coupling and a prop shaft forward (the floor has a factory
-    tunnel) to a front differential and front drive shafts on the shell, slots only its
+    tunnel) to a front axle drive and front drive shafts on the shell, slots only its
     shell has; `items::driveline`'s transaxle
     arm.
   - **The S series needs 98 RON** (user's decision): `Version::octane`, so its stock
@@ -879,19 +881,50 @@ Shrikes' flares).
 
 ## Drivetrains made of parts
 
-The drive is worked out from the tree (`items::driveline`; see "Cars"): the rear
-subframe (with a differential and drive shafts where it has a mount), the prop shaft
-(needs `items::TUNNEL`, provided by a `Tunnel::Factory` chassis or a welded floor
-tunnel), drive shafts, and an AWD gearbox's centre coupling. All of
-it is in the files.
+The drive is worked out from the tree (`items::driveline`; see "Cars"), from the flywheel to the
+hubs, each part a product for what's beside it, all in the files:
+- **Flywheel** (`b-series/flywheel/`): on its family's crank, its inertia with the crankshaft's; the
+  clutch bolts to it (its family's mount; a clutch for two families, the Harlow's, names both).
+- **Clutch** (`Kind::Clutch`; `clutch/`, `torque-converter/`, `clutch-pack/`): `catalogue::Clutch`,
+  its disc's splines, its diameter, and what it does (`drivetrain::Coupler`: plates with the torque
+  they pass, their facing and the slipping they take; a torque converter; a dual-clutch gearbox's
+  two packs). Its capacity is its own, no factor on the gearbox's. Its mass is in the engine's.
+- **Gearbox** (`gearbox/`): its ratios and, but for an inline one, its final drive (nothing in it but
+  the differential and the centre coupling is a part yet: `docs/parts.md`), what it takes on the
+  engine (`chassis::Shifts`, the input shaft's splines, the bellhousing's room), and what its drive
+  shafts and its prop shaft go on by.
+- **Axle drive** (`Kind::AxleDrive`, `harlow/rear-axle-drive.ron`): the final drive (its size) in a
+  housing of its own, with the differential in it: in the rear subframe where the gearbox is
+  elsewhere, on the shell for a rear transaxle's front axle. With all-wheel drive it's geared as the
+  gearbox's own final drive, or it turns nothing (`driveline` says the axles would fight).
+- **Differential** (`Does::Differential`, `drivetrain::Slip`: open, viscous, plates with preload,
+  helical), made for one housing family's place: the K gearboxes', a car's axle drive's.
+  The factory's limited slips are all viscous ones (`Differential::LIMITED_SLIP`), as the
+  simulation had them; the other two kinds are for step 6.
+- **Centre coupling**: one made for each AWD gearbox family. A new AWD gearbox comes without.
+- **Shafts** (`physics/shafts.rs`): below.
+
+What goes together:
+- **What's made for each other by a mount** (a clutch and its flywheel, a differential and its
+  housing, a shaft's outer end) is the slot's, as anywhere. **What meets across the tree** is worked
+  out: `items::drivetrain_misfit` (bellhousing), `clutch_misfit` (a clutch or a converter, the
+  splines, the diameter in the bellhousing), `shaft_misfits` (a shaft's inner end). None of them is
+  refused: the car just doesn't drive, the tree says why, so a swap goes a part at a time in any
+  order. A trim is refused for them.
+- **`fitting::drive_set`** says what has to go on besides for a car to drive (a clutch, shafts,
+  a differential), of what a shop sells: the dialog's "Fit it with a new clutch and prop shaft",
+  and `swaps`.
+- A whole engine leaves the car's clutch where its own doesn't go on the gearbox that stays (an
+  automatic keeps its converter: `fitting::keep_clutch`).
 - A piece missing on the way to an axle leaves it undriven; a prop shaft with nothing
-  to turn it or nothing to drive turns nothing, and a car may drive no wheels. So the
-  pieces go on in any order. A new AWD gearbox comes without a coupling.
-- An inline gearbox has no differential slot: it's in the rear subframe.
+  to turn it or nothing to drive turns nothing, and a car may drive no wheels. An automatic
+  without its converter has a plain one's figures (`Gearbox::automatic`) and turns nothing.
+- `CarBuild::final_drive` follows from the tree (`items::final_drive`): no setting.
 
 ## Drive shafts
 
-`Does::DriveShafts` and `Does::PropShaft` carry the torque each takes for good
+`Does::DriveShafts` and `Does::PropShaft` say what their two ends go on (the gearbox's or the axle
+drive's splines or flange, the hub's splines) and the torque each takes for good
 (the files in the chassis' folder; only where the factory fits them).
 `factory_cars_keep_their_shafts` holds that no factory car breaks its own.
 `Driveline::shafts` puts the ratings into `EngineSetup::shafts`. Wear is

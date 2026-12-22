@@ -50,11 +50,11 @@ Trim(
         FrontSubframe: "harlow.front-subframe",
         EngineMounts: "harlow.engine-mounts.h-series",
         RearSubframe: "harlow.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.h-d-series",
         Gearbox: "gearbox.6-speed-inline-h-d-pattern",
-        FinalDrive: "final-drive",
         PropShaft: "harlow.prop-shaft",
-        RearDifferential: "differential.limited-slip",
+        RearAxleDrive: ("harlow.rear-axle-drive", "3.55:1"),
+        RearDifferential: "harlow.differential.rear.viscous",
         RearDriveShafts: "harlow.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -70,5 +70,5 @@ Trim(
         Horn: "horn.low-dual",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
-    settings: (final_drive: 3.55, camber: (-1.6, -1.8)),
+    settings: (camber: (-1.6, -1.8)),
 )

@@ -1,0 +1,18 @@
+// The supercharged formula car's: a plate more.
+Clutch(
+    maker: "driveline",
+    name: "K-series triple-plate clutch, 184 mm",
+    packed: (0.3, 0.3, 0.08),
+    mass: 4.4,
+    interfaces: ["k-series clutch"],
+    data: (
+        splines: "24-spline 26 mm input shaft",
+        diameter: 184.0, // mm
+        does: Plates(
+            torque: 420.0, // N·m
+            facing: Sintered,
+            plates: 3,
+            takes: 500.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

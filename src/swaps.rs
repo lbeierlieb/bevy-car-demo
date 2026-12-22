@@ -199,20 +199,27 @@ pub fn swapped_if(
         {
             let gearbox_on = fit(slot.clone(), &def.id, &mut used)?;
             work(&mut spec, gearbox_on)?;
-            // A new gearbox comes bare: a final drive and a differential where none moved
-            // over.
-            for (kind, part) in [
-                (Kind::FinalDrive, "final-drive"),
-                (Kind::Differential, "differential.open"),
-            ] {
-                let gearbox = item_at(&spec.car, &slot).ok_or("The gearbox isn't there")?;
-                let at = (def.slots.iter().zip(&gearbox.slots))
-                    .position(|(hole, item)| hole.kind == kind && item.is_none());
-                if let Some(at) = at {
-                    let part = fit([slot.as_slice(), &[at as u8]].concat(), part, &mut used)?;
-                    work(&mut spec, part)?;
-                }
+            // A new gearbox comes bare: its own differential where none moved over.
+            let gearbox = item_at(&spec.car, &slot).ok_or("The gearbox isn't there")?;
+            let empty = (def.slots.iter().zip(&gearbox.slots))
+                .position(|(hole, item)| hole.kind == Kind::Differential && item.is_none());
+            if let Some(at) = empty
+                && let Some(part) = &def.slots[at].stock
+            {
+                let part = fit([slot.as_slice(), &[at as u8]].concat(), part, &mut used)?;
+                work(&mut spec, part)?;
             }
+        }
+        // A clutch that goes on the gearbox, and shafts that go into it, where the car's don't.
+        for set in crate::fitting::drive_set(catalogue, &workshop, &spec.car).0 {
+            if let Work::Fit {
+                supply: Supply::Part { def, .. },
+                ..
+            } = set
+            {
+                used.push(catalogue.defs[usize::from(def)].id.clone());
+            }
+            work(&mut spec, set)?;
         }
         let ecu = own(Kind::Ecu).ok_or("There's no place for an ECU")?;
         let own_ecu = fit(

@@ -1,22 +1,25 @@
 // The supercharged formula car's (the K20S's 286 N·m with the close-ratio's margin):
 // its ratios on straight-cut dogs without synchros, up a gear flat out on an ignition
-// cut and down blipped without the clutch, a multi-plate clutch only for pulling away.
+// cut and down blipped without the clutch, which is only for pulling away.
 // Sold at shops, so the 2.0 takes it too.
 Gearbox(
     maker: "gearboxes-manual",
     name: "K 6-speed dog (transaxle)",
     packed: (0.6, 0.45, 0.4),
-    mass: 38.0,
+    mass: 32.0, // without its differential
     data: (
         kind: Transaxle,
         bellhousing: "K-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "24-spline 26 mm input shaft", room: 230.0),
         gears: [2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
         reverse: 2.9,
-        clutch_torque: 420.0,
+        final_drive: 3.6,
         torque: 400.0,
         shift_time: 0.05,
         engage_time: 0.06,
         dogs: true,
-        differential: "differential.open",
+        drive_shafts: "K-series transaxle drive shaft splines",
+        differential: (goes: "K-series transaxle differential", stock: "differential.k-series-transaxle.viscous"),
     ),
 )

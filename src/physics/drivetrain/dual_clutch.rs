@@ -154,7 +154,7 @@ impl Drivetrain {
         self.clutch_heat += (work - COOLING * self.clutch_heat * dt) / HEAT_CAPACITY;
         self.clutch_heat = self.clutch_heat.max(0.0);
         let hot = 1.0 + (self.clutch_heat - HOT).max(0.0) / HOT;
-        let life = CLUTCH_LIFE * engine.clutch_torque;
+        let life = engine.clutch_takes * engine.clutch_torque;
         self.clutch_wear = (self.clutch_wear + work * hot / life).min(1.0);
     }
 }

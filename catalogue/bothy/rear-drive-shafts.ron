@@ -3,6 +3,9 @@ DriveShafts(
     name: "Rear drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["bothy.rear-drive-shafts"],
-    data: (torque: 2100.0),
+    data: (
+        torque: 2100.0, // N·m each takes for good
+        gearbox: "bothy.axle-drive.rear.splines",
+        hub: "bothy.splines.rear",
+    ),
 )

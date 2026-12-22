@@ -103,8 +103,7 @@ Chassis(
         drive: (
             tunnel: Factory,
             gearbox: "gearbox.6-speed-heavy-duty-inline",
-            clutch: "clutch.stock",
-            final_drive: 3.07,
+            clutch: "clutch.r-series",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the

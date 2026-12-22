@@ -1,0 +1,18 @@
+// The Aldine's and the Bothy's.
+Clutch(
+    maker: "driveline",
+    name: "K-series clutch, 225 mm",
+    packed: (0.3, 0.3, 0.08),
+    mass: 5.2,
+    interfaces: ["k-series clutch"],
+    data: (
+        splines: "24-spline 26 mm input shaft",
+        diameter: 225.0, // mm
+        does: Plates(
+            torque: 290.0, // N·m
+            facing: Organic,
+            plates: 1,
+            takes: 500.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

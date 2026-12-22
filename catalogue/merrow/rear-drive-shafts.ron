@@ -3,6 +3,9 @@ DriveShafts(
     name: "Rear drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["merrow.rear-drive-shafts"],
-    data: (torque: 2600.0),
+    data: (
+        torque: 2600.0, // N·m each takes for good
+        gearbox: "merrow.axle-drive.rear.splines",
+        hub: "merrow.splines.rear",
+    ),
 )

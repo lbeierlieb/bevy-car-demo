@@ -2,16 +2,16 @@
 // 8 cm wider; braced, heavier than a plain one.
 RearSubframe(
     maker: "cars-hatch-small",
-    name: "Wide-track rear subframe with a differential mount",
+    name: "Wide-track rear subframe with an axle drive mount",
     packed: (1.3, 0.7, 0.35),
-    mass: 48.0,
+    mass: 32.0,
     interfaces: ["pipit.rear-subframe"],
     data: (
         linkage: Wishbone,
         wider: 0.08,
         slots: {
-            RearDifferential: (),
-            RearDriveShafts: (mount: "pipit.rear-drive-shafts"),
+            RearAxleDrive: (mount: "pipit.axle-drive.rear"),
+            RearDriveShafts: (mount: "pipit.splines.rear"),
         },
     ),
 )

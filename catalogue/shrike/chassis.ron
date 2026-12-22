@@ -116,8 +116,7 @@ Chassis(
             // Room along the floor for a prop shaft forward to the front axle (the TT's).
             tunnel: Factory,
             gearbox: "gearbox.s-8-speed-dual-clutch-transaxle",
-            clutch: "clutch.stock",
-            final_drive: 3.3,
+            clutch: "clutch-pack.s-series-750",
         ),
 
         // Where the brakes' booster bolts on, at the back of the front trunk: behind the front axle, above the
@@ -181,8 +180,8 @@ Chassis(
             FrontSubframe: (mount: "shrike.front-subframe"),
             RearSubframe: (mount: "shrike.rear-subframe"),
             Gearbox: (mount: "transaxle gearbox"),
-            FrontDifferential: (),
-            FrontDriveShafts: (mount: "shrike.drive-shafts", required: false),
+            FrontAxleDrive: (mount: "shrike.axle-drive.front"),
+            FrontDriveShafts: (mount: "shrike.splines.front", required: false),
             PropShaft: (mount: "shrike.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "shrike.flares.rear"),

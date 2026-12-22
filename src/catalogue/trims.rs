@@ -89,7 +89,6 @@ fn built(
     let (mut build, _) = car.resolve(catalogue).map_err(|why| why.0)?;
     let made = build.chassis().clone();
     let settings = &file.settings;
-    build.final_drive = settings.final_drive;
     build.pressure = made.pressure;
     build.toe = crate::chassis::FACTORY_TOE;
     build.camber = settings.camber.unwrap_or(made.camber);
@@ -160,6 +159,7 @@ impl Fitting<'_> {
             }
             let front = match slot.kind {
                 Kind::Knuckle => n < 2,
+                Kind::AxleDrive => def.kind == Kind::Chassis,
                 _ => front,
             };
             if let Some(role) = Role::of(def.kind, slot.kind, n, front) {

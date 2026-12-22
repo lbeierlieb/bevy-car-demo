@@ -9,11 +9,13 @@ Gearbox(
     data: (
         kind: Inline,
         bellhousing: "H/D-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "26-spline 29 mm input shaft", room: 260.0),
         gears: [3.66, 2.43, 1.69, 1.32, 1.0, 0.65],
         reverse: 3.2,
-        clutch_torque: 620.0,
         torque: 600.0,
         shift_time: 0.24,
         engage_time: 0.15,
+        prop_shaft: "H/D-series prop shaft flange",
     ),
 )

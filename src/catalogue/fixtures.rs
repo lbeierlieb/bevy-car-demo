@@ -459,6 +459,10 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     for work in &works {
         bench.work(work).unwrap();
     }
+    // (With shafts from the K's gearbox to the hatch's hubs, the tests' too.)
+    for work in crate::fitting::drive_set(catalogue, &workshop, &bench.car).0 {
+        bench.work(&work).unwrap();
+    }
     let mut k = bench.finish().unwrap().spec;
     k.cargo = vec![
         Item::new(

@@ -7,6 +7,7 @@ pub mod drivetrain;
 pub mod engine;
 pub mod fuel;
 pub mod rigid_body;
+pub mod shafts;
 pub mod springs;
 pub mod surface;
 pub mod suspension;

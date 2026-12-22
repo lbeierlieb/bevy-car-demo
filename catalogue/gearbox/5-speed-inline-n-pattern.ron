@@ -8,11 +8,13 @@ Gearbox(
     data: (
         kind: Inline,
         bellhousing: "N-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "22-spline 22 mm input shaft", room: 215.0),
         gears: [3.136, 1.888, 1.33, 1.0, 0.814],
         reverse: 3.76,
-        clutch_torque: 200.0,
         torque: 200.0,
         shift_time: 0.22,
         engage_time: 0.15,
+        prop_shaft: "N-series prop shaft flange",
     ),
 )

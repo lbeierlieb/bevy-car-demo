@@ -3,6 +3,9 @@ DriveShafts(
     name: "Front drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["vireo.drive-shafts"],
-    data: (torque: 1400.0),
+    data: (
+        torque: 1400.0, // N·m each takes for good
+        gearbox: "B-series drive shaft splines",
+        hub: "vireo.splines.front",
+    ),
 )

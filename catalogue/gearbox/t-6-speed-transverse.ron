@@ -3,16 +3,19 @@ Gearbox(
     maker: "gearboxes-manual",
     name: "T 6-speed (transverse)",
     packed: (0.6, 0.45, 0.4),
-    mass: 36.0,
+    mass: 30.0, // without its differential
     data: (
         kind: Transverse,
         bellhousing: "T-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "23-spline 24 mm input shaft", room: 240.0),
         gears: [3.54, 1.91, 1.31, 1.03, 0.88, 0.74],
         reverse: 3.3,
-        clutch_torque: 220.0,
+        final_drive: 3.9,
         torque: 220.0,
         shift_time: 0.26,
         engage_time: 0.16,
-        differential: "differential.open",
+        drive_shafts: "T-series drive shaft splines",
+        differential: (goes: "T-series differential", stock: "differential.t-series.open"),
     ),
 )

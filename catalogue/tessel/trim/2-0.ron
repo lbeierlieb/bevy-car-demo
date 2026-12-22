@@ -50,10 +50,9 @@ Trim(
         FrontSubframe: "tessel.front-subframe",
         EngineMounts: "tessel.engine-mounts.k-series",
         RearSubframe: "tessel.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.k-series-212",
         Gearbox: "gearbox.k-5-speed-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.open",
+        Differential: "differential.k-series.open",
         FrontDriveShafts: "tessel.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -68,5 +67,4 @@ Trim(
         InstrumentCluster: "cluster.standard.240-8000-6900",
         Horn: "horn.single",
     },
-    settings: (final_drive: 4.29),
 )

@@ -526,7 +526,8 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
     // every driven axle (one driven only through the centre coupling too).
     for (axle, (left, right)) in [(0, 1), (2, 3)].into_iter().enumerate() {
         if driving.is_some_and(|drive| drive.drives(axle)) {
-            let moved = engine.differentials[axle].transfer(omega[left], omega[right]);
+            let through = torque[left] + torque[right];
+            let moved = engine.differentials[axle].transfer(omega[left], omega[right], through);
             torque[left] -= moved;
             torque[right] += moved;
         }
@@ -1699,7 +1700,7 @@ mod shafts {
     #[test]
     #[ignore]
     fn shaft_torques_of_a_power_build() {
-        for clutch in ["stock", "sport", "race"] {
+        for clutch in ["b-series", "b-series-sport", "b-series-race"] {
             let setup = power_build("vireo.2-0", clutch);
             println!(
                 "clutch {clutch}: diff {:?} takes {:?}",
@@ -1761,9 +1762,6 @@ mod shafts {
             }
         }
     }
-
-    /// The race clutch.
-    const RACE_CLUTCH: &str = "race";
 
     /// Every stock car floored from standing, with traction control and without, on
     /// asphalt and on a meadow, through the gears for 8 s: no shaft wears, and the most
@@ -1842,7 +1840,7 @@ mod shafts {
     /// car is stranded.
     #[test]
     fn a_power_build_breaks_its_front_shafts_and_then_stands() {
-        let setup = power_build("vireo.2-0", RACE_CLUTCH);
+        let setup = power_build("vireo.2-0", "b-series-race");
         assert_ne!(
             setup.engine.differentials[0],
             crate::physics::drivetrain::Differential::OPEN
@@ -1878,7 +1876,7 @@ mod shafts {
     /// front drive shafts, and then it drives on with the rear wheels alone.
     #[test]
     fn the_awd_box_drives_on_with_its_rear_wheels_when_the_fronts_break() {
-        let setup = power_build("bothy.2-4-awd", RACE_CLUTCH);
+        let setup = power_build("bothy.2-4-awd", "k-series-race");
         let (dumps, wear) = dump_until_broken(&setup, FRONT_SHAFTS);
         println!("broken after {dumps} dumps: {wear:?}");
         assert!(wear[REAR_SHAFTS] < 1.0 && wear[PROP_SHAFT] < 1.0);

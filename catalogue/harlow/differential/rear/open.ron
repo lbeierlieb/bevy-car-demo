@@ -1,0 +1,8 @@
+Differential(
+    maker: "driveline",
+    name: "Open rear differential",
+    packed: (0.3, 0.3, 0.25),
+    mass: 6.0,
+    interfaces: ["harlow.differential.rear"],
+    data: (slip: Open),
+)

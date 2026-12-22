@@ -3,6 +3,9 @@ PropShaft(
     name: "Prop shaft",
     packed: (1.8, 0.15, 0.15),
     mass: 14.0,
-    interfaces: ["bothy.prop-shaft"],
-    data: (torque: 1050.0),
+    data: (
+        torque: 1050.0, // N·m it takes for good
+        gearbox: "K-series transfer flange",
+        axle: "bothy.prop-shaft",
+    ),
 )

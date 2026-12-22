@@ -51,10 +51,9 @@ Trim(
         FrontSubframe: "vireo.front-subframe",
         EngineMounts: "vireo.engine-mounts.b-series",
         RearSubframe: "vireo.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.b-series",
         Gearbox: "gearbox.5-speed-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
+        Differential: "differential.b-series.viscous",
         FrontDriveShafts: "vireo.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -70,5 +69,5 @@ Trim(
         Horn: "horn.single",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
-    settings: (final_drive: 4.25, camber: (-1.8, -1.8)),
+    settings: (camber: (-1.8, -1.8)),
 )

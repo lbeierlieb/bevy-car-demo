@@ -3,6 +3,7 @@
     (name: "d-series air filter", is: Pattern),
     (name: "d-series cam phasers", is: Pattern),
     (name: "d-series camshafts", is: Pattern),
+    (name: "d-series clutch", is: Pattern),
     (name: "d-series connecting rods, 94.0 mm stroke", is: Pattern),
     (name: "d-series crankshaft, 94.0 mm stroke", is: Pattern),
     (name: "d-series engine", is: Pattern),

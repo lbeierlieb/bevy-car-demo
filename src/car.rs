@@ -11,7 +11,7 @@ use crate::net::wire::{Reader, Wire, decode, encode};
 use crate::physics::Ambient;
 use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
-use crate::physics::drivetrain::{Drivetrain, EngineSetup, REVERSE_SPEED};
+use crate::physics::drivetrain::{Coupler, Drivetrain, EngineSetup, REVERSE_SPEED};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::physics::fuel::{self, Fuel, Tank};
@@ -248,8 +248,8 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
             use crate::items::Panel;
             match kind {
                 Kind::Spring | Kind::Damper => axle(2),
-                // A rear transaxle's front differential, at the front axle.
-                Kind::Differential => 0.0,
+                // A rear transaxle's front axle drive.
+                Kind::AxleDrive => 0.0,
                 Kind::AntiRollBar => axle(1),
                 Kind::TopMounts => 0.0,
                 Kind::Flares => made.wheelbase,
@@ -414,7 +414,11 @@ impl CarSetup {
             Fitted::Absent => 0.0,
         };
         let gearbox_mass = match holder.find(catalogue, Kind::Gearbox) {
-            Some(_) => gearbox.mass,
+            // (Its differential's in it; a centre coupling counts by itself: `hung_masses`.)
+            Some(item) => (item.fitted(catalogue, Kind::Differential))
+                .fold(gearbox.mass, |mass, inside| {
+                    mass + inside.def(catalogue).mass
+                }),
             None => 0.0,
         };
         // Masses and where they are behind the front axle: the seats where they sit.
@@ -637,6 +641,18 @@ impl CarSetup {
         let brake_bias =
             (front / (front + rear).max(1.0) + build.brake_balance.unwrap_or(0.0)).clamp(0.3, 0.95);
         let line = crate::items::driveline(catalogue, &car);
+        let clutch = &catalogue.clutches[build.clutch].does;
+        let (clutch_torque, clutch_takes, clutch_grabs) = match *clutch {
+            Coupler::Plates {
+                torque,
+                facing,
+                takes,
+                ..
+            } => (torque, takes, facing.grabs()),
+            Coupler::Packs { torque, takes } => (torque, takes, 1.0),
+            // (A converter passes what the gears take.)
+            Coupler::Converter { .. } => (gearbox.torque, 500.0, 1.0),
+        };
         // The air: each body part's (at its knobs), each piece missing.
         let mut aero = Aero::default();
         let mut ground = [(0.0, 0.0); 2];
@@ -690,8 +706,9 @@ impl CarSetup {
             engine: EngineSetup {
                 parts,
                 build: engine,
-                clutch_torque: gearbox.clutch_torque
-                    * build.catalogue.clutches[build.clutch].torque,
+                clutch_torque,
+                clutch_takes: clutch_takes * 1000.0,
+                clutch_grabs,
                 gearbox_torque: gearbox.torque,
                 gears: gearbox.gears.clone(),
                 reverse: gearbox.reverse,
@@ -699,7 +716,7 @@ impl CarSetup {
                 shift_time: gearbox.shift_time,
                 engage_time: gearbox.engage_time,
                 dogs: gearbox.dogs,
-                automatic: gearbox.automatic,
+                automatic: gearbox.automatic(clutch),
                 drive: line.drive,
                 connected: line.driven,
                 differentials: line.differentials,

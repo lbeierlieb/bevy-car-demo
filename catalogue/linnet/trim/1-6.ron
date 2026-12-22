@@ -50,11 +50,11 @@ Trim(
         FrontSubframe: "linnet.front-subframe",
         EngineMounts: "linnet.engine-mounts.n-series",
         RearSubframe: "linnet.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.n-series",
         Gearbox: "gearbox.5-speed-inline-n-pattern",
-        FinalDrive: "final-drive",
         PropShaft: "linnet.prop-shaft",
-        RearDifferential: "differential.open",
+        RearAxleDrive: ("linnet.rear-axle-drive", "4.30:1"),
+        RearDifferential: "linnet.differential.rear.open",
         RearDriveShafts: "linnet.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -69,5 +69,4 @@ Trim(
         InstrumentCluster: "cluster.standard.200-8000-7200",
         Horn: "horn.single",
     },
-    settings: (final_drive: 4.3),
 )

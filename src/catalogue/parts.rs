@@ -24,16 +24,15 @@ pub const TURBO: usize = 10;
 pub const SUPERCHARGER: usize = 11;
 /// The diverter valve's slot: it only matters with a turbo.
 pub use super::DIVERTER;
-/// The intercooler's slot: it only matters with a turbo or a supercharger.
-pub use super::INTERCOOLER;
 /// The radiator's slot (in the car).
 pub use super::RADIATOR;
+/// The intercooler's slot: it only matters with a turbo or a supercharger.
+pub use super::{FLYWHEEL, INTERCOOLER};
 /// The exhaust's after the manifold (in the car).
 pub const CATALYST: usize = super::EXHAUST[0];
 pub const SILENCER: usize = super::EXHAUST[1];
 pub const EXHAUST_PIPE: usize = super::EXHAUST[2];
 /// The flywheel's slot (on the block).
-pub const FLYWHEEL: usize = 17;
 /// The lambda sensor's slot (on the exhaust manifold).
 pub const LAMBDA_SENSOR: usize = 19;
 /// The injectors' slot (on the intake manifold).

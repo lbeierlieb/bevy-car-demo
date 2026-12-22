@@ -3,6 +3,7 @@
     (name: "n-series air filter", is: Pattern),
     (name: "n-series cam phasers", is: Pattern),
     (name: "n-series camshafts", is: Pattern),
+    (name: "n-series clutch", is: Pattern),
     (name: "n-series connecting rods, 83.6 mm stroke", is: Pattern),
     (name: "n-series crankshaft, 83.6 mm stroke", is: Pattern),
     (name: "n-series engine", is: Pattern),

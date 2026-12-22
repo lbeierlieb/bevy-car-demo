@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
 use crate::catalogue::{Catalogue, Paint, Shared};
+use crate::physics::drivetrain::{Automatic, Coupler};
 use crate::physics::engine::parts::Parts;
 use crate::physics::fuel::Tank;
 use crate::wheels::{Wheel, WheelRoom};
@@ -85,14 +86,22 @@ pub struct Gearbox {
     /// The engines' bellhousing pattern it bolts to (`Family::bellhousing`, see
     /// `Catalogue::bolts`).
     pub bellhousing: String,
-    /// It has a transfer output for a prop shaft to the rear axle (an all-wheel-drive
-    /// transverse gearbox), and a slot for the centre coupling that splits the torque.
-    pub transfer: bool,
+    /// What has to be on the engine for it: a clutch, a converter or a dual clutch, with the
+    /// splines of its input shaft, no wider than its bellhousing has room for (mm).
+    pub shifts: Shifts,
+    pub splines: String,
+    pub clutch_room: f32,
     pub gears: Vec<f32>,
     pub reverse: f32,
+    /// Its final drive's ratio (none in an inline one: the axle drive has it).
+    pub final_drive: Option<f32>,
+    /// Without its differential (kg).
     pub mass: f32,
-    /// Most torque its stock clutch passes (N·m).
-    pub clutch_torque: f32,
+    /// The splines of the drive shafts that go into it (none into an inline one), and the flange
+    /// of the prop shaft it turns: an inline one's output, or a transfer output, with a slot for
+    /// the centre coupling that splits the torque.
+    pub drive_shafts: Option<String>,
+    pub prop_shaft: Option<String>,
     /// Most torque its gears take for good (N·m at the input shaft): more wears them.
     pub torque: f32,
     /// Time the clutch stays open for a gear change, and takes to close again (s); an
@@ -102,8 +111,83 @@ pub struct Gearbox {
     /// Straight-cut dogs and no synchros: up a gear flat out on an ignition cut, down
     /// blipped, the clutch staying shut (see `Drivetrain::shift_to`).
     pub dogs: bool,
-    /// An automatic: its torque converter (the clutch's torque then means nothing).
-    pub automatic: Option<crate::physics::drivetrain::Automatic>,
+}
+
+/// How a gearbox is shifted, and so what turns its input (`drivetrain::Coupler`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum Shifts {
+    /// By the driver, with a clutch.
+    #[default]
+    Clutch,
+    /// By itself, behind a torque converter.
+    Converter,
+    /// By itself, with two clutches.
+    DualClutch,
+}
+
+impl Shifts {
+    pub const ALL: [Shifts; 3] = [Shifts::Clutch, Shifts::Converter, Shifts::DualClutch];
+
+    /// What it takes on the engine, for people.
+    pub fn takes(self) -> &'static str {
+        match self {
+            Shifts::Clutch => "clutch",
+            Shifts::Converter => "torque converter",
+            Shifts::DualClutch => "dual clutch",
+        }
+    }
+
+    pub fn of(coupler: &Coupler) -> Self {
+        match coupler {
+            Coupler::Plates { .. } => Shifts::Clutch,
+            Coupler::Converter { .. } => Shifts::Converter,
+            Coupler::Packs { .. } => Shifts::DualClutch,
+        }
+    }
+}
+
+impl Gearbox {
+    /// Whether it turns a prop shaft besides its own axle's drive shafts (all-wheel drive).
+    pub fn transfer(&self) -> bool {
+        self.kind != GearboxKind::Inline && self.prop_shaft.is_some()
+    }
+
+    /// The torque converter (or a dual-clutch gearbox's standing for one) with `coupler` on the
+    /// engine, if it's an automatic; one without its converter has a plain one's figures, and turns
+    /// nothing (`items::driveline`).
+    pub fn automatic(&self, coupler: &Coupler) -> Option<Automatic> {
+        let plain = |dual_clutch| Automatic {
+            capacity: 1.0,
+            stall_ratio: 1.0,
+            coupling: 1.0,
+            lockup: 0.0,
+            dual_clutch,
+        };
+        match (self.shifts, *coupler) {
+            (Shifts::Clutch, _) => None,
+            (Shifts::DualClutch, _) => Some(plain(true)),
+            (
+                Shifts::Converter,
+                Coupler::Converter {
+                    capacity,
+                    stall_ratio,
+                    coupling,
+                    lockup,
+                },
+            ) => Some(Automatic {
+                capacity,
+                stall_ratio,
+                coupling,
+                lockup,
+                dual_clutch: false,
+            }),
+            (Shifts::Converter, _) => Some(Automatic {
+                capacity: 120.0,
+                ..plain(false)
+            }),
+        }
+    }
 }
 
 /// Whether a chassis' floor has a tunnel for a prop shaft to the rear axle: from the

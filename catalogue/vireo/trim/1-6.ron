@@ -51,10 +51,9 @@ Trim(
         FrontSubframe: "vireo.front-subframe",
         EngineMounts: "vireo.engine-mounts.b-series",
         RearSubframe: "vireo.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.b-series",
         Gearbox: "gearbox.5-speed-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.open",
+        Differential: "differential.b-series.open",
         FrontDriveShafts: "vireo.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -69,5 +68,4 @@ Trim(
         InstrumentCluster: "cluster.white-twin.200-7000-6300",
         Horn: "horn.single",
     },
-    settings: (final_drive: 4.25),
 )

@@ -52,10 +52,9 @@ Trim(
         FrontSubframe: "tessel.front-subframe",
         EngineMounts: "tessel.engine-mounts.k-series",
         RearSubframe: "tessel.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.k-series-225-sport",
         Gearbox: "gearbox.k-6-speed-close-ratio-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
+        Differential: "differential.k-series.viscous",
         FrontDriveShafts: "tessel.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -71,5 +70,5 @@ Trim(
         Horn: "horn.single",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
-    settings: (final_drive: 4.76, camber: (-1.6, -2.0)),
+    settings: (camber: (-1.6, -2.0)),
 )

@@ -105,8 +105,7 @@ Chassis(
         drive: (
             tunnel: Never,
             gearbox: "gearbox.5-speed-transverse",
-            clutch: "clutch.stock",
-            final_drive: 4.25,
+            clutch: "clutch.b-series",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
@@ -164,7 +163,7 @@ Chassis(
             // The subframes and the drive.
             FrontSubframe: (mount: "vireo.front-subframe"),
             RearSubframe: (mount: "vireo.rear-subframe"),
-            FrontDriveShafts: (mount: "vireo.drive-shafts"),
+            FrontDriveShafts: (mount: "vireo.splines.front"),
             // Welded in or on.
             RearFlares: (mount: "vireo.flares.rear"),
             // The engine's parts that stay with the car.

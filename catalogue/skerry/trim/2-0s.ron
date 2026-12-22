@@ -45,10 +45,9 @@ Trim(
         FrontSubframe: "skerry.front-subframe",
         EngineMounts: "skerry.engine-mounts.k-series",
         RearSubframe: "skerry.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.k-series-triple-plate",
         Gearbox: "gearbox.k-6-speed-dog-transaxle",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
+        Differential: "differential.k-series-transaxle.viscous",
         RearDriveShafts: "skerry.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -61,5 +60,4 @@ Trim(
         // The cabin and the horn.
         InstrumentCluster: "cluster.standard.280-10000-8600",
     },
-    settings: (final_drive: 3.6),
 )

@@ -201,6 +201,118 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
     (0..n).map(|_| Some((r.get()?, loose(r)?))).collect()
 }
 
+/// `facts` of a part of the drive.
+fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
+    use crate::items::Does;
+    use crate::physics::drivetrain::{Coupler, Slip};
+    let ratios = |gears: &[f32]| -> String {
+        let gears: Vec<String> = gears.iter().map(|ratio| format!("{ratio:.2}")).collect();
+        gears.join(" ")
+    };
+    match &item.def(catalogue).does {
+        Does::Gearbox(g) => {
+            let made = &catalogue.gearboxes[*g];
+            let mut rows = vec![("Gears", ratios(&made.gears))];
+            if let Some(ratio) = made.final_drive {
+                rows.push(("Final drive", format!("{ratio:.2}:1")));
+            }
+            rows.push(("Takes", format!("{:.0} N·m", made.torque)));
+            rows.push(("Bellhousing", made.bellhousing.clone()));
+            let takes = made.shifts.takes();
+            rows.push((
+                "On the engine",
+                format!("a {takes} up to {:.0} mm", made.clutch_room),
+            ));
+            rows.push(("Splines", made.splines.clone()));
+            rows
+        }
+        Does::Clutch(k) => {
+            let made = &catalogue.clutches[*k];
+            let mut rows = match made.does {
+                Coupler::Plates {
+                    torque,
+                    facing,
+                    plates,
+                    takes,
+                } => vec![
+                    ("Passes", format!("{torque:.0} N·m")),
+                    (
+                        "Disc",
+                        match plates {
+                            1 => facing.name().into(),
+                            _ => format!("{plates}, {}", facing.name()),
+                        },
+                    ),
+                    (
+                        "Lasts",
+                        format!("{:.0} MJ of slipping", takes * torque / 1e3),
+                    ),
+                ],
+                Coupler::Converter {
+                    stall_ratio,
+                    lockup,
+                    ..
+                } => {
+                    let holds = match lockup > 0.0 {
+                        true => format!("holds {lockup:.0} N·m"),
+                        false => "none".into(),
+                    };
+                    vec![
+                        ("Multiplies", format!("{stall_ratio:.1} times, stalled")),
+                        ("Lock-up clutch", holds),
+                    ]
+                }
+                Coupler::Packs { torque, takes } => vec![
+                    ("Passes", format!("{torque:.0} N·m")),
+                    (
+                        "Lasts",
+                        format!("{:.0} MJ of slipping", takes * torque / 1e3),
+                    ),
+                ],
+            };
+            rows.push(("Diameter", format!("{:.0} mm", made.diameter)));
+            rows.push(("Splines", made.splines.clone()));
+            rows
+        }
+        Does::AxleDrive(_) => (item.ratio(catalogue).into_iter())
+            .map(|ratio| ("Final drive", format!("{ratio:.2}:1")))
+            .collect(),
+        Does::Differential(slip) => {
+            let mut rows = vec![("Type", slip.name().into())];
+            match *slip {
+                Slip::Open => {}
+                Slip::Viscous { coupling, limit } => rows.push((
+                    "Hands over",
+                    format!("{coupling:.0} N·m for each rad/s, {limit:.0} at most"),
+                )),
+                Slip::Plates { preload, lock } => {
+                    rows.push(("Preload", format!("{preload:.0} N·m")));
+                    rows.push(("Locks", format!("{:.0} % under power", lock * 100.0)));
+                }
+                Slip::Helical { bias } => rows.push(("Torque bias", format!("{bias:.1} to 1"))),
+            }
+            rows
+        }
+        Does::Centre { coupling, .. } => {
+            let mut rows = vec![("Hands over", format!("{:.0} N·m at most", coupling.limit))];
+            if coupling.preload > 0.0 {
+                let share = format!("{:.0} % of the drive, floored", coupling.preload * 100.0);
+                rows.push(("Pressed by the pedal", share));
+            }
+            rows
+        }
+        Does::DriveShafts(made) => vec![
+            ("Take", format!("{:.0} N·m each", made.torque)),
+            ("Into", made.gearbox.clone()),
+        ],
+        Does::PropShaft(made) => vec![
+            ("Takes", format!("{:.0} N·m", made.torque)),
+            ("Onto", made.gearbox.clone()),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
 /// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
@@ -285,6 +397,23 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             vec![("Air on the brakes", format!("{:+.0} %", more * 100.0))]
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
+        Does::Gearbox(_)
+        | Does::Clutch(_)
+        | Does::AxleDrive(_)
+        | Does::Differential(_)
+        | Does::Centre { .. }
+        | Does::DriveShafts(_)
+        | Does::PropShaft(_) => drive_facts(catalogue, item),
+        Does::EnginePart {
+            slot: crate::catalogue::FLYWHEEL,
+            part,
+        } => (catalogue.slots[crate::catalogue::FLYWHEEL].parts.get(part))
+            .and_then(|part| part.sets(crate::physics::engine::parts::Field::Inertia))
+            .map(|inertia| {
+                let spins = format!("{inertia:.2} kg·m² with the crankshaft");
+                vec![("Inertia", spins)]
+            })
+            .unwrap_or_default(),
         Does::Spring { made, .. } => {
             let Some(Size::Spring(size)) = item.size(catalogue) else {
                 return Vec::new();

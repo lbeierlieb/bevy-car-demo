@@ -8,6 +8,6 @@ RearSubframe(
     interfaces: ["shrike.rear-subframe"],
     data: (
         linkage: Wishbone,
-        slots: {RearDriveShafts: (mount: "shrike.rear-drive-shafts")},
+        slots: {RearDriveShafts: (mount: "shrike.splines.rear")},
     ),
 )

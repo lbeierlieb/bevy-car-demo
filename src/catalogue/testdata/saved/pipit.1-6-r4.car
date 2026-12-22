@@ -1,5 +1,5 @@
 # car-sim car
-version 11
+version 12
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -80,15 +80,15 @@ part	6	Turbo	turbo.45-mm	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
 part	4	Flywheel	t-series.flywheel.t16t	-	0
-part	5	Clutch	clutch.stock	-	0
+part	5	Clutch	clutch.t-series-235	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Gearbox	gearbox.t-6-speed-awd-transverse	-	0
-part	5	Final drive	final-drive	-	0	Ratio=3.94
-part	5	Differential	differential.limited-slip	-	0
-part	5	Centre coupling	centre.reactive	-	0
+part	5	Differential	differential.t-series.viscous	-	0
+part	5	Centre coupling	centre.t-series	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	pipit.rear-subframe.wide	-	0
-part	2	Rear differential	differential.open	-	0
+part	2	Rear axle drive	pipit.rear-axle-drive	-	3.94:1
+part	3	Differential	pipit.differential.rear.open	-	0
 part	2	Rear drive shafts	pipit.rear-drive-shafts	-	0
 part	1	Floor tunnel	pipit.tunnel	-	0
 part	1	Rear flares	pipit.flares.rear	mushroom	0

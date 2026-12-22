@@ -103,8 +103,6 @@ pub fn clutch_engagement(travel: f32) -> f32 {
 }
 /// The most forward gears a gearbox's wear is kept for.
 pub const MAX_GEARS: usize = 10;
-/// Energy the clutch takes slipping until it's worn out, per N·m it passes new (J/N·m).
-const CLUTCH_LIFE: f32 = 500e3;
 /// Worn past this the clutch passes less, down to `CLUTCH_WORN` of its torque just before
 /// it's worn out; worn out, `CLUTCH_GONE`.
 const CLUTCH_WEARING: f32 = 0.6;
@@ -269,6 +267,94 @@ pub struct Automatic {
     pub dual_clutch: bool,
 }
 
+/// What turns a gearbox's input: a clutch, or what an automatic or a dual-clutch gearbox has in its
+/// place, on the engine's flywheel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub enum Coupler {
+    /// A dry clutch.
+    Plates {
+        /// Most torque it passes new (N·m).
+        torque: f32,
+        facing: Facing,
+        plates: u8,
+        /// The work of slipping it takes until it's worn out (kJ for each N·m it passes).
+        takes: f32,
+    },
+    /// A torque converter: `Automatic`'s.
+    Converter {
+        capacity: f32,
+        stall_ratio: f32,
+        coupling: f32,
+        lockup: f32,
+    },
+    /// Two clutches in oil, a dual-clutch gearbox's: as `Plates`.
+    Packs { torque: f32, takes: f32 },
+}
+
+/// What a clutch's discs are faced with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
+pub enum Facing {
+    /// Woven, on a sprung disc: takes up gently.
+    Organic,
+    /// Sintered metal on small plates.
+    Sintered,
+    /// A few ceramic pucks on a disc: bites hard as soon as it touches, and takes more heat.
+    Puck,
+}
+
+impl Facing {
+    pub const ALL: [Facing; 3] = [Facing::Organic, Facing::Sintered, Facing::Puck];
+
+    /// What it's called, for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Facing::Organic => "organic",
+            Facing::Sintered => "sintered",
+            Facing::Puck => "ceramic pucks",
+        }
+    }
+
+    /// How much more of its torque it passes on the way to fully engaged than an organic one.
+    pub fn grabs(self) -> f32 {
+        match self {
+            Facing::Organic | Facing::Sintered => 1.0,
+            Facing::Puck => 2.0,
+        }
+    }
+}
+
+impl Coupler {
+    pub fn fine(&self) -> bool {
+        let sane = |x: f32, most: f32| x > 0.0 && x <= most;
+        match *self {
+            Coupler::Plates {
+                torque,
+                plates,
+                takes,
+                ..
+            } => sane(torque, 1e5) && sane(takes, 1e5) && (1..=6).contains(&plates),
+            Coupler::Converter {
+                capacity,
+                stall_ratio,
+                coupling,
+                lockup,
+            } => {
+                sane(capacity, 1e4)
+                    && (1.0..=5.0).contains(&stall_ratio)
+                    && sane(coupling, 1.0)
+                    && (0.0..=1e5).contains(&lockup)
+            }
+            Coupler::Packs { torque, takes } => sane(torque, 1e5) && sane(takes, 1e5),
+        }
+    }
+}
+
 /// How much faster than the fronts the rears turn before a centre coupling's preload has
 /// let go (rad/s at the wheels; over 1 it chattered on a meadow, shocking the shafts).
 const PRELOAD_FADE: f32 = 3.0;
@@ -296,6 +382,82 @@ pub struct Differential {
     /// presses with the pedal, by the pedal's square). A coupling with one has a
     /// controller, which also opens it while the handbrake is pulled.
     pub preload: f32,
+    /// An axle's that's pressed by its own gears: the share of the torque through it that it moves
+    /// besides, at most.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub bite: f32,
+}
+
+/// How an axle's differential holds its two sides together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub enum Slip {
+    /// Not at all.
+    Open,
+    /// By the speed between them: so many N·m for each rad/s, at most so many N·m.
+    Viscous { coupling: f32, limit: f32 },
+    /// By clutch plates: pressed by springs (`preload`, N·m) and by the torque going through
+    /// (`lock`, a share: the difference between the sides over their sum).
+    Plates { preload: f32, lock: f32 },
+    /// By helical gears that bind under torque, so that the slower side gets up to `bias` times the
+    /// faster one's: nothing with a wheel in the air.
+    Helical { bias: f32 },
+}
+
+/// How steeply plates and helical gears take hold as their sides start to turn apart (N·m for each
+/// rad/s): friction, so as steep as a step of the wheels bears.
+const TAKES_HOLD: f32 = 40.0;
+
+impl Slip {
+    pub fn fine(self) -> bool {
+        match self {
+            Slip::Open => true,
+            Slip::Viscous { coupling, limit } => {
+                (0.0..=1e4).contains(&coupling) && (0.0..=1e5).contains(&limit)
+            }
+            Slip::Plates { preload, lock } => {
+                (0.0..=1e4).contains(&preload) && (0.0..=1.0).contains(&lock)
+            }
+            Slip::Helical { bias } => (1.0..=10.0).contains(&bias),
+        }
+    }
+
+    /// What it's called, for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Slip::Open => "open",
+            Slip::Viscous { .. } => "viscous limited slip",
+            Slip::Plates { .. } => "clutch-type limited slip",
+            Slip::Helical { .. } => "helical limited slip",
+        }
+    }
+
+    pub fn figures(self) -> Differential {
+        // (What's moved from one side to the other is half the difference it makes.)
+        match self {
+            Slip::Open => Differential::OPEN,
+            Slip::Viscous { coupling, limit } => Differential {
+                coupling,
+                limit,
+                ..Differential::OPEN
+            },
+            Slip::Plates { preload, lock } => Differential {
+                coupling: TAKES_HOLD,
+                limit: preload / 2.0,
+                bite: lock / 2.0,
+                ..Differential::OPEN
+            },
+            Slip::Helical { bias } => Differential {
+                coupling: TAKES_HOLD,
+                bite: (bias - 1.0) / (bias + 1.0) / 2.0,
+                ..Differential::OPEN
+            },
+        }
+    }
 }
 
 impl Differential {
@@ -303,17 +465,23 @@ impl Differential {
         coupling: 0.0,
         limit: 0.0,
         preload: 0.0,
+        bite: 0.0,
     };
-    /// A limited-slip differential for the road.
+    /// The factory's limited-slip differentials, all of them viscous ones.
     pub const LIMITED_SLIP: Self = Self {
         coupling: 40.0,
         limit: 400.0,
         preload: 0.0,
+        bite: 0.0,
     };
 
-    /// Torque it moves from a side turning at `a` to the one turning at `b` (rad/s).
-    pub fn transfer(&self, a: f32, b: f32) -> f32 {
-        (self.coupling * (a - b)).clamp(-self.limit, self.limit)
+    /// Torque it moves from a side turning at `a` to the one turning at `b` (rad/s), with `drive`
+    /// (N·m) going through it.
+    pub fn transfer(&self, a: f32, b: f32, drive: f32) -> f32 {
+        let bitten = self.bite * drive.abs();
+        // (No less for a drive that's no number, in a simulation that blew up.)
+        let limit = self.limit + if bitten > 0.0 { bitten } else { 0.0 };
+        (self.coupling * (a - b)).clamp(-limit, limit)
     }
 
     /// Torque a centre coupling moves from the main axle, the one it's at (its wheels
@@ -350,8 +518,11 @@ pub struct EngineSetup {
     /// The parts the engine is built from, and the engine: its hardware, maps and ECU.
     pub parts: Parts,
     pub build: EngineBuild,
-    /// Most torque the clutch can pass while slipping (N·m), new.
+    /// Most torque the clutch can pass while slipping (N·m), new; the work of slipping it takes
+    /// until it's worn out (J for each N·m); and how hard it bites (`Facing::grabs`).
     pub clutch_torque: f32,
+    pub clutch_takes: f32,
+    pub clutch_grabs: f32,
     /// Most torque the gearbox takes for good (N·m at its input shaft).
     pub gearbox_torque: f32,
     /// Forward gear ratios from first, the reverse ratio, and the final drive.
@@ -391,6 +562,8 @@ impl Default for EngineSetup {
             parts: Parts::stock(),
             build: EngineBuild::default(),
             clutch_torque: 350.0,
+            clutch_takes: 500e3,
+            clutch_grabs: 1.0,
             gearbox_torque: 400.0,
             gears: vec![3.3, 2.1, 1.5, 1.17, 0.95, 0.8],
             reverse: 3.3,
@@ -1065,7 +1238,8 @@ impl Drivetrain {
             move |rpm: f32| state.torque(build, rpm) + starter_torque(cranking, rpm);
         let most = self.clutch_capacity(engine);
         if let Some(travel) = clutch {
-            let capacity = most * clutch_engagement(travel) * self.engaged;
+            let share = (clutch_engagement(travel) * engine.clutch_grabs).min(1.0);
+            let capacity = most * share * self.engaged;
             let drive = self.step_pedal(engine, engine_torque, capacity, ratio, wheel_rpm, dt);
             self.catch(cranking && !blown);
             self.wear(engine, &drive, ratio, wheel_rpm, wheel_omega, dt);
@@ -1109,8 +1283,8 @@ impl Drivetrain {
             // While shifting or in neutral it's open, and after a shift it closes
             // gradually. It passes up to that, as much as brings the engine to the
             // wheels' speed within the step (so either way, and never past it).
-            let bite =
-                ((self.rpm - engine.idle_rpm() - BITE_ABOVE_IDLE) / BITE_SPAN).clamp(0.0, 1.0);
+            let over = (self.rpm - engine.idle_rpm() - BITE_ABOVE_IDLE) / BITE_SPAN;
+            let bite = (over * engine.clutch_grabs).clamp(0.0, 1.0);
             let share = (bite * bite * (3.0 - 2.0 * bite)).max(self.feed);
             let capacity = if ratio == 0.0 {
                 0.0
@@ -1154,7 +1328,7 @@ impl Drivetrain {
             let input = drive.torque / ratio;
             let slip = (self.rpm - wheel_rpm).abs() / RPM;
             if !self.locked {
-                let life = CLUTCH_LIFE * engine.clutch_torque;
+                let life = engine.clutch_takes * engine.clutch_torque;
                 self.clutch_wear = (self.clutch_wear + input.abs() * slip * dt / life).min(1.0);
             }
             // A dog box's clutch pulling the engine down to the gear's speed under an
@@ -1338,6 +1512,68 @@ crate::snapshot::snapshot!(Drivetrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each kind of differential moves torque towards its slower side as it's made: an open one none,
+    /// a viscous one by the speed between them, plates by their springs and the torque going through,
+    /// helical gears by that alone.
+    #[test]
+    fn differentials_move_torque_as_theyre_made() {
+        let moved = |slip: Slip, apart: f32, drive: f32| {
+            let made = slip.figures();
+            let there = made.transfer(20.0 + apart, 20.0, drive);
+            assert_eq!(made.transfer(20.0, 20.0 + apart, drive), -there);
+            there
+        };
+        let viscous = Slip::Viscous {
+            coupling: 40.0,
+            limit: 400.0,
+        };
+        assert_eq!(viscous.figures(), Differential::LIMITED_SLIP);
+        assert_eq!(moved(Slip::Open, 30.0, 1000.0), 0.0);
+        assert_eq!(moved(viscous, 5.0, 1000.0), 200.0);
+        assert_eq!(moved(viscous, 30.0, 0.0), 400.0);
+        let plates = Slip::Plates {
+            preload: 100.0,
+            lock: 0.4,
+        };
+        assert_eq!(moved(plates, 30.0, 0.0), 50.0);
+        assert_eq!(moved(plates, 30.0, 1000.0), 250.0);
+        assert_eq!(moved(plates, 30.0, -1000.0), 250.0);
+        // 2.5 to 1: 714 N·m of 1000 on the slower side, 286 on the faster.
+        let helical = Slip::Helical { bias: 2.5 };
+        assert_eq!(moved(helical, 30.0, 0.0), 0.0);
+        let there = moved(helical, 30.0, 1000.0);
+        assert!(
+            ((500.0 + there) / (500.0 - there) - 2.5).abs() < 1e-3,
+            "{there}"
+        );
+    }
+
+    /// Ceramic pucks pass more with the pedal at the same place, and no more than all.
+    #[test]
+    fn a_puck_clutch_grabs() {
+        let organic = EngineSetup::default();
+        let puck = EngineSetup {
+            clutch_grabs: Facing::Puck.grabs(),
+            ..organic.clone()
+        };
+        let pulls = |engine: &EngineSetup, travel: f32| {
+            let mut drivetrain = Drivetrain::new(engine);
+            drivetrain.running = true;
+            drivetrain.rpm = 3000.0;
+            drivetrain.gear = 1;
+            drivetrain.last_gear = 1;
+            drivetrain.engaged = 1.0;
+            let drive = drivetrain.step(engine, 0.3, Some(travel), 0.0, true, 1.0 / 120.0);
+            drive.torque / engine.ratio(1)
+        };
+        let (soft, hard) = (pulls(&organic, 0.4), pulls(&puck, 0.4));
+        assert!(
+            soft > 10.0 && (hard - 2.0 * soft).abs() < 0.01 * hard,
+            "{soft} {hard}"
+        );
+        assert!((pulls(&puck, 0.1) - pulls(&organic, 0.1)).abs() < 0.01);
+    }
 
     #[test]
     fn the_linkage_opens_the_plate_progressively() {

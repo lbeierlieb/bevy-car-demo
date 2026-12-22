@@ -1,14 +1,14 @@
 RearSubframe(
     maker: "cars-roadster-v10",
-    name: "Rear subframe with a differential mount",
+    name: "Rear subframe with an axle drive mount",
     packed: (1.3, 0.7, 0.35),
-    mass: 34.0,
+    mass: 18.0,
     interfaces: ["merrow.rear-subframe"],
     data: (
         linkage: Wishbone,
         slots: {
-            RearDifferential: (),
-            RearDriveShafts: (mount: "merrow.rear-drive-shafts"),
+            RearAxleDrive: (mount: "merrow.axle-drive.rear"),
+            RearDriveShafts: (mount: "merrow.splines.rear"),
         },
     ),
 )

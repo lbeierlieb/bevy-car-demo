@@ -51,10 +51,9 @@ Trim(
         FrontSubframe: "aldine.front-subframe",
         EngineMounts: "aldine.engine-mounts.k-series",
         RearSubframe: "aldine.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.k-series-225",
         Gearbox: "gearbox.k-5-speed-long-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.open",
+        Differential: "differential.k-series.open",
         FrontDriveShafts: "aldine.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -69,5 +68,4 @@ Trim(
         InstrumentCluster: "cluster.standard.240-8000-6900",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 4.44),
 )

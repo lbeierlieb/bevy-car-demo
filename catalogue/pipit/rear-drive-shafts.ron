@@ -3,6 +3,9 @@ DriveShafts(
     name: "Rear drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["pipit.rear-drive-shafts"],
-    data: (torque: 1500.0),
+    data: (
+        torque: 1500.0, // N·m each takes for good
+        gearbox: "pipit.axle-drive.rear.splines",
+        hub: "pipit.splines.rear",
+    ),
 )

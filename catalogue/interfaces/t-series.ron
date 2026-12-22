@@ -3,6 +3,7 @@
     (name: "t-series air filter", is: Pattern),
     (name: "t-series cam phasers", is: Pattern),
     (name: "t-series camshafts", is: Pattern),
+    (name: "t-series clutch", is: Pattern),
     (name: "t-series connecting rods, 89.7 mm stroke", is: Pattern),
     (name: "t-series connecting rods, 97.6 mm stroke", is: Pattern),
     (name: "t-series crankshaft, 89.7 mm stroke", is: Pattern),

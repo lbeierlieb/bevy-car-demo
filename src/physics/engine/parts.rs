@@ -55,6 +55,20 @@ pub struct Part {
     pub effects: Vec<Effect>,
 }
 
+impl Part {
+    /// What it sets `field` to, if it does.
+    pub fn sets(&self, field: Field) -> Option<f32> {
+        self.effects.iter().find_map(|effect| match effect {
+            Effect::Change {
+                field: of,
+                change: Change::To(value),
+                ..
+            } if *of == field => Some(*value),
+            _ => None,
+        })
+    }
+}
+
 /// What a part does to an engine's hardware.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {

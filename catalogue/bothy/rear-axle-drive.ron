@@ -1,0 +1,18 @@
+// The ring gear and the pinion, and the differential in it. Geared as the gearbox's own final
+// drive, or the axles would fight each other.
+AxleDrive(
+    maker: "cars-everyday",
+    name: "Rear axle drive",
+    packed: (0.4, 0.35, 0.3),
+    mass: 16.0, // without its differential
+    interfaces: ["bothy.axle-drive.rear"],
+    data: (
+        prop_shaft: "bothy.prop-shaft",
+        drive_shafts: "bothy.axle-drive.rear.splines",
+        differential: (goes: "bothy.differential.rear", stock: "bothy.differential.rear.open"),
+    ),
+    // The final drive.
+    variants: [
+        (size: 4.76),
+    ],
+)

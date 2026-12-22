@@ -3,6 +3,7 @@
     (name: "b-series air filter", is: Pattern),
     (name: "b-series cam phasers", is: Pattern),
     (name: "b-series camshafts", is: Pattern),
+    (name: "b-series clutch", is: Pattern),
     (name: "b-series connecting rods, 77.4 mm stroke", is: Pattern),
     (name: "b-series connecting rods, 83.6 mm stroke", is: Pattern),
     (name: "b-series connecting rods, 89.0 mm stroke", is: Pattern),

@@ -31,6 +31,7 @@ use crate::items::{Does, Item, Kind, OVERSIZES, Size, drivetrain_misfit};
 use crate::menu::kit;
 use crate::net::Connection;
 use crate::owned::name;
+use crate::physics::drivetrain::Coupler;
 use crate::physics::engine::hardware::{Collector, Made};
 use crate::physics::springs::Spring;
 use crate::shops::{Shop, ShopKind};
@@ -79,8 +80,6 @@ pub struct Fitter {
     tire: (usize, TireSize),
     /// A loose wheel's rim, among the rims brought (trunk first, then what's held).
     brought_rim: usize,
-    /// The final drive's ratio as set here (asked for as it's moved).
-    ratio: Option<f32>,
     /// The oversize a block is to be bored to.
     bore: usize,
     /// A new part's slots where it and the part it replaces both have something: each
@@ -117,7 +116,6 @@ impl Default for Fitter {
             rim: (0, 0),
             tire: (0, tire),
             brought_rim: 0,
-            ratio: None,
             bore: 1,
             keep: Vec::new(),
             place: 0,
@@ -440,7 +438,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
     let mut go = None;
     match &screen {
         Screen::Slot(path) if path.is_empty() => car_screen(ui, fitter, &bench, &mut ask, &mut go),
-        Screen::Slot(path) => slot_screen(ui, fitter, &bench, path, &mut ask, &mut asks, &mut go),
+        Screen::Slot(path) => slot_screen(ui, &bench, path, &mut ask, &mut asks, &mut go),
         Screen::Parts => parts_screen(ui, fitter, &bench, &mut go),
         Screen::Ware(ware, from) => ware_screen(ui, fitter, &bench, ware, from.as_ref(), &mut asks),
         Screen::NewWheel(path) => new_wheel_screen(ui, fitter, &bench, path, &mut ask),
@@ -480,7 +478,6 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
     fitter.paint = car.paint.unwrap_or(0);
     fitter.variant = 0;
     fitter.brought_rim = 0;
-    fitter.ratio = None;
     fitter.keep.clear();
     fitter.dest = None;
     match screen {
@@ -567,8 +564,9 @@ fn path_to(item: &Item, target: &Item, path: &mut Path) -> bool {
 struct Lacks<'a> {
     /// The engine, if there's one (marks what it needs inside it).
     block: Option<&'a Item>,
-    /// The gearbox that doesn't bolt to the engine, and why.
-    misbolt: Option<(&'a Item, String)>,
+    /// The gearbox that doesn't bolt to the engine, the clutch and the shafts that don't go on it,
+    /// and why.
+    misbolts: Vec<(&'a Item, String)>,
     /// Whether the engine turns any wheels.
     driven: bool,
 }
@@ -576,11 +574,17 @@ struct Lacks<'a> {
 impl<'a> Lacks<'a> {
     fn of(catalogue: &'a Catalogue, car: &'a Item) -> Self {
         let holder = crate::items::powertrain(catalogue, car);
-        let misbolt = drivetrain_misfit(catalogue, car)
-            .and_then(|why| Some((holder.find(catalogue, Kind::Gearbox)?, why)));
+        let gearbox = drivetrain_misfit(catalogue, car).map(|why| (Kind::Gearbox, why));
+        let clutch = crate::items::clutch_misfit(catalogue, car).map(|why| (Kind::Clutch, why));
+        let shafts = crate::items::shafts(catalogue, car).into_iter();
+        let shafts = shafts.zip(crate::items::shaft_misfits(catalogue, car));
+        let misbolts = (gearbox.or(clutch).into_iter())
+            .filter_map(|(kind, why)| Some((holder.find(catalogue, kind)?, why)))
+            .chain(shafts.filter_map(|(shaft, why)| shaft.zip(why)))
+            .collect();
         Self {
             block: car.find(catalogue, Kind::LongBlock),
-            misbolt,
+            misbolts,
             driven: crate::items::driveline(catalogue, car).driven,
         }
     }
@@ -596,12 +600,13 @@ impl<'a> Lacks<'a> {
     ) -> Option<(String, kit::Tone)> {
         use kit::Tone::{Alarm, Caution};
         if let Some(item) = item {
-            return match &self.misbolt {
-                Some((gearbox, why)) if std::ptr::eq(item, *gearbox) => {
-                    Some((format!("{why} Nothing drives the wheels."), Alarm))
-                }
-                _ => None,
+            let odd = |(part, _): &&(&Item, String)| std::ptr::eq(item, *part);
+            let (_, why) = self.misbolts.iter().find(odd)?;
+            let undriven = match self.driven {
+                true => "",
+                false => ". Nothing drives the wheels",
             };
+            return Some((format!("{why}{undriven}"), Alarm));
         }
         let kind = slot.kind;
         let says = |why: &str, tone| Some((why.to_string(), tone));
@@ -618,7 +623,7 @@ impl<'a> Lacks<'a> {
             }
             Kind::Gearbox
             | Kind::Clutch
-            | Kind::FinalDrive
+            | Kind::AxleDrive
             | Kind::Differential
             | Kind::DriveShafts
             | Kind::PropShaft
@@ -958,7 +963,6 @@ fn car_screen(
 /// parts brought.
 fn slot_screen(
     ui: &mut egui::Ui,
-    fitter: &mut Fitter,
     bench: &Bench,
     path: &Path,
     ask: &mut Option<Work>,
@@ -1076,23 +1080,6 @@ fn slot_screen(
             if kit::submenu_with(ui, &sub.name, &on).clicked() {
                 *go = Some(Screen::Slot(deeper));
             }
-        }
-        if let (Some(knob), Some(&now)) = (item.def(catalogue).knobs.first(), item.knobs.first())
-            && kind == Kind::FinalDrive
-        {
-            let ratio = fitter.ratio.get_or_insert(now);
-            let range = knob.low.max(2.5)..=knob.high.min(5.5);
-            if kit::slider(ui, "Ratio", ratio, range, 0.05, |v| format!("{v:.2}:1")).changed() {
-                *ask = Some(Work::Knob {
-                    at: path.clone(),
-                    knob: 0,
-                    value: *ratio,
-                });
-            }
-            kit::note(
-                ui,
-                "A shorter final drive (a higher number) pulls harder and tops out sooner.",
-            );
         }
     }
     if mounts.len() > 1 {
@@ -1324,10 +1311,12 @@ fn size_name(bench: &Bench, def: usize, variant: usize) -> String {
         return bore_name(variant);
     }
     match catalogue.defs[def].does {
-        Does::Rim(_) | Does::Tire(_) | Does::Spring { .. } | Does::Damper(_) => {
-            (catalogue.defs[def].variants.get(variant))
-                .map_or_else(String::new, |variant| variant.name.clone())
-        }
+        Does::Rim(_)
+        | Does::Tire(_)
+        | Does::Spring { .. }
+        | Does::Damper(_)
+        | Does::AxleDrive(_) => (catalogue.defs[def].variants.get(variant))
+            .map_or_else(String::new, |variant| variant.name.clone()),
         Does::AntiRollBar { rate, run, .. } => {
             match (catalogue.defs[def].variants.get(variant)).map(|made| made.size) {
                 Some(Size::Bar(diameter)) => RollBar {
@@ -1476,25 +1465,30 @@ fn ware_screen(
             );
             match made.does {
                 Does::Gearbox(g) => {
-                    let gearbox = &catalogue.gearboxes[g];
-                    let gears: Vec<String> =
-                        gearbox.gears.iter().map(|r| format!("{r:.2}")).collect();
-                    kit::info(ui, "Gears", &gears.join(" "));
-                    kit::info(ui, "Bellhousing", &gearbox.bellhousing);
-                    kit::info(ui, "Takes", &format!("{:.0} N·m", gearbox.torque));
-                    if gearbox.transfer {
+                    facts_of(ui, bench, d, 0);
+                    if catalogue.gearboxes[g].transfer() {
                         kit::note(
                             ui,
                             "It has a transfer output for a prop shaft to the rear axle.",
                         );
                     }
                 }
-                Does::DriveShafts { torque } => {
-                    kit::info(ui, "Takes", &format!("{torque:.0} N·m each"));
+                Does::AxleDrive(_) => {
+                    facts_of(ui, bench, d, fitter.variant);
+                    kit::note(
+                        ui,
+                        "A shorter final drive (a higher number) pulls harder and tops out sooner.",
+                    );
                 }
-                Does::PropShaft { torque } => {
-                    kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
-                }
+                Does::Clutch(_)
+                | Does::Differential(_)
+                | Does::Centre { .. }
+                | Does::DriveShafts(_)
+                | Does::PropShaft(_)
+                | Does::EnginePart {
+                    slot: crate::catalogue::FLYWHEEL,
+                    ..
+                } => facts_of(ui, bench, d, 0),
                 Does::Hub(hub) => hub_rows(ui, bench, d, &hub, path),
                 Does::Tire(_) => tire_rows(ui, bench, d, fitter.variant, path),
                 Does::Caliper(_) | Does::Disc(_) => {
@@ -1809,8 +1803,18 @@ fn ware_screen(
         with_fitted(catalogue, &car, path, part.clone(), bench.shop.kind, &keep)
     };
     kit::scoped(ui, "bolting", |ui| {
-        bolting_rows(ui, bench, path, after);
+        bolting_rows(ui, bench, path, after.as_ref());
     });
+    // What has to change with it for the car to drive.
+    if let Some(after) = after.as_ref().filter(|_| !loose(path)) {
+        let (more, names) = crate::fitting::drive_set(catalogue, bench.shop, after);
+        if !more.is_empty() {
+            let label = format!("Fit it with a new {}", names.join(" and "));
+            if kit::button_with(ui, &label, &place.label).clicked() {
+                *asks = Some(works.iter().cloned().chain(more).collect());
+            }
+        }
+    }
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
         *asks = Some(works);
     }
@@ -2324,7 +2328,7 @@ fn group(kind: Kind) -> &'static str {
         | Kind::TopMounts => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
-        | Kind::FinalDrive
+        | Kind::AxleDrive
         | Kind::Differential
         | Kind::RearSubframe
         | Kind::PropShaft
@@ -2486,8 +2490,21 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
                 gearbox.torque
             )
         }
-        Does::DriveShafts { torque } => format!("Take {torque:.0} N·m each"),
-        Does::PropShaft { torque } => format!("Takes {torque:.0} N·m"),
+        Does::DriveShafts(ref shafts) => format!("Take {:.0} N·m each", shafts.torque),
+        Does::PropShaft(ref shaft) => format!("Takes {:.0} N·m", shaft.torque),
+        Does::Clutch(k) => {
+            let clutch = catalogue.clutches.get(k)?;
+            match clutch.does {
+                Coupler::Plates { torque, facing, .. } => {
+                    format!("Passes {torque:.0} N·m, {}", facing.name())
+                }
+                Coupler::Converter { lockup, .. } if lockup > 0.0 => {
+                    format!("Its lock-up clutch holds {lockup:.0} N·m")
+                }
+                Coupler::Converter { .. } => "No lock-up clutch".into(),
+                Coupler::Packs { torque, .. } => format!("Passes {torque:.0} N·m"),
+            }
+        }
         Does::Knuckle(Some(steers)) => format!(
             "{:.0}° of steering lock, {:.0} % Ackermann",
             steers.lock.to_degrees(),
@@ -2799,17 +2816,27 @@ fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: &Supply) ->
 }
 
 /// Whether the gearbox still bolts to the engine with the new part at `path` fitted
-/// (`after`, keeping the old one's as asked; `items::drivetrain_misfit`): if not, says why.
+/// (`after`, keeping the old one's as asked; `items::drivetrain_misfit`), and the clutch and the
+/// shafts go on it: if not, says why.
 /// Fitting it stays possible: a gearbox that doesn't bolt only keeps the car from driving,
 /// so a swap goes a part at a time.
-fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after: Option<Item>) {
-    if loose(path) {
-        return;
-    }
-    let Some(why) = after.and_then(|after| drivetrain_misfit(bench.catalogue, &after)) else {
+fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after: Option<&Item>) {
+    let Some(after) = after.filter(|_| !loose(path)) else {
         return;
     };
-    kit::warning(ui, &format!("{why} Fitted, nothing drives the wheels."));
+    // (What's new: what didn't go together before is marked in the tree.)
+    let odd = |car: &Item| {
+        let catalogue = bench.catalogue;
+        let shafts = crate::items::shaft_misfits(catalogue, car);
+        (drivetrain_misfit(catalogue, car).or_else(|| crate::items::clutch_misfit(catalogue, car)))
+            .into_iter()
+            .chain(shafts.into_iter().flatten())
+            .collect::<Vec<_>>()
+    };
+    let before = odd(bench.worn);
+    for why in odd(after).iter().filter(|why| !before.contains(why)) {
+        kit::warning(ui, &format!("{why}. Fitted, it turns nothing."));
+    }
 }
 
 /// Whether `steers` turn the wheels further than `chassis`' own knuckles do.

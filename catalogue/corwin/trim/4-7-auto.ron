@@ -48,11 +48,11 @@ Trim(
         FrontSubframe: "corwin.front-subframe",
         EngineMounts: "corwin.engine-mounts.f-series",
         RearSubframe: "corwin.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "torque-converter.f-series",
         Gearbox: "gearbox.3-speed-automatic-inline-f-pattern",
-        FinalDrive: "final-drive",
         PropShaft: "corwin.prop-shaft",
-        RearDifferential: "differential.limited-slip",
+        RearAxleDrive: ("corwin.rear-axle-drive", "2.80:1"),
+        RearDifferential: "corwin.differential.rear.viscous",
         RearDriveShafts: "corwin.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -67,5 +67,4 @@ Trim(
         InstrumentCluster: "cluster.chrome-twin.220-7000-5800",
         Horn: "horn.classic",
     },
-    settings: (final_drive: 2.8),
 )

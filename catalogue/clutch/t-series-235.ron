@@ -1,0 +1,18 @@
+// The Pipit 1.6 R4's, made for the turbo's torque.
+Clutch(
+    maker: "driveline",
+    name: "T-series clutch, 235 mm",
+    packed: (0.3, 0.3, 0.08),
+    mass: 6.0,
+    interfaces: ["t-series clutch"],
+    data: (
+        splines: "23-spline 24 mm input shaft",
+        diameter: 235.0, // mm
+        does: Plates(
+            torque: 400.0, // N·m
+            facing: Organic,
+            plates: 1,
+            takes: 500.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

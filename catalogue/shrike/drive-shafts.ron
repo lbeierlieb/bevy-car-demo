@@ -2,7 +2,10 @@ DriveShafts(
     maker: "driveline",
     name: "Front drive shafts",
     packed: (0.8, 0.3, 0.15),
-    mass: 12.0,
-    interfaces: ["shrike.drive-shafts"],
-    data: (torque: 5800.0),
+    mass: 8.0,
+    data: (
+        torque: 5800.0, // N·m each takes for good
+        gearbox: "shrike.axle-drive.front.splines",
+        hub: "shrike.splines.front",
+    ),
 )

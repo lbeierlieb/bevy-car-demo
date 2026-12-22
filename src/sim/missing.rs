@@ -77,14 +77,17 @@ fn a_car_without_an_engine_rolls_and_never_starts() {
     );
     let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
     assert!(!line.driven);
-    // The engine and its transverse gearbox weigh nothing now.
+    // The engine and its transverse gearbox, with its differential, weigh nothing now.
+    let catalogue = builtin();
+    let differential = stock.car.find(&catalogue, Kind::Differential).unwrap();
     let setup = spec.setup();
     let gone = stock
         .engine
         .parts
         .family()
         .built_mass(&stock.engine.build.hardware)
-        + stock.build.gearbox().mass;
+        + stock.build.gearbox().mass
+        + differential.def(&catalogue).mass;
     let lighter = stock.sprung_mass - setup.sprung_mass;
     assert!((lighter - gone).abs() < 0.01, "{lighter} {gone}");
     // Pushed, it rolls on; the starter turns nothing, and nothing's heard of an engine.

@@ -1,8 +1,0 @@
-// Any gearbox's; its ratio is set as it's fitted.
-FinalDrive(
-    maker: "driveline",
-    name: "Final drive",
-    packed: (0.25, 0.25, 0.1),
-    mass: 3.0,
-    data: (ratio: (low: 2.0, high: 6.0, default: 4.4)),
-)

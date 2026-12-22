@@ -1,15 +1,15 @@
 // A live axle on leaf springs (user's decision).
 RearSubframe(
     maker: "cars-muscle",
-    name: "Rear subframe with a differential mount",
+    name: "Rear subframe with an axle drive mount",
     packed: (1.3, 0.7, 0.35),
-    mass: 34.0,
+    mass: 18.0,
     interfaces: ["corwin.rear-subframe"],
     data: (
         linkage: LiveAxle,
         slots: {
-            RearDifferential: (),
-            RearDriveShafts: (mount: "corwin.rear-drive-shafts"),
+            RearAxleDrive: (mount: "corwin.axle-drive.rear"),
+            RearDriveShafts: (mount: "corwin.splines.rear"),
         },
     ),
 )

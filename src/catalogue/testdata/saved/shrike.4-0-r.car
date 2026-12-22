@@ -1,5 +1,5 @@
 # car-sim car
-version 11
+version 12
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -59,8 +59,7 @@ part	1	Damper, rear right	shrike.damper.rear-sport	-	4.0 R
 part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	28 mm
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	16 mm
 part	1	Gearbox	gearbox.s-7-speed-dual-clutch-close-ratio-transaxle	-	0
-part	2	Final drive	final-drive	-	0	Ratio=4.7
-part	2	Differential	differential.limited-slip	-	0
+part	2	Differential	differential.s-series.viscous	-	0
 part	1	Front subframe	shrike.front-subframe.wide	-	0
 part	2	Engine mounts	shrike.engine-mounts.s-series	-	0
 part	3	Engine	s-series.block.s40	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
@@ -81,7 +80,7 @@ part	5	Exhaust manifold	s-series.exhaust-manifold.long-tube	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
 part	4	Flywheel	s-series.flywheel.s40	-	0
-part	5	Clutch	clutch.stock	-	0
+part	5	Clutch	clutch-pack.s-series-600	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	shrike.rear-subframe.wide	-	0

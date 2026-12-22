@@ -3,18 +3,21 @@ Gearbox(
     maker: "gearboxes-manual",
     name: "K 5-speed AWD (transverse)",
     packed: (0.6, 0.45, 0.4),
-    mass: 52.0,
+    mass: 46.0, // without its differential
     data: (
         kind: Transverse,
         bellhousing: "K-series",
-        transfer: true,
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "24-spline 26 mm input shaft", room: 230.0),
         gears: [3.53, 2.04, 1.39, 1.03, 0.78],
         reverse: 3.58,
-        clutch_torque: 290.0,
+        final_drive: 4.76,
         torque: 290.0,
         shift_time: 0.26,
         engage_time: 0.16,
-        differential: "differential.open",
-        centre: "centre.reactive",
+        drive_shafts: "K-series drive shaft splines",
+        differential: (goes: "K-series differential", stock: "differential.k-series.open"),
+        prop_shaft: "K-series transfer flange",
+        centre: (goes: "K-series centre coupling", stock: "centre.k-series"),
     ),
 )

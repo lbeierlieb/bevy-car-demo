@@ -3,6 +3,7 @@
     (name: "h-series air filter", is: Pattern),
     (name: "h-series cam phasers", is: Pattern),
     (name: "h-series camshafts", is: Pattern),
+    (name: "h-series clutch", is: Pattern),
     (name: "h-series connecting rods, 92.7 mm stroke", is: Pattern),
     (name: "h-series crankshaft, 92.7 mm stroke", is: Pattern),
     (name: "h-series engine", is: Pattern),

@@ -1,0 +1,18 @@
+// The Tessel 2.0's.
+Clutch(
+    maker: "driveline",
+    name: "K-series clutch, 212 mm",
+    packed: (0.3, 0.3, 0.08),
+    mass: 4.8,
+    interfaces: ["k-series clutch"],
+    data: (
+        splines: "24-spline 26 mm input shaft",
+        diameter: 212.0, // mm
+        does: Plates(
+            torque: 250.0, // N·m
+            facing: Organic,
+            plates: 1,
+            takes: 500.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

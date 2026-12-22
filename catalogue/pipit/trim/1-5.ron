@@ -50,10 +50,9 @@ Trim(
         FrontSubframe: "pipit.front-subframe",
         EngineMounts: "pipit.engine-mounts.t-series",
         RearSubframe: "pipit.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.t-series-200",
         Gearbox: "gearbox.t-6-speed-transverse",
-        FinalDrive: "final-drive",
-        Differential: "differential.open",
+        Differential: "differential.t-series.open",
         FrontDriveShafts: "pipit.drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -68,5 +67,4 @@ Trim(
         InstrumentCluster: "cluster.standard.220-8000-6800",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 3.9),
 )

@@ -1,0 +1,16 @@
+// The Shrike 3.6's, made for the turbo's torque. Two packs in oil, one for the odd gears and one for the even.
+Clutch(
+    maker: "gearboxes-automatic",
+    name: "S-series dual wet clutch, 750 N·m",
+    packed: (0.3, 0.3, 0.15),
+    mass: 11.0,
+    interfaces: ["s-series clutch"],
+    data: (
+        splines: "S-series dual-clutch input shafts",
+        diameter: 228.0, // mm
+        does: Packs(
+            torque: 750.0, // N·m
+            takes: 500.0, // kJ for each N·m, until they're worn out
+        ),
+    ),
+)

@@ -1,15 +1,15 @@
 // The AWD's: the plain one's pickup points, with a mount for a differential.
 RearSubframe(
     maker: "cars-everyday",
-    name: "Rear subframe with a differential mount",
+    name: "Rear subframe with an axle drive mount",
     packed: (1.3, 0.7, 0.35),
-    mass: 34.0,
+    mass: 18.0,
     interfaces: ["bothy.rear-subframe"],
     data: (
         linkage: Arm,
         slots: {
-            RearDifferential: (),
-            RearDriveShafts: (mount: "bothy.rear-drive-shafts"),
+            RearAxleDrive: (mount: "bothy.axle-drive.rear"),
+            RearDriveShafts: (mount: "bothy.splines.rear"),
         },
     ),
 )

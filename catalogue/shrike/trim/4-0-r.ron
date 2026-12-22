@@ -58,10 +58,9 @@ Trim(
         FrontSubframe: "shrike.front-subframe.wide",
         EngineMounts: "shrike.engine-mounts.s-series",
         RearSubframe: "shrike.rear-subframe.wide",
-        Clutch: "clutch.stock",
+        Clutch: "clutch-pack.s-series-600",
         Gearbox: "gearbox.s-7-speed-dual-clutch-close-ratio-transaxle",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
+        Differential: "differential.s-series.viscous",
         RearDriveShafts: "shrike.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.big-bore",
@@ -77,5 +76,5 @@ Trim(
         Horn: "horn.dual",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
-    settings: (final_drive: 4.7, camber: (-2.0, -2.8)),
+    settings: (camber: (-2.0, -2.8)),
 )

@@ -50,11 +50,11 @@ Trim(
         FrontSubframe: "merrow.front-subframe",
         EngineMounts: "merrow.engine-mounts.r-series",
         RearSubframe: "merrow.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.r-series",
         Gearbox: "gearbox.6-speed-heavy-duty-inline",
-        FinalDrive: "final-drive",
         PropShaft: "merrow.prop-shaft",
-        RearDifferential: "differential.limited-slip",
+        RearAxleDrive: ("merrow.rear-axle-drive", "3.07:1"),
+        RearDifferential: "merrow.differential.rear.viscous",
         RearDriveShafts: "merrow.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -69,5 +69,4 @@ Trim(
         InstrumentCluster: "cluster.standard.300-7000-6000",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 3.07),
 )

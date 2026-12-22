@@ -6,6 +6,6 @@ RearSubframe(
     interfaces: ["skerry.rear-subframe"],
     data: (
         linkage: Wishbone,
-        slots: {RearDriveShafts: (mount: "skerry.rear-drive-shafts")},
+        slots: {RearDriveShafts: (mount: "skerry.splines.rear")},
     ),
 )

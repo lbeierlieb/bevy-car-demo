@@ -1,0 +1,17 @@
+// The ring gear and the pinion, and the differential in it.
+AxleDrive(
+    maker: "cars-roadster-v10",
+    name: "Rear axle drive",
+    packed: (0.4, 0.35, 0.3),
+    mass: 16.0, // without its differential
+    interfaces: ["merrow.axle-drive.rear"],
+    data: (
+        prop_shaft: "merrow.prop-shaft",
+        drive_shafts: "merrow.axle-drive.rear.splines",
+        differential: (goes: "merrow.differential.rear", stock: "merrow.differential.rear.viscous"),
+    ),
+    // The final drive.
+    variants: [
+        (size: 3.07),
+    ],
+)

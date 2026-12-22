@@ -1,5 +1,5 @@
 # car-sim car
-version 11
+version 12
 fuel 21.5 95
 part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
@@ -53,8 +53,7 @@ part	1	Damper, rear right	skerry.damper.rear-coilover	-	2.0S	Perch=0
 part	1	Front anti-roll bar	skerry.anti-roll-bar.front	-	18 mm
 part	1	Rear anti-roll bar	skerry.anti-roll-bar.rear	-	14 mm
 part	1	Gearbox	gearbox.k-6-speed-dog-transaxle	-	0
-part	2	Final drive	final-drive	-	0	Ratio=3.6
-part	2	Differential	differential.limited-slip	-	0
+part	2	Differential	differential.k-series-transaxle.viscous	-	0
 part	1	Front subframe	skerry.front-subframe	-	0
 part	2	Engine mounts	skerry.engine-mounts.k-series	-	0
 part	3	Engine	k-series.block.k20s	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
@@ -75,7 +74,7 @@ part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-2-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
 part	4	Flywheel	k-series.flywheel.k20r	-	0
-part	5	Clutch	clutch.stock	-	0
+part	5	Clutch	clutch.k-series-triple-plate	-	0
 part	4	Supercharger	supercharger.centrifugal	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	skerry.rear-subframe	-	0

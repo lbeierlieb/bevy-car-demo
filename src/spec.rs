@@ -114,8 +114,7 @@ impl Wire for CarSpec {
                 && (build.dampers[axle].iter().flatten())
                     .all(|click| within(*click, &build.click_range(axle)))
         }) && within(build.caster, &build.caster_range())
-            && within(build.brake_balance.unwrap_or(0.0), &BRAKE_BALANCES)
-            && within(build.final_drive, &(2.0..=6.0));
+            && within(build.brake_balance.unwrap_or(0.0), &BRAKE_BALANCES);
         // A locked ECU runs its own maps; any other a tune for the engine's cylinders. An
         // engine that can't run keeps whatever tune it had (`fitting::Bench::finish`).
         let def = parts.ecu_def();

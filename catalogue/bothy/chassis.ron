@@ -104,8 +104,7 @@ Chassis(
         drive: (
             tunnel: Factory,
             gearbox: "gearbox.k-5-speed-short-transverse",
-            clutch: "clutch.stock",
-            final_drive: 4.76,
+            clutch: "clutch.k-series-225",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
@@ -164,7 +163,7 @@ Chassis(
             // The subframes and the drive.
             FrontSubframe: (mount: "bothy.front-subframe"),
             RearSubframe: (mount: "bothy.rear-subframe"),
-            FrontDriveShafts: (mount: "bothy.drive-shafts"),
+            FrontDriveShafts: (mount: "bothy.splines.front"),
             PropShaft: (mount: "bothy.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "bothy.flares.rear"),

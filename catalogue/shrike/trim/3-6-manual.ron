@@ -49,10 +49,9 @@ Trim(
         FrontSubframe: "shrike.front-subframe",
         EngineMounts: "shrike.engine-mounts.s-series",
         RearSubframe: "shrike.rear-subframe",
-        Clutch: "clutch.stock",
+        Clutch: "clutch.s-series",
         Gearbox: "gearbox.s-6-speed-transaxle",
-        FinalDrive: "final-drive",
-        Differential: "differential.limited-slip",
+        Differential: "differential.s-series.viscous",
         RearDriveShafts: "shrike.rear-drive-shafts",
         // The engine's parts that stay with the car.
         ExhaustPipe: "exhaust-pipe.stock",
@@ -67,5 +66,4 @@ Trim(
         InstrumentCluster: "cluster.sport-centre.300-9000-7500",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 3.44),
 )

@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use crate::chassis::{Chassis, Gearbox};
+use crate::physics::drivetrain::Coupler;
 use crate::physics::engine::families::Family;
 use crate::physics::engine::parts::Slot;
 use crate::physics::tire::Compound;
@@ -68,6 +69,8 @@ pub use {
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
 pub const INTERCOOLER: usize = 12;
 pub const RADIATOR: usize = 16;
+/// Its slot for the flywheel, which the clutch is on.
+pub const FLYWHEEL: usize = 17;
 /// The built-in catalogue's slots for the exhaust after the manifold (the catalyst, the
 /// silencer and the pipe): the car's, like the radiator, so they don't make its engine
 /// a modified one (`Parts::is_factory`).
@@ -139,13 +142,16 @@ pub struct EcuDef {
     pub tune: Option<crate::physics::engine::ecu::Ecu>,
 }
 
-/// A clutch: how much more torque than the gearbox's own one it passes.
+/// A clutch, a torque converter or a dual clutch, for an engine's flywheel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clutch {
-    /// Its part's (`clutch.stock`).
+    /// Its part's (`clutch.b-series`).
     pub id: String,
     pub name: String,
-    pub torque: f32,
+    /// The gearbox input shaft it goes on (`Gearbox::splines`), and how wide it is (mm).
+    pub splines: String,
+    pub diameter: f32,
+    pub does: Coupler,
 }
 
 #[derive(Clone, Debug, PartialEq)]

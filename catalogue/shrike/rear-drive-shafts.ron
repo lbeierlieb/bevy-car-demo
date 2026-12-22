@@ -3,6 +3,9 @@ DriveShafts(
     name: "Rear drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["shrike.rear-drive-shafts"],
-    data: (torque: 7600.0),
+    data: (
+        torque: 7600.0, // N·m each takes for good
+        gearbox: "S-series drive shaft splines",
+        hub: "shrike.splines.rear",
+    ),
 )

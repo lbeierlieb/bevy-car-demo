@@ -1157,18 +1157,16 @@ mod tests {
     /// workshop's every part a workshop fits that a stock car has and the factory engines;
     /// a tuning shop's every other part a workshop fits (sensors, gauges, gadgets), and the
     /// stock ones its work takes (engines and mounts for swaps, exhaust manifolds, the
-    /// engine's and exhaust's bolt-ons, anti-roll bars, the limited slip, the K's
+    /// engine's and exhaust's bolt-ons, anti-roll bars, the limited slips, the K's
     /// close-ratio gearbox); an engine shop's long blocks, heads and what's inside them; a
     /// chassis shop's what's welded in. A shop may sell less
     /// than its category (each sells a pick), but a part added to the catalogue goes into
     /// a shop of each of its kinds.
     #[test]
     fn gerach_sells_every_category_whole() {
-        use crate::items::{Item, Kind, PartDef, Trades};
-        const TUNING_STOCK: &[&str] = &[
-            "differential.limited-slip",
-            "gearbox.k-6-speed-close-ratio-transverse",
-        ];
+        use crate::items::{Does, Item, Kind, PartDef, Trades};
+        use crate::physics::drivetrain::Slip;
+        const TUNING_STOCK: &[&str] = &["gearbox.k-6-speed-close-ratio-transverse"];
         let catalogue = crate::catalogue::builtin();
         fn walk(catalogue: &crate::catalogue::Catalogue, item: &Item, ids: &mut Vec<String>) {
             ids.push(catalogue.defs[item.def].id.clone());
@@ -1191,6 +1189,7 @@ mod tests {
                 def.kind,
                 Kind::EngineMounts | Kind::Manifold | Kind::Turbo | Kind::AntiRollBar
             ) || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::ENGINE)
+                || matches!(def.does, Does::Differential(slip) if slip != Slip::Open)
                 || TUNING_STOCK.contains(&def.id.as_str())
         };
         // Whether a shop of `kind` is to sell `def` (None: it sells no parts).

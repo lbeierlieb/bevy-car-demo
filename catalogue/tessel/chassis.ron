@@ -105,8 +105,7 @@ Chassis(
         drive: (
             tunnel: Kit,
             gearbox: "gearbox.k-5-speed-transverse",
-            clutch: "clutch.stock",
-            final_drive: 4.29,
+            clutch: "clutch.k-series-212",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
@@ -164,7 +163,7 @@ Chassis(
             // The subframes and the drive.
             FrontSubframe: (mount: "tessel.front-subframe"),
             RearSubframe: (mount: "tessel.rear-subframe"),
-            FrontDriveShafts: (mount: "tessel.drive-shafts"),
+            FrontDriveShafts: (mount: "tessel.splines.front"),
             PropShaft: (mount: "tessel.prop-shaft"),
             // Welded in or on.
             FloorTunnel: (mount: "tessel.tunnel"),

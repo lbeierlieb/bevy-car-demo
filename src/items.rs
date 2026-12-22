@@ -1,8 +1,7 @@
 //! Cars as parts: every part there is has a definition in the catalogue (`PartDef`, with
 //! a stable string id), and a car is a tree of `Item`s, owned pieces of those definitions:
 //! the chassis with a part in each of its slots, some parts with slots of their own (an
-//! engine has a long block and bolt-ons, a wheel a rim and a tire, a gearbox a final drive
-//! and a differential). A stock car is a `Trim`: such a tree as the factory builds it.
+//! engine has a long block and bolt-ons, a wheel a rim and a tire, a gearbox a differential). A stock car is a `Trim`: such a tree as the factory builds it.
 //!
 //! The simulation still builds a car from a `CarBuild` and the engine's `Parts`:
 //! `Item::resolve` works those out of a car's tree, and `assemble` puts a `CarBuild` and
@@ -10,15 +9,15 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, Clutch};
 use crate::chassis::{
-    BRAKE_BALANCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar,
+    BRAKE_BALANCES, CarBuild, EngineBay, Gearbox, GearboxKind, Misfit, PRESSURES, RollBar, Shifts,
 };
 use crate::physics::brakes::{Caliper, Disc, Pads};
-use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
+use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
-use crate::physics::springs;
+use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
@@ -230,8 +229,13 @@ pub enum Kind {
     Damper,
     AntiRollBar,
     Gearbox,
-    FinalDrive,
+    /// The ring gear and the pinion in a housing of their own, at an axle whose gearbox is
+    /// elsewhere, with a slot for the differential.
+    AxleDrive,
+    /// In a gearbox (a transverse one, a transaxle) or an axle drive.
     Differential,
+    /// A clutch, or what an automatic or a dual-clutch gearbox has in its place: on the engine's
+    /// flywheel.
     Clutch,
     Ecu,
     /// An engine: the block with what's inside it (the engine shop's work), its cylinder
@@ -247,15 +251,15 @@ pub enum Kind {
     Manifold,
     /// A turbo, on one of a manifold's mounts.
     Turbo,
-    /// The frame the rear suspension hangs on: plain, or with a mount for a differential
+    /// The frame the rear suspension hangs on: plain, or with a mount for an axle drive
     /// (then with slots for it and the rear drive shafts).
     RearSubframe,
     /// The shaft from a gearbox's output (inline) or transfer output (all-wheel drive) to
-    /// the rear differential, along the floor's tunnel.
+    /// the rear axle drive (a rear transaxle's to the front one), along the floor's tunnel.
     PropShaft,
     /// A pair of drive shafts: from the gearbox's differential to the front wheels (in the
-    /// car, on a chassis whose gearbox sits across it), or from the rear differential to
-    /// the rear wheels (in a rear subframe's mount).
+    /// car, on a chassis whose gearbox sits across it), or from the rear axle drive (or a
+    /// transaxle) to the rear wheels (in a rear subframe's slot).
     DriveShafts,
     /// The centre coupling of an all-wheel-drive gearbox, splitting the torque between
     /// the axles.
@@ -337,10 +341,8 @@ pub enum Does {
     },
     /// The catalogue's gearbox (by its place).
     Gearbox(usize),
-    FinalDrive,
-    Differential {
-        limited_slip: bool,
-    },
+    AxleDrive(shafts::AxleDrive),
+    Differential(Slip),
     /// The catalogue's clutch (by its place).
     Clutch(usize),
     /// The catalogue's ECU (by its place in `ecus`).
@@ -367,7 +369,7 @@ pub enum Does {
         family: usize,
         manifold: usize,
     },
-    /// A rear subframe, with a mount for a differential or not.
+    /// A rear subframe, with a mount for an axle drive or not.
     RearSubframe {
         mount: bool,
         /// The linkage its arms make.
@@ -376,14 +378,8 @@ pub enum Does {
         /// `track`).
         wider: f32,
     },
-    /// A prop shaft, and the most torque it takes for good (N·m).
-    PropShaft {
-        torque: f32,
-    },
-    /// A pair of drive shafts, and the most torque each takes for good (N·m).
-    DriveShafts {
-        torque: f32,
-    },
+    PropShaft(shafts::PropShaft),
+    DriveShafts(shafts::DriveShafts),
     /// A centre coupling: the share of the torque it sends to the axle its gearbox drives
     /// (`front`: the front axle, or a rear transaxle's rear one), and how it moves torque
     /// from the faster axle to the slower one (a reactive coupling sends everything to
@@ -1089,6 +1085,8 @@ pub enum Size {
     /// A damper's rate (N·s/m: the mean of its bump and rebound at a road's speeds,
     /// `suspension::Valving`).
     Damper(f32),
+    /// An axle drive's final drive.
+    Ratio(f32),
 }
 
 impl Size {
@@ -1100,6 +1098,7 @@ impl Size {
             Size::Bar(diameter) => format!("{diameter} mm"),
             Size::Spring(size) => size.label(),
             Size::Damper(damping) => format!("{damping:.0} N·s/m"),
+            Size::Ratio(ratio) => format!("{ratio:.2}:1"),
         }
     }
 }
@@ -1310,6 +1309,14 @@ impl Item {
         }
     }
 
+    /// Its final drive, if it's an axle drive.
+    pub fn ratio(&self, catalogue: &Catalogue) -> Option<f32> {
+        match self.size(catalogue)? {
+            Size::Ratio(ratio) => Some(ratio),
+            _ => None,
+        }
+    }
+
     /// Its size, if it's a rim.
     pub fn rim(&self, catalogue: &Catalogue) -> Option<Rim> {
         match self.size(catalogue)? {
@@ -1465,10 +1472,8 @@ impl Item {
                 return Err(Unfit("not a gearbox".into()));
             };
             build.gearbox = g;
-            if let Some(final_drive) = gearbox.find(catalogue, Kind::FinalDrive) {
-                build.final_drive = final_drive.knobs[0];
-            }
         }
+        build.final_drive = final_drive(catalogue, self).unwrap_or(made.final_drive);
         if let Some(clutch) = self.find(catalogue, Kind::Clutch) {
             let Does::Clutch(clutch) = clutch.def(catalogue).does else {
                 return Err(Unfit("not a clutch".into()));
@@ -1789,6 +1794,172 @@ pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
     })
 }
 
+/// Why `car`'s (a car's tree) clutch and gearbox don't go together, if they don't: a clutch where
+/// the gearbox takes a torque converter, another input shaft's splines, one too big for the
+/// bellhousing. Only once the gearbox bolts to the engine (`drivetrain_misfit`).
+pub fn clutch_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    let holder = powertrain(catalogue, car);
+    let Does::Gearbox(g) = holder.find(catalogue, Kind::Gearbox)?.def(catalogue).does else {
+        return None;
+    };
+    let Does::Clutch(k) = holder.find(catalogue, Kind::Clutch)?.def(catalogue).does else {
+        return None;
+    };
+    clutch_misfits(&catalogue.gearboxes[g], &catalogue.clutches[k])
+}
+
+/// `clutch_misfit` of `clutch` on `gearbox`'s input shaft.
+pub fn clutch_misfits(gearbox: &Gearbox, clutch: &Clutch) -> Option<String> {
+    let (made, name) = (&gearbox.name, capital_kept(&clutch.name));
+    let shifts = Shifts::of(&clutch.does);
+    if gearbox.shifts != shifts {
+        let takes = gearbox.shifts.takes();
+        return Some(format!(
+            "The {made} takes a {takes}, not a {}",
+            shifts.takes()
+        ));
+    }
+    if gearbox.splines != clutch.splines {
+        return Some(format!(
+            "The {name} doesn't go on the {made}: it's splined for a {}, that has a {}",
+            clutch.splines, gearbox.splines
+        ));
+    }
+    (clutch.diameter > gearbox.clutch_room).then(|| {
+        format!(
+            "The {name} doesn't fit into the {made}'s bellhousing: it's {:.0} mm wide, and there's \
+             room for {:.0} mm",
+            clutch.diameter, gearbox.clutch_room
+        )
+    })
+}
+
+/// `name` as it stands in a sentence: small, but for what's an engine's or a gearbox's.
+fn capital_kept(name: &str) -> String {
+    let mut letters = name.chars();
+    match (letters.next(), letters.next()) {
+        (Some(first), Some(second)) if second.is_lowercase() => first
+            .to_lowercase()
+            .chain([second])
+            .chain(letters)
+            .collect(),
+        _ => name.into(),
+    }
+}
+
+/// What holds a car's shafts at their inner end: a gearbox or an axle drive.
+struct Turns<'a> {
+    name: &'a str,
+    drive_shafts: Option<&'a str>,
+    prop_shaft: Option<&'a str>,
+}
+
+impl<'a> Turns<'a> {
+    fn of(catalogue: &'a Catalogue, item: &Item) -> Option<Self> {
+        let def = item.def(catalogue);
+        let name = def.name.as_str();
+        Some(match &def.does {
+            Does::Gearbox(g) => {
+                let made = &catalogue.gearboxes[*g];
+                Self {
+                    name,
+                    drive_shafts: made.drive_shafts.as_deref(),
+                    prop_shaft: made.prop_shaft.as_deref(),
+                }
+            }
+            Does::AxleDrive(made) => Self {
+                name,
+                drive_shafts: Some(&made.drive_shafts),
+                prop_shaft: Some(&made.prop_shaft),
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// The parts at the inner ends of `car`'s drive shafts, front and rear: its gearbox or an axle
+/// drive.
+fn turned_by<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [Option<&'a Item>; 2] {
+    let gearbox = |kind: GearboxKind| {
+        car.find(catalogue, Kind::Gearbox).filter(|item| {
+            matches!(item.def(catalogue).does, Does::Gearbox(g) if catalogue.gearboxes[g].kind == kind)
+        })
+    };
+    let front = car.fitted(catalogue, Kind::AxleDrive).next();
+    let rear = (car.fitted(catalogue, Kind::RearSubframe).next())
+        .and_then(|subframe| subframe.fitted(catalogue, Kind::AxleDrive).next());
+    [
+        front.or_else(|| gearbox(GearboxKind::Transverse)),
+        rear.or_else(|| gearbox(GearboxKind::Transaxle)),
+    ]
+}
+
+/// Why the shafts of `car` (a car's tree, the engine in its own bay) don't go into what's at their
+/// ends, front, rear and prop shaft: other splines, another flange.
+pub fn shaft_misfits(catalogue: &Catalogue, car: &Item) -> [Option<String>; SHAFTS] {
+    let turned = turned_by(catalogue, car);
+    let fitted = shafts(catalogue, car);
+    let ends = |shaft: Option<&Item>, by: Option<&Item>| {
+        let (shaft, by) = (shaft?.def(catalogue), Turns::of(catalogue, by?)?);
+        let (has, takes) = match &shaft.does {
+            Does::DriveShafts(made) => (&made.gearbox, by.drive_shafts),
+            Does::PropShaft(made) => (&made.gearbox, by.prop_shaft),
+            _ => return None,
+        };
+        // (One without any turns none: `driveline` says so.)
+        let takes = takes.filter(|takes| takes != has)?;
+        Some(format!(
+            "The {} don't go together with the {}: made for a {has}, and it has a {takes}",
+            capital_kept(&shaft.name),
+            by.name
+        ))
+    };
+    [
+        ends(fitted[0], turned[0]),
+        ends(fitted[1], turned[1]),
+        ends(fitted[2], car.find(catalogue, Kind::Gearbox))
+            .map(|why| why.replacen(" don't go", " doesn't go", 1)),
+    ]
+}
+
+/// Whether a shaft of `def`, as `car`'s front drive shafts, rear ones or prop shaft (`shaft`:
+/// `drivetrain`'s places), goes into what turns it: true where nothing's there.
+pub fn shaft_goes(catalogue: &Catalogue, car: &Item, shaft: usize, def: &PartDef) -> bool {
+    let turned = turned_by(catalogue, car);
+    let by = match shaft {
+        PROP_SHAFT => car.find(catalogue, Kind::Gearbox),
+        _ => turned[shaft.min(1)],
+    };
+    let Some(by) = by.and_then(|by| Turns::of(catalogue, by)) else {
+        return true;
+    };
+    match &def.does {
+        Does::DriveShafts(made) => by.drive_shafts.is_none_or(|takes| takes == made.gearbox),
+        Does::PropShaft(made) => by.prop_shaft.is_none_or(|takes| takes == made.gearbox),
+        _ => false,
+    }
+}
+
+/// The final drive of `car` (a car's tree): its gearbox's own, or an inline one's axle drive's.
+/// None where that's missing.
+pub fn final_drive(catalogue: &Catalogue, car: &Item) -> Option<f32> {
+    let holder = powertrain(catalogue, car);
+    let Does::Gearbox(g) = holder.find(catalogue, Kind::Gearbox)?.def(catalogue).does else {
+        return None;
+    };
+    let made = &catalogue.gearboxes[g];
+    match made.kind {
+        GearboxKind::Inline => {
+            let subframe = car.fitted(catalogue, Kind::RearSubframe).next()?;
+            subframe
+                .fitted(catalogue, Kind::AxleDrive)
+                .next()?
+                .ratio(catalogue)
+        }
+        _ => made.final_drive,
+    }
+}
+
 /// What a prop shaft needs (and a chassis whose floor has a tunnel, or a welded floor tunnel,
 /// provides).
 pub const TUNNEL: &str = "tunnel in the floor";
@@ -1817,7 +1988,7 @@ pub struct Driveline {
 /// The differential an item is (open if it isn't one).
 fn differential_of(catalogue: &Catalogue, item: Option<&Item>) -> Differential {
     match item.map(|item| &item.def(catalogue).does) {
-        Some(Does::Differential { limited_slip: true }) => Differential::LIMITED_SLIP,
+        Some(Does::Differential(slip)) => slip.figures(),
         _ => Differential::OPEN,
     }
 }
@@ -1825,7 +1996,7 @@ fn differential_of(catalogue: &Catalogue, item: Option<&Item>) -> Differential {
 /// What drives `car`'s (a car's tree) wheels. A transverse gearbox drives the front axle
 /// through its own differential and the front drive shafts; one with a transfer output
 /// also the rear, through the centre coupling in it, when a prop shaft links it to a rear
-/// subframe's differential with drive shafts. An inline gearbox drives only the rear,
+/// axle drive with a differential and drive shafts. An inline gearbox drives only the rear,
 /// through the prop shaft; a transaxle the rear through its own differential. A piece
 /// missing from the way to an axle leaves that axle undriven (honestly so: nothing turns
 /// it), as does a gearbox that doesn't bolt to the engine (`drivetrain_misfit`), or no
@@ -1856,7 +2027,8 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     let has_own = (gearbox.def(catalogue).slots.iter()).any(|slot| slot.kind == Kind::Differential);
     let own = differential_of(catalogue, own);
     let takes = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
-        Some(Does::DriveShafts { torque } | Does::PropShaft { torque }) => *torque,
+        Some(Does::DriveShafts(made)) => made.torque,
+        Some(Does::PropShaft(made)) => made.torque,
         _ => f32::INFINITY,
     };
     // Why the gearbox turns nothing, if it doesn't: checked once the axles are worked
@@ -1866,8 +2038,6 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
         Some("There's no engine".to_string())
     } else if car.find(catalogue, Kind::Clutch).is_none() {
         Some("There's no clutch".to_string())
-    } else if gearbox.find(catalogue, Kind::FinalDrive).is_none() {
-        Some(format!("The {gearbox_name} has no final drive"))
     } else if has_own
         && gearbox
             .fitted(catalogue, Kind::Differential)
@@ -1876,7 +2046,7 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     {
         Some(format!("The {gearbox_name} has no differential"))
     } else {
-        drivetrain_misfit(catalogue, car)
+        drivetrain_misfit(catalogue, car).or_else(|| clutch_misfit(catalogue, car))
     };
     let finish = |mut line: Driveline| match stuck.clone() {
         Some(why) => nothing(line, why),
@@ -1904,27 +2074,62 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
         }
         return finish(line);
     }
-    let prop = car.fitted(catalogue, Kind::PropShaft).next();
+    // A shaft whose ends go into nothing there turns nothing (told only where something turns the
+    // gearbox in the first place).
+    let misfits = match stuck {
+        Some(_) => [const { None }; SHAFTS],
+        None => shaft_misfits(catalogue, car),
+    };
+    let loose = misfits.iter().flatten().next().cloned();
+    let [front_shafts, rear_shafts, prop] = {
+        let fitted = shafts(catalogue, car);
+        [0, 1, 2].map(|n| fitted[n].filter(|_| misfits[n].is_none()))
+    };
+    // An axle drive turns its axle with a differential in it, geared as the gearbox's own final
+    // drive where that has one (or the two axles would fight each other).
+    let axle_drive = |on: &Item| {
+        let item = on.fitted(catalogue, Kind::AxleDrive).next()?;
+        let differential = item.fitted(catalogue, Kind::Differential).next()?;
+        let geared = (made.final_drive.zip(item.ratio(catalogue))).is_none_or(|(a, b)| a == b);
+        geared.then(|| differential_of(catalogue, Some(differential)))
+    };
+    let fights = [Some(car), car.fitted(catalogue, Kind::RearSubframe).next()]
+        .into_iter()
+        .flatten()
+        .filter_map(|on| {
+            on.fitted(catalogue, Kind::AxleDrive)
+                .next()?
+                .ratio(catalogue)
+        })
+        .find(|ratio| made.final_drive.is_some_and(|own| own != *ratio))
+        .map(|ratio| {
+            let own = made.final_drive.unwrap_or(ratio);
+            format!(
+                "The axle drive's {ratio:.2}:1 and the {}'s {own:.2}:1 would have the axles fight \
+                 each other",
+                made.name
+            )
+        });
     let subframe = car.fitted(catalogue, Kind::RearSubframe).next();
-    let rear = subframe.and_then(|subframe| {
-        let differential = subframe.fitted(catalogue, Kind::Differential).next()?;
-        subframe.fitted(catalogue, Kind::DriveShafts).next()?;
-        Some(differential_of(catalogue, Some(differential)))
-    });
+    let rear = subframe
+        .and_then(axle_drive)
+        .filter(|_| rear_shafts.is_some());
     // A transfer output turns only through a centre coupling.
     let centre = gearbox.fitted(catalogue, Kind::Centre).next();
     let output = match made.kind {
-        GearboxKind::Transverse | GearboxKind::Transaxle => made.transfer && centre.is_some(),
+        GearboxKind::Transverse | GearboxKind::Transaxle => made.transfer() && centre.is_some(),
         GearboxKind::Inline => true,
     };
     // A rear transaxle's prop shaft runs forward to a differential on the shell.
     let forward = made.kind == GearboxKind::Transaxle;
-    let front_differential = (car.fitted(catalogue, Kind::Differential).next())
-        .map(|differential| differential_of(catalogue, Some(differential)));
-    if let Some(prop) = prop {
+    let front_differential = axle_drive(car);
+    let odd = loose.or(fights).filter(|_| stuck.is_none());
+    if let Some(why) = &odd {
+        line.problem = Some(why.clone());
+    } else if let Some(prop) = prop {
         let name = prop.def(catalogue).name.to_lowercase();
         if !output {
-            line.problem = Some(if made.transfer {
+            line.problem = Some(if made.transfer() {
                 format!(
                     "The {name} has nothing to turn it: the {} needs a centre coupling",
                     made.name
@@ -1937,18 +2142,17 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
             });
         } else if forward && front_differential.is_none() {
             line.problem = Some(format!(
-                "The {name} has nothing to drive: it needs a front differential"
+                "The {name} has nothing to drive: it needs a front axle drive with a differential"
             ));
         } else if !forward && rear.is_none() {
             line.problem = Some(format!(
-                "The {name} has nothing to drive: it needs a rear subframe with a \
-                 differential and drive shafts"
+                "The {name} has nothing to drive: it needs a rear axle drive with a \
+                 differential, and drive shafts"
             ));
         }
     }
     let rear = rear.filter(|_| output && prop.is_some());
-    let [front_shafts, rear_shafts, prop_shaft] = shafts(catalogue, car);
-    line.shafts = [takes(front_shafts), takes(rear_shafts), takes(prop_shaft)];
+    line.shafts = shafts(catalogue, car).map(takes);
     match (made.kind, rear) {
         (GearboxKind::Transverse, rear) if front_shafts.is_none() => {
             let why = "The front wheels aren't driven: there are no front drive shafts";
@@ -1980,7 +2184,7 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
                     line,
                     format!(
                         "Nothing drives the wheels: the {} turns the rear axle through a \
-                         prop shaft and a rear differential",
+                         prop shaft and a rear axle drive with a differential",
                         made.name
                     ),
                 );
@@ -2513,7 +2717,6 @@ impl Settle<'_> {
             Kind::Clutch => Does::Clutch(build.clutch),
             Kind::Ecu => Does::Ecu(parts.ecu),
             Kind::Gearbox => Does::Gearbox(build.gearbox),
-            Kind::FinalDrive => Does::FinalDrive,
             Kind::LongBlock => Does::Block {
                 family: parts.family,
                 version: parts.version,
@@ -2593,11 +2796,6 @@ impl Settle<'_> {
             Kind::TopMounts => set_knob(catalogue, item, build.caster),
             Kind::BrakeValve => {
                 set_knob(catalogue, item, build.brake_balance.unwrap_or(0.0));
-            }
-            Kind::FinalDrive => {
-                if let Some(ratio) = item.knobs.first_mut() {
-                    *ratio = build.final_drive;
-                }
             }
             Kind::LongBlock => {
                 item.variant = parts.bore;
@@ -2682,7 +2880,9 @@ impl Settle<'_> {
                 Kind::Differential | Kind::Centre
                     if catalogue.defs[holder_def].kind == Kind::Gearbox =>
                 {
-                    let kept = (self.kept.iter().find(|(k, _)| *k == slot.kind)).map(|(_, d)| *d);
+                    let kept = (self.kept.iter())
+                        .find(|(k, d)| *k == slot.kind && slot.takes(&catalogue.defs[*d]))
+                        .map(|(_, d)| *d);
                     let stock = (slot.stock.as_ref()).and_then(|id| by_id(catalogue, id));
                     let made = (place.as_ref().map(|item| item.def))
                         .or(kept)
@@ -2724,8 +2924,21 @@ impl Settle<'_> {
             let def = match self.block {
                 Some(block) => find_in_block(catalogue, slot, &does, block),
                 None => find(catalogue, slot, &does),
-            }
-            .ok_or_else(|| Unfit(format!("no part doing {does:?}")))?;
+            };
+            // (An engine of another family takes no clutch of the build's: one that goes on it and
+            // on the gearbox.)
+            let gearbox = &catalogue.gearboxes[self.build.gearbox];
+            let (def, does) = match (slot.kind, def) {
+                (Kind::Clutch, None) => {
+                    let other = clutch_for(catalogue, slot, gearbox);
+                    (
+                        other,
+                        other.map_or(does, |d| catalogue.defs[d].does.clone()),
+                    )
+                }
+                (_, def) => (def, does),
+            };
+            let def = def.ok_or_else(|| Unfit(format!("no part doing {does:?}")))?;
             let made_for_block = |old: &Item| {
                 (self.block)
                     .is_none_or(|block| made_for_block(catalogue, &catalogue.defs[old.def], block))
@@ -2772,6 +2985,16 @@ impl Settle<'_> {
         }
         Ok(())
     }
+}
+
+/// A clutch (or a converter: its place in `defs`) that goes into `slot` on a flywheel and on
+/// `gearbox`'s input shaft, if one is made.
+pub fn clutch_for(catalogue: &Catalogue, slot: &SlotDef, gearbox: &Gearbox) -> Option<usize> {
+    catalogue.defs.iter().position(|def| {
+        slot.takes(def)
+            && matches!(def.does, Does::Clutch(k)
+                if clutch_misfits(gearbox, &catalogue.clutches[k]).is_none())
+    })
 }
 
 /// `item`'s first knob, if it has one, set to `value` (within its range).
@@ -2953,7 +3176,7 @@ mod tests {
         // hardware the catalogue has no part for, made for the test).
         let base = crate::car::CarSetup::factory_in(&crate::catalogue::with_every_variant(), 0, 0);
         let mut build = base.build.clone();
-        build.clutch = crate::catalogue::clutch("sport");
+        build.clutch = crate::catalogue::clutch("b-series-sport");
         let parts = base.engine.parts.clone();
         let changed = base.changed(build, parts, base.engine.build.clone());
         let catalogue = &changed.build.catalogue;
@@ -3069,12 +3292,11 @@ mod tests {
         let catalogue = crate::catalogue::with_every_variant();
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
-        build.clutch = crate::catalogue::clutch("race");
+        build.clutch = crate::catalogue::clutch("b-series-race");
         build.camber = [-2.0, -1.5];
         build.wheels[1].compound = 3;
         build.bars[0].diameter = 22;
         build.bars[1].diameter = 20;
-        build.final_drive = 4.1;
         build.paint = 2;
         parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();

@@ -183,7 +183,7 @@ fn sizes(catalogue: &Catalogue) -> BTreeMap<(usize, usize), Arc<Geometry>> {
                     Some(alone) => alone,
                     None => continue,
                 },
-                Size::Damper(_) => continue,
+                Size::Damper(_) | Size::Ratio(_) => continue,
             };
             all.insert((d, v), Arc::new(geometry));
         }

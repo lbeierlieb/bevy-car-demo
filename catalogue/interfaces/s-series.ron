@@ -3,6 +3,7 @@
     (name: "s-series air filter", is: Pattern),
     (name: "s-series cam phasers", is: Pattern),
     (name: "s-series camshafts", is: Pattern),
+    (name: "s-series clutch", is: Pattern),
     (name: "s-series connecting rods, 75.5 mm stroke", is: Pattern),
     (name: "s-series connecting rods, 81.5 mm stroke", is: Pattern),
     (name: "s-series crankshaft, 75.5 mm stroke", is: Pattern),

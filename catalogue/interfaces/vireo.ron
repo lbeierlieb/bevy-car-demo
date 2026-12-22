@@ -13,7 +13,6 @@
     (name: "vireo.damper.rear", is: Pattern),
     (name: "vireo.diffuser", is: Pattern),
     (name: "vireo.door", is: Pattern),
-    (name: "vireo.drive-shafts", is: Pattern),
     (name: "vireo.engine-mounts", is: Pattern),
     (name: "vireo.fender", is: Pattern),
     (name: "vireo.flares.rear", is: Pattern),

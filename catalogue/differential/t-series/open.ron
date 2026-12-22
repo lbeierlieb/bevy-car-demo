@@ -1,0 +1,8 @@
+Differential(
+    maker: "driveline",
+    name: "Open differential (T-series)",
+    packed: (0.3, 0.3, 0.25),
+    mass: 6.0,
+    interfaces: ["T-series differential"],
+    data: (slip: Open),
+)

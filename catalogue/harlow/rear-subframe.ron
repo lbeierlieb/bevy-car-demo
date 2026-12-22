@@ -1,15 +1,15 @@
 // Double wishbones stand in for the real car's multi-link.
 RearSubframe(
     maker: "cars-muscle",
-    name: "Rear subframe with a differential mount",
+    name: "Rear subframe with an axle drive mount",
     packed: (1.3, 0.7, 0.35),
-    mass: 34.0,
+    mass: 18.0,
     interfaces: ["harlow.rear-subframe"],
     data: (
         linkage: Wishbone,
         slots: {
-            RearDifferential: (),
-            RearDriveShafts: (mount: "harlow.rear-drive-shafts"),
+            RearAxleDrive: (mount: "harlow.axle-drive.rear"),
+            RearDriveShafts: (mount: "harlow.splines.rear"),
         },
     ),
 )

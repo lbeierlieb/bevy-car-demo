@@ -6,7 +6,7 @@ use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, Wh
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{
-    BarRun, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Tunnel,
+    BarRun, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Shifts, Tunnel,
 };
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
@@ -16,7 +16,7 @@ use crate::items::{
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::{Acts, Booster, Caliper, Cast, Disc, Master, Pads, Room};
-use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
+use crate::physics::drivetrain::{Coupler, Differential, Drive, Facing, MAX_GEARS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{EgtProtection, KnockControl};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
@@ -30,6 +30,7 @@ use crate::physics::engine::parts::{
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
+use crate::physics::shafts::{AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
 use crate::rims::{RimLook, Style};
@@ -112,25 +113,34 @@ fields!(Gearbox {
     name as LongText,
     bellhousing as LongText,
     kind,
-    transfer,
+    shifts,
+    splines as LongText,
+    clutch_room,
     gears,
     reverse,
+    final_drive,
     mass,
-    clutch_torque,
+    drive_shafts,
+    prop_shaft,
     torque,
     shift_time,
     engage_time,
     dogs,
-    automatic,
 });
-fields!(Automatic {
-    capacity,
-    stall_ratio,
-    coupling,
-    lockup,
-    dual_clutch
+listed!(Shifts, Shifts::ALL);
+listed!(Facing, Facing::ALL);
+tagged!(Coupler {
+    0 => Plates { torque, facing, plates, takes },
+    1 => Converter { capacity, stall_ratio, coupling, lockup },
+    2 => Packs { torque, takes },
 });
-fields!(Clutch { id as LongText, name as LongText, torque });
+fields!(Clutch {
+    id as LongText,
+    name as LongText,
+    splines as LongText,
+    diameter,
+    does,
+} check |clutch| clutch.does.fine());
 tagged!(Spring {
     0 => Coil { inner, wire },
     1 => Leaf { leaves, width, thick, eyes },
@@ -548,7 +558,7 @@ tagged!(Kind {
     8 => Damper,
     9 => AntiRollBar,
     10 => Gearbox,
-    11 => FinalDrive,
+    11 => AxleDrive,
     12 => Differential,
     13 => Clutch,
     14 => Ecu,
@@ -592,8 +602,8 @@ tagged!(Does {
     7 => Damper(made),
     8 => AntiRollBar { axle: axle, rate: non_negative, run },
     9 => Gearbox(g),
-    10 => FinalDrive,
-    11 => Differential { limited_slip },
+    10 => AxleDrive(made),
+    11 => Differential(slip),
     12 => Clutch(k),
     13 => Ecu(model),
     15 => Block { family, version },
@@ -602,8 +612,8 @@ tagged!(Does {
     18 => Manifold { family, manifold },
     19 => Head { family, head },
     21 => RearSubframe { mount, linkage, wider: track_wider },
-    22 => PropShaft { torque: non_negative },
-    23 => DriveShafts { torque: non_negative },
+    22 => PropShaft(made),
+    23 => DriveShafts(made),
     24 => Centre { front: share, coupling },
     25 => Tunnel,
     26 => EngineSubframe(bay),
@@ -692,12 +702,23 @@ fields!(Steers { lock, ackermann } check |made| {
 });
 fields!(Hub { bolts, bore, face } check |hub| (0.0..=0.2).contains(&hub.face));
 
+fields!(AxleDrive { prop_shaft as LongText, drive_shafts as LongText });
+fields!(DriveShafts { torque, gearbox as LongText, hub as LongText } check |made| made.fine());
+fields!(PropShaft { torque, gearbox as LongText, axle as LongText } check |made| made.fine());
+tagged!(Slip {
+    0 => Open,
+    1 => Viscous { coupling, limit },
+    2 => Plates { preload, lock },
+    3 => Helical { bias },
+});
 fields!(Differential {
     coupling,
     limit,
     preload,
+    bite,
 } check |made| (0.0..=1e4).contains(&made.coupling)
     && (0.0..=1e5).contains(&made.limit)
+    && (0.0..=1.0).contains(&made.bite)
     && (0.0..=1.0).contains(&made.preload));
 
 // Brakes: what they're drawn by within what a wheel or a bay holds, no figure that makes nothing
@@ -747,6 +768,7 @@ tagged!(Size {
     2 => Bar(diameter),
     3 => Spring(size),
     4 => Damper(damping),
+    5 => Ratio(ratio),
 });
 fields!(Variant { name as LongText, size, mass, price, rating } check |v| {
     v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
@@ -958,6 +980,7 @@ impl Catalogue {
             Does::Rim(d) => d < self.designs.len(),
             Does::Spring { made, .. } => made.fine(),
             Does::Gearbox(g) => g < self.gearboxes.len(),
+            Does::Differential(slip) => slip.fine(),
             Does::Clutch(k) => k < self.clutches.len(),
             Does::EngineMounts { family } => family < self.families.len(),
             Does::Block { family, version } => {
@@ -991,6 +1014,10 @@ impl Catalogue {
             }
             Does::Damper(_) => {
                 let fine = |size| matches!(size, Size::Damper(made) if made > 0.0);
+                def.variants.iter().all(|made| fine(made.size)) && !def.variants.is_empty()
+            }
+            Does::AxleDrive(_) => {
+                let fine = |size| matches!(size, Size::Ratio(ratio) if ratio > 0.0);
                 def.variants.iter().all(|made| fine(made.size)) && !def.variants.is_empty()
             }
             _ => def.variants.is_empty(),

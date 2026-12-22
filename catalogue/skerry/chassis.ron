@@ -107,9 +107,7 @@ Chassis(
         drive: (
             tunnel: Never,
             gearbox: "gearbox.k-6-speed-sequential-transaxle",
-            clutch: "clutch.stock",
-            // The K20R's limit in sixth past where the drag stops it.
-            final_drive: 3.6,
+            clutch: "clutch.k-series-twin-plate",
         ),
 
         // Where the master cylinder bolts on, on the pedal box: behind the front axle, above the

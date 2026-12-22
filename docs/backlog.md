@@ -571,7 +571,12 @@ Engines and parts:
 - The wishbone front-subframe conversion for the strut cars ("Parts with physics").
 - All-wheel-drive conversions (the Tessel's and the Aldine's subframe with a differential
   mount, prop and rear shafts, floor tunnel; open and viscous centre couplings) ("Drivetrains made of parts").
-- Uprated and race drive and prop shafts ("Drive shafts").
+- Uprated and race drive and prop shafts, and shafts made to measure for swaps between engine
+  families (the tests' own now: `tuning::shafts`) ("Drive shafts").
+- Other final drives (they were set as the gearbox was fitted, any ratio from 2.5 to 5.5: now each gearbox
+  and axle drive has its factory's), limited slips for the cars whose factory has none (the Linnet,
+  the Bothy's rear, the Pipit's), and clutch-type and helical ones, whose physics is there and
+  tested (`Slip::Plates`, `Slip::Helical`) ("Drivetrains made of parts").
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
   carburetted engines ("ECUs", "ECU logs").
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,

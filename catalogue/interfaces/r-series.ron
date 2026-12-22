@@ -3,6 +3,7 @@
     (name: "r-series air filter", is: Pattern),
     (name: "r-series cam phasers", is: Pattern),
     (name: "r-series camshafts", is: Pattern),
+    (name: "r-series clutch", is: Pattern),
     (name: "r-series connecting rods, 98.6 mm stroke", is: Pattern),
     (name: "r-series crankshaft, 98.6 mm stroke", is: Pattern),
     (name: "r-series engine", is: Pattern),

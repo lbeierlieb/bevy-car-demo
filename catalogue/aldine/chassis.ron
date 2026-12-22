@@ -103,8 +103,7 @@ Chassis(
         drive: (
             tunnel: Kit,
             gearbox: "gearbox.k-5-speed-long-transverse",
-            clutch: "clutch.stock",
-            final_drive: 4.44,
+            clutch: "clutch.k-series-225",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
@@ -163,7 +162,7 @@ Chassis(
             // The subframes and the drive.
             FrontSubframe: (mount: "aldine.front-subframe"),
             RearSubframe: (mount: "aldine.rear-subframe"),
-            FrontDriveShafts: (mount: "aldine.drive-shafts"),
+            FrontDriveShafts: (mount: "aldine.splines.front"),
             PropShaft: (mount: "aldine.prop-shaft"),
             // Welded in or on.
             FloorTunnel: (mount: "aldine.tunnel"),

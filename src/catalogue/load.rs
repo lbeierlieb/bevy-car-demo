@@ -177,7 +177,9 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
             .map(|clutch| Clutch {
                 id: clutch.id.clone(),
                 name: clutch.name.clone(),
-                torque: clutch.data.torque,
+                splines: clutch.data.splines.clone(),
+                diameter: clutch.data.diameter,
+                does: clutch.data.does,
             })
             .collect(),
         paints: (contents.paints.iter())
@@ -205,16 +207,19 @@ fn gearbox(product: &Product<files::Gearbox>) -> Gearbox {
         name: product.name.clone(),
         kind: data.kind,
         bellhousing: data.bellhousing,
-        transfer: data.transfer,
+        shifts: data.shifts,
+        splines: data.clutch.splines,
+        clutch_room: data.clutch.room,
         gears: data.gears,
         reverse: data.reverse,
+        final_drive: data.final_drive,
         mass: product.mass.unwrap_or(0.0),
-        clutch_torque: data.clutch_torque,
+        drive_shafts: data.drive_shafts,
+        prop_shaft: data.prop_shaft,
         torque: data.torque,
         shift_time: data.shift_time,
         engage_time: data.engage_time,
         dogs: data.dogs,
-        automatic: data.automatic,
     }
 }
 
@@ -630,8 +635,8 @@ mod tests {
                 ["vireo/anti-roll-bar/front.ron", "in 20 mm"],
             ),
             (
-                gone("centre/reactive.ron"),
-                ["gearbox/k-5-speed-awd-transverse.ron", "centre.reactive"],
+                gone("centre/k-series.ron"),
+                ["gearbox/k-5-speed-awd-transverse.ron", "centre.k-series"],
             ),
             (
                 with(
@@ -816,13 +821,40 @@ mod tests {
                 ["harlow/trim/2-3t.ron", "prop shaft"],
             ),
             (
-                with(TRIM, edit("final_drive: 4.25", "final_drive: 42.5")),
-                [TRIM, "ratio at 42.5 is outside"],
+                with(
+                    "harlow/rear-axle-drive.ron",
+                    edit("(size: 3.31)", "(size: 33.1)"),
+                ),
+                ["harlow/rear-axle-drive.ron", "gears down 1 to 8 times"],
+            ),
+            (
+                with(
+                    "harlow/trim/5-0-auto.ron",
+                    edit("torque-converter.h-d-series", "clutch.h-d-series"),
+                ),
+                [
+                    "harlow/trim/5-0-auto.ron",
+                    "takes a torque converter, not a clutch",
+                ],
+            ),
+            (
+                with(
+                    "vireo/drive-shafts.ron",
+                    edit("B-series drive", "K-series drive"),
+                ),
+                [TRIM, "made for a K-series drive shaft splines"],
+            ),
+            (
+                with(
+                    "bothy/rear-axle-drive.ron",
+                    edit("(size: 4.76)", "(name: \"4.76:1\", size: 4.3)"),
+                ),
+                ["bothy/trim/2-4-awd.ron", "would have the axles fight"],
             ),
             (
                 with(
                     TRIM,
-                    edit("final_drive: 4.25", "final_drive: 4.25, caster: 1.0"),
+                    edit("\n    },\n)", "\n    },\n    settings: (caster: 1.0),\n)"),
                 ),
                 [TRIM, "only camber and caster plates"],
             ),

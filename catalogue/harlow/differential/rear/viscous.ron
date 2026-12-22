@@ -1,0 +1,8 @@
+Differential(
+    maker: "driveline",
+    name: "Viscous limited-slip rear differential",
+    packed: (0.3, 0.3, 0.25),
+    mass: 6.0,
+    interfaces: ["harlow.differential.rear"],
+    data: (slip: Viscous(coupling: 40.0, limit: 400.0)),
+)

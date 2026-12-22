@@ -9,7 +9,7 @@ use super::files::Contents;
 use super::items::{Def, bolted, crank_mount, inside, moves_overhead_cams, on, rods_mount};
 use super::parts::*;
 use super::{Catalogue, ROOTS};
-use crate::items::{Does, Kind, OVERHEAD_CAMS, Wear, pistons_for};
+use crate::items::{Does, Kind, OVERHEAD_CAMS, PartDef, Wear, pistons_for};
 use crate::maths;
 use crate::physics::engine::hardware::{
     Compressor, Diverter, Injectors, Intercooler, Turbine, Turbo, Wastegate,
@@ -545,6 +545,73 @@ pub fn slots(made: Vec<Vec<Part>>) -> Vec<Slot> {
         slot.parts.append(&mut made[s]);
     }
     slots
+}
+
+/// Shafts from every gearbox to every car's hubs and axle drives, where `defs` have none: what a
+/// swap between the families needs besides its mounts. They stand for shafts made to measure.
+pub(super) fn shafts(catalogue: &Catalogue, defs: &[PartDef]) -> Vec<PartDef> {
+    use crate::chassis::GearboxKind;
+    use crate::physics::shafts::{DriveShafts, PropShaft};
+    const TORQUE: f32 = 4000.0; // N·m
+    let mut made: Vec<PartDef> = Vec::new();
+    let mut add = |kind: Kind, does: Does, mount: &str, end: &str| {
+        let goes = |def: &PartDef| {
+            let has = match &def.does {
+                Does::DriveShafts(shafts) => &shafts.gearbox,
+                Does::PropShaft(shaft) => &shaft.gearbox,
+                _ => return false,
+            };
+            has == end && def.mounts.iter().any(|on| on == mount)
+        };
+        if !defs.iter().chain(&made).any(goes) {
+            let (what, name) = match kind {
+                Kind::DriveShafts => ("drive-shafts", "Drive shafts made to measure"),
+                _ => ("prop-shaft", "Prop shaft made to measure"),
+            };
+            let id = format!("test.{what}.{mount}.{end}");
+            let mut def = super::items::test_part(&id, name, kind, does, Some(mount), 12.0, vec![]);
+            def.wear.push(crate::items::Wear::Shaft);
+            if kind == Kind::PropShaft {
+                def.needs.push(crate::items::TUNNEL.into());
+            }
+            made.push(def);
+        }
+    };
+    let holders =
+        (defs.iter()).filter(|def| matches!(def.kind, Kind::Chassis | Kind::RearSubframe));
+    for holder in holders {
+        let own = holder.slots.iter().any(|slot| slot.kind == Kind::AxleDrive);
+        for (slot, gearbox) in (holder.slots.iter()).flat_map(|slot| {
+            catalogue
+                .gearboxes
+                .iter()
+                .map(move |gearbox| (slot, gearbox))
+        }) {
+            let Some(mount) = &slot.mount else { continue };
+            let across = gearbox.kind == GearboxKind::Transverse;
+            let front = holder.kind == Kind::Chassis;
+            match (slot.kind, &gearbox.drive_shafts, &gearbox.prop_shaft) {
+                (Kind::DriveShafts, Some(end), _) if !own && across == front => {
+                    let shafts = DriveShafts {
+                        torque: TORQUE,
+                        gearbox: end.clone(),
+                        hub: mount.clone(),
+                    };
+                    add(slot.kind, Does::DriveShafts(shafts), mount, end);
+                }
+                (Kind::PropShaft, _, Some(end)) => {
+                    let shaft = PropShaft {
+                        torque: TORQUE,
+                        gearbox: end.clone(),
+                        axle: mount.clone(),
+                    };
+                    add(slot.kind, Does::PropShaft(shaft), mount, end);
+                }
+                _ => {}
+            }
+        }
+    }
+    made
 }
 
 /// The definitions of the tests' parts, but for those a file has (`contents`); the engine's

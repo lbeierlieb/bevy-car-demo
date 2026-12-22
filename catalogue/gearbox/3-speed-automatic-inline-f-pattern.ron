@@ -8,18 +8,14 @@ Gearbox(
     data: (
         kind: Inline,
         bellhousing: "F-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "24-spline 33 mm turbine shaft", room: 285.0),
+        shifts: Converter,
         gears: [2.46, 1.46, 1.0],
         reverse: 2.2,
-        clutch_torque: 500.0,
         torque: 500.0,
         shift_time: 0.45,
         engage_time: 0.0,
-        automatic: (
-            capacity: 121.0,
-            stall_ratio: 2.1,
-            coupling: 0.85,
-            lockup: 0.0,
-            dual_clutch: false,
-        ),
+        prop_shaft: "F-series prop shaft flange",
     ),
 )

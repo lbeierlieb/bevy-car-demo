@@ -1,0 +1,18 @@
+// No factory car has it.
+Clutch(
+    maker: "driveline",
+    name: "K-series race clutch",
+    packed: (0.3, 0.3, 0.08),
+    mass: 4.8,
+    interfaces: ["k-series clutch"],
+    data: (
+        splines: "24-spline 26 mm input shaft",
+        diameter: 212.0, // mm
+        does: Plates(
+            torque: 725.0, // N·m
+            facing: Puck,
+            plates: 1,
+            takes: 800.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

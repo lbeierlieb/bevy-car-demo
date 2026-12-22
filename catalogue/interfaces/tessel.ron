@@ -13,7 +13,6 @@
     (name: "tessel.damper.rear", is: Pattern),
     (name: "tessel.diffuser", is: Pattern),
     (name: "tessel.door", is: Pattern),
-    (name: "tessel.drive-shafts", is: Pattern),
     (name: "tessel.engine-mounts", is: Pattern),
     (name: "tessel.fender", is: Pattern),
     (name: "tessel.flares.rear", is: Pattern),

@@ -1,0 +1,8 @@
+Differential(
+    maker: "driveline",
+    name: "Open front differential",
+    packed: (0.3, 0.3, 0.25),
+    mass: 3.5,
+    interfaces: ["shrike.differential.front"],
+    data: (slip: Open),
+)

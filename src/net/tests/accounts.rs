@@ -125,7 +125,10 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     let clutch = |anna: &mut App| {
         let car = &car(anna).setup.car;
         let slot = crate::fitting::path_of(&catalogue, car, crate::items::Kind::Clutch).unwrap();
-        let def = catalogue.defs.iter().position(|d| d.id == "clutch.sport");
+        let def = catalogue
+            .defs
+            .iter()
+            .position(|d| d.id == "clutch.b-series-sport");
         let work = crate::fitting::Work::Fit {
             slots: vec![slot],
             supply: crate::fitting::Supply::Part {
@@ -149,26 +152,26 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     set_shops(&mut server, workshop);
     clutch(&mut anna);
     run(&mut [&mut server, &mut anna], 60);
-    assert_eq!(trunk(&mut anna), ["clutch.stock"]);
+    assert_eq!(trunk(&mut anna), ["clutch.b-series"]);
     assert_eq!(
         car(&mut anna).setup.build.clutch,
-        crate::catalogue::clutch("sport")
+        crate::catalogue::clutch("b-series-sport")
     );
     set_shops(&mut server, shops.clone());
     // Into the garage, and back.
     ask(&mut anna, Stash::Unload { item: 0 });
     run(&mut [&mut server, &mut anna], 30);
     assert!(trunk(&mut anna).is_empty());
-    assert_eq!(ids(&connection(&anna).owned.parts), ["clutch.stock"]);
+    assert_eq!(ids(&connection(&anna).owned.parts), ["clutch.b-series"]);
     ask(&mut anna, Stash::Load { item: 0 });
     run(&mut [&mut server, &mut anna], 30);
-    assert_eq!(trunk(&mut anna), ["clutch.stock"]);
+    assert_eq!(trunk(&mut anna), ["clutch.b-series"]);
     assert!(connection(&anna).owned.parts.is_empty());
     // Unloaded again and shipped to the parts shop, which holds it.
     ask(&mut anna, Stash::Unload { item: 0 });
     ask(&mut anna, Stash::Ship { item: 0, shop: 1 });
     run(&mut [&mut server, &mut anna], 30);
-    assert_eq!(ids(connection(&anna).owned.held_at(1)), ["clutch.stock"]);
+    assert_eq!(ids(connection(&anna).owned.held_at(1)), ["clutch.b-series"]);
     // Shipping from here to here isn't a thing.
     ask(
         &mut anna,
@@ -212,7 +215,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     run(&mut [&mut server, &mut anna], 60);
     assert_eq!(
         car(&mut anna).setup.build.clutch,
-        crate::catalogue::clutch("sport")
+        crate::catalogue::clutch("b-series-sport")
     );
     assert!(car(&mut anna).fuel.litres() > 40.0);
     let garage = &connection(&anna).owned.cars;
@@ -228,11 +231,11 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     run(&mut [&mut server, &mut back], 30);
     assert_eq!(
         car(&mut back).setup.build.clutch,
-        crate::catalogue::clutch("sport")
+        crate::catalogue::clutch("b-series-sport")
     );
     let owned = &connection(&back).owned;
     assert_eq!(owned.cars.len(), 1);
-    assert_eq!(ids(owned.held_at(1)), ["clutch.stock"]);
+    assert_eq!(ids(owned.held_at(1)), ["clutch.b-series"]);
     let _ = std::fs::remove_file(file);
 }
 
@@ -436,9 +439,9 @@ fn players_trade_at_the_marketplace() {
         crate::items::Item::new(&catalogue, def, 0)
     };
     let parts = [
-        clutch("clutch.sport"),
-        clutch("clutch.race"),
-        clutch("clutch.stock"),
+        clutch("clutch.b-series-sport"),
+        clutch("clutch.b-series-race"),
+        clutch("clutch.b-series"),
     ];
     let mut peers = server.world_mut().query::<&mut Peer>();
     for mut peer in peers.iter_mut(server.world_mut()) {

@@ -64,13 +64,12 @@ pub enum Role {
     RearAntiRollBar,
     /// On the shell (inline, a transaxle), or on a transverse engine.
     Gearbox,
-    /// In the gearbox.
-    FinalDrive,
     /// The gearbox's own (all but an inline one have one in them).
     Differential,
     /// In a gearbox with a transfer output.
     CentreCoupling,
-    /// Of an engine that drives the rear wheels with a transaxle and the front ones besides.
+    /// Of a rear transaxle's car that drives the front wheels besides: with its differential in it.
+    FrontAxleDrive,
     FrontDifferential,
     FrontDriveShafts,
     FrontSubframe,
@@ -79,7 +78,8 @@ pub enum Role {
     /// On the engine's flywheel.
     Clutch,
     RearSubframe,
-    /// In the rear subframe.
+    /// In the rear subframe, with its differential in it.
+    RearAxleDrive,
     RearDifferential,
     RearDriveShafts,
     FloorTunnel,
@@ -131,7 +131,7 @@ const REST: [Role; 34] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
-    FrontDifferential,
+    FrontAxleDrive,
     FrontDriveShafts,
     FrontSubframe,
     RearSubframe,
@@ -184,7 +184,7 @@ pub const EVERY_SHELL: [Role; 10] = [
 /// What goes on another part than the shell: on a panel, in a front or a rear subframe.
 pub const ON_A_PANEL: &[Role] = &[FrontLip, Mirrors, RearSpoiler, Diffuser];
 pub const IN_FRONT_SUBFRAME: &[Role] = &[EngineMounts];
-pub const IN_REAR_SUBFRAME: &[Role] = &[RearDifferential, RearDriveShafts];
+pub const IN_REAR_SUBFRAME: &[Role] = &[RearAxleDrive, RearDriveShafts];
 
 /// Every place a shell can have, in the order of a car's slots: the role, and which of its
 /// slots (`Role::names`). Each corner's are together, in `items::CORNERS`' order.
@@ -320,16 +320,17 @@ impl Role {
             FrontAntiRollBar => (Kind::AntiRollBar, &["Front anti-roll bar"], true),
             RearAntiRollBar => (Kind::AntiRollBar, &["Rear anti-roll bar"], true),
             Gearbox => (Kind::Gearbox, &["Gearbox"], true),
-            FinalDrive => (Kind::FinalDrive, &["Final drive"], true),
             Differential => (Kind::Differential, &["Differential"], true),
             CentreCoupling => (Kind::Centre, &["Centre coupling"], false),
-            FrontDifferential => (Kind::Differential, &["Front differential"], false),
+            FrontAxleDrive => (Kind::AxleDrive, &["Front axle drive"], false),
+            FrontDifferential => (Kind::Differential, &["Front differential"], true),
             FrontDriveShafts => (Kind::DriveShafts, &["Front drive shafts"], true),
             FrontSubframe => (Kind::FrontSubframe, &["Front subframe"], true),
             EngineMounts => (Kind::EngineMounts, &["Engine mounts"], false),
             Clutch => (Kind::Clutch, &["Clutch"], true),
             RearSubframe => (Kind::RearSubframe, &["Rear subframe"], true),
-            RearDifferential => (Kind::Differential, &["Rear differential"], false),
+            RearAxleDrive => (Kind::AxleDrive, &["Rear axle drive"], false),
+            RearDifferential => (Kind::Differential, &["Rear differential"], true),
             RearDriveShafts => (Kind::DriveShafts, &["Rear drive shafts"], false),
             FloorTunnel => (Kind::Tunnel, &["Floor tunnel"], false),
             RearFlares => (Kind::Flares, &["Rear flares"], false),
@@ -370,7 +371,7 @@ impl Role {
     }
 
     /// The role of the `n`th slot of `kind` on a part of the kind `on`, `front` saying which
-    /// axle's corner it's at (a hub's, a brake's, a rim's, a tire's); none: the engine's, or a wheel's own
+    /// axle it's at (a hub's, a brake's, a rim's, a tire's, an axle drive's); none: the engine's, or a wheel's own
     /// (its rim and tire have theirs).
     pub fn of(on: Kind, kind: Kind, n: usize, front: bool) -> Option<Role> {
         let axle = |front: Role, rear: Role, n: usize| Some([front, rear][(n / 2).min(1)]);
@@ -389,9 +390,13 @@ impl Role {
             Kind::BrakeDucts => Some([FrontBrakeDucts, RearBrakeDucts][n.min(1)]),
             Kind::Seat(Seat::Front) => Some([DriverSeat, PassengerSeat][n.min(1)]),
             Kind::Differential => Some(match on {
-                Kind::Gearbox => Differential,
-                Kind::RearSubframe => RearDifferential,
-                _ => FrontDifferential,
+                Kind::AxleDrive if front => FrontDifferential,
+                Kind::AxleDrive => RearDifferential,
+                _ => Differential,
+            }),
+            Kind::AxleDrive => Some(match on {
+                Kind::RearSubframe => RearAxleDrive,
+                _ => FrontAxleDrive,
             }),
             Kind::DriveShafts => Some(match on {
                 Kind::RearSubframe => RearDriveShafts,
@@ -399,7 +404,7 @@ impl Role {
             }),
             // The rest have a role each.
             _ => (BODY.iter().chain(&REST))
-                .chain(&[FrontLip, EngineMounts, Clutch, FinalDrive, CentreCoupling])
+                .chain(&[FrontLip, EngineMounts, Clutch, CentreCoupling])
                 .copied()
                 .find(|role| role.kind() == kind),
         }

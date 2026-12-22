@@ -1,0 +1,18 @@
+// The ring gear and the pinion, and the differential in it. Geared as the gearbox's own final
+// drive, or the axles would fight each other.
+AxleDrive(
+    maker: "cars-hatch-small",
+    name: "Rear axle drive",
+    packed: (0.4, 0.35, 0.3),
+    mass: 16.0, // without its differential
+    interfaces: ["pipit.axle-drive.rear"],
+    data: (
+        prop_shaft: "pipit.prop-shaft",
+        drive_shafts: "pipit.axle-drive.rear.splines",
+        differential: (goes: "pipit.differential.rear", stock: "pipit.differential.rear.open"),
+    ),
+    // The final drive.
+    variants: [
+        (size: 3.94),
+    ],
+)

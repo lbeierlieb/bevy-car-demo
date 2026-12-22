@@ -3,6 +3,9 @@ PropShaft(
     name: "Prop shaft",
     packed: (1.8, 0.15, 0.15),
     mass: 14.0,
-    interfaces: ["corwin.prop-shaft"],
-    data: (torque: 1250.0),
+    data: (
+        torque: 1250.0, // N·m it takes for good
+        gearbox: "F-series prop shaft flange",
+        axle: "corwin.prop-shaft",
+    ),
 )

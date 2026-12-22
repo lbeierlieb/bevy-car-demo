@@ -1,0 +1,18 @@
+// The Harlow manuals', on the four's flywheel and the V8's alike.
+Clutch(
+    maker: "driveline",
+    name: "H/D-series twin-plate clutch, 240 mm",
+    packed: (0.3, 0.3, 0.08),
+    mass: 8.0,
+    interfaces: ["d-series clutch", "h-series clutch"],
+    data: (
+        splines: "26-spline 29 mm input shaft",
+        diameter: 240.0, // mm
+        does: Plates(
+            torque: 620.0, // N·m
+            facing: Organic,
+            plates: 2,
+            takes: 500.0, // kJ for each N·m, until it's worn out
+        ),
+    ),
+)

@@ -108,7 +108,7 @@ fn a_shop_refuses_what_hits_something_and_says_what() {
     // The car is as it was.
     assert_eq!(car(&mut anna).setup.car, tree);
     // Something else done, there's nothing refused any more.
-    let clutch = swap(&tree, &catalogue, "clutch.stock", Kind::Clutch);
+    let clutch = swap(&tree, &catalogue, "clutch.b-series", Kind::Clutch);
     assert_eq!(
         ask(&mut server, &mut anna, vec![clutch]),
         Default::default()

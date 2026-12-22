@@ -214,7 +214,7 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::FrontSubframe
         | Kind::RearSubframe => (1, "Wheels, brakes, suspension"),
         Kind::Gearbox
-        | Kind::FinalDrive
+        | Kind::AxleDrive
         | Kind::Differential
         | Kind::Clutch
         | Kind::PropShaft
@@ -267,7 +267,7 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Damper => "Dampers",
         Kind::AntiRollBar => "Anti-roll bars",
         Kind::Gearbox => "Gearboxes",
-        Kind::FinalDrive => "Final drives",
+        Kind::AxleDrive => "Axle drives",
         Kind::Differential => "Differentials",
         Kind::Clutch => "Clutches",
         Kind::Ecu => "ECUs",

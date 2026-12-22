@@ -21,11 +21,11 @@ use serde::Deserialize;
 
 use super::Maker;
 use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
-use crate::chassis::{BarRun, GearboxKind, Plates};
+use crate::chassis::{BarRun, GearboxKind, Plates, Shifts};
 use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
-use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
+use crate::physics::drivetrain::{self, Coupler, MAX_GEARS, Slip};
 use crate::physics::springs::{self, Damper, Spring};
 use crate::physics::tire::Compound;
 use crate::wheels::{
@@ -235,7 +235,7 @@ kinds! {
     Damper => dampers,
     AntiRollBar => bars,
     Gearbox => gearboxes,
-    FinalDrive => final_drives,
+    AxleDrive => axle_drives,
     Differential => differentials,
     Centre => centres,
     Clutch => clutches,
@@ -972,32 +972,58 @@ impl Sort for AntiRollBar {
     }
 }
 
-/// A gearbox (`chassis::Gearbox`, whose name and mass are the product's), and the parts
-/// that go into its slots where nothing says which (`SlotDef::stock`). It goes on its
-/// engine's bellhousing if it's transverse, else on the shell: both follow from the block.
+/// A gearbox (`chassis::Gearbox`, whose name and mass are the product's). It goes on its
+/// engine's bellhousing if it's transverse, else on the shell: both follow from the block, as does
+/// that a clutch in between must be made for it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Gearbox {
     pub kind: GearboxKind,
     pub bellhousing: String,
+    /// What it takes on the engine's flywheel.
+    pub clutch: Input,
     #[serde(default)]
-    pub transfer: bool,
+    pub shifts: Shifts,
     pub gears: Vec<f32>,
     pub reverse: f32,
-    pub clutch_torque: f32,
+    /// The ring gear's and pinion's in it: all but an inline one's.
+    #[serde(default)]
+    pub final_drive: Option<f32>,
     pub torque: f32,
     pub shift_time: f32,
     pub engage_time: f32,
     #[serde(default)]
     pub dogs: bool,
+    /// The splines its drive shafts go in by, and its place for a differential: all but an inline
+    /// one have both.
     #[serde(default)]
-    pub automatic: Option<Automatic>,
-    /// Its stock differential (a part's id): all but an inline one have one in them.
+    pub drive_shafts: Option<String>,
     #[serde(default)]
-    pub differential: Option<String>,
-    /// Its stock centre coupling (a part's id), if it has a transfer output.
+    pub differential: Option<Inside>,
+    /// The flange a prop shaft goes on: an inline one's output, or a transfer output, with the
+    /// place for a centre coupling.
     #[serde(default)]
-    pub centre: Option<String>,
+    pub prop_shaft: Option<String>,
+    #[serde(default)]
+    pub centre: Option<Inside>,
+}
+
+/// A gearbox's input shaft: its splines, an interface, and the widest clutch (or converter) there's
+/// room for in its bellhousing (mm).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub splines: String,
+    pub room: f32,
+}
+
+/// A place in a housing (a differential's, a centre coupling's): the interface it has for what goes
+/// there, and the part (its id) that's there where nothing says which (`SlotDef::stock`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inside {
+    pub goes: String,
+    pub stock: String,
 }
 
 impl Gearbox {
@@ -1009,10 +1035,18 @@ impl Gearbox {
         }
     }
 }
+
+/// `names` as interfaces that are only names.
+fn patterns<'a>(names: impl IntoIterator<Item = &'a String>) -> Vec<(String, Meets)> {
+    (names.into_iter())
+        .map(|name| (name.clone(), Meets::Pattern))
+        .collect()
+}
+
 one_form!(
     Gearbox,
     |made| {
-        let figures = [made.reverse, made.clutch_torque, made.torque];
+        let figures = [made.reverse, made.torque, made.final_drive.unwrap_or(1.0)];
         let fine = (made.gears.iter().chain(&figures)).all(|x| x.is_finite() && *x > 0.0)
             && [made.shift_time, made.engage_time]
                 .iter()
@@ -1025,44 +1059,95 @@ one_form!(
         .or_else(|| unless(fine, "a gearbox's ratios and torques are above 0"))
         .or_else(|| {
             unless(
-                made.differential.is_none() == inline,
-                "every gearbox but an inline one has a differential in it",
+                (100.0..=500.0).contains(&made.clutch.room),
+                "a bellhousing has room for a clutch of 100 to 500 mm",
+            )
+        })
+        .or_else(|| {
+            let own = [
+                made.differential.is_none(),
+                made.drive_shafts.is_none(),
+                made.final_drive.is_none(),
+            ];
+            unless(
+                own == [inline; 3],
+                "every gearbox but an inline one has a final drive, a differential and drive \
+                 shafts of its own",
             )
         })
         .or_else(|| {
             unless(
-                made.centre.is_some() == made.transfer,
-                "a centre coupling goes with a transfer output",
+                (made.prop_shaft.is_some() || !inline)
+                    && made.centre.is_some() == (made.prop_shaft.is_some() && !inline),
+                "an inline gearbox turns a prop shaft; another's transfer output goes with a \
+                 centre coupling",
             )
         })
     },
     |made| {
         let bolts = (bellhousing_mount(&made.bellhousing), Meets::Bellhousing);
-        match made.kind {
-            GearboxKind::Transverse => vec![bolts],
-            _ => vec![bolts, (made.mount(), Meets::Pattern)],
+        let inside = (made.differential.iter().chain(&made.centre)).map(|place| &place.goes);
+        let mut all = vec![bolts];
+        all.extend(patterns(
+            (std::iter::once(&made.clutch.splines))
+                .chain(&made.drive_shafts)
+                .chain(&made.prop_shaft)
+                .chain(inside),
+        ));
+        if made.kind != GearboxKind::Transverse {
+            all.push((made.mount(), Meets::Pattern));
         }
+        all
     }
 );
 
-/// A final drive, any gearbox's, its ratio set as it's fitted.
+/// An axle drive (`shafts::AxleDrive`), made in final drives (its sizes: how many turns of the prop
+/// shaft make one of the wheels).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FinalDrive {
-    pub ratio: Setting,
+pub struct AxleDrive {
+    pub prop_shaft: String,
+    pub drive_shafts: String,
+    pub differential: Inside,
 }
-one_form!(FinalDrive, |made| unless(
-    made.ratio.fine() && made.ratio.low > 0.0,
-    "a ratio is above 0 and starts within its range"
-));
 
-/// A differential, for a gearbox or a subframe's mount.
+impl Sort for AxleDrive {
+    type Size = f32;
+
+    fn size(size: &f32) -> Size {
+        Size::Ratio(*size)
+    }
+
+    fn interfaces(&self) -> Vec<(String, Meets)> {
+        patterns([
+            &self.prop_shaft,
+            &self.drive_shafts,
+            &self.differential.goes,
+        ])
+    }
+
+    fn wrong(&self) -> Option<String> {
+        None
+    }
+
+    fn wrong_size(size: &f32) -> Option<String> {
+        unless(
+            (1.0..=8.0).contains(size),
+            "an axle drive gears down 1 to 8 times",
+        )
+    }
+}
+
+/// A differential, for a housing's place.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Differential {
-    pub limited_slip: bool,
+    pub slip: Slip,
 }
-one_form!(Differential, |_| None);
+one_form!(Differential, |made| unless(
+    made.slip.fine(),
+    "a differential moves some torque at most, a share of 0 to 1, a bias of 1 to 10"
+));
 
 /// A centre coupling (`Does::Centre`).
 #[derive(Clone, Debug, Deserialize)]
@@ -1077,39 +1162,36 @@ one_form!(Centre, |centre| unless(
     "a centre coupling's front share is 0 to 1"
 ));
 
-/// A clutch: how much more torque than the gearbox's own it passes (`super::Clutch`).
+/// A clutch, a torque converter or a dual clutch (`super::Clutch`), for the flywheels its
+/// `interfaces` say.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clutch {
-    pub torque: f32,
+    /// The interface of the gearboxes' input shafts it goes on.
+    pub splines: String,
+    pub diameter: f32,
+    pub does: Coupler,
 }
-one_form!(Clutch, |clutch| unless(
-    clutch.torque.is_finite() && clutch.torque > 0.0,
-    "a clutch passes some torque"
-));
+one_form!(
+    Clutch,
+    |clutch| unless(
+        clutch.does.fine() && (100.0..=500.0).contains(&clutch.diameter),
+        "a clutch passes some torque, takes some heat and is 100 to 500 mm across"
+    ),
+    |clutch| patterns([&clutch.splines])
+);
 
-/// A pair of drive shafts made for a chassis, and the most torque each takes for good (N·m).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DriveShafts {
-    pub torque: f32,
-}
-one_form!(DriveShafts, |shafts| unless(
-    shafts.torque.is_finite() && shafts.torque > 0.0,
-    "shafts take some torque"
-));
-
-/// A prop shaft made for a chassis, along its floor's tunnel, and the most torque it takes
-/// for good (N·m).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PropShaft {
-    pub torque: f32,
-}
-one_form!(PropShaft, |shaft| unless(
-    shaft.torque.is_finite() && shaft.torque > 0.0,
-    "a shaft takes some torque"
-));
+pub use crate::physics::shafts::{DriveShafts, PropShaft};
+one_form!(
+    DriveShafts,
+    |shafts| unless(shafts.fine(), "shafts take some torque"),
+    |shafts| patterns([&shafts.gearbox, &shafts.hub])
+);
+one_form!(
+    PropShaft,
+    |shaft| unless(shaft.fine(), "a shaft takes some torque"),
+    |shaft| patterns([&shaft.gearbox, &shaft.axle])
+);
 
 /// What `files` say.
 pub fn parse(files: &[File]) -> Result<Contents, String> {

@@ -3,6 +3,9 @@ DriveShafts(
     name: "Front drive shafts",
     packed: (0.8, 0.3, 0.15),
     mass: 12.0,
-    interfaces: ["bothy.drive-shafts"],
-    data: (torque: 2100.0),
+    data: (
+        torque: 2100.0, // N·m each takes for good
+        gearbox: "K-series drive shaft splines",
+        hub: "bothy.splines.front",
+    ),
 )

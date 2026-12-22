@@ -178,6 +178,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   brake are what load them most: `factory_cars_keep_their_shafts` holds the factory cars
   clear, and its margin moves a few per cent with any small change in the body's motion.
   Printers: `shaft_torques_of_the_stock_cars`.
+- **Differentials** (`drivetrain::Slip`, as figures `Differential`): an axle's moves torque by the
+  speed between its wheels (`coupling`) up to `limit`, and a share of the torque going through it more
+  (`bite`: plates and helical gears, which no factory car has).
 - **The live axle** (`Linkage::LiveAxle`; user's decision: a real beam, not independent
   arms): `sim::step_car` gives each end the other as the substep began (`Partner`), and
   `Corner::step` adds the other end's tire, spring and damper through the beam. The leaf's
@@ -224,6 +227,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Clutches**: a clutch slips when the engine makes more torque than it passes, so a
   swapped or supercharged engine may need a stronger one. A gearbox never slips or cuts
   torque: `Gearbox::torque` is a rating above which its gears wear.
+  - A ceramic puck clutch bites sooner (`Facing::grabs`), with the pedal and without.
   - `Drivetrain::step` and the automatic's step share `crank`, `blip_to`, `run_engine`
     and `starter_torque`.
   - The pedal clutch (`step_pedal`, with a clutch control bound): **never decide the

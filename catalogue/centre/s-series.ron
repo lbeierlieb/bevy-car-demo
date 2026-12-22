@@ -4,9 +4,10 @@
 // and spun the car braking in a fast bend.
 Centre(
     maker: "driveline",
-    name: "Controlled centre coupling",
+    name: "Controlled centre coupling (S-series)",
     packed: (0.3, 0.25, 0.25),
     mass: 8.0,
+    interfaces: ["S-series centre coupling"],
     data: (
         front: 1.0,
         coupling: (coupling: 0.0, limit: 2500.0, preload: 0.4),

@@ -110,8 +110,7 @@ Chassis(
         drive: (
             tunnel: Kit,
             gearbox: "gearbox.t-6-speed-transverse",
-            clutch: "clutch.stock",
-            final_drive: 3.9,
+            clutch: "clutch.t-series-200",
         ),
 
         // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
@@ -169,7 +168,7 @@ Chassis(
             // The subframes and the drive.
             FrontSubframe: (mount: "pipit.front-subframe"),
             RearSubframe: (mount: "pipit.rear-subframe"),
-            FrontDriveShafts: (mount: "pipit.drive-shafts"),
+            FrontDriveShafts: (mount: "pipit.splines.front"),
             PropShaft: (mount: "pipit.prop-shaft"),
             // Welded in or on.
             FloorTunnel: (mount: "pipit.tunnel"),

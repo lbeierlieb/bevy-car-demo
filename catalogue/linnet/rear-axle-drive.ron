@@ -1,0 +1,17 @@
+// The ring gear and the pinion, and the differential in it.
+AxleDrive(
+    maker: "cars-roadster-small",
+    name: "Rear axle drive",
+    packed: (0.4, 0.35, 0.3),
+    mass: 16.0, // without its differential
+    interfaces: ["linnet.axle-drive.rear"],
+    data: (
+        prop_shaft: "linnet.prop-shaft",
+        drive_shafts: "linnet.axle-drive.rear.splines",
+        differential: (goes: "linnet.differential.rear", stock: "linnet.differential.rear.open"),
+    ),
+    // The final drive.
+    variants: [
+        (size: 4.3),
+    ],
+)
