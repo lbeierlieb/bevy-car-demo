@@ -117,9 +117,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").
   The bake is ~1 s of real time, and maps once fetched are cached: give the shot an
   empty `XDG_CACHE_HOME` each time, or it fits at once.
-- Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
-  `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
-  `Enter@234` the rebore.
+- Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200;Enter@210"`, 235 frames: what it
+  sells for the car's engine (the crankshaft, the pistons, the heads…). The engine itself is in
+  the tree (below).
 - The fitting window's first row is "Parts sold here" (the parts list: `Enter@210`
   after `Enter@200`; its first row the "Only what fits now" toggle, then the entries by
   group, sections not counted). The Linnet's list at the tuning shop: `TRIM=8,0
