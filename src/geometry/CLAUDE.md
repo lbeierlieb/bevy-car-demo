@@ -107,7 +107,9 @@ takes, as simple solids. What a car is like to drive never depends on it.
   (`Fitting`; and of the settings that move something, the camber and the perches: `fit::key`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
   has no geometry, and a car that doesn't fit after a change of the catalogue must load and drive
   (user's decision). **Only new misfits are refused** (`fit::new_hits`): a pair of parts that
-  hit before, no deeper now, stays. Another part in the same place is new.
+  hit before, no deeper now, stays. Another part in the same place is new. Before is ever since the
+  car is the one driven (`Fitting::known`, in memory: not over a rejoin), so a part taken off that
+  didn't fit goes back where it was.
 - **Where a geometry comes from**, the later over the earlier:
   - An engine's block, head and manifolds and a gearbox: worked out of their figures
     (`engine.rs`): bore, stroke, cylinders, layout, rods, and the family file's `shape`.

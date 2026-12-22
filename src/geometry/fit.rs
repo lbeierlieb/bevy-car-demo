@@ -980,6 +980,17 @@ pub fn new_hits(before: &[Hit], after: &[Hit]) -> Vec<Hit> {
         .collect()
 }
 
+/// Keeps `hits` among those `known`: of the same two shapes the deeper.
+pub fn remember(known: &mut Vec<Hit>, hits: Vec<Hit>) {
+    for hit in hits {
+        match known.iter_mut().find(|was| was.what == hit.what) {
+            Some(was) if was.short < hit.short => *was = hit,
+            Some(_) => {}
+            None => known.push(hit),
+        }
+    }
+}
+
 /// `hits` in one line, for people: the worst, and how many more. What's the same on both sides of
 /// the car is said once.
 pub fn line(hits: &[Hit]) -> Option<String> {

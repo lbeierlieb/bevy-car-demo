@@ -891,7 +891,7 @@ mod tests {
                     "vireo/drive-shafts.ron",
                     edit("B-series drive", "K-series drive"),
                 ),
-                [TRIM, "made for a K-series drive shaft splines"],
+                [TRIM, "not K-series drive shaft splines"],
             ),
             (
                 with(

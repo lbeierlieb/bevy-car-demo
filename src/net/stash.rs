@@ -112,6 +112,12 @@ pub fn new_condition(catalogue: &Catalogue, spec: &CarSpec) -> Condition {
     Condition::of_parts(catalogue, &spec.car, litres, spec.parts.octane())
 }
 
+/// `drive`, another car than the one before: what didn't fit in that one is no concern of it.
+pub(super) fn drive_another(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
+    peer.fitting.known.clear();
+    drive(peer, spec, baked);
+}
+
 /// The parents' gift: the server's start car, factory-built, for a player in the garage
 /// park's hall with no car at all (none driven, none in the garage), out at the garage
 /// park's marker.
@@ -133,7 +139,7 @@ fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Resul
     info!("Player {}: given the start car", peer.id);
     let spec = CarSpec::of(&setup);
     peer.shadow.set_condition(new_condition(catalogue, &spec));
-    drive(peer, spec, baked);
+    drive_another(peer, spec, baked);
     Ok(())
 }
 
@@ -190,7 +196,7 @@ fn try_act(
         };
         peer.shadow.anchor(spot);
         peer.shadow.set_condition(picked.condition);
-        drive(peer, picked.spec, baked);
+        drive_another(peer, picked.spec, baked);
         return Ok(());
     }
     if stash == Stash::FreeCar {
@@ -308,7 +314,7 @@ fn try_act(
                 .insert(usize::from(car), Parked { spec, condition });
             owned.touch();
             peer.shadow.set_condition(picked.condition);
-            drive(peer, picked.spec, baked);
+            drive_another(peer, picked.spec, baked);
             return Ok(());
         }
     }
@@ -357,10 +363,19 @@ pub fn work(
 pub struct Fitting {
     /// What the car was built of and set to (`fit::key`), and what hits what in it.
     found: Option<(u64, Vec<Hit>)>,
+    /// What hit what in the car since it's this one, each as deep as it was at the most: a part
+    /// that didn't fit may go back where it was.
+    known: Vec<Hit>,
     told: Fit,
 }
 
 impl Fitting {
+    /// How many misfits of the car are known, for tests.
+    #[cfg(test)]
+    pub fn knows(&self) -> usize {
+        self.known.len()
+    }
+
     /// What hits what in `car`.
     fn of(&mut self, catalogue: &Shared, car: &Item) -> &[Hit] {
         let key = fit::key(catalogue, car);
@@ -445,9 +460,11 @@ fn try_work(
     // of the catalogue can do that to a car.)
     // (Settings that move the wheels count: `fit::key`.)
     if fit::key(catalogue, &done.spec.car) != fit::key(catalogue, &spec.car) {
-        let before = peer.fitting.of(catalogue, &spec.car);
+        let fitting = &mut peer.fitting;
+        let had = fitting.of(catalogue, &spec.car).to_vec();
+        fit::remember(&mut fitting.known, had);
         let after = fit::check(catalogue, &done.spec.car);
-        let misfits = fit::new_hits(before, &after);
+        let misfits = fit::new_hits(&fitting.known, &after);
         if let Some(why) = fit::line(&misfits) {
             return Err(Refusal { why, misfits });
         }
@@ -615,7 +632,7 @@ pub(super) fn bought(
     if let Some(condition) = condition {
         peer.shadow.set_condition(condition);
     }
-    drive(peer, spec, baked);
+    drive_another(peer, spec, baked);
     Ok(())
 }
 

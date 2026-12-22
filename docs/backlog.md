@@ -539,8 +539,6 @@ Engines and parts:
   studs drawn on a bare hub. A proportioning valve moves the balance both ways, not only off the
   rears. For step 6: the valve for road cars and brake ducts (tests' parts now; the Shrike 4.0 R's
   and the Skerry's real kinds have ducts from the factory).
-- The shops' words for a part that doesn't go there aren't grammatical for plurals and vowels
-  ("mounts doesn't", "a aldine"; `fitting::Bench::fit`).
 - Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
   `src/catalogue/CLAUDE.md`; their fitting code and tests are in git before the reset):
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car

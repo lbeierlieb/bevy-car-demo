@@ -1635,7 +1635,7 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
         };
         if !slot.takes(part) {
             return Some(format!(
-                "The {} doesn't go on the {}",
+                "The {} can't go on the {}",
                 part.name.to_lowercase(),
                 def.name.to_lowercase()
             ));
@@ -1937,7 +1937,7 @@ pub fn shaft_misfits(catalogue: &Catalogue, car: &Item) -> [Option<String>; SHAF
         // (One without any turns none: `driveline` says so.)
         let takes = takes.filter(|takes| takes != has)?;
         Some(format!(
-            "The {} don't go together with the {}: made for a {has}, and it has a {takes}",
+            "The {} can't go together with the {}: that has {takes}, not {has}",
             capital_kept(&shaft.name),
             by.name
         ))
@@ -1945,8 +1945,7 @@ pub fn shaft_misfits(catalogue: &Catalogue, car: &Item) -> [Option<String>; SHAF
     [
         ends(fitted[0], turned[0]),
         ends(fitted[1], turned[1]),
-        ends(fitted[2], car.find(catalogue, Kind::Gearbox))
-            .map(|why| why.replacen(" don't go", " doesn't go", 1)),
+        ends(fitted[2], car.find(catalogue, Kind::Gearbox)),
     ]
 }
 

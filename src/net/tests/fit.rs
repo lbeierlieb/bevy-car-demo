@@ -144,10 +144,47 @@ fn a_car_that_no_longer_fits_drives_and_is_only_refused_what_is_new() {
     assert!(!fit.refused.is_empty());
     assert!(engine_code(&mut anna).ends_with("b16"));
     // The engine out: nothing hits anything.
-    let out = Work::Remove {
-        slot: path_of(&catalogue, &tree, Kind::LongBlock).unwrap(),
-    };
+    let at = path_of(&catalogue, &tree, Kind::LongBlock).unwrap();
+    let out = Work::Remove { slot: at.clone() };
     assert_eq!(ask(&mut server, &mut anna, vec![out]), Default::default());
+    // And back in as it was, though it hits the beam still; the other one, still not.
+    let (cargo, held) = {
+        let cargo = car(&mut anna).setup.cargo.clone();
+        let held = connection_of(&anna).owned.held_at(0).to_vec();
+        (cargo, held)
+    };
+    let b16 = |list: &[Item]| {
+        let found = (list.iter()).position(|item| item.def(&catalogue).kind == Kind::LongBlock);
+        found.map(|at| at as u16)
+    };
+    let own = match (b16(&cargo), b16(&held)) {
+        (Some(at), _) => Supply::Trunk(at),
+        (_, at) => Supply::Held(at.expect("the engine is kept")),
+    };
+    let back = |supply: Supply| Work::Fit {
+        slots: vec![at.clone()],
+        supply,
+        keep: Vec::new(),
+    };
+    let b20 = swap(&tree, &catalogue, "engine.b20", Kind::LongBlock);
+    let fit = ask(&mut server, &mut anna, vec![b20]);
+    assert!(!fit.refused.is_empty(), "{fit:?}");
+    assert_eq!(ask(&mut server, &mut anna, vec![back(own)]), was);
+    assert!(engine_code(&mut anna).ends_with("b16"));
+    // Another car's in the same place is its own matter: this one is parked, and forgotten.
+    let shell = catalogue.start;
+    let peer = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        peers.single(server.world()).unwrap().fitting.knows()
+    };
+    assert_eq!(peer(&mut server), 1);
+    let mut connection = anna.world_mut().resource_mut::<Connection>();
+    connection.say(&protocol::ToServer::Buy {
+        trim: shell as u16,
+        trade_in: true,
+    });
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(peer(&mut server), 0);
 }
 
 /// A tire shop refuses wheels whose tires hit the wells turned, says so and shows the tire and

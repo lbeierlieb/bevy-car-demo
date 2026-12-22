@@ -434,8 +434,8 @@ fn take_over(
             .ok_or("The new part brings nothing there to leave out")?;
         if !moves(shop, slot) {
             return Err(format!(
-                "A {} doesn't work on the {}",
-                shop.title().to_lowercase(),
+                "{} don't work on the {}",
+                shop.plural(),
                 slot.name.to_lowercase()
             ));
         }
@@ -938,7 +938,7 @@ impl<'a> Bench<'a> {
                     return Err(self.only_sells());
                 }
                 if !fits_into(kind, &slot_def) {
-                    return Err(format!("A {} doesn't do that", kind.title().to_lowercase()));
+                    return Err(format!("{} don't do that", kind.plural()));
                 }
                 if slot_def.welded() {
                     return Err("It's welded in for good".into());
@@ -962,9 +962,9 @@ impl<'a> Bench<'a> {
                 let def = &catalogue.defs[item.def];
                 if !knobs_at(def.kind, kind) {
                     return Err(format!(
-                        "The {} isn't set at a {}",
-                        def.name.to_lowercase(),
-                        kind.title().to_lowercase()
+                        "{} don't set the {}",
+                        kind.plural(),
+                        def.name.to_lowercase()
                     ));
                 }
                 let range = def.knobs.get(usize::from(*knob)).ok_or("No such setting")?;
@@ -1084,8 +1084,8 @@ impl<'a> Bench<'a> {
     /// What a shop that only sells says to a fit or a part taken off.
     fn only_sells(&self) -> String {
         format!(
-            "{}s only sell parts: a car workshop fits them (bring them, or have them shipped)",
-            self.shop.kind.title()
+            "{} only sell parts: a car workshop fits them (bring them, or have them shipped)",
+            self.shop.kind.plural()
         )
     }
 
@@ -1214,7 +1214,7 @@ impl<'a> Bench<'a> {
             );
             return Err(match (whose.next(), whose.next()) {
                 (Some(one), None) if !one.elsewhere.is_empty() => one.elsewhere.clone(),
-                _ => format!("A {} doesn't fit that", kind.title().to_lowercase()),
+                _ => format!("{} don't fit that", kind.plural()),
             });
         }
         // Welded in for good: once, in the car's paint.
@@ -1228,14 +1228,14 @@ impl<'a> Bench<'a> {
         }
         let def = part.def(catalogue);
         if def.kind != slot.kind {
-            return Err(format!("The {} doesn't go there", name(catalogue, &part)));
+            return Err(format!("The {} can't go there", name(catalogue, &part)));
         }
         if !slot.takes(def) {
             let chassis = chassis_name(catalogue, &self.car);
             return Err(match crate::items::chassis_for(catalogue, def) {
                 Some(c) if catalogue.chassis[c].name != chassis => {
                     format!(
-                        "The {} is made for the {}",
+                        "The {} can only go on the {}",
                         def.name, catalogue.chassis[c].name
                     )
                 }
@@ -1247,12 +1247,12 @@ impl<'a> Bench<'a> {
                         .map_or_else(String::new, |holder| holder.def(catalogue).name.clone());
                     let made = match (def.mounts.first(), &slot.mount) {
                         (Some(made), Some(mount)) => {
-                            format!(": it's made for a {made}, that's a {mount}")
+                            format!(": that takes what's made for \"{mount}\", not for \"{made}\"")
                         }
                         _ => String::new(),
                     };
                     format!(
-                        "The {} doesn't go on the {holder}{made}",
+                        "The {} can't go on the {holder}{made}",
                         def.name.to_lowercase()
                     )
                 }
@@ -1446,7 +1446,10 @@ pub fn needs_missing(catalogue: &Catalogue, car: &Item) -> Option<String> {
     if car.def(catalogue).kind == Kind::Chassis
         && let Some((part, need)) = crate::items::unmet_need(catalogue, car)
     {
-        return Some(format!("The {} needs a {need}", part.to_lowercase()));
+        return Some(format!(
+            "The {} can't go in without a {need}",
+            part.to_lowercase()
+        ));
     }
     None
 }
@@ -2285,7 +2288,7 @@ mod tests {
             keep: Vec::new(),
         };
         let why = run(&catalogue, &workshop, &vireo, &[fit]).unwrap_err();
-        assert!(why.contains("made for the Harlow"), "{why}");
+        assert!(why.contains("only go on the Harlow"), "{why}");
     }
 
     /// The track kit's coilovers are set at an alignment shop in clicks, bump and rebound
@@ -2435,7 +2438,7 @@ mod tests {
         *slot_mut(&mut car, &at).unwrap() = Some(Item::new(&catalogue, own.into(), 0));
         let line = crate::items::driveline(&catalogue, &car);
         let why = line.problem.unwrap();
-        assert!(!line.driven && why.starts_with("The front drive shafts don't go together"));
+        assert!(!line.driven && why.starts_with("The front drive shafts can't go together"));
         let (_, names) = drive_set(&catalogue, &shop(ShopKind::named("car"), &["*"]), &car);
         assert_eq!(names, ["pair of front drive shafts"]);
         // In a shop with the factory's alone there are none.
@@ -4925,8 +4928,8 @@ mod tests {
         assert_eq!(price(&catalogue, &shops[0].kind, &done), 500 + 2000 + 4500);
         let refused = |work: Work| run(&catalogue, &shops[0], &before, &[work]).unwrap_err();
         let why = refused(fit(&clutch, "clutch.b-series"));
-        assert_eq!(why, "A brake shop doesn't fit that");
-        assert_eq!(refused(off(&clutch)), "A brake shop doesn't do that");
+        assert_eq!(why, "Brake shops don't fit that");
+        assert_eq!(refused(off(&clutch)), "Brake shops don't do that");
         let why = refused(fit(&wheel, "vireo.rim.steel"));
         assert_eq!(why, "Wheels, rims and tires are fitted at tire shops");
         let rebore = Work::Rebore {

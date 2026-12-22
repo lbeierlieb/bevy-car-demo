@@ -145,6 +145,11 @@ impl ShopKind {
         }
     }
 
+    /// Several of them, as a sentence starts ("Car workshops").
+    pub fn plural(&self) -> String {
+        format!("{}s", self.title())
+    }
+
     /// What it does with parts, if it's a shop for that: such a shop has the fitting window of the
     /// car's slots (see `fitting`).
     pub fn parts(&self) -> Option<&PartsShop> {

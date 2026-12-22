@@ -80,6 +80,9 @@ gas, alignment, paint, dyno, dealers, garage).
   `shops::Job`, a `Work` that `fitting::Bench` allows only where the job is, a `Screen` for it.
 - Every craft must be some shop's (`no kind of shop fits …` stops the server).
 - In tests `ShopKind::named("car")` is the repo's.
+- **Refusals** (`fitting::Bench`, `items`) have names of parts and mounts in them, singular and
+  plural alike: words that suit both ("can't go", "can only go", shops as `ShopKind::plural`), no
+  article before a name.
 
 **What scenes share** is `src/scene.rs` (the parents' house uses it too); each scene
 keeps its room, window and plugin.
