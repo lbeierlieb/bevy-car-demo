@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn loose_parts_read_back() {
         let catalogue = crate::catalogue::builtin();
-        let car = &catalogue.trims[1].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.2-0").car;
         let wheel = car
             .fitted(&catalogue, crate::items::Kind::Wheel)
             .next()
@@ -1112,7 +1112,7 @@ mod tests {
     #[test]
     fn what_is_in_a_part_gone_goes_with_it() {
         let catalogue = crate::catalogue::builtin();
-        let car = &catalogue.trims[1].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.2-0").car;
         let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap();
         assert!(wheel.find(&catalogue, Kind::Tire).is_some());
         let text = write_items(&catalogue, std::slice::from_ref(wheel));

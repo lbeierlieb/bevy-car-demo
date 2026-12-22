@@ -337,7 +337,7 @@ fn server_with_accounts(listener: &LoopbackListener, guests: bool) -> (std::path
 #[cfg(not(target_arch = "wasm32"))]
 fn account_driver(listener: &LoopbackListener, name: &str, password: &str) -> App {
     let terrain = Terrain::flat();
-    let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let connection = Connection::login(listener.connect(), name, password, &terrain);
     let mut app = app_on(terrain);
     app.add_systems(Update, crate::looks::show_cars)

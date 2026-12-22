@@ -937,7 +937,7 @@ fn samples() -> Vec<Sample> {
 
     // Made of the game's data.
     let catalogue = builtin();
-    let setup = CarSetup::factory(0, 0);
+    let setup = CarSetup::named("vireo.1-6");
     let spec = CarSpec::of(&setup);
     let car = spec.car.clone();
     let part = (car.slots.iter().flatten())

@@ -2553,9 +2553,9 @@ mod tests {
     #[test]
     fn the_trim_is_the_factory_car() {
         let catalogue = builtin();
-        let trim = &catalogue.trims[0];
+        let trim = crate::catalogue::trim(&catalogue, "vireo.1-6");
         let (build, parts) = trim.car.resolve(&catalogue).expect("a car");
-        assert_eq!(build, CarBuild::factory(0));
+        assert_eq!(build, CarBuild::factory(crate::catalogue::car("Vireo")));
         assert_eq!(parts, build.factory_engine(0));
     }
 
@@ -2606,7 +2606,7 @@ mod tests {
             .next()
             .is_some()
         };
-        let [base, sport] = [0, 1].map(|option| crate::car::CarSetup::factory(0, option));
+        let [base, sport] = ["vireo.1-6", "vireo.2-0"].map(crate::car::CarSetup::named);
         assert_eq!(rims(&base.car), ["rim.steel"; 4]);
         assert_eq!(rims(&sport.car), ["rim.alloy"; 4]);
         assert!(!spoiler(&base.car) && spoiler(&sport.car));
@@ -2677,7 +2677,7 @@ mod tests {
     #[test]
     fn a_car_assembled_from_what_it_resolves_to_is_the_same() {
         let catalogue = builtin();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (build, parts) = car.resolve(&catalogue).unwrap();
         assert_eq!(
             assemble(&catalogue, Some(car), &build, &parts).as_ref(),
@@ -2731,7 +2731,7 @@ mod tests {
     #[test]
     fn changes_go_into_the_tree() {
         let catalogue = crate::catalogue::with_every_variant();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
         build.clutch = crate::catalogue::clutch("race");
         build.suspension = crate::catalogue::kit("sport");
@@ -2768,7 +2768,7 @@ mod tests {
         for trim in &catalogue.trims {
             assert_eq!(Gadgets::of(&catalogue, &trim.car), Gadgets::default());
         }
-        let mut car = catalogue.trims[0].car.clone();
+        let mut car = crate::catalogue::trim(&catalogue, "vireo.1-6").car.clone();
         let slots = car.def(&catalogue).slots.clone();
         let def = |id: &str| catalogue.defs.iter().position(|d| d.id == id).unwrap();
         let mut sensors = 0;

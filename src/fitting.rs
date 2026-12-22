@@ -1493,7 +1493,7 @@ mod tests {
     }
 
     fn spec(option: usize) -> CarSpec {
-        CarSpec::of(&CarSetup::factory(0, option))
+        CarSpec::of(&CarSetup::factory(crate::catalogue::car("Vireo"), option))
     }
 
     /// `spec` of `catalogue`'s.
@@ -1617,7 +1617,10 @@ mod tests {
         let setup = done
             .spec
             .setup_with(crate::physics::engine::maps::EngineMaps::blank());
-        assert!(setup.brakes[0].torque > CarSetup::factory_in(&catalogue, 0, 1).brakes[0].torque);
+        assert!(
+            setup.brakes[0].torque
+                > CarSetup::of_trim(&catalogue, "vireo.2-0").unwrap().brakes[0].torque
+        );
     }
 
     /// Every road car has a horn slot with its stock horn (the race car none); the repo's
@@ -1688,7 +1691,7 @@ mod tests {
         .unwrap();
         assert_eq!(Horn::of(&catalogue, &done.spec.car), None);
         let condition = crate::saved::Condition::of(&crate::car::Car::standing(
-            CarSetup::factory(0, 0),
+            CarSetup::named("vireo.1-6"),
             &crate::terrain::Terrain::flat(),
         ));
         let text = crate::saved::write(&catalogue, &done.spec, &condition);
@@ -2079,7 +2082,7 @@ mod tests {
         let why = crate::items::engine_lacks(&catalogue, &short.car).unwrap();
         assert!(why.contains("4 cylinders"), "{why}");
         // Four cylinders' ECU and the V10.
-        let v10 = CarSpec::of(&CarSetup::factory_in(&catalogue, 1, 0));
+        let v10 = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
         let slot = vec![slots_of(&catalogue, &v10.car, Kind::Ecu)[0]];
         let fit_v10 = |id: &str| Work::Fit {
             slots: vec![slot.clone()],
@@ -2392,7 +2395,7 @@ mod tests {
     fn a_turbo_goes_on_every_mount_alike() {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
-        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, 1, 0));
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
         let tuning = shop(ShopKind::Car, TUNING);
         let manifold = manifold_at(&catalogue, &before);
         let pair = Work::Fit {
@@ -2464,7 +2467,7 @@ mod tests {
     fn turbos_move_to_another_manifold_only_all_together() {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
-        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, 1, 0));
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
         let tuning = shop(ShopKind::Car, TUNING);
         let manifold = manifold_at(&catalogue, &before);
         let fit = |id: &str, slots: Vec<Path>| Work::Fit {
@@ -2616,7 +2619,7 @@ mod tests {
     fn a_manifold_fits_only_its_engine_family() {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
-        let before = CarSpec::of(&CarSetup::factory_in(&catalogue, 1, 0));
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
         let tuning = shop(ShopKind::Car, TUNING);
         let manifold = manifold_at(&catalogue, &before);
         let fit = |id: &str| Work::Fit {
@@ -4111,7 +4114,7 @@ mod tests {
     fn settings_shown_in_the_game_become_works() {
         let catalogue = builtin();
         let before = spec(0);
-        let setup = CarSetup::factory(0, 0);
+        let setup = CarSetup::named("vireo.1-6");
         let mut build = setup.build.clone();
         build.camber = [-1.3, -0.8];
         build.paint = catalogue.shop_paints()[2];

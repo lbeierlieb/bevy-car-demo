@@ -908,7 +908,7 @@ mod tests {
         // Afforded with what a new player has.
         assert!(cars.iter().all(|ware| ware.price <= START_MONEY));
         let mut dice = Dice::new(1);
-        let trim = &catalogue.trims[0].car;
+        let trim = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (mut low, mut high) = (trim.clone(), trim.clone());
         wear_by_mileage(&catalogue, &mut low, 30_000.0, &mut dice);
         let mut dice = Dice::new(1);
@@ -937,7 +937,7 @@ mod tests {
         assert_eq!(steps[nearest_step(149_000)], 150_000);
         assert_eq!(nearest_step(1), 0);
         let catalogue = builtin();
-        let car = catalogue.trims[0].car.clone();
+        let car = crate::catalogue::trim(&catalogue, "vireo.1-6").car.clone();
         let part = car.slots.iter().flatten().next().unwrap().clone();
         let market = Market {
             offers: vec![

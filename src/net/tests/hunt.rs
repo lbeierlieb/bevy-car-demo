@@ -434,7 +434,7 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 30);
     // Ben's own car looks other than the start car lent him.
-    let spec = Box::new(crate::spec::CarSpec::of(&CarSetup::factory(0, 1)));
+    let spec = Box::new(crate::spec::CarSpec::of(&CarSetup::named("vireo.2-0")));
     (all[2].world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::PutSpec { spec });
     run(&mut all, 60);
     let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
@@ -499,7 +499,7 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     assert_eq!(seen.len(), 1, "Ben's car, back at the marker");
     assert_eq!(bens(all[1]), before, "moved, not gone and back");
     assert!(seen[0].1.xz().length() < 50.0, "{:?}", seen[0].1);
-    let own = Looks::of(&CarSetup::factory(0, 1));
+    let own = Looks::of(&CarSetup::named("vireo.2-0"));
     assert_eq!(
         seen[0].2.as_ref().map(|looks| &looks.build),
         Some(&own.build)

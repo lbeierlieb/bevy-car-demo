@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn the_hatch_carries_more_with_its_seats_out() {
         let catalogue = builtin();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
         // A wheel lies in the trunk; a second has no room.
         assert!(fits(&catalogue, car, &[], &wheel));
@@ -399,14 +399,14 @@ mod tests {
     #[test]
     fn what_is_carried_weighs_where_it_lies() {
         let catalogue = builtin();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let silencer = def(&catalogue, "silencer.stock");
         let cargo = vec![silencer.clone()];
         let stowed = stow(&catalogue, car, &cargo).expect("a silencer fits the trunk");
         let masses = masses(&catalogue, car, &cargo, &stowed);
         assert_eq!(masses[0].0, 7.0);
         // Behind the rear axle (z > half the wheelbase), above the floor.
-        let half = catalogue.chassis[0].wheelbase / 2.0;
+        let half = catalogue.chassis[crate::catalogue::car("Vireo")].wheelbase / 2.0;
         assert!(masses[0].1.z > half && masses[0].1.y > 0.4, "{masses:?}");
         // The same packing whatever order they're loaded in.
         let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();

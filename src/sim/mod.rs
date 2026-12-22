@@ -805,7 +805,7 @@ mod tests {
     /// The hatch (of `catalogue`) with its engine turbocharged and boosted hard, to spin
     /// its wheels.
     fn strong_hatch(catalogue: &crate::catalogue::Shared) -> CarSetup {
-        let build = crate::chassis::CarBuild::factory_in(catalogue, 0);
+        let build = crate::chassis::CarBuild::factory_in(catalogue, crate::catalogue::car("Vireo"));
         let mut parts = build
             .install(crate::physics::engine::parts::Parts::turbo())
             .unwrap();
@@ -979,7 +979,7 @@ mod tests {
     fn traction_control_brakes_a_spinning_wheel() {
         let catalogue = crate::catalogue::with_every_variant();
         let strong = strong_hatch(&catalogue);
-        let vireo = CarSetup::factory_in(&catalogue, 0, 0);
+        let vireo = CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         assert_eq!(
             vireo.engine.differentials[0],
             drivetrain::Differential::OPEN

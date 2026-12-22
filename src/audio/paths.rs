@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn every_cabin_is_its_own() {
-        let hatch = || crate::catalogue::builtin().chassis[0].clone();
+        let hatch = || crate::catalogue::builtin().chassis[crate::catalogue::car("Vireo")].clone();
         for chassis in &crate::catalogue::builtin().chassis {
             let cabin = CabinShape::of(chassis);
             assert!(cabin.modes.is_sorted(), "{}", chassis.name);

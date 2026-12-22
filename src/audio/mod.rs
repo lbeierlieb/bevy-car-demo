@@ -2369,7 +2369,7 @@ mod tests {
             1.0
         );
         // The R80's pair of turbo manifolds carries two turbos, the 10-into-1 one.
-        let r80 = crate::car::CarSetup::factory(1, 0).engine.parts;
+        let r80 = crate::car::CarSetup::named("merrow.r80").engine.parts;
         let turbos = |id: &str| {
             let mut parts = r80.clone();
             parts.manifold = (parts.family().manifolds.iter())

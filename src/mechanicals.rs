@@ -1254,9 +1254,9 @@ mod tests {
             assert_ne!(key(&stripped), key(&trim.car));
         }
         // A turbo shows.
-        let chassis = &catalogue.chassis[0];
-        let car = &catalogue.trims[0].car;
-        let setup = crate::car::CarSetup::factory_in(&catalogue, 0, 0);
+        let chassis = &catalogue.chassis[crate::catalogue::car("Vireo")];
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut parts = setup.engine.parts.clone();
         parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
@@ -1335,8 +1335,8 @@ mod tests {
     fn parts_are_drawn_by_what_they_do() {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
-        let chassis = &catalogue.chassis[0];
-        let stock = &catalogue.trims[0].car;
+        let chassis = &catalogue.chassis[crate::catalogue::car("Vireo")];
+        let stock = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let fitted = |catalogue: &Catalogue, car: &mut Item, ids: &[&str]| {
             for id in ids {
                 let def = (catalogue.defs.iter()).position(|d| d.id == *id).unwrap();
@@ -1476,7 +1476,7 @@ mod tests {
         let merrow = (catalogue.trims.iter())
             .find(|t| t.id == "merrow.r80")
             .unwrap();
-        let chassis = &catalogue.chassis[1];
+        let chassis = &catalogue.chassis[crate::catalogue::car("Merrow")];
         let [pair, crossover] = ["r.manifolds.turbo", "r.manifold.turbo-crossover"].map(|id| {
             let car = with_manifold(&catalogue, &merrow.car, id, Some("turbocharger.45-mm"));
             let empty = with_manifold(&catalogue, &merrow.car, id, None);
@@ -1516,10 +1516,16 @@ mod tests {
             merged.merge(&under.build()).unwrap();
             same(&shell, &merged, &trim.name);
         }
-        let mut body = catalogue.chassis[0].body.clone();
+        let mut body = catalogue.chassis[crate::catalogue::car("Vireo")]
+            .body
+            .clone();
         body.model ^= 1;
-        let car = &catalogue.trims[0].car;
-        let under = underside(&catalogue, &catalogue.chassis[0], car);
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
+        let under = underside(
+            &catalogue,
+            &catalogue.chassis[crate::catalogue::car("Vireo")],
+            car,
+        );
         let (shell, drawn) = body.shell(&crate::items::dress(&catalogue, car), &under);
         assert!(!drawn);
         same(&shell, &under.build(), "no model");

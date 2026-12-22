@@ -870,7 +870,7 @@ mod tests {
 
     /// The hot hatch with a programmable ECU (and a wideband sensor, if `wideband`).
     pub(crate) fn programmable(wideband: bool) -> crate::car::CarSetup {
-        let mut setup = crate::car::CarSetup::factory(0, 0);
+        let mut setup = crate::car::CarSetup::named("vireo.1-6");
         let parts = &mut setup.engine.parts;
         parts.ecu = (parts.catalogue.ecus.iter())
             .position(|ecu| ecu.id == "ecu.programmable-4")
@@ -997,7 +997,13 @@ mod tests {
     #[test]
     fn a_stock_ecu_cant_log() {
         let terrain = crate::terrain::Terrain::flat();
-        let stock = Car::spawn_at(crate::car::CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let stock = Car::spawn_at(
+            crate::car::CarSetup::named("vireo.1-6"),
+            &terrain,
+            0.0,
+            0.0,
+            0.0,
+        );
         assert!(Recorder::start(&stock).is_none());
         assert_eq!(why_not(&stock), Some("A programmable ECU logs"));
         let programmable = Car::spawn_at(programmable(false), &terrain, 0.0, 0.0, 0.0);

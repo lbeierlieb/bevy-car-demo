@@ -8,7 +8,7 @@ use crate::spec::CarSpec;
 /// the laptop if `laptop`.
 fn programmable(laptop: bool) -> CarSpec {
     let catalogue = crate::catalogue::with_every_variant();
-    let mut spec = CarSpec::of(&CarSetup::factory_in(&catalogue, 0, 0));
+    let mut spec = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
     let place = (catalogue.ecus.iter())
         .position(|ecu| ecu.id == "ecu.programmable-4")
         .unwrap();
@@ -72,7 +72,7 @@ fn without_a_laptop_or_with_a_locked_ecu_the_server_says_no() {
     assert_eq!(why.as_deref(), Some("There's no laptop in the car"));
     // The start car's stock ECU, with a laptop.
     let catalogue = crate::catalogue::with_every_variant();
-    let mut spec = CarSpec::of(&CarSetup::factory_in(&catalogue, 0, 0));
+    let mut spec = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
     let slots = spec.car.def(&catalogue).slots.clone();
     let laptop = (slots.iter())
         .position(|slot| slot.kind == Kind::Gadget(Gadget::Laptop))

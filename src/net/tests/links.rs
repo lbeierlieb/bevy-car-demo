@@ -49,7 +49,7 @@ fn a_state_overtaking_the_looks_still_shows_the_car() {
     };
     let mut ben = app();
     let terrain = Terrain::flat();
-    let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 30.0, 0.0, 0.0);
+    let car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 30.0, 0.0, 0.0);
     ben.add_systems(Update, crate::looks::show_cars)
         .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
         .init_resource::<crate::input::WheelInput>()
@@ -871,7 +871,7 @@ fn a_car_gone_and_back_in_one_frame_is_made_anew() {
         (remote.id, *remote.latest().unwrap())
     };
     state.time += 0.01;
-    let looks = Looks::of(&CarSetup::factory(0, 1));
+    let looks = Looks::of(&CarSetup::named("vireo.2-0"));
     assert_ne!(remote(all[2])[0].2.as_ref(), Some(&looks));
     extra.lock().unwrap().extend([
         ToClient::Gone { car },

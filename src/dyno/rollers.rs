@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn a_run_goes_through_the_gears_and_pulls_in_fourth() {
-        let (mut car, mut rollers) = on_rollers(CarSetup::factory(0, 0));
+        let (mut car, mut rollers) = on_rollers(CarSetup::named("vireo.1-6"));
         let fuel = car.fuel.litres();
         let mut gears = Vec::new();
         let (mut time, mut top_warm_up, mut shifting, mut pull_from) = (0.0, 0.0, 0.0, None);
@@ -575,7 +575,7 @@ mod tests {
     }
     #[test]
     fn a_hold_holds_the_rpm_at_the_throttle_set() {
-        let (mut car, mut rollers) = on_rollers(CarSetup::factory(0, 0));
+        let (mut car, mut rollers) = on_rollers(CarSetup::named("vireo.1-6"));
         rollers.hold = Some(Hold {
             rpm: 4000.0,
             throttle: 0.3,
@@ -613,7 +613,7 @@ mod tests {
     #[test]
     fn all_wheel_drive_loses_more() {
         // The hatch made to drive all four wheels.
-        let mut setup = CarSetup::factory(0, 0);
+        let mut setup = CarSetup::named("vireo.1-6");
         setup.engine.drive = crate::physics::drivetrain::Drive::All { front: 0.4 };
         let (mut car, mut rollers) = on_rollers(setup);
         rollers.finish(&mut car);
@@ -661,7 +661,7 @@ mod tests {
     fn a_slipping_clutch_is_noticed() {
         // The hatch with a clutch holding far less than its engine makes: the engine runs
         // ahead of the rollers.
-        let mut setup = CarSetup::factory(0, 0);
+        let mut setup = CarSetup::named("vireo.1-6");
         setup.engine.clutch_torque = 60.0;
         let (mut car, mut rollers) = on_rollers(setup);
         rollers.finish(&mut car);

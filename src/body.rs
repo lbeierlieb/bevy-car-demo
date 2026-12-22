@@ -540,7 +540,9 @@ mod tests {
 
     #[test]
     fn a_body_without_its_model_is_not_drawn() {
-        let mut body = crate::catalogue::builtin().chassis[0].body.clone();
+        let mut body = crate::catalogue::builtin().chassis[crate::catalogue::car("Vireo")]
+            .body
+            .clone();
         assert!(body.mesh(&Dress::stock([1.0; 3])).is_some());
         assert!(body.lamps().is_some());
         body.model ^= 1;

@@ -1082,7 +1082,7 @@ mod tests {
     #[test]
     fn cars_coming_at_once_get_their_meshes_a_few_a_frame_nearest_first() {
         let catalogue = crate::catalogue::builtin();
-        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut world = World::new();
         world.init_resource::<Shared>();
         world.init_resource::<Assets<Mesh>>();
@@ -1118,7 +1118,7 @@ mod tests {
     #[test]
     fn a_car_standing_still_touches_none_of_its_meshes() {
         let catalogue = crate::catalogue::builtin();
-        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut world = World::new();
         world.init_resource::<Shared>();
         world.init_resource::<Assets<Mesh>>();
@@ -1189,7 +1189,7 @@ mod tests {
     #[test]
     fn another_cars_small_parts_have_a_range() {
         let catalogue = crate::catalogue::builtin();
-        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut world = World::new();
         world.init_resource::<Shared>();
         world.init_resource::<Assets<Mesh>>();
@@ -1212,7 +1212,7 @@ mod tests {
     #[test]
     fn another_cars_small_parts_come_and_go_with_the_camera() {
         let catalogue = crate::catalogue::builtin();
-        let setup = crate::car::CarSetup::of_trim(&catalogue, &catalogue.trims[0].id).unwrap();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut world = World::new();
         world.init_resource::<Shared>();
         world.init_resource::<Assets<Mesh>>();

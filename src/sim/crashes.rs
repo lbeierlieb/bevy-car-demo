@@ -65,7 +65,7 @@ impl Crash {
 }
 
 fn hatch(terrain: &Terrain, x: f32, z: f32, yaw: f32) -> Car {
-    Car::spawn_at(CarSetup::factory(0, 0), terrain, x, z, yaw)
+    Car::spawn_at(CarSetup::named("vireo.1-6"), terrain, x, z, yaw)
 }
 
 fn house(x: f32, z: f32, half: Vec2, angle: f32) -> Upright {

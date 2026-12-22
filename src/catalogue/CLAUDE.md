@@ -102,6 +102,8 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
   sizes, and what a trim has of it in `items::fitted`, so a catalogue without it is
   refused by name before the cars are put together. Every tire needs a rim that's made
   (`every_tire_has_a_rim`).
+- **Tests name the car they mean** (`CarSetup::named("vireo.1-6")`, `catalogue::car`,
+  `catalogue::trim`), never its place in a list.
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
   `testdata/parts` (the touring tire, big brakes, clutches, a gearbox) and has tires and
   rims in every size and every kit's springs and dampers for every road car. The web's one

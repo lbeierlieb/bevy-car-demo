@@ -1368,7 +1368,7 @@ mod tests {
     #[ignore]
     fn what_the_states_cost() {
         let terrain = crate::terrain::Terrain::flat();
-        let car = crate::car::Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let car = crate::car::Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         let state = CarState {
             time: 1234.5,
             position: car.body.position,

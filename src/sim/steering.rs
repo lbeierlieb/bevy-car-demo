@@ -463,10 +463,15 @@ mod tests {
     /// 900 kg heavier), and the pull grows with the cornering.
     #[test]
     fn light_and_heavy_cars_pull_alike() {
-        let heavy = crate::catalogue::builtin_changed(|c| c.chassis[0].mass += 900.0);
-        for (chassis, setup) in [CarSetup::factory(0, 0), CarSetup::factory_in(&heavy, 0, 0)]
-            .into_iter()
-            .enumerate()
+        let heavy = crate::catalogue::builtin_changed(|c| {
+            c.chassis[crate::catalogue::car("Vireo")].mass += 900.0
+        });
+        for (chassis, setup) in [
+            CarSetup::named("vireo.1-6"),
+            CarSetup::of_trim(&heavy, "vireo.1-6").unwrap(),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let (mild, _) = cornering(setup.clone(), 0.3);
             let (hard, _) = cornering(setup, 0.7);
@@ -481,7 +486,7 @@ mod tests {
     /// the rear ones (the hatch made to drive its rear wheels).
     #[test]
     fn bumps_and_driven_front_wheels_come_through() {
-        let hatch = CarSetup::factory(0, 0);
+        let hatch = CarSetup::named("vireo.1-6");
         let (smooth, _) = shake(hatch.clone(), 16.0, false);
         let (rough, _) = shake(hatch.clone(), 256.0, false);
         let (floored, _) = shake(hatch, 256.0, true);
@@ -496,7 +501,7 @@ mod tests {
         assert!(rough[3] > 2.5 * smooth[3], "{rough:?} against {smooth:?}");
         assert!(floored[0] > 1.5 * rough[0], "{floored:?} against {rough:?}");
         assert!(floored[4] > 0.008, "the driveshafts: {floored:?}");
-        let mut rear = CarSetup::factory(0, 0);
+        let mut rear = CarSetup::named("vireo.1-6");
         rear.engine.drive = Drive::Rear;
         let (rough, _) = shake(rear.clone(), 256.0, false);
         let (floored, _) = shake(rear, 256.0, true);

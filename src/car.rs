@@ -749,6 +749,12 @@ impl CarSetup {
         Self::factory_in(&crate::catalogue::builtin(), chassis, option)
     }
 
+    /// The built-in catalogue's trim `id`, for tests of a certain car.
+    #[cfg(test)]
+    pub fn named(id: &str) -> Self {
+        Self::of_trim(&crate::catalogue::builtin(), id).unwrap_or_else(|| panic!("no trim {id}"))
+    }
+
     /// `catalogue`'s `chassis` as it leaves the factory, with the factory's engine
     /// `option` for it. Bakes if its maps aren't shipped: not on the web (a car only to
     /// look at is `to_look_at`).
@@ -2463,7 +2469,7 @@ mod tests {
         use crate::physics::engine::maps::{Bake, EngineMaps, game_side_here, stray_bakes};
         game_side_here();
         let catalogue = crate::catalogue::builtin();
-        let trim = &catalogue.trims[0];
+        let trim = crate::catalogue::trim(&catalogue, "vireo.1-6");
         let (build, mut parts) = trim.car.resolve(&catalogue).unwrap();
         parts.intake_timing = 6.0;
         let hardware = parts.hardware();
@@ -2512,7 +2518,7 @@ mod tests {
         use crate::snapshot::{load, save};
         let terrain = Terrain::baked();
         let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
-        let setup = CarSetup::factory(0, 0);
+        let setup = CarSetup::named("vireo.1-6");
         let mut car = Car::spawn_at(setup.clone(), &terrain, p.x, p.y, yaw);
         car.drivetrain.shift_to(&car.setup.engine, 1);
         drive_about(&mut car, &terrain, 0.0, 4.0);
@@ -2533,8 +2539,8 @@ mod tests {
         use crate::snapshot::{load, save};
         let terrain = Terrain::flat();
         // Top gear loads; a gear past it (another gearbox's) doesn't, nor a cut-off state.
-        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         let top = car.setup.engine.top_gear();
         other.drivetrain.gear = top;
         assert!(load(&mut car, &save(&other)));
@@ -2554,9 +2560,9 @@ mod tests {
     fn a_car_coasting_on_the_fuel_cut_loads() {
         use crate::snapshot::{load, save};
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         car.drivetrain.engine.exhaust_lambda = f32::INFINITY;
-        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 5.0, 0.0, 0.0);
         assert!(load(&mut other, &save(&car)));
         assert_eq!(other.drivetrain.engine.exhaust_lambda, f32::INFINITY);
         assert_eq!(save(&other), save(&car));
@@ -2608,7 +2614,13 @@ mod tests {
         wheel.throttle_keys = false;
         wheel.throttle_limits = Some(crate::input::DEFAULT_THROTTLE_BY_GEAR);
         let mut presses = Presses::default();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &Terrain::flat(), 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(
+            CarSetup::named("vireo.1-6"),
+            &Terrain::flat(),
+            0.0,
+            0.0,
+            0.0,
+        );
         let mut taken = |wheel: &WheelInput, gear| {
             car.drivetrain.gear = gear;
             DriverInput::take(wheel, &mut presses, Some(&car))
@@ -2745,7 +2757,7 @@ mod tests {
     #[test]
     fn the_horn_sounds_while_held_and_only_with_a_horn() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         let honk = DriverInput {
             horn: true,
             ..default()
@@ -2754,7 +2766,7 @@ mod tests {
         let lamps = crate::looks::Lamps::of(&car);
         assert!(lamps.horn);
         assert!(crate::looks::Lamps::from_bits(lamps.bits()).horn);
-        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 5.0, 0.0, 0.0);
         assert!(crate::snapshot::load(
             &mut other,
             &crate::snapshot::save(&car)
@@ -2793,7 +2805,7 @@ mod tests {
     #[test]
     fn the_driver_works_the_indicators_and_the_lamps_show_them() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         let mut counters = Counters::default();
         let drive = |car: &mut Car, counters: Counters, steer: f32, away: bool| {
             let input = DriverInput {
@@ -2826,7 +2838,7 @@ mod tests {
         drive(&mut car, counters, 0.0, false);
         drive(&mut car, counters, 0.0, true);
         drive(&mut car, counters, 0.0, false);
-        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 5.0, 0.0, 0.0);
         let state = crate::snapshot::save(&car);
         assert!(crate::snapshot::load(&mut other, &state));
         assert_eq!(crate::looks::Lamps::of(&other).indicators, [true; 2]);
@@ -2869,7 +2881,7 @@ mod tests {
         assert_eq!(pressed.of(Button::Park), 3, "counted past the wrap");
         // Every button through a car: once each, however often the step is driven.
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         car.drive(&DriverInput::for_car(&car), crate::sim::STEP);
         let gear = car.drivetrain.selected_gear();
         let input = DriverInput::for_car(&car)
@@ -2886,7 +2898,7 @@ mod tests {
         assert_eq!(car.parking_brake, !parked);
         assert_eq!(car.pressed(&input), Pressed::default(), "taken up");
         // A car loaded from its state has them taken up as the saved one did.
-        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 5.0, 0.0, 0.0);
         assert!(crate::snapshot::load(
             &mut other,
             &crate::snapshot::save(&car)
@@ -2894,7 +2906,7 @@ mod tests {
         assert_eq!(other.controls.counted, car.controls.counted);
         // A player's car new to the driver (none taken up) takes up the counters as they
         // are, pressing nothing.
-        let mut new = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut new = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 5.0, 0.0, 0.0);
         new.controls.counted = None;
         let new_gear = new.drivetrain.selected_gear();
         new.drive(&input, crate::sim::STEP);
@@ -2936,7 +2948,7 @@ pub mod tests_with_parts {
         change: impl FnOnce(&Catalogue, &mut Item),
         tweak: impl FnOnce(&mut CarBuild),
     ) -> CarSetup {
-        let stock = CarSetup::factory_in(catalogue, 0, 0);
+        let stock = CarSetup::of_trim(catalogue, "vireo.1-6").unwrap();
         let catalogue = stock.build.catalogue.clone();
         let mut car = stock.car.clone();
         change(&catalogue, &mut car);
@@ -3031,7 +3043,7 @@ pub mod tests_with_parts {
 
     #[test]
     fn the_ground_effect_grows_as_the_body_comes_nearer_the_ground() {
-        let stock = CarSetup::factory(0, 0);
+        let stock = CarSetup::named("vireo.1-6");
         assert_eq!(stock.downforce([0.03, 0.03]), [0.0, 0.0]);
         let aero = changed_in(
             &with_aero(),
@@ -3108,7 +3120,7 @@ pub mod tests_with_parts {
 
     #[test]
     fn missing_body_parts_add_drag_and_mirrors_take_it() {
-        let stock = CarSetup::factory(0, 0).drag_area;
+        let stock = CarSetup::named("vireo.1-6").drag_area;
         let without = |slots: &'static [&'static str]| {
             changed(|catalogue, car| fit(catalogue, car, slots, None), |_| {}).drag_area
         };
@@ -3120,7 +3132,7 @@ pub mod tests_with_parts {
     #[test]
     fn brakes_fade_under_repeated_stops_and_their_pads_wear() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
         car.drivetrain.neutral();
         car.parking_brake = false;
         // Stops from 30 m/s to 10 m/s, one after another: how far each takes.
@@ -3206,7 +3218,7 @@ pub mod tests_with_parts {
     #[test]
     fn seats_taken_out_or_lighter_save_weight() {
         let mass = |setup: &CarSetup| setup.kerb_mass_with(0.0);
-        let stock = CarSetup::factory(0, 0);
+        let stock = CarSetup::named("vireo.1-6");
         let stripped = changed(
             |catalogue, car| fit(catalogue, car, &["Passenger seat", "Rear bench"], None),
             |_| {},

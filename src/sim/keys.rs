@@ -53,7 +53,7 @@ fn near(a: f32, b: f32) -> bool {
 #[test]
 fn pedals_on_keys_ramp_and_analogue_ones_dont() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let c = |car: &Car| (car.controls.throttle, car.controls.brake);
     // Gas: half in 0.2 s, full in 0.4 s, off from full in 0.125 s.
     drive(&mut car, pedals(1.0, 0.0, true), 24);
@@ -142,7 +142,7 @@ fn a_launch_on_keys_spins_less() {
 /// tap of the left key for `tap` s, and `back` s after it's let go.
 fn tapped(speed: f32, tap: f32, back: f32) -> (f32, f32) {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
     let keys = |left| Asked {
         steer_keys: left,
@@ -545,7 +545,9 @@ fn let_go_at_speed_the_car_runs_straight() {
 #[test]
 fn full_lock_at_walking_pace() {
     for (speed, least) in [(1.4, 1.0), (5.0, 0.9)] {
-        let samples = on_keys(CarSetup::factory(0, 0), speed, 3.0, |_, _| steering(1.0));
+        let samples = on_keys(CarSetup::named("vireo.1-6"), speed, 3.0, |_, _| {
+            steering(1.0)
+        });
         let last = samples.last().unwrap();
         println!("{speed} m/s: {last:?}");
         assert!(last.steer >= least, "{speed} m/s: {last:?}");
@@ -635,7 +637,7 @@ fn lane_change(t: f32) -> f32 {
 #[test]
 fn a_stick_is_rate_limited() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     drive(&mut car, stick(1.0), 6);
     let most = filter::StickSteering::default().rate * 6.0 * STEP;
     assert!(
@@ -652,7 +654,7 @@ fn a_stick_is_rate_limited() {
 #[test]
 fn a_stick_steers_from_straight_to_the_grips_peak() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let rotation = car.body.rotation;
     let (lock, peak) = (car.setup.max_steer, car.setup.front.tire.peak_angle());
     // Sliding: going 20 m/s ahead and 3 m/s to the left, turning right.
@@ -743,7 +745,7 @@ fn a_full_stick_at_speed_turns_to_the_grips_peak() {
 /// At walking pace a stick reaches full lock (parking).
 #[test]
 fn a_stick_reaches_full_lock_at_walking_pace() {
-    let samples = on_keys(CarSetup::factory(0, 0), 1.4, 2.0, |_, _| stick(1.0));
+    let samples = on_keys(CarSetup::named("vireo.1-6"), 1.4, 2.0, |_, _| stick(1.0));
     let last = samples.last().unwrap();
     assert!(last.steer > 0.85, "{last:?}");
 }

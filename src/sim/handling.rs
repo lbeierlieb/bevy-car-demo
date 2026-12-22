@@ -262,7 +262,7 @@ fn tire_temperatures() {
     let catalogue = crate::catalogue::builtin();
     for (tires, compound) in catalogue.compounds.iter().enumerate() {
         for speed in [8.0, 14.0, 17.0, 19.0] {
-            let factory = CarSetup::factory(0, 0);
+            let factory = CarSetup::named("vireo.1-6");
             let build = factory.build.clone().on_compound(tires);
             let setup = CarSetup::new(build, factory.engine.parts, factory.engine.build);
             circle(setup, speed, 120, |second, car| {
@@ -331,7 +331,7 @@ fn cruising_consumption(setup: CarSetup, speed: f32) -> f32 {
 /// The hatch's 1.6 burns about what such a car does at 100 km/h.
 #[test]
 fn cruising_consumption_is_plausible() {
-    let consumption = cruising_consumption(CarSetup::factory(0, 0), 100.0 / 3.6);
+    let consumption = cruising_consumption(CarSetup::named("vireo.1-6"), 100.0 / 3.6);
     assert!(
         (5.0..9.0).contains(&consumption),
         "{consumption:.1} L/100 km"
@@ -361,7 +361,7 @@ fn consumption() {
 /// fuel the engine got.
 fn starved(litres: f32) -> f32 {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     car.refuel(litres / car.setup.tank.litres);
     car.drivetrain.gear = 2;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -398,7 +398,7 @@ fn drive_into_all(
     use crate::physics::collision::Obstacles;
     let mut terrain = Terrain::flat();
     terrain.obstacles = Obstacles::new(obstacles, 8.0);
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     // Let it settle on its springs, then send it off.
     for _ in 0..60 {
@@ -512,7 +512,7 @@ fn a_car_slides_along_a_joined_guard_rail_as_along_its_pieces() {
 #[test]
 fn a_car_on_its_roof_rests_on_it() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     car.body.position.y += 2.0;
     car.body.rotation = Quat::from_rotation_z(std::f32::consts::PI);
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -530,8 +530,8 @@ fn a_car_on_its_roof_rests_on_it() {
 #[test]
 fn two_cars_collide() {
     let terrain = Terrain::flat();
-    let mut a = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-    let mut b = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, -12.0, 0.0);
+    let mut a = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
+    let mut b = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, -12.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     a.body.velocity = Vec3::new(0.0, 0.0, -15.0);
     for _ in 0..(2.0 / dt) as usize {
@@ -603,9 +603,11 @@ pub(super) fn cornering_heat_with(
 fn tires_are_sized_for_their_cars() {
     // A heavier hatch runs its tires hotter at the same share of its grip, wider ones less.
     use crate::catalogue::tire;
-    let catalogue = crate::catalogue::builtin_changed(|c| c.chassis[0].mass += 450.0);
+    let catalogue = crate::catalogue::builtin_changed(|c| {
+        c.chassis[crate::catalogue::car("Vireo")].mass += 450.0
+    });
     let hottest = |wide: bool| {
-        let factory = CarSetup::factory_in(&catalogue, 0, 0);
+        let factory = CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
         let mut build = factory.build.clone().on_compound(tire("street"));
         if wide {
             let wheel = crate::wheels::Wheel {
@@ -681,7 +683,7 @@ fn factory_pressures_suit_the_tires() {
 #[test]
 fn tires_hold_a_parked_car() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     for _ in 0..(2.0 / dt) as usize {
         step_car(&mut car, &terrain, dt);
@@ -779,7 +781,7 @@ fn factory_cars_roll_like_real_ones() {
 /// A stiffer front bar rolls the hatch less and moves more of the load across the front.
 #[test]
 fn a_stiffer_front_bar_moves_the_load_forward() {
-    let factory = CarSetup::factory(0, 0);
+    let factory = CarSetup::named("vireo.1-6");
     let mut build = factory.build.clone();
     build.bars[0].diameter = 26;
     let stiff = CarSetup::new(

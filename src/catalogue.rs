@@ -318,6 +318,19 @@ pub fn with_every_variant() -> Shared {
     EVERY.clone()
 }
 
+/// The place of the chassis called `name` in the built-in catalogue (and in those made from
+/// it).
+#[cfg(test)]
+pub fn car(name: &str) -> usize {
+    (builtin().find_chassis(name)).unwrap_or_else(|| panic!("no chassis {name}"))
+}
+
+/// `catalogue`'s trim `id`.
+#[cfg(test)]
+pub fn trim<'a>(catalogue: &'a Catalogue, id: &str) -> &'a crate::items::Trim {
+    (catalogue.trims.iter().find(|trim| trim.id == id)).unwrap_or_else(|| panic!("no trim {id}"))
+}
+
 /// The place in the catalogue's `compounds` of the tire `tire.<name>` (`builtin`'s, and
 /// `with_every_variant`'s, which has the touring tire besides): for tests of the physics.
 #[cfg(test)]

@@ -2682,7 +2682,7 @@ mod tests {
     /// The start car standing at `at` (it's dropped there and comes to rest).
     fn standing(terrain: &Terrain, at: Vec2, yaw: f32) -> Car {
         use crate::car::CarSetup;
-        let mut car = Car::spawn_at(CarSetup::factory(0, 0), terrain, at.x, at.y, yaw);
+        let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), terrain, at.x, at.y, yaw);
         for _ in 0..240 {
             sim::step_car(&mut car, terrain, sim::STEP);
         }

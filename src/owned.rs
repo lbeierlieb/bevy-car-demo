@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn what_a_player_owns_goes_over_the_wire() {
         let catalogue = builtin();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
         let view = OwnedView {
             money: 123_456,
@@ -284,7 +284,7 @@ mod tests {
     fn parts_left_at_shops_that_dont_keep_parts_go_to_the_garage() {
         use crate::shops::{Shop, ShopKind};
         let catalogue = builtin();
-        let car = &catalogue.trims[0].car;
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
         let shop = |kind, name: &str| Shop {
             kind,

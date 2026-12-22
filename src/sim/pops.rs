@@ -137,7 +137,7 @@ fn a_flat_grips_between_a_tire_and_a_rim() {
         }
         (car.forward_speed(), grip)
     };
-    let stock = CarSetup::factory(0, 0);
+    let stock = CarSetup::named("vireo.1-6");
     let mut rims = stock.clone();
     for i in 0..2 {
         let rim = rims.build.wheels[0].rim;
