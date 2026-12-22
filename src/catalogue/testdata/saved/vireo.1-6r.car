@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -16,7 +16,7 @@ part	1	Rear bumper	vireo.rear-bumper	putty	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
-part	1	Steering knuckle, front left	vireo.knuckle.front	-	0
+part	1	Steering knuckle, front left	vireo.knuckle.front	-	0	Camber=-1.8	Toe=0
 part	2	Hub	vireo.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.alloy	-	15×6.0 ET45 4×100
@@ -24,9 +24,9 @@ part	4	Tire	tire.sport	-	195/55 R15	Pressure=2.45
 part	3	Brake disc	vireo.brake.front-vented.disc	-	0
 part	2	Brake caliper	vireo.brake.front-vented.caliper	-	0
 part	3	Brake pads	vireo.brake.front-vented.pads	-	0
-part	1	Spring, front left	vireo.spring.sport	-	0	Ride height=-25
-part	1	Damper, front left	vireo.damper.sport	-	0	Camber=-1.8	Toe=0
-part	1	Steering knuckle, front right	vireo.knuckle.front	-	0
+part	1	Spring, front left	vireo.spring.front-sport	-	1.6R
+part	1	Damper, front left	vireo.damper.front-sport	-	1.6R
+part	1	Steering knuckle, front right	vireo.knuckle.front	-	0	Camber=-1.8	Toe=0
 part	2	Hub	vireo.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.alloy	-	15×6.0 ET45 4×100
@@ -34,9 +34,9 @@ part	4	Tire	tire.sport	-	195/55 R15	Pressure=2.45
 part	3	Brake disc	vireo.brake.front-vented.disc	-	0
 part	2	Brake caliper	vireo.brake.front-vented.caliper	-	0
 part	3	Brake pads	vireo.brake.front-vented.pads	-	0
-part	1	Spring, front right	vireo.spring.sport	-	0	Ride height=-25
-part	1	Damper, front right	vireo.damper.sport	-	0	Camber=-1.8	Toe=0
-part	1	Hub carrier, rear left	vireo.knuckle.rear	-	0
+part	1	Spring, front right	vireo.spring.front-sport	-	1.6R
+part	1	Damper, front right	vireo.damper.front-sport	-	1.6R
+part	1	Hub carrier, rear left	vireo.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	vireo.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.alloy	-	15×6.0 ET45 4×100
@@ -44,9 +44,9 @@ part	4	Tire	tire.sport	-	195/55 R15	Pressure=2.1
 part	3	Brake disc	vireo.brake.rear-disc.disc	-	0
 part	2	Brake caliper	vireo.brake.rear-disc.caliper	-	0
 part	3	Brake pads	vireo.brake.rear-disc.pads	-	0
-part	1	Spring, rear left	vireo.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear left	vireo.damper.sport	-	0	Camber=-1.8	Toe=0.25
-part	1	Hub carrier, rear right	vireo.knuckle.rear	-	0
+part	1	Spring, rear left	vireo.spring.rear-sport	-	1.6R
+part	1	Damper, rear left	vireo.damper.rear-sport	-	1.6R
+part	1	Hub carrier, rear right	vireo.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	vireo.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.alloy	-	15×6.0 ET45 4×100
@@ -54,8 +54,8 @@ part	4	Tire	tire.sport	-	195/55 R15	Pressure=2.1
 part	3	Brake disc	vireo.brake.rear-disc.disc	-	0
 part	2	Brake caliper	vireo.brake.rear-disc.caliper	-	0
 part	3	Brake pads	vireo.brake.rear-disc.pads	-	0
-part	1	Spring, rear right	vireo.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear right	vireo.damper.sport	-	0	Camber=-1.8	Toe=0.25
+part	1	Spring, rear right	vireo.spring.rear-sport	-	1.6R
+part	1	Damper, rear right	vireo.damper.rear-sport	-	1.6R
 part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	20 mm
 part	1	Rear anti-roll bar	vireo.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	vireo.drive-shafts	-	0
@@ -95,7 +95,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.b16r	-	0
 part	1	Horn	horn.single	-	0
 part	1	Sound deadening	vireo.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	vireo.bushings	-	0
+part	1	Front top mounts	vireo.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.white-twin.260-9000-8200	-	0
 part	1	Brake master cylinder	vireo.brake.master-cylinder	-	0
 part	1	Brake booster	vireo.brake.booster	-	0

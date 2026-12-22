@@ -9,7 +9,7 @@ use bevy_egui::egui;
 
 use crate::car::{Car, CarSetup};
 use crate::catalogue::Shared;
-use crate::chassis::{BRAKE_BALANCES, CLICKS, CarBuild, PRESSURES, TOES};
+use crate::chassis::{BRAKE_BALANCES, CLICKS, CarBuild, PRESSURES};
 use crate::items::{Kind, Panel};
 use crate::menu::kit;
 
@@ -104,7 +104,8 @@ pub fn corner_weights(setup: &CarSetup, litres: f32) -> [f32; 4] {
     setup.corner_loads(litres)
 }
 
-/// Camber (within what the suspension kit allows), cold tire pressure and toe per axle,
+/// Camber and toe (within what the chassis' adjusters and camber plates allow), the coilovers' perches
+/// and clicks, where they have them, and the cold tire pressure per axle,
 /// with the pressure the tires suit standing; and the brakes' balance with a valve
 /// to set it. `setup`
 /// is the car as it is now (for the loads and the factory brake balance).
@@ -114,9 +115,12 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
         let name = ["Front", "Rear"][axle];
         kit::section(ui, name);
         let range = build.camber_range(axle);
-        kit::slider(ui, "Camber", &mut build.camber[axle], range, 0.1, |v| {
-            format!("{v:.1}°")
-        });
+        // (A live axle holds its wheels as they are.)
+        if range.start() < range.end() {
+            kit::slider(ui, "Camber", &mut build.camber[axle], range, 0.1, |v| {
+                format!("{v:.1}°")
+            });
+        }
         // On camber and caster plates, the caster too.
         if axle == 0 && build.plates.is_some() {
             let factory = build.chassis().caster;
@@ -125,9 +129,12 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
                 format!("{:.1}° (factory {factory:.1}°)", factory + v)
             });
         }
-        kit::slider(ui, "Toe-in", &mut build.toe[axle], TOES, 0.05, |v| {
-            format!("{v:.2}°")
-        });
+        let range = build.toe_range(axle);
+        if range.start() < range.end() {
+            kit::slider(ui, "Toe-in", &mut build.toe[axle], range, 0.05, |v| {
+                format!("{v:.2}°")
+            });
+        }
         // Adjustable dampers: their bump and rebound in clicks.
         if let Some(clicks) = &mut build.dampers[axle] {
             for (name, click) in ["Damper bump", "Damper rebound"].iter().zip(clicks) {
@@ -140,22 +147,20 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
                 });
             }
         }
-        if let Some(range) = knob_range(setup, Kind::Spring, 2 * axle) {
-            kit::slider(
-                ui,
-                "Ride height",
-                &mut build.ride_height[axle],
-                range,
-                5.0,
-                |v| {
-                    if v.abs() < 0.5 {
-                        "design height".to_string()
-                    } else {
-                        format!("{v:+.0} mm")
-                    }
-                },
-            );
+        // A coilover's perch; how high the car stands follows, on any springs.
+        if let (Some(perch), Some(range)) = (
+            &mut build.perches[axle],
+            knob_range(setup, Kind::Damper, 2 * axle, crate::items::PERCH),
+        ) {
+            kit::slider(ui, "Spring perch", perch, range, 1.0, |v| {
+                if v.abs() < 0.5 {
+                    "as delivered".to_string()
+                } else {
+                    format!("{v:+.0} mm")
+                }
+            });
         }
+        kit::info(ui, "Ride height", &ride_height(setup, axle));
         let wheel = &build.wheels[axle];
         let suited = wheel
             .tire
@@ -178,6 +183,13 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
          shoulders, too much and on their middle. Toe-in steadies an axle, toe-out makes it \
          keener to turn.",
     );
+    if build.perches.iter().any(Option::is_some) {
+        kit::note(
+            ui,
+            "The coilovers' perches carry the springs: turned down, that end of the car stands \
+             lower, with less travel left before the bump rubbers.",
+        );
+    }
     if build.dampers.iter().any(Option::is_some) {
         kit::note(
             ui,
@@ -195,7 +207,8 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
              harder, and steered the outside wheel leans further into the turn.",
         );
     }
-    if let Some(range) = knob_range(setup, Kind::Body(Panel::RearSpoiler), 0) {
+    let wing = knob_range(setup, Kind::Body(Panel::RearSpoiler), 0, "Wing angle");
+    if let Some(range) = wing {
         kit::section(ui, "Rear wing");
         kit::slider(ui, "Angle", &mut build.wing, range, 1.0, |v| {
             format!("{v:.0}°")
@@ -229,12 +242,25 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
     build.clamp_alignment();
 }
 
-/// The range of the first knob of the `n`th part in a slot of `kind` of the car, if it has
-/// such a part and the part a knob (a spring's ride height, a wing's angle).
-fn knob_range(setup: &CarSetup, kind: Kind, n: usize) -> Option<std::ops::RangeInclusive<f32>> {
+/// How high `setup`'s car stands over its `axle` on its springs with half a tank and the driver, for
+/// people: the floor over the road.
+pub fn ride_height(setup: &CarSetup, axle: usize) -> String {
+    let lower = setup.axle(axle == 0).stands;
+    let floor = setup.build.chassis().body.floor - lower;
+    format!("{:.0} mm under the floor", floor * 1000.0)
+}
+
+/// The range of the knob `name` of the `n`th part in a slot of `kind` of the car, if it has
+/// such a part and the part the knob (a coilover's perch, a wing's angle).
+fn knob_range(
+    setup: &CarSetup,
+    kind: Kind,
+    n: usize,
+    name: &str,
+) -> Option<std::ops::RangeInclusive<f32>> {
     let catalogue = &setup.build.catalogue;
     let item = *setup.car.find_all(catalogue, kind).get(n)?;
-    let knob = item.def(catalogue).knobs.first()?;
+    let knob = (item.def(catalogue).knobs.iter()).find(|knob| knob.name == name)?;
     (knob.low < knob.high).then_some(knob.low..=knob.high)
 }
 

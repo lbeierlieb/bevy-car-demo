@@ -1,0 +1,14 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["corwin.spring.front"],
+    data: Coil(inner: 86.0, wire: 12.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "4.7", size: (rate: 38491.305, free: 0.4375929)),
+        (name: "4.7 Automatic", size: (rate: 39397.53, free: 0.4375928)),
+    ],
+)

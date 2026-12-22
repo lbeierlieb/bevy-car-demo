@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	bothy	khaki	0
 part	1	Front bumper	bothy.front-bumper	khaki	0
@@ -17,7 +17,7 @@ part	1	Rear bumper	bothy.rear-bumper	khaki	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
-part	1	Steering knuckle, front left	bothy.knuckle.front	-	0
+part	1	Steering knuckle, front left	bothy.knuckle.front	-	0	Camber=-0.5	Toe=0
 part	2	Hub	bothy.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	bothy.rim.steel	-	16×6.5 ET45 5×114.3
@@ -25,9 +25,9 @@ part	4	Tire	tire.street	-	215/70 R16	Pressure=2.65
 part	3	Brake disc	bothy.brake.front-vented.disc	-	0
 part	2	Brake caliper	bothy.brake.front-vented.caliper	-	0
 part	3	Brake pads	bothy.brake.front-vented.pads	-	0
-part	1	Spring, front left	bothy.spring.stock	-	0
-part	1	Damper, front left	bothy.damper.stock	-	0	Camber=-0.5	Toe=0
-part	1	Steering knuckle, front right	bothy.knuckle.front	-	0
+part	1	Spring, front left	bothy.spring.front	-	2.4
+part	1	Damper, front left	bothy.damper.front	-	2.4
+part	1	Steering knuckle, front right	bothy.knuckle.front	-	0	Camber=-0.5	Toe=0
 part	2	Hub	bothy.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	bothy.rim.steel	-	16×6.5 ET45 5×114.3
@@ -35,9 +35,9 @@ part	4	Tire	tire.street	-	215/70 R16	Pressure=2.65
 part	3	Brake disc	bothy.brake.front-vented.disc	-	0
 part	2	Brake caliper	bothy.brake.front-vented.caliper	-	0
 part	3	Brake pads	bothy.brake.front-vented.pads	-	0
-part	1	Spring, front right	bothy.spring.stock	-	0
-part	1	Damper, front right	bothy.damper.stock	-	0	Camber=-0.5	Toe=0
-part	1	Hub carrier, rear left	bothy.knuckle.rear	-	0
+part	1	Spring, front right	bothy.spring.front	-	2.4
+part	1	Damper, front right	bothy.damper.front	-	2.4
+part	1	Hub carrier, rear left	bothy.knuckle.rear	-	0	Camber=-0.8	Toe=0.25
 part	2	Hub	bothy.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	bothy.rim.steel	-	16×6.5 ET45 5×114.3
@@ -45,9 +45,9 @@ part	4	Tire	tire.street	-	215/70 R16	Pressure=2.1
 part	3	Brake disc	bothy.brake.rear-drum.drum	-	0
 part	2	Brake caliper	bothy.brake.rear-drum.backing-plate	-	0
 part	3	Brake pads	bothy.brake.rear-drum.shoes	-	0
-part	1	Spring, rear left	bothy.spring.stock	-	0
-part	1	Damper, rear left	bothy.damper.stock	-	0	Camber=-0.8	Toe=0.25
-part	1	Hub carrier, rear right	bothy.knuckle.rear	-	0
+part	1	Spring, rear left	bothy.spring.rear	-	2.4
+part	1	Damper, rear left	bothy.damper.rear	-	2.4
+part	1	Hub carrier, rear right	bothy.knuckle.rear	-	0	Camber=-0.8	Toe=0.25
 part	2	Hub	bothy.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	bothy.rim.steel	-	16×6.5 ET45 5×114.3
@@ -55,8 +55,8 @@ part	4	Tire	tire.street	-	215/70 R16	Pressure=2.1
 part	3	Brake disc	bothy.brake.rear-drum.drum	-	0
 part	2	Brake caliper	bothy.brake.rear-drum.backing-plate	-	0
 part	3	Brake pads	bothy.brake.rear-drum.shoes	-	0
-part	1	Spring, rear right	bothy.spring.stock	-	0
-part	1	Damper, rear right	bothy.damper.stock	-	0	Camber=-0.8	Toe=0.25
+part	1	Spring, rear right	bothy.spring.rear	-	2.4
+part	1	Damper, rear right	bothy.damper.rear	-	2.4
 part	1	Front anti-roll bar	bothy.anti-roll-bar.front	-	24 mm
 part	1	Rear anti-roll bar	bothy.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	bothy.drive-shafts	-	0
@@ -96,7 +96,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k24	-	0
 part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	bothy.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	bothy.bushings	-	0
+part	1	Front top mounts	bothy.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.200-8000-6500	-	0
 part	1	Brake master cylinder	bothy.brake.master-cylinder	-	0
 part	1	Brake booster	bothy.brake.booster	-	0

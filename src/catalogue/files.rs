@@ -6,7 +6,6 @@
 //! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
 //! - `dials/*.ron`: how an instrument cluster looks (`cluster::Dials`), for the clusters of
 //!   that design.
-//! - `suspension-kits/*.ron`: what the springs and dampers of a kit do (`super::Suspension`),
 //!   whatever car they're made for.
 //! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
 //! - Every other `.ron` file, in whatever folders: a product (`Part`), a stock car (`Trim`)
@@ -20,13 +19,14 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Maker, Suspension};
+use super::Maker;
 use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
-use crate::chassis::GearboxKind;
+use crate::chassis::{BarRun, GearboxKind, Plates};
 use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
 use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
+use crate::physics::springs::{self, Damper, Spring};
 use crate::physics::tire::Compound;
 use crate::wheels::{
     Bolts, Category, Construction, LOAD_INDICES, Material, Rating, SpeedIndex, TireSize,
@@ -51,7 +51,6 @@ const ROOT: &str = "catalogue.ron";
 const MAKERS: &str = "makers/";
 const INTERFACES: &str = "interfaces/";
 const DIALS: &str = "dials/";
-const KITS: &str = "suspension-kits/";
 const PAINTS: &str = "paints/";
 
 /// The `.ron` files in `dir` and its folders, in the order of their paths.
@@ -137,7 +136,6 @@ macro_rules! kinds {
             pub makers: Vec<Maker>,
             /// The clusters' looks, by the files' names.
             pub dials: BTreeMap<String, Dials>,
-            pub kits: Vec<Suspension>,
             /// The paint shops' first, else in the order they're listed in.
             pub paints: Vec<Paint>,
             pub trims: Vec<Trim>,
@@ -223,7 +221,7 @@ kinds! {
     Knuckle => knuckles,
     Hub => hubs,
     Bushings => bushings,
-    Plates => plates,
+    TopMounts => top_mounts,
     Gadget => gadgets,
     Cluster => clusters,
     Caliper => calipers,
@@ -703,16 +701,22 @@ one_form!(Bushings, |bushings| unless(
     "bushings give 0 to 3 times what the chassis' own do"
 ));
 
-/// Camber and caster plates: how much further the front's camber goes (degrees,
-/// `Does::Plates`).
+/// The front's top mounts: rubber ones, or camber and caster plates (`Does::TopMounts`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Plates {
-    pub camber: f32,
+pub struct TopMounts {
+    #[serde(default)]
+    pub plates: Option<Plates>,
 }
-one_form!(Plates, |plates| unless(
-    (0.0..=5.0).contains(&plates.camber),
-    "plates give 0 to 5 degrees more camber"
+one_form!(TopMounts, |made| unless(
+    made.plates.is_none_or(|plates| {
+        let [low, high] = plates.caster;
+        (0.0..=8.0).contains(&plates.further_in)
+            && (0.0..=8.0).contains(&plates.further_out)
+            && (-5.0..=0.0).contains(&low)
+            && (0.0..=5.0).contains(&high)
+    }),
+    "plates give 0 to 8 degrees more camber either way, and up to 5 degrees of caster"
 ));
 
 /// A sensor on the car, a gauge, or the laptop.
@@ -880,27 +884,55 @@ impl Setting {
     }
 }
 
-/// A spring made for a chassis, of a suspension kit (a file of `suspension-kits/`).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Spring {
-    pub kit: String,
-    /// The ride height its perch sets (mm over the design height), if it can be set.
-    #[serde(default)]
-    pub height: Option<Setting>,
-}
-one_form!(Spring, |spring| unless(
-    spring.height.is_none_or(|height| height.fine()),
-    "a setting starts within its range"
-));
+/// A spring in the sizes it's made in (how stiff, how long): made for a car's axle by its
+/// interface, or without any a coilover's, for the threaded bodies of its diameter.
+impl Sort for Spring {
+    type Size = springs::Sprung;
 
-/// A damper made for a chassis, of a suspension kit.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Damper {
-    pub kit: String,
+    fn size(size: &springs::Sprung) -> Size {
+        Size::Spring(*size)
+    }
+
+    fn wrong(&self) -> Option<String> {
+        unless(
+            self.fine(),
+            "a coil is 30 to 250 mm wide inside, of 4 to 30 mm wire; a leaf \
+             spring has 1 to 12 leaves of 30 to 120 by 3 to 20 mm, its eyes 300 to 1200 mm away",
+        )
+    }
+
+    fn wrong_size(size: &springs::Sprung) -> Option<String> {
+        unless(
+            size.fine(),
+            "a spring's rate is 1000 to 1000000 N/m, and it's 0.02 to 1 m long",
+        )
+    }
 }
-one_form!(Damper, |_| None);
+
+/// A strut or a shock absorber, made for a car's axle, in the stiffnesses it's valved for (N·s/m:
+/// the mean of its bump and rebound at a road's speeds, `suspension::Valving`).
+impl Sort for Damper {
+    type Size = f32;
+
+    fn size(size: &f32) -> Size {
+        Size::Damper(*size)
+    }
+
+    fn wrong(&self) -> Option<String> {
+        unless(
+            self.fine(),
+            "a damper has a body no longer than it is closed, a rod thinner than that, a bump \
+             rubber of 5 to 120 mm, and a perch that turns up to 150 mm either way",
+        )
+    }
+
+    fn wrong_size(size: &f32) -> Option<String> {
+        unless(
+            (100.0..=50_000.0).contains(size),
+            "a damper gives 100 to 50000 N·s/m",
+        )
+    }
+}
 
 /// An axle's anti-roll bars, made for a chassis: solid ones, by their diameters (mm; 0:
 /// none at all).
@@ -910,6 +942,7 @@ pub struct AntiRollBar {
     pub axle: Axle,
     /// The roll stiffness a 20 mm bar gives the axle (`RollBar::rate`).
     pub rate: f32,
+    pub run: BarRun,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -926,8 +959,12 @@ impl Sort for AntiRollBar {
     }
 
     fn wrong(&self) -> Option<String> {
-        let why = "a bar's rate is above 0";
-        unless(self.rate.is_finite() && self.rate > 0.0, why)
+        let BarRun { back, up, reach } = self.run;
+        let runs = back.abs() <= 1.0 && (0.0..=1.0).contains(&up) && (0.1..=1.0).contains(&reach);
+        unless(
+            self.rate.is_finite() && self.rate > 0.0 && runs,
+            "a bar's rate is above 0, and it runs within a metre of its axle",
+        )
     }
 
     fn wrong_size(size: &u8) -> Option<String> {
@@ -1105,11 +1142,6 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                 return Err(at("the dials don't fit into a dashboard's slot".into()));
             }
             contents.dials.insert(id_of(name).map_err(at)?, dials);
-        } else if let Some(name) = file.path.strip_prefix(KITS) {
-            contents.kits.push(Suspension {
-                id: id_of(name).map_err(at)?,
-                ..ron_of(file)?
-            });
         } else if file.path.starts_with(PAINTS) {
             for paint in ron_of::<Vec<Paint>>(file)? {
                 if !fine_id(&paint.id) {
@@ -1141,13 +1173,6 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
         let look = &cluster.data.dials;
         if !contents.dials.contains_key(look) {
             return Err(format!("{}: there are no dials {look:?}", cluster.file));
-        }
-    }
-    let springs = (contents.springs.iter()).map(|spring| (&spring.file, &spring.data.kit));
-    let dampers = (contents.dampers.iter()).map(|damper| (&damper.file, &damper.data.kit));
-    for (file, kit) in springs.chain(dampers) {
-        if !contents.kits.iter().any(|made| made.id == *kit) {
-            return Err(format!("{file}: there's no suspension kit {kit:?}"));
         }
     }
     Ok(contents)

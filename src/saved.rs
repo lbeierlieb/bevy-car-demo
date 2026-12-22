@@ -42,7 +42,7 @@ use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -605,7 +605,9 @@ fn fill_slots_in(
             }
             // The horn and the sound deadening the chassis' base trim has (any that
             // fits otherwise).
-            (None, kind @ (Kind::Horn | Kind::Deadening | Kind::Bushings)) if slot.required => {
+            (None, kind @ (Kind::Horn | Kind::Deadening | Kind::Bushings | Kind::TopMounts))
+                if slot.required =>
+            {
                 let stock = (catalogue.trims.iter())
                     .find(|trim| trim.base && trim.car.def == item.def)
                     .and_then(|trim| {

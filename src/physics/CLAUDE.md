@@ -34,7 +34,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`sim::steer_straight`). Gravity is `physics::G` / `physics::GRAVITY`.
 - **A car** is a `CarBuild` plus its engine's `Parts`; `CarSetup::new` works out what the
   simulation needs (masses where the bay has them, `CarBuild::bay`; springs and dampers
-  from ride frequencies and axle weights, `AxleSetup::tune`).
+  as they're made, and so how high the car stands, `AxleSetup::stand`).
   - `EngineSetup::can_run` false: the engine never fires (`Drivetrain::dead`), the starter
     still turns it. `EngineSetup::connected` false: the gearbox turns freely.
   - The drive and differentials come from the car's tree (`items::driveline`, see
@@ -51,8 +51,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     joints need a constraint solver or much smaller steps); the arms' mass would go into
     the corner's generalised inertia.
     `SEMI_TRAILING_SWEEP` is small on purpose: with much more the Bothy's inside rear
-    locked braking hard in a turn. Springs stay tuned through each linkage's motion
-    ratio.
+    locked braking hard in a turn. A spring's and a damper's rates are along them: the
+    linkage's motion ratio makes the wheel's (`AxleSetup::wheel_rate`).
     A pose is split in two: the travel (`ArmGeometry::at`, the front view solved) and
     the steer and placing (`placed`), so a substep's pose and its steering sweep share
     one solve. What no pose changes (the arms' lengths, the caster's tangent: `Fixed`;
@@ -65,8 +65,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     the axis meets the road `steering::MECHANICAL_TRAIL` ahead of the patch at the
     chassis' own caster (`CarSetup` works it out from the tire), so the force feedback's
     trail is the same on every factory car. Caster set on camber and caster plates
-    (`CarBuild::caster`, within `chassis::CASTERS` of the chassis'; see "Camber and caster
-    plates") turns the axis about its lower ball joint (`kingpin_z` stays the factory
+    (`CarBuild::caster`, within `CarBuild::caster_range`; see "Top mounts, camber and
+    caster plates") turns the axis about its lower ball joint (`kingpin_z` stays the factory
     caster's), so more caster is more trail (`ArmGeometry::trail`): heavier steering, harder centring. The rack (`steering::Rack`) takes its
     moments from the linkage as it stands, never from `MECHANICAL_TRAIL`. Steered, the outside wheel of the turn leans in and the
     inside one out, and they rise and fall: at opposite lock in a drift the loaded
@@ -82,7 +82,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     (`CornerPose::pitch`), which together put the drive's share along the hub's path.
     The body still takes the whole tire force at the patch: that is right wherever the
     drive is reacted (the shaft's reaction on the body and the upright's cancel). The
-    side view counts from the ride height (`ArmGeometry::ride`, a kit's lowering), so a
+    side view counts from the ride height (`ArmGeometry::ride`, where the springs hold the
+    car: `AxleSetup::stand`), so a
     lowered car keeps its caster and its anti figures shift only as its travel does.
     The arms' own mass isn't in the corner's inertia (a few per cent of the unsprung
     mass, nothing to feel). Printer: `anti_geometry`.
@@ -118,28 +119,33 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     in the force, so toe with braking at a driven rear would be toe-out under power:
     the rear-drive cars have none. Remote cars are drawn without it (`looks.rs`). The
     fitted bushings scale it all (`items::bushing_give`, see "Suspension bushings").
-  - **Dampers** (`suspension::Valving`, from the damper's kit: `Suspension::rebound`,
+  - **Dampers** (`suspension::Valving`, the damper's own: `springs::Damper::rebound`,
     `knee`, `past_knee`): rebound stiffer than bump, linear up to the knee's shaft speed,
     flatter past it (digressive); no state (the shaft speed is `d.length * theta_dot`).
-    `AxleSetup::damping` (`tune`'s ratio) is the linear damper with the same mean of bump
+    `AxleSetup::damping` (the damper's size) is the linear damper with the same mean of bump
     and rebound at `REFERENCE_SPEED`, so below the knee the mean is stiffer, a strike's
     softer (`Valving::scale`). Holding the low speeds' mean to `damping` softened them all
     at a road's shaft speeds and sent the wheels further into the bump stops over a
     kerb. The live axle's coupled damping goes through the same curve (its own and its
-    `Partner`'s). The track kit's coilovers are set in clicks (`CarBuild::dampers`, see
+    `Partner`'s). The Harlow Drift's coilovers are set in clicks (`CarBuild::dampers`, see
     "Adjustable dampers"). Even the stiffest rebound at the most clicks is far inside the
     corner step's explicit limit.
   - **Bump stops** (`suspension::bump_stop`): a progressive bump rubber on the damper's
-    shaft touches `AxleSetup::bumper` (the damper's kit's `Suspension::bumper`) short of
+    shaft touches `AxleSetup::bumper` (the damper's, `springs::Damper::bumper`) short of
     the hard stop at `TRAVEL_LIMIT` over the design ride height, its force growing
     linearly at first, then as the cube, to `BUMPER_SOLID` squashed solid; past that the
-    hard stop's `BUMP_STOP` on top. The lowered kits' rubbers are shorter (stiffer), and a
-    kit's lowering already eats into the travel before it (the stops count from the design
+    hard stop's `BUMP_STOP` on top. The lowered cars' rubbers are shorter (stiffer), and shorter springs already eat into
+    the travel before it (the stops count from the design
     height): lowering springs on stock dampers ride near the stock rubber. Droop: a hard
     linear stop at `TRAVEL_LIMIT`. Without the rubber a kerb's strike runs into the hard
     stop and the jolt jumps (`kerb_hits`). In steady cornering no road car's wheel reaches
     its rubber (the Harlow 5.0's outside ones come nearest), so the steady balance doesn't
-    see it. Springs are linear on every kit.
+    see it. Springs are linear, and pull as they push: a short one hanging past its free
+    length holds the wheel up (real ones come loose; the backlog).
+  - **The poses' angles are coarse near the design height** (`Vec2::angle_to` steps by a third of a
+    milliradian there), so a balance worked out over a fine step is some millimetres off: the car
+    stands up to 6 mm under its design height, and `AxleSetup::held` steps wide. A finer angle would
+    change every car's physics by bits.
 - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
   and `rear` are each axle as a whole car has it; `CarSetup::corners` (`CORNERS`' order)
   are what `sim::step_car` and `Corner::step` use, the axle's less what the corner lacks.
@@ -186,7 +192,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   cars to their tires.
 - **Anti-roll bars** (user's decision: a part, never adjustable; each chassis has its own
   sizes per axle, its parts' variants; `CarBuild::bars` has the bars themselves,
-  `RollBar`; suspension kits are only springs, dampers and camber). The bar's force
+  `RollBar`). The bar's force
   (`bar_force`) is set every substep, so the substep loop runs over substeps outside and
   corners inside.
 - **What fits** (`Chassis::fit`): the engine's size against the bay's, nothing else. A

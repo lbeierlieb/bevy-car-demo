@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.61, 1.71, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 522.3, // kg
+    mass: 505.7, // kg
     data: (
         class: "Coupé",
         about: "A sixties long-bonnet fastback with two seats in front and a small bench
@@ -46,17 +46,17 @@ Chassis(
             pressure: (2.5, 2.2), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            // Soft, and lots of body roll, as a sixties car has; no rear bar.
-            ride: (1.15, 1.25), // Hz
-            damping: 0.25,
+            // No rear bar, as many a sixties car.
             bars: (
                 ("corwin.anti-roll-bar.front", "20 mm"),
-                ("corwin.anti-roll-bar.rear", "None"),
+                None,
             ),
             camber: (-0.3, 0.0), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear. A live axle has nothing to set.
+            cambers: ((-0.8, 0.2), (0.0, 0.0)), // degrees
+            toes: ((-1.0, 1.0), (0.25, 0.25)), // degrees
             // Little, as a sixties car's built for manual steering.
             caster: 1.5, // degrees
             // None, as many a sixties car's (with a little anti-dive, held on its brakes on
@@ -154,18 +154,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "corwin.knuckle.front"),
-            FrontSprings: (mount: "corwin.spring"),
-            FrontDampers: (mount: "corwin.damper"),
+            FrontSprings: (mount: "corwin.spring.front"),
+            FrontDampers: (mount: "corwin.damper.front"),
             RearKnuckles: (mount: "corwin.knuckle.rear"),
-            RearSprings: (mount: "corwin.spring"),
-            RearDampers: (mount: "corwin.damper"),
+            RearSprings: (mount: "corwin.spring.rear"),
+            RearDampers: (mount: "corwin.damper.rear"),
             MasterCylinder: (mount: "corwin.master-cylinder"), BrakeBooster: (mount: "corwin.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "corwin.brake-ducts.front"),
             RearBrakeDucts: (mount: "corwin.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "corwin.anti-roll-bar.front"),
-            RearAntiRollBar: (mount: "corwin.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            RearAntiRollBar: (mount: "corwin.anti-roll-bar.rear", required: false),
+            TopMounts: (mount: "corwin.top-mounts"),
+            Bushings: (mount: "corwin.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "corwin.front-subframe"),
             RearSubframe: (mount: "corwin.rear-subframe"),

@@ -1,0 +1,13 @@
+// The hot trims': stiffer and shorter, so they stand 25 mm lower.
+Spring(
+    maker: "suspension-sport",
+    name: "Sport rear spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["tessel.spring.rear"],
+    data: Coil(inner: 86.0, wire: 14.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "2.0R", size: (rate: 72054.62, free: 0.3340949)),
+    ],
+)

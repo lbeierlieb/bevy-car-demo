@@ -82,7 +82,6 @@ fn built(
         parts: &parts,
         paint,
         placed: Vec::new(),
-        put: None,
     };
     let mut car = Item::new(catalogue, shell, paint);
     fitting.fill(&mut car, false)?;
@@ -93,10 +92,9 @@ fn built(
     build.final_drive = settings.final_drive;
     build.pressure = made.pressure;
     build.toe = crate::chassis::FACTORY_TOE;
-    let kit_camber = [0, 1].map(|axle| build.kit_camber(axle));
-    build.camber = settings.camber.unwrap_or(kit_camber);
+    build.camber = settings.camber.unwrap_or(made.camber);
     if settings.caster != 0.0 && build.plates.is_none() {
-        return Err("only CamberPlates let its caster be set".into());
+        return Err("only camber and caster plates (TopMounts) let its caster be set".into());
     }
     build.caster = settings.caster;
     for part in &parts {
@@ -124,14 +122,6 @@ fn built(
             part.role
         ));
     }
-    // What the simulation can't have different front and rear was made alike (`assemble`).
-    fitting.put = None;
-    fitting.fill(&mut car.clone(), false)?;
-    if let Some(role) = fitting.put {
-        return Err(format!(
-            "{role:?}: a car's springs and dampers are all of one suspension kit"
-        ));
-    }
     match problem(catalogue, &car) {
         Some(why) => Err(why),
         None => Ok(car),
@@ -143,9 +133,8 @@ struct Fitting<'a> {
     catalogue: &'a Shared,
     parts: &'a [Part],
     paint: usize,
-    /// The places that got theirs, and the last whose part wasn't there yet.
+    /// The places that got theirs.
     placed: Vec<Role>,
-    put: Option<Role>,
 }
 
 impl Fitting<'_> {
@@ -197,7 +186,6 @@ impl Fitting<'_> {
                             let mut item = Item::new(catalogue, part.def, self.paint);
                             item.variant = part.variant;
                             *place = Some(item);
-                            self.put = Some(role);
                         }
                         self.placed.push(role);
                     }
@@ -247,11 +235,24 @@ fn problem(catalogue: &Shared, car: &Item) -> Option<String> {
             Err(why) => return Some(why.0),
         };
         ([0, 1].into_iter())
-            .find_map(|axle| items::wheel_room(catalogue, car, axle).misfit(&build.wheels[axle]))
+            .find_map(|axle| {
+                let set = |what: &str, x: f32, range: std::ops::RangeInclusive<f32>| {
+                    let end = ["front", "rear"][axle];
+                    let (low, high) = (range.start(), range.end());
+                    (!range.contains(&x)).then(|| {
+                        format!("the {end}'s {what} at {x} is outside the chassis' {low} to {high}")
+                    })
+                };
+                set("camber", build.camber[axle], build.camber_range(axle))
+                    .or_else(|| set("toe", build.toe[axle], build.toe_range(axle)))
+                    .or_else(|| items::wheel_room(catalogue, car, axle).misfit(&build.wheels[axle]))
+            })
             .or_else(|| {
                 let bolted = items::corner_parts(catalogue, car);
                 (bolted.iter()).find_map(|corner| {
-                    (corner.misbolt(catalogue)).or_else(|| corner.brake_misfit(catalogue))
+                    (corner.misbolt(catalogue))
+                        .or_else(|| corner.brake_misfit(catalogue))
+                        .or_else(|| corner.spring_misfit(catalogue))
                 })
             })
     };

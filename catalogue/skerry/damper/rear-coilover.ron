@@ -1,0 +1,25 @@
+// The race car's coilovers: the perch sets how high the floor is.
+Damper(
+    maker: "suspension-road",
+    name: "Rear coilover damper",
+    packed: (0.6, 0.12, 0.12),
+    mass: 3.0,
+    interfaces: ["skerry.damper.rear"],
+    data: (
+        rebound: 1.5, // times bump's
+        knee: 0.12, // m/s
+        past_knee: 0.45, // of the rate below it
+        bumper: 60.0, // mm of wheel travel to the hard stop
+        seat: 90.0, // mm over its lower end
+        thread: (inner: 60.0, perch: (-14.0, 20.0)), // mm: the springs it takes, and how far it turns down and up
+        long: (316.0, 480.0), // mm, closed and pulled out
+        body: (298.0, 46.0), // mm, long and across
+        rod: 14.0, // mm
+        color: (0.6, 0.6, 0.62),
+    ),
+    // Each trim's own, for its weight (N·s/m).
+    variants: [
+        (name: "2.0", size: 7508.55),
+        (name: "2.0S", size: 7781.9497),
+    ],
+)

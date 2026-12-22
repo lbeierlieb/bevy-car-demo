@@ -1,0 +1,24 @@
+// The hot trims': valved to be stiff at the body's slow motions, yet a kerb's strike comes
+// through no harder; a shorter, stiffer bump rubber for the travel the shorter springs leave.
+Damper(
+    maker: "suspension-sport",
+    name: "Sport front damper",
+    packed: (0.6, 0.12, 0.12),
+    mass: 3.0,
+    interfaces: ["vireo.damper.front"],
+    data: (
+        rebound: 1.7, // times bump's
+        knee: 0.1, // m/s
+        past_knee: 0.4, // of the rate below it
+        bumper: 45.0, // mm of wheel travel to the hard stop
+        seat: 90.0, // mm over its lower end
+        long: (316.0, 480.0), // mm, closed and pulled out
+        body: (298.0, 46.0), // mm, long and across
+        rod: 14.0, // mm
+        color: (0.75, 0.62, 0.12),
+    ),
+    // Each trim's own, for its weight (N·s/m).
+    variants: [
+        (name: "1.6R", size: 5202.198),
+    ],
+)

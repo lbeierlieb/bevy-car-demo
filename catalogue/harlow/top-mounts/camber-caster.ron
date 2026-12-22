@@ -1,0 +1,17 @@
+// The 5.0 Drift's: slotted mounts in place of the rubber ones, as heavy. The camber goes this much
+// further than the chassis' own adjusters take it (enough to stand the Drift's loaded outside front
+// upright at opposite lock), and the caster can be set.
+TopMounts(
+    maker: "suspension-sport",
+    name: "Camber and caster plates",
+    packed: (0.3, 0.1, 0.15),
+    mass: 1.6,
+    interfaces: ["harlow.top-mounts"],
+    data: (
+        plates: (
+            further_in: 4.5, // degrees
+            further_out: 2.2, // degrees
+            caster: (-1.0, 3.0), // degrees from the chassis' own
+        ),
+    ),
+)

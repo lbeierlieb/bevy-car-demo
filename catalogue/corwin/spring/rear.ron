@@ -1,0 +1,15 @@
+// The leaves the axle hangs on: as long as from the front eye to the shackle, their free camber
+// what holds the car up.
+Spring(
+    maker: "suspension-road",
+    name: "Leaf spring",
+    packed: (1.3, 0.2, 0.08),
+    mass: 11.0,
+    interfaces: ["corwin.spring.rear"],
+    data: Leaf(leaves: 4, width: 60.0, thick: 6.4, eyes: (650.0, 650.0)), // mm
+    // How stiff along it (N/m), and how far its middle hangs under its eyes with nothing on it (m).
+    variants: [
+        (name: "4.7", size: (rate: 15391.16, free: 0.17903901)),
+        (name: "4.7 Automatic", size: (rate: 15658.497, free: 0.17903895)),
+    ],
+)

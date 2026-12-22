@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 261;
+pub const PROTOCOL: u32 = 262;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -901,7 +901,6 @@ impl Wire for CarBuild {
         self.gearbox.put(out);
         self.clutch.put(out);
         self.final_drive.put(out);
-        self.suspension.put(out);
         self.bars.put(out);
         self.wheels.put(out);
         self.camber.put(out);
@@ -918,7 +917,6 @@ impl Wire for CarBuild {
             gearbox: r.get()?,
             clutch: r.get()?,
             final_drive: r.get()?,
-            suspension: r.get()?,
             bars: r.get()?,
             wheels: r.get()?,
             camber: r.get()?,
@@ -926,7 +924,7 @@ impl Wire for CarBuild {
             // Not sent: nobody else sees them.
             toe: FACTORY_TOE,
             brake_balance: None,
-            ride_height: [0.0; 2],
+            perches: [None; 2],
             wing: 0.0,
             rear_bay: r.get()?,
             deadening: r.get::<f32>()?.clamp(0.0, 1.0),
@@ -939,7 +937,6 @@ impl Wire for CarBuild {
             && build.paint < catalogue.paints.len()
             && build.gearbox < catalogue.gearboxes.len()
             && build.clutch < catalogue.clutches.len()
-            && build.suspension < catalogue.suspensions.len()
             && build.rear_bay.is_none_or(|d| {
                 (catalogue.defs.get(d)).is_some_and(|def| {
                     matches!(def.does, crate::items::Does::EngineSubframe(_))
@@ -972,7 +969,11 @@ fields!(Rim {
     bore
 });
 fields!(Bolts { studs, circle });
-fields!(RollBar { diameter, rate });
+fields!(RollBar {
+    diameter,
+    rate,
+    run
+});
 fields!(TireSize { width, aspect, rim });
 
 fields!(AxleLooks {
@@ -1109,8 +1110,8 @@ mod tests {
             // Not sent (the formula car leaves the factory with its wing at 6°): the
             // wing's knob in the tree is what's drawn.
             looks.build.wing = 0.0;
-            // Nor the springs' ride height (a hot trim leaves the factory lowered).
-            looks.build.ride_height = [0.0; 2];
+            // Nor the coilovers' perches (the formula car's).
+            looks.build.perches = [None; 2];
             // Nor the brakes' balance (the formula car has a balance bar).
             looks.build.brake_balance = None;
             let reply = ToClient::Looks {

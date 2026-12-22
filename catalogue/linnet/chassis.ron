@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (3.95, 1.675, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 371.3, // kg
+    mass: 369.7, // kg
     data: (
         class: "Roadster",
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
@@ -45,16 +45,16 @@ Chassis(
             pressure: (2.25, 2.2), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.45, 1.55), // Hz
-            damping: 0.3,
             bars: (
                 ("linnet.anti-roll-bar.front", "19 mm"),
                 ("linnet.anti-roll-bar.rear", "11 mm"),
             ),
             camber: (-0.8, -1.2), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-1.3, -0.3), (-1.7, -0.7)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A light rear-drive roadster's.
             caster: 4.5, // degrees
             // A rear-drive roadster's: some anti-dive, the rear's line from the hub rising
@@ -149,18 +149,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (),
             // The corners.
             FrontKnuckles: (mount: "linnet.knuckle.front"),
-            FrontSprings: (mount: "linnet.spring"),
-            FrontDampers: (mount: "linnet.damper"),
+            FrontSprings: (mount: "linnet.spring.front"),
+            FrontDampers: (mount: "linnet.damper.front"),
             RearKnuckles: (mount: "linnet.knuckle.rear"),
-            RearSprings: (mount: "linnet.spring"),
-            RearDampers: (mount: "linnet.damper"),
+            RearSprings: (mount: "linnet.spring.rear"),
+            RearDampers: (mount: "linnet.damper.rear"),
             MasterCylinder: (mount: "linnet.master-cylinder"), BrakeBooster: (mount: "linnet.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "linnet.brake-ducts.front"),
             RearBrakeDucts: (mount: "linnet.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "linnet.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "linnet.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "linnet.top-mounts"),
+            Bushings: (mount: "linnet.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "linnet.front-subframe"),
             RearSubframe: (mount: "linnet.rear-subframe"),

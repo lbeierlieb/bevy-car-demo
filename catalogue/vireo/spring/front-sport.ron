@@ -1,0 +1,13 @@
+// The hot trims': stiffer and shorter, so they stand 25 mm lower.
+Spring(
+    maker: "suspension-sport",
+    name: "Sport front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["vireo.spring.front"],
+    data: Coil(inner: 86.0, wire: 14.5), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "1.6R", size: (rate: 79939.516, free: 0.34603121)),
+    ],
+)

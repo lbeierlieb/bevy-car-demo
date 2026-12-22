@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.45, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 534.3, // kg
+    mass: 532.7, // kg
     data: (
         class: "Roadster",
         about: "An early-nineties open two-seater built round an eight-litre V10: a long,
@@ -43,16 +43,16 @@ Chassis(
             pressure: (2.1, 1.85), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.45, 1.6), // Hz
-            damping: 0.3,
             bars: (
                 ("merrow.anti-roll-bar.front", "28 mm"),
                 ("merrow.anti-roll-bar.rear", "20 mm"),
             ),
-            camber: (-0.8, -1.0), // degrees
+            camber: (-1.6, -1.8), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-2.6, -0.6), (-2.8, -0.8)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // More than the Vireo's: rear-drive, and its nose is light.
             caster: 5.0, // degrees
             // A rear-drive car's: some anti-dive, the rear's line from the hub rising for
@@ -145,18 +145,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (),
             // The corners.
             FrontKnuckles: (mount: "merrow.knuckle.front"),
-            FrontSprings: (mount: "merrow.spring"),
-            FrontDampers: (mount: "merrow.damper"),
+            FrontSprings: (mount: "merrow.spring.front"),
+            FrontDampers: (mount: "merrow.damper.front"),
             RearKnuckles: (mount: "merrow.knuckle.rear"),
-            RearSprings: (mount: "merrow.spring"),
-            RearDampers: (mount: "merrow.damper"),
+            RearSprings: (mount: "merrow.spring.rear"),
+            RearDampers: (mount: "merrow.damper.rear"),
             MasterCylinder: (mount: "merrow.master-cylinder"), BrakeBooster: (mount: "merrow.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "merrow.brake-ducts.front"),
             RearBrakeDucts: (mount: "merrow.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "merrow.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "merrow.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "merrow.top-mounts"),
+            Bushings: (mount: "merrow.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "merrow.front-subframe"),
             RearSubframe: (mount: "merrow.rear-subframe"),

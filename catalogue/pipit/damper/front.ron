@@ -1,0 +1,24 @@
+// The factory's: rebound half as stiff again as bump, a long, soft bump rubber.
+Damper(
+    maker: "suspension-road",
+    name: "Front strut",
+    packed: (0.6, 0.12, 0.12),
+    mass: 3.0,
+    interfaces: ["pipit.damper.front"],
+    data: (
+        rebound: 1.5, // times bump's
+        knee: 0.12, // m/s
+        past_knee: 0.45, // of the rate below it
+        bumper: 60.0, // mm of wheel travel to the hard stop
+        seat: 15.0, // mm over its lower end
+        foot: (-139.0, 130.0), // mm out and up of the hub's bearing
+        long: (133.0, 370.0), // mm, closed and pulled out
+        body: (122.0, 50.0), // mm, long and across
+        rod: 20.0, // mm
+        color: (0.07, 0.07, 0.08),
+    ),
+    // Each trim's own, for its weight (N·s/m).
+    variants: [
+        (name: "1.5", size: 1884.3765),
+    ],
+)

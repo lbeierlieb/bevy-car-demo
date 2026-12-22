@@ -828,7 +828,7 @@ impl On<'_> {
                         Some(format!("bead.{}, {bolts}", rim.diameter))
                     }
                     items::Size::Tire(tire) => Some(format!("bead.{}", tire.rim)),
-                    items::Size::Bar(_) => None,
+                    _ => None,
                 });
             let mounts = match (size, def.mounts.is_empty()) {
                 (Some(size), _) => format!("{size}, by its size"),

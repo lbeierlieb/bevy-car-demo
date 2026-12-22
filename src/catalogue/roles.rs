@@ -102,8 +102,8 @@ pub enum Role {
     Horn,
     SoundDeadening,
     Bushings,
-    /// Camber and caster plates.
-    CamberPlates,
+    /// The front's, which hold the struts' or springs' upper ends: rubber, or camber plates.
+    TopMounts,
     InstrumentCluster,
 }
 
@@ -155,7 +155,7 @@ const REST: [Role; 34] = [
     Horn,
     SoundDeadening,
     Bushings,
-    CamberPlates,
+    TopMounts,
     InstrumentCluster,
     MasterCylinder,
     BrakeBooster,
@@ -364,7 +364,7 @@ impl Role {
             Horn => (Kind::Horn, &["Horn"], true),
             SoundDeadening => (Kind::Deadening, &["Sound deadening"], true),
             Bushings => (Kind::Bushings, &["Suspension bushings"], true),
-            CamberPlates => (Kind::Plates, &["Camber and caster plates"], false),
+            TopMounts => (Kind::TopMounts, &["Front top mounts"], true),
             InstrumentCluster => (Kind::Cluster, &["Instrument cluster"], true),
         }
     }

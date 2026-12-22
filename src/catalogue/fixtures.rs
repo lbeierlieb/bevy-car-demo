@@ -102,6 +102,27 @@ fn id(setup: &CarSetup, does: Does) -> &str {
     fitted(setup, does).unwrap_or_else(|| panic!("no part doing {what} on the car"))
 }
 
+/// The springs, dampers and top mounts fitted, by id and size.
+fn springing(setup: &CarSetup) -> String {
+    let catalogue = &setup.build.catalogue;
+    let corners = crate::items::corner_parts(catalogue, &setup.car);
+    let mounts = setup.car.fitted(catalogue, crate::items::Kind::TopMounts);
+    let parts = ([0, 2].into_iter())
+        .flat_map(|n| [corners[n].spring, corners[n].damper])
+        .flatten()
+        .chain(mounts);
+    parts
+        .map(|item| {
+            let def = item.def(catalogue);
+            match def.variants.get(item.variant) {
+                Some(size) => format!("{} {}", def.id, size.name),
+                None => def.id.clone(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The parts chosen of the catalogue's engine slots, by id, sorted; an empty mount and a
 /// slot no part on the car has ("None" is chosen for both) aren't among them.
 fn engine_parts(setup: &CarSetup) -> Vec<&str> {
@@ -172,14 +193,13 @@ pub fn fingerprint(setup: &CarSetup) -> String {
     line(
         "build",
         format!(
-            "chassis {} gearbox {} clutch {} final {:?} suspension {} {} bars {} wheels {} \
-             camber {:?} pressure {:?} toe {:?} brakes {:?} ride {:?} wing {:?}",
+            "chassis {} gearbox {} clutch {} final {:?} suspension {} bars {} wheels {} \
+             camber {:?} pressure {:?} toe {:?} brakes {:?} perches {:?} wing {:?}",
             id(setup, Does::Chassis(build.chassis)),
             id(setup, Does::Gearbox(build.gearbox)),
             id(setup, Does::Clutch(build.clutch)),
             build.final_drive,
-            id(setup, Does::Spring(build.suspension)),
-            id(setup, Does::Damper(build.suspension)),
+            springing(setup),
             [0, 1].map(|axle| build.bars[axle].label()).join(" "),
             (build.wheels)
                 .map(|wheel| format!(
@@ -193,7 +213,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             build.pressure,
             build.toe,
             build.brake_balance,
-            build.ride_height,
+            build.perches,
             build.wing
         ),
     );

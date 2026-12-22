@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -16,7 +16,7 @@ part	1	Rear bumper	shrike.rear-bumper	pale-beige	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
-part	1	Steering knuckle, front left	shrike.knuckle.front	-	0
+part	1	Steering knuckle, front left	shrike.knuckle.front	-	0	Camber=-2	Toe=0
 part	2	Hub	shrike.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.sport	-	20×8.5 ET53 5×130
@@ -24,9 +24,9 @@ part	4	Tire	tire.sport	-	245/35 R20	Pressure=2
 part	3	Brake disc	shrike.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	shrike.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	shrike.brake.front-vented-large.pads	-	0
-part	1	Spring, front left	shrike.spring.sport	-	0	Ride height=-25
-part	1	Damper, front left	shrike.damper.sport	-	0	Camber=-2	Toe=0
-part	1	Steering knuckle, front right	shrike.knuckle.front	-	0
+part	1	Spring, front left	shrike.spring.front-sport	-	4.0 R
+part	1	Damper, front left	shrike.damper.front-sport	-	4.0 R
+part	1	Steering knuckle, front right	shrike.knuckle.front	-	0	Camber=-2	Toe=0
 part	2	Hub	shrike.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.sport	-	20×8.5 ET53 5×130
@@ -34,9 +34,9 @@ part	4	Tire	tire.sport	-	245/35 R20	Pressure=2
 part	3	Brake disc	shrike.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	shrike.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	shrike.brake.front-vented-large.pads	-	0
-part	1	Spring, front right	shrike.spring.sport	-	0	Ride height=-25
-part	1	Damper, front right	shrike.damper.sport	-	0	Camber=-2	Toe=0
-part	1	Hub carrier, rear left	shrike.knuckle.rear	-	0
+part	1	Spring, front right	shrike.spring.front-sport	-	4.0 R
+part	1	Damper, front right	shrike.damper.front-sport	-	4.0 R
+part	1	Hub carrier, rear left	shrike.knuckle.rear	-	0	Camber=-2.8	Toe=0.25
 part	2	Hub	shrike.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.sport	-	20×11.0 ET60 5×130
@@ -44,9 +44,9 @@ part	4	Tire	tire.sport	-	345/30 R20	Pressure=2.15
 part	3	Brake disc	shrike.brake.rear-vented-large.disc	-	0
 part	2	Brake caliper	shrike.brake.rear-vented-large.caliper	-	0
 part	3	Brake pads	shrike.brake.rear-vented-large.pads	-	0
-part	1	Spring, rear left	shrike.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear left	shrike.damper.sport	-	0	Camber=-2.8	Toe=0.25
-part	1	Hub carrier, rear right	shrike.knuckle.rear	-	0
+part	1	Spring, rear left	shrike.spring.rear-sport	-	4.0 R
+part	1	Damper, rear left	shrike.damper.rear-sport	-	4.0 R
+part	1	Hub carrier, rear right	shrike.knuckle.rear	-	0	Camber=-2.8	Toe=0.25
 part	2	Hub	shrike.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.sport	-	20×11.0 ET60 5×130
@@ -54,8 +54,8 @@ part	4	Tire	tire.sport	-	345/30 R20	Pressure=2.15
 part	3	Brake disc	shrike.brake.rear-vented-large.disc	-	0
 part	2	Brake caliper	shrike.brake.rear-vented-large.caliper	-	0
 part	3	Brake pads	shrike.brake.rear-vented-large.pads	-	0
-part	1	Spring, rear right	shrike.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear right	shrike.damper.sport	-	0	Camber=-2.8	Toe=0.25
+part	1	Spring, rear right	shrike.spring.rear-sport	-	4.0 R
+part	1	Damper, rear right	shrike.damper.rear-sport	-	4.0 R
 part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	28 mm
 part	1	Rear anti-roll bar	shrike.anti-roll-bar.rear	-	16 mm
 part	1	Gearbox	gearbox.s-7-speed-dual-clutch-close-ratio-transaxle	-	0
@@ -96,7 +96,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.s40	-	0
 part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	shrike.sound-deadening.light	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	shrike.bushings	-	0
+part	1	Front top mounts	shrike.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.sport-centre.320-10000-9000	-	0
 part	1	Brake master cylinder	shrike.brake.master-cylinder	-	0
 part	1	Brake booster	shrike.brake.booster	-	0

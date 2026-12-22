@@ -1,8 +1,0 @@
-Damper(
-    maker: "suspension-sport",
-    name: "Sport damper",
-    packed: (0.6, 0.12, 0.12),
-    mass: 3.0,
-    interfaces: ["merrow.damper"],
-    data: (kit: "sport"),
-)

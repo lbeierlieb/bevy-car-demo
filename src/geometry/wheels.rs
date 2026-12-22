@@ -276,7 +276,7 @@ fn wheels(catalogue: &Catalogue, car: &Item, placed: &[Placed]) -> [Option<Wheel
         let Some(Size::Tire(size)) = tire.item.size(catalogue) else {
             return None;
         };
-        let camber = corners[n].damper.and_then(|damper| damper.knobs.first());
+        let camber = corners[n].knuckle.and_then(|upright| upright.knobs.first());
         Some(Wheel {
             size,
             out: tire.pose.at.x.abs(),
@@ -443,7 +443,7 @@ pub fn with_room_to_steer(catalogue: &Catalogue, car: &Item, placed: &[Placed], 
 #[cfg(test)]
 mod tests {
     use super::super::fit;
-    use crate::catalogue::{Catalogue, builtin};
+    use crate::catalogue::{Catalogue, Shared, builtin};
     use crate::items::{Item, Kind, Size};
     use crate::wheels::TireSize;
 
@@ -468,7 +468,7 @@ mod tests {
     }
 
     /// What hits what in `car`, in one line.
-    fn says(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    fn says(catalogue: &Shared, car: &Item) -> Option<String> {
         fit::line(&fit::check(catalogue, car))
     }
 
@@ -506,8 +506,8 @@ mod tests {
                 let along = [-0.5, 0.5][axle] * wheelbase;
                 assert!((at.z - along).abs() < 1e-4, "{}: {at}", trim.id);
                 let radius = corner.rim_and_tire(&catalogue).1.unwrap().radius();
-                let low = -setup.axle(axle == 0).lowered;
-                let height = radius - low - at.y;
+                let low = setup.axle(axle == 0).stands;
+                let height = radius + low - at.y;
                 assert!(height.abs() < 0.05, "{}: {at} {radius}", trim.id);
                 // Its hub's face is further out than its middle by the offset.
                 let (rim, hub) = (part(Kind::Rim).pose.at, part(Kind::Hub).pose.at);
@@ -576,6 +576,7 @@ mod tests {
             .geometry
             .1
             .insert((plain, 0), std::sync::Arc::new(geometry));
+        let catalogue = Shared::new(catalogue);
         let mut pipit = car(&catalogue, "pipit.1-5");
         for path in crate::fitting::tire_paths(&catalogue, &pipit) {
             let mut rim = path.clone();

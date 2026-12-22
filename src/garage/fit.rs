@@ -32,6 +32,7 @@ use crate::menu::kit;
 use crate::net::Connection;
 use crate::owned::name;
 use crate::physics::engine::hardware::{Collector, Made};
+use crate::physics::springs::Spring;
 use crate::shops::{Shop, ShopKind};
 use crate::trade::worn_name;
 use crate::wheels::{TireSize, Wheel};
@@ -269,6 +270,7 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
         .and_then(|n| item_in(tree, &path[..n]))
         .map(|holder| holder.def(catalogue))
         .filter(|def| def.kind == Kind::Knuckle);
+    let dampers = damper_slot(catalogue, tree.0, path);
     (wares(catalogue, shop, slot).into_iter())
         // A rim that bolts to the hub in one of its fitments at least.
         .filter(|ware| match (ware_def(catalogue, ware), hub) {
@@ -280,6 +282,10 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
                 }
                 _ => true,
             },
+            // (A coilover spring where some damper has a threaded body for it.)
+            (Some(def), None) if def.kind == Kind::Spring => {
+                dampers.is_none_or(|dampers| crate::items::spring_for(catalogue, dampers, def))
+            }
             _ => true,
         })
         .filter(|ware| match (ware, block) {
@@ -291,6 +297,19 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
             _ => true,
         })
         .collect()
+}
+
+/// The slot for a damper at the corner of `car` that the slot at `path` is at.
+fn damper_slot<'a>(
+    catalogue: &'a Catalogue,
+    car: &Item,
+    path: &[u8],
+) -> Option<&'a crate::items::SlotDef> {
+    let corner = crate::items::corner_of(catalogue, car, path)?;
+    let slots = &car.def(catalogue).slots;
+    (slots.iter())
+        .filter(|slot| slot.kind == Kind::Damper)
+        .nth(corner)
 }
 
 /// Whether the rim `def` is made in a fitment that bolts to `hub`.
@@ -1298,11 +1317,18 @@ fn size_name(bench: &Bench, def: usize, variant: usize) -> String {
         return bore_name(variant);
     }
     match catalogue.defs[def].does {
-        Does::Rim(_) | Does::Tire(_) => (catalogue.defs[def].variants.get(variant))
-            .map_or_else(String::new, |variant| variant.name.clone()),
-        Does::AntiRollBar { rate, .. } => {
+        Does::Rim(_) | Does::Tire(_) | Does::Spring { .. } | Does::Damper(_) => {
+            (catalogue.defs[def].variants.get(variant))
+                .map_or_else(String::new, |variant| variant.name.clone())
+        }
+        Does::AntiRollBar { rate, run, .. } => {
             match (catalogue.defs[def].variants.get(variant)).map(|made| made.size) {
-                Some(Size::Bar(diameter)) => RollBar { diameter, rate }.label(),
+                Some(Size::Bar(diameter)) => RollBar {
+                    diameter,
+                    rate,
+                    run,
+                }
+                .label(),
                 _ => String::new(),
             }
         }
@@ -1504,24 +1530,19 @@ fn ware_screen(
                         );
                     }
                 }
-                Does::Plates(camber) => {
-                    kit::info(ui, "Front camber", &format!("±{camber:.1}° past the kit's"));
-                    let casters = crate::chassis::CASTERS;
-                    kit::info(
-                        ui,
-                        "Caster",
-                        &format!(
-                            "{:+.0}° to {:+.0}° from the factory's",
-                            casters.start(),
-                            casters.end()
-                        ),
-                    );
-                    kit::note(
-                        ui,
-                        "Set at an alignment shop. More caster means more trail: the steering \
-                         is heavier and centres harder, and steered the wheels lean further \
-                         into the turn.",
-                    );
+                Does::Spring { .. } | Does::Damper(_) => {
+                    spring_rows(ui, bench, (d, fitter.variant), place);
+                }
+                Does::TopMounts(plates) => {
+                    facts_of(ui, bench, d, 0);
+                    if plates.is_some() {
+                        kit::note(
+                            ui,
+                            "Set at an alignment shop. More caster means more trail: the \
+                             steering is heavier and centres harder, and steered the wheels \
+                             lean further into the turn.",
+                        );
+                    }
                 }
                 Does::FrontSubframe { linkage, wider }
                 | Does::RearSubframe { linkage, wider, .. } => {
@@ -2293,7 +2314,7 @@ fn group(kind: Kind) -> &'static str {
         | Kind::Knuckle
         | Kind::Hub
         | Kind::Bushings
-        | Kind::Plates => "Suspension",
+        | Kind::TopMounts => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
         | Kind::FinalDrive
@@ -2506,7 +2527,19 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
         }
         Does::Deadening(_) => "Keeps the engine and the road out of the cabin".into(),
         Does::Bushings(give) if give < 1.0 => "Less give: sharper, less understeer".into(),
-        Does::Plates(_) => "More front camber, and caster set at an alignment shop".into(),
+        Does::TopMounts(Some(_)) => "More front camber, and caster set at an alignment shop".into(),
+        Does::Damper(damper) if damper.thread.is_some() => {
+            "A threaded body: its perch sets the ride height, on any spring of its width".into()
+        }
+        Does::Spring {
+            made,
+            coilover: true,
+        } => match made {
+            Spring::Coil { inner, .. } => {
+                format!("For any coilover that takes springs {inner:.0} mm wide inside")
+            }
+            Spring::Leaf { .. } => return None,
+        },
         _ => return None,
     })
 }
@@ -2798,6 +2831,46 @@ fn facts_of(ui: &mut egui::Ui, bench: &Bench, def: usize, variant: usize) {
     item.variant = variant;
     for (what, value) in crate::owned::facts(bench.catalogue, &item) {
         kit::info(ui, what, &value);
+    }
+}
+
+/// The figures of the spring or damper `(def, variant)`, how high the car stands with it at `place`,
+/// and why it doesn't go with what's there, if it doesn't.
+fn spring_rows(ui: &mut egui::Ui, bench: &Bench, (def, variant): (usize, usize), place: &Place) {
+    let catalogue = &bench.car.setup.build.catalogue;
+    facts_of(ui, bench, def, variant);
+    let mut part = Item::new(catalogue, def, 0);
+    part.variant = variant;
+    let mut after = bench.worn.clone();
+    for path in &place.slots {
+        let Some((&last, holder)) = path.split_last() else {
+            return;
+        };
+        let holder = crate::fitting::item_mut(&mut after, holder);
+        if let Some(place) = holder.and_then(|on| on.slots.get_mut(usize::from(last))) {
+            *place = Some(part.clone());
+        }
+    }
+    let Some(corner) = crate::items::corner_of(catalogue, bench.worn, &place.slots[0]) else {
+        return;
+    };
+    let axle = corner / 2;
+    let stands = |car: &Item| {
+        crate::car::CarSetup::looked_at(catalogue, car, &[])
+            .map(|setup| crate::garage::ride_height(&setup, axle))
+    };
+    if let (Some(now), Some(then)) = (stands(bench.worn), stands(&after)) {
+        let what = ["Front stands", "Rear stands"][axle];
+        let text = match now == then {
+            true => format!("{then}, as now"),
+            false => format!("{then}, now {now}"),
+        };
+        kit::info(ui, what, &text);
+    }
+    if let Some(why) =
+        crate::items::corner_parts(catalogue, &after)[corner].spring_misfit(catalogue)
+    {
+        kit::warning(ui, &format!("With what's there now: {why}."));
     }
 }
 

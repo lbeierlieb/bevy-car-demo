@@ -8,7 +8,8 @@
     (name: "skerry.brake-ducts.rear", is: Pattern),
     (name: "skerry.caliper.front", is: Pattern),
     (name: "skerry.caliper.rear", is: Pattern),
-    (name: "skerry.damper", is: Pattern),
+    (name: "skerry.damper.front", is: Pattern),
+    (name: "skerry.damper.rear", is: Pattern),
     (name: "skerry.diffuser", is: Pattern),
     (name: "skerry.engine-mounts", is: Pattern),
     (name: "skerry.front-bumper", is: Pattern),
@@ -27,5 +28,6 @@
     (name: "skerry.rear-subframe", is: Pattern),
     (name: "skerry.splines.front", is: Pattern),
     (name: "skerry.splines.rear", is: Pattern),
-    (name: "skerry.spring", is: Pattern),
+    (name: "skerry.spring.front", is: Pattern),
+    (name: "skerry.spring.rear", is: Pattern),
 ]

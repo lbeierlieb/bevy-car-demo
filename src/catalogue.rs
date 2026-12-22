@@ -1,4 +1,4 @@
-//! What cars and parts there are: chassis, gearboxes, clutches, suspension kits, paints,
+//! What cars and parts there are: chassis, gearboxes, clutches, paints,
 //! tire compounds, engine families with their factory versions, and the engine parts by
 //! slot. The server decides it and tells every player on joining; the game's code knows
 //! no car by itself, only how to build and simulate whatever a catalogue describes.
@@ -103,7 +103,6 @@ pub struct Catalogue {
     pub chassis: Vec<Chassis>,
     pub gearboxes: Vec<Gearbox>,
     pub clutches: Vec<Clutch>,
-    pub suspensions: Vec<Suspension>,
     /// The paint shops' (`Paint::shop`) and the dull ones cars leave the factory in.
     pub paints: Vec<Paint>,
     pub compounds: Vec<TireCompound>,
@@ -147,35 +146,6 @@ pub struct Clutch {
     pub id: String,
     pub name: String,
     pub torque: f32,
-}
-
-/// A suspension kit: the ride frequency and damping relative to the chassis' own, the
-/// extra negative camber it's aligned to, and how far either side of that the camber can
-/// be set (degrees); its dampers' valving (`suspension::Valving`): rebound's rate over
-/// bump's, the knee's shaft speed (m/s) and the share of the rate past it, and whether
-/// they're adjustable in clicks (`CarBuild::dampers`); and their bump rubber's length.
-#[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    any(test, server),
-    derive(serde::Deserialize),
-    serde(deny_unknown_fields)
-)]
-pub struct Suspension {
-    /// The file's name (`suspension-kits/<id>.ron`).
-    #[cfg_attr(any(test, server), serde(skip))]
-    pub id: String,
-    pub name: String,
-    pub ride: f32,
-    pub damping: f32,
-    pub camber: f32,
-    pub reach: f32,
-    pub rebound: f32,
-    pub knee: f32,
-    pub past_knee: f32,
-    pub adjustable: bool,
-    /// Its dampers' bump rubber's length (m of wheel travel before the hard stop, see
-    /// `suspension::bump_stop`).
-    pub bumper: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,12 +229,11 @@ impl Catalogue {
     /// FNV-1a over everything in it.
     fn hash(&self) -> u64 {
         let text = format!(
-            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}{:?}{:?}{:?}{:?}",
             self.makers,
             self.chassis,
             self.gearboxes,
             self.clutches,
-            self.suspensions,
             self.paints,
             self.compounds,
             self.designs,
@@ -346,8 +315,7 @@ pub fn builtin() -> Shared {
 }
 
 /// The built-in catalogue with parts made for every entry of its lists of hardware (engine
-/// parts, manifolds, ECUs) besides the factory's, every suspension kit for every road car,
-/// tires and rims in every size, and the parts in `testdata/parts`: for tests of what the
+/// parts, manifolds, ECUs) besides the factory's, tires and rims in every size, and the parts in `testdata/parts`: for tests of what the
 /// physics does with hardware the factory doesn't fit.
 #[cfg(test)]
 pub fn with_every_variant() -> Shared {
@@ -379,23 +347,65 @@ pub fn tire(name: &str) -> usize {
         .unwrap_or_else(|| panic!("no {id}"))
 }
 
-/// How much further the camber and caster plates let the front's camber go (degrees).
+/// The camber and caster plates there are.
 #[cfg(test)]
-pub fn plate_camber() -> f32 {
+pub fn plates() -> crate::chassis::Plates {
     (builtin().defs.iter())
         .find_map(|def| match def.does {
-            crate::items::Does::Plates(camber) => Some(camber),
+            crate::items::Does::TopMounts(plates) => plates,
             _ => None,
         })
         .expect("camber and caster plates")
 }
 
-/// The place of the suspension kit `id` (`sport`) in the catalogue's `suspensions`.
+/// Puts the coilovers and springs the tests have for `car`'s chassis (`testdata/parts`:
+/// `<car>.damper.front-track`) on every corner of `car`, a car's tree of `with_every_variant`, and
+/// aligns it for them. None for a Harlow, which has its own from the factory, nor a formula car.
 #[cfg(test)]
-pub fn kit(id: &str) -> usize {
-    (builtin().suspensions.iter())
-        .position(|kit| kit.id == id)
-        .unwrap_or_else(|| panic!("no kit {id}"))
+pub fn on_track_springs(catalogue: &Catalogue, car: &mut crate::items::Item) {
+    use crate::items::{Does, Item, Kind, by_id};
+    let shell = car.def(catalogue).clone();
+    let Does::Chassis(chassis) = shell.does else {
+        panic!("no car");
+    };
+    let name = shell.id.as_str();
+    let new = |id: String, variant: String| {
+        let def = by_id(catalogue, &id).unwrap_or_else(|| panic!("no {id}"));
+        let mut item = Item::new(catalogue, def, 0);
+        item.variant = (item.def(catalogue).variants.iter())
+            .position(|made| made.name == variant)
+            .unwrap_or_else(|| panic!("no {id} in {variant}"));
+        item
+    };
+    let mut counts = [0; 3];
+    for (slot, place) in shell.slots.iter().zip(&mut car.slots) {
+        let kind = match slot.kind {
+            Kind::Spring => 0,
+            Kind::Damper => 1,
+            Kind::Knuckle => 2,
+            _ => continue,
+        };
+        let axle = counts[kind] / 2;
+        counts[kind] += 1;
+        let end = ["front", "rear"][axle];
+        match kind {
+            0 => {
+                let own = format!("{name}.spring.{end}-track");
+                let id = match by_id(catalogue, &own) {
+                    Some(_) => own,
+                    None => "coilover-spring.track".into(),
+                };
+                *place = Some(new(id, format!("{name} {end}")));
+            }
+            1 => *place = Some(new(format!("{name}.damper.{end}-track"), "Track".into())),
+            _ => {
+                let camber = catalogue.chassis[chassis].camber[axle] - 1.8;
+                if let Some(knuckle) = place {
+                    knuckle.knobs[0] = camber;
+                }
+            }
+        }
+    }
 }
 
 /// The place of the clutch `clutch.<name>` in the catalogue's `clutches` (`builtin`'s, and

@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
@@ -14,7 +14,7 @@ part	1	Boot lid	linnet.hatch	dove-grey	0
 part	1	Rear bumper	linnet.rear-bumper	dove-grey	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
-part	1	Steering knuckle, front left	linnet.knuckle.front	-	0
+part	1	Steering knuckle, front left	linnet.knuckle.front	-	0	Camber=-0.8	Toe=0
 part	2	Hub	linnet.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	linnet.rim.alloy	-	14×5.5 ET45 4×100
@@ -22,9 +22,9 @@ part	4	Tire	tire.street	-	185/60 R14	Pressure=2.25
 part	3	Brake disc	linnet.brake.front-vented.disc	-	0
 part	2	Brake caliper	linnet.brake.front-vented.caliper	-	0
 part	3	Brake pads	linnet.brake.front-vented.pads	-	0
-part	1	Spring, front left	linnet.spring.stock	-	0
-part	1	Damper, front left	linnet.damper.stock	-	0	Camber=-0.8	Toe=0
-part	1	Steering knuckle, front right	linnet.knuckle.front	-	0
+part	1	Spring, front left	linnet.spring.front	-	1.6
+part	1	Damper, front left	linnet.damper.front	-	1.6
+part	1	Steering knuckle, front right	linnet.knuckle.front	-	0	Camber=-0.8	Toe=0
 part	2	Hub	linnet.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	linnet.rim.alloy	-	14×5.5 ET45 4×100
@@ -32,9 +32,9 @@ part	4	Tire	tire.street	-	185/60 R14	Pressure=2.25
 part	3	Brake disc	linnet.brake.front-vented.disc	-	0
 part	2	Brake caliper	linnet.brake.front-vented.caliper	-	0
 part	3	Brake pads	linnet.brake.front-vented.pads	-	0
-part	1	Spring, front right	linnet.spring.stock	-	0
-part	1	Damper, front right	linnet.damper.stock	-	0	Camber=-0.8	Toe=0
-part	1	Hub carrier, rear left	linnet.knuckle.rear	-	0
+part	1	Spring, front right	linnet.spring.front	-	1.6
+part	1	Damper, front right	linnet.damper.front	-	1.6
+part	1	Hub carrier, rear left	linnet.knuckle.rear	-	0	Camber=-1.2	Toe=0.25
 part	2	Hub	linnet.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	linnet.rim.alloy	-	14×5.5 ET45 4×100
@@ -42,9 +42,9 @@ part	4	Tire	tire.street	-	185/60 R14	Pressure=2.2
 part	3	Brake disc	linnet.brake.rear-disc.disc	-	0
 part	2	Brake caliper	linnet.brake.rear-disc.caliper	-	0
 part	3	Brake pads	linnet.brake.rear-disc.pads	-	0
-part	1	Spring, rear left	linnet.spring.stock	-	0
-part	1	Damper, rear left	linnet.damper.stock	-	0	Camber=-1.2	Toe=0.25
-part	1	Hub carrier, rear right	linnet.knuckle.rear	-	0
+part	1	Spring, rear left	linnet.spring.rear	-	1.6
+part	1	Damper, rear left	linnet.damper.rear	-	1.6
+part	1	Hub carrier, rear right	linnet.knuckle.rear	-	0	Camber=-1.2	Toe=0.25
 part	2	Hub	linnet.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	linnet.rim.alloy	-	14×5.5 ET45 4×100
@@ -52,8 +52,8 @@ part	4	Tire	tire.street	-	185/60 R14	Pressure=2.2
 part	3	Brake disc	linnet.brake.rear-disc.disc	-	0
 part	2	Brake caliper	linnet.brake.rear-disc.caliper	-	0
 part	3	Brake pads	linnet.brake.rear-disc.pads	-	0
-part	1	Spring, rear right	linnet.spring.stock	-	0
-part	1	Damper, rear right	linnet.damper.stock	-	0	Camber=-1.2	Toe=0.25
+part	1	Spring, rear right	linnet.spring.rear	-	1.6
+part	1	Damper, rear right	linnet.damper.rear	-	1.6
 part	1	Front anti-roll bar	linnet.anti-roll-bar.front	-	19 mm
 part	1	Rear anti-roll bar	linnet.anti-roll-bar.rear	-	11 mm
 part	1	Gearbox	gearbox.5-speed-inline-n-pattern	-	0
@@ -94,7 +94,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.n16	-	0
 part	1	Horn	horn.single	-	0
 part	1	Sound deadening	linnet.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	linnet.bushings	-	0
+part	1	Front top mounts	linnet.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.200-8000-7200	-	0
 part	1	Brake master cylinder	linnet.brake.master-cylinder	-	0
 part	1	Brake booster	linnet.brake.booster	-	0

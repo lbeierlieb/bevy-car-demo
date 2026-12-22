@@ -19,8 +19,8 @@ use super::{Catalogue, Shared};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers, TUNNEL,
-    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knob, plate_knobs,
-    spring_knobs, tire_knobs, valve_knobs, wing_knobs,
+    Trades, Variant, Wear, carburettor_knobs, damper_knobs, engine_knobs, knob, knuckle_knobs,
+    tire_knobs, top_mount_knobs, valve_knobs, wing_knobs,
 };
 use crate::physics::engine::families::Family;
 use crate::physics::engine::hardware::CamDrive;
@@ -148,7 +148,8 @@ fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
             slot("Brake caliper", Kind::Caliper, true),
             &product.data.caliper,
         );
-        add(made(catalogue, product, Kind::Knuckle, does).slots(vec![hub, caliper]));
+        let def = made(catalogue, product, Kind::Knuckle, does);
+        add(def.slots(vec![hub, caliper]).knobs(knuckle_knobs()));
     }
     for product in &contents.hubs {
         let files::Hub {
@@ -181,9 +182,10 @@ fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
         let does = Does::Bushings(product.data.give);
         add(made(catalogue, product, Kind::Bushings, does));
     }
-    for product in &contents.plates {
-        let does = Does::Plates(product.data.camber);
-        add(made(catalogue, product, Kind::Plates, does).knobs(plate_knobs()));
+    for product in &contents.top_mounts {
+        let plates = product.data.plates;
+        let def = made(catalogue, product, Kind::TopMounts, Does::TopMounts(plates));
+        add(def.knobs(top_mount_knobs(plates)));
     }
     for product in &contents.gadgets {
         let kind = Kind::Gadget(product.data.does);
@@ -242,20 +244,30 @@ fn brakes(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
 }
 
 /// The parts at the corners and between them, made for a chassis: springs, dampers,
-/// anti-roll bars.
-fn corners(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+/// anti-roll bars (for tests, `all`: those in more sizes than the factory's).
+fn corners(catalogue: &Catalogue, contents: &Contents, all: bool, add: &mut impl FnMut(Def)) {
     for product in &contents.springs {
-        add(spring(catalogue, product));
+        let does = Does::Spring {
+            made: product.data,
+            coilover: product.interfaces.is_empty(),
+        };
+        add(made(catalogue, product, Kind::Spring, does));
     }
     for product in &contents.dampers {
-        add(damper(catalogue, product));
+        let does = Does::Damper(product.data);
+        let def = made(catalogue, product, Kind::Damper, does);
+        add(def.knobs(damper_knobs(&product.data)));
     }
     for product in &contents.bars {
         let does = Does::AntiRollBar {
             axle: product.data.axle as usize,
             rate: product.data.rate,
+            run: product.data.run,
         };
-        add(made(catalogue, product, Kind::AntiRollBar, does));
+        let def = made(catalogue, product, Kind::AntiRollBar, does);
+        let mass = def.mass;
+        let sizes = (10..=32).map(|mm| (Size::Bar(mm), mass));
+        add(if all { in_every_size(def, sizes) } else { def });
     }
 }
 
@@ -311,64 +323,6 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
         add(made(catalogue, product, Kind::PropShaft, does)
             .needs(TUNNEL)
             .wears(Wear::Shaft));
-    }
-}
-
-/// The place of the suspension kit `id`, which `files::parse` checked is there.
-fn kit(catalogue: &Catalogue, id: &str) -> usize {
-    (catalogue.suspensions.iter())
-        .position(|kit| kit.id == id)
-        .unwrap_or_else(|| panic!("no suspension kit {id}"))
-}
-
-fn spring(catalogue: &Catalogue, product: &Product<files::Spring>) -> Def {
-    let does = Does::Spring(kit(catalogue, &product.data.kit));
-    let height = product.data.height;
-    made(catalogue, product, Kind::Spring, does)
-        .knobs(height.map_or_else(Vec::new, |h| spring_knobs(h.low, h.high, h.default)))
-}
-
-fn damper(catalogue: &Catalogue, product: &Product<files::Damper>) -> Def {
-    let kit = kit(catalogue, &product.data.kit);
-    let adjustable = catalogue.suspensions[kit].adjustable;
-    made(catalogue, product, Kind::Damper, Does::Damper(kit)).knobs(damper_knobs(adjustable))
-}
-
-/// For tests: the springs and dampers of every kit for every road car, those there's no file
-/// for as another car's.
-fn every_kit(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
-    let road: Vec<String> = (shells(contents).into_iter())
-        .filter(|shell| !shell.data.body.open_wheels)
-        .map(|shell| shell.id.clone())
-        .collect();
-    fn missing<K: Clone + Sort>(
-        road: &[String],
-        products: &[Product<K>],
-        part: &str,
-        kit: &str,
-        mut add: impl FnMut(&Product<K>),
-    ) where
-        K::Size: Clone,
-    {
-        let find = |car: &String| {
-            let id = format!("{car}.{part}.{kit}");
-            products.iter().find(|product| product.id == id)
-        };
-        let like = road.iter().find_map(find).expect("some car's");
-        for car in road.iter().filter(|car| find(car).is_none()) {
-            let mut product = like.clone();
-            product.id = format!("{car}.{part}.{kit}");
-            product.interfaces = vec![format!("{car}.{part}")];
-            add(&product);
-        }
-    }
-    for kit in &catalogue.suspensions {
-        missing(&road, &contents.springs, "spring", &kit.id, |product| {
-            add(spring(catalogue, product));
-        });
-        missing(&road, &contents.dampers, "damper", &kit.id, |product| {
-            add(damper(catalogue, product));
-        });
     }
 }
 
@@ -952,10 +906,7 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
     simple(catalogue, contents, &mut add);
     hubs(catalogue, contents, &mut add);
     brakes(catalogue, contents, &mut add);
-    corners(catalogue, contents, &mut add);
-    if all {
-        every_kit(catalogue, contents, &mut add);
-    }
+    corners(catalogue, contents, all, &mut add);
     add(Def::new(
         "wheel",
         "Wheel",

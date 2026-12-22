@@ -7,7 +7,7 @@ use super::models;
 use super::roles::Role;
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, RollBar};
+use crate::chassis::{BarRun, Chassis, RollBar};
 use crate::wheels::Wheel;
 
 /// The chassis' files, in the order the cars are shown in: their places in the catalogue.
@@ -69,13 +69,21 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
             compound,
         })
     };
-    let bar = |axle: files::Axle, pick: &Pick| -> Result<RollBar, String> {
+    let bar = |axle: files::Axle, pick: &Option<Pick>| -> Result<RollBar, String> {
+        let Some(pick) = pick else {
+            return Ok(RollBar {
+                diameter: 0,
+                rate: 0.0,
+                run: BarRun::default(),
+            });
+        };
         let bar = (contents.bars.iter())
             .find(|bar| bar.id == pick.part && bar.data.axle == axle)
             .ok_or_else(|| lacks(&pick.part))?;
         Ok(RollBar {
             diameter: *pick.size(bar, &whose)?,
             rate: bar.data.rate,
+            run: bar.data.run,
         })
     };
     let hung = corners(contents, shell)?;
@@ -102,15 +110,13 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         room: axles.room,
         arms: axles.arms,
         offset: hung.offset,
-        ride: suspension.ride,
-        damping: suspension.damping,
         bars: [
             bar(files::Axle::Front, front_bar)?,
             bar(files::Axle::Rear, rear_bar)?,
         ],
-        suspension: place(contents.kits.iter().map(|kit| &kit.id), &suspension.kit)
-            .ok_or_else(|| at(format!("there's no suspension kit {:?}", suspension.kit)))?,
         camber: suspension.camber,
+        cambers: suspension.cambers,
+        toes: suspension.toes,
         caster: suspension.caster,
         side_angle: suspension.side_angle,
         side_arm: suspension.side_arm,

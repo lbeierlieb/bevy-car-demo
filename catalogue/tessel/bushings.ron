@@ -1,0 +1,10 @@
+// The whole set in its arms: they give as the chassis says (`compliance_steer` and the rest).
+// Their mass is in the arms'.
+Bushings(
+    maker: "suspension-road",
+    name: "Rubber bushings",
+    packed: (0.4, 0.3, 0.2),
+    mass: 0.0,
+    interfaces: ["tessel.bushings"],
+    data: (give: 1.0),
+)

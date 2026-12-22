@@ -774,7 +774,8 @@ fn factory_cars_roll_like_real_ones() {
 /// A stiffer front bar rolls the hatch less and moves more of the load across the front.
 #[test]
 fn a_stiffer_front_bar_moves_the_load_forward() {
-    let factory = CarSetup::named("vireo.1-6");
+    // (The factory makes no other size: the tests' own.)
+    let factory = CarSetup::of_trim(&crate::catalogue::with_every_variant(), "vireo.1-6").unwrap();
     let mut build = factory.build.clone();
     build.bars[0].diameter = 26;
     let stiff = CarSetup::new(
@@ -798,7 +799,7 @@ fn front_weight(setup: &CarSetup) -> f32 {
 #[test]
 #[ignore]
 fn roll_stiffness() {
-    for (chassis, made) in crate::catalogue::builtin().chassis.iter().enumerate() {
+    for chassis in 0..crate::catalogue::builtin().chassis.len() {
         let setup = CarSetup::factory(chassis, 0);
         let name = setup.name.clone();
         let weight = front_weight(&setup);
@@ -807,10 +808,7 @@ fn roll_stiffness() {
         let stiffness = [true, false].map(|front| {
             let axle = setup.axle(front);
             let track = 2.0 * axle.geometry.wheel_center.x;
-            let ride = made.ride[usize::from(!front)];
-            let wheel_rate =
-                setup.corner_mass(front) * maths::powi(std::f32::consts::TAU * ride, 2);
-            let springs = wheel_rate * track * track / 2.0 * deg;
+            let springs = axle.wheel_rate() * track * track / 2.0 * deg;
             (springs, axle.roll_bar * track * track * deg)
         });
         let (roll, moved) = steady_roll(setup, 0.5);
@@ -1815,7 +1813,7 @@ fn modified_knuckles_hold_a_deeper_drift() {
     }
 }
 
-/// The Harlow 5.0 Drift (the 5.0 on modified knuckles, the track kit and camber plates
+/// The Harlow 5.0 Drift (the 5.0 on modified knuckles, coilovers and camber plates
 /// with a drifter's camber) holds a 46° drift the 5.0 can't, its outside front about
 /// upright at 40° where the 5.0's leans out (the caster leans it out at opposite lock:
 /// about 5° on the 5.0's camber), and on the road it still understeers at 0.8 of its
@@ -1835,8 +1833,8 @@ fn the_harlow_drift_holds_a_deep_drift_and_understeers_on_the_road() {
     let forty = drift(made.clone(), 40.0);
     assert!(forty.held(40.0), "{forty:?}");
     // The outside front (the right, on this left-hand circle) against the road. (Within
-    // a degree of upright since the plates take its camber past the track kit's: 2.2°
-    // out on the kit's most.)
+    // a degree of upright since the plates take its camber as far as they do: 2.2°
+    // out on the coilovers' most without.)
     assert!(made.build.plates.is_some());
     assert!(forty.front_camber[1].abs() < 1.0, "{forty:?}");
     assert!(
@@ -2226,9 +2224,14 @@ fn balance_by_speed() {
     }
 }
 
-/// The Harlow 5.0 with modified knuckles, its build changed by `change`.
-fn drift_variant(change: &dyn Fn(&mut crate::chassis::CarBuild)) -> CarSetup {
-    knuckles_and("harlow.5-0", "knuckle.modified", change)
+/// The Harlow 5.0 with modified knuckles, or on `coilovers` too (the Drift itself), its build changed
+/// by `change`.
+fn drift_variant(coilovers: bool, change: &dyn Fn(&mut crate::chassis::CarBuild)) -> CarSetup {
+    let trim = match coilovers {
+        true => "harlow.5-0-drift",
+        false => "harlow.5-0",
+    };
+    knuckles_and(trim, "knuckle.modified", change)
 }
 
 /// Compares drift setups of the Harlow 5.0 on modified knuckles: tires, camber, toe and
@@ -2253,7 +2256,7 @@ fn drift_setups() {
     };
     let track = |front: f32, rear: f32, toe: [f32; 2]| -> Change {
         Box::new(move |b: &mut CarBuild| {
-            b.set_suspension(crate::catalogue::kit("track"));
+            b.plates = None;
             b.camber = [front, rear];
             b.toe = toe;
         })
@@ -2264,12 +2267,11 @@ fn drift_setups() {
             b.toe = toe;
         })
     };
-    // On the track kit with camber and caster plates: the front's camber past the kit's,
+    // On the coilovers with camber and caster plates: the front's camber past the chassis' own,
     // the caster from the chassis'.
     let plated = |front: f32, caster: f32| -> Change {
         Box::new(move |b: &mut CarBuild| {
-            b.set_suspension(crate::catalogue::kit("track"));
-            b.plates = Some(crate::catalogue::plate_camber());
+            b.plates = Some(crate::catalogue::plates());
             b.camber = [front, -1.0];
             b.toe = [0.0, 0.25];
             b.caster = caster;
@@ -2305,7 +2307,8 @@ fn drift_setups() {
             .filter(|(name, _)| only.is_empty() || only.split(',').any(|o| name.contains(o)))
             .map(|(name, change)| {
                 scope.spawn(move || {
-                    let setup = drift_variant(change.as_ref());
+                    let coilovers = name.starts_with("track") || name.starts_with("plates");
+                    let setup = drift_variant(coilovers, change.as_ref());
                     let mut deepest = 0.0;
                     let mut at40 = None;
                     let mut kick = None;

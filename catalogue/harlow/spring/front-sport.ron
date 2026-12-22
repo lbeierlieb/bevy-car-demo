@@ -1,0 +1,14 @@
+// The hot trims': stiffer and shorter, so they stand 25 mm lower.
+Spring(
+    maker: "suspension-sport",
+    name: "Sport front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["harlow.spring.front"],
+    data: Coil(inner: 62.0, wire: 10.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "5.0", size: (rate: 44715.848, free: 0.30199884)),
+        (name: "5.0 Automatic", size: (rate: 46142.63, free: 0.30199795)),
+    ],
+)

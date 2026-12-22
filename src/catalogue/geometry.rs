@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use bevy::math::Vec3;
 
-use super::Catalogue;
 use super::files::{Contents, Slots};
 use super::items::{bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
+use super::{Catalogue, Shared};
 use crate::geometry::engine::{Measured, frame, gearbox, seat};
 use crate::geometry::fit::{Geometries, placed};
 use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, wheels};
@@ -178,7 +178,7 @@ fn sizes(catalogue: &Catalogue) -> BTreeMap<(usize, usize), Arc<Geometry>> {
                     shapes: wheels::tire(&tire).map(|solid| shape("tire", solid)).into(),
                     ..Geometry::default()
                 },
-                Size::Bar(_) => continue,
+                Size::Bar(_) | Size::Spring(_) | Size::Damper(_) => continue,
             };
             all.insert((d, v), Arc::new(geometry));
         }
@@ -320,6 +320,7 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geo
 fn room_to_steer(catalogue: &Catalogue, geometries: &mut Geometries) {
     let mut catalogue = catalogue.clone();
     catalogue.geometry = geometries.clone();
+    let catalogue = Shared::new(catalogue);
     for trim in &catalogue.trims {
         let placed = placed(&catalogue, &trim.car);
         let Some(own) = &mut geometries.0[trim.car.def] else {

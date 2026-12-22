@@ -1,0 +1,9 @@
+// What holds the upper ends of the front springs to the body, the pair.
+TopMounts(
+    maker: "suspension-road",
+    name: "Rubber top mounts",
+    packed: (0.3, 0.1, 0.15),
+    mass: 1.6,
+    interfaces: ["vireo.top-mounts"],
+    data: (),
+)

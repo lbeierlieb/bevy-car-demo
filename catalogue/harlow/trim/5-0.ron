@@ -38,13 +38,14 @@ Trim(
         RearKnuckles: "harlow.knuckle.rear",
         FrontHubs: "harlow.hub.front",
         RearHubs: "harlow.hub.rear",
-        FrontSprings: "harlow.spring.sport",
-        RearSprings: "harlow.spring.sport",
-        FrontDampers: "harlow.damper.sport",
-        RearDampers: "harlow.damper.sport",
+        FrontSprings: ("harlow.spring.front-sport", "5.0"),
+        RearSprings: ("harlow.spring.rear-sport", "5.0"),
+        FrontDampers: ("harlow.damper.front-sport", "5.0"),
+        RearDampers: ("harlow.damper.rear-sport", "5.0"),
         FrontAntiRollBar: ("harlow.anti-roll-bar.front", "28 mm"),
         RearAntiRollBar: ("harlow.anti-roll-bar.rear", "20 mm"),
-        Bushings: "bushings.rubber",
+        TopMounts: "harlow.top-mounts.rubber",
+        Bushings: "harlow.bushings",
         // The subframes and the drive.
         FrontSubframe: "harlow.front-subframe",
         EngineMounts: "harlow.engine-mounts.h-series",
@@ -68,5 +69,6 @@ Trim(
         InstrumentCluster: "cluster.standard.320-9000-7500",
         Horn: "horn.low-dual",
     },
-    settings: (final_drive: 3.55),
+    // (The chassis' own camber, and a little more for the sport tires.)
+    settings: (final_drive: 3.55, camber: (-1.6, -1.8)),
 )

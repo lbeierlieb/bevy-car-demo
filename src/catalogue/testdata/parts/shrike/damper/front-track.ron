@@ -1,0 +1,23 @@
+// The tests' coilovers: 40 mm low as delivered, firm.
+Damper(
+    maker: "suspension-sport",
+    name: "Track front damper",
+    packed: (0.6, 0.12, 0.12),
+    mass: 3.0,
+    interfaces: ["shrike.damper.front"],
+    data: (
+        rebound: 2.0,
+        knee: 0.08,
+        past_knee: 0.35,
+        bumper: 35.0,
+        clicks: true,
+        seat: 15.0,
+        thread: (inner: 60.0, perch: (-60.0, 60.0)),
+        foot: (-149.0, 130.0), // mm out and up of the hub's bearing
+        long: (133.0, 370.0),
+        body: (122.0, 50.0),
+        rod: 20.0,
+        color: (0.1, 0.32, 0.62),
+    ),
+    variants: [(name: "Track", size: 4329.8047)],
+)

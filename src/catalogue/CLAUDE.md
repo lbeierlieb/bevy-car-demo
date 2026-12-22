@@ -53,7 +53,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   reads the files again as they change and says what fits where; its `--report` lists parts
   nothing has and places nothing's made for.
 - **The files**: `catalogue.ron` (the start car, a trim's id); `makers/*.ron`;
-  `interfaces/*.ron`; `suspension-kits/*.ron` and `dials/*.ron` (below); any other `.ron`
+  `interfaces/*.ron`; `dials/*.ron` (below); any other `.ron`
   file is a product (other types are left alone).
 - **Ids** come from the path: `tire/street.ron` is `tire.street`. Neutral and
   descriptive, never a maker's or product's name; lower case, digits, dashes. A file may
@@ -61,11 +61,6 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   and saved cars name them, so moving a file without that changes the game's data.
 - **`dials/*.ron`** are looks several instrument clusters share, no products: a cluster
   names one ("Instrument clusters").
-- **`suspension-kits/*.ron`** (`catalogue::Suspension`) are what the springs and dampers
-  of a kit do on any chassis, no products either: a spring's or damper's file names its
-  kit, and a spring's how far its perch goes. A chassis says the kit its own figures are
-  for (`Chassis::suspension`), a trim's springs and dampers are of the one it's on; tests find
-  one with `catalogue::kit`.
 - **A tire** (`tire/street.ron`) has a `category` (`wheels::Category`; only shown), its
   `construction`, its `rubber`, and for each size its load and speed indices (`wheels::Rating`),
   in the usual sizes of its kind, whether a rim is made for them or not. Tests of another
@@ -115,7 +110,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     which places a shell, a panel or a subframe has and the interface each offers (checked to
     be declared). Slots come in one order whatever the file's (`roles::on_shell`: the corners
     are counted, `items::corner_parts`).
-  - **A chassis** states its figures in groups, the kit, gearbox, clutch and bars they're
+  - **A chassis** states its figures in groups, the gearbox, clutch and bars they're
     for, and its body model by name (`models.rs`: compiled in; an unknown one is refused with
     the names there are). Its factory engines and its paint aren't in it: they follow from
     its trims (`chassis::factory`), the base trim's first.
@@ -123,8 +118,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     come with the engine (named by its code): `"vireo.bonnet"`, or with its size
     `("tire.street", "185/60 R14")` (an x does for a ×). A place that needs a part and isn't listed, a
     part that's listed and has no place, one that doesn't go there, an engine too big for the
-    bay, wheels the arches have no room for, springs of another kit than the dampers' (a car has one,
-    `CarBuild::suspension`), a car that can't run or drive: each refuses the
+    bay, wheels the arches have no room for, a spring that doesn't go on its damper, a camber the
+    chassis can't be set to, a car that can't run or drive: each refuses the
     catalogue with the trim's file and why (`trims::built`, `trims::problem`).
   - `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
     but nothing shows or uses them yet.
@@ -174,7 +169,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   manifolds, programmable ECUs), has the engine parts of `catalogue/tuning.rs` (what a part
   can do to an engine beyond the files: `Parts::factory` builds on it, `Parts::fit`,
   `fit_head`, `fit_manifold`, `fit_turbo` fit them), and tires and
-  rims (`rim.alloy`, `rim.steel`: `Rim::plain`) in every size and every kit's springs and dampers for every road car. The web's one
+  rims (`rim.alloy`, `rim.steel`: `Rim::plain`) in every size, and the anti-roll bars in more.
+  `catalogue::on_track_springs` puts the tests' coilovers on a road car. The web's one
   test has no folders to read: `build.rs` puts the files into its build.
 
 ## Owning cars and parts
@@ -530,6 +526,30 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
     (`Does::BrakeDucts`: more of the air driving moves), are the tests'.
   - The disc's inertia isn't its own yet: it's in `wheels::HUB_INERTIA`'s share of the hub's
     mass.
+- **Springs and dampers** (`physics/springs.rs`: what a file's figures mean, and `rest_length`):
+  - **Every car's own, front and rear, each trim's a size of its own** (`vireo/spring/front.ron`,
+    `damper/front-sport.ron`): a spring's size is its rate and free length, a damper's its damping. A
+    spring without an interface is a coilover's (`coilover-spring/`), for any damper with a threaded
+    body of its inner diameter (`Damper::thread`), whose knob is the perch (`items::PERCH`).
+    `Damper::misfit` says why one doesn't go on the other: refused at a shop where it's new, and for
+    a trim; the shops list coilover springs only where some damper takes them (`items::spring_for`).
+  - **The ride height is nowhere stated**: it's where the springs hold the car's weight
+    (`AxleSetup::stand`, "Cars"), so an engine swapped in, a trim's springs on another or parts left
+    out move it. The factory's free lengths were found so that every trim gives the simulation what
+    it did when springs were tuned to the weight, to the bit; **a change of a car's mass wants its
+    springs' `rate` and `free` and its dampers' sizes again** (the fixtures' fingerprint shows it:
+    `AxleSetup::rest_for` gives the length for a height).
+  - A leaf's free length is its camber (the Corwin's rear). `Spring::turns` follow from the rate.
+  - A trim of another height doesn't take its camber along: camber and toe are the upright's knobs
+    (`items::knuckle_knobs`), a coilover's perch and clicks its damper's.
+- **Alignment has the chassis' own range** (user's decision): `Chassis::cambers` and `toes`; a live
+  axle's is nothing. Camber and caster plates (`TopMounts` in place of the rubber ones, the Harlow's
+  alone) add to it (`chassis::Plates`, `CarBuild::camber_range`, `caster_range`). The server holds
+  every car it reads to it (`CarSpec`), and a part taken off brings the alignment back within
+  (`Bench::finish`). The screen's spec is the camber the trim with those dampers left the factory
+  with (`items::factory_camber`).
+- **Anti-roll bars** are made for an axle in the sizes its trims have; an axle without one has an
+  empty slot (the Corwin's rear), not a bar called none.
 - **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): phasers
   and switching cams need `OVERHEAD_CAMS`, a prop shaft `TUNNEL`. `BONNET_CUT_OUT` is
   provided by no bonnet at all (user's decision), and nothing in the catalogue needs it
@@ -626,50 +646,36 @@ Its numbers are assumptions.
 
 ## Suspension bushings
 
-A part chosen by Claude: one set per road car, any car's
+A part chosen by Claude: a set made for each road car
 (the Skerry's arms are on rod ends: no slot). Its numbers are assumptions.
 - `Kind::Bushings`, `Does::Bushings` with a factor on all the chassis' compliance (see
-  "Bushings" in "Cars"): `bushings.rubber` (1, every trim's). `CarSetup` scales the
-  chassis' figures by `items::bushing_give` (1 without any: an empty slot gives as
+  "Bushings" in "Cars"): the factory's rubber is 1 on every car (`vireo/bushings.ron`). `CarSetup`
+  scales the chassis' figures by `items::bushing_give` (1 without any: an empty slot gives as
   rubber); `stiffer_bushings_give_less` holds it with a set made for the test.
-- In a required slot on the shell after the sound deadening, so trims and cars saved
-  before it get rubber (`fill_new_slots`). Weighs nothing (in the arms' mass).
-- A slot of its own rather than a factor on the suspension kits: the kits are springs,
-  dampers and camber, and bushings are bought and fitted on their own.
+- In a required slot on the shell after the sound deadening. Weighs nothing (in the arms' mass).
 - Car workshops sell them (the shops file).
 
-## Camber and caster plates
+## Top mounts, camber and caster plates
 
-A part chosen by Claude: slotted front top mounts, the
-pair, for any road car (not the Skerry). Its numbers are assumptions.
-- `Kind::Plates` in an optional slot on the shell after the bushings: no factory car
-  has them but the Harlow 5.0 Drift, so cars saved before simply
-  have none. `Does::Plates` is how much further either way than the kit's reach the
-  front camber goes (their file's `camber`, `CarBuild::plates`); their knob
-  (`items::plate_knobs`) is the caster from the chassis' (`CarBuild::caster`, within
-  `chassis::CASTERS`; "Caster" in "Cars"), set at alignment shops.
-- A slot of its own rather than a property of the suspension kits: the kits are springs,
-  dampers and camber per corner, the plates are bought and fitted on their own for any
-  kit, and the caster wants a knob of its own.
-- Weighs nothing (in place of the rubber top mounts).
-- Taken off at a workshop, the alignment comes back within the kit's (`Bench::finish`
+- `Kind::TopMounts` in a required slot on every road car's shell, the front's pair: rubber
+  (`Does::TopMounts` with nothing), or camber and caster plates (`chassis::Plates`): how much
+  further in and out than the chassis' own adjusters the camber goes, and how far the caster can be
+  set from the chassis' (their knob, `CarBuild::caster`; "Caster" in "Cars"), set at alignment shops.
+- **Each car's own** (user's decision): only the Harlow has plates, the 5.0 Drift's, as heavy as its
+  rubber ones. Empty, nothing changes but their mass.
+- Taken off at a workshop, the alignment comes back within the chassis' (`Bench::finish`
   clamps it for any shop but the alignment shop, which refuses what's out of range).
 - Car workshops and tuning shops sell them (the shops file).
 
 ## Adjustable dampers
 
-The track kit's dampers (coilovers; `Suspension::adjustable`, chosen by Claude) are set in
-clicks, bump and rebound each, at alignment shops; its valving and the clicks' numbers
-are assumptions.
-- The track damper's def has two more knobs, "Bump" and "Rebound"
-  (`items::damper_knobs`), in `chassis::CLICKS` from the valving as made (0), each click
-  `chassis::DAMPER_CLICK` on that way's rate. `CarBuild::dampers` per axle (none: not
-  adjustable; `click_range`), the axle's first damper's knobs, rounded to whole clicks;
-  checked by the server as any knob and in `CarSpec`'s settings. Not on the wire (others
-  don't need it).
-- Cars saved before have no such knobs: they load at 0 (a knob saved by name, missing,
-  is the def's default), so the fixtures stay as they were.
-- The valving comes from the damper's kit (the axle's first damper's), not the springs'.
+The Harlow Drift's coilovers (`springs::Damper::clicks`, chosen by Claude) are set in clicks, bump
+and rebound each, at alignment shops; their valving and the clicks' numbers are assumptions.
+- Such a damper has the knobs "Bump" and "Rebound" (`items::damper_knobs`), in `chassis::CLICKS`
+  from the valving as made (0), each click `chassis::DAMPER_CLICK` on that way's rate.
+  `CarBuild::dampers` per axle (none: not adjustable; `click_range`), the axle's first damper's
+  knobs, rounded to whole clicks; checked by the server as any knob and in `CarSpec`'s settings. Not
+  on the wire (others don't need it).
 
 ## Instrument clusters
 
@@ -752,7 +758,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   S36, S40, S37T). The D and H families share a bellhousing.
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
-  automatic; the Drift on the track kit), the Shrike 4.0 R and 3.7 TT, and the Pipit
+  automatic; the Drift on coilovers), the Shrike 4.0 R and 3.7 TT, and the Pipit
   1.6 R4, which also has the sport silencer.
 - One trim with each engine says it's the `stock` car with it (`Trim::stock`: what
   `items::trim_of` gives), and one of a chassis that it's its `base` (`items::base_trim`).
@@ -778,7 +784,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: the hatch's made for its weight would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
-    on its modified knuckles, the track kit on camber and caster plates
+    on its modified knuckles, coilovers on camber and caster plates
     (at the factory's caster) with its own camber (the trim's `settings`: the front's past the kit's, so the loaded outside front, which the caster leans out
     at opposite lock, stands about upright 40° into a drift), bucket seats, the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed

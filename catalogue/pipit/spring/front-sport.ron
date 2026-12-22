@@ -1,0 +1,13 @@
+// The hot trims': stiffer and shorter, so they stand 25 mm lower.
+Spring(
+    maker: "suspension-sport",
+    name: "Sport front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["pipit.spring.front"],
+    data: Coil(inner: 62.0, wire: 10.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "1.6 R4", size: (rate: 46206.754, free: 0.29163172)),
+    ],
+)

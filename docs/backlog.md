@@ -539,7 +539,7 @@ Engines and parts:
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car
   workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
 - Camber and caster plates and modified knuckles for other cars: only the Harlow 5.0 Drift's
-  factory ones are made; the plates fit any car, the knuckles its own ("Camber and caster
+  factory ones are made, and go on it alone ("Top mounts, camber and caster
   plates", "Parts with physics").
 - Geometry: the bodies' models have no tunnel wide enough for a gearbox, no steering rack, no
   crossmember and no strut towers: `CARS` in `tools/models/space.py` states them by guess; gearboxes
@@ -566,7 +566,9 @@ Engines and parts:
   carburetted engines ("ECUs", "ECU logs").
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
   the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
-  low-drag wing), wider arches for every car, sport and track kits, big brakes and other discs and
+  low-drag wing), wider arches for every car, lowering springs, sport and track
+  dampers and coilovers for the cars without, coilover springs in many sizes, anti-roll bars in
+  other sizes (each car had five an axle), big brakes and other discs and
   drums beyond the trims' (whole sets: caliper, disc, pads), a brake
   proportioning valve and brake ducts, stiffer bushings, sport and race clutches, the touring tire, the air horn, the
   close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,
@@ -854,12 +856,19 @@ On real hardware, by ear, by eye:
   `bump_toe`, `compliance_steer` and the rest; printer `anti_geometry`) ("Cars"). The
   compliance roughly doubled every road car's understeer gradient at half grip (realistic
   magnitudes, but a big change in feel).
-- To tune by driving: the suspension kits' numbers (dampers' valving and clicks, the bump
+- To tune by driving: the dampers' numbers (valving and clicks, the bump
   rubbers' lengths, `BUMPER_SOLID`), each chassis' Ackermann and the plates' camber and
   caster (the cars' `chassis.ron`, "Cars").
 - Suspension, not done: bump steer is linear (no curve); the semi-trailing arm and the
   live axle keep their own side view and toe; the arms' mass isn't in the corner's
-  inertia; springs are linear on every kit (no progressive ones) ("Cars").
+  inertia; springs are linear (no progressive ones), and a short one hanging past its free length
+  pulls the wheel up instead of coming loose ("Cars").
+- A new engine changes the ride height, as it should, and nothing says so before the swap: the
+  engine shop's dialogs could ("Springs and dampers" in `src/catalogue/CLAUDE.md`).
+- Coilovers are fitted with the old spring out first (a coilover takes coilover springs alone): the
+  shop could offer the set, as for a brake.
+- How the bodies stand: on their springs every factory car sits up to 6 mm under its design height
+  (the linkage's coarse angles near it, "Cars").
 - The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift
   into second peaks at 885 N·m or anywhere up to 1480 by chance, against the 1500 they
   take (`factory_cars_keep_their_shafts` holds them only to that there).

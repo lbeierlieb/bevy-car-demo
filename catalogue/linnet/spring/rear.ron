@@ -1,0 +1,13 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Rear spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["linnet.spring.rear"],
+    data: Coil(inner: 86.0, wire: 12.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "1.6", size: (rate: 42986.21, free: 0.37963756)),
+    ],
+)

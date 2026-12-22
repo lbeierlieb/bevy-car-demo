@@ -39,13 +39,14 @@ Trim(
         RearKnuckles: "vireo.knuckle.rear",
         FrontHubs: "vireo.hub.front",
         RearHubs: "vireo.hub.rear",
-        FrontSprings: "vireo.spring.sport",
-        RearSprings: "vireo.spring.sport",
-        FrontDampers: "vireo.damper.sport",
-        RearDampers: "vireo.damper.sport",
+        FrontSprings: ("vireo.spring.front-sport", "1.6R"),
+        RearSprings: ("vireo.spring.rear-sport", "1.6R"),
+        FrontDampers: ("vireo.damper.front-sport", "1.6R"),
+        RearDampers: ("vireo.damper.rear-sport", "1.6R"),
         FrontAntiRollBar: ("vireo.anti-roll-bar.front", "20 mm"),
         RearAntiRollBar: ("vireo.anti-roll-bar.rear", "16 mm"),
-        Bushings: "bushings.rubber",
+        TopMounts: "vireo.top-mounts.rubber",
+        Bushings: "vireo.bushings",
         // The subframes and the drive.
         FrontSubframe: "vireo.front-subframe",
         EngineMounts: "vireo.engine-mounts.b-series",
@@ -68,5 +69,6 @@ Trim(
         InstrumentCluster: "cluster.white-twin.260-9000-8200",
         Horn: "horn.single",
     },
-    settings: (final_drive: 4.25),
+    // (The chassis' own camber, and a little more for the sport tires.)
+    settings: (final_drive: 4.25, camber: (-1.8, -1.8)),
 )

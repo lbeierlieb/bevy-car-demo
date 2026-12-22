@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	tessel	off-white	0
 part	1	Front bumper	tessel.front-bumper	off-white	0
@@ -16,7 +16,7 @@ part	1	Rear bumper	tessel.rear-bumper	off-white	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
-part	1	Steering knuckle, front left	tessel.knuckle.front	-	0
+part	1	Steering knuckle, front left	tessel.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	tessel.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	tessel.rim.sport	-	17×7.0 ET45 5×114.3
@@ -24,9 +24,9 @@ part	4	Tire	tire.sport	-	205/45 R17	Pressure=2.55
 part	3	Brake disc	tessel.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	tessel.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	tessel.brake.front-vented-large.pads	-	0
-part	1	Spring, front left	tessel.spring.sport	-	0	Ride height=-25
-part	1	Damper, front left	tessel.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Steering knuckle, front right	tessel.knuckle.front	-	0
+part	1	Spring, front left	tessel.spring.front-sport	-	2.0R
+part	1	Damper, front left	tessel.damper.front-sport	-	2.0R
+part	1	Steering knuckle, front right	tessel.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	tessel.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	tessel.rim.sport	-	17×7.0 ET45 5×114.3
@@ -34,9 +34,9 @@ part	4	Tire	tire.sport	-	205/45 R17	Pressure=2.55
 part	3	Brake disc	tessel.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	tessel.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	tessel.brake.front-vented-large.pads	-	0
-part	1	Spring, front right	tessel.spring.sport	-	0	Ride height=-25
-part	1	Damper, front right	tessel.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Hub carrier, rear left	tessel.knuckle.rear	-	0
+part	1	Spring, front right	tessel.spring.front-sport	-	2.0R
+part	1	Damper, front right	tessel.damper.front-sport	-	2.0R
+part	1	Hub carrier, rear left	tessel.knuckle.rear	-	0	Camber=-2	Toe=0.25
 part	2	Hub	tessel.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	tessel.rim.sport	-	17×7.0 ET45 5×114.3
@@ -44,9 +44,9 @@ part	4	Tire	tire.sport	-	205/45 R17	Pressure=1.95
 part	3	Brake disc	tessel.brake.rear-disc.disc	-	0
 part	2	Brake caliper	tessel.brake.rear-disc.caliper	-	0
 part	3	Brake pads	tessel.brake.rear-disc.pads	-	0
-part	1	Spring, rear left	tessel.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear left	tessel.damper.sport	-	0	Camber=-2	Toe=0.25
-part	1	Hub carrier, rear right	tessel.knuckle.rear	-	0
+part	1	Spring, rear left	tessel.spring.rear-sport	-	2.0R
+part	1	Damper, rear left	tessel.damper.rear-sport	-	2.0R
+part	1	Hub carrier, rear right	tessel.knuckle.rear	-	0	Camber=-2	Toe=0.25
 part	2	Hub	tessel.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	tessel.rim.sport	-	17×7.0 ET45 5×114.3
@@ -54,8 +54,8 @@ part	4	Tire	tire.sport	-	205/45 R17	Pressure=1.95
 part	3	Brake disc	tessel.brake.rear-disc.disc	-	0
 part	2	Brake caliper	tessel.brake.rear-disc.caliper	-	0
 part	3	Brake pads	tessel.brake.rear-disc.pads	-	0
-part	1	Spring, rear right	tessel.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear right	tessel.damper.sport	-	0	Camber=-2	Toe=0.25
+part	1	Spring, rear right	tessel.spring.rear-sport	-	2.0R
+part	1	Damper, rear right	tessel.damper.rear-sport	-	2.0R
 part	1	Front anti-roll bar	tessel.anti-roll-bar.front	-	20 mm
 part	1	Rear anti-roll bar	tessel.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	tessel.drive-shafts	-	0
@@ -95,7 +95,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20r	-	0
 part	1	Horn	horn.single	-	0
 part	1	Sound deadening	tessel.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	tessel.bushings	-	0
+part	1	Front top mounts	tessel.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.260-10000-8600	-	0
 part	1	Brake master cylinder	tessel.brake.master-cylinder	-	0
 part	1	Brake booster	tessel.brake.booster	-	0

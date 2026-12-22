@@ -7,7 +7,7 @@ Chassis(
     packed: (4.15, 1.7, 1.4),
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was).
-    mass: 595.5, // kg
+    mass: 593.9, // kg
     data: (
         class: "Hatchback",
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping
@@ -45,16 +45,16 @@ Chassis(
             pressure: (2.55, 1.95), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.5, 1.7), // Hz
-            damping: 0.32,
             bars: (
                 ("tessel.anti-roll-bar.front", "20 mm"),
                 ("tessel.anti-roll-bar.rear", "16 mm"),
             ),
             camber: (-0.8, -1.2), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-2.6, -0.3), (-3.0, -0.7)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A front-drive car's, a little more for the 2.0R's sport tires.
             caster: 4.0, // degrees
             // A front-drive car's: the front's centre far back, so its line from the hub
@@ -148,18 +148,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "tessel.knuckle.front"),
-            FrontSprings: (mount: "tessel.spring"),
-            FrontDampers: (mount: "tessel.damper"),
+            FrontSprings: (mount: "tessel.spring.front"),
+            FrontDampers: (mount: "tessel.damper.front"),
             RearKnuckles: (mount: "tessel.knuckle.rear"),
-            RearSprings: (mount: "tessel.spring"),
-            RearDampers: (mount: "tessel.damper"),
+            RearSprings: (mount: "tessel.spring.rear"),
+            RearDampers: (mount: "tessel.damper.rear"),
             MasterCylinder: (mount: "tessel.master-cylinder"), BrakeBooster: (mount: "tessel.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "tessel.brake-ducts.front"),
             RearBrakeDucts: (mount: "tessel.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "tessel.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "tessel.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "tessel.top-mounts"),
+            Bushings: (mount: "tessel.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "tessel.front-subframe"),
             RearSubframe: (mount: "tessel.rear-subframe"),

@@ -7,12 +7,10 @@ AntiRollBar(
     data: (
         axle: Front,
         rate: 320.0,
+        // m: its straight behind the axle, over the ground, and out from the middle to its levers.
+        run: (back: -0.28, up: 0.25, reach: 0.4),
     ),
     variants: [
-        (size: 20),
-        (size: 22),
         (size: 24),
-        (size: 26),
-        (size: 28),
     ],
 )

@@ -43,13 +43,14 @@ Trim(
         RearKnuckles: "pipit.knuckle.rear",
         FrontHubs: "pipit.hub.front-five-stud",
         RearHubs: "pipit.hub.rear-five-stud",
-        FrontSprings: "pipit.spring.sport",
-        RearSprings: "pipit.spring.sport",
-        FrontDampers: "pipit.damper.sport",
-        RearDampers: "pipit.damper.sport",
+        FrontSprings: ("pipit.spring.front-sport", "1.6 R4"),
+        RearSprings: ("pipit.spring.rear-sport", "1.6 R4"),
+        FrontDampers: ("pipit.damper.front-sport", "1.6 R4"),
+        RearDampers: ("pipit.damper.rear-sport", "1.6 R4"),
         FrontAntiRollBar: ("pipit.anti-roll-bar.front", "20 mm"),
         RearAntiRollBar: ("pipit.anti-roll-bar.rear", "16 mm"),
-        Bushings: "bushings.rubber",
+        TopMounts: "pipit.top-mounts.rubber",
+        Bushings: "pipit.bushings",
         // The subframes and the drive.
         FrontSubframe: "pipit.front-subframe.wide",
         EngineMounts: "pipit.engine-mounts.t-series",
@@ -77,5 +78,6 @@ Trim(
         InstrumentCluster: "cluster.standard.280-8000-7000",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 3.94),
+    // (The chassis' own camber, and a little more for the sport tires.)
+    settings: (final_drive: 3.94, camber: (-1.6, -2.0)),
 )

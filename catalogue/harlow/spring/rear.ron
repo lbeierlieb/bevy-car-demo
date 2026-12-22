@@ -1,0 +1,14 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Rear spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["harlow.spring.rear"],
+    data: Coil(inner: 86.0, wire: 14.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "2.3T", size: (rate: 68019.43, free: 0.37965785)),
+        (name: "2.3T Automatic", size: (rate: 69575.89, free: 0.37965785)),
+    ],
+)

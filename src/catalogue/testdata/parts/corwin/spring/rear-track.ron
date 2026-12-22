@@ -1,0 +1,10 @@
+// The tests' leaves: stiffer, and flatter, so the car stands as high as on its own.
+Spring(
+    maker: "suspension-sport",
+    name: "Track leaf spring",
+    packed: (1.3, 0.2, 0.08),
+    mass: 11.0,
+    interfaces: ["corwin.spring.rear"],
+    data: Leaf(leaves: 5, width: 60.0, thick: 7.0, eyes: (650.0, 650.0)),
+    variants: [(name: "corwin rear", size: (rate: 32359.91, free: 0.09564))],
+)

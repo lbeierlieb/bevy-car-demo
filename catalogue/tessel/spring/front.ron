@@ -1,0 +1,13 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["tessel.spring.front"],
+    data: Coil(inner: 62.0, wire: 9.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "2.0", size: (rate: 32711.982, free: 0.34814676)),
+    ],
+)

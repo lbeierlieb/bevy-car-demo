@@ -47,16 +47,16 @@ Chassis(
             pressure: (1.4, 1.4), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (3.2, 3.6), // Hz
-            damping: 0.5,
             bars: (
                 ("skerry.anti-roll-bar.front", "18 mm"),
                 ("skerry.anti-roll-bar.rear", "14 mm"),
             ),
             camber: (-2.5, -1.5), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-3.0, -2.0), (-2.0, -1.0)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A single-seater's.
             caster: 5.0, // degrees
             // A single-seater's: little of either.
@@ -145,11 +145,11 @@ Chassis(
             DriverSeat: (),
             // The corners: rod ends, no bushings.
             FrontKnuckles: (mount: "skerry.knuckle.front"),
-            FrontSprings: (mount: "skerry.spring"),
-            FrontDampers: (mount: "skerry.damper"),
+            FrontSprings: (mount: "skerry.spring.front"),
+            FrontDampers: (mount: "skerry.damper.front"),
             RearKnuckles: (mount: "skerry.knuckle.rear"),
-            RearSprings: (mount: "skerry.spring"),
-            RearDampers: (mount: "skerry.damper"),
+            RearSprings: (mount: "skerry.spring.rear"),
+            RearDampers: (mount: "skerry.damper.rear"),
             MasterCylinder: (mount: "skerry.master-cylinder"),
             BrakeValve: (name: "Brake balance bar", mount: "skerry.balance-bar"),
             FrontBrakeDucts: (mount: "skerry.brake-ducts.front"),

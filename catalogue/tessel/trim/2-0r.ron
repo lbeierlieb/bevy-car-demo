@@ -40,13 +40,14 @@ Trim(
         RearKnuckles: "tessel.knuckle.rear",
         FrontHubs: "tessel.hub.front",
         RearHubs: "tessel.hub.rear",
-        FrontSprings: "tessel.spring.sport",
-        RearSprings: "tessel.spring.sport",
-        FrontDampers: "tessel.damper.sport",
-        RearDampers: "tessel.damper.sport",
+        FrontSprings: ("tessel.spring.front-sport", "2.0R"),
+        RearSprings: ("tessel.spring.rear-sport", "2.0R"),
+        FrontDampers: ("tessel.damper.front-sport", "2.0R"),
+        RearDampers: ("tessel.damper.rear-sport", "2.0R"),
         FrontAntiRollBar: ("tessel.anti-roll-bar.front", "20 mm"),
         RearAntiRollBar: ("tessel.anti-roll-bar.rear", "16 mm"),
-        Bushings: "bushings.rubber",
+        TopMounts: "tessel.top-mounts.rubber",
+        Bushings: "tessel.bushings",
         // The subframes and the drive.
         FrontSubframe: "tessel.front-subframe",
         EngineMounts: "tessel.engine-mounts.k-series",
@@ -69,5 +70,6 @@ Trim(
         InstrumentCluster: "cluster.standard.260-10000-8600",
         Horn: "horn.single",
     },
-    settings: (final_drive: 4.76),
+    // (The chassis' own camber, and a little more for the sport tires.)
+    settings: (final_drive: 4.76, camber: (-1.6, -2.0)),
 )

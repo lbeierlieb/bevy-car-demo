@@ -46,13 +46,14 @@ Trim(
         RearKnuckles: "shrike.knuckle.rear",
         FrontHubs: "shrike.hub.front",
         RearHubs: "shrike.hub.rear",
-        FrontSprings: "shrike.spring.sport",
-        RearSprings: "shrike.spring.sport",
-        FrontDampers: "shrike.damper.sport",
-        RearDampers: "shrike.damper.sport",
+        FrontSprings: ("shrike.spring.front-sport", "4.0 R"),
+        RearSprings: ("shrike.spring.rear-sport", "4.0 R"),
+        FrontDampers: ("shrike.damper.front-sport", "4.0 R"),
+        RearDampers: ("shrike.damper.rear-sport", "4.0 R"),
         FrontAntiRollBar: ("shrike.anti-roll-bar.front", "28 mm"),
         RearAntiRollBar: ("shrike.anti-roll-bar.rear", "16 mm"),
-        Bushings: "bushings.rubber",
+        TopMounts: "shrike.top-mounts.rubber",
+        Bushings: "shrike.bushings",
         // The subframes and the drive.
         FrontSubframe: "shrike.front-subframe.wide",
         EngineMounts: "shrike.engine-mounts.s-series",
@@ -75,5 +76,6 @@ Trim(
         InstrumentCluster: "cluster.sport-centre.320-10000-9000",
         Horn: "horn.dual",
     },
-    settings: (final_drive: 4.7),
+    // (The chassis' own camber, and a little more for the sport tires.)
+    settings: (final_drive: 4.7, camber: (-2.0, -2.8)),
 )

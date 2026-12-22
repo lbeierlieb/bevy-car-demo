@@ -231,10 +231,7 @@ pub fn step_car_in(
     let h = dt / SUBSTEPS as f32;
     let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
     let mut sum = steering::Rack::default();
-    let rest_length = [true, false].map(|front| {
-        let axle = setup.axle(front);
-        axle.spring_rest_length(setup.corner_mass(front))
-    });
+    let rest_length = [true, false].map(|front| setup.axle(front).rest_length);
     // What each corner's substeps share.
     let kept = setup.corners.each_ref().map(Kept::of);
     // Where the body is as each substep begins (moving at constant velocity).
@@ -688,7 +685,7 @@ mod tests {
                 );
                 let mass = setup.kerb_mass_with(setup.tank.litres);
                 // (A trim on lowering springs sits that much lower.)
-                let lowered = (setup.front.lowered + setup.rear.lowered) / 2.0;
+                let lowered = (setup.front.stands + setup.rear.stands) / 2.0;
                 let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
                 // Put down on its parking brake, then held on the brakes too (dropped with all
                 // four wheels locked, the Corwin's live axle hops on a slope: the backlog).
@@ -1224,20 +1221,30 @@ mod tests {
             if stock.build.chassis().body.open_wheels {
                 return None;
             }
-            let build = stock
-                .build
-                .clone()
-                .with_suspension(crate::catalogue::kit("track"))
-                .on_compound(tire("race"));
-            Some(CarSetup::new(build, stock.engine.parts, stock.engine.build))
-        });
-        for setup in factory.chain(track) {
-            let name = format!("{} ({})", setup.name, setup.build.suspension().name);
             // (The Harlow on track springs and race tires locks a rear wheel and spins since
             // its driver's mass: the backlog.)
-            if name == "Harlow (Track)" {
-                continue;
+            if stock.name == "Harlow" {
+                return None;
             }
+            let mut car = stock.car.clone();
+            crate::catalogue::on_track_springs(&every, &mut car);
+            let (build, parts) = car.resolve(&every).expect("a car");
+            let engine = stock.engine.build;
+            let build = build.on_compound(tire("race"));
+            let low = CarSetup::with_car(build.clone(), parts.clone(), engine.clone(), car.clone());
+            // Standing at its design height: the perches turned up from where they're delivered.
+            let perches = [true, false].map(|front| {
+                let axle = low.axle(front);
+                Some((axle.rest_for(0.0, low.corner_mass(front)) - axle.rest_length) * 1000.0)
+            });
+            let build = crate::chassis::CarBuild { perches, ..build };
+            Some(CarSetup::with_car(build, parts, engine, car))
+        });
+        let kits = factory
+            .map(|car| (car, "factory"))
+            .chain(track.map(|car| (car, "track")));
+        for (setup, kit) in kits {
+            let name = format!("{} ({kit})", setup.name);
             let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
             car.warm_tires();
             // The brakes' balance on its own.

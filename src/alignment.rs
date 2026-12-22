@@ -691,11 +691,15 @@ impl Reading {
 }
 
 /// Each wheel's readings: camber and toe (degrees, toe-in positive) as the heads measure
-/// them, and the tire's cold pressure, each against the spec (the camber the suspension kit
-/// is aligned to, the factory's toe, and the pressure the tires suit standing).
+/// them, and the tire's cold pressure, each against the spec (the camber a car on
+/// these dampers leaves the factory with, the factory's toe, and the pressure the tires suit standing).
 fn readings(car: &Car, looks: &Looks, motion: &Motion) -> [[Reading; 3]; 4] {
     let build = &car.setup.build;
     let loads = garage::static_loads(&car.setup);
+    let spec_camber = [0, 1].map(|axle| {
+        crate::items::factory_camber(&build.catalogue, &car.setup.car, axle)
+            .unwrap_or(build.chassis().camber[axle])
+    });
     std::array::from_fn(|corner| {
         let axle = corner / 2;
         let pose = looks.corner_pose(corner, &motion.wheels);
@@ -708,7 +712,7 @@ fn readings(car: &Car, looks: &Looks, motion: &Motion) -> [[Reading; 3]; 4] {
             Reading {
                 name: "CAMBER",
                 value: pose.camber.to_degrees(),
-                spec: build.kit_camber(axle),
+                spec: spec_camber[axle],
                 tolerance: CAMBER_TOLERANCE,
                 unit: "°",
                 decimals: 2,

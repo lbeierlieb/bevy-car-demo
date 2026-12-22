@@ -2,12 +2,12 @@
 //! checks that it holds together (every place it refers to is in it, every list that must
 //! have something does), so a car built from it can't index out of it.
 
-use super::{
-    Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, Suspension, TireCompound, WheelDesign,
-};
+use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, WheelDesign};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
+use crate::chassis::{
+    BarRun, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Tunnel,
+};
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
 use crate::items::{
@@ -30,6 +30,7 @@ use crate::physics::engine::parts::{
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
+use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
 use crate::rims::{RimLook, Style};
 use crate::wheels::{Category, Construction, Material, Rating, SpeedIndex, WheelRoom};
@@ -130,18 +131,31 @@ fields!(Automatic {
     dual_clutch
 });
 fields!(Clutch { id as LongText, name as LongText, torque });
-fields!(Suspension {
-    id as LongText,
-    name as LongText,
-    ride,
-    damping,
-    camber,
-    reach,
+tagged!(Spring {
+    0 => Coil { inner, wire },
+    1 => Leaf { leaves, width, thick, eyes },
+});
+fields!(Sprung { rate, free });
+fields!(Thread { inner, perch });
+fields!(Damper {
     rebound,
     knee,
     past_knee,
-    adjustable,
     bumper,
+    clicks,
+    seat,
+    thread,
+    foot,
+    long,
+    body,
+    rod,
+    color,
+} check |damper| damper.fine());
+fields!(BarRun { back, up, reach });
+fields!(Plates {
+    further_in,
+    further_out,
+    caster
 });
 fields!(Paint { id as LongText, name as LongText, color, shop });
 fields!(Compound {
@@ -191,11 +205,10 @@ fields!(Chassis {
     room,
     arms,
     offset,
-    ride,
-    damping,
     bars,
-    suspension,
     camber,
+    cambers,
+    toes,
     caster,
     side_angle,
     side_arm,
@@ -564,7 +577,7 @@ tagged!(Kind {
     32 => Horn,
     33 => Deadening,
     34 => Bushings,
-    35 => Plates,
+    35 => TopMounts,
     36 => Cluster,
 });
 
@@ -575,9 +588,9 @@ tagged!(Does {
     3 => Rim(d),
     4 => Tire(c),
     5 => Caliper(caliper),
-    6 => Spring(k),
-    7 => Damper(k),
-    8 => AntiRollBar { axle: axle, rate: non_negative },
+    6 => Spring { made, coilover },
+    7 => Damper(made),
+    8 => AntiRollBar { axle: axle, rate: non_negative, run },
     9 => Gearbox(g),
     10 => FinalDrive,
     11 => Differential { limited_slip },
@@ -608,7 +621,7 @@ tagged!(Does {
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
-    34 => Plates(camber: plate_camber),
+    34 => TopMounts(plates),
     35 => Cluster(cluster),
 });
 
@@ -651,12 +664,6 @@ fields!(Dials {
         && d.speedo_ticks > 0
         && d.speedo_numbers > 0
 });
-
-/// Camber plates' camber past the kit's reach: none to 5 degrees either way.
-fn plate_camber(r: &mut Reader) -> Option<f32> {
-    let camber = r.get::<f32>()?;
-    camber.is_finite().then_some(camber.clamp(0.0, 5.0))
-}
 
 /// Bushings' factor on the chassis' compliance: none (rigid) to three times as soft.
 fn give(r: &mut Reader) -> Option<f32> {
@@ -738,6 +745,8 @@ tagged!(Size {
     0 => Tire(size),
     1 => Rim(size),
     2 => Bar(diameter),
+    3 => Spring(size),
+    4 => Damper(damping),
 });
 fields!(Variant { name as LongText, size, mass, price, rating } check |v| {
     v.mass.is_none_or(|mass| mass.is_finite() && mass >= 0.0)
@@ -862,7 +871,6 @@ impl Wire for Catalogue {
         self.chassis.put(out);
         self.gearboxes.put(out);
         self.clutches.put(out);
-        self.suspensions.put(out);
         self.paints.put(out);
         self.compounds.put(out);
         self.designs.put(out);
@@ -880,7 +888,6 @@ impl Wire for Catalogue {
             chassis: r.get()?,
             gearboxes: r.get()?,
             clutches: r.get()?,
-            suspensions: r.get()?,
             paints: r.get()?,
             compounds: r.get()?,
             designs: r.get()?,
@@ -924,7 +931,6 @@ impl Catalogue {
                 && chassis.clutch < self.clutches.len()
                 && chassis.paint < self.paints.len()
                 && wheels(&chassis.wheels)
-                && chassis.suspension < self.suspensions.len()
                 && !chassis.engines.is_empty()
                 && (chassis.engines.iter()).all(|code| self.find_engine(code).is_some())
                 && chassis.wheelbase > 0.5
@@ -950,7 +956,7 @@ impl Catalogue {
             Does::Chassis(c) => c < self.chassis.len(),
             Does::Tire(c) => c < self.compounds.len(),
             Does::Rim(d) => d < self.designs.len(),
-            Does::Spring(k) | Does::Damper(k) => k < self.suspensions.len(),
+            Does::Spring { made, .. } => made.fine(),
             Does::Gearbox(g) => g < self.gearboxes.len(),
             Does::Clutch(k) => k < self.clutches.len(),
             Does::EngineMounts { family } => family < self.families.len(),
@@ -979,6 +985,14 @@ impl Catalogue {
                     && !def.variants.is_empty()
             }
             Does::Rim(_) => def.rims().count() == def.variants.len() && !def.variants.is_empty(),
+            Does::Spring { .. } => {
+                let fine = |size| matches!(size, Size::Spring(made) if made.fine());
+                def.variants.iter().all(|made| fine(made.size)) && !def.variants.is_empty()
+            }
+            Does::Damper(_) => {
+                let fine = |size| matches!(size, Size::Damper(made) if made > 0.0);
+                def.variants.iter().all(|made| fine(made.size)) && !def.variants.is_empty()
+            }
             _ => def.variants.is_empty(),
         };
         let def = |def: &PartDef| {
@@ -1001,7 +1015,6 @@ impl Catalogue {
         let gearbox = |gearbox: &Gearbox| (1..=MAX_GEARS).contains(&gearbox.gears.len());
         self.start < self.trims.len()
             && !self.clutches.is_empty()
-            && !self.suspensions.is_empty()
             && self.chassis.iter().all(chassis)
             && self.gearboxes.iter().all(gearbox)
             && self.slots.iter().all(slot)

@@ -12,7 +12,7 @@ use crate::maths;
 use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
-use crate::catalogue::{Catalogue, Paint, Shared, Suspension};
+use crate::catalogue::{Catalogue, Paint, Shared};
 use crate::physics::engine::parts::Parts;
 use crate::physics::fuel::Tank;
 use crate::wheels::{Wheel, WheelRoom};
@@ -122,12 +122,8 @@ impl Tunnel {
 
 /// The cold tire pressures that can be set (bar).
 pub const PRESSURES: std::ops::RangeInclusive<f32> = 1.2..=3.5;
-/// The toe that can be set (degrees, toe-in positive), and the factory's front and rear.
-pub const TOES: std::ops::RangeInclusive<f32> = -1.0..=1.0;
+/// The factory's toe front and rear (degrees, toe-in positive).
 pub const FACTORY_TOE: [f32; 2] = [0.0, 0.25];
-/// How far the front's caster can be set from the chassis' own with camber and caster
-/// plates (degrees, more: leaning back further). Without plates it stays the chassis'.
-pub const CASTERS: std::ops::RangeInclusive<f32> = -1.0..=3.0;
 /// The clicks an adjustable damper's bump and rebound can be set to either way from its
 /// valving as made (0), and the factor each click puts on that way's rate.
 pub const CLICKS: std::ops::RangeInclusive<f32> = -6.0..=6.0;
@@ -164,15 +160,14 @@ pub struct Chassis {
     /// and rear (m; `wheels::out`): `track` is with that, another rim's or hub's moves it
     /// (`items::track`).
     pub offset: [f32; 2],
-    /// Ride frequency front and rear (Hz), and damping ratio.
-    pub ride: [f32; 2],
-    pub damping: f32,
     /// The factory's anti-roll bars, front and rear.
     pub bars: [RollBar; 2],
-    /// The suspension kit `ride` and `damping` are for (in the catalogue's `suspensions`).
-    pub suspension: usize,
-    /// Static camber front and rear (degrees).
+    /// Static camber front and rear (degrees) as its base trim leaves the factory, and what its
+    /// arms' own adjusters can set it to, and each wheel's toe (degrees, toe-in positive): least
+    /// and most.
     pub camber: [f32; 2],
+    pub cambers: [[f32; 2]; 2],
+    pub toes: [[f32; 2]; 2],
     /// The front steering axes' caster (degrees, leaning back): see
     /// `ArmGeometry::caster`.
     pub caster: f32,
@@ -255,6 +250,23 @@ pub struct RollBar {
     pub diameter: u8,
     /// The roll stiffness a 20 mm bar gives the axle (N·m per degree of body roll).
     pub rate: f32,
+    /// Where it runs.
+    pub run: BarRun,
+}
+
+/// Where an axle's anti-roll bar runs across the car: how far behind the axle its straight is (less
+/// than nothing: ahead) and how high over the ground, and how far out from the middle it bends to
+/// the levers its links hold (m).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct BarRun {
+    pub back: f32,
+    pub up: f32,
+    pub reach: f32,
 }
 
 impl RollBar {
@@ -360,7 +372,6 @@ pub struct CarBuild {
     pub gearbox: usize,
     pub clutch: usize,
     pub final_drive: f32,
-    pub suspension: usize,
     /// The anti-roll bars front and rear.
     pub bars: [RollBar; 2],
     /// Front and rear.
@@ -373,9 +384,9 @@ pub struct CarBuild {
     /// How far the brakes' balance is moved to the front from what their parts make it (a share of
     /// the braking): the knob of the proportioning valve; none without one, which can't be set.
     pub brake_balance: Option<f32>,
-    /// The ride height the springs' perches set, front and rear: mm over the design height
-    /// (less than nothing: lower). The springs' knob, where they have one.
-    pub ride_height: [f32; 2],
+    /// How far the coilovers' perches are turned up from where they're delivered, front and rear
+    /// (mm; less than nothing: down): the threaded dampers' knob, none on any other.
+    pub perches: [Option<f32>; 2],
     /// The rear wing's angle (degrees), if there's a wing: its knob.
     pub wing: f32,
     /// The engine subframe the engine and gearbox sit in (in the catalogue's `defs`), if
@@ -387,12 +398,26 @@ pub struct CarBuild {
     /// The front's caster moved from the chassis' own (degrees, within `caster_range`):
     /// the camber and caster plates' knob, none without them.
     pub caster: f32,
-    /// How much further either way than the suspension kit's reach the front camber can
-    /// be set (degrees): the camber and caster plates' (`Does::Plates`); none: no plates.
-    pub plates: Option<f32>,
+    /// The camber and caster plates in place of the front's rubber top mounts; none: no plates.
+    pub plates: Option<Plates>,
     /// Each axle's dampers' clicks, bump and rebound (within `CLICKS`): an adjustable
-    /// damper's knobs (`Suspension::adjustable`); none: not adjustable.
+    /// damper's knobs (`springs::Damper::clicks`); none: not adjustable.
     pub dampers: [Option<[f32; 2]>; 2],
+}
+
+/// What camber and caster plates let the front's top mounts be set to besides what the chassis' own
+/// adjusters do: how much further in and out the camber goes (degrees), and the caster from the
+/// chassis' own, least and most (degrees; more: leaning back further).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct Plates {
+    pub further_in: f32,
+    pub further_out: f32,
+    pub caster: [f32; 2],
 }
 
 impl CarBuild {
@@ -412,14 +437,13 @@ impl CarBuild {
             gearbox: made.gearbox,
             clutch: made.clutch,
             final_drive: made.final_drive,
-            suspension: made.suspension,
             bars: made.bars,
             wheels: made.wheels,
             camber: made.camber,
             pressure: made.pressure,
             toe: FACTORY_TOE,
             brake_balance: None,
-            ride_height: [0.0; 2],
+            perches: [None; 2],
             wing: 0.0,
             rear_bay: None,
             deadening: 1.0,
@@ -439,28 +463,27 @@ impl CarBuild {
         }
     }
 
-    /// The camber (degrees) the suspension kit is aligned to on `axle`.
-    pub fn kit_camber(&self, axle: usize) -> f32 {
-        self.chassis().camber[axle] - self.suspension().camber
-    }
-
-    /// The cambers (degrees) that can be set on `axle` with the suspension kit, at the
+    /// The cambers (degrees) that can be set on `axle`: what the chassis' own adjusters do, at the
     /// front further with camber plates.
     pub fn camber_range(&self, axle: usize) -> std::ops::RangeInclusive<f32> {
-        let plates = if axle == 0 {
-            self.plates.unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let (kit, reach) = (self.kit_camber(axle), self.suspension().reach + plates);
-        kit - reach..=kit + reach
+        let [low, high] = self.chassis().cambers[axle];
+        match self.plates.filter(|_| axle == 0) {
+            Some(plates) => low - plates.further_in..=high + plates.further_out,
+            None => low..=high,
+        }
     }
 
-    /// How far the front's caster can be set from the chassis' (degrees): `CASTERS` with
-    /// camber and caster plates, else not at all.
+    /// The toe (degrees) that can be set on `axle`: what the chassis' own adjusters do.
+    pub fn toe_range(&self, axle: usize) -> std::ops::RangeInclusive<f32> {
+        let [low, high] = self.chassis().toes[axle];
+        low..=high
+    }
+
+    /// How far the front's caster can be set from the chassis' (degrees): as camber and caster
+    /// plates let it, else not at all.
     pub fn caster_range(&self) -> std::ops::RangeInclusive<f32> {
         match self.plates {
-            Some(_) => CASTERS,
+            Some(Plates { caster, .. }) => caster[0]..=caster[1],
             None => 0.0..=0.0,
         }
     }
@@ -474,29 +497,9 @@ impl CarBuild {
         }
     }
 
-    /// The suspension kit.
-    pub fn suspension(&self) -> &Suspension {
-        &self.catalogue.suspensions[self.suspension]
-    }
-
-    /// Fits the suspension kit `kit` (in the catalogue's `suspensions`), aligned as it
-    /// comes.
-    #[cfg(test)]
-    pub fn set_suspension(&mut self, kit: usize) {
-        self.suspension = kit;
-        self.camber = [0, 1].map(|axle| self.kit_camber(axle));
-    }
-
-    /// The same car on the suspension kit `kit`.
-    #[cfg(test)]
-    pub fn with_suspension(mut self, kit: usize) -> Self {
-        self.set_suspension(kit);
-        self
-    }
-
-    /// Keeps the camber within what the suspension kit (and plates) can be set to, the
+    /// Keeps the camber and the toe within what the chassis (and plates) can be set to, the
     /// caster within what the plates allow, the tire pressures within `PRESSURES`, and
-    /// the toe and brakes within theirs.
+    /// the brakes within theirs.
     pub fn clamp_alignment(&mut self) {
         let casters = self.caster_range();
         self.caster = self.caster.clamp(*casters.start(), *casters.end());
@@ -510,7 +513,8 @@ impl CarBuild {
             self.camber[axle] = self.camber[axle].clamp(*range.start(), *range.end());
             let pressure = self.pressure[axle];
             self.pressure[axle] = pressure.clamp(*PRESSURES.start(), *PRESSURES.end());
-            self.toe[axle] = self.toe[axle].clamp(*TOES.start(), *TOES.end());
+            let toes = self.toe_range(axle);
+            self.toe[axle] = self.toe[axle].clamp(*toes.start(), *toes.end());
         }
         if let Some(balance) = &mut self.brake_balance {
             *balance = balance.clamp(*BRAKE_BALANCES.start(), *BRAKE_BALANCES.end());

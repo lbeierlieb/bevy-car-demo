@@ -1,0 +1,14 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Front spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["bothy.spring.front"],
+    data: Coil(inner: 86.0, wire: 14.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "2.4", size: (rate: 67297.164, free: 0.4021829)),
+        (name: "2.4 AWD", size: (rate: 69453.484, free: 0.40218275)),
+    ],
+)

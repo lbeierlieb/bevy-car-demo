@@ -1,0 +1,21 @@
+// The tests' coilovers: 40 mm low as delivered, firm.
+Damper(
+    maker: "suspension-sport",
+    name: "Track rear damper",
+    packed: (0.6, 0.12, 0.12),
+    mass: 3.0,
+    interfaces: ["corwin.damper.rear"],
+    data: (
+        rebound: 2.0,
+        knee: 0.08,
+        past_knee: 0.35,
+        bumper: 35.0,
+        clicks: true,
+        seat: 0.0,
+        long: (148.0, 392.0),
+        body: (136.0, 50.0),
+        rod: 13.0,
+        color: (0.1, 0.32, 0.62),
+    ),
+    variants: [(name: "Track", size: 1846.9824)],
+)

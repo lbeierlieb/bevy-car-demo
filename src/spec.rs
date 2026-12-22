@@ -5,7 +5,7 @@
 //! offer, and that the engine fits the car.
 
 use crate::car::CarSetup;
-use crate::chassis::{BRAKE_BALANCES, CarBuild, PRESSURES, TOES};
+use crate::chassis::{BRAKE_BALANCES, CarBuild, PRESSURES};
 use crate::items::Item;
 use crate::net::wire::{Reader, Wire, fields};
 use crate::physics::engine::EngineBuild;
@@ -108,7 +108,7 @@ impl Wire for CarSpec {
         (loose && crate::cargo::stow(catalogue, &car, &cargo).is_ok()).then_some(())?;
         let (build, parts) = car.resolve(catalogue).ok()?;
         let settings = (0..2).all(|axle| {
-            within(build.toe[axle], &TOES)
+            within(build.toe[axle], &build.toe_range(axle))
                 && within(build.pressure[axle], &PRESSURES)
                 && within(build.camber[axle], &build.camber_range(axle))
                 && (build.dampers[axle].iter().flatten())
@@ -334,9 +334,9 @@ mod tests {
         // another kind.
         let mut spec = CarSpec::of(&CarSetup::default());
         let catalogue = spec.build.catalogue.clone();
-        let damper = crate::fitting::path_of(&catalogue, &spec.car, crate::items::Kind::Damper);
-        let damper = crate::fitting::item_mut(&mut spec.car, &damper.unwrap()).unwrap();
-        damper.knobs[1] = 5.0;
+        let upright = crate::fitting::path_of(&catalogue, &spec.car, crate::items::Kind::Knuckle);
+        let upright = crate::fitting::item_mut(&mut spec.car, &upright.unwrap()).unwrap();
+        upright.knobs[1] = 5.0;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let defs = CarSetup::default().build.catalogue.defs.len();
         let mut spec = CarSpec::of(&CarSetup::default());

@@ -1,0 +1,11 @@
+// Stiffer and shorter than the factory's, for the factory's dampers: lowering springs, as they're to
+// come (`docs/parts.md`, step 6).
+Spring(
+    maker: "suspension-sport",
+    name: "Lowering spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 1.9,
+    interfaces: ["vireo.spring.front"],
+    data: Coil(inner: 86.0, wire: 13.5), // mm
+    variants: [(name: "30 mm lower", size: (rate: 70000.0, free: 0.348))],
+)

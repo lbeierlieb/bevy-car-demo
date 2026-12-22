@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
@@ -10,7 +10,7 @@ part	1	Right mirror	skerry.mirror	primer-grey	0
 part	1	Rear wing	skerry.rear-spoiler	primer-grey	0	Wing angle=6
 part	1	Diffuser	skerry.diffuser	primer-grey	0
 part	1	Driver's seat	seat.stock	-	0
-part	1	Steering knuckle, front left	skerry.knuckle.front	-	0
+part	1	Steering knuckle, front left	skerry.knuckle.front	-	0	Camber=-2.5	Toe=0
 part	2	Hub	skerry.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×8.5 ET20 centre lock
@@ -18,9 +18,9 @@ part	4	Tire	tire.race	-	235/40 R13	Pressure=1.4
 part	3	Brake disc	skerry.brake.front-vented.disc	-	0
 part	2	Brake caliper	skerry.brake.front-vented.caliper	-	0
 part	3	Brake pads	skerry.brake.front-vented.pads	-	0
-part	1	Spring, front left	skerry.spring.stock	-	0	Ride height=0
-part	1	Damper, front left	skerry.damper.stock	-	0	Camber=-2.5	Toe=0
-part	1	Steering knuckle, front right	skerry.knuckle.front	-	0
+part	1	Spring, front left	coilover-spring.linear	-	84.8 N/mm × 325 mm
+part	1	Damper, front left	skerry.damper.front-coilover	-	2.0	Perch=0
+part	1	Steering knuckle, front right	skerry.knuckle.front	-	0	Camber=-2.5	Toe=0
 part	2	Hub	skerry.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×8.5 ET20 centre lock
@@ -28,9 +28,9 @@ part	4	Tire	tire.race	-	235/40 R13	Pressure=1.4
 part	3	Brake disc	skerry.brake.front-vented.disc	-	0
 part	2	Brake caliper	skerry.brake.front-vented.caliper	-	0
 part	3	Brake pads	skerry.brake.front-vented.pads	-	0
-part	1	Spring, front right	skerry.spring.stock	-	0	Ride height=0
-part	1	Damper, front right	skerry.damper.stock	-	0	Camber=-2.5	Toe=0
-part	1	Hub carrier, rear left	skerry.knuckle.rear	-	0
+part	1	Spring, front right	coilover-spring.linear	-	84.8 N/mm × 325 mm
+part	1	Damper, front right	skerry.damper.front-coilover	-	2.0	Perch=0
+part	1	Hub carrier, rear left	skerry.knuckle.rear	-	0	Camber=-1.5	Toe=0.25
 part	2	Hub	skerry.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×10.5 ET10 centre lock
@@ -38,9 +38,9 @@ part	4	Tire	tire.race	-	295/45 R13	Pressure=1.4
 part	3	Brake disc	skerry.brake.rear-vented.disc	-	0
 part	2	Brake caliper	skerry.brake.rear-vented.caliper	-	0
 part	3	Brake pads	skerry.brake.rear-vented.pads	-	0
-part	1	Spring, rear left	skerry.spring.stock	-	0	Ride height=0
-part	1	Damper, rear left	skerry.damper.stock	-	0	Camber=-1.5	Toe=0.25
-part	1	Hub carrier, rear right	skerry.knuckle.rear	-	0
+part	1	Spring, rear left	coilover-spring.linear	-	169.8 N/mm × 322 mm
+part	1	Damper, rear left	skerry.damper.rear-coilover	-	2.0	Perch=0
+part	1	Hub carrier, rear right	skerry.knuckle.rear	-	0	Camber=-1.5	Toe=0.25
 part	2	Hub	skerry.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×10.5 ET10 centre lock
@@ -48,8 +48,8 @@ part	4	Tire	tire.race	-	295/45 R13	Pressure=1.4
 part	3	Brake disc	skerry.brake.rear-vented.disc	-	0
 part	2	Brake caliper	skerry.brake.rear-vented.caliper	-	0
 part	3	Brake pads	skerry.brake.rear-vented.pads	-	0
-part	1	Spring, rear right	skerry.spring.stock	-	0	Ride height=0
-part	1	Damper, rear right	skerry.damper.stock	-	0	Camber=-1.5	Toe=0.25
+part	1	Spring, rear right	coilover-spring.linear	-	169.8 N/mm × 322 mm
+part	1	Damper, rear right	skerry.damper.rear-coilover	-	2.0	Perch=0
 part	1	Front anti-roll bar	skerry.anti-roll-bar.front	-	18 mm
 part	1	Rear anti-roll bar	skerry.anti-roll-bar.rear	-	14 mm
 part	1	Gearbox	gearbox.k-6-speed-sequential-transaxle	-	0

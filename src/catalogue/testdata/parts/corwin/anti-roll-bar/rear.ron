@@ -1,0 +1,19 @@
+// The factory fits none.
+AntiRollBar(
+    maker: "suspension-road",
+    name: "Rear anti-roll bar",
+    packed: (1.3, 0.3, 0.15),
+    mass: 3.0,
+    interfaces: ["corwin.anti-roll-bar.rear"],
+    data: (
+        axle: Rear,
+        rate: 250.0,
+        // m: its straight behind the axle, over the ground, and out from the middle to its levers.
+        run: (back: 0.28, up: 0.25, reach: 0.4),
+    ),
+    variants: [
+        (size: 16),
+        (size: 18),
+        (size: 20),
+    ],
+)

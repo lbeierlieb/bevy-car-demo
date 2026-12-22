@@ -235,12 +235,12 @@ pub struct Wheel {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Suspension {
-    /// The suspension kit the figures are for.
-    pub kit: String,
-    pub ride: [f32; 2],
-    pub damping: f32,
-    pub bars: [Pick; 2],
+    /// The factory's anti-roll bars, front and rear (none: `None`).
+    pub bars: [Option<Pick>; 2],
     pub camber: [f32; 2],
+    /// What its arms' adjusters can set each axle's wheels to: least and most.
+    pub cambers: [[f32; 2]; 2],
+    pub toes: [[f32; 2]; 2],
     pub caster: f32,
     pub side_angle: [f32; 2],
     pub side_arm: [f32; 2],
@@ -500,7 +500,7 @@ pub struct Trim {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub final_drive: f32,
-    /// Front and rear (degrees), where it isn't what the suspension kit is aligned to.
+    /// Front and rear (degrees), where it isn't the chassis' own.
     #[serde(default)]
     pub camber: Option<[f32; 2]>,
     /// From the chassis' (degrees), with camber and caster plates.

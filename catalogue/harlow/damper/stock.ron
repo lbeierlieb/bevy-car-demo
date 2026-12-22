@@ -1,8 +1,0 @@
-Damper(
-    maker: "suspension-road",
-    name: "Stock damper",
-    packed: (0.6, 0.12, 0.12),
-    mass: 3.0,
-    interfaces: ["harlow.damper"],
-    data: (kit: "stock"),
-)

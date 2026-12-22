@@ -201,11 +201,13 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
     (0..n).map(|_| Some((r.get()?, loose(r)?))).collect()
 }
 
-/// What a wheel, a rim, a tire, a hub or a knuckle is, in its size, as rows for people (a wheel's:
-/// its rim's and its tire's); nothing for other parts.
+/// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
+/// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
     use crate::items::Does;
+    use crate::items::Size;
     use crate::physics::brakes::{Acts, size_label};
+    use crate::physics::springs::{Spring, Thread};
     let mm = |tenths: u16| format!("{:.1} mm", f32::from(tenths) / 10.0);
     match item.def(catalogue).does {
         Does::Wheel => (item.slots.iter().flatten())
@@ -283,6 +285,82 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             vec![("Air on the brakes", format!("{:+.0} %", more * 100.0))]
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
+        Does::Spring { made, .. } => {
+            let Some(Size::Spring(size)) = item.size(catalogue) else {
+                return Vec::new();
+            };
+            let rate = ("Rate", format!("{:.1} N/mm", size.rate / 1000.0));
+            let free = format!("{:.0} mm", size.free * 1000.0);
+            match made {
+                Spring::Coil { inner, wire } => {
+                    let turns = made.turns(size.rate);
+                    vec![
+                        rate,
+                        ("Free length", free),
+                        (
+                            "Coil",
+                            format!("{turns:.1} turns of {wire} mm, {inner:.0} mm inside"),
+                        ),
+                    ]
+                }
+                Spring::Leaf {
+                    leaves,
+                    width,
+                    thick,
+                    ..
+                } => vec![
+                    rate,
+                    ("Free camber", free),
+                    ("Leaves", format!("{leaves} of {width:.0} × {thick} mm")),
+                ],
+            }
+        }
+        Does::Damper(damper) => {
+            let Some(Size::Damper(damping)) = item.size(catalogue) else {
+                return Vec::new();
+            };
+            let [bump, rebound] = damper.slow(damping);
+            let mut rows = vec![
+                (
+                    "Damping",
+                    format!("{bump:.0} bump, {rebound:.0} rebound N·s/m"),
+                ),
+                ("Travel", format!("{:.0} mm", damper.travel())),
+                (
+                    "Bump rubber",
+                    format!("{:.0} mm at the wheel", damper.bumper),
+                ),
+            ];
+            if let Some(Thread { inner, perch }) = damper.thread {
+                let turns = format!("{:+.0} to {:+.0} mm", perch[0], perch[1]);
+                rows.push(("Takes springs", format!("{inner:.0} mm inside")));
+                rows.push(("Spring perch", turns));
+            }
+            if damper.clicks {
+                rows.push(("Adjustable", "bump and rebound, in clicks".into()));
+            }
+            rows
+        }
+        Does::AntiRollBar { .. } => (item.roll_bar(catalogue).into_iter())
+            .map(|bar| ("Holds the roll", bar.label()))
+            .collect(),
+        Does::TopMounts(None) => vec![("Made of", "rubber, nothing to set".into())],
+        Does::TopMounts(Some(plates)) => {
+            let [low, high] = plates.caster;
+            vec![
+                (
+                    "Front camber",
+                    format!(
+                        "{:.1}° further in, {:.1}° further out",
+                        plates.further_in, plates.further_out
+                    ),
+                ),
+                (
+                    "Caster",
+                    format!("{low:+.0}° to {high:+.0}° from the car's own"),
+                ),
+            ]
+        }
         Does::Knuckle(Some(steers)) => vec![
             ("Steering lock", format!("{:.0}°", steers.lock.to_degrees())),
             ("Ackermann", format!("{:.0} %", steers.ackermann)),

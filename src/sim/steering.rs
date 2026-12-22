@@ -404,7 +404,7 @@ mod tests {
         let catalogue = crate::catalogue::builtin();
         let stock = CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
         let mut build = stock.build.clone();
-        build.plates = Some(crate::catalogue::plate_camber());
+        build.plates = Some(crate::catalogue::plates());
         build.caster = by;
         stock.changed(
             build,
@@ -460,11 +460,34 @@ mod tests {
     }
 
     /// Light and heavy cars pull the wheel alike near the limit (the hatch, and the hatch
-    /// 900 kg heavier), and the pull grows with the cornering.
+    /// 900 kg heavier on springs and dampers for that weight), and the pull grows with the
+    /// cornering.
     #[test]
     fn light_and_heavy_cars_pull_alike() {
+        use crate::items::Size;
+        let heavier = |c: &mut crate::catalogue::Catalogue| {
+            c.chassis[crate::catalogue::car("Vireo")].mass += 900.0;
+        };
+        let light = CarSetup::named("vireo.1-6");
+        let unsprung = CarSetup::of_trim(&crate::catalogue::builtin_changed(heavier), "vireo.1-6");
+        let more = [true, false]
+            .map(|front| unsprung.as_ref().unwrap().corner_mass(front) / light.corner_mass(front));
         let heavy = crate::catalogue::builtin_changed(|c| {
-            c.chassis[crate::catalogue::car("Vireo")].mass += 900.0
+            heavier(c);
+            for def in &mut c.defs {
+                let axle = match def.id.as_str() {
+                    "vireo.spring.front" | "vireo.damper.front" => 0,
+                    "vireo.spring.rear" | "vireo.damper.rear" => 1,
+                    _ => continue,
+                };
+                for made in &mut def.variants {
+                    match &mut made.size {
+                        Size::Spring(size) => size.rate *= more[axle],
+                        Size::Damper(damping) => *damping *= more[axle],
+                        _ => {}
+                    }
+                }
+            }
         });
         for (chassis, setup) in [
             CarSetup::named("vireo.1-6"),

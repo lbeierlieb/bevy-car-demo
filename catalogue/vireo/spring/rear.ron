@@ -1,0 +1,14 @@
+// Each trim's own, as stiff and as long as its weight wants, so they all stand alike.
+Spring(
+    maker: "suspension-road",
+    name: "Rear spring",
+    packed: (0.3, 0.15, 0.15),
+    mass: 2.0,
+    interfaces: ["vireo.spring.rear"],
+    data: Coil(inner: 86.0, wire: 13.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (name: "1.6", size: (rate: 55657.86, free: 0.36765735)),
+        (name: "2.0", size: (rate: 55896.688, free: 0.36767351)),
+    ],
+)

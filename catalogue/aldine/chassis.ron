@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.8, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 687.8, // kg
+    mass: 686.2, // kg
     data: (
         class: "Saloon",
         about: "A long, quiet four-door saloon from the early two-thousands: a low nose, a
@@ -43,16 +43,16 @@ Chassis(
             pressure: (2.6, 2.0), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.35, 1.5), // Hz
-            damping: 0.3,
             bars: (
                 ("aldine.anti-roll-bar.front", "22 mm"),
                 ("aldine.anti-roll-bar.rear", "16 mm"),
             ),
             camber: (-0.6, -1.0), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-1.1, -0.1), (-1.5, -0.5)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A front-drive car's.
             caster: 3.5, // degrees
             // A front-drive car's: the front's centre far back, so its line from the hub
@@ -147,18 +147,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "aldine.knuckle.front"),
-            FrontSprings: (mount: "aldine.spring"),
-            FrontDampers: (mount: "aldine.damper"),
+            FrontSprings: (mount: "aldine.spring.front"),
+            FrontDampers: (mount: "aldine.damper.front"),
             RearKnuckles: (mount: "aldine.knuckle.rear"),
-            RearSprings: (mount: "aldine.spring"),
-            RearDampers: (mount: "aldine.damper"),
+            RearSprings: (mount: "aldine.spring.rear"),
+            RearDampers: (mount: "aldine.damper.rear"),
             MasterCylinder: (mount: "aldine.master-cylinder"), BrakeBooster: (mount: "aldine.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "aldine.brake-ducts.front"),
             RearBrakeDucts: (mount: "aldine.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "aldine.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "aldine.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "aldine.top-mounts"),
+            Bushings: (mount: "aldine.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "aldine.front-subframe"),
             RearSubframe: (mount: "aldine.rear-subframe"),

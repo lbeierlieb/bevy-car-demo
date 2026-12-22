@@ -16,6 +16,7 @@ use crate::physics::engine::EngineBuild;
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
+use crate::physics::springs;
 use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner, Valving};
 use crate::physics::tire::TireParams;
 
@@ -250,6 +251,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 // A rear transaxle's front differential, at the front axle.
                 Kind::Differential => 0.0,
                 Kind::AntiRollBar => axle(1),
+                Kind::TopMounts => 0.0,
                 Kind::Flares => made.wheelbase,
                 Kind::MasterCylinder | Kind::Booster | Kind::BrakeValve => made.brakes_at[0],
                 Kind::BrakeDucts => axle(1),
@@ -463,8 +465,6 @@ impl CarSetup {
             + fuel_mass * (rear_z - tank_at.z)
             + DRIVER_MASS * (rear_z - driver_at.z))
             / (laden * chassis.wheelbase);
-        let kit = build.suspension();
-        let (ride, damping) = (kit.ride, kit.damping);
         let share = |i: usize| {
             if i == 0 {
                 front_share
@@ -529,7 +529,6 @@ impl CarSetup {
                 geometry.side_swing = if i == 0 { 1.0 / arm } else { -1.0 / arm };
                 geometry.side_centre = geometry.wheel_center.y - radius + arm * maths::tan(angle);
             }
-            geometry.ride = -build.ride_height[i] / 1000.0;
             geometry.toe_gain = chassis.bump_toe[i].to_radians();
             // The bushings' give, per newton (the chassis' per kN), as the fitted ones make it.
             let give = crate::items::bushing_give(catalogue, &car);
@@ -548,12 +547,13 @@ impl CarSetup {
                 None => 0.0,
             };
             let mut axle = AxleSetup {
-                lowered: -build.ride_height[i] / 1000.0,
                 geometry,
+                stands: 0.0,
                 spring_rate: 0.0,
+                rest_length: 0.0,
                 damping: 0.0,
                 valving: Valving::LINEAR,
-                bumper: kit.bumper,
+                bumper: 0.0,
                 roll_bar,
                 unsprung_mass,
                 wheel_inertia: catalogue.wheel_inertia(wheel) + HUB_INERTIA * hubs[i],
@@ -564,30 +564,26 @@ impl CarSetup {
                 contact: true,
                 braked: true,
             };
-            axle.tune(
-                chassis.ride[i] * ride,
-                chassis.damping * damping,
-                laden * share / 2.0,
-            );
-            // The dampers' valving (the axle's first damper's kit, else the springs'), at
-            // their clicks if they're adjustable.
-            let dampers = (corners[2 * i..2 * i + 2].iter()).find_map(|corner| {
-                match corner.damper.map(|damper| &damper.def(catalogue).does) {
-                    Some(Does::Damper(kit)) => catalogue.suspensions.get(*kit),
-                    _ => None,
-                }
-            });
-            let valved = dampers.unwrap_or(kit);
-            let [bump, rebound] = build.dampers[i].unwrap_or([0.0; 2]);
-            axle.valving = Valving {
-                rebound: valved.rebound,
-                knee: valved.knee,
-                past_knee: valved.past_knee,
-                bump_click: maths::powf(DAMPER_CLICK, bump),
-                rebound_click: maths::powf(DAMPER_CLICK, rebound),
-            };
-            // The bump rubber sits on the damper's shaft: its kit's.
-            axle.bumper = valved.bumper;
+            // The springs and dampers as they're made, and so how high they have the car stand.
+            if let Some(on) = crate::items::springing(catalogue, &car, i) {
+                let eyes = base.spring_top.y - base.lower_pivot.y;
+                let perch = build.perches[i].unwrap_or(0.0);
+                axle.spring_rate = on.size.rate;
+                axle.rest_length =
+                    springs::rest_length(&on.spring, &on.size, &on.damper, perch, eyes);
+                axle.damping = on.damping;
+                let [bump, rebound] = build.dampers[i].unwrap_or([0.0; 2]);
+                axle.valving = Valving {
+                    rebound: on.damper.rebound,
+                    knee: on.damper.knee,
+                    past_knee: on.damper.past_knee,
+                    bump_click: maths::powf(DAMPER_CLICK, bump),
+                    rebound_click: maths::powf(DAMPER_CLICK, rebound),
+                };
+                // The bump rubber sits on the damper's shaft.
+                axle.bumper = on.damper.bumper / 1000.0;
+                axle.stand(laden * share / 2.0);
+            }
             axle
         };
         let axles = [axle(0), axle(1)];
@@ -3163,15 +3159,19 @@ pub mod tests_with_parts {
 
     #[test]
     fn lowered_springs_lower_the_body() {
+        // (On coilovers, whose perches turned down 40 mm at the wheel, about 28 at the springs,
+        // take the car from its design height to where they're delivered.)
         let track = |height: f32| {
-            changed_in(
+            let setup = changed_in(
                 &crate::catalogue::with_every_variant(),
-                |_, _| {},
-                |build| {
-                    build.set_suspension(crate::catalogue::kit("track"));
-                    build.ride_height = [height; 2];
-                },
-            )
+                crate::catalogue::on_track_springs,
+                |build| build.perches = [Some((height + 40.0) * 0.67); 2],
+            );
+            for axle in [&setup.front, &setup.rear] {
+                let stands = -1000.0 * axle.stands;
+                assert!((stands - height).abs() < 2.0, "{stands} for {height}");
+            }
+            setup
         };
         let (design, low) = (settled(track(0.0), 3.0), settled(track(-40.0), 3.0));
         for (a, b) in design.corners.iter().zip(&low.corners) {

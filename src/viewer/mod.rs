@@ -210,7 +210,7 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::Knuckle
         | Kind::Hub
         | Kind::Bushings
-        | Kind::Plates
+        | Kind::TopMounts
         | Kind::FrontSubframe
         | Kind::RearSubframe => (1, "Wheels, brakes, suspension"),
         Kind::Gearbox
@@ -297,7 +297,7 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Horn => "Horns",
         Kind::Deadening => "Sound deadening",
         Kind::Bushings => "Suspension bushings",
-        Kind::Plates => "Camber and caster plates",
+        Kind::TopMounts => "Top mounts, camber plates",
         Kind::Cluster => "Instrument clusters",
     };
     name.into()

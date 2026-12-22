@@ -8,7 +8,7 @@ Chassis(
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was). To the bit
     // (`factory_bodies_weigh_what_the_shells_did`).
-    mass: 548.19995, // kg
+    mass: 546.59995, // kg
     data: (
         class: "Hatchback",
         about: "A light three-door hatch from the early nineties: low nose, long glass, a
@@ -46,16 +46,16 @@ Chassis(
             pressure: (2.45, 2.1), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.5, 1.7), // Hz
-            damping: 0.32,
             bars: (
                 ("vireo.anti-roll-bar.front", "20 mm"),
                 ("vireo.anti-roll-bar.rear", "16 mm"),
             ),
             camber: (-1.0, -1.0), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-2.8, -0.5), (-2.8, -0.5)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A front-drive car's.
             caster: 3.5, // degrees
             // A front-drive car's: the front's centre far back, so its line from the hub
@@ -148,18 +148,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "vireo.knuckle.front"),
-            FrontSprings: (mount: "vireo.spring"),
-            FrontDampers: (mount: "vireo.damper"),
+            FrontSprings: (mount: "vireo.spring.front"),
+            FrontDampers: (mount: "vireo.damper.front"),
             RearKnuckles: (mount: "vireo.knuckle.rear"),
-            RearSprings: (mount: "vireo.spring"),
-            RearDampers: (mount: "vireo.damper"),
+            RearSprings: (mount: "vireo.spring.rear"),
+            RearDampers: (mount: "vireo.damper.rear"),
             MasterCylinder: (mount: "vireo.master-cylinder"), BrakeBooster: (mount: "vireo.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "vireo.brake-ducts.front"),
             RearBrakeDucts: (mount: "vireo.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "vireo.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "vireo.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "vireo.top-mounts"),
+            Bushings: (mount: "vireo.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "vireo.front-subframe"),
             RearSubframe: (mount: "vireo.rear-subframe"),

@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	harlow	oxide-red	0
 part	1	Front bumper	harlow.front-bumper	oxide-red	0
@@ -15,7 +15,7 @@ part	1	Rear bumper	harlow.rear-bumper	oxide-red	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
 part	1	Rear bench	rear-bench.stock	-	0
-part	1	Steering knuckle, front left	harlow.knuckle.front	-	0
+part	1	Steering knuckle, front left	harlow.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	harlow.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	harlow.rim.sport	-	19×9.0 ET45 5×114.3
@@ -23,9 +23,9 @@ part	4	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	3	Brake disc	harlow.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	harlow.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	harlow.brake.front-vented-large.pads	-	0
-part	1	Spring, front left	harlow.spring.sport	-	0	Ride height=-25
-part	1	Damper, front left	harlow.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Steering knuckle, front right	harlow.knuckle.front	-	0
+part	1	Spring, front left	harlow.spring.front-sport	-	5.0 Automatic
+part	1	Damper, front left	harlow.damper.front-sport	-	5.0 Automatic
+part	1	Steering knuckle, front right	harlow.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	harlow.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	harlow.rim.sport	-	19×9.0 ET45 5×114.3
@@ -33,9 +33,9 @@ part	4	Tire	tire.sport	-	255/40 R19	Pressure=2.4
 part	3	Brake disc	harlow.brake.front-vented-large.disc	-	0
 part	2	Brake caliper	harlow.brake.front-vented-large.caliper	-	0
 part	3	Brake pads	harlow.brake.front-vented-large.pads	-	0
-part	1	Spring, front right	harlow.spring.sport	-	0	Ride height=-25
-part	1	Damper, front right	harlow.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Hub carrier, rear left	harlow.knuckle.rear	-	0
+part	1	Spring, front right	harlow.spring.front-sport	-	5.0 Automatic
+part	1	Damper, front right	harlow.damper.front-sport	-	5.0 Automatic
+part	1	Hub carrier, rear left	harlow.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	harlow.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	harlow.rim.sport	-	19×9.5 ET45 5×114.3
@@ -43,9 +43,9 @@ part	4	Tire	tire.sport	-	275/40 R19	Pressure=2.2
 part	3	Brake disc	harlow.brake.rear-vented.disc	-	0
 part	2	Brake caliper	harlow.brake.rear-vented.caliper	-	0
 part	3	Brake pads	harlow.brake.rear-vented.pads	-	0
-part	1	Spring, rear left	harlow.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear left	harlow.damper.sport	-	0	Camber=-1.8	Toe=0.25
-part	1	Hub carrier, rear right	harlow.knuckle.rear	-	0
+part	1	Spring, rear left	harlow.spring.rear-sport	-	5.0 Automatic
+part	1	Damper, rear left	harlow.damper.rear-sport	-	5.0 Automatic
+part	1	Hub carrier, rear right	harlow.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	harlow.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	harlow.rim.sport	-	19×9.5 ET45 5×114.3
@@ -53,8 +53,8 @@ part	4	Tire	tire.sport	-	275/40 R19	Pressure=2.2
 part	3	Brake disc	harlow.brake.rear-vented.disc	-	0
 part	2	Brake caliper	harlow.brake.rear-vented.caliper	-	0
 part	3	Brake pads	harlow.brake.rear-vented.pads	-	0
-part	1	Spring, rear right	harlow.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear right	harlow.damper.sport	-	0	Camber=-1.8	Toe=0.25
+part	1	Spring, rear right	harlow.spring.rear-sport	-	5.0 Automatic
+part	1	Damper, rear right	harlow.damper.rear-sport	-	5.0 Automatic
 part	1	Front anti-roll bar	harlow.anti-roll-bar.front	-	28 mm
 part	1	Rear anti-roll bar	harlow.anti-roll-bar.rear	-	20 mm
 part	1	Gearbox	gearbox.10-speed-automatic-inline-h-d-pattern	-	0
@@ -95,7 +95,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.h50	-	0
 part	1	Horn	horn.low-dual	-	0
 part	1	Sound deadening	harlow.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	harlow.bushings	-	0
+part	1	Front top mounts	harlow.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.340-9000-7500	-	0
 part	1	Brake master cylinder	harlow.brake.master-cylinder	-	0
 part	1	Brake booster	harlow.brake.booster	-	0

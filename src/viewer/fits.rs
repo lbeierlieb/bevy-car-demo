@@ -246,7 +246,7 @@ pub fn trim_with(catalogue: &Catalogue, engine: usize) -> Option<usize> {
 }
 
 /// What `after` has in the way of anything that `before` didn't, as a shop says it.
-fn hits(catalogue: &Catalogue, before: &Item, after: &Item) -> Option<String> {
+fn hits(catalogue: &Shared, before: &Item, after: &Item) -> Option<String> {
     let had = fit::check(catalogue, before);
     fit::line(&fit::new_hits(&had, &fit::check(catalogue, after)))
 }

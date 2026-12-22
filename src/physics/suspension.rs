@@ -539,17 +539,19 @@ pub fn bump_stop(travel: f32, bumper: f32) -> f32 {
 /// Suspension and wheel parameters shared by the corners of one axle.
 #[derive(Clone, Copy, Debug)]
 pub struct AxleSetup {
-    /// How far below the design ride height the springs' perches have the body (m).
-    pub lowered: f32,
     pub geometry: ArmGeometry,
+    /// How far under the design ride height the body stands on its springs (m; `stand`).
+    pub stands: f32,
     /// Coilover spring rate (N/m) and damping (N·s/m), measured along the coilover: the
     /// damper's mean of its bump and rebound rates below the knee (`Valving`).
     pub spring_rate: f32,
+    /// How long the coilover is with nothing on the spring (m; `springs::rest_length`).
+    pub rest_length: f32,
     pub damping: f32,
     /// How the damper's force goes with its shaft's speed about `damping`.
     pub valving: Valving,
     /// The bump rubber's length (m of wheel travel from where it touches to the hard stop
-    /// at `TRAVEL_LIMIT`; the damper's kit's, `Suspension::bumper`), see `bump_stop`.
+    /// at `TRAVEL_LIMIT`; the damper's, `springs::Damper::bumper`), see `bump_stop`.
     pub bumper: f32,
     /// The anti-roll bar's rate at the wheels (N/m): the force on each wheel per metre one
     /// wheel has moved up relative to the other. 0 without a bar.
@@ -853,6 +855,7 @@ impl ArmGeometry {
 impl AxleSetup {
     /// Sets the spring and damper for a ride `frequency` (Hz) and damping ratio of
     /// `corner_mass` of sprung mass on the wheel, through the linkage's motion ratio.
+    #[cfg(test)]
     pub fn tune(&mut self, frequency: f32, damping_ratio: f32, corner_mass: f32) {
         let d = Derivatives::at(self, self.geometry.design_angle(), 0.0, 1.0, 0.0);
         // Spring travel per wheel travel.
@@ -869,21 +872,84 @@ impl AxleSetup {
         self.spring_rate * maths::powi(d.length / d.contact.y, 2)
     }
 
-    /// Coilover free length that holds the design ride height (less `lowered`) under
-    /// `corner_mass` of sprung mass: the spring's generalised force balances the tire load
-    /// at that angle.
-    pub fn spring_rest_length(&self, corner_mass: f32) -> f32 {
-        let mut theta = self.geometry.design_angle();
-        let mut d = Derivatives::at(self, theta, 0.0, 1.0, 0.0);
-        if self.lowered != 0.0 {
-            // Lowered, the wheel sits that much higher against the body.
-            theta += self.lowered / d.center.y;
-            d = Derivatives::at(self, theta, 0.0, 1.0, 0.0);
+    /// The coilover's `rest_length` that has the body stand `lower` (m) under the design ride
+    /// height with `corner_mass` of sprung mass on the wheel: the spring's generalised force (and
+    /// the bump rubber's, that low) balances the tire load at that angle.
+    pub fn rest_for(&self, lower: f32, corner_mass: f32) -> f32 {
+        self.held(lower, self.standing_load(corner_mass))
+    }
+
+    /// What the ground pushes a wheel up with, standing with `corner_mass` of sprung mass on it (N).
+    fn standing_load(&self, corner_mass: f32) -> f32 {
+        (corner_mass + self.unsprung_mass) * -GRAVITY.y
+    }
+
+    /// How long the spring has to be with nothing on it (`rest_length`) for the wheel to be `up` (m)
+    /// from the design ride height with the ground pushing it with `load` (N).
+    fn held(&self, up: f32, load: f32) -> f32 {
+        // (Over a wide step: the poses' angles are too coarse for a fine one, `Vec2::angle_to`.)
+        const WIDE: f32 = 0.03;
+        let g = &self.geometry;
+        let r = self.tire.radius;
+        let pose = |theta: f32| g.pose(theta, 0.0, 1.0, 0.0);
+        let design = g.design_angle();
+        let rise = |theta: f32| {
+            let (plus, minus) = (pose(theta + WIDE), pose(theta - WIDE));
+            let per = |a: f32, b: f32| (a - b) / (2.0 * WIDE);
+            [
+                per(plus.wheel_center.y, minus.wheel_center.y),
+                per(plus.contact_point(r).y, minus.contact_point(r).y),
+                per(plus.spring_length(), minus.spring_length()),
+            ]
+        };
+        let theta = design + up / rise(design)[0];
+        let [center, contact, length] = rise(theta);
+        let push = load * contact + self.unsprung_mass * GRAVITY.y * center;
+        let stop = bump_stop(up, self.bumper) * center;
+        pose(theta).spring_length() - (push - stop) / length / self.spring_rate
+    }
+
+    /// Sets how the body stands on the springs with `corner_mass` of sprung mass on the wheel:
+    /// `stands` (to a tenth of a millimetre), and the height the linkage's side view and bump steer
+    /// count from (`ArmGeometry::ride`), in steps of half a centimetre: the one there where the
+    /// corner's own step (`Derivatives`, coarser) balances best.
+    pub fn stand(&mut self, corner_mass: f32) {
+        const STEPS: f32 = 200.0;
+        let load = self.standing_load(corner_mass);
+        let up = self.travel_under(load);
+        // (Never a nothing with a sign.)
+        self.stands = (up * 1e4).round() / 1e4 + 0.0;
+        let off = |step: f32| {
+            let mut theta = self.geometry.design_angle();
+            let mut d = Derivatives::at(self, theta, 0.0, 1.0, 0.0);
+            let up = step / STEPS;
+            if up != 0.0 {
+                theta += up / d.center.y;
+                d = Derivatives::at(self, theta, 0.0, 1.0, 0.0);
+            }
+            let push = load * d.contact.y + self.unsprung_mass * GRAVITY.y * d.center.y;
+            let preload = -(push - bump_stop(up, self.bumper) * d.center.y) / d.length;
+            (d.pose.spring_length() + preload / self.spring_rate - self.rest_length).abs()
+        };
+        let near = (up * STEPS).round();
+        let steps = [0.0, -1.0, 1.0, -2.0, 2.0].map(|by| near + by);
+        let best = steps.into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b)));
+        self.geometry.ride = best.unwrap_or(near) / STEPS + 0.0;
+    }
+
+    /// How far up from the design ride height the wheel is with the ground pushing it with `load`
+    /// (N), at rest: between the stops.
+    pub fn travel_under(&self, load: f32) -> f32 {
+        // (The further up, the shorter the spring that holds it there.)
+        let (mut low, mut high) = (-TRAVEL_LIMIT, TRAVEL_LIMIT);
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            match self.held(middle, load) > self.rest_length {
+                true => low = middle,
+                false => high = middle,
+            }
         }
-        let load = (corner_mass + self.unsprung_mass) * -GRAVITY.y;
-        let q_tire = load * d.contact.y + self.unsprung_mass * GRAVITY.y * d.center.y;
-        let preload = -q_tire / d.length;
-        d.pose.spring_length() + preload / self.spring_rate
+        (low + high) / 2.0
     }
 }
 
@@ -1504,9 +1570,10 @@ mod tests {
 
     fn axle() -> AxleSetup {
         AxleSetup {
-            lowered: 0.0,
             geometry: ArmGeometry::default(),
+            stands: 0.0,
             spring_rate: 80_000.0,
+            rest_length: 0.5,
             damping: 5_000.0,
             valving: Valving::LINEAR,
             bumper: 0.05,
@@ -1638,13 +1705,12 @@ mod tests {
 
     /// The bump rubber: nothing until it touches its length short of the hard stop, then
     /// gently, then steeply (its rate rising all the way), solid at the hard stop with
-    /// the hard stop's rate on top past it; a shorter rubber (the lowered kits') is the
+    /// the hard stop's rate on top past it; a shorter rubber (the lowered cars') is the
     /// stiffer. Down, nothing until the droop stop.
     #[test]
     fn bump_rubbers_are_progressive_with_a_gap() {
-        let kits = crate::catalogue::builtin().suspensions.clone();
-        let [stock, sport, track] =
-            ["stock", "sport", "track"].map(|id| kits[crate::catalogue::kit(id)].bumper);
+        let [stock, sport, track] = ["harlow.2-3t", "harlow.5-0", "harlow.5-0-drift"]
+            .map(|trim| crate::car::CarSetup::named(trim).front.bumper);
         assert!(stock > sport && sport > track, "{stock} {sport} {track}");
         for bumper in [stock, sport, track] {
             let touch = TRAVEL_LIMIT - bumper;
@@ -1859,7 +1925,7 @@ mod tests {
     fn preload_compresses_spring() {
         let a = axle();
         let pose = a.geometry.pose(a.geometry.design_angle(), 0.0, 1.0, 0.0);
-        assert!(a.spring_rest_length(300.0) > pose.spring_length());
+        assert!(a.rest_for(0.0, 300.0) > pose.spring_length());
     }
 
     /// A live axle (at the Corwin's track and wheels): both wheels on one beam. Up and down

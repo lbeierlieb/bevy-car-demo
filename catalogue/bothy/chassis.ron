@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.3, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 894.2, // kg
+    mass: 892.6, // kg
     data: (
         class: "Tall wagon",
         about: "A tall, square box on wheels from the early two-thousands: upright glass,
@@ -43,16 +43,16 @@ Chassis(
             pressure: (2.65, 2.1), // bar, cold
         ),
 
-        // Front and rear; the figures are with the suspension kit `kit`.
+        // Front and rear. (What the springs and dampers do is theirs to say.)
         suspension: (
-            kit: "stock",
-            ride: (1.35, 1.55), // Hz
-            damping: 0.32,
             bars: (
                 ("bothy.anti-roll-bar.front", "24 mm"),
                 ("bothy.anti-roll-bar.rear", "16 mm"),
             ),
             camber: (-0.5, -0.8), // degrees
+            // What its arms' own adjusters can set, least and most, front and rear.
+            cambers: ((-1.0, 0.0), (-1.3, -0.3)), // degrees
+            toes: ((-1.0, 1.0), (-1.0, 1.0)), // degrees
             // A front-drive car's: little, the drive shafts' pull is in the wheel already.
             caster: 3.0, // degrees
             // The front as a front-drive car's; the trailing arms at the rear have their
@@ -148,18 +148,19 @@ Chassis(
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "bothy.knuckle.front"),
-            FrontSprings: (mount: "bothy.spring"),
-            FrontDampers: (mount: "bothy.damper"),
+            FrontSprings: (mount: "bothy.spring.front"),
+            FrontDampers: (mount: "bothy.damper.front"),
             RearKnuckles: (mount: "bothy.knuckle.rear"),
-            RearSprings: (mount: "bothy.spring"),
-            RearDampers: (mount: "bothy.damper"),
+            RearSprings: (mount: "bothy.spring.rear"),
+            RearDampers: (mount: "bothy.damper.rear"),
             MasterCylinder: (mount: "bothy.master-cylinder"), BrakeBooster: (mount: "bothy.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "bothy.brake-ducts.front"),
             RearBrakeDucts: (mount: "bothy.brake-ducts.rear"),
             FrontAntiRollBar: (mount: "bothy.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "bothy.anti-roll-bar.rear"),
-            CamberPlates: (), Bushings: (),
+            TopMounts: (mount: "bothy.top-mounts"),
+            Bushings: (mount: "bothy.bushings"),
             // The subframes and the drive.
             FrontSubframe: (mount: "bothy.front-subframe"),
             RearSubframe: (mount: "bothy.rear-subframe"),

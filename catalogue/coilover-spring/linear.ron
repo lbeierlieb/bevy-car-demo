@@ -1,0 +1,18 @@
+// Springs for coilovers, no car's own: any damper with a threaded body takes those of its
+// diameter. Only in the sizes the factory cars have them in, for now.
+Spring(
+    maker: "suspension-sport",
+    name: "Coilover spring",
+    packed: (0.3, 0.1, 0.1),
+    mass: 2.0,
+    data: Coil(inner: 60.0, wire: 12.0), // mm
+    // How stiff along it (N/m), and how long with nothing on it (m).
+    variants: [
+        (size: (rate: 64626.004, free: 0.26110153)), // the Harlow 5.0 Drift's, front
+        (size: (rate: 141159.7, free: 0.3162047)), // the Harlow 5.0 Drift's, rear
+        (size: (rate: 84848.09, free: 0.32535311)), // the Skerry 2.0's, front
+        (size: (rate: 86849.625, free: 0.3253531)), // the Skerry 2.0S's, front
+        (size: (rate: 169839.39, free: 0.32185115)), // the Skerry 2.0's, rear
+        (size: (rate: 176023.56, free: 0.3218511)), // the Skerry 2.0S's, rear
+    ],
+)

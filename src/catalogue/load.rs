@@ -180,7 +180,6 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
                 torque: clutch.data.torque,
             })
             .collect(),
-        suspensions: contents.kits.clone(),
         paints: (contents.paints.iter())
             .map(|paint| Paint {
                 id: paint.id.clone(),
@@ -616,15 +615,18 @@ mod tests {
                 ["harlow.knuckle.front-modified", "the Harlow 5.0 Drift has"],
             ),
             (
-                gone("suspension-kits/track.ron"),
-                ["harlow/", "no suspension kit \"track\""],
+                gone("coilover-spring/linear.ron"),
+                ["coilover-spring.linear", "the Harlow 5.0 Drift has"],
             ),
             (
                 gone("vireo/brake/rear-drum/drum.ron"),
                 ["vireo.brake.rear-drum.drum", "the Vireo 1.6 has"],
             ),
             (
-                with("vireo/anti-roll-bar/front.ron", edit("(size: 20),", "")),
+                with(
+                    "vireo/anti-roll-bar/front.ron",
+                    edit("(size: 20),", "(size: 21),"),
+                ),
                 ["vireo/anti-roll-bar/front.ron", "in 20 mm"],
             ),
             (
@@ -822,17 +824,40 @@ mod tests {
                     TRIM,
                     edit("final_drive: 4.25", "final_drive: 4.25, caster: 1.0"),
                 ),
-                [TRIM, "only CamberPlates"],
+                [TRIM, "only camber and caster plates"],
             ),
             (
                 with(
                     "vireo/trim/1-6r.ron",
                     edit(
-                        "RearDampers: \"vireo.damper.sport\"",
-                        "RearDampers: \"vireo.damper.stock\"",
+                        "FrontSprings: (\"vireo.spring.front-sport\", \"1.6R\")",
+                        "FrontSprings: (\"coilover-spring.linear\", \"84.8 N/mm × 325 mm\")",
                     ),
                 ),
-                ["vireo/trim/1-6r.ron", "RearDampers: a car's springs"],
+                ["vireo/trim/1-6r.ron", "needs a damper with a threaded body"],
+            ),
+            (
+                with(
+                    "harlow/trim/5-0-drift.ron",
+                    edit(
+                        "TopMounts: \"harlow.top-mounts.camber-caster\"",
+                        "TopMounts: \"harlow.top-mounts.rubber\"",
+                    ),
+                ),
+                [
+                    "harlow/trim/5-0-drift.ron",
+                    "the front's camber at -6.6 is outside",
+                ],
+            ),
+            (
+                with(
+                    TRIM,
+                    edit("vireo.top-mounts.rubber", "harlow.top-mounts.camber-caster"),
+                ),
+                [
+                    TRIM,
+                    "TopMounts: the harlow.top-mounts.camber-caster goes on harlow.top-mounts",
+                ],
             ),
             (
                 with("vireo/trim/1-6r.ron", |text| {

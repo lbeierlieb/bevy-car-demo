@@ -350,15 +350,15 @@ pub fn work(
 /// the player was told of it last.
 #[derive(Default)]
 pub struct Fitting {
-    /// What the car was built of (`mechanicals::key`), and what hits what in it.
+    /// What the car was built of and set to (`fit::key`), and what hits what in it.
     found: Option<(u64, Vec<Hit>)>,
     told: Fit,
 }
 
 impl Fitting {
     /// What hits what in `car`.
-    fn of(&mut self, catalogue: &Catalogue, car: &Item) -> &[Hit] {
-        let key = crate::mechanicals::key(car);
+    fn of(&mut self, catalogue: &Shared, car: &Item) -> &[Hit] {
+        let key = fit::key(catalogue, car);
         if self.found.as_ref().is_none_or(|(of, _)| *of != key) {
             self.found = Some((key, fit::check(catalogue, car)));
         }
@@ -368,7 +368,7 @@ impl Fitting {
 
 /// Tells `peer` what hits what in their `car`, and in what was just `refused`, unless that's what
 /// they know.
-pub fn tell_fit(peer: &mut Peer, catalogue: &Catalogue, car: &Item, refused: &[Hit]) {
+pub fn tell_fit(peer: &mut Peer, catalogue: &Shared, car: &Item, refused: &[Hit]) {
     let solids = |hits: &[Hit]| hits.iter().map(Hit::collision).collect();
     let fit = Fit {
         hits: solids(peer.fitting.of(catalogue, car)),
@@ -433,9 +433,8 @@ fn try_work(
     let done = bench.finish()?;
     // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change
     // of the catalogue can do that to a car.)
-    // (A setting moves nothing.)
-    let built = crate::mechanicals::key;
-    if built(&done.spec.car) != built(&spec.car) {
+    // (Settings that move the wheels count: `fit::key`.)
+    if fit::key(catalogue, &done.spec.car) != fit::key(catalogue, &spec.car) {
         let before = peer.fitting.of(catalogue, &spec.car);
         let misfits = fit::new_hits(before, &fit::check(catalogue, &done.spec.car));
         if let Some(why) = fit::line(&misfits) {

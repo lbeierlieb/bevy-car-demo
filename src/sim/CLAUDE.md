@@ -84,8 +84,8 @@ bot that floors it in a circle and catches the slide.
   - Cars start on cold tires; tests about other things call `Car::warm_tires`. A car's
     tire state survives an engine swap.
   - `CarBuild` has `camber` and `pressure` per axle (factory: `Chassis::camber`,
-    `Chassis::pressure`, held by `factory_pressures_suit_the_tires`); a suspension kit
-    comes aligned to its extra camber and allows ± its `Suspension::reach`, camber
+    `Chassis::pressure`, held by `factory_pressures_suit_the_tires`), within what the chassis'
+    adjusters allow (`Chassis::cambers`, `toes`), camber
     plates more at the front (`CarBuild::plates`, `camber_range`) and the
     front's caster (`CarBuild::caster`, `caster_range`). Set at alignment shops with
     `toe` and, with a valve, `brake_balance`; not sent to others; applied live by

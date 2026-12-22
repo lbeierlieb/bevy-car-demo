@@ -1,5 +1,5 @@
 # car-sim car
-version 10
+version 11
 fuel 21.5 95
 part	0	-	merrow	dull-navy	0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
@@ -14,7 +14,7 @@ part	1	Boot lid	merrow.hatch	dull-navy	0
 part	1	Rear bumper	merrow.rear-bumper	dull-navy	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Passenger seat	seat.stock	-	0
-part	1	Steering knuckle, front left	merrow.knuckle.front	-	0
+part	1	Steering knuckle, front left	merrow.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	merrow.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	merrow.rim.alloy	-	17×9.5 ET35 6×114.3
@@ -22,9 +22,9 @@ part	4	Tire	tire.sport	-	275/40 R17	Pressure=2.1
 part	3	Brake disc	merrow.brake.front-vented.disc	-	0
 part	2	Brake caliper	merrow.brake.front-vented.caliper	-	0
 part	3	Brake pads	merrow.brake.front-vented.pads	-	0
-part	1	Spring, front left	merrow.spring.sport	-	0	Ride height=-25
-part	1	Damper, front left	merrow.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Steering knuckle, front right	merrow.knuckle.front	-	0
+part	1	Spring, front left	merrow.spring.front-sport	-	R80
+part	1	Damper, front left	merrow.damper.front-sport	-	R80
+part	1	Steering knuckle, front right	merrow.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	merrow.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	merrow.rim.alloy	-	17×9.5 ET35 6×114.3
@@ -32,9 +32,9 @@ part	4	Tire	tire.sport	-	275/40 R17	Pressure=2.1
 part	3	Brake disc	merrow.brake.front-vented.disc	-	0
 part	2	Brake caliper	merrow.brake.front-vented.caliper	-	0
 part	3	Brake pads	merrow.brake.front-vented.pads	-	0
-part	1	Spring, front right	merrow.spring.sport	-	0	Ride height=-25
-part	1	Damper, front right	merrow.damper.sport	-	0	Camber=-1.6	Toe=0
-part	1	Hub carrier, rear left	merrow.knuckle.rear	-	0
+part	1	Spring, front right	merrow.spring.front-sport	-	R80
+part	1	Damper, front right	merrow.damper.front-sport	-	R80
+part	1	Hub carrier, rear left	merrow.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	merrow.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	merrow.rim.alloy	-	17×11.5 ET25 6×114.3
@@ -42,9 +42,9 @@ part	4	Tire	tire.sport	-	335/35 R17	Pressure=1.85
 part	3	Brake disc	merrow.brake.rear-vented.disc	-	0
 part	2	Brake caliper	merrow.brake.rear-vented.caliper	-	0
 part	3	Brake pads	merrow.brake.rear-vented.pads	-	0
-part	1	Spring, rear left	merrow.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear left	merrow.damper.sport	-	0	Camber=-1.8	Toe=0.25
-part	1	Hub carrier, rear right	merrow.knuckle.rear	-	0
+part	1	Spring, rear left	merrow.spring.rear-sport	-	R80
+part	1	Damper, rear left	merrow.damper.rear-sport	-	R80
+part	1	Hub carrier, rear right	merrow.knuckle.rear	-	0	Camber=-1.8	Toe=0.25
 part	2	Hub	merrow.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	merrow.rim.alloy	-	17×11.5 ET25 6×114.3
@@ -52,8 +52,8 @@ part	4	Tire	tire.sport	-	335/35 R17	Pressure=1.85
 part	3	Brake disc	merrow.brake.rear-vented.disc	-	0
 part	2	Brake caliper	merrow.brake.rear-vented.caliper	-	0
 part	3	Brake pads	merrow.brake.rear-vented.pads	-	0
-part	1	Spring, rear right	merrow.spring.sport	-	0	Ride height=-25
-part	1	Damper, rear right	merrow.damper.sport	-	0	Camber=-1.8	Toe=0.25
+part	1	Spring, rear right	merrow.spring.rear-sport	-	R80
+part	1	Damper, rear right	merrow.damper.rear-sport	-	R80
 part	1	Front anti-roll bar	merrow.anti-roll-bar.front	-	28 mm
 part	1	Rear anti-roll bar	merrow.anti-roll-bar.rear	-	20 mm
 part	1	Gearbox	gearbox.6-speed-heavy-duty-inline	-	0
@@ -94,7 +94,8 @@ part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.r80	-	0
 part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	merrow.sound-deadening	-	0
-part	1	Suspension bushings	bushings.rubber	-	0
+part	1	Suspension bushings	merrow.bushings	-	0
+part	1	Front top mounts	merrow.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.300-7000-6000	-	0
 part	1	Brake master cylinder	merrow.brake.master-cylinder	-	0
 part	1	Brake booster	merrow.brake.booster	-	0

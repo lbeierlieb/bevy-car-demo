@@ -1,0 +1,27 @@
+// The tests' springs for the tests' coilovers.
+Spring(
+    maker: "suspension-sport",
+    name: "Track coilover spring",
+    packed: (0.3, 0.1, 0.1),
+    mass: 2.0,
+    data: Coil(inner: 60.0, wire: 12.0),
+    variants: [
+        (name: "aldine front", size: (rate: 127256.67, free: 0.32726084)),
+        (name: "aldine rear", size: (rate: 93385.31, free: 0.31876942)),
+        (name: "bothy front", size: (rate: 141141.45, free: 0.32734742)),
+        (name: "bothy rear", size: (rate: 115617.01, free: 0.2631564)),
+        (name: "corwin front", size: (rate: 80827.55, free: 0.3446564)),
+        (name: "linnet front", size: (rate: 83359.9, free: 0.32119774)),
+        (name: "linnet rear", size: (rate: 90042.33, free: 0.3162761)),
+        (name: "merrow front", size: (rate: 117804.55, free: 0.3213231)),
+        (name: "merrow rear", size: (rate: 144500.61, free: 0.3141791)),
+        (name: "pipit front", size: (rate: 58268.29, free: 0.25289126)),
+        (name: "pipit rear", size: (rate: 89095.516, free: 0.25692083)),
+        (name: "shrike front", size: (rate: 84784.695, free: 0.2331621)),
+        (name: "shrike rear", size: (rate: 222801.94, free: 0.30876153)),
+        (name: "tessel front", size: (rate: 68776.96, free: 0.25164836)),
+        (name: "tessel rear", size: (rate: 104578.35, free: 0.31049108)),
+        (name: "vireo front", size: (rate: 116622.555, free: 0.31854363)),
+        (name: "vireo rear", size: (rate: 116513.07, free: 0.31044506)),
+    ],
+)

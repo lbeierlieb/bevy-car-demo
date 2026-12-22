@@ -12,12 +12,13 @@
 
 use crate::catalogue::Catalogue;
 use crate::chassis::{
-    BRAKE_BALANCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar, TOES,
+    BRAKE_BALANCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar,
 };
 use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
+use crate::physics::springs;
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
@@ -285,9 +286,9 @@ pub enum Kind {
     /// The suspension's bushings, the whole set (the arms' pivots, front and rear): how
     /// much the uprights give under the tires' force (`bushing_give`).
     Bushings,
-    /// Camber and caster plates: the front top mounts, the pair, slotted so the front
-    /// camber goes further than the kit's reach and the caster can be set (its knob).
-    Plates,
+    /// The front's top mounts, the pair, which hold the struts' or the springs' upper ends to the
+    /// body: rubber, or camber and caster plates.
+    TopMounts,
     /// The instrument cluster: the rev counter, the speedometer and the indicator arrows,
     /// in the dashboard's standard slot (any cluster fits any car; see `cluster`).
     Cluster,
@@ -319,14 +320,20 @@ pub enum Does {
     /// Brake ducts, and how much more of the air driving moves past the discs they blow on them (a
     /// share).
     BrakeDucts(f32),
-    /// A spring and a damper from the catalogue's suspension kits (by its place).
-    Spring(usize),
-    Damper(usize),
+    /// A spring, how it's made (how stiff and how long is its size's: `Size::Spring`), and whether
+    /// it's a coilover's, made for no car (`Damper::misfit`).
+    Spring {
+        made: springs::Spring,
+        coilover: bool,
+    },
+    /// A damper (how stiff is its size's: `Size::Damper`).
+    Damper(springs::Damper),
     /// An anti-roll bar of the front (0) or rear (1) axle, in the diameters its variants
-    /// are, and the roll stiffness a 20 mm one gives (`RollBar::rate`).
+    /// are, and the roll stiffness a 20 mm one gives (`RollBar::rate`), and where it runs.
     AntiRollBar {
         axle: usize,
         rate: f32,
+        run: crate::chassis::BarRun,
     },
     /// The catalogue's gearbox (by its place).
     Gearbox(usize),
@@ -419,10 +426,9 @@ pub enum Does {
     /// The suspension's bushings: a factor on all the chassis' compliance (its rubber
     /// ones' 1; stiffer ones less: see `Chassis::compliance_steer`).
     Bushings(f32),
-    /// Camber and caster plates: how much further either way than the suspension kit's
-    /// reach the front camber can be set (degrees; `CarBuild::plates`). Their knob is the
-    /// caster from the chassis' (`CarBuild::caster`, within `chassis::CASTERS`).
-    Plates(f32),
+    /// The front's top mounts: camber and caster plates (`CarBuild::plates`), whose knob is the
+    /// caster from the chassis' (`CarBuild::caster`); none: rubber, which sets nothing.
+    TopMounts(Option<crate::chassis::Plates>),
     /// An instrument cluster: its scales and look.
     Cluster(crate::cluster::Cluster),
 }
@@ -591,6 +597,37 @@ impl CornerParts<'_> {
         })
     }
 
+    /// The spring there, as it's made and its size.
+    pub fn spring_of(&self, catalogue: &Catalogue) -> Option<(springs::Spring, springs::Sprung)> {
+        match (
+            &self.spring?.def(catalogue).does,
+            self.spring?.size(catalogue)?,
+        ) {
+            (&Does::Spring { made, .. }, Size::Spring(size)) => Some((made, size)),
+            _ => None,
+        }
+    }
+
+    /// The damper there, and how stiff it is (N·s/m: `AxleSetup::damping`).
+    pub fn damper_of(&self, catalogue: &Catalogue) -> Option<(springs::Damper, f32)> {
+        match (
+            &self.damper?.def(catalogue).does,
+            self.damper?.size(catalogue)?,
+        ) {
+            (&Does::Damper(made), Size::Damper(damping)) => Some((made, damping)),
+            _ => None,
+        }
+    }
+
+    /// Why the spring doesn't go on the damper there, if it doesn't.
+    pub fn spring_misfit(&self, catalogue: &Catalogue) -> Option<String> {
+        let Does::Spring { made, coilover } = &self.spring?.def(catalogue).does else {
+            return None;
+        };
+        let (damper, _) = self.damper_of(catalogue)?;
+        damper.misfit(made, *coilover)
+    }
+
     /// How far the wheel's middle stands out of the knuckle's bearing (m; `wheels::out`), with
     /// a hub and a rim.
     pub fn out(&self, catalogue: &Catalogue) -> Option<f32> {
@@ -641,6 +678,76 @@ pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts
         corner.pads = (corner.caliper).and_then(|on| on.fitted(catalogue, Kind::Pads).next());
     }
     corners
+}
+
+/// The spring and the damper `car` has at `axle` (0 front), each the first of its corners' that has
+/// one (the left one's, as the simulation goes), and the damper's perch (mm up); on an axle without
+/// any the ones its chassis leaves the factory with stand in.
+pub fn springing(catalogue: &Catalogue, car: &Item, axle: usize) -> Option<Springing> {
+    let corners = corner_parts(catalogue, car);
+    let factory = match car.def(catalogue).does {
+        Does::Chassis(c) => factory_car(catalogue, c).map(|car| corner_parts(catalogue, car)),
+        _ => None,
+    };
+    let own = &corners[2 * axle..2 * axle + 2];
+    let pair = || {
+        own.iter()
+            .chain((factory.iter()).map(|factory| &factory[2 * axle]))
+    };
+    let (spring, size) = pair().find_map(|corner| corner.spring_of(catalogue))?;
+    let (damper, damping) = pair().find_map(|corner| corner.damper_of(catalogue))?;
+    Some(Springing {
+        spring,
+        size,
+        damper,
+        damping,
+    })
+}
+
+/// What an axle rides on (`springing`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Springing {
+    pub spring: springs::Spring,
+    pub size: springs::Sprung,
+    pub damper: springs::Damper,
+    /// N·s/m.
+    pub damping: f32,
+}
+
+/// The camber (degrees) `car`'s `axle` leaves the factory with on the dampers it has: the trim's of
+/// its chassis with the same, else the base one's.
+pub fn factory_camber(catalogue: &Catalogue, car: &Item, axle: usize) -> Option<f32> {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return None;
+    };
+    let on = |car: &Item| {
+        let corner = corner_parts(catalogue, car)[2 * axle];
+        let damper = corner.damper.map(|damper| (damper.def, damper.variant));
+        (
+            damper,
+            corner
+                .knuckle
+                .and_then(|knuckle| knuckle.knobs.first().copied()),
+        )
+    };
+    let (damper, _) = on(car);
+    let trims = trims_of(catalogue, c);
+    let alike = trims
+        .iter()
+        .find(|trim| damper.is_some() && on(&trim.car).0 == damper);
+    on(&alike.copied().or(base_trim(catalogue, c))?.car).1
+}
+
+/// Whether some damper that goes into the slot `dampers` (a corner's on the shell) takes the spring
+/// `def`: a coilover spring is for the cars that have coilovers made for them.
+pub fn spring_for(catalogue: &Catalogue, dampers: &SlotDef, def: &PartDef) -> bool {
+    let Does::Spring { made, coilover } = &def.does else {
+        return true;
+    };
+    catalogue.defs.iter().any(|damper| match &damper.does {
+        Does::Damper(on) => dampers.takes(damper) && on.misfit(made, *coilover).is_none(),
+        _ => false,
+    })
 }
 
 /// Which of a car's corners (`CORNERS`) the slot at `path` in `car` (a car's tree) is at, if it's
@@ -977,6 +1084,11 @@ pub enum Size {
     Rim(Rim),
     /// An anti-roll bar's diameter (mm).
     Bar(u8),
+    /// A spring's rate and length.
+    Spring(springs::Sprung),
+    /// A damper's rate (N·s/m: the mean of its bump and rebound at a road's speeds,
+    /// `suspension::Valving`).
+    Damper(f32),
 }
 
 impl Size {
@@ -986,6 +1098,8 @@ impl Size {
             Size::Tire(size) => size.label(),
             Size::Rim(size) => size.fitment(),
             Size::Bar(diameter) => format!("{diameter} mm"),
+            Size::Spring(size) => size.label(),
+            Size::Damper(damping) => format!("{damping:.0} N·s/m"),
         }
     }
 }
@@ -1149,6 +1263,22 @@ impl Item {
         &catalogue.defs[self.def]
     }
 
+    /// What its knob `name` is set to, if it has one.
+    pub fn knob(&self, catalogue: &Catalogue, name: &str) -> Option<f32> {
+        let at = (self.def(catalogue).knobs.iter()).position(|knob| knob.name == name)?;
+        self.knobs.get(at).copied()
+    }
+
+    /// Sets its knob `name`, if it has one (within its range).
+    fn set_knob(&mut self, catalogue: &Catalogue, name: &str, value: f32) {
+        let knobs = &self.def(catalogue).knobs;
+        if let Some(at) = knobs.iter().position(|knob| knob.name == name)
+            && let Some(knob) = self.knobs.get_mut(at)
+        {
+            *knob = value.clamp(knobs[at].low, knobs[at].high);
+        }
+    }
+
     /// What it weighs on its own (kg).
     pub fn mass(&self, catalogue: &Catalogue) -> f32 {
         self.def(catalogue).mass_of(self.variant)
@@ -1171,9 +1301,11 @@ impl Item {
     /// The bar it is, if it's an anti-roll bar.
     pub fn roll_bar(&self, catalogue: &Catalogue) -> Option<RollBar> {
         match (self.size(catalogue)?, &self.def(catalogue).does) {
-            (Size::Bar(diameter), &Does::AntiRollBar { rate, .. }) => {
-                Some(RollBar { diameter, rate })
-            }
+            (Size::Bar(diameter), &Does::AntiRollBar { rate, run, .. }) => Some(RollBar {
+                diameter,
+                rate,
+                run,
+            }),
             _ => None,
         }
     }
@@ -1251,7 +1383,7 @@ impl Item {
         let made = &catalogue.chassis[chassis];
         let mut build = CarBuild::factory_in(catalogue, chassis);
         build.paint = self.paint.unwrap_or(made.paint);
-        // Each axle's wheels, alignment, ride height and bar are its first corner's that
+        // Each axle's wheels, alignment, dampers' settings and bar are its first corner's that
         // has the part (the left one, as a whole car has them); an axle with none keeps
         // the factory's figures (what isn't there counts for nothing: `CarSetup`).
         let corners = corner_parts(catalogue, self);
@@ -1280,36 +1412,24 @@ impl Item {
                 build.pressure[axle] = tire.knobs[0];
                 break;
             }
+            if let Some(knuckle) = pair.iter().find_map(|corner| corner.knuckle) {
+                (build.camber[axle], build.toe[axle]) = (knuckle.knobs[0], knuckle.knobs[1]);
+            }
+            // A coilover's perch, and an adjustable damper's clicks, bump and rebound (whole ones).
             if let Some(damper) = pair.iter().find_map(|corner| corner.damper) {
-                build.camber[axle] = damper.knobs[0];
-                build.toe[axle] = damper.knobs[1];
-                // An adjustable damper's clicks, bump and rebound (whole clicks).
-                build.dampers[axle] = match damper.knobs[..] {
-                    [_, _, bump, rebound, ..] => Some([bump.round(), rebound.round()]),
-                    _ => None,
-                };
+                let knob = |name: &str| damper.knob(catalogue, name);
+                build.perches[axle] = knob(PERCH);
+                build.dampers[axle] = (knob(BUMP).zip(knob(REBOUND)))
+                    .map(|(bump, rebound)| [bump.round(), rebound.round()]);
             }
             if let Some(bar) = bar_of(catalogue, self, axle) {
                 build.bars[axle] = (bar.roll_bar(catalogue)).ok_or(Unfit("no such bar".into()))?;
-            }
-            if let Some(spring) = pair.iter().find_map(|corner| corner.spring) {
-                build.ride_height[axle] = spring.knobs.first().copied().unwrap_or(0.0);
             }
         }
         if let Some(wing) = self.find(catalogue, Kind::Body(Panel::RearSpoiler))
             && let Does::Body(Aero { wing: true, .. }) = wing.def(catalogue).does
         {
             build.wing = wing.knobs.first().copied().unwrap_or(0.0);
-        }
-        // The suspension kit: the first spring's, else the first damper's.
-        let kit = (corners.iter())
-            .find_map(|corner| corner.spring)
-            .or_else(|| corners.iter().find_map(|corner| corner.damper));
-        if let Some(kit) = kit {
-            match kit.def(catalogue).does {
-                Does::Spring(kit) | Does::Damper(kit) => build.suspension = kit,
-                _ => return Err(Unfit("not a spring or a damper".into())),
-            }
         }
         if let Some(problem) = knuckle_misfit(catalogue, self) {
             return Err(Unfit(problem));
@@ -1325,12 +1445,12 @@ impl Item {
         if let Some(valve) = self.fitted(catalogue, Kind::BrakeValve).next() {
             build.brake_balance = Some(valve.knobs.first().copied().unwrap_or(0.0));
         }
-        // Camber and caster plates on the shell: the front's camber further, its caster
+        // Camber and caster plates for top mounts: the front's camber further, its caster
         // their knob.
-        if let Some(plates) = self.fitted(catalogue, Kind::Plates).next()
-            && let Does::Plates(camber) = plates.def(catalogue).does
+        if let Some(plates) = self.fitted(catalogue, Kind::TopMounts).next()
+            && let Does::TopMounts(Some(made)) = plates.def(catalogue).does
         {
-            build.plates = Some(camber);
+            build.plates = Some(made);
             build.caster = plates.knobs.first().copied().unwrap_or(0.0);
         }
         build.deadening = match self
@@ -2385,12 +2505,10 @@ impl Settle<'_> {
             Kind::Wheel => Does::Wheel,
             Kind::Rim => Does::Rim(build.wheels[self.wheel()].design),
             Kind::Tire => Does::Tire(build.wheels[self.wheel()].compound),
-            Kind::Spring => Does::Spring(build.suspension),
-            Kind::Damper => Does::Damper(build.suspension),
             Kind::AntiRollBar => {
                 let axle = n.min(1);
-                let rate = build.bars[axle].rate;
-                Does::AntiRollBar { axle, rate }
+                let RollBar { rate, run, .. } = build.bars[axle];
+                Does::AntiRollBar { axle, rate, run }
             }
             Kind::Clutch => Does::Clutch(build.clutch),
             Kind::Ecu => Does::Ecu(parts.ecu),
@@ -2444,12 +2562,24 @@ impl Settle<'_> {
                     *pressure = build.pressure[wheel];
                 }
             }
-            Kind::Spring => set_knob(catalogue, item, build.ride_height[axle]),
-            Kind::Damper => {
-                if let [camber, toe, rest @ ..] = &mut item.knobs[..] {
+            Kind::Knuckle => {
+                if let [camber, toe, ..] = &mut item.knobs[..] {
                     (*camber, *toe) = (build.camber[axle], build.toe[axle]);
-                    if let ([bump, rebound, ..], Some(clicks)) = (rest, build.dampers[axle]) {
-                        [*bump, *rebound] = clicks;
+                }
+            }
+            Kind::Damper => {
+                let [bump, rebound] = match build.dampers[axle] {
+                    Some([bump, rebound]) => [Some(bump), Some(rebound)],
+                    None => [None; 2],
+                };
+                let set = [
+                    (PERCH, build.perches[axle]),
+                    (BUMP, bump),
+                    (REBOUND, rebound),
+                ];
+                for (name, value) in set {
+                    if let Some(value) = value {
+                        item.set_knob(catalogue, name, value);
                     }
                 }
             }
@@ -2460,7 +2590,7 @@ impl Settle<'_> {
                     Unfit(format!("the {} isn't made in {diameter} mm", def.name))
                 })?;
             }
-            Kind::Plates => set_knob(catalogue, item, build.caster),
+            Kind::TopMounts => set_knob(catalogue, item, build.caster),
             Kind::BrakeValve => {
                 set_knob(catalogue, item, build.brake_balance.unwrap_or(0.0));
             }
@@ -2545,9 +2675,6 @@ impl Settle<'_> {
             if car && rear && matches!(slot.kind, Kind::LongBlock | Kind::Gearbox) {
                 continue;
             }
-            if car && slot.kind == Kind::Knuckle {
-                self.corner = self.count(slot.kind);
-            }
             let place = &mut holder.slots[s];
             // The gearbox's own differential and centre coupling: kept (into another
             // gearbox too), else the slot's stock ones.
@@ -2565,7 +2692,11 @@ impl Settle<'_> {
                 }
                 kind => {
                     let n = match kind {
-                        Kind::Spring | Kind::Damper | Kind::AntiRollBar => self.count(kind),
+                        Kind::Knuckle if car => {
+                            self.corner = self.count(kind);
+                            self.corner
+                        }
+                        Kind::Damper | Kind::AntiRollBar => self.count(kind),
                         _ => 0,
                     };
                     match self.does(kind, n) {
@@ -2673,41 +2804,41 @@ pub fn valve_knobs() -> Vec<Knob> {
     vec![knob("Brake balance", low, high, 0.0)]
 }
 
-/// A spring's knob: the ride height its perch sets (mm over the design height; less than
-/// nothing lowers the body), within `low`..`high`, from `default`.
-pub fn spring_knobs(low: f32, high: f32, default: f32) -> Vec<Knob> {
-    vec![knob("Ride height", low, high, default)]
-}
-
 /// A wing's knob: its angle of attack (degrees), within `low`..`high`, from `default`.
 pub fn wing_knobs(low: f32, high: f32, default: f32) -> Vec<Knob> {
     vec![knob("Wing angle", low, high, default)]
 }
 
-/// A damper's knobs: its camber (degrees; its range is the kit's) and toe; an
-/// `adjustable` one's also its bump and rebound clicks (`chassis::CLICKS`, from the
-/// valving as made).
-pub fn damper_knobs(adjustable: bool) -> Vec<Knob> {
-    let mut knobs = vec![
-        knob("Camber", -9.0, 3.0, -1.0),
-        knob("Toe", *TOES.start(), *TOES.end(), 0.0),
-    ];
-    if adjustable {
+/// An upright's knobs: how its wheel is aligned, camber and toe (degrees). What a car's can be set
+/// to is its chassis' to say (`CarBuild::camber_range`, `toe_range`); these are the most any's can.
+pub fn knuckle_knobs() -> Vec<Knob> {
+    vec![knob("Camber", -9.0, 3.0, -1.0), knob("Toe", -2.0, 2.0, 0.0)]
+}
+
+/// What a damper's knobs are called: its spring's perch (mm up from where it's delivered), and its
+/// clicks (`chassis::CLICKS`, from the valving as made).
+pub const PERCH: &str = "Perch";
+pub const BUMP: &str = "Bump";
+pub const REBOUND: &str = "Rebound";
+
+/// The knobs a damper of this make has: a threaded one's perch, an adjustable one's clicks.
+pub fn damper_knobs(made: &springs::Damper) -> Vec<Knob> {
+    let mut knobs = Vec::new();
+    if let Some(thread) = made.thread {
+        knobs.push(knob(PERCH, thread.perch[0], thread.perch[1], 0.0));
+    }
+    if made.clicks {
         let clicks = crate::chassis::CLICKS;
-        knobs.push(knob("Bump", *clicks.start(), *clicks.end(), 0.0));
-        knobs.push(knob("Rebound", *clicks.start(), *clicks.end(), 0.0));
+        knobs.push(knob(BUMP, *clicks.start(), *clicks.end(), 0.0));
+        knobs.push(knob(REBOUND, *clicks.start(), *clicks.end(), 0.0));
     }
     knobs
 }
 
-/// Camber and caster plates' knob: the caster from the chassis' (degrees).
-pub fn plate_knobs() -> Vec<Knob> {
-    vec![knob(
-        "Caster",
-        *crate::chassis::CASTERS.start(),
-        *crate::chassis::CASTERS.end(),
-        0.0,
-    )]
+/// Camber and caster plates' knob: the caster from the chassis' (degrees). Rubber mounts have none.
+pub fn top_mount_knobs(plates: Option<crate::chassis::Plates>) -> Vec<Knob> {
+    let made = plates.map(|plates| knob("Caster", plates.caster[0], plates.caster[1], 0.0));
+    made.into_iter().collect()
 }
 
 /// A tire's knob: its cold pressure.
@@ -2939,7 +3070,6 @@ mod tests {
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (mut build, mut parts) = car.resolve(&catalogue).unwrap();
         build.clutch = crate::catalogue::clutch("race");
-        build.suspension = crate::catalogue::kit("sport");
         build.camber = [-2.0, -1.5];
         build.wheels[1].compound = 3;
         build.bars[0].diameter = 22;

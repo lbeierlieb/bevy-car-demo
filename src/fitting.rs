@@ -20,7 +20,7 @@
 //!   hold one engine and one long block for a player at most.
 //! - Tire shops fit wheels, and rims and tires on the car's wheels; they make loose wheels
 //!   of a rim and a tire, and take them apart.
-//! - Alignment shops set the chassis', dampers' and tires' knobs (brakes, camber and toe,
+//! - Alignment shops set the uprights', dampers' and tires' knobs (brakes, camber and toe,
 //!   pressure), dynos the engine's (cam timing, boost) and the ECU's tune, paint shops
 //!   paint any painted part.
 //! - A new part is one the shop sells (its list in the shops file), made for the car's
@@ -288,11 +288,11 @@ pub fn slot_in<'a>(
 /// Which kind of shop sets the knobs of a part of `kind`.
 pub fn knobs_at(kind: Kind, shop: ShopKind) -> bool {
     match kind {
-        Kind::Damper
+        Kind::Knuckle
+        | Kind::Damper
         | Kind::Tire
-        | Kind::Spring
         | Kind::Body(_)
-        | Kind::Plates
+        | Kind::TopMounts
         | Kind::BrakeValve => shop == ShopKind::Alignment,
         // The engine's cam gears and boost, a carburettor's jets and advance.
         Kind::LongBlock | Kind::Ecu => shop == ShopKind::Dyno,
@@ -691,7 +691,7 @@ pub struct Bench<'a> {
     /// Why each corner's wheel didn't bolt to its hub before the works, and why its brake's parts
     /// didn't go together, where they didn't (a
     /// change of the catalogue): only what's new is refused.
-    unbolted: [[Option<String>; 2]; 4],
+    unbolted: [[Option<String>; 3]; 4],
     pub car: Item,
     pub ecu: Ecu,
     pub cargo: Vec<Item>,
@@ -717,9 +717,14 @@ pub struct Done {
     pub shipped: Vec<(u16, Item)>,
 }
 
-/// Why a corner's wheel doesn't bolt to its hub, and why its brake's parts don't go together.
-fn misfits(catalogue: &Catalogue, corner: &crate::items::CornerParts) -> [Option<String>; 2] {
-    [corner.misbolt(catalogue), corner.brake_misfit(catalogue)]
+/// Why a corner's wheel doesn't bolt to its hub, and why its brake's parts, and its spring and its
+/// damper, don't go together.
+fn misfits(catalogue: &Catalogue, corner: &crate::items::CornerParts) -> [Option<String>; 3] {
+    [
+        corner.misbolt(catalogue),
+        corner.brake_misfit(catalogue),
+        corner.spring_misfit(catalogue),
+    ]
 }
 
 impl<'a> Bench<'a> {
@@ -2001,13 +2006,13 @@ mod tests {
     fn stiffer_bushings_give_less() {
         const STIFF: f32 = 0.4;
         let catalogue = crate::catalogue::builtin_changed(|catalogue| {
-            let rubber = crate::items::by_id(catalogue, "bushings.rubber").unwrap();
+            let rubber = crate::items::by_id(catalogue, "vireo.bushings").unwrap();
             let mut stiff = catalogue.defs[rubber].clone();
-            stiff.id = "bushings.stiff".into();
+            stiff.id = "vireo.bushings.stiff".into();
             stiff.does = Does::Bushings(STIFF);
             catalogue.defs.push(stiff);
         });
-        let workshop = shop(ShopKind::Car, &["bushings.*"]);
+        let workshop = shop(ShopKind::Car, &["vireo.bushings.*"]);
         let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
         let slots = slots_of(&catalogue, &before.car, Kind::Bushings);
         assert_eq!(slots.len(), 1);
@@ -2020,7 +2025,7 @@ mod tests {
         assert!(front.compliance_steer < 0.0 && rubber.rear.geometry.compliance_steer > 0.0);
         let fit = Work::Fit {
             slots: vec![slots.clone()],
-            supply: new(&catalogue, "bushings.stiff"),
+            supply: new(&catalogue, "vireo.bushings.stiff"),
             keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, &[fit]).unwrap();
@@ -2051,59 +2056,69 @@ mod tests {
         assert_eq!(none.front.geometry, rubber.front.geometry);
     }
 
-    /// Camber and caster plates fitted at a car workshop let the alignment shop set the
-    /// front camber their part's (`plate_camber`) past the kit's reach and the caster within `CASTERS`;
-    /// without them it refuses both. Taken off, the camber comes back within the kit's
-    /// and the caster to the chassis'.
+    /// Camber and caster plates fitted at a car workshop let the alignment shop set the front camber
+    /// further than the chassis' own adjusters do, and the caster, as far as the plates go; without
+    /// them it refuses both. Taken off, the camber comes back within the chassis' and the caster to
+    /// its own. (On the Harlow, the one car there are plates for.)
     #[test]
     fn camber_plates_allow_more_camber_and_caster() {
-        let plate_camber = crate::catalogue::plate_camber();
-        use crate::chassis::CASTERS;
+        let made = crate::catalogue::plates();
+        let [low, high] = made.caster;
         let catalogue = builtin();
         let aligner = shop(ShopKind::Alignment, &[]);
-        let workshop = shop(ShopKind::Car, &["plates.*"]);
-        let before = spec(0);
-        let damper = slots_of(&catalogue, &before.car, Kind::Damper)[0];
-        let plates = slots_of(&catalogue, &before.car, Kind::Plates);
+        let workshop = shop(ShopKind::Car, &["*.top-mounts.*"]);
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap());
+        let upright = slots_of(&catalogue, &before.car, Kind::Knuckle)[0];
+        let plates = slots_of(&catalogue, &before.car, Kind::TopMounts);
         assert_eq!(plates.len(), 1);
         let knob = |at: u8, value: f32| Work::Knob {
             at: vec![at],
             knob: 0,
             value,
         };
-        let kit = before.build.camber_range(0);
-        let past = *kit.start() - 0.8 * plate_camber;
+        let own = before.build.camber_range(0);
+        let past = *own.start() - 0.8 * made.further_in;
         assert_eq!((before.build.plates, before.build.caster), (None, 0.0));
-        assert!(run(&catalogue, &aligner, &before, &[knob(damper, past)]).is_err());
+        assert!(run(&catalogue, &aligner, &before, &[knob(upright, past)]).is_err());
         let fit = Work::Fit {
             slots: vec![plates.clone()],
-            supply: new(&catalogue, "plates.camber-caster"),
+            supply: new(&catalogue, "harlow.top-mounts.camber-caster"),
             keep: Vec::new(),
         };
         let fitted = run(&catalogue, &workshop, &before, &[fit]).unwrap().spec;
-        assert_eq!(fitted.build.plates, Some(plate_camber));
+        assert_eq!(fitted.build.plates, Some(made));
         assert_eq!(fitted.build.caster, 0.0);
-        // The rear's camber stays the kit's.
+        // The rear's camber stays the chassis'.
         assert_eq!(fitted.build.camber_range(1), before.build.camber_range(1));
-        let set = [knob(damper, past), knob(plates[0], *CASTERS.end())];
+        let set = [knob(upright, past), knob(plates[0], high)];
         let done = run(&catalogue, &aligner, &fitted, &set).unwrap().spec;
         assert_eq!(done.build.camber[0], past);
-        assert_eq!(done.build.caster, *CASTERS.end());
+        assert_eq!(done.build.caster, high);
         let setup = done.setup_with(crate::physics::engine::maps::EngineMaps::blank());
-        let caster = done.build.chassis().caster + CASTERS.end();
+        let caster = done.build.chassis().caster + high;
         assert!((setup.front.geometry.caster - caster.to_radians()).abs() < 1e-6);
         // Not past the plates' either.
-        let far = *kit.start() - plate_camber - 0.3;
-        assert!(run(&catalogue, &aligner, &fitted, &[knob(damper, far)]).is_err());
-        let too_much = knob(plates[0], CASTERS.end() + 0.5);
-        assert!(run(&catalogue, &aligner, &fitted, &[too_much]).is_err());
+        let far = *own.start() - made.further_in - 0.3;
+        assert!(run(&catalogue, &aligner, &fitted, &[knob(upright, far)]).is_err());
+        for caster in [low - 0.5, high + 0.5] {
+            assert!(run(&catalogue, &aligner, &fitted, &[knob(plates[0], caster)]).is_err());
+        }
         // Taken off.
         let off = Work::Remove {
             slot: plates.clone(),
         };
         let bare = run(&catalogue, &workshop, &done, &[off]).unwrap().spec;
         assert_eq!((bare.build.plates, bare.build.caster), (None, 0.0));
-        assert_eq!(bare.build.camber[0], *kit.start());
+        assert_eq!(bare.build.camber[0], *own.start());
+        // They're the Harlow's: they go on no other car.
+        let vireo = spec(0);
+        let fit = Work::Fit {
+            slots: vec![slots_of(&catalogue, &vireo.car, Kind::TopMounts)],
+            supply: new(&catalogue, "harlow.top-mounts.camber-caster"),
+            keep: Vec::new(),
+        };
+        let why = run(&catalogue, &workshop, &vireo, &[fit]).unwrap_err();
+        assert!(why.contains("made for the Harlow"), "{why}");
     }
 
     /// The track kit's coilovers are set at an alignment shop in clicks, bump and rebound
@@ -2123,14 +2138,14 @@ mod tests {
         let stock = spec(0);
         assert_eq!(stock.build.dampers, [None; 2]);
         let damper = slots_of(&catalogue, &stock.car, Kind::Damper)[0];
-        assert!(run(&catalogue, &aligner, &stock, &[knob(damper, 2, 1.0)]).is_err());
+        assert!(run(&catalogue, &aligner, &stock, &[knob(damper, 1, 1.0)]).is_err());
         // The drift trim's track kit, its front dampers 2 clicks softer in bump and 3
         // harder in rebound.
         let drift = CarSpec::of(&CarSetup::of_trim(&catalogue, "harlow.5-0-drift").unwrap());
         assert_eq!(drift.build.dampers, [Some([0.0; 2]); 2]);
         let dampers = slots_of(&catalogue, &drift.car, Kind::Damper);
         let set: Vec<Work> = (dampers[..2].iter())
-            .flat_map(|&at| [knob(at, 2, -2.0), knob(at, 3, 3.0)])
+            .flat_map(|&at| [knob(at, 1, -2.0), knob(at, 2, 3.0)])
             .collect();
         let done = run(&catalogue, &aligner, &drift, &set).unwrap().spec;
         assert_eq!(done.build.dampers, [Some([-2.0, 3.0]), Some([0.0; 2])]);
@@ -4164,6 +4179,8 @@ mod tests {
     /// trunk or held there: track springs bought at a tuning shop.
     #[test]
     fn a_car_workshop_fits_an_aftermarket_part_brought() {
+        // The tests' stiffer springs for the Vireo.
+        const SPRING: &str = "vireo.lowering-spring";
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
         let (mut tuning, workshop) = (
@@ -4171,10 +4188,10 @@ mod tests {
             named("Werkstatt Knockäcker"),
         );
         // (Selling those springs too, as it would.)
-        tuning.sells.push("vireo.spring.track".into());
-        assert!(!workshop.sells("vireo.spring.track"));
+        tuning.sells.push(SPRING.into());
+        assert!(!workshop.sells(SPRING));
         let before = spec_in(&catalogue, 0);
-        let springs = new(&catalogue, "vireo.spring.track");
+        let springs = new(&catalogue, SPRING);
         let in_trunk = run(
             &catalogue,
             &tuning,
@@ -4199,7 +4216,7 @@ mod tests {
         );
         let car = from_trunk.unwrap().spec.car;
         let fitted = car.slots[usize::from(at)].as_ref().unwrap();
-        assert_eq!(fitted.def(&catalogue).id, "vireo.spring.track");
+        assert_eq!(fitted.def(&catalogue).id, SPRING);
         // Held: shipped there, it's what's held for the player there.
         let shipped = bought(
             &catalogue,
@@ -4223,9 +4240,9 @@ mod tests {
     fn knobs_are_set_where_they_belong() {
         let catalogue = builtin();
         let before = spec(0);
-        let damper = slots_of(&catalogue, &before.car, Kind::Damper)[0];
+        let upright = slots_of(&catalogue, &before.car, Kind::Knuckle)[0];
         let camber = Work::Knob {
-            at: vec![damper],
+            at: vec![upright],
             knob: 0,
             value: -1.5,
         };
@@ -4235,7 +4252,7 @@ mod tests {
         let dyno = shop(ShopKind::Dyno, &[]);
         assert!(run(&catalogue, &dyno, &before, &[camber]).is_err());
         let far = Work::Knob {
-            at: vec![damper],
+            at: vec![upright],
             knob: 0,
             value: -40.0,
         };

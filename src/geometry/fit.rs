@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::{Collision, Geometry, Point, Pose, Shape, Solid, apart, length};
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, Shared};
 use crate::items::{Item, Kind};
 
 /// How much deeper than before a part that didn't fit may be in the other for it to be the same
@@ -115,7 +115,7 @@ fn sided(name: &str, at: Vec3, alike: &[Vec3]) -> String {
 
 /// `car`'s parts with a geometry, where they are, the shell first. What nothing on the car holds
 /// (a gearbox that doesn't bolt to the engine) isn't anywhere.
-pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
+pub fn placed<'a>(catalogue: &'a Shared, car: &'a Item) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     // Those held by a point that isn't there (yet), and those they'd be put on.
     let mut waiting = vec![Hung {
@@ -125,7 +125,7 @@ pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
         joined: None,
         nth: 0,
     }];
-    let heights = hub_heights(catalogue, car);
+    let heights = hub_heights(catalogue, car, stands(catalogue, car));
     loop {
         let before = out.len();
         for hung in std::mem::take(&mut waiting) {
@@ -137,16 +137,24 @@ pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
     }
 }
 
+/// How far under its design height `car` (a car's tree) stands on its springs, front and rear (m;
+/// `AxleSetup::stand`). None if it isn't a car.
+fn stands(catalogue: &Shared, car: &Item) -> Option<[f32; 2]> {
+    let setup = crate::car::CarSetup::looked_at(catalogue, car, &[])?;
+    Some([true, false].map(|front| setup.axle(front).stands))
+}
+
 /// How high the hubs of `car` (a car's tree) are in its body's frame (m): it stands on its tires,
-/// as low as its springs have it. None at a corner without a tire.
-fn hub_heights(catalogue: &Catalogue, car: &Item) -> [Option<f32>; 4] {
+/// as far under its design height as its springs have it (`stands`, front and rear). None at a corner
+/// without a tire.
+fn hub_heights(catalogue: &Catalogue, car: &Item, stands: Option<[f32; 2]>) -> [Option<f32>; 4] {
     if car.def(catalogue).kind != Kind::Chassis {
         return [None; 4];
     }
-    crate::items::corner_parts(catalogue, car).map(|corner| {
-        let height = |spring: &Item| spring.knobs.first().copied().unwrap_or(0.0) / 1000.0;
-        let (_, tire) = corner.rim_and_tire(catalogue);
-        Some(tire?.radius() - corner.spring.map_or(0.0, height))
+    let corners = crate::items::corner_parts(catalogue, car);
+    std::array::from_fn(|n| {
+        let (_, tire) = corners[n].rim_and_tire(catalogue);
+        Some(tire?.radius() + stands.map_or(0.0, |stands| stands[n / 2]))
     })
 }
 
@@ -351,7 +359,7 @@ impl Hit {
 
 /// What hits what in `car`, the worst first; two parts that are joined don't, and neither do a
 /// part's own shapes. Of shapes with the same names only the worst counts.
-pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
+pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     struct Part<'a> {
         def: usize,
         joined: Option<usize>,
@@ -460,6 +468,30 @@ fn made_for_the_shell(catalogue: &Catalogue, item: &Item) -> bool {
     )
 }
 
+/// Tells cars apart whose parts may fit differently: what's fitted where, and those settings that
+/// move something (the wheels' camber and the springs' perches; toe, pressure, a tune don't).
+pub fn key(catalogue: &Catalogue, car: &Item) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn walk(catalogue: &Catalogue, item: &Item, hasher: &mut impl Hasher) {
+        (item.def, item.variant).hash(hasher);
+        let moves = match item.def(catalogue).kind {
+            Kind::Knuckle => item.knobs.first().copied(),
+            Kind::Damper => item.knob(catalogue, crate::items::PERCH),
+            _ => None,
+        };
+        moves.map(f32::to_bits).hash(hasher);
+        for slot in &item.slots {
+            match slot {
+                Some(child) => walk(catalogue, child, hasher),
+                None => usize::MAX.hash(hasher),
+            }
+        }
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    walk(catalogue, car, &mut hasher);
+    hasher.finish()
+}
+
 /// What of `after` hits something that didn't in `before`, or is further in it: why a shop
 /// refuses the works that made the one car of the other. A car that didn't fit already stays as
 /// it is.
@@ -513,7 +545,7 @@ pub struct Bay {
 
 #[cfg(editors)]
 impl Bay {
-    pub fn of(catalogue: &Catalogue, car: &Item) -> Self {
+    pub fn of(catalogue: &Shared, car: &Item) -> Self {
         let placed = placed(catalogue, car);
         let solids = |shell: bool| {
             (placed.iter())
@@ -537,7 +569,7 @@ impl Bay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::{Shared, builtin};
+    use crate::catalogue::builtin;
 
     fn says(catalogue: &Shared, car: &Item) -> Vec<String> {
         check(catalogue, car).iter().map(Hit::says).collect()
