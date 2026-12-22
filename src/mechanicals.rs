@@ -1094,12 +1094,22 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     let floor = body.floor + 0.08;
     // The cushions' middle: off the floor, lower for a driver sitting low.
     let cushion = (floor + 0.2).min(eye_height - 0.68);
-    // Carpet over the floor pan, between the wells.
+    // Carpet over the floor pan, between the wells, either side of a prop shaft's tunnel.
     let rear = body.front_overhang + chassis.wheelbase - 0.4;
-    if !open {
+    let tunnel = shafts::drive(catalogue, chassis, car).prop.is_some();
+    let half = if tunnel { TUNNEL[0] } else { 0.0 };
+    for side in [-1.0, 1.0] {
+        if open {
+            break;
+        }
+        let wide = width / 2.0 - half;
         b.cuboid(
-            frame.at((start + rear) / 2.0, floor - 0.04, 0.0),
-            Vec3::new(width, 0.02, rear - start),
+            frame.at(
+                (start + rear) / 2.0,
+                floor - 0.04,
+                side * (half + wide / 2.0),
+            ),
+            Vec3::new(wide, 0.02, rear - start),
             CARPET,
         );
     }

@@ -220,10 +220,10 @@ pub struct Holes {
 
 impl Holes {
     /// Whether a face is the floor's, and near a hole.
-    fn meets(&self, corners: &[Vec3; 3], normals: &[Vec3; 3]) -> bool {
+    fn meets(&self, corners: &[Vec3; 3], normal: Vec3) -> bool {
         let [a, b, c] = corners.map(|p| p.xz());
         let (low, high) = (a.min(b).min(c), a.max(b).max(c));
-        normals.iter().all(|normal| normal.y < -0.7)
+        normal.y < -0.7
             && corners.iter().all(|corner| corner.y < self.below)
             && (self.open.iter()).any(|[from, to]| low.cmplt(*to).all() && high.cmpgt(*from).all())
     }
@@ -472,9 +472,13 @@ impl Model {
                 std::array::from_fn(|tone| mesh_color(tone as u8, paint));
             let floor = piece.part == Part::Shell && !holes.open.is_empty();
             for (&(corners, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
-                if floor && holes.meets(&corners, &normals) {
+                // (By the face's own way: the corners' are smoothed into the sills'.)
+                let down = super::face_normal(corners[0], corners[1], corners[2]);
+                if let Some(normal) = down.filter(|_| floor)
+                    && holes.meets(&corners, normal)
+                {
                     for left in holes.cut(&corners) {
-                        builder.shaded_linear(left, [normals[0]; 3], tones[usize::from(tone)]);
+                        builder.shaded_linear(left, [normal; 3], tones[usize::from(tone)]);
                     }
                     continue;
                 }
@@ -965,6 +969,40 @@ fn fan(polygon: &[Vec3], out: &mut Vec<[Vec3; 3]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hole in a floor takes away what's in it and nothing else; a face it doesn't reach stays.
+    #[test]
+    fn a_hole_takes_its_own_from_the_floor() {
+        let at = |x: f32, z: f32| Vec3::new(x, 0.1, z);
+        let holes = Holes {
+            below: 0.4,
+            open: vec![
+                [Vec2::new(-0.2, -1.0), Vec2::new(0.2, 1.0)],
+                [Vec2::new(-0.4, 0.5), Vec2::new(0.4, 0.8)],
+            ],
+        };
+        let area = |face: &[Vec3; 3]| (face[1] - face[0]).cross(face[2] - face[0]).length() / 2.0;
+        let floor = [
+            [at(-1.0, -2.0), at(1.0, -2.0), at(1.0, 2.0)],
+            [at(-1.0, -2.0), at(1.0, 2.0), at(-1.0, 2.0)],
+        ];
+        let left: Vec<[Vec3; 3]> = floor.iter().flat_map(|face| holes.cut(face)).collect();
+        let total: f32 = left.iter().map(area).sum();
+        // (8 m², less 0.8 and the 0.12 of the second hole past the first.)
+        assert!((total - 7.08).abs() < 1e-3, "{total}");
+        for face in &left {
+            let middle = (face[0] + face[1] + face[2]) / 3.0;
+            let open = holes
+                .open
+                .iter()
+                .any(|[from, to]| middle.xz().cmpgt(*from).all() && middle.xz().cmplt(*to).all());
+            assert!(!open, "{middle}");
+        }
+        let up = [at(-1.0, -2.0), at(1.0, 2.0), at(1.0, -2.0)];
+        assert!(holes.meets(&floor[0], Vec3::NEG_Y) && !holes.meets(&up, Vec3::Y));
+        let ahead = [at(-1.0, -5.0), at(1.0, -5.0), at(1.0, -3.0)];
+        assert!(!holes.meets(&ahead, Vec3::NEG_Y));
+    }
 
     #[test]
     fn the_built_in_models_read_and_have_every_piece() {
