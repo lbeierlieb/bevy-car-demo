@@ -6,7 +6,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::files::File;
 use super::files::{self, Contents, Product};
-use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, items};
+use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, geometry, items};
 use crate::chassis::Gearbox;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
@@ -157,7 +157,7 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
             rubber: tire.data.rubber,
         })
         .collect();
-    Ok(Catalogue {
+    let mut catalogue = Catalogue {
         makers: contents.makers.clone(),
         chassis: chassis::all(contents)?,
         gearboxes: (contents.gearboxes.iter()).map(gearbox).collect(),
@@ -181,7 +181,9 @@ fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
         families: engines::families(contents, &slots)?,
         slots,
         ..Catalogue::default()
-    })
+    };
+    geometry::seats(&mut catalogue, contents);
+    Ok(catalogue)
 }
 
 /// The gearbox a product is.
@@ -242,6 +244,7 @@ fn finished(
                 contents.start
             )
         })?;
+    catalogue.geometry = geometry::all(&catalogue, contents)?;
     catalogue.rehash();
     if !catalogue.holds_together() {
         return Err(
@@ -351,6 +354,15 @@ mod tests {
         const TRIM: &str = "vireo/trim/1-6.ron";
         const BLOCK: &str = "b-series/block/b16.ron";
         const HEAD: &str = "b-series/head/b16.ron";
+        const SPACE: &str = "vireo/space.ron";
+        // The block with a geometry in its file.
+        let geometry = |text: &str, says: &str| {
+            text.replacen(
+                "    data:",
+                &format!("    geometry: ({says}),\n    data:"),
+                1,
+            )
+        };
         let edit = |from: &'static str, to: &'static str| {
             move |text: &str| {
                 assert!(text.contains(from), "{from}");
@@ -609,6 +621,72 @@ mod tests {
             (
                 with(SHELL, edit("Doors:", "Bonnet: (), Doors:")),
                 [SHELL, "Bonnet is there twice"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(
+                        text,
+                        "shapes: [(name: \"sump\", solid: Box(at: (0, 0, 0), size: (0.1, 0, 0.1)))]",
+                    )
+                }),
+                [BLOCK, "the shape \"sump\" needs"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(
+                        text,
+                        "shapes: [(name: \"pipe\", solid: Tube(path: [(0, 0, 0)], radius: 0.1))]",
+                    )
+                }),
+                [BLOCK, "the shape \"pipe\" needs"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(text, "shapes: [(name: \"pipe\", solid: Ball(radius: 0.1))]")
+                }),
+                [BLOCK, "Ball"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(
+                        text,
+                        "shapes: [(name: \"a\", solid: Cylinder(from: (0, 0, 0), to: (1, 0, 0), radius: 1), margin: 3)]",
+                    )
+                }),
+                [BLOCK, "margin"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(
+                        text,
+                        "points: [(name: \"in\", at: (0, 0, 0), to: (0, 1, 0))]",
+                    )
+                }),
+                [BLOCK, "the point \"in\" needs"],
+            ),
+            (
+                with(BLOCK, |text| {
+                    geometry(
+                        text,
+                        "points: [(name: \"in\", at: (0, 0, 0)), (name: \"in\", at: (1, 0, 0))]",
+                    )
+                }),
+                [BLOCK, "the point \"in\" is there twice"],
+            ),
+            (
+                with(SPACE, edit("\"vireo.bonnet\":", "\"vireo.lid\":")),
+                [SPACE, "there's no part vireo.lid"],
+            ),
+            (
+                with(SPACE, edit("model: \"", "model: \"0")),
+                [SPACE, "run tools/models/space.py"],
+            ),
+            (
+                with(
+                    "vireo/engine-mounts/b-series.ron",
+                    edit("\"b-series\"", "\"b-series\", moved: (0, 2, 0)"),
+                ),
+                ["vireo/engine-mounts/b-series.ron", "half a metre"],
             ),
             (
                 with(SHELL, edit("Doors:", "EngineMounts:")),

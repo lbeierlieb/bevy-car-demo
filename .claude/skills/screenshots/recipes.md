@@ -117,6 +117,12 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").
   The bake is ~1 s of real time, and maps once fetched are cached: give the shot an
   empty `XDG_CACHE_HOME` each time, or it fits at once.
+- What doesn't fit, in red on the lift: no shipped part does that, so with a catalogue of the shot's
+  own (`CATALOGUE`): a copy with `src/catalogue/testdata/parts/tessel/engine-mounts/h-series.ron` in
+  `tessel/engine-mounts/`, then `TRIM=2,0
+  FITIDS="tessel.engine-mounts.h-series,engine.h50,ecu.h50" PLACE="-1566,-1329,150"
+  TAPS="Enter@200"`, 240 frames (a V8 across the hatch; without the engine in `FITIDS`, fitted from
+  the parts list, it's refused).
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200;Enter@210"`, 235 frames: what it
   sells for the car's engine (the crankshaft, the pistons, the heads…). The engine itself is in
   the tree (below).
@@ -729,6 +735,9 @@ it splits and serves that map) in the background, then a shot with its `JOIN` an
 
 ## Editors
 
+- The catalogue viewer: `BIN=catalogue ARGS=<page>`, 150 frames: a part's id, a car, `engines`, a
+  trim's bay (`ARGS=harlow.5-0/bay`), an engine in a car's bay (`ARGS=k24/tessel`, 200 frames: once
+  what fits where is worked out).
 - Another map: `ARGS=<name>` (passed to the app: `editor <name>`, `races <name>`).
 - Map editor, a village road: `BIN=editor EDITCAM="-2986,-1954,45,0,-70"`, the road at
   (1000, 381).

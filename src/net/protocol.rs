@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 254;
+pub const PROTOCOL: u32 = 255;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -309,6 +309,10 @@ pub enum ToClient {
     Done {
         id: u32,
     },
+    /// Which parts of our car are in each other's way, and which would have been after works just
+    /// refused for it (`Work`), as solids to draw: after joining if any are, and whenever that
+    /// changes (`geometry::fit`).
+    Fit(Box<crate::geometry::Fit>),
     /// What the shop that trades we're at has, after we asked (`ToServer::Trade`).
     Stock(Box<Stock>),
     /// We have no car (come back without one): our game drops it and puts us in the hall
@@ -592,6 +596,7 @@ tagged!(ToClient {
     46 => Travel { points, rocket },
     47 => TravelRefused(why),
     48 => Weather(told),
+    49 => Fit(fit),
 });
 
 fields!(NameTag { name, color });

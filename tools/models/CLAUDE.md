@@ -47,7 +47,10 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   `src/catalogue/models/<car>.model`, committed with the script. The build is
   deterministic. A new model needs a line in `catalogue/models.rs`'s `MODELS` and
   the chassis' file naming it (`model: "<car>"`). A rebuilt model has a new fingerprint, so players fetch it
-  again by themselves.
+  again by themselves. **A chassis' rebuilt body needs measuring again**: `nix develop -c
+  python3 -I tools/models/space.py <car>`, or the server refuses the catalogue ("Geometry and
+  fit", `src/geometry/CLAUDE.md`). For that the wells are `Dark` boxes, the firewall a flat
+  wall across the shell.
 - **Renders** (`car.render`): Cycles on the CPU only (Workbench and EEVEE need OpenGL,
   which the sandbox hasn't got); orthographic views, more in `car.EXTRA_VIEWS`, `scale`
   and `target` to zoom in (from a scratch script calling the car's `build()`). Back

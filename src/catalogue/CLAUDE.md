@@ -82,8 +82,9 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   label, a rim's too), and an `Item::variant` is its place in `PartDef::variants`. `mass`
   is what a part weighs loose; a tire or rim on a car still weighs what its size says
   (`TireSize::mass`, `Rim::mass`).
-- **`geometry`** has only named points with an interface yet (checked, not sent): any
-  number of them, so a Y-pipe's ports have their place.
+- **`geometry`**: where a part connects and the room it takes (checked, not sent): "Geometry and
+  fit" (`src/geometry/CLAUDE.md`). A car's `space.ron` is made by `tools/models/space.py`, never
+  by hand.
 - **Makers**: one to a product and to a car (`Car::maker`), its id neutral
   (`cars-everyday`), its name inside, made up. Everything but the wheel and the "None"s has
   one (`everything_has_a_maker`); no menu shows them yet.
@@ -124,12 +125,10 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     but nothing shows or uses them yet.
   - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's.
     A rear subframe has a mount for a differential iff it has a place for one.
-  - Later fields (keep-out spaces, hangers, openings) go into a chassis' `data` as groups
-    with `#[serde(default)]`, where a slot sits into `files::Place`.
 - **Engines** (`files/engines.rs`, made by `catalogue/engines.rs`): a family has a folder
   (`b-series/`), with what's made for it in a folder each kind.
   - `family.ron` (its `id` is what its parts name as their `family`), no product: the size,
-    the layout, the bellhousing. `block/b16.ron` is an engine version as the factory builds
+    the layout, the bellhousing, what its rough `shape` is made of. `block/b16.ron` is an engine version as the factory builds
     it, whole: the block's own figures and the `parts` it's built of, by id, those of the car
     it's tuned with too (the ECU, the exhaust, the radiator). A trim lists the car's own.
   - **Every figure is one part's**, in its file, and absolute: the crankshaft the stroke;

@@ -525,6 +525,13 @@ Engines and parts:
   workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
 - Camber and caster plates and modified knuckles for other cars: only the Harlow 5.0 Drift's
   factory ones are made, and they fit any car ("Camber and caster plates", "Parts with physics").
+- Geometry: the bodies' models have no tunnel wide enough for a gearbox, no steering rack, no
+  crossmember and no strut towers: `CARS` in `tools/models/space.py` states them by guess; gearboxes
+  have one shape for each kind, whatever its torque ("Geometry and fit").
+- An engine drawn in a car isn't squeezed under a low bonnet any more: how high each bay lets one
+  be is still the bay's own `height` for `Chassis::fit_in`, beside the geometry; the two could be one.
+- The shop's window doesn't say before asking that a part will hit something: the server could try
+  the works a dialog shows.
 - Engine mounts for engine families the factory doesn't put in a car (swap mounts): back as
   mount kits, one at a time, in step 6 of `docs/parts.md`. The old ones, a file for each family
   that fits each bay, are the tests' (`src/catalogue/testdata/parts/<car>/engine-mounts/`);

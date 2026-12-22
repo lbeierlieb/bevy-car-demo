@@ -11,6 +11,8 @@ use crate::car::CarSetup;
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
 use crate::fitting::{Bench, Work, engine_shop_takes};
+use crate::geometry::Fit;
+use crate::geometry::fit::{self, Hit};
 use crate::items::Item;
 use crate::owned::{GARAGE_CARS, GARAGE_PARTS, Owned, Parked, SHOP_HOLD, Source, Stash, name};
 use crate::saved::{self, Condition};
@@ -327,18 +329,78 @@ pub fn work(
     catalogue: &Shared,
     baked: &mut BakedMaps,
 ) {
-    let why = match try_work(peer, works, shops, catalogue, baked) {
-        Ok(said) => said,
-        Err(why) => {
+    let (why, misfits) = match try_work(peer, works, shops, catalogue, baked) {
+        Ok(said) => (said, Vec::new()),
+        Err(Refusal { why, misfits }) => {
             info!("Player {}: works not done: {why}", peer.id);
-            Some(why)
+            (Some(why), misfits)
         }
     };
+    if let Some(car) = peer.shadow.spec().map(|spec| spec.car.clone()) {
+        tell_fit(peer, catalogue, &car, &misfits);
+    }
     if let Some(spec) = peer.shadow.driven().cloned() {
         peer.tell(&ToClient::YourCar(Box::new(spec)));
     }
     tell(peer, shops, why);
     peer.tell(&ToClient::Done { id });
+}
+
+/// How the parts of a player's car fit it: worked out once for each change of the car, and what
+/// the player was told of it last.
+#[derive(Default)]
+pub struct Fitting {
+    /// What the car was built of (`mechanicals::key`), and what hits what in it.
+    found: Option<(u64, Vec<Hit>)>,
+    told: Fit,
+}
+
+impl Fitting {
+    /// What hits what in `car`.
+    fn of(&mut self, catalogue: &Catalogue, car: &Item) -> &[Hit] {
+        let key = crate::mechanicals::key(car);
+        if self.found.as_ref().is_none_or(|(of, _)| *of != key) {
+            self.found = Some((key, fit::check(catalogue, car)));
+        }
+        self.found.as_ref().map_or(&[], |(_, hits)| hits)
+    }
+}
+
+/// Tells `peer` what hits what in their `car`, and in what was just `refused`, unless that's what
+/// they know.
+pub fn tell_fit(peer: &mut Peer, catalogue: &Catalogue, car: &Item, refused: &[Hit]) {
+    let solids = |hits: &[Hit]| hits.iter().map(Hit::collision).collect();
+    let fit = Fit {
+        hits: solids(peer.fitting.of(catalogue, car)),
+        refused: solids(refused),
+    };
+    // (A refusal is told again: the game forgets the last one as it asks.)
+    if peer.fitting.told != fit || !refused.is_empty() {
+        peer.tell(&ToClient::Fit(Box::new(fit.clone())));
+        peer.fitting.told = fit;
+    }
+}
+
+/// Why works aren't done, and what would hit what if they were, if that's why.
+#[derive(Debug)]
+struct Refusal {
+    why: String,
+    misfits: Vec<Hit>,
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            misfits: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
 }
 
 /// The works done (what the player should hear about it, if anything: parts thrown away),
@@ -349,7 +411,7 @@ fn try_work(
     shops: &[Shop],
     catalogue: &Shared,
     baked: &mut BakedMaps,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Refusal> {
     let here = peer.at_shop().filter(|&i| i < shops.len());
     let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
     let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
@@ -369,6 +431,17 @@ fn try_work(
         bench.work(work)?;
     }
     let done = bench.finish()?;
+    // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change
+    // of the catalogue can do that to a car.)
+    // (A setting moves nothing.)
+    let built = crate::mechanicals::key;
+    if built(&done.spec.car) != built(&spec.car) {
+        let before = peer.fitting.of(catalogue, &spec.car);
+        let misfits = fit::new_hits(before, &fit::check(catalogue, &done.spec.car));
+        if let Some(why) = fit::line(&misfits) {
+            return Err(Refusal { why, misfits });
+        }
+    }
     let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
     if done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty() {
         return Ok(None);

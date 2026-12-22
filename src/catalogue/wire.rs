@@ -7,6 +7,7 @@ use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::cluster::{Cluster, Dials, Look};
+use crate::geometry::engine::Sizes;
 use crate::items::{
     Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, Size, SlotDef,
     Trades, Trim, Variant, Wear,
@@ -66,6 +67,12 @@ listed!(Collector, Collector::ALL);
 listed!(Made, Made::ALL);
 listed!(Finish, Finish::ALL);
 
+fields!(Sizes {
+    spacing,
+    piston,
+    head,
+    sump
+});
 fields!(Tank { litres, at, height });
 fields!(WheelRoom {
     diameter,
@@ -187,6 +194,7 @@ fields!(Chassis {
     downforce_area,
     tank,
     bay,
+    seats,
     tunnel,
     gearbox,
     clutch,
@@ -404,6 +412,7 @@ fields!(Family {
     manifolds,
     primaries,
     heads,
+    sizes,
 } check |family| (0.05..=3.0).contains(&family.primaries));
 
 fields!(Manifold {

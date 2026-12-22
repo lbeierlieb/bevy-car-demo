@@ -4,5 +4,9 @@ EngineMounts(
     packed: (0.5, 0.3, 0.2),
     mass: 5.0,
     interfaces: ["skerry.engine-mounts"],
-    data: (family: "k-series"),
+    data: (
+        family: "k-series",
+        // A dry sump, nearly on the floor: the taller 2.4 goes under the cover too.
+        moved: (0.0, 0.0, -0.022), // m: back, right, up
+    ),
 )

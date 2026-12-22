@@ -26,6 +26,8 @@ mod engines;
 #[cfg(any(test, server))]
 mod files;
 #[cfg(any(test, server))]
+mod geometry;
+#[cfg(any(test, server))]
 pub mod items;
 #[cfg(any(test, server))]
 mod load;
@@ -117,6 +119,10 @@ pub struct Catalogue {
     pub trims: Vec<crate::items::Trim>,
     /// Parts sold as one, put together as the factory does (the factory engines).
     pub assemblies: Vec<crate::items::Assembly>,
+    /// The parts' geometry, by their places in `defs`: only the server's, no part of what it
+    /// sends nor of the fingerprint.
+    #[cfg(any(test, server))]
+    pub geometry: crate::geometry::fit::Geometries,
     /// Tells catalogues apart: two with the same fingerprint are the same.
     fingerprint: u64,
 }

@@ -1,0 +1,530 @@
+//! Whether a car's parts fit it: where each is (`placed`), by what it connects to from the shell
+//! on, and which of them hit each other or the shell's walls (`check`). The server works it out
+//! as a car changes and tells a shop (`net::stash`); the catalogue viewer uses the same.
+//!
+//! No part of `Item::fine` nor of what resolves a car: a car that doesn't fit (after a change of
+//! the catalogue) loads and drives, and a shop refuses only what's new (`Hit::worse_than_in`).
+
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use super::{Collision, Geometry, Point, Pose, Shape, Solid, apart, length};
+use crate::catalogue::Catalogue;
+use crate::items::{Item, Kind};
+
+/// How much deeper than before a part that didn't fit may be in the other for it to be the same
+/// misfit (m): what the float's rounding makes.
+const SAME: f32 = 0.001;
+/// Parts this far into each other only touch (m).
+const TOUCH: f32 = 0.0005;
+
+/// Every part's geometry, by its place in the catalogue's `defs`; worked out once as the
+/// catalogue is made. A part without any isn't checked.
+#[derive(Clone, Debug, Default)]
+pub struct Geometries(pub Vec<Option<Arc<Geometry>>>);
+
+impl Geometries {
+    pub fn of(&self, def: usize) -> Option<&Arc<Geometry>> {
+        self.0.get(def)?.as_ref()
+    }
+}
+
+/// A part of a car where it is, in the body's design frame.
+#[derive(Clone, Debug)]
+pub struct Placed<'a> {
+    pub item: &'a Item,
+    /// The slots to it from the car.
+    pub path: Vec<u8>,
+    pub pose: Pose,
+    pub geometry: &'a Geometry,
+    /// The part it's joined to (its place in the list): the one with its slot, or whose point holds
+    /// it. None on the shell, but where the shell has a point for it.
+    joined: Option<usize>,
+}
+
+impl Placed<'_> {
+    /// Its shapes where they are, each called as people say it: by its side of the car where the
+    /// part has several alike (the left cylinder head).
+    pub fn shapes(&self) -> Vec<(String, Solid)> {
+        let solids: Vec<Solid> = (self.geometry.shapes.iter())
+            .map(|shape| shape.solid.placed(&self.pose))
+            .collect();
+        (self.geometry.shapes.iter().zip(&solids))
+            .map(|(shape, solid)| {
+                let size = |solid: &Solid| {
+                    let [low, high] = solid.bounds();
+                    high - low
+                };
+                let alike: Vec<Vec3> = (self.geometry.shapes.iter().zip(&solids))
+                    .filter(|(other, _)| other.name == shape.name)
+                    .filter(|(_, other)| size(other).abs_diff_eq(size(solid), 0.005))
+                    .map(|(_, solid)| solid.middle())
+                    .collect();
+                let name = match solid {
+                    // (A wall's pieces are one wall.)
+                    Solid::Wall { .. } => shape.name.clone(),
+                    _ => sided(&shape.name, solid.middle(), &alike),
+                };
+                (name, solid.clone())
+            })
+            .collect()
+    }
+}
+
+/// `name` with which of the ones alike it is, in the middles `alike`: the left and the right one,
+/// or the front and the rear one, where they're a pair.
+fn sided(name: &str, at: Vec3, alike: &[Vec3]) -> String {
+    let [a, b] = alike else {
+        return name.into();
+    };
+    let apart = (*a - *b).abs();
+    let middle = (*a + *b) / 2.0;
+    if apart.max_element() < 0.1 || apart.y >= apart.x.max(apart.z) {
+        return name.into();
+    }
+    let side = match (apart.x > apart.z, at.x < middle.x, at.z < middle.z) {
+        (true, true, _) => "left",
+        (true, false, _) => "right",
+        (false, _, true) => "front",
+        (false, _, false) => "rear",
+    };
+    format!("{side} {name}")
+}
+
+/// `car`'s parts with a geometry, where they are, the shell first. What nothing on the car holds
+/// (a gearbox that doesn't bolt to the engine) isn't anywhere.
+pub fn placed<'a>(catalogue: &'a Catalogue, car: &'a Item) -> Vec<Placed<'a>> {
+    let mut out = Vec::new();
+    // Those held by a point that isn't there (yet), and those they'd be put on.
+    let mut waiting = vec![(car, Vec::new(), Pose::HERE, None)];
+    loop {
+        let before = out.len();
+        for (item, path, pose, joined) in std::mem::take(&mut waiting) {
+            put(
+                catalogue,
+                (item, path, pose, joined),
+                &mut out,
+                &mut waiting,
+            );
+        }
+        if waiting.is_empty() || out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// `item` at `pose` (its slot's), or where it's held, with all that's on it: into `out`, or into
+/// `waiting` what's held by a point none of `out` has.
+type Hung<'a> = (&'a Item, Vec<u8>, Pose, Option<usize>);
+
+fn put<'a>(
+    catalogue: &'a Catalogue,
+    (item, path, pose, joined): Hung<'a>,
+    out: &mut Vec<Placed<'a>>,
+    waiting: &mut Vec<Hung<'a>>,
+) {
+    let geometry = catalogue.geometry.of(item.def).map(Arc::as_ref);
+    let (mut pose, mut joined) = (pose, joined);
+    if let Some(held) = geometry.and_then(|geometry| geometry.held.as_ref()) {
+        let met = out.iter().enumerate().find_map(|(n, other)| {
+            let point = offered(other.geometry, held.interface.as_deref()?)?;
+            Some((n, other.pose.then(&point.pose)))
+        });
+        let Some((on, at)) = met else {
+            waiting.push((item, path, pose, joined));
+            return;
+        };
+        pose = at.then(&held.pose.back());
+        joined = Some(on);
+    }
+    // (A part without a geometry only passes on where it is.)
+    let own = geometry.map(|geometry| {
+        out.push(Placed {
+            item,
+            path: path.clone(),
+            pose,
+            geometry,
+            joined,
+        });
+        out.len() - 1
+    });
+    let slots = &item.def(catalogue).slots;
+    for (n, (slot, child)) in slots.iter().zip(&item.slots).enumerate() {
+        let Some(child) = child else { continue };
+        let point = (slot.mount.as_deref())
+            .zip(geometry)
+            .and_then(|(mount, geometry)| offered(geometry, mount));
+        let at = point.map_or(pose, |point| pose.then(&point.pose));
+        let shell = item.def(catalogue).kind == Kind::Chassis;
+        let on = own.filter(|_| point.is_some() || !shell);
+        let path = [path.as_slice(), &[n as u8]].concat();
+        put(catalogue, (child, path, at, on), out, waiting);
+    }
+}
+
+/// The point of `geometry` that offers `interface`.
+fn offered<'a>(geometry: &'a Geometry, interface: &str) -> Option<&'a Point> {
+    (geometry.points.iter()).find(|point| point.interface.as_deref() == Some(interface))
+}
+
+/// Two shapes of a car in each other's way.
+#[derive(Clone, Debug)]
+pub struct Hit {
+    /// What they're called, with their parts' definitions (which tell a part swapped for another
+    /// from the one before).
+    what: [(usize, String); 2],
+    /// How far they are into each other (m), and how much more room there should be.
+    depth: f32,
+    short: f32,
+    solids: [Solid; 2],
+}
+
+impl Hit {
+    /// "The compressor housing hits the left strut tower by 2 cm".
+    pub fn says(&self) -> String {
+        let [(_, what), (_, other)] = &self.what;
+        if self.depth > 0.0 {
+            let deep = length(self.depth);
+            format!("The {what} hits the {other} by {deep}")
+        } else {
+            let (is, should) = (length(-self.depth), length(self.short - self.depth));
+            format!("The {what} is too near the {other}: {is}, and it needs {should}")
+        }
+    }
+
+    /// Whether it wasn't there before, among `before`, or is deeper now.
+    fn worse_than_in(&self, before: &[Hit]) -> bool {
+        let was = before.iter().find(|hit| hit.what == self.what);
+        was.is_none_or(|was| self.short > was.short + SAME)
+    }
+
+    /// The two solids, of a wall only what's by the other.
+    fn solids_near(&self) -> Vec<Solid> {
+        const ROUND: f32 = 0.05;
+        let [a, b] = &self.solids;
+        let cut = |solid: &Solid, other: &Solid| match solid {
+            Solid::Wall { pose, size } => {
+                // (In the wall's frame: high along y, wide along z.)
+                let [low, high] = other.placed(&pose.back()).bounds();
+                let part = |low: f32, high: f32, size: f32| {
+                    let half = size / 2.0;
+                    let from = (low - ROUND).clamp(-half, half);
+                    (from, (high + ROUND).clamp(from, half))
+                };
+                let (bottom, top) = part(low.y, high.y, size[1]);
+                let (left, right) = part(low.z, high.z, size[0]);
+                let middle = Vec3::new(0.0, (bottom + top) / 2.0, (left + right) / 2.0);
+                Solid::Wall {
+                    pose: pose.then(&Pose::shifted(middle)),
+                    size: [right - left, top - bottom],
+                }
+            }
+            _ => solid.clone(),
+        };
+        vec![cut(a, b), cut(b, a)]
+    }
+
+    pub fn collision(&self) -> Collision {
+        Collision {
+            says: self.says(),
+            solids: self.solids_near(),
+        }
+    }
+}
+
+/// What hits what in `car`, the worst first; two parts that are joined don't, and neither do a
+/// part's own shapes. Of shapes with the same names only the worst counts.
+pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
+    struct Part<'a> {
+        def: usize,
+        joined: Option<usize>,
+        shell: bool,
+        /// The engine it's bolted to: what is moves with it, and needs no room to do so.
+        engine: Option<usize>,
+        shapes: Vec<(String, Solid, &'a Shape, [Vec3; 2])>,
+    }
+    let all = placed(catalogue, car);
+    let engine = |n: usize| {
+        let mut at = Some(n);
+        while let Some(n) = at {
+            if all[n].item.def(catalogue).kind == Kind::LongBlock {
+                break;
+            }
+            at = all[n].joined;
+        }
+        at
+    };
+    let parts: Vec<Part> = (all.iter().enumerate())
+        .map(|(n, placed)| Part {
+            engine: engine(n),
+            def: placed.item.def,
+            joined: placed.joined,
+            shell: made_for_the_shell(catalogue, placed.item),
+            shapes: (placed.shapes().into_iter().zip(&placed.geometry.shapes))
+                .map(|((name, solid), shape)| {
+                    let grown = Vec3::splat(shape.margin);
+                    let [low, high] = solid.bounds();
+                    (name, solid, shape, [low - grown, high + grown])
+                })
+                .collect(),
+        })
+        .collect();
+    let mut hits: Vec<Hit> = Vec::new();
+    for (n, b) in parts.iter().enumerate() {
+        for (m, a) in parts[..n].iter().enumerate() {
+            let joined = b.joined == Some(m) || a.joined == Some(n);
+            if joined || (a.shell && b.shell) {
+                continue;
+            }
+            // (The part first, then the wall or panel it hits; else the one further on.)
+            let (what, other) = if a.shell { (b, a) } else { (a, b) };
+            let one = a.engine.is_some() && a.engine == b.engine;
+            for (name, solid, shape, bounds) in &what.shapes {
+                for (wall, into, room, others) in &other.shapes {
+                    let clear =
+                        bounds[0].cmpgt(others[1]).any() || others[0].cmpgt(bounds[1]).any();
+                    if clear {
+                        continue;
+                    }
+                    let depth = -apart(solid, into);
+                    let margin = if one {
+                        0.0
+                    } else {
+                        shape.margin.max(room.margin)
+                    };
+                    let short = depth + margin;
+                    if short <= TOUCH {
+                        continue;
+                    }
+                    let hit = Hit {
+                        what: [(what.def, name.clone()), (other.def, wall.clone())],
+                        depth,
+                        short,
+                        solids: [solid.clone(), into.clone()],
+                    };
+                    match hits.iter_mut().find(|other| other.what == hit.what) {
+                        Some(known) if known.short >= short => {}
+                        Some(known) => *known = hit,
+                        None => hits.push(hit),
+                    }
+                }
+            }
+        }
+    }
+    hits.sort_by(|a, b| b.short.total_cmp(&a.short));
+    hits
+}
+
+/// Whether `item` is the shell or made for it alone and hung on it where its model has it: a
+/// panel, a subframe. These never collide with each other: each car's come from one model.
+fn made_for_the_shell(catalogue: &Catalogue, item: &Item) -> bool {
+    matches!(
+        item.def(catalogue).kind,
+        Kind::Chassis | Kind::Body(_) | Kind::FrontSubframe | Kind::RearSubframe
+    )
+}
+
+/// What of `after` hits something that didn't in `before`, or is further in it: why a shop
+/// refuses the works that made the one car of the other. A car that didn't fit already stays as
+/// it is.
+pub fn new_hits(before: &[Hit], after: &[Hit]) -> Vec<Hit> {
+    (after.iter())
+        .filter(|hit| hit.worse_than_in(before))
+        .cloned()
+        .collect()
+}
+
+/// `hits` in one line, for people: the worst, and how many more.
+pub fn line(hits: &[Hit]) -> Option<String> {
+    let first = hits.first()?.says();
+    Some(match hits.len() {
+        1 => first,
+        2 => format!("{first}, and it hits something else"),
+        n => format!("{first}, and {} other things don't fit", n - 1),
+    })
+}
+
+/// A car's bay to look at (the catalogue viewer's): the room taken in and under its body, what its
+/// parts take, and what hits what.
+#[cfg(editors)]
+pub struct Bay {
+    pub walls: Vec<Solid>,
+    pub parts: Vec<Solid>,
+    pub hits: Vec<Collision>,
+    /// Where the engine is, if it has one.
+    pub engine: Option<Vec3>,
+}
+
+#[cfg(editors)]
+impl Bay {
+    pub fn of(catalogue: &Catalogue, car: &Item) -> Self {
+        let placed = placed(catalogue, car);
+        let solids = |shell: bool| {
+            (placed.iter())
+                .filter(|part| made_for_the_shell(catalogue, part.item) == shell)
+                .flat_map(|part| part.shapes().into_iter().map(|(_, solid)| solid))
+                .collect()
+        };
+        Self {
+            walls: solids(true),
+            parts: solids(false),
+            hits: check(catalogue, car).iter().map(Hit::collision).collect(),
+            engine: (placed.iter())
+                .find(|part| part.item.def(catalogue).kind == Kind::LongBlock)
+                .map(|part| part.pose.at),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::{Shared, builtin};
+
+    fn says(catalogue: &Shared, car: &Item) -> Vec<String> {
+        check(catalogue, car).iter().map(Hit::says).collect()
+    }
+
+    /// Every factory trim fits together: nothing in it hits anything.
+    #[test]
+    fn every_factory_car_fits() {
+        let catalogue = builtin();
+        let mut wrong = Vec::new();
+        for trim in &catalogue.trims {
+            for what in says(&catalogue, &trim.car) {
+                wrong.push(format!("{}: {what}", trim.id));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The kinds of part a car has its engine and gearbox by, and where each is.
+    fn at(catalogue: &Shared, car: &Item, kind: Kind) -> Option<Pose> {
+        (placed(catalogue, car).iter())
+            .find(|part| part.item.def(catalogue).kind == kind)
+            .map(|part| part.pose)
+    }
+
+    /// Parts go where they connect: the engine where its mounts hold it, its head on its deck, the
+    /// gearbox on its bellhousing, whether it hangs in the engine's slot or the shell's; a gearbox
+    /// of another pattern bolts to nothing, and is nowhere.
+    #[test]
+    fn parts_are_placed_by_what_they_connect_to() {
+        let catalogue = builtin();
+        for (id, turned) in [
+            // Across the car, its flywheel's end to the left; along it, to the back; behind the
+            // rear axle, to the front.
+            ("vireo.1-6", Vec3::NEG_X),
+            ("harlow.5-0", Vec3::Z),
+            ("shrike.3-6", Vec3::NEG_Z),
+        ] {
+            let car = &crate::catalogue::trim(&catalogue, id).car;
+            let chassis = car.resolve(&catalogue).unwrap().0;
+            let chassis = chassis.chassis();
+            let engine = at(&catalogue, car, Kind::LongBlock).unwrap();
+            let front = -chassis.wheelbase / 2.0;
+            assert!(
+                (engine.at.z - front - chassis.bay.engine_at).abs() < 1e-4,
+                "{id}"
+            );
+            let gearbox = at(&catalogue, car, Kind::Gearbox).unwrap();
+            assert!(gearbox.axes.x_axis.abs_diff_eq(turned, 1e-5), "{id}");
+            let off = gearbox.at - engine.at;
+            assert!(
+                off.dot(turned) > 0.15 && off.cross(turned).length() < 1e-5,
+                "{id}: {off}"
+            );
+            let head = at(&catalogue, car, Kind::Head).unwrap();
+            assert!(head.at.y >= engine.at.y, "{id}");
+        }
+        // The Harlow's engine out, its gearbox is held by nothing.
+        let mut car = crate::catalogue::trim(&catalogue, "harlow.5-0").car.clone();
+        let path = crate::fitting::path_of(&catalogue, &car, Kind::LongBlock).unwrap();
+        let (last, holder) = path.split_last().unwrap();
+        crate::fitting::item_mut(&mut car, holder).unwrap().slots[usize::from(*last)] = None;
+        assert!(car.find(&catalogue, Kind::Gearbox).is_some());
+        assert_eq!(at(&catalogue, &car, Kind::Gearbox), None);
+    }
+
+    /// Every car has its walls, inside its body as it's drawn.
+    #[test]
+    fn every_body_has_its_space_inside_it() {
+        let catalogue = builtin();
+        for (c, chassis) in catalogue.chassis.iter().enumerate() {
+            let car = &crate::items::base_trim(&catalogue, c).unwrap().car;
+            let body = &chassis.body;
+            let wheels = chassis.wheels();
+            let (nose, tail) = (body.z(0.0, &wheels), body.z(body.length, &wheels));
+            let mut names = Vec::new();
+            for part in placed(&catalogue, car) {
+                if !made_for_the_shell(&catalogue, part.item) {
+                    continue;
+                }
+                for (name, solid) in part.shapes() {
+                    // (A wall's face: what's behind it is as deep as it counts.)
+                    let mesh = super::super::view::mesh([&solid], [1.0; 3]);
+                    let bounds = bevy::camera::primitives::MeshAabb::get_aabb(&mesh).unwrap();
+                    let (low, high) = (Vec3::from(bounds.min()), Vec3::from(bounds.max()));
+                    let what = format!("{}'s {name}: {low} {high}", chassis.name);
+                    assert!(low.z > nose - 0.01 && high.z < tail + 0.01, "{what}");
+                    assert!(high.x.max(-low.x) < body.width / 2.0 + 0.01, "{what}");
+                    assert!(low.y > 0.05 && high.y < body.height() + 0.01, "{what}");
+                    names.push(name);
+                }
+            }
+            let has = |what: &str| names.iter().any(|name| name.contains(what));
+            assert!(
+                has("firewall") || has("bulkhead"),
+                "{}: {names:?}",
+                chassis.name
+            );
+            for what in ["steering rack", "fuel tank"] {
+                assert!(has(what), "{} has no {what}", chassis.name);
+            }
+            assert!(
+                has("bonnet") || has("engine lid") || has("engine cover"),
+                "{names:?}"
+            );
+            if !body.open_wheels {
+                assert!(
+                    has("wheel well") && has("frame rail") && has("floor"),
+                    "{names:?}"
+                );
+            }
+        }
+    }
+
+    /// Every swap that drives (`fitting::tests::every_swap_drives`) also goes in: nothing hits
+    /// anything that didn't in the car before. With the tests' mounts for the families the factory
+    /// doesn't put in a car too.
+    #[test]
+    fn every_swap_that_drives_goes_in() {
+        use crate::spec::CarSpec;
+        let catalogue = crate::catalogue::with_every_variant();
+        let mut wrong = Vec::new();
+        for c in 0..catalogue.chassis.len() {
+            let base = crate::items::base_trim(&catalogue, c).unwrap();
+            let before = CarSpec::of(&crate::car::CarSetup::of_trim(&catalogue, &base.id).unwrap());
+            let had = check(&catalogue, &before.car);
+            for family in &catalogue.families {
+                for version in &family.versions {
+                    let code = &version.code;
+                    for route in 0.. {
+                        let Some(made) = crate::swaps::swapped(&catalogue, &before, code, route)
+                        else {
+                            break;
+                        };
+                        let Ok(swap) = made else { continue };
+                        let now = check(&catalogue, &swap.spec.car);
+                        for hit in new_hits(&had, &now) {
+                            wrong.push(format!("{} in the {}: {}", code, base.id, hit.says()));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}

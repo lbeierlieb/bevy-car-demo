@@ -42,10 +42,11 @@ with options:
      (step 5.6 gives them sizes of their own), and the diverter valve, as big as its turbo's
      port.
 3. **The catalogue viewer** (built: `src/viewer/CLAUDE.md`): browsing, the game's own
-   pictures, and what fits where as the shops have it today, without geometry.
-4. **Geometry and fit:** connection points, collision shapes, the check and its view in
-   the viewer and the shops, and each chassis' own geometry (keep-out spaces, bumper
-   openings, wings, hangers, the bonnet's underside). Parts get their shapes with their
+   pictures, and what fits where as the shops have it.
+4. **Geometry and fit** (built: `src/geometry/CLAUDE.md`): connection points, collision
+   shapes, the check and its view in the viewer and the shops, and each chassis' own geometry
+   (keep-out spaces, bumper openings, wings, hangers, the bonnet's underside). Only the
+   engines, their manifolds and the gearboxes have shapes yet: parts get theirs with their
    system's step; the check covers the parts that have one. Factory cars stay identical.
 5. **The systems, a step each,** every one with its parts' geometry, its factory parts
    and its physics:
@@ -515,8 +516,7 @@ are. A test that would need a looser bound or another scenario is a question for
 
 ## The catalogue viewer
 
-A native app beside the editors (built without what needs geometry: connection points,
-collision shapes and the bay view come with step 4):
+A native app beside the editors (built: `src/viewer/CLAUDE.md`):
 - browse by category and maker, with each part's model, connection points and
   collision shape; files reload live when they change;
 - for a part, the cars it fits and, where it doesn't, why; for a car, what fits each

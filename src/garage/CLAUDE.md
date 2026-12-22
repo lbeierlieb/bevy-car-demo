@@ -159,6 +159,11 @@ out).
     (`fitting::lists_into`), and the dialog ends in where the part goes (`buy_rows`: the
     trunk, held here under `SHOP_HOLD`, or shipped to a shop that keeps parts), sent as
     `Work::Buy`s.
+  - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
+    named at the top of the window and drawn in red on the car on the lift, whose lids come off
+    meanwhile (`bay::show_misfits`, `geometry::view`): what the server just refused for it (until
+    the next thing asked), and what doesn't fit already. The game can't say so before asking: it
+    has no geometry.
 - **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
   (user's decision: runs wear the engine and burn fuel, and that's the server's).
   - A run is asked for (`Connection::ask_run`, `ToServer::Dyno`), and the server steps

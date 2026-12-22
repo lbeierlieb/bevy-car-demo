@@ -6,13 +6,14 @@
 //! frame (see `body`), drawn with it; seen where a body part is missing, through the
 //! glass, or from below.
 
-use crate::maths;
 use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
 use crate::catalogue::{Catalogue, Shared};
-use crate::chassis::{Chassis, EngineBay, GearboxKind, Orientation};
+use crate::chassis::{Chassis, EngineBay, GearboxKind};
 use crate::cockpit::{DASH_REACH, LAYER};
+use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
+use crate::geometry::{Pose, Shape, Solid, view};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::families::{relative_size, usual_throttle};
@@ -326,10 +327,14 @@ fn engine_bay(
         );
     }
     let (block, engine) = block.zip(engine)?;
-    let Does::Block { family, version } = block.def(catalogue).does else {
+    let Does::Block {
+        family: family_at,
+        version,
+    } = block.def(catalogue).does
+    else {
         return None;
     };
-    let family = &catalogue.families[family];
+    let family = &catalogue.families[family_at];
     let cylinders = family.versions[version].block.cylinders.max(1) as usize;
     // Its head's cams: one cover over a single cam, a wide one with a ridge over each of
     // two.
@@ -345,7 +350,12 @@ fn engine_bay(
     // What's drawn only when fitted: the head (on an inline engine: its cams' covers with
     // it) and the gearbox.
     let head = block.fitted(catalogue, Kind::Head).next().is_some();
-    let gearbox = holder.find(catalogue, Kind::Gearbox).is_some();
+    let gearbox = holder.find(catalogue, Kind::Gearbox).and_then(|gearbox| {
+        match gearbox.def(catalogue).does {
+            Does::Gearbox(g) => Some(catalogue.gearboxes[g].kind),
+            _ => None,
+        }
+    });
     let hardware = &engine.hardware;
     let charger = hardware.supercharger.map(|charger| charger.roots);
     let (roots, centrifugal) = (charger == Some(true), charger == Some(false));
@@ -368,19 +378,21 @@ fn engine_bay(
         );
     }
 
-    // The engine's own frame: u along the crank, v up, w towards the exhaust side; a
-    // transverse engine's crank runs across the car (exhaust towards the bulkhead),
-    // with the gearbox on the end of it, on the left. A longitudinal V's u points
-    // forwards (its belt end at the front), w to the right.
-    let transverse = bay.orientation == Orientation::Transverse;
-    let vee = !transverse && family.layout.is_vee();
-    let (along, across) = (family.length, family.width);
-    let x = body.front_overhang + bay.engine_at;
-    let bottom = body.floor + 0.03;
+    // The engine measured by its figures, as the server's check of what fits has it, and its
+    // frame: u along the crank, v up, w towards an inline engine's exhaust side.
+    let measured = Measured::of(family, hardware);
+    let seat = chassis.engine_seat(bay, family_at, family);
+    let placed = engine_frame(body, &frame.wheels, bay, seat);
+    let axes = [placed.axes.x_axis, placed.axes.y_axis, placed.axes.z_axis];
+    let transverse = axes[0].x.abs() > 0.5;
+    let two_banks = measured.banks().len() > 1;
+    let along = measured.length;
+    let x = body.front_overhang + seat[0];
+    let bottom = seat[2] - measured.sizes.sump;
     // An engine at the rear keeps the radiator at the front: two coolant lines along the
     // floor from one to the other.
     if rear {
-        let ahead = x - if transverse { across } else { along } / 2.0;
+        let ahead = x - if transverse { 0.2 } else { along / 2.0 };
         for side in [-0.12, 0.12] {
             let points = [
                 frame.at(nose + 0.06, body.floor + 0.2, side),
@@ -394,22 +406,21 @@ fn engine_bay(
         }
     }
     let under_bonnet = body.deck_height(x) - 0.04;
-    let height = family.height.min(under_bonnet - bottom);
-    let (centre, axes) = if transverse {
-        let side = 0.18;
-        (frame.at(x, bottom, side), [Vec3::X, Vec3::Y, Vec3::Z])
-    } else if vee {
-        (frame.at(x, bottom, 0.0), [-Vec3::Z, Vec3::Y, Vec3::X])
-    } else {
-        (frame.at(x, bottom, 0.0), [Vec3::Z, Vec3::Y, -Vec3::X])
+    // A place on it: along the crank by the block's length, up from the crankshaft and across (m).
+    let to = |u: f32, up: f32, w: f32| placed.point(Vec3::new(u * along, up, w));
+    // A part's rough shapes, those called as `color` says.
+    let shapes = measured.shapes();
+    let deck = measured.deck;
+    let [head_wide, head_high] = measured.sizes.head;
+    let draw = |b: &mut Builder, shapes: &[Shape], at: &Pose, color: &dyn Fn(&str) -> [f32; 3]| {
+        for shape in shapes {
+            view::draw(b, &shape.solid.placed(at), color(&shape.name));
+        }
     };
-    let to = |u: f32, v: f32, w: f32| {
-        centre + axes[0] * (u * along) + axes[1] * (v * height) + axes[2] * (w * across)
-    };
-    let size = |u: f32, v: f32, w: f32| Vec3::new(u * along, v * height, w * across);
-    let block_at = |b: &mut Builder, u: f32, v: f32, w: f32, s: Vec3, color| {
-        b.oriented_box(to(u, v, w), axes, s, color);
-    };
+    draw(b, &shapes.block, &placed, &|name| match name {
+        "engine block" => CAST,
+        _ => DARK,
+    });
     // Red cam covers on a ported head (its throats opened up), the throttle as wide
     // as it is against the stock one's.
     let cover = if engine.ratio(|h| h.ports.intake.throat) > 1.0 {
@@ -422,40 +433,63 @@ fn engine_bay(
     // mounts.
     let headers = Headers::of(catalogue, manifold, family, &engine);
     let mut turbos = Vec::new();
-    let (collectors, mouth) = if vee {
-        // Oil pan and crankcase, the two banks at 90° with low heads and flat covers
-        // (the cam's in the block), the intake's plenum in the valley between them with a
-        // runner down to each cylinder, the throttle at its front end.
-        block_at(b, 0.0, 0.06, 0.0, size(0.74, 0.12, 0.44), DARK);
-        block_at(b, 0.0, 0.27, 0.0, size(0.86, 0.3, 0.56), CAST);
-        block_at(b, 0.48, 0.45, 0.0, size(0.05, 0.7, 0.5), DARK);
-        let scale = height / 0.6;
-        let crank = to(0.0, 0.32, 0.0);
-        let plenum = to(0.0, 0.84, 0.0);
-        b.oriented_box(plenum, axes, size(0.66, 0.14, 0.28), ALLOY);
+    // The intake's room, with its plenum, and which end of it the throttle is at (over a
+    // transverse four's gearbox, else in front).
+    let intake = measured.intake(hardware.intake.runner_length).solid;
+    let intake_end = if transverse && !two_banks { -1.0 } else { 1.0 };
+    let (collectors, mouth) = if two_banks {
+        // Two heads with flat covers on the banks, the intake's plenum over the valley
+        // between them with a runner down to each cylinder, the throttle at its front end.
+        view::draw(b, &intake.placed(&placed), ALLOY);
+        let plenum = placed.point(intake.middle());
         let per_bank = cylinders.div_ceil(2);
         let mut collectors = Vec::new();
         // The 10-into-1's: the far (left) bank's gathered behind the engine and crossing
         // over to the right bank's collector, where its one turbo sits.
         let crossover = headers.branches == 1;
-        for side in [-1.0f32, 1.0] {
-            let (sin, cos) = maths::sin_cos(side * std::f32::consts::FRAC_PI_4);
-            let up = Vec3::Y * cos + axes[2] * sin;
-            let bank_axes = [axes[0], up, axes[0].cross(up)];
-            let outward = side * axes[0].cross(up);
-            let bank = |d: f32| crank + up * (d * scale);
-            let s = |u: f32, v: f32, w: f32| Vec3::new(u * along, v * scale, w);
-            b.oriented_box(bank(0.2), bank_axes, s(0.84, 0.24, 0.22), CAST);
-            b.oriented_box(bank(0.35), bank_axes, s(0.88, 0.08, 0.27), ALLOY);
-            b.oriented_box(bank(0.41), bank_axes, s(0.8, 0.04, 0.21), cover);
+        for bank in measured.banks().iter().rev() {
+            let side = bank.axes.y_axis.z.signum();
+            // A flat engine's exhausts are under its heads.
+            let flat = bank.axes.z_axis.y < -0.9;
+            let outward = placed.axes * bank.axes.z_axis;
+            // (Along the crank by the block's length, up the bank, across it outwards.)
+            let on_bank = |u: f32, up: f32, out: f32| {
+                placed.point(bank.point(Vec3::new(0.0, up, out))) + axes[0] * (u * along)
+            };
+            if head {
+                let turned = [
+                    placed.axes * bank.axes.x_axis,
+                    placed.axes * bank.axes.y_axis,
+                    outward,
+                ];
+                let mut part = |up: f32, size: Vec3, color| {
+                    b.oriented_box(
+                        on_bank(0.0, deck + up * head_high, 0.0),
+                        turned,
+                        size,
+                        color,
+                    );
+                };
+                part(0.3, Vec3::new(along, 0.6 * head_high, head_wide), ALLOY);
+                part(
+                    0.8,
+                    Vec3::new(0.92 * along, 0.4 * head_high, 0.8 * head_wide),
+                    cover,
+                );
+            }
             // The exhaust ports, rearmost first (the banks are offset by a rod's width
             // along the crank).
+            let cylinder =
+                |j: usize| ((j as f32 + 0.5) / per_bank as f32 - 0.5) * 0.86 + side * 0.02;
             let ports: Vec<Vec3> = (0..per_bank)
-                .map(|j| {
-                    let u = ((j as f32 + 0.5) / per_bank as f32 - 0.5) * 0.72 + side * 0.02;
-                    bank(0.32) + outward * 0.12 + axes[0] * (u * along)
-                })
+                .map(|j| on_bank(cylinder(j), deck + 0.2 * head_high, head_wide / 2.0))
                 .collect();
+            let beside = side * if flat { 0.6 } else { 1.0 } * measured.half_width();
+            let low = if flat {
+                -0.8 * measured.sizes.sump
+            } else {
+                -0.04
+            };
             let turbo = (!crossover || side > 0.0)
                 .then(|| headers.turbos.first().copied())
                 .flatten();
@@ -463,22 +497,27 @@ fn engine_bay(
                 // A log along the bank with a stub from each port; out of its rear end
                 // down to the collector, or into the turbine on its flange, low and
                 // outboard.
-                let log = |port: Vec3| port + outward * 0.07 - Vec3::Y * 0.02;
+                let log = |port: Vec3| port + outward * 0.045;
                 for &port in &ports {
                     b.bar(port, log(port), 0.05, IRON);
                 }
                 let (first, last) = (log(ports[0]), log(ports[ports.len() - 1]));
                 let rear = first - axes[0] * 0.05;
-                b.bar(rear, last + axes[0] * 0.03, 0.075, IRON);
+                b.bar(rear, last + axes[0] * 0.03, 0.07, IRON);
                 match turbo {
                     Some(radius) => {
-                        let turbine = rear + outward * (0.04 + radius) - Vec3::Y * 0.05;
+                        let turbine = if flat {
+                            // Beside the engine, not under it.
+                            to(-0.3, -0.08, side * (measured.half_width() + 0.02 + radius))
+                        } else {
+                            rear + outward * (0.04 + radius) - Vec3::Y * 0.05
+                        };
                         b.bar(rear, turbine, 0.07, IRON);
                         turbos.push((turbine, radius));
                         turbine
                     }
                     None => {
-                        let collector = to(-0.32, 0.22, side * 0.56);
+                        let collector = to(-0.38, low, beside);
                         b.bar(rear, collector, 0.065, IRON);
                         collector
                     }
@@ -488,26 +527,26 @@ fn engine_bay(
                 // bank, lower and further back the longer they are; the 10-into-1's
                 // high, by the bulkhead.
                 let collector = if crossover {
-                    to(-0.42, 0.42, side * 0.6)
+                    to(-0.42, 0.08, 1.05 * beside)
                 } else if headers.long() {
-                    to(-0.52, 0.04, side * 0.5)
+                    to(-0.52, low - 0.02, 0.9 * beside)
                 } else if headers.short() {
-                    to(-0.3, 0.36, side * 0.6)
+                    to(-0.3, low + 0.04, beside)
                 } else {
-                    to(-0.32, 0.22, side * 0.56)
+                    to(-0.32, low, beside)
                 };
                 for &port in &ports {
-                    let bend = port + outward * 0.07 - Vec3::Y * 0.1;
+                    let bend = port + outward * 0.09;
                     b.bar(port, bend, 0.035, HOT);
                     b.bar(bend, collector, 0.035, HOT);
                 }
                 if crossover && side < 0.0 {
                     // Over the bell housing to the other bank's collector.
-                    let behind = to(-0.6, 0.72, -0.25);
-                    let across = to(-0.6, 0.72, 0.25);
+                    let behind = to(-0.6, 0.24, -0.2);
+                    let across = to(-0.6, 0.24, 0.2);
                     b.bar(collector, behind, 0.065, HOT);
                     b.bar(behind, across, 0.065, HOT);
-                    b.bar(across, to(-0.42, 0.42, 0.6), 0.065, HOT);
+                    b.bar(across, to(-0.42, 0.08, -1.05 * beside), 0.065, HOT);
                     continue;
                 }
                 if let Some(radius) = turbo {
@@ -518,10 +557,10 @@ fn engine_bay(
                     collector
                 }
             };
-            for &port in &ports {
-                let along_u = port - bank(0.32) - outward * 0.12;
-                let inlet = bank(0.36) - outward * 0.11 + along_u;
-                let entry = plenum + axes[2] * (side * 0.1) + along_u - Vec3::Y * 0.02;
+            for j in 0..per_bank {
+                let u = cylinder(j);
+                let inlet = on_bank(u, deck + 0.4 * head_high, -head_wide / 2.0);
+                let entry = plenum + axes[0] * (0.8 * u * along) + axes[2] * (side * 0.08);
                 b.bar(inlet, entry, 0.04, ALLOY);
             }
             collectors.push(collector);
@@ -531,61 +570,69 @@ fn engine_bay(
         b.cylinder(throat, mouth, throttle, 8, ALLOY);
         (collectors, mouth)
     } else {
-        // Oil pan, block, head and cam cover (red on a reworked head).
-        block_at(b, 0.0, 0.07, 0.0, size(0.76, 0.14, 0.36), DARK);
-        block_at(b, 0.0, 0.38, 0.0, size(0.84, 0.48, 0.42), CAST);
+        // Head and cam cover (red on a reworked head).
         if head {
-            block_at(b, 0.0, 0.7, 0.0, size(0.86, 0.16, 0.44), ALLOY);
+            let mut part = |up: f32, w: f32, size: [f32; 3], color| {
+                let size = Vec3::new(size[0] * along, size[1] * head_high, size[2] * head_wide);
+                b.oriented_box(to(0.0, deck + up * head_high, w), axes, size, color);
+            };
+            part(0.25, 0.0, [1.0, 0.5, 1.0], ALLOY);
             if twin_cam {
-                block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.34), cover);
-                for w in [-0.09, 0.09] {
-                    block_at(b, 0.0, 0.93, w, size(0.74, 0.08, 0.1), cover);
+                part(0.65, 0.0, [0.94, 0.3, 0.8], cover);
+                for side in [-0.21, 0.21] {
+                    part(0.9, side * head_wide, [0.88, 0.2, 0.24], cover);
                 }
             } else {
-                block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.24), cover);
-                block_at(b, 0.0, 0.92, 0.0, size(0.72, 0.05, 0.16), cover);
+                part(0.65, 0.0, [0.94, 0.3, 0.56], cover);
+                part(0.9, 0.0, [0.84, 0.2, 0.38], cover);
             }
         }
-        // The belt cover on the crank's far end, the flywheel's housing towards the
-        // gearbox.
-        block_at(b, 0.47, 0.5, 0.0, size(0.06, 0.7, 0.32), DARK);
-        if transverse && gearbox {
-            let gearbox = frame.at(x + 0.04, bottom + 0.28 * height, -along / 2.0);
-            b.cuboid(gearbox, Vec3::new(0.36, 0.42 * height, 0.35 * across), CAST);
-        }
-        // The intake: a runner per cylinder from the head out to the plenum in front,
-        // longer or shorter as the runners are than stock, and the throttle body on its
-        // left end.
-        let longer = engine.ratio(|h| h.intake.runner_length) - 1.0;
-        let reach = (0.45 + 0.25 * longer).clamp(0.3, 0.6);
-        let plenum = to(0.0, 0.55, -reach);
+        // The intake: a runner per cylinder from the head out to the plenum on its side, as far
+        // out as the runners are long, and the throttle body on its end.
+        let [low, high] = intake.placed(&measured.head_at()).bounds();
+        let thick = 0.07;
+        let plenum = to(0.0, (low.y + high.y) / 2.0, low.z + thick / 2.0);
+        let cylinder = |k: usize| ((k as f32 + 0.5) / cylinders as f32 - 0.5) * 0.82;
         for k in 0..cylinders {
-            let u = ((k as f32 + 0.5) / cylinders as f32 - 0.5) * 0.7;
-            let port = to(u, 0.68, -0.22);
-            b.bar(port, to(u, 0.6, -reach + 0.04), 0.045, ALLOY);
+            let u = cylinder(k);
+            let port = to(u, deck + 0.3 * head_high, -head_wide / 2.0);
+            let entry = to(0.8 * u, (low.y + high.y) / 2.0, low.z + thick);
+            b.bar(port, entry, 0.045, ALLOY);
         }
-        b.oriented_box(plenum, axes, size(0.66, 0.16, 0.14), ALLOY);
-        let throat = plenum - axes[0] * (0.36 * along);
-        let mouth = throat - axes[0] * 0.07;
+        let size = Vec3::new(high.x - low.x, 0.9 * (high.y - low.y), thick);
+        b.oriented_box(plenum, axes, size, ALLOY);
+        let throat = plenum + axes[0] * (intake_end * size.x / 2.0);
+        let mouth = throat + axes[0] * (intake_end * 0.07);
         b.cylinder(throat, mouth, throttle, 8, ALLOY);
+        // Beside the head on its exhaust side: up over the deck, and out from the head's face.
+        let beside = |u: f32, up: f32, out: f32| to(u, up, head_wide / 2.0 + out);
         let ports: Vec<(f32, Vec3)> = (0..cylinders)
             .map(|k| {
-                let u = ((k as f32 + 0.5) / cylinders as f32 - 0.5) * 0.7;
-                (u, to(u, 0.66, 0.22))
+                (
+                    cylinder(k),
+                    beside(cylinder(k), deck + 0.25 * head_high, 0.0),
+                )
             })
             .collect();
         let turbo = headers.turbos.first().copied();
         let collector = if headers.paired && cylinders == 4 && turbo.is_none() {
             // A cast 4-2-1: the ports in pairs (the outer two, the inner two) into two
             // thick runners down to one collector, low, from a flange along the head.
-            b.bar(to(-0.38, 0.64, 0.26), to(0.38, 0.64, 0.26), 0.04, IRON);
-            let collector = to(0.0, 0.1, 0.48);
+            let flange = deck + 0.2 * head_high;
+            b.bar(
+                beside(-0.45, flange, 0.02),
+                beside(0.45, flange, 0.02),
+                0.04,
+                IRON,
+            );
+            let collector = beside(0.0, -0.04, 0.06);
             for (pair, (a, c)) in [(0, 3), (1, 2)].into_iter().enumerate() {
-                let merge = to(0.1 * (pair as f32 * 2.0 - 1.0), 0.42, 0.4);
+                let merge = beside(0.12 * (pair as f32 * 2.0 - 1.0), deck - 0.08, 0.055);
                 for k in [a, c] {
                     let (u, port) = ports[k];
-                    b.bar(port, to(u * 0.7, 0.58, 0.32), 0.05, IRON);
-                    b.bar(to(u * 0.7, 0.58, 0.32), merge, 0.05, IRON);
+                    let bend = beside(u * 0.7, deck, 0.055);
+                    b.bar(port, bend, 0.05, IRON);
+                    b.bar(bend, merge, 0.05, IRON);
                 }
                 b.bar(merge, collector, 0.06, IRON);
             }
@@ -593,11 +640,11 @@ fn engine_bay(
         } else if headers.cast {
             // A log along the head with a stub from each port, its outlet in the middle:
             // down to the collector, or the turbine on its flange.
-            let log = |u: f32| to(u, 0.6, 0.3);
+            let log = |u: f32| beside(u, deck, 0.05);
             for &(u, port) in &ports {
                 b.bar(port, log(u), 0.05, IRON);
             }
-            b.bar(log(-0.38), log(0.38), 0.075, IRON);
+            b.bar(log(-0.42), log(0.42), 0.075, IRON);
             match turbo {
                 Some(radius) => {
                     let turbine = log(0.0) + axes[2] * (0.04 + radius) - Vec3::Y * 0.02;
@@ -606,7 +653,7 @@ fn engine_bay(
                     turbine
                 }
                 None => {
-                    let collector = to(0.0, 0.22, 0.46);
+                    let collector = beside(0.0, 0.02, 0.06);
                     b.bar(log(0.0), collector, 0.065, IRON);
                     collector
                 }
@@ -614,12 +661,12 @@ fn engine_bay(
         } else if headers.long() && cylinders == 4 {
             // 4-2-1: the primaries in pairs (the outer two, the inner two) into two
             // secondaries, low, then one.
-            let collector = to(0.0, 0.05, 0.5);
+            let collector = beside(0.0, -0.08, 0.12);
             for (pair, (a, c)) in [(0, 3), (1, 2)].into_iter().enumerate() {
-                let merge = to(0.12 * (pair as f32 * 2.0 - 1.0), 0.28, 0.48);
+                let merge = beside(0.14 * (pair as f32 * 2.0 - 1.0), 0.06, 0.11);
                 for k in [a, c] {
                     let (u, port) = ports[k];
-                    let bend = to(u * 0.8, 0.55, 0.44);
+                    let bend = beside(u * 0.8, deck, 0.1);
                     b.bar(port, bend, 0.035, HOT);
                     b.bar(bend, merge, 0.035, HOT);
                 }
@@ -629,22 +676,22 @@ fn engine_bay(
         } else {
             // Tubes into a collector behind the engine, lower the longer they are.
             let (out, drop) = if headers.short() {
-                (0.4, 0.4)
+                (0.08, 0.1)
             } else if headers.long() {
-                (0.5, 0.05)
+                (0.12, -0.08)
             } else {
-                (0.46, 0.22)
+                (0.1, 0.02)
             };
-            let collector = to(0.0, drop, out);
+            let collector = beside(0.0, drop, out);
             for &(u, port) in &ports {
-                let bend = to(u * 0.6, 0.55, out - 0.04);
+                let bend = beside(u * 0.6, deck, out);
                 b.bar(port, bend, 0.035, HOT);
                 b.bar(bend, collector, 0.035, HOT);
             }
             // Long tubes that aren't a four's 4-2-1 (a triple's 3-into-1): their merge, a
             // thicker stub on from where they meet.
             if headers.long() && turbo.is_none() {
-                b.bar(collector, to(0.0, drop, out + 0.1), 0.05, HOT);
+                b.bar(collector, beside(0.0, drop, out + 0.06), 0.05, HOT);
             }
             match turbo {
                 Some(radius) => {
@@ -657,27 +704,18 @@ fn engine_bay(
         };
         (vec![collector], mouth)
     };
-    // Behind a longitudinal engine its gearbox (the bell housing, then the case); ahead
-    // of one hung behind the rear axle.
+    // The gearbox on the flywheel's end; what turns a prop shaft is at the end of one along the
+    // car.
     let mut prop_from = None;
-    if !transverse && gearbox {
-        let ahead = bay.gearbox_at < bay.engine_at;
-        let way = if ahead { -1.0 } else { 1.0 };
-        let start = x + way * along / 2.0;
-        let reach = (way * (body.front_overhang + bay.gearbox_at + way * 0.35 - start)).max(0.4);
-        let end = start + way * reach;
-        let y = bottom + 0.3 * height;
-        let bell = start + way * 0.16;
-        b.cylinder(
-            frame.at(start, y, 0.0),
-            frame.at(bell, y, 0.0),
-            0.19,
-            10,
-            CAST,
-        );
-        let case = Vec3::new(0.24, 0.24, reach - 0.16);
-        b.cuboid(frame.at((bell + end) / 2.0, y - 0.02, 0.0), case, CAST);
-        prop_from = Some((end, y));
+    if let Some(kind) = gearbox {
+        let bell = placed.then(&measured.bell_at());
+        let shapes = gearbox_shapes(kind);
+        draw(b, &shapes, &bell, &|_| CAST);
+        if !transverse {
+            let reach = (shapes.iter()).fold(0.0, |far: f32, s| far.max(s.solid.bounds()[1].x));
+            let end = bell.point(Vec3::X * (reach - 0.02));
+            prop_from = Some((body.x(end.z, &frame.wheels), end.y));
+        }
     }
     // A prop shaft (behind an inline gearbox, or from a transverse one's transfer output)
     // to the differential at the rear axle, with a shaft out to each wheel.
@@ -766,7 +804,6 @@ fn engine_bay(
     // A turbo at each turbine inlet: the turbine's snail, the compressor's beside it
     // (towards the intake's end) and its pipe to the throttle (through the intercooler,
     // which the pipes don't show).
-    let intake_end = if vee { 1.0 } else { -1.0 };
     let mut intakes = vec![mouth + axes[0] * (0.05 * intake_end)];
     let mut exhaust = collectors.clone();
     if !turbos.is_empty() {
@@ -798,7 +835,7 @@ fn engine_bay(
     // Where a bonnet's cut-out goes (over the intake, where a Roots blower sticks up
     // through it): its middle, half its length along the engine's crank and across, and
     // the bonnet's highest point round it.
-    let cut_out_middle = to(0.0, 0.92, if vee { 0.0 } else { -0.18 });
+    let cut_out_middle = to(0.0, measured.top(), if two_banks { 0.0 } else { -0.1 });
     let (half_u, half_w) = (0.32 * along + 0.04, 0.16);
     let cut_out_top = [-1.0, 1.0]
         .into_iter()
@@ -812,7 +849,7 @@ fn engine_bay(
     // bonnet's cut-out; its belt from the
     // crank's pulley at the belt end, the air filter's pipe to its inlet.
     if roots {
-        let base = to(0.0, 0.92, if vee { 0.0 } else { -0.18 });
+        let base = cut_out_middle;
         let top = cut_out_top + 0.12;
         let rise = (top - base.y).max(0.12);
         let centre = base + Vec3::Y * (rise / 2.0);
@@ -841,7 +878,7 @@ fn engine_bay(
             10,
             DARK,
         );
-        b.bar(pulley, to(0.47, 0.25, 0.0), 0.02, BLACK);
+        b.bar(pulley, to(0.55, 0.0, 0.0), 0.02, BLACK);
         intakes = vec![base + axes[0] * (0.3 * along * intake_end) + Vec3::Y * 0.04];
     }
     // A bonnet with a cut-out: the opening over the intake (where a Roots blower sticks
@@ -874,7 +911,7 @@ fn engine_bay(
     // A centrifugal supercharger at the belt end, low on the intake side: its snail, the
     // belt from the crank, and its pipe up to the throttle.
     if centrifugal {
-        let snail = to(0.42, 0.42, -0.42);
+        let snail = to(0.42, 0.1, -(head_wide / 2.0 + 0.13));
         b.cylinder(
             snail - axes[0] * 0.05,
             snail + axes[0] * 0.05,
@@ -889,7 +926,7 @@ fn engine_bay(
             10,
             DARK,
         );
-        b.bar(snail + axes[0] * 0.07, to(0.47, 0.2, 0.0), 0.02, BLACK);
+        b.bar(snail + axes[0] * 0.07, to(0.55, 0.0, 0.0), 0.02, BLACK);
         // (Through a formula car's intercooler in its sidepod and back.)
         match cooler {
             Some(cooler) => {
@@ -905,7 +942,7 @@ fn engine_bay(
     // of a longitudinal V, at the front of its intake), or, flowing much more, an open cone
     // on each pipe's end. At the rear the box sits lower and further in: the body's
     // hips beside the engine lid are lower than the lid.
-    let filter = if vee {
+    let filter = if two_banks && !transverse && !rear {
         let ahead = x - along / 2.0 - 0.22;
         frame.at(ahead, body.deck_height(ahead) - 0.16, 0.0)
     } else if rear {
@@ -1026,6 +1063,31 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     }
 }
 
+/// The fuel tank, as it's drawn and as anything else has to stay clear of it (in the body's design
+/// frame): as big as its litres, under the floor on the left; a formula car's stands tall in the
+/// middle of the tub's back, behind the seat.
+pub(crate) fn tank_box(chassis: &Chassis) -> Solid {
+    let body = &chassis.body;
+    let litres = chassis.tank.litres / 1000.0;
+    let depth = if body.open_wheels { 0.35 } else { 0.18 };
+    let (length, width) = (
+        0.8 * (litres / depth).sqrt(),
+        1.25 * (litres / depth).sqrt(),
+    );
+    let (across, middle) = if body.open_wheels {
+        (0.0, depth / 2.0 + 0.02)
+    } else {
+        (-0.4 * width + 0.05, 0.04)
+    };
+    let x = match body.cockpit().filter(|_| body.open_wheels) {
+        // (In the tub's back, whose wall is there.)
+        Some((_, back)) => back - length / 2.0,
+        None => body.front_overhang + chassis.tank.at,
+    };
+    let at = Vec3::new(across, body.floor + middle, body.z(x, &chassis.wheels()));
+    Solid::cuboid(at, Vec3::new(width, depth, length))
+}
+
 /// The fuel tank and the exhaust line under the floor, from where it leaves the engine
 /// to the tailpipe under the rear bumper (`rear`: from an engine at the rear, straight
 /// back under the bumper).
@@ -1039,25 +1101,10 @@ fn underneath(
     let body = frame.body;
     let floor = body.floor;
     let tank = body.front_overhang + chassis.tank.at;
-    let litres = chassis.tank.litres / 1000.0;
-    // A formula car's stands tall in the middle, behind the seat.
-    let depth = if body.open_wheels { 0.35 } else { 0.18 };
-    let (length, width) = (
-        0.8 * (litres / depth).sqrt(),
-        1.25 * (litres / depth).sqrt(),
-    );
-    let across = if body.open_wheels {
-        0.0
-    } else {
-        -0.4 * width + 0.05
-    };
-    let bottom = if body.open_wheels {
-        floor + depth / 2.0 + 0.02
-    } else {
-        floor + 0.04
-    };
-    let tank_at = frame.at(tank, bottom, across);
-    b.cuboid(tank_at, Vec3::new(width, depth, length), DARK);
+    let tank_box = tank_box(chassis);
+    view::draw(b, &tank_box, DARK);
+    let [low, high] = tank_box.bounds();
+    let length = high.z - low.z;
 
     let Some((starts, engine)) = from.filter(|(starts, _)| !starts.is_empty()) else {
         return;
@@ -1149,7 +1196,7 @@ fn underneath(
         }
         return;
     }
-    let side = (tank_at.x + width / 2.0 + radius + 0.04).max(0.12);
+    let side = (high.x + radius + 0.04).max(0.12);
     let from = starts[0];
     let start = body.x(from.z, &frame.wheels);
     let tail = body.length;

@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Measures the room in and under a car's body off its model, for the server's check of what fits
+(`src/geometry/fit.rs`): writes catalogue/<car>/space.ron. Run it again when a body model changes
+(the test `every_space_is_its_models` says so), from the repo's root, in the dev shell:
+
+    python3 -I tools/models/space.py [car...]        (all of them without one)
+
+Measured: the wheel wells, the firewall (a rear engine's bulkhead), the undersides of the bonnet
+or engine lid and of the bodywork beside it, the floor from below, the front bumper's openings,
+the wing's feet. What a body model hasn't got is stated in `CARS`, placed by what's measured: the
+tunnel, the steering rack, the front subframe's crossmember; the strut towers stand on the wells,
+the rails run along their inner faces, the radiator is where the game draws it.
+
+The frame is the model's: x right, y up, z back, the origin on the ground between the axles."""
+import re
+import sys
+
+MODELS = "src/catalogue/models"
+CATALOGUE = "catalogue"
+# The model's tones (`car.TONES`).
+INSIDE, DARK, METAL, TRIM, CARPET = 1, 2, 6, 7, 8
+ADD_ONS = {"RearWing", "RearSpoiler", "FrontLip", "Diffuser", "SideSkirt.L", "SideSkirt.R",
+           "WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"}
+
+# What the models haven't got (m).
+# engine: where the bay is. rack: the steering rack's middle behind the front axle and over the
+# floor. crossmember: the front subframe's from, to behind the front axle, and its height over the
+# floor. tunnel: from the firewall back, how far, half its width and its height over the floor.
+ACROSS = dict(engine="front", rack=(0.17, 0.2), crossmember=(0.16, 0.28, 0.06), tunnel=[])
+ALONG = dict(engine="front", rack=(-0.15, 0.13), crossmember=(-0.1, 0.04, 0.08),
+             tunnel=[(0.5, 0.14, 0.42), (9.0, 0.09, 0.27)])
+CARS = {
+    "vireo": ACROSS,
+    "tessel": ACROSS,
+    "aldine": ACROSS,
+    "bothy": dict(ACROSS, tunnel=[(9.0, 0.08, 0.15)]),
+    "pipit": ACROSS,
+    "merrow": ALONG,
+    "harlow": ALONG,
+    "corwin": ALONG,
+    "linnet": ALONG,
+    "shrike": dict(engine="rear", rack=(-0.12, 0.12), crossmember=(-0.08, 0.08, 0.07),
+                   tunnel=[(9.0, 0.17, 0.42)]),
+    "skerry": dict(engine="middle", rack=(-0.08, 0.2), crossmember=None, tunnel=[]),
+}
+# How near the bonnet and the walls anything may come: an engine rocks on its mounts.
+MARGIN = 0.01
+# How high a strut tower stands over its well at most, and how far it stays under the bonnet.
+TOWER, UNDER_BONNET = 0.18, 0.03
+
+
+class Model:
+    def __init__(self, path):
+        text = open(path, "rb").read()
+        self.fingerprint = 0xCBF29CE484222325
+        for byte in text:
+            self.fingerprint = ((self.fingerprint ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        self.faces = []  # (piece, tone, corners)
+        piece, corners = None, []
+        for line in text.decode().splitlines():
+            words = line.split()
+            if words and words[0] == "piece":
+                piece, corners = line[6:].strip(), []
+            elif words and words[0] == "v":
+                corners.append(tuple(int(w) / 1000 for w in words[1:]))
+            elif words and words[0] == "t":
+                self.faces.append((piece, int(words[4]), [corners[int(w)] for w in words[1:4]]))
+        self.body = [face for face in self.faces if face[0] not in ADD_ONS]
+        # The body's faces by which way a ray goes: x, y or z.
+        self.sorted = {axis: self.table(axis) for axis in range(3)}
+
+    def table(self, axis):
+        """Every face with its box across `axis`, for rays along it."""
+        u, v = [k for k in range(3) if k != axis]
+        out = []
+        for piece, tone, c in self.body:
+            us, vs = [p[u] for p in c], [p[v] for p in c]
+            out.append((min(us), max(us), min(vs), max(vs), piece, tone, c))
+        return out
+
+    def ray(self, axis, sign, start, across):
+        """The nearest face from `start` along `axis` (`sign` its way) at `across` (the other two
+        axes): how far along it is, its piece."""
+        u, v = [k for k in range(3) if k != axis]
+        a, b = across
+        best = None
+        for u0, u1, v0, v1, piece, tone, (p, q, r) in self.sorted[axis]:
+            if not (u0 <= a <= u1 and v0 <= b <= v1):
+                continue
+            area = (q[u] - p[u]) * (r[v] - p[v]) - (q[v] - p[v]) * (r[u] - p[u])
+            if abs(area) < 1e-9:
+                continue
+            s = ((a - p[u]) * (r[v] - p[v]) - (b - p[v]) * (r[u] - p[u])) / area
+            t = ((q[u] - p[u]) * (b - p[v]) - (q[v] - p[v]) * (a - p[u])) / area
+            if s < -1e-6 or t < -1e-6 or s + t > 1 + 1e-6:
+                continue
+            at = p[axis] + s * (q[axis] - p[axis]) + t * (r[axis] - p[axis])
+            if sign * (at - start) > 0 and (best is None or sign * (at - best[0]) < 0):
+                best = (at, piece)
+        return best
+
+    def planes(self, axis, tones, least):
+        """The shell's flat faces across `axis` in `tones`, together at one place (to 5 mm) at
+        least `least` m² of them: (place, low corner, high corner)."""
+        found = []
+        for piece, tone, c in self.faces:
+            at = [p[axis] for p in c]
+            if piece != "Shell" or tone not in tones or abs(normal(c)[axis]) < 0.999:
+                continue
+            u, v = [k for k in range(3) if k != axis]
+            p, q, r = c
+            area = abs((q[u] - p[u]) * (r[v] - p[v]) - (q[v] - p[v]) * (r[u] - p[u])) / 2
+            for plane in found:
+                if abs(plane["at"] - at[0]) < 0.006:
+                    plane["area"] += area
+                    plane["corners"] += c
+                    break
+            else:
+                found.append({"at": at[0], "area": area, "corners": list(c)})
+        out = []
+        for plane in found:
+            if plane["area"] >= least:
+                low = [min(p[k] for p in plane["corners"]) for k in range(3)]
+                high = [max(p[k] for p in plane["corners"]) for k in range(3)]
+                out.append((plane["at"], low, high))
+        return sorted(out)
+
+
+def num(x):
+    x = round(x, 3)
+    return "0.0" if x == 0 else repr(float(x))
+
+
+def tup(values):
+    return "(" + ", ".join(num(x) for x in values) + ")"
+
+
+def box(name, low, high, margin=0.0):
+    at = [(a + b) / 2 for a, b in zip(low, high)]
+    size = [b - a for a, b in zip(low, high)]
+    return shape(name, f"Box(at: {tup(at)}, size: {tup(size)})", margin)
+
+
+def wall(name, at, to, size, up=None, margin=MARGIN):
+    up = f", up: {tup(up)}" if up else ""
+    return shape(name, f"Wall(at: {tup(at)}, to: {tup(to)}, size: {tup(size)}{up})", margin)
+
+
+def shape(name, solid, margin):
+    margin = f", margin: {num(margin)}" if margin else ""
+    return f'(name: "{name}", solid: {solid}{margin})'
+
+
+def point(name, at, to=(0, -1, 0), opening=None):
+    up = ", up: (0.0, 0.0, 1.0)" if abs(to[1]) > 0.9 else ""
+    opening = f", opening: {tup(opening)}" if opening else ""
+    return f'(name: "{name}", at: {tup(at)}, to: {tup(to)}{up}{opening})'
+
+
+def spread(low, high, most):
+    """`low` to `high` in equal steps of at most `most`."""
+    n = max(1, int((high - low) / most + 0.999))
+    return [low + (high - low) * k / n for k in range(n + 1)]
+
+
+def surface(rays, z0, z1):
+    """The plane, sloping along z alone, that touches the points (z, y) of `rays` from the free
+    side (`rays` the nearest at each z): its height at each end."""
+    zs = sorted({z for z, _ in rays})
+    low = [min(y for at, y in rays if at == z) for z in zs]
+    mz, my = sum(zs) / len(zs), sum(low) / len(low)
+    spare = sum((z - mz) ** 2 for z in zs)
+    slope = sum((z - mz) * (y - my) for z, y in zip(zs, low)) / spare if spare else 0.0
+    slope = max(-1.0, min(1.0, slope))
+    base = min(y - slope * z for z, y in zip(zs, low))
+    return base + slope * z0, base + slope * z1
+
+
+def tile(name, x0, x1, z0, z1, y0, y1, facing):
+    """A wall `facing` down (-1) or up (1) over x0 to x1 and z0 to z1, its height from y0 to y1."""
+    long = ((z1 - z0) ** 2 + (y1 - y0) ** 2) ** 0.5
+    slope = (y1 - y0) / long, (z1 - z0) / long
+    to = (0, facing * slope[1], -facing * slope[0])
+    at = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    # (High is along `up`: here back along the car.)
+    return wall(name, at, to, (x1 - x0, long), up=(0, slope[0], slope[1]),
+                margin=MARGIN if facing < 0 else 0.0)
+
+
+def number(text, field, nth=0):
+    return float(re.findall(rf"\b{field}: \(?(-?[\d.]+)", text)[nth])
+
+
+def measure(car):
+    stated = CARS[car]
+    model = Model(f"{MODELS}/{car}.model")
+    text = open(f"{CATALOGUE}/{car}/chassis.ron").read()
+    wheelbase = number(text, "wheelbase")
+    body = text[text.index("body: ("):]
+    floor, overhang, length = [number(body, field) for field in ("floor", "front_overhang", "length")]
+    bumpers = [float(x) for x in re.search(r"bumpers: \(([\d.]+), ([\d.]+)\)", text).groups()]
+    side_pipes = "side_pipes: true" in text
+    front, rear = -wheelbase / 2, wheelbase / 2
+    nose = front - overhang
+    tail = nose + length
+    shell, lid, bumper, crossmember, behind, wing = [], [], [], [], [], []
+    points = []
+
+    # The wheel wells: their inner faces, front and back ends and tops.
+    wells = {}
+    for at, low, high in model.planes(0, {DARK}, 0.15):
+        for which, axle in (("front", front), ("rear", rear)):
+            if at > 0 and low[2] < axle < high[2]:
+                wells[which] = (at, low[2], high[2], high[1])
+    outside = number(body, "width") / 2
+    for which, (inner, z0, z1, top) in wells.items():
+        for side in (-1, 1):
+            low, high = sorted((side * inner, side * (outside - 0.03)))
+            shell.append(box(f"{which} wheel well", (low, floor, z0), (high, top, z1), MARGIN))
+
+    # The walls across the car: the firewall, and a rear engine's bulkhead.
+    across = [(z, low, high) for z, low, high in model.planes(2, {INSIDE, TRIM}, 0.2)
+              if high[0] - low[0] > 0.45 and high[1] - low[1] > 0.4]
+    bay = stated["engine"]
+    if bay == "front":
+        fire, low, high = min(across)
+    elif bay == "rear":
+        fire, low, high = [plane for plane in across if plane[0] > 0][0]
+    else:
+        fire, low, high = [plane for plane in across if plane[0] > -0.3][0]
+    facing = -1 if bay == "front" else 1
+    name = "firewall" if bay == "front" else "bulkhead"
+    half = max(-low[0], high[0])
+    base, top = floor, high[1]
+    tunnel = stated["tunnel"]
+    if tunnel:
+        _, wide, tall = tunnel[0]
+        for side in (-1, 1):
+            shell.append(wall(name, (side * (wide + half) / 2, (base + top) / 2, fire),
+                              (0, 0, facing), (half - wide, top - base)))
+        shell.append(wall(name, (0, (base + tall + top) / 2, fire), (0, 0, facing),
+                          (2 * wide, top - base - tall)))
+    else:
+        shell.append(wall(name, (0, (base + top) / 2, fire), (0, 0, facing),
+                          (2 * half, top - base)))
+
+    # The bay from the radiator (where the game draws it) to the firewall, or from the bulkhead to
+    # the tail; the bonnet's or lid's underside over it, and the bodywork's.
+    radiator = nose + bumpers[0] + 0.03
+    ends = {"front": (radiator, fire), "rear": (fire, tail - 0.1), "middle": (fire, tail - 0.8)}[bay]
+    columns = [-0.62, -0.36, -0.15, 0.15, 0.36, 0.62]
+    if bay == "middle":
+        columns = [-0.275, -0.235, -0.125, 0.125, 0.235, 0.275]
+    along = spread(*ends, 0.036 if bay == "middle" else 0.16)
+    # (The sides alike: the right one's measured, the left one is its mirror image.)
+    tops = {}
+    for x0, x1 in zip(columns, columns[1:]):
+        if x1 < 0:
+            continue
+        for z0, z1 in zip(along, along[1:]):
+            rays, on = [], []
+            for k in range(5):
+                z = z0 + (z1 - z0) * (0.02 + 0.24 * k)
+                for j in range(4):
+                    x = max(x0, 0.004) + (x1 - max(x0, 0.004)) * (0.02 + 0.32 * j)
+                    start = floor + 0.33
+                    for inner, w0, w1, over in wells.values():
+                        if x > inner - 0.001 and w0 - 0.01 < z < w1 + 0.01:
+                            start = over + 0.005
+                    hit = model.ray(1, 1, start, (x, z))
+                    if hit:
+                        rays.append((z, hit[0]))
+                        on.append(hit[1])
+            if len(rays) < 10:
+                continue
+            piece = max(set(on), key=on.count)
+            y0, y1 = surface(rays, z0, z1)
+            tops.setdefault((x0, x1), []).append((z0, z1, y0, y1))
+            is_lid = piece in ("Bonnet", "Hatch")
+            named = {"Bonnet": "engine cover" if bay == "middle" else "bonnet",
+                     "Hatch": "engine lid"}.get(piece, "bodywork")
+            sides = [(x0, x1)] if x0 < 0 else [(x0, x1), (-x1, -x0)]
+            for a, b in sides:
+                (lid if is_lid else shell).append(tile(named, a, b, z0, z1, y0, y1, -1))
+
+    # A formula car's body beside the engine.
+    if bay == "middle":
+        level = None  # The stretch being drawn out while the side goes straight.
+        for y0, y1 in ((floor + 0.05, 0.3), (0.3, 0.38), (0.38, 0.43), (0.475, 0.56)):
+            for z0, z1 in zip(along, along[1:]):
+                hits = [model.ray(0, 1, 0.02, (y0 + (y1 - y0) * j / 3, z0 + (z1 - z0) * (k + 0.2) / 3.4))
+                        for j in range(4) for k in range(4)]
+                hits = [hit for hit in hits if hit]
+                if len(hits) < 12:
+                    continue
+                x = min(at for at, _ in hits)
+                on = [piece for _, piece in hits]
+                into = lid if max(set(on), key=on.count) == "Bonnet" else shell
+                named = "engine cover" if into is lid else "bodywork"
+                if level and level[1:] == (z0, y0, round(x, 2), named):
+                    z0 = level[0]
+                    del into[-2:]
+                level = (z0, z1, y0, round(x, 2), named)
+                for side in (-1, 1):
+                    into.append(wall(named, (side * x, (y0 + y1) / 2, (z0 + z1) / 2), (-side, 0, 0),
+                                     (z1 - z0, y1 - y0)))
+
+    # The strut towers over the wells at the engine's end, up to under the bonnet; the rails along
+    # the wells' inner faces.
+    which = "front" if bay == "front" else "rear"
+    if which in wells:
+        inner, z0, z1, over = wells[which]
+        axle = front if bay == "front" else rear
+        roof = [y0 + (y1 - y0) * (axle - a) / (b - a)
+                for (x0, x1), rows in tops.items() if x0 < inner + 0.1 < x1
+                for a, b, y0, y1 in rows if a <= axle <= b]
+        top = min([over + TOWER] + [y - UNDER_BONNET for y in roof])
+        rail = (radiator, fire) if bay == "front" else (fire, tail - bumpers[1])
+        for side in (-1, 1):
+            if top > over + 0.02:
+                low, high = sorted((side * inner, side * (inner + 0.2)))
+                shell.append(box("strut tower", (low, over, axle - 0.12), (high, top, axle + 0.12),
+                                 MARGIN))
+            low, high = sorted((side * inner, side * (inner + 0.06)))
+            shell.append(box("frame rail", (low, floor + 0.2, rail[0]), (high, floor + 0.32, rail[1]),
+                             MARGIN))
+
+    if bay == "front":
+        # As the game draws the radiator (`mechanicals`), with its frame round it.
+        reach = 0.5
+        shell.append(box("radiator and its support", (-reach, floor + 0.1, radiator - 0.03),
+                         (reach, floor + 0.5, radiator + 0.05), MARGIN))
+    back, over = stated["rack"]
+    reach = wells["front"][0] if "front" in wells else 0.2
+    shell.append(shape("steering rack", f"Tube(path: [{tup((-reach, floor + over, front + back))}, "
+                       f"{tup((reach, floor + over, front + back))}], radius: 0.03)", 0.0))
+    if stated["crossmember"]:
+        z0, z1, high = stated["crossmember"]
+        reach = wells["front"][0] - 0.02
+        crossmember.append(box("front subframe", (-reach, floor, front + z0),
+                               (reach, floor + high, front + z1)))
+
+    # The floor from below, behind the firewall (a rear engine's: ahead of its bulkhead), with the
+    # tunnel left open.
+    if bay != "middle":
+        stretch = spread(fire, tail - bumpers[1], 0.3) if bay == "front" else spread(-0.8, fire, 0.4)
+        flat = None  # The stretch being drawn out while the floor stays level.
+        for z0, z1 in zip(stretch, stretch[1:]):
+            past, wide, tall = 0.0, 0.0, 0.0
+            for how_far, w, t in tunnel:
+                past += how_far
+                if z0 - fire < past - 0.01 or bay == "rear":
+                    wide, tall = w, t
+                    break
+            rays = [(z, hit[0]) for z in (z0 + 0.01, (z0 + z1) / 2, z1 - 0.01)
+                    for x in (0.02, 0.2, 0.4)
+                    for hit in [model.ray(1, 1, 0.0, (x, z))] if hit]
+            y0, y1 = surface(rays, z0, z1)
+            reach = 0.55
+            if abs(y1 - y0) < 0.002 and flat and flat[1:] == (wide, tall, round(y0, 3)):
+                z0 = flat[0]
+                del shell[-(3 if wide else 1):]
+            flat = (z0, wide, tall, round(y0, 3)) if abs(y1 - y0) < 0.002 else None
+            if wide:
+                for side in (-1, 1):
+                    a, b = sorted((side * wide, side * reach))
+                    shell.append(tile("floor", a, b, z0, z1, y0, y1, -1))
+                shell.append(tile("floor's tunnel", -wide, wide, z0, z1, y0 + tall, y1 + tall, -1))
+            else:
+                shell.append(tile("floor", -reach, reach, z0, z1, y0, y1, -1))
+
+    # Where the exhaust hangs: ahead of the rear axle, behind it, and by the silencer.
+    if bay == "front":
+        for n, (x, z) in enumerate(((0.1, 0.0), (0.3, rear - 0.45), (0.3, rear + 0.4),
+                                    (0.3, tail - 0.12))):
+            hit = model.ray(1, 1, 0.0, (x, z))
+            points.append(point(f"exhaust hanger {n + 1}", (x, hit[0], z)))
+    elif bay == "rear":
+        for n, x in enumerate((-0.35, 0.35)):
+            hit = model.ray(1, 1, 0.0, (x, tail - 0.3))
+            points.append(point(f"exhaust hanger {n + 1}", (x, hit[0], tail - 0.3)))
+
+    # The bumpers' openings: the dark faces in front that face forwards, by height; behind, the
+    # room for tips under the bumper's lower edge (side pipes come out under the sills).
+    dark = []
+    for piece, tone, c in model.faces:
+        if piece != "FrontBumper" or tone not in (DARK, INSIDE):
+            continue
+        n = normal(c)
+        if tone == DARK and n[2] < -0.5 and max(p[2] for p in c) < nose + 0.4:
+            dark.append(c)
+    for k, (low, high) in enumerate(clusters(dark)):
+        size = (high[0] - low[0], high[1] - low[1])
+        at = [(a + b) / 2 for a, b in zip(low, high)]
+        bumper.append(point(f"opening {k + 1}", at, (0, 0, -1), size))
+    if side_pipes:
+        for side, x in (("left", -1), ("right", 1)):
+            points.append(point(f"exhaust {side}", (x * outside, floor + 0.05, 0.0), (x, 0, 0),
+                                (0.3, 0.12)))
+    elif bay != "middle":
+        lower = min((p[1] for piece, _, c in model.faces if piece == "RearBumper" for p in c
+                     if p[2] > tail - 0.12), default=floor + 0.1)
+        for side, x in (("left", -0.4), ("right", 0.4)):
+            behind.append(point(f"exhaust {side}", (x, lower - 0.05, tail - 0.02), (0, 0, 1),
+                                (0.24, 0.1)))
+
+    # Where a wing's stands go: their feet on the model's wing.
+    feet = [p for piece, _, c in model.faces if piece == "RearWing" for p in c if p[0] > 0.02]
+    if feet:
+        lowest = min(p[1] for p in feet)
+        foot = [p for p in feet if p[1] < lowest + 0.012]
+        at = [sum(p[k] for p in foot) / len(foot) for k in range(3)]
+        for side, x in (("left", -1), ("right", 1)):
+            wing.append(point(f"wing mount {side}", (x * at[0], at[1], at[2]), (0, 1, 0)))
+
+    def part(name, points, shapes):
+        out = f'        "{name}": (\n'
+        for field, rows in (("points", points), ("shapes", shapes)):
+            if rows:
+                out += f"            {field}: [\n" + "".join(f"                {r},\n" for r in rows)
+                out += "            ],\n"
+        return out + "        ),\n"
+
+    parts = part(car, points + (wing if car == "skerry" else []), shell)
+    lid_part = "hatch" if bay == "rear" else "bonnet"
+    parts += part(f"{car}.{lid_part}", wing if lid_part == "hatch" else [], lid)
+    if bumper:
+        parts += part(f"{car}.front-bumper", bumper, [])
+    if crossmember:
+        import os
+        for made in ("front-subframe", "front-subframe/wide"):
+            if os.path.exists(f"{CATALOGUE}/{car}/{made}.ron"):
+                parts += part(f"{car}.{made.replace('/', '.')}", [], crossmember)
+    if wing and lid_part != "hatch" and car != "skerry":
+        parts += part(f"{car}.hatch", wing, [])
+    if behind:
+        parts += part(f"{car}.rear-bumper", behind, [])
+    with open(f"{CATALOGUE}/{car}/space.ron", "w") as out:
+        out.write(f"""// The room in and under the {car.capitalize()}'s body, measured off its model by
+// tools/models/space.py: change that or the model and run it again, not this file. A part whose
+// own file has a geometry says it there instead (another bonnet, with a scoop).
+Space(
+    model: "{model.fingerprint:016x}",
+    parts: {{
+{parts}    }},
+)
+""")
+    print(f"{car}: {bay}, wells {wells}, {name} at {fire}, {len(shell)} shapes, lid {len(lid)}, "
+          f"openings {len(bumper)}, wing {len(wing)}")
+
+
+def normal(c):
+    a, b = [c[1][k] - c[0][k] for k in range(3)], [c[2][k] - c[0][k] for k in range(3)]
+    n = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    long = sum(x * x for x in n) ** 0.5 or 1.0
+    return [x / long for x in n]
+
+
+def clusters(faces):
+    """The boxes round the groups of `faces` whose boxes touch, but slivers."""
+    boxes = [[[min(p[k] for p in c) for k in range(3)], [max(p[k] for p in c) for k in range(3)]]
+             for c in faces]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if all(a[0][k] <= b[1][k] + 0.004 and b[0][k] <= a[1][k] + 0.004 for k in range(3)):
+                    boxes[i] = [[min(a[0][k], b[0][k]) for k in range(3)],
+                                [max(a[1][k], b[1][k]) for k in range(3)]]
+                    del boxes[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    big = [b for b in boxes if b[1][0] - b[0][0] > 0.12 and b[1][1] - b[0][1] > 0.03]
+    return sorted(big, key=lambda b: (b[0][1], b[0][0]))
+
+
+if __name__ == "__main__":
+    for car in sys.argv[1:] or CARS:
+        measure(car)

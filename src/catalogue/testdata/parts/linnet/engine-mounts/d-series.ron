@@ -4,5 +4,9 @@ EngineMounts(
     packed: (0.5, 0.3, 0.2),
     mass: 5.0,
     interfaces: ["linnet.engine-mounts"],
-    data: (family: "d-series"),
+    data: (
+        family: "d-series",
+        // Back to the firewall, where the bonnet's higher.
+        moved: (0.1, 0.0, 0.0), // m: back, right, up
+    ),
 )

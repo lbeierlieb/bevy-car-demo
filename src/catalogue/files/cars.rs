@@ -3,10 +3,9 @@
 //! (`<car>/trim/*.ron`), and the paints (`paints/*.ron`).
 //!
 //! A trim is put together from its list of parts by `catalogue::trims`, a chassis made by
-//! `catalogue::chassis`. What a chassis gets later (keep-out spaces, hangers, openings) goes
-//! into its `data` as another group, points where something connects into the envelope's
-//! `geometry`, where a slot's parts sit into `Place`: a field with `#[serde(default)]` leaves
-//! the files as they are.
+//! `catalogue::chassis`. The room in and under a shell is its `space.ron`'s
+//! (`files::Space`). What a chassis gets later goes into its `data` as another group, where a
+//! slot's parts sit into `Place`: a field with `#[serde(default)]` leaves the files as they are.
 
 use std::fmt;
 

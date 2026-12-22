@@ -123,6 +123,8 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         downforce_area: data.air.downforce_area,
         tank: data.tank,
         bay: data.bay.clone(),
+        // (`geometry::seats`, once there are engines.)
+        seats: Vec::new(),
         tunnel: drive.tunnel,
         gearbox: place(
             contents.gearboxes.iter().map(|made| &made.id),

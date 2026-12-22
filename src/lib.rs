@@ -73,6 +73,7 @@ pub mod fitting;
 #[allow(clippy::disallowed_methods)]
 pub mod garage;
 pub mod gas;
+pub mod geometry;
 pub mod grade;
 pub mod graphics;
 pub mod heli;

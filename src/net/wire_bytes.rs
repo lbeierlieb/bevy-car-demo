@@ -860,6 +860,38 @@ fn samples() -> Vec<Sample> {
         },
     );
     down("Done", ToClient::Done { id: 99 });
+    {
+        use crate::geometry::{Collision, Fit, Pose, Solid};
+        let turned = Pose::new(Vec3::new(0.1, 0.5, -1.2), Vec3::NEG_X, Vec3::Y).unwrap();
+        let hits = |solids| Collision {
+            says: "The cylinder head hits the left strut tower by 2 cm".into(),
+            solids,
+        };
+        let fit = Fit {
+            hits: vec![hits(vec![
+                Solid::Box {
+                    pose: turned,
+                    size: Vec3::new(0.4, 0.2, 0.3),
+                },
+                Solid::Wall {
+                    pose: turned,
+                    size: [0.5, 0.25],
+                },
+            ])],
+            refused: vec![hits(vec![
+                Solid::Cylinder {
+                    from: Vec3::ZERO,
+                    to: Vec3::X,
+                    radius: 0.1,
+                },
+                Solid::Tube {
+                    path: vec![Vec3::ZERO, Vec3::X, Vec3::ONE],
+                    radius: 0.03,
+                },
+            ])],
+        };
+        down("Fit", ToClient::Fit(Box::new(fit)));
+    }
     down(
         "Carless",
         ToClient::Carless {

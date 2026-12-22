@@ -1,0 +1,58 @@
+# Notes: Geometry and fit
+
+Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
+working in `src/geometry/`; keep it up to date. The plan it's part of: `docs/parts.md`.
+
+Whether a car's parts are in each other's way: each part's connection points and the room it
+takes, as simple solids. What a car is like to drive never depends on it.
+
+- **Who has it**: the server, the tests and the catalogue viewer, in `Catalogue::geometry` (by a
+  part's place in `defs`, worked out once as the catalogue is loaded). It's no part of the
+  catalogue's fingerprint nor of its message. A game is told only what hits what, the solids
+  with it (`ToClient::Fit`), and draws them (`view.rs`).
+- **Frames**: a part's own, m, x right, y up, z back; a shell's, its panels' and subframes' is the
+  body's design frame. An engine's has x along the crank to its front end, a gearbox's x away
+  from the engine (`engine.rs`).
+- **Placement** (`fit::placed`), by interfaces, nothing for one car: a part goes where its holder
+  has a point with the slot's `mount`, else into its holder's frame (a panel); one with a
+  `held` point (a gearbox: its bellhousing) goes to whatever part offers that interface,
+  wherever its slot is, and is nowhere if none does. A point's x goes from the part it's on into
+  what joins it, both sides' axes alike.
+- **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`).
+  Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
+  is the room something needs; an engine and what's bolted to it move together and need none
+  between them. Only the worst of the shapes with the same two names counts. Parts without a
+  geometry (most still: `docs/parts.md`, step 5) aren't checked.
+- **Where it's asked**: `net::stash::try_work`, once for each change of what the car is built of
+  (`Fitting`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
+  has no geometry, and a car that doesn't fit after a change of the catalogue must load and drive
+  (user's decision). **Only new misfits are refused** (`fit::new_hits`): a pair of parts that
+  hit before, no deeper now, stays. Another part in the same place is new.
+- **Where a geometry comes from**, the later over the earlier:
+  - An engine's block, head and manifolds and a gearbox: worked out of their figures
+    (`engine.rs`): bore, stroke, cylinders, layout, rods, and the family file's `shape`.
+    **`mechanicals.rs` draws them by the same functions**: change a shape there, and the drawing
+    and the check stay together. Gearboxes have one shape for each `GearboxKind`; a head's is for
+    the first engine with it. The fuel tank's is `mechanicals::tank_box`.
+  - `catalogue/<car>/space.ron`: the room in and under a body, **measured off its model** by
+    `tools/models/space.py` (below).
+  - A product's own file (`geometry: (held, points, shapes)`; `catalogue/files/geometry.rs` says
+    what's in them). A bonnet with a scoop says its underside there, and it replaces the
+    measured one.
+- **A body model changed**: the server refuses the catalogue until `nix develop -c python3 -I
+  tools/models/space.py <car>` has run (`space.ron` has the model's fingerprint). It finds the
+  wells, the firewall, the undersides, the openings and the wing's feet by itself; `CARS` at
+  its top states what models haven't got (the tunnel, the steering rack, the crossmember).
+  Then run `geometry::` tests and look at the bay (`cargo run --bin catalogue -- <trim>/bay`).
+  Never edit `space.ron` by hand.
+- **If a factory engine hits something in its own car, a figure is wrong**: measure again, no
+  special case and no margin made to fit.
+- **Mounts** put an engine as low as its sump goes, in the bay's middle (`engine::seat`), or
+  `moved` from there (their file), which is on the wire (`Chassis::seats`), as the game draws by it.
+- Every shape's name goes into a sentence: "The cylinder head hits the left strut tower by 2 cm".
+  Of a pair alike, the side is added by itself.
+- Tests: `every_factory_car_fits`, `every_swap_that_drives_goes_in` (with the tests' mounts too),
+  the refusals in `src/net/tests/fit.rs`.
+- **To give a kind of part its geometry** (step 5): a shape from its figures in
+  `catalogue/geometry.rs` (`figured`) drawn by the same function, or in its files; points with
+  the interfaces of its slots. Sizes: `figured` is by part, not by variant yet.

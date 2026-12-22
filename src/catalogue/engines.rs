@@ -135,6 +135,7 @@ fn family(contents: &Contents, slots: &[Slot], made: &files::Family) -> Result<F
             .map(head)
             .collect(),
         bellhousing: made.bellhousing.clone(),
+        sizes: made.shape.sizes(),
     };
     for block in contents
         .blocks

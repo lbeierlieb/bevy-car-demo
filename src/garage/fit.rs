@@ -415,6 +415,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
             Screen::Ware(..) | Screen::NewWheel(_) | Screen::Rebore(_)
         );
         bench.connection.refused = None;
+        bench.connection.fit.refused.clear();
         bench.connection.work(works);
         let in_loose = (fitter.screens.iter()).any(|screen| match screen {
             Screen::Slot(path) | Screen::Ware(_, Some(path)) | Screen::Loose(path) => loose(path),

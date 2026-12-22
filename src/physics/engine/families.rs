@@ -112,6 +112,8 @@ pub struct Family {
     /// The bolt pattern of its bellhousing face (e.g. `K-series`): a gearbox of the same
     /// pattern bolts to it (`Gearbox::bellhousing`, `Catalogue::bolting`).
     pub bellhousing: String,
+    /// What its rough shape is made of besides its versions' figures.
+    pub sizes: crate::geometry::engine::Sizes,
 }
 
 /// A cylinder head made for an engine family: its valves, what works them but the cams and the

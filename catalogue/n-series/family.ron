@@ -8,4 +8,8 @@ Family(
     mass: 108.0, // kg, whole, without turbos or a supercharger
     bellhousing: "N-series",
     primaries: 650.0, // mm: a shorter or longer header is drawn as such
+    // Its rough shape, with the bore, the stroke and the rods' length: how far apart the bores
+    // are, the pistons over their pins, a head with its cover (across the bank, and over the
+    // deck), and how far under the crankshaft's axis the sump goes.
+    shape: (spacing: 88.0, piston: 30.0, head: (200.0, 145.0), sump: 150.0), // mm
 )

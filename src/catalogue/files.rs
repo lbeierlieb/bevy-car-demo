@@ -10,7 +10,7 @@
 //!   whatever car they're made for.
 //! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
 //! - Every other `.ron` file, in whatever folders: a product (`Part`), a stock car (`Trim`)
-//!   or an engine family (`Family`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
+//!   or an engine family (`Family`), or the room in and under a body (`Space`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
 //!   another. Files of other types are left alone (models beside their parts, notes).
 //!
 //! The files are read in the order of their paths, so a catalogue is the same on every
@@ -31,6 +31,7 @@ use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
 pub use engines::*;
+pub use geometry::{Geometry, Space};
 
 pub use cars::{
     Chassis, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe, Slots,
@@ -118,6 +119,7 @@ macro_rules! kinds {
             $($kind(Product<$kind>),)*
             Trim(Trim),
             Family(Family),
+            Space(Space),
         }
 
         /// What the files say, checked as far as they can be on their own: every name of a
@@ -135,6 +137,7 @@ macro_rules! kinds {
             pub paints: Vec<Paint>,
             pub trims: Vec<Trim>,
             pub families: Vec<Family>,
+            pub spaces: Vec<Space>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -165,7 +168,27 @@ macro_rules! kinds {
                         });
                         Ok(id)
                     }
+                    Part::Space(space) => {
+                        let id = known.own_id(file, "")?;
+                        for geometry in space.parts.values() {
+                            known.geometry(file, geometry)?;
+                        }
+                        self.spaces.push(Space {
+                            file: file.path.clone(),
+                            ..space
+                        });
+                        Ok(id)
+                    }
                 }
+            }
+
+            /// Every product's own geometry, by its id and file.
+            pub fn geometries(&self) -> Vec<(&str, &str, &Geometry)> {
+                let mut all = Vec::new();
+                $(all.extend((self.$list.iter()).filter_map(|p| {
+                    Some((p.id.as_str(), p.file.as_str(), p.geometry.as_ref()?))
+                }));)*
+                all
             }
 
             /// Every product's and trim's id and file.
@@ -295,23 +318,6 @@ pub struct Variant<S> {
     pub mass: Option<f32>,
     #[serde(default)]
     pub price: Option<u32>,
-}
-
-/// A part's geometry in its own frame (x right, y up, z back, m): where it connects. A part
-/// may have any number of points (a Y-pipe's two inlets and an outlet).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Geometry {
-    pub points: Vec<Point>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Point {
-    pub name: String,
-    pub at: [f32; 3],
-    /// The interface it offers there.
-    pub interface: String,
 }
 
 /// A kind of part's own block in a product's file, and the size its variants have.
@@ -458,6 +464,7 @@ macro_rules! one_form {
 // (After the macro, which they use.)
 mod cars;
 mod engines;
+mod geometry;
 
 /// `Some(why)` unless `fine`.
 fn unless(fine: bool, why: &str) -> Option<String> {
@@ -870,14 +877,37 @@ impl Known {
         let figures = [
             family.size.as_slice(),
             &[family.mass, engines::mm(family.primaries)],
+            family.shape.figures().as_slice(),
         ]
         .concat();
         if !figures.iter().all(|x| x.is_finite() && *x > 0.0) {
             return Err(at(
-                "a family has a size, a mass and a length of primaries".into()
+                "a family has a size, a mass, a length of primaries and a shape".into(),
             ));
         }
         Ok(family)
+    }
+
+    /// Whether every one of `names` is an interface that's declared.
+    fn declared<'a>(
+        &self,
+        file: &File,
+        names: impl Iterator<Item = &'a String>,
+    ) -> Result<(), String> {
+        let mut names = names;
+        match names.find(|name| !self.interfaces.contains_key(*name)) {
+            Some(name) => Err(format!(
+                "{}: the interface {name:?} isn't declared",
+                file.path
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether `geometry` from `file` is sound.
+    fn geometry(&self, file: &File, geometry: &Geometry) -> Result<(), String> {
+        self.declared(file, geometry.interfaces())?;
+        (geometry.made()).map_or_else(|why| Err(format!("{}: {why}", file.path)), |_| Ok(()))
     }
 
     /// `product` from `file`, its id and its variants' names settled, if it's sound.
@@ -889,22 +919,9 @@ impl Known {
         if !self.makers.iter().any(|maker| maker.id == product.maker) {
             return Err(at(format!("there's no maker {:?}", product.maker)));
         }
-        let points = (product.geometry.iter()).flat_map(|geometry| &geometry.points);
-        for name in (product.interfaces.iter()).chain(points.clone().map(|point| &point.interface))
-        {
-            if !self.interfaces.contains_key(name) {
-                return Err(at(format!("the interface {name:?} isn't declared")));
-            }
-        }
-        let mut names = Vec::new();
-        for point in points {
-            if names.contains(&&point.name) || !point.at.iter().all(|x| x.is_finite()) {
-                return Err(at(format!(
-                    "the point {:?} is there twice, or nowhere",
-                    point.name
-                )));
-            }
-            names.push(&point.name);
+        self.declared(file, product.interfaces.iter())?;
+        if let Some(geometry) = &product.geometry {
+            self.geometry(file, geometry)?;
         }
         for (name, meets) in product.data.interfaces() {
             if self.interfaces.get(&name) != Some(&meets) {

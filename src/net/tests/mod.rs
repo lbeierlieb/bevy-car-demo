@@ -22,6 +22,7 @@ mod authority;
 mod bakes;
 mod drag;
 mod events;
+mod fit;
 mod hunt;
 mod infected;
 mod laptop;

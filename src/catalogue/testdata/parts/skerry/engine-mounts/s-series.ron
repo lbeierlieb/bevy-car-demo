@@ -4,5 +4,9 @@ EngineMounts(
     packed: (0.5, 0.3, 0.2),
     mass: 5.0,
     interfaces: ["skerry.engine-mounts"],
-    data: (family: "s-series"),
+    data: (
+        family: "s-series",
+        // Up against the bulkhead, where the sidepods are widest.
+        moved: (-0.083, 0.0, 0.0), // m: back, right, up
+    ),
 )

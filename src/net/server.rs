@@ -465,6 +465,8 @@ pub struct Peer {
     pub state: Option<CarState>,
     pub looks: Option<Arc<Looks>>,
     looks_of: Option<CarSpec>,
+    /// How their car's parts fit it, as last worked out and told (`stash::Fitting`).
+    pub(super) fitting: super::stash::Fitting,
     revision: u32,
     /// What they've been told of each car near them, and of their own car's tint.
     told: HashMap<CarId, Told>,
@@ -553,6 +555,7 @@ impl Peer {
             state: None,
             looks: None,
             looks_of: None,
+            fitting: Default::default(),
             revision: 0,
             told: HashMap::new(),
             tint_told: None,
@@ -799,6 +802,7 @@ fn accept(
             state: None,
             looks: None,
             looks_of: None,
+            fitting: Default::default(),
             revision: 0,
             told: HashMap::new(),
             tint_told: None,
@@ -875,6 +879,7 @@ fn receive(
             let spec = spec.clone();
             peer.looks = Some(Arc::new(Looks::of(&spec.setup_with(EngineMaps::blank()))));
             peer.revision += 1;
+            super::stash::tell_fit(&mut peer, &catalogue.0, &spec.car, &[]);
             peer.looks_of = Some(spec);
         }
         if let Some(answer) = answers.remove(&peer.id) {

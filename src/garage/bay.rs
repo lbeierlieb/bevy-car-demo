@@ -19,6 +19,7 @@ use super::Garage;
 use super::fit::{self, Fitter};
 use crate::car::Car;
 use crate::catalogue::Current;
+use crate::geometry::{Fit, view};
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
@@ -66,7 +67,8 @@ impl Plugin for BayPlugin {
         scene::room::<Bay>(app)
             .add_systems(
                 Update,
-                scene::update::<Bay, _>((show, refit)).run_if(resource_exists::<Garage>),
+                scene::update::<Bay, _>((show, refit, show_misfits))
+                    .run_if(resource_exists::<Garage>),
             )
             .add_systems(
                 EguiPrimaryContextPass,
@@ -86,6 +88,8 @@ struct Bay {
     lift_for: Option<usize>,
     engine_for: Option<Parts>,
     tires_for: Option<[Wheel; 2]>,
+    /// The misfits drawn on the car.
+    misfits_for: Fit,
     /// The fitting window's screens.
     fitter: Fitter,
 }
@@ -966,19 +970,57 @@ fn build_tires(b: &mut Builder, wheels: &[Wheel; 2]) {
     }
 }
 
-/// The car on the lift as the driven car is now.
+/// The car on the lift as the driven car is now; with its lids off while something in it is in
+/// the way of something (`show_misfits`).
 fn show(
     bay: Res<Bay>,
+    connection: Option<Res<Connection>>,
     cars: Query<&Car>,
     mut models: Query<(&mut Looks, &mut Motion, &mut Transform), With<CarModel>>,
 ) {
     let Ok(car) = cars.single() else {
         return;
     };
-    let (looks, motion) = looks_on_lift(car);
+    let (mut looks, motion) = looks_on_lift(car);
+    if connection.is_some_and(|connection| connection.fit != Fit::default()) {
+        looks.car = view::opened(&looks.build.catalogue, &looks.car);
+    }
     for model in &mut models {
         scene::show_model(model, model_at(&bay, &looks), &looks, motion);
     }
+}
+
+/// What hits what in the car, and what would have, had the works just refused been done, in red on
+/// the car on the lift.
+#[derive(Component)]
+struct Misfits;
+
+fn show_misfits(
+    mut commands: Commands,
+    mut bay: ResMut<Bay>,
+    connection: Option<Res<Connection>>,
+    shown: Query<Entity, With<Misfits>>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let fit = connection.map_or_else(Fit::default, |connection| connection.fit.clone());
+    if bay.misfits_for == fit {
+        return;
+    }
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
+    let hits = fit.hits.iter().chain(&fit.refused);
+    let solids: Vec<_> = hits.flat_map(|hit| &hit.solids).collect();
+    if !solids.is_empty() {
+        commands.spawn((
+            InScene::Workshop,
+            Misfits,
+            Mesh3d(meshes.add(view::mesh(solids, [1.0; 3]))),
+            MeshMaterial3d(materials.add(view::through(view::RED))),
+            Transform::from_translation(bay.scene.origin + Vec3::Y * RAISE),
+        ));
+    }
+    bay.misfits_for = fit;
 }
 
 /// Makes the lift afresh for another chassis, the stand's engine for other engine parts
@@ -1027,6 +1069,24 @@ fn refit(
     }
 }
 
+/// What wasn't done because it would be in the way of something, and what already is.
+fn misfits(ui: &mut bevy_egui::egui::Ui, fit: &Fit) {
+    for (hits, what) in [
+        (&fit.refused, "That doesn't fit, so it wasn't done:"),
+        (
+            &fit.hits,
+            "These don't fit each other as they are. Nothing that makes it worse is fitted:",
+        ),
+    ] {
+        if !hits.is_empty() {
+            kit::note(ui, what);
+            for hit in hits {
+                kit::warning(ui, &format!("{}.", hit.says));
+            }
+        }
+    }
+}
+
 /// The fitting window, on the right; the wallet, the trunk and parts; and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
@@ -1052,6 +1112,7 @@ fn window(
     let out = back.take() && !bay.fitter.back();
     let refused = (connection.refusal(time.elapsed_secs_f64())).map(str::to_owned);
     let held = connection.owned.held_at(here).to_vec();
+    let fit = connection.fit.clone();
     // The parts as worn as the car is now.
     let mut worn = car.setup.car.clone();
     crate::saved::Condition::of(car).put_on(&catalogue.0, &mut worn);
@@ -1066,9 +1127,10 @@ fn window(
         .width(470.0)
         .back(Some(if bay.fitter.deeper() { "Back" } else { "Leave" }))
         .show(ctx, |ui| {
-            if let Some(why) = &refused {
+            if let Some(why) = refused.as_ref().filter(|_| fit.refused.is_empty()) {
                 kit::warning(ui, why);
             }
+            misfits(ui, &fit);
             let bench = fit::Bench {
                 catalogue: &catalogue.0,
                 shop,
@@ -1086,6 +1148,7 @@ fn window(
             }
         });
     if out {
+        connection.fit.refused.clear();
         scene::leave(&mut stage, &mut *bay);
     }
     Ok(())

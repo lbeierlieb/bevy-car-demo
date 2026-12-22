@@ -118,6 +118,35 @@ pub struct Family {
     /// How long its exhaust manifold's primaries usually are (mm): a shorter or longer one is
     /// drawn as such.
     pub primaries: f64,
+    /// What its rough shape is made of, with the bore, the stroke and the rods.
+    pub shape: Shape,
+}
+
+/// `geometry::engine::Sizes`, in mm.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    pub spacing: f64,
+    pub piston: f64,
+    pub head: [f64; 2],
+    pub sump: f64,
+}
+
+impl Shape {
+    pub fn figures(&self) -> [f32; 5] {
+        let [wide, high] = self.head;
+        [self.spacing, self.piston, wide, high, self.sump].map(mm)
+    }
+
+    pub fn sizes(&self) -> crate::geometry::engine::Sizes {
+        let [spacing, piston, wide, high, sump] = self.figures();
+        crate::geometry::engine::Sizes {
+            spacing,
+            piston,
+            head: [wide, high],
+            sump,
+        }
+    }
 }
 
 /// An engine as the factory builds it: the block, by its code, and the parts that make a whole
@@ -1078,8 +1107,16 @@ one_form!(Ecu, |ecu| unless(
 #[serde(deny_unknown_fields)]
 pub struct EngineMounts {
     pub family: String,
+    /// How far from where mounts usually put an engine (`geometry::engine::seat`) these do, in m:
+    /// back, right and up.
+    #[serde(default)]
+    pub moved: [f32; 3],
 }
-one_form!(EngineMounts, |_| None, |mounts| vec![(
-    engine_mount(&mounts.family),
-    Meets::Pattern
-)]);
+one_form!(
+    EngineMounts,
+    |mounts| unless(
+        mounts.moved.iter().all(|by| by.abs() <= 0.5),
+        "mounts move an engine half a metre at most"
+    ),
+    |mounts| vec![(engine_mount(&mounts.family), Meets::Pattern)]
+);

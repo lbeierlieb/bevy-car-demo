@@ -212,6 +212,10 @@ pub struct Chassis {
     /// The fuel tank.
     pub tank: Tank,
     pub bay: EngineBay,
+    /// Where the mounts made for it put the middle of an engine's crankshaft, by the family's
+    /// place in the catalogue's: m behind the front axle, right of the middle, over the ground
+    /// (`geometry::engine::seat`).
+    pub seats: Vec<(usize, [f32; 3])>,
     /// Whether its floor has room for a prop shaft to the rear axle (see `Tunnel`).
     pub tunnel: Tunnel,
     /// The factory's gearbox and clutch (in the catalogue's `gearboxes` and `clutches`), and

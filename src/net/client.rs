@@ -541,6 +541,9 @@ pub struct Connection {
     /// asked of it wasn't done (with when that came, s on `Time<Real>`).
     pub owned: OwnedView,
     pub refused: Option<(String, f64)>,
+    /// Which of our car's parts are in each other's way, and what would have been, had what we
+    /// last asked been done.
+    pub fit: crate::geometry::Fit,
     /// What the shop that trades we're at has, as the server last said.
     pub stock: Option<crate::trade::Stock>,
     /// The offers at the marketplace, as the server last said.
@@ -787,6 +790,7 @@ impl Connection {
             your_car: None,
             owned: OwnedView::default(),
             refused: None,
+            fit: Default::default(),
             stock: None,
             market: None,
             tunes: Vec::new(),
@@ -1412,6 +1416,7 @@ fn receive(
                 connection.owned = *owned;
                 connection.refused = why.map(|why| (why, now));
             }
+            ToClient::Fit(fit) => connection.fit = *fit,
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
             ToClient::Tunes(tunes) => connection.tunes = tunes,

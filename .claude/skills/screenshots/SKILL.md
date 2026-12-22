@@ -53,6 +53,8 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   from those (`TRAINCAM`'s train) may stand on ground that isn't here. `TURBINE` puts its
   turbine into the empty map the game starts on, so it's gone once the game is on the
   server's: it doesn't work now.
+- `CATALOGUE=dir`: the shot's server reads that catalogue in place of the repo's (a copy in the
+  scratchpad with a part changed or added).
 - `TRAFFIC=n`: the shot's server runs that many traffic cars (`--traffic`; without it the server's `traffic::DEFAULT_CARS`).
   `BREAKDOWNS`, `TRACTORS` reach the server (built with `shot` too) as they are.
 - `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`; `LINEUP` likewise), and the car stands

@@ -1,0 +1,95 @@
+// The room in and under the Shrike's body, measured off its model by
+// tools/models/space.py: change that or the model and run it again, not this file. A part whose
+// own file has a geometry says it there instead (another bonnet, with a scoop).
+Space(
+    model: "e1144339380d3094",
+    parts: {
+        "shrike": (
+            points: [
+                (name: "exhaust hanger 1", at: (-0.35, 0.242, 1.995), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "exhaust hanger 2", at: (0.35, 0.242, 1.995), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+            ],
+            shapes: [
+                (name: "front wheel well", solid: Box(at: (-0.717, 0.418, -1.225), size: (0.358, 0.596, 0.76)), margin: 0.01),
+                (name: "front wheel well", solid: Box(at: (0.717, 0.418, -1.225), size: (0.358, 0.596, 0.76)), margin: 0.01),
+                (name: "rear wheel well", solid: Box(at: (-0.747, 0.428, 1.225), size: (0.298, 0.616, 0.78)), margin: 0.01),
+                (name: "rear wheel well", solid: Box(at: (0.747, 0.428, 1.225), size: (0.298, 0.616, 0.78)), margin: 0.01),
+                (name: "bulkhead", solid: Wall(at: (-0.37, 0.535, 1.175), to: (0.0, 0.0, 1.0), size: (0.4, 0.83)), margin: 0.01),
+                (name: "bulkhead", solid: Wall(at: (0.37, 0.535, 1.175), to: (0.0, 0.0, 1.0), size: (0.4, 0.83)), margin: 0.01),
+                (name: "bulkhead", solid: Wall(at: (0.0, 0.745, 1.175), to: (0.0, 0.0, 1.0), size: (0.34, 0.41)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.0, 1.133, 1.248), to: (0.0, -0.97, -0.245), size: (0.3, 0.15), up: (0.0, -0.245, 0.97)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.0, 1.095, 1.394), to: (0.0, -0.964, -0.265), size: (0.3, 0.151), up: (0.0, -0.265, 0.964)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.0, 1.053, 1.539), to: (0.0, -0.959, -0.282), size: (0.3, 0.152), up: (0.0, -0.282, 0.959)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.255, 1.113, 1.248), to: (0.0, -0.968, -0.25), size: (0.21, 0.15), up: (0.0, -0.25, 0.968)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.255, 1.113, 1.248), to: (0.0, -0.968, -0.25), size: (0.21, 0.15), up: (0.0, -0.25, 0.968)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.255, 1.075, 1.394), to: (0.0, -0.966, -0.258), size: (0.21, 0.151), up: (0.0, -0.258, 0.966)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.255, 1.075, 1.394), to: (0.0, -0.966, -0.258), size: (0.21, 0.151), up: (0.0, -0.258, 0.966)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.255, 1.035, 1.539), to: (0.0, -0.963, -0.268), size: (0.21, 0.151), up: (0.0, -0.268, 0.963)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.255, 1.035, 1.539), to: (0.0, -0.963, -0.268), size: (0.21, 0.151), up: (0.0, -0.268, 0.963)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.49, 0.962, 1.248), to: (0.0, -0.993, -0.116), size: (0.26, 0.147), up: (0.0, -0.116, 0.993)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.49, 0.962, 1.248), to: (0.0, -0.993, -0.116), size: (0.26, 0.147), up: (0.0, -0.116, 0.993)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.49, 0.946, 1.394), to: (0.0, -0.997, -0.081), size: (0.26, 0.146), up: (0.0, -0.081, 0.997)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.49, 0.946, 1.394), to: (0.0, -0.997, -0.081), size: (0.26, 0.146), up: (0.0, -0.081, 0.997)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.49, 0.935, 1.539), to: (0.0, -0.996, -0.086), size: (0.26, 0.146), up: (0.0, -0.086, 0.996)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.49, 0.935, 1.539), to: (0.0, -0.996, -0.086), size: (0.26, 0.146), up: (0.0, -0.086, 0.996)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.49, 0.621, 2.122), to: (0.0, -0.707, -0.707), size: (0.26, 0.206), up: (0.0, -0.707, 0.707)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.49, 0.621, 2.122), to: (0.0, -0.707, -0.707), size: (0.26, 0.206), up: (0.0, -0.707, 0.707)), margin: 0.01),
+                (name: "strut tower", solid: Box(at: (-0.698, 0.826, 1.225), size: (0.2, 0.18, 0.24)), margin: 0.01),
+                (name: "frame rail", solid: Box(at: (-0.628, 0.38, 1.585), size: (0.06, 0.12, 0.82)), margin: 0.01),
+                (name: "strut tower", solid: Box(at: (0.698, 0.826, 1.225), size: (0.2, 0.18, 0.24)), margin: 0.01),
+                (name: "frame rail", solid: Box(at: (0.628, 0.38, 1.585), size: (0.06, 0.12, 0.82)), margin: 0.01),
+                (name: "steering rack", solid: Tube(path: [(-0.538, 0.24, -1.345), (0.538, 0.24, -1.345)], radius: 0.03)),
+                (name: "floor", solid: Wall(at: (-0.36, 0.12, 0.188), to: (0.0, -1.0, 0.0), size: (0.38, 1.975), up: (0.0, 0.0, 1.0)), margin: 0.01),
+                (name: "floor", solid: Wall(at: (0.36, 0.12, 0.188), to: (0.0, -1.0, 0.0), size: (0.38, 1.975), up: (0.0, 0.0, 1.0)), margin: 0.01),
+                (name: "floor's tunnel", solid: Wall(at: (0.0, 0.54, 0.188), to: (0.0, -1.0, 0.0), size: (0.34, 1.975), up: (0.0, 0.0, 1.0)), margin: 0.01),
+            ],
+        ),
+        "shrike.hatch": (
+            points: [
+                (name: "wing mount left", at: (-0.36, 0.88, 2.065), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "wing mount right", at: (0.36, 0.88, 2.065), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
+            ],
+            shapes: [
+                (name: "engine lid", solid: Wall(at: (0.0, 1.011, 1.685), to: (0.0, -0.96, -0.278), size: (0.3, 0.152), up: (0.0, -0.278, 0.96)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.0, 0.968, 1.831), to: (0.0, -0.957, -0.29), size: (0.3, 0.152), up: (0.0, -0.29, 0.957)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.0, 0.922, 1.976), to: (0.0, -0.951, -0.309), size: (0.3, 0.153), up: (0.0, -0.309, 0.951)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.0, 0.843, 2.122), to: (0.0, -0.805, -0.593), size: (0.3, 0.181), up: (0.0, -0.593, 0.805)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.255, 0.996, 1.685), to: (0.0, -0.965, -0.261), size: (0.21, 0.151), up: (0.0, -0.261, 0.965)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.255, 0.996, 1.685), to: (0.0, -0.965, -0.261), size: (0.21, 0.151), up: (0.0, -0.261, 0.965)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.255, 0.956, 1.831), to: (0.0, -0.964, -0.267), size: (0.21, 0.151), up: (0.0, -0.267, 0.964)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.255, 0.956, 1.831), to: (0.0, -0.964, -0.267), size: (0.21, 0.151), up: (0.0, -0.267, 0.964)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.255, 0.912, 1.976), to: (0.0, -0.951, -0.308), size: (0.21, 0.153), up: (0.0, -0.308, 0.951)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.255, 0.912, 1.976), to: (0.0, -0.951, -0.308), size: (0.21, 0.153), up: (0.0, -0.308, 0.951)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.255, 0.821, 2.122), to: (0.0, -0.721, -0.692), size: (0.21, 0.202), up: (0.0, -0.692, 0.721)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.255, 0.821, 2.122), to: (0.0, -0.721, -0.692), size: (0.21, 0.202), up: (0.0, -0.692, 0.721)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.49, 0.92, 1.685), to: (0.0, -0.994, -0.11), size: (0.26, 0.147), up: (0.0, -0.11, 0.994)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.49, 0.92, 1.685), to: (0.0, -0.994, -0.11), size: (0.26, 0.147), up: (0.0, -0.11, 0.994)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.49, 0.907, 1.831), to: (0.0, -0.997, -0.073), size: (0.26, 0.146), up: (0.0, -0.073, 0.997)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.49, 0.907, 1.831), to: (0.0, -0.997, -0.073), size: (0.26, 0.146), up: (0.0, -0.073, 0.997)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (0.49, 0.867, 1.976), to: (0.0, -0.904, -0.427), size: (0.26, 0.161), up: (0.0, -0.427, 0.904)), margin: 0.01),
+                (name: "engine lid", solid: Wall(at: (-0.49, 0.867, 1.976), to: (0.0, -0.904, -0.427), size: (0.26, 0.161), up: (0.0, -0.427, 0.904)), margin: 0.01),
+            ],
+        ),
+        "shrike.front-bumper": (
+            points: [
+                (name: "opening 1", at: (0.0, 0.339, -2.159), to: (0.0, 0.0, -1.0), opening: (1.058, 0.139)),
+            ],
+        ),
+        "shrike.front-subframe": (
+            shapes: [
+                (name: "front subframe", solid: Box(at: (0.0, 0.155, -1.225), size: (1.036, 0.07, 0.16))),
+            ],
+        ),
+        "shrike.front-subframe.wide": (
+            shapes: [
+                (name: "front subframe", solid: Box(at: (0.0, 0.155, -1.225), size: (1.036, 0.07, 0.16))),
+            ],
+        ),
+        "shrike.rear-bumper": (
+            points: [
+                (name: "exhaust left", at: (-0.4, 0.22, 2.275), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+                (name: "exhaust right", at: (0.4, 0.22, 2.275), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+    },
+)

@@ -1,0 +1,97 @@
+// The room in and under the Aldine's body, measured off its model by
+// tools/models/space.py: change that or the model and run it again, not this file. A part whose
+// own file has a geometry says it there instead (another bonnet, with a scoop).
+Space(
+    model: "9d0655aaacf8a76e",
+    parts: {
+        "aldine": (
+            points: [
+                (name: "exhaust hanger 1", at: (0.1, 0.15, 0.0), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "exhaust hanger 2", at: (0.3, 0.15, 0.92), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "exhaust hanger 3", at: (0.3, 0.281, 1.77), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "exhaust hanger 4", at: (0.3, 0.339, 2.36), to: (0.0, -1.0, 0.0), up: (0.0, 0.0, 1.0)),
+            ],
+            shapes: [
+                (name: "front wheel well", solid: Box(at: (-0.694, 0.426, -1.37), size: (0.373, 0.552, 0.752)), margin: 0.01),
+                (name: "front wheel well", solid: Box(at: (0.694, 0.426, -1.37), size: (0.373, 0.552, 0.752)), margin: 0.01),
+                (name: "rear wheel well", solid: Box(at: (-0.758, 0.426, 1.37), size: (0.243, 0.552, 0.752)), margin: 0.01),
+                (name: "rear wheel well", solid: Box(at: (0.758, 0.426, 1.37), size: (0.243, 0.552, 0.752)), margin: 0.01),
+                (name: "firewall", solid: Wall(at: (0.0, 0.51, -0.96), to: (0.0, 0.0, -1.0), size: (1.5, 0.72)), margin: 0.01),
+                (name: "strut tower", solid: Box(at: (-0.607, 0.753, -1.37), size: (0.2, 0.103, 0.24)), margin: 0.01),
+                (name: "frame rail", solid: Box(at: (-0.537, 0.41, -1.465), size: (0.06, 0.12, 1.01)), margin: 0.01),
+                (name: "strut tower", solid: Box(at: (0.607, 0.753, -1.37), size: (0.2, 0.103, 0.24)), margin: 0.01),
+                (name: "frame rail", solid: Box(at: (0.537, 0.41, -1.465), size: (0.06, 0.12, 1.01)), margin: 0.01),
+                (name: "radiator and its support", solid: Box(at: (0.0, 0.45, -1.96), size: (1.0, 0.4, 0.08)), margin: 0.01),
+                (name: "steering rack", solid: Tube(path: [(-0.507, 0.35, -1.2), (0.507, 0.35, -1.2)], radius: 0.03)),
+                (name: "floor", solid: Wall(at: (0.0, 0.15, 0.023), to: (0.0, -1.0, 0.0), size: (1.1, 1.966), up: (0.0, 0.0, 1.0)), margin: 0.01),
+                (name: "floor", solid: Wall(at: (0.0, 0.177, 1.147), to: (0.0, -0.978, 0.208), size: (1.1, 0.287), up: (0.0, 0.208, 0.978)), margin: 0.01),
+                (name: "floor", solid: Wall(at: (0.0, 0.236, 1.428), to: (0.0, -0.985, 0.175), size: (1.1, 0.285), up: (0.0, 0.175, 0.985)), margin: 0.01),
+                (name: "floor", solid: Wall(at: (0.0, 0.274, 1.709), to: (0.0, -0.995, 0.097), size: (1.1, 0.282), up: (0.0, 0.097, 0.995)), margin: 0.01),
+                (name: "floor", solid: Wall(at: (0.0, 0.297, 1.99), to: (0.0, -0.998, 0.065), size: (1.1, 0.282), up: (0.0, 0.065, 0.998)), margin: 0.01),
+            ],
+        ),
+        "aldine.bonnet": (
+            shapes: [
+                (name: "bonnet", solid: Wall(at: (0.0, 0.765, -1.898), to: (0.0, -0.982, 0.19), size: (0.3, 0.147), up: (0.0, 0.19, 0.982)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.791, -1.754), to: (0.0, -0.986, 0.164), size: (0.3, 0.146), up: (0.0, 0.164, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.815, -1.609), to: (0.0, -0.987, 0.162), size: (0.3, 0.146), up: (0.0, 0.162, 0.987)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.838, -1.465), to: (0.0, -0.988, 0.153), size: (0.3, 0.146), up: (0.0, 0.153, 0.988)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.86, -1.321), to: (0.0, -0.989, 0.148), size: (0.3, 0.146), up: (0.0, 0.148, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.881, -1.176), to: (0.0, -0.99, 0.139), size: (0.3, 0.146), up: (0.0, 0.139, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.9, -1.032), to: (0.0, -0.99, 0.14), size: (0.3, 0.146), up: (0.0, 0.14, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.756, -1.898), to: (0.0, -0.979, 0.203), size: (0.21, 0.147), up: (0.0, 0.203, 0.979)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.756, -1.898), to: (0.0, -0.979, 0.203), size: (0.21, 0.147), up: (0.0, 0.203, 0.979)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.784, -1.754), to: (0.0, -0.986, 0.166), size: (0.21, 0.146), up: (0.0, 0.166, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.784, -1.754), to: (0.0, -0.986, 0.166), size: (0.21, 0.146), up: (0.0, 0.166, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.808, -1.609), to: (0.0, -0.986, 0.165), size: (0.21, 0.146), up: (0.0, 0.165, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.808, -1.609), to: (0.0, -0.986, 0.165), size: (0.21, 0.146), up: (0.0, 0.165, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.831, -1.465), to: (0.0, -0.988, 0.153), size: (0.21, 0.146), up: (0.0, 0.153, 0.988)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.831, -1.465), to: (0.0, -0.988, 0.153), size: (0.21, 0.146), up: (0.0, 0.153, 0.988)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.853, -1.321), to: (0.0, -0.989, 0.148), size: (0.21, 0.146), up: (0.0, 0.148, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.853, -1.321), to: (0.0, -0.989, 0.148), size: (0.21, 0.146), up: (0.0, 0.148, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.874, -1.176), to: (0.0, -0.99, 0.139), size: (0.21, 0.146), up: (0.0, 0.139, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.874, -1.176), to: (0.0, -0.99, 0.139), size: (0.21, 0.146), up: (0.0, 0.139, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.893, -1.032), to: (0.0, -0.99, 0.14), size: (0.21, 0.146), up: (0.0, 0.14, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.893, -1.032), to: (0.0, -0.99, 0.14), size: (0.21, 0.146), up: (0.0, 0.14, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.742, -1.898), to: (0.0, -0.972, 0.234), size: (0.26, 0.148), up: (0.0, 0.234, 0.972)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.742, -1.898), to: (0.0, -0.972, 0.234), size: (0.26, 0.148), up: (0.0, 0.234, 0.972)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.772, -1.754), to: (0.0, -0.985, 0.172), size: (0.26, 0.146), up: (0.0, 0.172, 0.985)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.772, -1.754), to: (0.0, -0.985, 0.172), size: (0.26, 0.146), up: (0.0, 0.172, 0.985)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.797, -1.609), to: (0.0, -0.987, 0.162), size: (0.26, 0.146), up: (0.0, 0.162, 0.987)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.797, -1.609), to: (0.0, -0.987, 0.162), size: (0.26, 0.146), up: (0.0, 0.162, 0.987)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.82, -1.465), to: (0.0, -0.988, 0.157), size: (0.26, 0.146), up: (0.0, 0.157, 0.988)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.82, -1.465), to: (0.0, -0.988, 0.157), size: (0.26, 0.146), up: (0.0, 0.157, 0.988)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.842, -1.321), to: (0.0, -0.989, 0.149), size: (0.26, 0.146), up: (0.0, 0.149, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.842, -1.321), to: (0.0, -0.989, 0.149), size: (0.26, 0.146), up: (0.0, 0.149, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.863, -1.176), to: (0.0, -0.99, 0.139), size: (0.26, 0.146), up: (0.0, 0.139, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.863, -1.176), to: (0.0, -0.99, 0.139), size: (0.26, 0.146), up: (0.0, 0.139, 0.99)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.49, 0.883, -1.032), to: (0.0, -0.991, 0.136), size: (0.26, 0.146), up: (0.0, 0.136, 0.991)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.49, 0.883, -1.032), to: (0.0, -0.991, 0.136), size: (0.26, 0.146), up: (0.0, 0.136, 0.991)), margin: 0.01),
+            ],
+        ),
+        "aldine.front-bumper": (
+            points: [
+                (name: "opening 1", at: (0.0, 0.385, -2.285), to: (0.0, 0.0, -1.0), opening: (0.86, 0.11)),
+                (name: "opening 2", at: (-0.557, 0.397, -2.196), to: (0.0, 0.0, -1.0), opening: (0.175, 0.085)),
+                (name: "opening 3", at: (0.557, 0.397, -2.196), to: (0.0, 0.0, -1.0), opening: (0.175, 0.085)),
+            ],
+        ),
+        "aldine.front-subframe": (
+            shapes: [
+                (name: "front subframe", solid: Box(at: (0.0, 0.18, -1.15), size: (0.974, 0.06, 0.12))),
+            ],
+        ),
+        "aldine.hatch": (
+            points: [
+                (name: "wing mount left", at: (-0.402, 1.056, 2.264), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
+                (name: "wing mount right", at: (0.402, 1.056, 2.264), to: (0.0, 1.0, 0.0), up: (0.0, 0.0, 1.0)),
+            ],
+        ),
+        "aldine.rear-bumper": (
+            points: [
+                (name: "exhaust left", at: (-0.4, 0.359, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+                (name: "exhaust right", at: (0.4, 0.359, 2.46), to: (0.0, 0.0, 1.0), opening: (0.24, 0.1)),
+            ],
+        ),
+    },
+)

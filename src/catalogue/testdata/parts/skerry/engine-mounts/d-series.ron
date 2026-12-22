@@ -4,5 +4,9 @@ EngineMounts(
     packed: (0.5, 0.3, 0.2),
     mass: 5.0,
     interfaces: ["skerry.engine-mounts"],
-    data: (family: "d-series"),
+    data: (
+        family: "d-series",
+        // As low as the floor lets it: the engine cover is close.
+        moved: (0.0, 0.0, -0.022), // m: back, right, up
+    ),
 )
