@@ -193,6 +193,9 @@ pub struct Chassis {
     pub tank: Tank,
     pub bay: EngineBay,
     pub drive: Drive,
+    /// Where the brakes' booster bolts on, or without a place for one the master cylinder: behind
+    /// the front axle, above the ground, left of the middle (m).
+    pub brakes_at: [f32; 3],
     pub cabin: Cabin,
     pub hold: Hold,
     pub slots: Slots,

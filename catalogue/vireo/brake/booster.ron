@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Vireo brake booster",
+    packed: (0.20, 0.20, 0.14),
+    mass: 2.5,
+    interfaces: ["vireo.booster"],
+    data: (
+        gain: 2.2,
+        diameter: 180.0, depth: 95.0, // mm
+        master: "vireo.master-cylinder",
+    ),
+)

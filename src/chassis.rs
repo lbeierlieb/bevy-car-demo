@@ -143,6 +143,9 @@ pub struct Chassis {
     pub name: String,
     pub class: String,
     pub about: String,
+    /// Where the brakes' booster (or, without a place for one, the master cylinder) bolts to the
+    /// shell, pointing ahead: behind the front axle, above the ground, left of the middle (m).
+    pub brakes_at: [f32; 3],
     /// The bare shell's sprung mass (kg): without engine, gearbox, seats and every part
     /// hung on it (subframes, engine mounts, shafts, body panels, springs, dampers, bars,
     /// the exhaust, cooling, the ECU: they carry their own, see `car::hung_masses`). Its

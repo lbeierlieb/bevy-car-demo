@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.52, 1.852, 1.4),
     // The bare shell, without the seats and the parts on it.
-    mass: 750.0, // kg
+    mass: 746.5, // kg
     data: (
         class: "Sports car",
         about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the
@@ -29,8 +29,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.45, // m
             track: (1.59, 1.56), // m
@@ -43,8 +42,8 @@ Chassis(
             // The wide-track subframes move the wheels out: with them, tires this wide need
             // the widebody arches.
             room: (
-                (diameter: 0.72, width: 275, min_rim: 18),
-                (diameter: 0.73, width: 335, min_rim: 19),
+                (diameter: 0.72, width: 275),
+                (diameter: 0.73, width: 335),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.0), // kg a corner
@@ -121,6 +120,10 @@ Chassis(
             final_drive: 3.3,
         ),
 
+        // Where the brakes' booster bolts on, at the back of the front trunk: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.35, 0.55, 0.37),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             // Checked against the model: 0.76 m behind the windscreen's foot at the sides
@@ -160,14 +163,13 @@ Chassis(
             RearBumper: (mount: "shrike.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "shrike.hub"),
             FrontKnuckles: (mount: "shrike.knuckle.front"),
             FrontSprings: (mount: "shrike.spring"),
             FrontDampers: (mount: "shrike.damper"),
             RearKnuckles: (mount: "shrike.knuckle.rear"),
-            RearBrakes: (mount: "shrike.hub"),
             RearSprings: (mount: "shrike.spring"),
             RearDampers: (mount: "shrike.damper"),
+            MasterCylinder: (mount: "shrike.master-cylinder"), BrakeBooster: (mount: "shrike.booster"),
             FrontAntiRollBar: (mount: "shrike.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "shrike.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

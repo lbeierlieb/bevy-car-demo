@@ -1,0 +1,13 @@
+// On the booster. The pressure it makes goes whole to the front brakes; the valve in it
+// holds the rear ones' back, as this car's weight wants it.
+MasterCylinder(
+    maker: "brakes-road",
+    name: "Vireo brake master cylinder",
+    packed: (0.2, 0.12, 0.1),
+    mass: 1.0,
+    interfaces: ["vireo.master-cylinder"],
+    data: (
+        bore: 20.6, // mm
+        rear: 0.7,
+    ),
+)

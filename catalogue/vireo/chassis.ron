@@ -8,7 +8,7 @@ Chassis(
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was). To the bit
     // (`factory_bodies_weigh_what_the_shells_did`).
-    mass: 551.69995, // kg
+    mass: 548.19995, // kg
     data: (
         class: "Hatchback",
         about: "A light three-door hatch from the early nineties: low nose, long glass, a
@@ -28,8 +28,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.57, // m
             track: (1.475, 1.465), // m
@@ -39,8 +38,8 @@ Chassis(
                 (rim: ("vireo.rim.steel", "14×5.5 ET45 4×100"), tire: ("tire.street", "185/60 R14")),
             ),
             room: (
-                (diameter: 0.62, width: 235, min_rim: 13),
-                (diameter: 0.62, width: 235, min_rim: 13),
+                (diameter: 0.62, width: 235),
+                (diameter: 0.62, width: 235),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.0, 1.5), // kg a corner
@@ -110,6 +109,10 @@ Chassis(
             final_drive: 4.25,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.25, 0.60, 0.36),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.25, 1.08, 0.36), // m behind the nose, above the ground, left of the middle
@@ -144,14 +147,13 @@ Chassis(
             RearBumper: (mount: "vireo.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "vireo.hub"),
             FrontKnuckles: (mount: "vireo.knuckle.front"),
             FrontSprings: (mount: "vireo.spring"),
             FrontDampers: (mount: "vireo.damper"),
             RearKnuckles: (mount: "vireo.knuckle.rear"),
-            RearBrakes: (mount: "vireo.hub"),
             RearSprings: (mount: "vireo.spring"),
             RearDampers: (mount: "vireo.damper"),
+            MasterCylinder: (mount: "vireo.master-cylinder"), BrakeBooster: (mount: "vireo.booster"),
             FrontAntiRollBar: (mount: "vireo.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "vireo.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

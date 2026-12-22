@@ -25,7 +25,7 @@ use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
 use crate::chassis::GearboxKind;
 use crate::cluster::Dials;
 use crate::items::{self, Size};
-use crate::physics::brakes::Brake;
+use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
 use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
 use crate::wheels::{
@@ -226,7 +226,11 @@ kinds! {
     Plates => plates,
     Gadget => gadgets,
     Cluster => clusters,
-    Brake => brakes,
+    Caliper => calipers,
+    BrakeDisc => discs,
+    BrakePads => pads,
+    MasterCylinder => master_cylinders,
+    BrakeBooster => boosters,
     Spring => springs,
     Damper => dampers,
     AntiRollBar => bars,
@@ -735,15 +739,110 @@ one_form!(Cluster, |cluster| unless(
      from somewhere on it"
 ));
 
-one_form!(Brake, |brake| {
-    let figures = [brake.torque, brake.heat, brake.fade, brake.life];
-    let fine = (figures.iter().chain(&brake.cooling)).all(|x| x.is_finite() && *x > 0.0)
-        && (10..=24).contains(&brake.min_rim);
-    unless(
-        fine,
-        "every figure of a brake is above 0, its rims 10 to 24 inches",
-    )
-});
+/// A brake caliper, or a drum's backing plate with its wheel cylinder (`brakes::Caliper`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Caliper {
+    pub acts: brakes::Acts,
+    pub pistons: u8,
+    pub bore: f32,
+    pub takes: [f32; 2],
+    /// The interface of the pads (or shoes) that go into it, and how high they are (mm).
+    pub pads: String,
+    pub pad: f32,
+    pub at: f32,
+    pub body: brakes::Room,
+    pub color: [f32; 3],
+}
+
+impl Caliper {
+    pub fn figures(&self) -> brakes::Caliper {
+        brakes::Caliper {
+            acts: self.acts,
+            pistons: self.pistons,
+            bore: self.bore,
+            takes: self.takes,
+            pad: self.pad,
+            at: self.at,
+            body: self.body,
+            color: self.color,
+        }
+    }
+}
+one_form!(
+    Caliper,
+    |caliper| unless(
+        caliper.figures().fine(),
+        "a caliper has 1 to 12 pistons (a fixed one an even number) of 5 to 100 mm, on discs of \
+         100 to 500 mm, and stays within 300 mm of them"
+    ),
+    |caliper| vec![(caliper.pads.clone(), Meets::Pattern)]
+);
+
+/// (It goes on hubs of its bolts: its interface follows from them.)
+impl Sort for BrakeDisc {
+    type Size = OneForm;
+    const SIZED: bool = false;
+
+    fn size(size: &OneForm) -> Size {
+        match *size {}
+    }
+
+    fn interfaces(&self) -> Vec<(String, Meets)> {
+        vec![bolt_circle(self.bolts)]
+    }
+
+    fn wrong(&self) -> Option<String> {
+        unless(
+            self.fine(),
+            "a brake disc is 100 to 500 mm across and 3 to 120 thick (a drum: deep, its wall 2 to \
+             40), its bore 20 to 200, and cools 0.1 to 10 times as well as others",
+        )
+    }
+
+    fn wrong_size(size: &OneForm) -> Option<String> {
+        match *size {}
+    }
+}
+one_form!(BrakePads, |pads| unless(
+    pads.fine(),
+    "pads have a friction of 0.05 to 1.5, fade from 300 to 2000 K, and keep a share of it"
+));
+
+/// The master cylinder (`brakes::Master`).
+pub type MasterCylinder = Master;
+one_form!(MasterCylinder, |made| unless(
+    made.fine(),
+    "a master cylinder is 8 to 60 mm wide, and the rear brakes get a share of its pressure"
+));
+/// The brake booster (`brakes::Booster`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrakeBooster {
+    pub gain: f32,
+    pub diameter: f32,
+    pub depth: f32,
+    /// The interface of the master cylinders that bolt onto it.
+    pub master: String,
+}
+
+impl BrakeBooster {
+    pub fn figures(&self) -> brakes::Booster {
+        brakes::Booster {
+            gain: self.gain,
+            diameter: self.diameter,
+            depth: self.depth,
+        }
+    }
+}
+one_form!(
+    BrakeBooster,
+    |made| unless(
+        made.figures().fine(),
+        "a booster pushes 1 to 10 times as hard, and is 50 to 400 mm wide"
+    ),
+    |made| vec![(made.master.clone(), Meets::Pattern)]
+);
 
 /// A setting's range, and where it starts (`items::Knob`).
 #[derive(Clone, Copy, Debug, Deserialize)]

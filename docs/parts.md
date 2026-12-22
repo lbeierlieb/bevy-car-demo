@@ -53,7 +53,8 @@ with options:
    1. wheels, hubs, knuckles and tyres (built: "Parts with physics" in
       `src/catalogue/CLAUDE.md`, "A wheel's room" in `src/geometry/CLAUDE.md`; every factory
       car drives as before to the bit);
-   2. brakes;
+   2. brakes (built: "Brakes" in `src/catalogue/CLAUDE.md`, "The brakes" in
+      `src/geometry/CLAUDE.md`; every factory car brakes as before to the bit);
    3. suspension;
    4. drivetrain and engine mounting;
    5. shops as data, with the generic blocks;

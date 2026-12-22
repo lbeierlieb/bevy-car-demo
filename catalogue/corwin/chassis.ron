@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.61, 1.71, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 525.8, // kg
+    mass: 522.3, // kg
     data: (
         class: "Coupé",
         about: "A sixties long-bonnet fastback with two seats in front and a small bench
@@ -28,8 +28,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.74, // m
             track: (1.43, 1.43), // m
@@ -38,8 +37,8 @@ Chassis(
                 (rim: ("corwin.rim.steel", "14×6.0 ET10 5×114.3"), tire: ("tire.classic", "205/70 R14")),
             ),
             room: (
-                (diameter: 0.67, width: 245, min_rim: 14),
-                (diameter: 0.68, width: 255, min_rim: 14),
+                (diameter: 0.67, width: 245),
+                (diameter: 0.68, width: 255),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel; the
             // rear's the live axle's beam and differential, half each side.
@@ -116,6 +115,10 @@ Chassis(
             final_drive: 3.0,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.78, 0.68, 0.38),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.64, 1.05, 0.36), // m behind the nose, above the ground, left of the middle
@@ -150,14 +153,13 @@ Chassis(
             RearBumper: (mount: "corwin.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "corwin.hub"),
             FrontKnuckles: (mount: "corwin.knuckle.front"),
             FrontSprings: (mount: "corwin.spring"),
             FrontDampers: (mount: "corwin.damper"),
             RearKnuckles: (mount: "corwin.knuckle.rear"),
-            RearBrakes: (mount: "corwin.hub"),
             RearSprings: (mount: "corwin.spring"),
             RearDampers: (mount: "corwin.damper"),
+            MasterCylinder: (mount: "corwin.master-cylinder"), BrakeBooster: (mount: "corwin.booster"),
             FrontAntiRollBar: (mount: "corwin.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "corwin.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

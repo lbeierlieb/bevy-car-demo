@@ -135,8 +135,8 @@ fn rim(catalogue: &Catalogue, d: usize, product: &Product<files::Rim>, all: bool
     }
 }
 
-/// A corner's uprights with a place for a hub, and the hubs with one for a wheel of their bolt
-/// pattern.
+/// A corner's uprights with places for a hub and the brake's caliper, and the hubs with one for a
+/// wheel and one for a brake disc of their bolt pattern.
 fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     for product in &contents.knuckles {
         let does = Does::Knuckle(product.data.steering.map(|made| Steers {
@@ -144,7 +144,11 @@ fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
             ackermann: made.ackermann,
         }));
         let hub = on(slot("Hub", Kind::Hub, true), &product.data.hub);
-        add(made(catalogue, product, Kind::Knuckle, does).slots(vec![hub]));
+        let caliper = on(
+            slot("Brake caliper", Kind::Caliper, true),
+            &product.data.caliper,
+        );
+        add(made(catalogue, product, Kind::Knuckle, does).slots(vec![hub, caliper]));
     }
     for product in &contents.hubs {
         let files::Hub {
@@ -156,7 +160,9 @@ fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
             face: face / 1000.0,
         });
         let wheel = by(slot("Wheel", Kind::Wheel, true), Trades::TIRE);
-        add(made(catalogue, product, Kind::Hub, does).slots(vec![on(wheel, &bolts.interface())]));
+        let disc = slot("Brake disc", Kind::Disc, true);
+        let slots = [wheel, disc].map(|slot| on(slot, &bolts.interface()));
+        add(made(catalogue, product, Kind::Hub, does).slots(slots.into()));
     }
 }
 
@@ -202,13 +208,34 @@ fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
     }
 }
 
-/// The parts at the corners and between them, made for a chassis: brakes, springs, dampers,
+/// The brakes: calipers with a place for their pads, discs, pads, and what presses them.
+fn brakes(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+    for product in &contents.calipers {
+        let does = Does::Caliper(product.data.figures());
+        let pads = on(slot("Brake pads", Kind::Pads, true), &product.data.pads);
+        add(made(catalogue, product, Kind::Caliper, does).slots(vec![pads]));
+    }
+    for product in &contents.discs {
+        let does = Does::Disc(product.data);
+        add(made(catalogue, product, Kind::Disc, does).on(&product.data.bolts.interface()));
+    }
+    for product in &contents.pads {
+        let does = Does::Pads(product.data);
+        add(made(catalogue, product, Kind::Pads, does).wears(Wear::Pads));
+    }
+    for product in &contents.master_cylinders {
+        let does = Does::MasterCylinder(product.data);
+        add(made(catalogue, product, Kind::MasterCylinder, does));
+    }
+    for product in &contents.boosters {
+        let does = Does::Booster(product.data.figures());
+        add(made(catalogue, product, Kind::Booster, does));
+    }
+}
+
+/// The parts at the corners and between them, made for a chassis: springs, dampers,
 /// anti-roll bars.
 fn corners(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
-    for product in &contents.brakes {
-        let does = Does::Brake(product.data);
-        add(made(catalogue, product, Kind::Brake, does).wears(Wear::Pads));
-    }
     for product in &contents.springs {
         add(spring(catalogue, product));
     }
@@ -917,6 +944,7 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
     engine_mounts(catalogue, contents, &mut add);
     simple(catalogue, contents, &mut add);
     hubs(catalogue, contents, &mut add);
+    brakes(catalogue, contents, &mut add);
     corners(catalogue, contents, &mut add);
     if all {
         every_kit(catalogue, contents, &mut add);

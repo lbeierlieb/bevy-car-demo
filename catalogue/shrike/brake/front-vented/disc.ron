@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-sport",
+    name: "Drilled front brake disc, 341 mm",
+    packed: (0.35, 0.35, 0.07),
+    mass: 7.0,
+    data: (
+        cast: Drilled,
+        diameter: 341.0, thickness: 20.4, // mm
+        depth: 47.0, // mm
+        bolts: "5x130", bore: 71.6, // mm
+        air: (0.76, 0.72),
+    ),
+)

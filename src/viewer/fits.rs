@@ -391,9 +391,12 @@ fn places(catalogue: &Catalogue, root: &Item, all: &[Slot]) -> Vec<Place> {
             place.paths.push(path.clone());
             continue;
         }
-        // A corner's hub, rim and tire say which axle's they are, as the knuckle they're on does.
+        // A corner's hub, brake, rim and tire say which axle's they are, as the knuckle they're on does.
         let mut name = sideless(&slot.name).unwrap_or_else(|| slot.name.clone());
-        if matches!(slot.kind, Kind::Hub | Kind::Rim | Kind::Tire) {
+        if matches!(
+            slot.kind,
+            Kind::Hub | Kind::Rim | Kind::Tire | Kind::Caliper | Kind::Disc | Kind::Pads
+        ) {
             let knuckle = called.split(" / ").next().unwrap_or_default();
             let axle = knuckle.rsplit(' ').next().unwrap_or_default();
             name = format!("{name}, {axle}");

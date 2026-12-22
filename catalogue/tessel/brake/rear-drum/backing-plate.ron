@@ -1,0 +1,19 @@
+// The plate on the hub carrier that holds the shoes, with the wheel cylinder that presses them.
+Caliper(
+    maker: "brakes-road",
+    name: "Rear drum brake backing plate, 203 mm",
+    packed: (0.22, 0.22, 0.06),
+    mass: 4.3,
+    interfaces: ["tessel.caliper.rear"],
+    data: (
+        acts: Drum(servo: 1.8),
+        pistons: 1, // pressing both ways
+        bore: 22.5, // mm
+        takes: (203.0, 39.0), // mm, the drum inside
+        pads: "tessel.pads.rear-drum",
+        pad: 31.0, // mm
+        at: 12.0, // mm
+        body: (long: 0.0, inside: 0.0, outside: 0.0, over: 0.0),
+        color: (0.42, 0.42, 0.43),
+    ),
+)

@@ -335,6 +335,15 @@ fn show(
                 one(commands, mesh, meshes, MeshMaterial3d(material))
             })
         }
+        Subject::Brake { def } => {
+            let mesh = match catalogue.defs[*def].does {
+                items::Does::Disc(disc) => crate::rims::disc_mesh(&disc),
+                items::Does::Caliper(caliper) => crate::rims::caliper_mesh(&caliper, false),
+                _ => return nothing,
+            };
+            let material = crate::visuals::body_material(materials);
+            one(commands, mesh, meshes, MeshMaterial3d(material))
+        }
         Subject::Engine { trim } => {
             let car = car(*trim);
             let Some(chassis) = chassis(car) else {

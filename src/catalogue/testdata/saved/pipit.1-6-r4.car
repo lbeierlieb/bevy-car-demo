@@ -1,5 +1,5 @@
 # car-sim car
-version 8
+version 9
 fuel 21.5 95
 part	0	-	pipit	mushroom	0	Brake force=1	Brake balance=0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -21,7 +21,9 @@ part	2	Hub	pipit.hub.front-five-stud	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	pipit.rim.sport	-	18×8.0 ET45 5×114.3
 part	4	Tire	tire.sport	-	225/40 R18	Pressure=2.4
-part	1	Brake, front left	pipit.brake.front-vented-large	-	0
+part	3	Brake disc	pipit.brake.front-vented-large.disc	-	0
+part	2	Brake caliper	pipit.brake.front-vented-large.caliper	-	0
+part	3	Brake pads	pipit.brake.front-vented-large.pads	-	0
 part	1	Spring, front left	pipit.spring.sport	-	0	Ride height=-25
 part	1	Damper, front left	pipit.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Steering knuckle, front right	pipit.knuckle.front	-	0
@@ -29,7 +31,9 @@ part	2	Hub	pipit.hub.front-five-stud	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	pipit.rim.sport	-	18×8.0 ET45 5×114.3
 part	4	Tire	tire.sport	-	225/40 R18	Pressure=2.4
-part	1	Brake, front right	pipit.brake.front-vented-large	-	0
+part	3	Brake disc	pipit.brake.front-vented-large.disc	-	0
+part	2	Brake caliper	pipit.brake.front-vented-large.caliper	-	0
+part	3	Brake pads	pipit.brake.front-vented-large.pads	-	0
 part	1	Spring, front right	pipit.spring.sport	-	0	Ride height=-25
 part	1	Damper, front right	pipit.damper.sport	-	0	Camber=-1.6	Toe=0
 part	1	Hub carrier, rear left	pipit.knuckle.rear	-	0
@@ -37,7 +41,9 @@ part	2	Hub	pipit.hub.rear-five-stud	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	pipit.rim.sport	-	18×8.0 ET45 5×114.3
 part	4	Tire	tire.sport	-	225/40 R18	Pressure=2
-part	1	Brake, rear left	pipit.brake.rear-disc	-	0
+part	3	Brake disc	pipit.brake.rear-disc.disc	-	0
+part	2	Brake caliper	pipit.brake.rear-disc.caliper	-	0
+part	3	Brake pads	pipit.brake.rear-disc.pads	-	0
 part	1	Spring, rear left	pipit.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear left	pipit.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Hub carrier, rear right	pipit.knuckle.rear	-	0
@@ -45,7 +51,9 @@ part	2	Hub	pipit.hub.rear-five-stud	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	pipit.rim.sport	-	18×8.0 ET45 5×114.3
 part	4	Tire	tire.sport	-	225/40 R18	Pressure=2
-part	1	Brake, rear right	pipit.brake.rear-disc	-	0
+part	3	Brake disc	pipit.brake.rear-disc.disc	-	0
+part	2	Brake caliper	pipit.brake.rear-disc.caliper	-	0
+part	3	Brake pads	pipit.brake.rear-disc.pads	-	0
 part	1	Spring, rear right	pipit.spring.sport	-	0	Ride height=-25
 part	1	Damper, rear right	pipit.damper.sport	-	0	Camber=-2	Toe=0.25
 part	1	Front anti-roll bar	pipit.anti-roll-bar.front	-	20 mm
@@ -96,6 +104,8 @@ part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	pipit.sound-deadening	-	0
 part	1	Suspension bushings	bushings.rubber	-	0
 part	1	Instrument cluster	cluster.standard.280-8000-7000	-	0
+part	1	Brake master cylinder	pipit.brake.master-cylinder	-	0
+part	1	Brake booster	pipit.brake.booster	-	0
 cargo
 tune
 # car-sim ECU tune

@@ -41,8 +41,17 @@ pub enum Role {
     FrontTires,
     RearRims,
     RearTires,
-    FrontBrakes,
-    RearBrakes,
+    /// The brakes' calipers, or a drum's backing plates, on the knuckles.
+    FrontCalipers,
+    RearCalipers,
+    /// Their discs, or drums, on the hubs.
+    FrontDiscs,
+    RearDiscs,
+    /// The pads, or a drum's shoes, in the calipers.
+    FrontPads,
+    RearPads,
+    MasterCylinder,
+    BrakeBooster,
     FrontSprings,
     RearSprings,
     FrontDampers,
@@ -114,7 +123,7 @@ const BODY: [Role; 14] = [
     PassengerSeat,
     RearBench,
 ];
-const REST: [Role; 29] = [
+const REST: [Role; 31] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
@@ -144,17 +153,17 @@ const REST: [Role; 29] = [
     Bushings,
     CamberPlates,
     InstrumentCluster,
+    MasterCylinder,
+    BrakeBooster,
 ];
 /// An axle's corners' places.
-const FRONT_CORNER: [Role; 4] = [FrontKnuckles, FrontBrakes, FrontSprings, FrontDampers];
-const REAR_CORNER: [Role; 4] = [RearKnuckles, RearBrakes, RearSprings, RearDampers];
+const FRONT_CORNER: [Role; 3] = [FrontKnuckles, FrontSprings, FrontDampers];
+const REAR_CORNER: [Role; 3] = [RearKnuckles, RearSprings, RearDampers];
 
 /// What the simulation needs a place for on every shell (`items::corner_parts` counts them).
-pub const EVERY_SHELL: [Role; 12] = [
+pub const EVERY_SHELL: [Role; 10] = [
     FrontKnuckles,
     RearKnuckles,
-    FrontBrakes,
-    RearBrakes,
     FrontSprings,
     RearSprings,
     FrontDampers,
@@ -273,16 +282,11 @@ impl Role {
             FrontHubs | RearHubs => (Kind::Hub, &["Hub"], true),
             FrontRims | RearRims => (Kind::Rim, &["Rim"], true),
             FrontTires | RearTires => (Kind::Tire, &["Tire"], true),
-            FrontBrakes => (
-                Kind::Brake,
-                &["Brake, front left", "Brake, front right"],
-                true,
-            ),
-            RearBrakes => (
-                Kind::Brake,
-                &["Brake, rear left", "Brake, rear right"],
-                true,
-            ),
+            FrontCalipers | RearCalipers => (Kind::Caliper, &["Brake caliper"], true),
+            FrontDiscs | RearDiscs => (Kind::Disc, &["Brake disc"], true),
+            FrontPads | RearPads => (Kind::Pads, &["Brake pads"], true),
+            MasterCylinder => (Kind::MasterCylinder, &["Brake master cylinder"], true),
+            BrakeBooster => (Kind::Booster, &["Brake booster"], true),
             FrontSprings => (
                 Kind::Spring,
                 &["Spring, front left", "Spring, front right"],
@@ -356,7 +360,7 @@ impl Role {
     }
 
     /// The role of the `n`th slot of `kind` on a part of the kind `on`, `front` saying which
-    /// axle's corner it's at (a hub's, a rim's, a tire's); none: the engine's, or a wheel's own
+    /// axle's corner it's at (a hub's, a brake's, a rim's, a tire's); none: the engine's, or a wheel's own
     /// (its rim and tire have theirs).
     pub fn of(on: Kind, kind: Kind, n: usize, front: bool) -> Option<Role> {
         let axle = |front: Role, rear: Role, n: usize| Some([front, rear][(n / 2).min(1)]);
@@ -366,7 +370,9 @@ impl Role {
             Kind::Hub => Some(if front { FrontHubs } else { RearHubs }),
             Kind::Rim => Some(if front { FrontRims } else { RearRims }),
             Kind::Tire => Some(if front { FrontTires } else { RearTires }),
-            Kind::Brake => axle(FrontBrakes, RearBrakes, n),
+            Kind::Caliper => Some(if front { FrontCalipers } else { RearCalipers }),
+            Kind::Disc => Some(if front { FrontDiscs } else { RearDiscs }),
+            Kind::Pads => Some(if front { FrontPads } else { RearPads }),
             Kind::Spring => axle(FrontSprings, RearSprings, n),
             Kind::Damper => axle(FrontDampers, RearDampers, n),
             Kind::AntiRollBar => Some([FrontAntiRollBar, RearAntiRollBar][n.min(1)]),

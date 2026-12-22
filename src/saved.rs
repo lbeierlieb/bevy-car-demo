@@ -42,7 +42,7 @@ use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -148,9 +148,9 @@ impl Condition {
                 });
             }
         }
-        for (corner, brake) in brakes_mut(catalogue, car) {
+        for (corner, pads) in pads_mut(catalogue, car) {
             if let Some(&wear) = self.pads.get(corner) {
-                brake.wear = trimmed(vec![wear]);
+                pads.wear = trimmed(vec![wear]);
             }
         }
         for (shaft, wear) in self.shafts.iter().enumerate() {
@@ -209,9 +209,9 @@ impl Condition {
             }
         }
         let mut pads = [0.0; 4];
-        for (corner, brake) in brakes_mut(catalogue, &mut car) {
+        for (corner, worn) in pads_mut(catalogue, &mut car) {
             if let Some(wear) = pads.get_mut(corner) {
-                *wear = brake.wear.first().copied().unwrap_or(0.0);
+                *wear = worn.wear.first().copied().unwrap_or(0.0);
             }
         }
         let shafts = crate::items::shafts(catalogue, &car).map(|shaft| {
@@ -259,14 +259,9 @@ fn shaft_mut<'a>(catalogue: &Catalogue, car: &'a mut Item, shaft: usize) -> Opti
     }
 }
 
-/// The brakes at a car's corners, each with its corner.
-fn brakes_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mut Item)> {
-    let slots = &catalogue.defs[car.def].slots;
-    (slots.iter().zip(&mut car.slots))
-        .filter(|(slot, _)| slot.kind == Kind::Brake)
-        .enumerate()
-        .filter_map(|(corner, (_, brake))| Some((corner, brake.as_mut()?)))
-        .collect()
+/// The brake pads in a car's calipers, each with its corner.
+fn pads_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mut Item)> {
+    at_corners_mut(catalogue, car, &[Kind::Caliper, Kind::Pads])
 }
 
 /// `f` on every item of the tree.
@@ -279,6 +274,16 @@ fn each_mut(item: &mut Item, f: &mut impl FnMut(&mut Item)) {
 
 /// The tires on a car's wheels, each with its corner.
 fn tires_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mut Item)> {
+    at_corners_mut(catalogue, car, &[Kind::Hub, Kind::Wheel, Kind::Tire])
+}
+
+/// The parts at the end of the way `down` from a car's knuckles (each kind on the one before),
+/// each with its corner.
+fn at_corners_mut<'a>(
+    catalogue: &Catalogue,
+    car: &'a mut Item,
+    down: &[Kind],
+) -> Vec<(usize, &'a mut Item)> {
     fn on<'a>(catalogue: &Catalogue, item: &'a mut Item, kind: Kind) -> Option<&'a mut Item> {
         let slots = &catalogue.defs[item.def].slots;
         (slots.iter().zip(&mut item.slots))
@@ -290,9 +295,9 @@ fn tires_mut<'a>(catalogue: &Catalogue, car: &'a mut Item) -> Vec<(usize, &'a mu
         .filter(|(slot, _)| slot.kind == Kind::Knuckle)
         .enumerate()
         .filter_map(|(corner, (_, knuckle))| {
-            let down = [Kind::Hub, Kind::Wheel, Kind::Tire].into_iter();
-            let tire = down.fold(knuckle.as_mut(), |item, kind| on(catalogue, item?, kind));
-            Some((corner, tire?))
+            let down = down.iter();
+            let part = down.fold(knuckle.as_mut(), |item, &kind| on(catalogue, item?, kind));
+            Some((corner, part?))
         })
         .collect()
 }

@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use crate::net::wire::{LongText, Reader, Wire, fields, tagged};
 
+pub mod brakes;
 pub mod engine;
 #[cfg(any(test, server))]
 pub mod fit;
@@ -281,7 +282,7 @@ fn righted(pose: Pose) -> Pose {
     pose
 }
 
-fn columns(axes: &Mat3) -> [Vec3; 3] {
+pub(crate) fn columns(axes: &Mat3) -> [Vec3; 3] {
     [axes.x_axis, axes.y_axis, axes.z_axis]
 }
 
@@ -402,8 +403,8 @@ pub struct Geometry {
     pub held: Option<Point>,
     pub points: Vec<Point>,
     pub shapes: Vec<Shape>,
-    /// An upright's: the room its strut or spring takes beside the wheel, which only the tire at
-    /// its own corner is checked against.
+    /// An upright's: the room its strut or spring takes beside the wheel, which only the tire and
+    /// the brake at its own corner are checked against.
     pub beside: Vec<Shape>,
     /// The room its wheel wells give a shell's wheels, and how far out its wings' lips are (a
     /// shell's rear ones, a fender's, a flare's).

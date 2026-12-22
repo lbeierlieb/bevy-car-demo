@@ -15,6 +15,7 @@ use crate::chassis::{
     BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, RollBar,
     TOES,
 };
+use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
@@ -211,7 +212,15 @@ pub enum Kind {
     Wheel,
     Rim,
     Tire,
-    Brake,
+    /// A brake's caliper, or a drum's backing plate with its wheel cylinder: on a knuckle.
+    Caliper,
+    /// A brake disc, or a drum: on a hub, under the wheel.
+    Disc,
+    /// A caliper's pads, or a drum's shoes, the pair.
+    Pads,
+    /// The brakes' master cylinder and booster, on the shell.
+    MasterCylinder,
+    Booster,
     Spring,
     Damper,
     AntiRollBar,
@@ -296,7 +305,11 @@ pub enum Does {
     Rim(usize),
     /// A tire of the catalogue's compound (by its place), in the sizes its variants are.
     Tire(usize),
-    Brake(crate::physics::brakes::Brake),
+    Caliper(crate::physics::brakes::Caliper),
+    Disc(crate::physics::brakes::Disc),
+    Pads(crate::physics::brakes::Pads),
+    MasterCylinder(crate::physics::brakes::Master),
+    Booster(crate::physics::brakes::Booster),
     /// A spring and a damper from the catalogue's suspension kits (by its place).
     Spring(usize),
     Damper(usize),
@@ -452,12 +465,15 @@ pub fn steering(catalogue: &Catalogue, car: &Item) -> Option<Steers> {
 /// The parts at one of a car's corners (see `corner_parts`), each if fitted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CornerParts<'a> {
-    /// The upright, the hub in it, and the wheel on that: without one, those on it aren't
-    /// there either.
+    /// The upright, the hub in it, and the wheel and the brake's disc (or drum) on that; the
+    /// caliper (or a drum's backing plate) on the upright, the pads in it. Without one, those on it
+    /// aren't there either.
     pub knuckle: Option<&'a Item>,
     pub hub: Option<&'a Item>,
     pub wheel: Option<&'a Item>,
-    pub brake: Option<&'a Item>,
+    pub disc: Option<&'a Item>,
+    pub caliper: Option<&'a Item>,
+    pub pads: Option<&'a Item>,
     pub spring: Option<&'a Item>,
     pub damper: Option<&'a Item>,
 }
@@ -515,6 +531,57 @@ impl CornerParts<'_> {
         }
     }
 
+    /// The brake there, each part's figures: a caliper with pads in it, on a disc.
+    pub fn brake<'b>(&'b self, catalogue: &'b Catalogue) -> Option<(Caliper, Disc, Pads)> {
+        let does = |part: &'b Item| &part.def(catalogue).does;
+        match (does(self.caliper?), does(self.disc?), does(self.pads?)) {
+            (&Does::Caliper(caliper), &Does::Disc(disc), &Does::Pads(pads)) => {
+                Some((caliper, disc, pads))
+            }
+            _ => None,
+        }
+    }
+
+    /// What the brake's parts weigh (kg), those that are there.
+    pub fn brake_mass(&self, catalogue: &Catalogue) -> f32 {
+        let parts = [self.caliper, self.disc, self.pads].into_iter().flatten();
+        // (Added up finely, for a sum of tenths to come out as one.)
+        let mass: f64 = parts.map(|part| f64::from(part.def(catalogue).mass)).sum();
+        mass as f32
+    }
+
+    /// Why the brake's parts don't go together, if they don't: a disc whose bore doesn't go over
+    /// the hub's centre, or one the caliper isn't made for.
+    pub fn brake_misfit(&self, catalogue: &Catalogue) -> Option<String> {
+        let Does::Disc(disc) = self.disc?.def(catalogue).does else {
+            return None;
+        };
+        let what = if disc.drum() { "drum" } else { "disc" };
+        if let Some(hub) = self.hub_of(catalogue)
+            && !disc.goes_on(hub.bore)
+        {
+            return Some(format!(
+                "the brake {what}'s {:.1} mm bore doesn't go over the hub's {:.1} mm centre",
+                disc.bore,
+                f32::from(hub.bore) / 10.0
+            ));
+        }
+        let Does::Caliper(caliper) = self.caliper?.def(catalogue).does else {
+            return None;
+        };
+        (!caliper.goes_over(&disc)).then(|| {
+            let (holder, takes) = match caliper.drum() {
+                true => ("brake's backing plate", "drums"),
+                false => ("brake caliper", "discs"),
+            };
+            format!(
+                "the {holder} takes {} {takes}, and the {what} on the hub is {}",
+                crate::physics::brakes::size_label(caliper.takes),
+                disc.label()
+            )
+        })
+    }
+
     /// How far the wheel's middle stands out of the knuckle's bearing (m; `wheels::out`), with
     /// a hub and a rim.
     pub fn out(&self, catalogue: &Catalogue) -> Option<f32> {
@@ -530,20 +597,19 @@ impl CornerParts<'_> {
 }
 
 /// The parts at each of `car`'s (a car's tree) corners, in `CORNERS`' order: the shell's
-/// knuckle, brake, spring and damper slots, the `n`th slot of each kind at corner `n`, fitted or
-/// not, and the hub and the wheel on each knuckle.
+/// knuckle, spring and damper slots, the `n`th slot of each kind at corner `n`, fitted or
+/// not, and the hub, the wheel and the brake on each knuckle.
 pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts<'a>; 4] {
     let mut corners = [CornerParts::default(); 4];
-    let mut counts = [0usize; 4];
+    let mut counts = [0usize; 3];
     let Some(def) = catalogue.defs.get(car.def) else {
         return corners;
     };
     for (slot, item) in def.slots.iter().zip(&car.slots) {
         let kind = match slot.kind {
             Kind::Knuckle => 0,
-            Kind::Brake => 1,
-            Kind::Spring => 2,
-            Kind::Damper => 3,
+            Kind::Spring => 1,
+            Kind::Damper => 2,
             _ => continue,
         };
         let n = counts[kind];
@@ -553,8 +619,7 @@ pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts
         };
         let place = match kind {
             0 => &mut corner.knuckle,
-            1 => &mut corner.brake,
-            2 => &mut corner.spring,
+            1 => &mut corner.spring,
             _ => &mut corner.damper,
         };
         *place = item.as_ref();
@@ -562,20 +627,20 @@ pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts
     for corner in &mut corners {
         corner.hub = (corner.knuckle).and_then(|on| on.fitted(catalogue, Kind::Hub).next());
         corner.wheel = (corner.hub).and_then(|on| on.fitted(catalogue, Kind::Wheel).next());
+        corner.disc = (corner.hub).and_then(|on| on.fitted(catalogue, Kind::Disc).next());
+        corner.caliper = (corner.knuckle).and_then(|on| on.fitted(catalogue, Kind::Caliper).next());
+        corner.pads = (corner.caliper).and_then(|on| on.fitted(catalogue, Kind::Pads).next());
     }
     corners
 }
 
 /// Which of a car's corners (`CORNERS`) the slot at `path` in `car` (a car's tree) is at, if it's
-/// at one: its knuckle's, brake's, spring's or damper's slot on the shell, or one below.
+/// at one: its knuckle's, spring's or damper's slot on the shell, or one below.
 pub fn corner_of(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<usize> {
     let slots = &car.def(catalogue).slots;
     let top = usize::from(*path.first()?);
     let kind = slots.get(top)?.kind;
-    let corner = matches!(
-        kind,
-        Kind::Knuckle | Kind::Brake | Kind::Spring | Kind::Damper
-    );
+    let corner = matches!(kind, Kind::Knuckle | Kind::Spring | Kind::Damper);
     (corner && car.def(catalogue).kind == Kind::Chassis)
         .then(|| slots[..top].iter().filter(|slot| slot.kind == kind).count())
 }
@@ -591,6 +656,31 @@ pub fn slot_name(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<Strin
         Some(corner) => format!("{}, {corner}", slot.name),
         None => slot.name.clone(),
     })
+}
+
+/// Whether `disc` is one for a corner whose upright (its definition) is `knuckle`, on the hub `hub`:
+/// it goes over the hub's centre, and a caliper made for that upright takes it.
+pub fn disc_for(catalogue: &Catalogue, knuckle: &PartDef, hub: Hub, disc: &Disc) -> bool {
+    let holds = |def: &PartDef| {
+        matches!(&def.does, Does::Caliper(caliper) if caliper.goes_over(disc))
+            && knuckle.slots.iter().any(|slot| slot.takes(def))
+    };
+    disc.goes_on(hub.bore) && catalogue.defs.iter().any(holds)
+}
+
+/// The line pressure at `car`'s front and rear brakes with the pedal floored (Pa): what its master
+/// cylinder and booster make.
+pub fn brake_pressures(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let does = |kind| (car.fitted(catalogue, kind).next()).map(|item| &item.def(catalogue).does);
+    let master = match does(Kind::MasterCylinder) {
+        Some(Does::MasterCylinder(master)) => Some(*master),
+        _ => None,
+    };
+    let booster = match does(Kind::Booster) {
+        Some(Does::Booster(booster)) => Some(*booster),
+        _ => None,
+    };
+    crate::physics::brakes::pressures(master, booster)
 }
 
 /// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
@@ -1864,7 +1954,6 @@ pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::whee
         return crate::wheels::WheelRoom {
             diameter: 0.0,
             width: 0,
-            min_rim: 0,
         };
     };
     let mut room = catalogue.chassis[c].room[axle.min(1)];

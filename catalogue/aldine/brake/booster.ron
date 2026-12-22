@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Aldine brake booster",
+    packed: (0.23, 0.23, 0.14),
+    mass: 2.5,
+    interfaces: ["aldine.booster"],
+    data: (
+        gain: 2.8,
+        diameter: 210.0, depth: 100.0, // mm
+        master: "aldine.master-cylinder",
+    ),
+)

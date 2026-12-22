@@ -456,8 +456,11 @@ fn without_springs_dampers_or_brakes() {
     println!("still after {damped:.2} s with dampers, {bouncing:.2} s without");
     assert!(bouncing > 2.0 * damped, "{bouncing} {damped}");
     // No brakes: floored, it rolls on.
-    let brakes = springs.map(|slot| slot.replace("Spring", "Brake"));
-    let spec = without("vireo.1-6", &brakes.each_ref().map(String::as_str));
+    let brakes = |part: &str| {
+        let slots = springs.map(|slot| slot.replace("Spring", part));
+        without("vireo.1-6", &slots.each_ref().map(String::as_str))
+    };
+    let spec = brakes("Brake caliper");
     assert!(spec.setup().corners.iter().all(|corner| !corner.braked));
     let braking = |spec: &CarSpec| {
         let mut car = Car::standing(spec.setup(), &flat);
@@ -471,4 +474,24 @@ fn without_springs_dampers_or_brakes() {
     let (stops, rolls) = (braking(&stock), braking(&spec));
     println!("braking 1 s from 10 m/s: {stops:.1} m/s with brakes, {rolls:.1} without");
     assert!(stops < 5.0 && rolls > 8.0, "{stops} {rolls}");
+    // Any part of it missing, it does nothing; without a master cylinder no pedal does, though the
+    // handbrake still holds the rears. Without the booster the foot presses alone.
+    for spec in [
+        brakes("Brake disc"),
+        brakes("Brake pads"),
+        without("vireo.1-6", &["Brake master cylinder"]),
+    ] {
+        let rolls = braking(&spec);
+        assert!(rolls > 8.0, "{rolls}");
+    }
+    let dry = without("vireo.1-6", &["Brake master cylinder"]).setup();
+    assert!(dry.brake_torque == 0.0 && dry.corners.iter().all(|corner| corner.braked));
+    assert!(dry.handbrake_torque > 0.0);
+    let hard = without("vireo.1-6", &["Brake booster"]).setup();
+    let share = hard.brake_torque / stock.setup().brake_torque;
+    assert!((share - 1.0 / 2.2).abs() < 0.01, "{share}");
+    // What's missing weighs nothing.
+    let (whole, bare) = (stock.setup(), brakes("Brake disc").setup());
+    let lighter = whole.corners[0].unsprung_mass - bare.corners[0].unsprung_mass;
+    assert!((lighter - 3.9).abs() < 1e-3, "{lighter}");
 }

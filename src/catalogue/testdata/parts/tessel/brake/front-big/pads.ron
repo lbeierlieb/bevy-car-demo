@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Big front brake pads, 314 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 1.1,
+    interfaces: ["tessel.pads.front-big"],
+    data: (
+        friction: 0.415,
+        fade: 720.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 770.0, // MJ
+    ),
+)

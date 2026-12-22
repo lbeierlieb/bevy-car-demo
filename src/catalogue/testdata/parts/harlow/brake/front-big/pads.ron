@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Big front brake pads, 384 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 1.4,
+    interfaces: ["harlow.pads.front-big"],
+    data: (
+        friction: 0.438,
+        fade: 740.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 1000.0, // MJ
+    ),
+)

@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-road",
+    name: "Vented front brake disc, 254 mm",
+    packed: (0.26, 0.26, 0.06),
+    mass: 4.5,
+    data: (
+        cast: Vented,
+        diameter: 254.0, thickness: 19.0, // mm
+        depth: 38.5, // mm
+        bolts: "4x100", bore: 54.1, // mm
+        air: (1.01, 1.03),
+    ),
+)

@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-sport",
+    name: "Vented front brake disc, 309 mm",
+    packed: (0.32, 0.32, 0.07),
+    mass: 8.8,
+    data: (
+        cast: Vented,
+        diameter: 309.0, thickness: 25.7, // mm
+        depth: 44.0, // mm
+        bolts: "5x114.3", bore: 64.1, // mm
+        air: (1.484, 1.45),
+    ),
+)

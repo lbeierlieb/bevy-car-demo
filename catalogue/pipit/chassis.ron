@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.0, 1.75, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 478.0, // kg
+    mass: 474.5, // kg
     data: (
         class: "Hatchback",
         about: "A small three-door hatch of the twenty-twenties: short and tall, a steep
@@ -28,8 +28,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.56, // m
             track: (1.49, 1.49), // m
@@ -41,8 +40,8 @@ Chassis(
             // The wide-track subframes move the wheels out: with them, tires this wide need
             // the widebody arches.
             room: (
-                (diameter: 0.66, width: 245, min_rim: 14),
-                (diameter: 0.66, width: 245, min_rim: 14),
+                (diameter: 0.66, width: 245),
+                (diameter: 0.66, width: 245),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.0, 1.5), // kg a corner
@@ -115,6 +114,10 @@ Chassis(
             final_drive: 3.9,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.16, 0.64, 0.36),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.0, 1.14, 0.36), // m behind the nose, above the ground, left of the middle
@@ -149,14 +152,13 @@ Chassis(
             RearBumper: (mount: "pipit.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "pipit.hub"),
             FrontKnuckles: (mount: "pipit.knuckle.front"),
             FrontSprings: (mount: "pipit.spring"),
             FrontDampers: (mount: "pipit.damper"),
             RearKnuckles: (mount: "pipit.knuckle.rear"),
-            RearBrakes: (mount: "pipit.hub"),
             RearSprings: (mount: "pipit.spring"),
             RearDampers: (mount: "pipit.damper"),
+            MasterCylinder: (mount: "pipit.master-cylinder"), BrakeBooster: (mount: "pipit.booster"),
             FrontAntiRollBar: (mount: "pipit.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "pipit.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

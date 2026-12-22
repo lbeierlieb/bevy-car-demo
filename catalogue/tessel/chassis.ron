@@ -7,7 +7,7 @@ Chassis(
     packed: (4.15, 1.7, 1.4),
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was).
-    mass: 599.0, // kg
+    mass: 595.5, // kg
     data: (
         class: "Hatchback",
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping
@@ -27,8 +27,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.57, // m
             track: (1.48, 1.475), // m
@@ -38,8 +37,8 @@ Chassis(
                 (rim: ("tessel.rim.alloy", "15×6.5 ET45 5×114.3"), tire: ("tire.street", "195/60 R15")),
             ),
             room: (
-                (diameter: 0.65, width: 245, min_rim: 15),
-                (diameter: 0.65, width: 245, min_rim: 14),
+                (diameter: 0.65, width: 245),
+                (diameter: 0.65, width: 245),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.0), // kg a corner
@@ -110,6 +109,10 @@ Chassis(
             final_drive: 4.29,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.205, 0.62, 0.37),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.12, 1.14, 0.37), // m behind the nose, above the ground, left of the middle
@@ -144,14 +147,13 @@ Chassis(
             RearBumper: (mount: "tessel.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "tessel.hub"),
             FrontKnuckles: (mount: "tessel.knuckle.front"),
             FrontSprings: (mount: "tessel.spring"),
             FrontDampers: (mount: "tessel.damper"),
             RearKnuckles: (mount: "tessel.knuckle.rear"),
-            RearBrakes: (mount: "tessel.hub"),
             RearSprings: (mount: "tessel.spring"),
             RearDampers: (mount: "tessel.damper"),
+            MasterCylinder: (mount: "tessel.master-cylinder"), BrakeBooster: (mount: "tessel.booster"),
             FrontAntiRollBar: (mount: "tessel.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "tessel.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

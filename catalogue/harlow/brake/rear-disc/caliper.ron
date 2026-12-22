@@ -1,0 +1,18 @@
+Caliper(
+    maker: "brakes-road",
+    name: "Rear brake caliper, single-piston, 300 mm",
+    packed: (0.13, 0.08, 0.08),
+    mass: 2.2,
+    interfaces: ["harlow.caliper.rear"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 44.1, // mm
+        takes: (300.0, 9.5), // mm, the disc
+        pads: "harlow.pads.rear-disc",
+        pad: 40.0, // mm
+        at: 26.0, // mm
+        body: (long: 100.0, inside: 48.0, outside: 24.0, over: 20.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

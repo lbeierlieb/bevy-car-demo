@@ -22,6 +22,8 @@ pub enum Subject {
         rim: Rim,
         tire: Option<TireSize>,
     },
+    /// A brake's caliper (a drum's plate) or disc (a drum), as it's seen behind the wheels.
+    Brake { def: usize },
     /// A factory engine (its place in `assemblies`) as this trim has it.
     Engine { trim: usize },
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
@@ -110,6 +112,7 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
             },
             _ => none("No rim is made that takes this size."),
         },
+        (Kind::Caliper | Kind::Disc, _) => Subject::Brake { def },
         (Kind::Chassis, _) => trim.map_or(none("It has no trims."), |trim| Subject::Car {
             trim,
             panels: true,
@@ -122,7 +125,6 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
 fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
     use crate::catalogue::{EXHAUST, INTERCOOLER, RADIATOR};
     match kind {
-        Kind::Brake => "The game doesn't draw brakes yet.",
         Kind::Spring | Kind::Damper => {
             "It has no drawing of its own yet: every car's springs and dampers are the same plain \
              bar, seen on the car."
@@ -163,6 +165,7 @@ fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
         Kind::PropShaft | Kind::DriveShafts | Kind::Differential => {
             "It has no drawing of its own yet: the game draws plain ones under the car."
         }
+        Kind::Pads => "It has no drawing of its own yet: it's seen in its caliper, on a car.",
         Kind::Seat(_) => "It has no drawing of its own yet: the game draws plain seats in the car.",
         Kind::Cluster => "It's drawn only from the driver's seat, in the game.",
         _ => "The game doesn't draw it.",
@@ -217,6 +220,10 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             Some(tire) => format!("{} on a {} rim", tire.label(), rim.label()),
             None => format!("{}, bare", rim.label()),
         },
+        Subject::Brake { def } => format!(
+            "{}, as it's seen behind the wheel",
+            catalogue.defs[*def].name
+        ),
         Subject::Engine { trim } => {
             // (It's drawn where it sits: low behind the front bumper.)
             let cooler = Kind::EnginePart(crate::catalogue::INTERCOOLER);

@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.3, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 897.7, // kg
+    mass: 894.2, // kg
     data: (
         class: "Tall wagon",
         about: "A tall, square box on wheels from the early two-thousands: upright glass,
@@ -26,8 +26,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.575, // m
             track: (1.565, 1.565), // m
@@ -36,8 +35,8 @@ Chassis(
                 (rim: ("bothy.rim.steel", "16×6.5 ET45 5×114.3"), tire: ("tire.street", "215/70 R16")),
             ),
             room: (
-                (diameter: 0.74, width: 265, min_rim: 16),
-                (diameter: 0.74, width: 265, min_rim: 15),
+                (diameter: 0.74, width: 265),
+                (diameter: 0.74, width: 265),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.5), // kg a corner
@@ -109,6 +108,10 @@ Chassis(
             final_drive: 4.76,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.15, 0.70, 0.42),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.05, 1.42, 0.4), // m behind the nose, above the ground, left of the middle
@@ -144,14 +147,13 @@ Chassis(
             RearBumper: (mount: "bothy.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "bothy.hub"),
             FrontKnuckles: (mount: "bothy.knuckle.front"),
             FrontSprings: (mount: "bothy.spring"),
             FrontDampers: (mount: "bothy.damper"),
             RearKnuckles: (mount: "bothy.knuckle.rear"),
-            RearBrakes: (mount: "bothy.hub"),
             RearSprings: (mount: "bothy.spring"),
             RearDampers: (mount: "bothy.damper"),
+            MasterCylinder: (mount: "bothy.master-cylinder"), BrakeBooster: (mount: "bothy.booster"),
             FrontAntiRollBar: (mount: "bothy.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "bothy.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

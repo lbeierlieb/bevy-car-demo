@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-road",
+    name: "Solid rear brake disc, 289 mm",
+    packed: (0.30, 0.30, 0.05),
+    mass: 5.6,
+    data: (
+        cast: Solid,
+        diameter: 289.0, thickness: 11.6, // mm
+        depth: 33.0, // mm
+        bolts: "5x114.3", bore: 64.1, // mm
+        air: (1.34, 1.3),
+    ),
+)

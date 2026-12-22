@@ -1,5 +1,5 @@
 # car-sim car
-version 8
+version 9
 fuel 21.5 95
 part	0	-	vireo	putty	0	Brake force=1	Brake balance=0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -20,7 +20,9 @@ part	2	Hub	vireo.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.steel	-	14×5.5 ET45 4×100
 part	4	Tire	tire.street	-	185/60 R14	Pressure=2.45
-part	1	Brake, front left	vireo.brake.front-solid	-	0
+part	3	Brake disc	vireo.brake.front-solid.disc	-	0
+part	2	Brake caliper	vireo.brake.front-solid.caliper	-	0
+part	3	Brake pads	vireo.brake.front-solid.pads	-	0
 part	1	Spring, front left	vireo.spring.stock	-	0
 part	1	Damper, front left	vireo.damper.stock	-	0	Camber=-1	Toe=0
 part	1	Steering knuckle, front right	vireo.knuckle.front	-	0
@@ -28,7 +30,9 @@ part	2	Hub	vireo.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.steel	-	14×5.5 ET45 4×100
 part	4	Tire	tire.street	-	185/60 R14	Pressure=2.45
-part	1	Brake, front right	vireo.brake.front-solid	-	0
+part	3	Brake disc	vireo.brake.front-solid.disc	-	0
+part	2	Brake caliper	vireo.brake.front-solid.caliper	-	0
+part	3	Brake pads	vireo.brake.front-solid.pads	-	0
 part	1	Spring, front right	vireo.spring.stock	-	0
 part	1	Damper, front right	vireo.damper.stock	-	0	Camber=-1	Toe=0
 part	1	Hub carrier, rear left	vireo.knuckle.rear	-	0
@@ -36,7 +40,9 @@ part	2	Hub	vireo.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.steel	-	14×5.5 ET45 4×100
 part	4	Tire	tire.street	-	185/60 R14	Pressure=2.1
-part	1	Brake, rear left	vireo.brake.rear-drum	-	0
+part	3	Brake disc	vireo.brake.rear-drum.drum	-	0
+part	2	Brake caliper	vireo.brake.rear-drum.backing-plate	-	0
+part	3	Brake pads	vireo.brake.rear-drum.shoes	-	0
 part	1	Spring, rear left	vireo.spring.stock	-	0
 part	1	Damper, rear left	vireo.damper.stock	-	0	Camber=-1	Toe=0.25
 part	1	Hub carrier, rear right	vireo.knuckle.rear	-	0
@@ -44,7 +50,9 @@ part	2	Hub	vireo.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	vireo.rim.steel	-	14×5.5 ET45 4×100
 part	4	Tire	tire.street	-	185/60 R14	Pressure=2.1
-part	1	Brake, rear right	vireo.brake.rear-drum	-	0
+part	3	Brake disc	vireo.brake.rear-drum.drum	-	0
+part	2	Brake caliper	vireo.brake.rear-drum.backing-plate	-	0
+part	3	Brake pads	vireo.brake.rear-drum.shoes	-	0
 part	1	Spring, rear right	vireo.spring.stock	-	0
 part	1	Damper, rear right	vireo.damper.stock	-	0	Camber=-1	Toe=0.25
 part	1	Front anti-roll bar	vireo.anti-roll-bar.front	-	20 mm
@@ -88,6 +96,8 @@ part	1	Horn	horn.single	-	0
 part	1	Sound deadening	vireo.sound-deadening	-	0
 part	1	Suspension bushings	bushings.rubber	-	0
 part	1	Instrument cluster	cluster.white-twin.200-7000-6300	-	0
+part	1	Brake master cylinder	vireo.brake.master-cylinder	-	0
+part	1	Brake booster	vireo.brake.booster	-	0
 cargo
 tune
 # car-sim ECU tune

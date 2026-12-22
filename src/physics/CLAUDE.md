@@ -39,8 +39,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     still turns it. `EngineSetup::connected` false: the gearbox turns freely.
   - The drive and differentials come from the car's tree (`items::driveline`, see
     "Drivetrains made of parts"): `EngineSetup::drive`, `differentials`, `centre`.
-  - Brakes: `brake_torque` is the fitted `Brake` parts' torque (summed over the wheels) ×
-    `CarBuild::brake_force`; `brake_bias` the front pair's share of the parts' torque plus
+  - Brakes: what the fitted calipers, discs, pads, master cylinder and booster come to
+    (`Brake::of`; "Brakes" in `src/catalogue/CLAUDE.md`): `brake_torque` their torque (summed over
+    the wheels) × `CarBuild::brake_force`; `brake_bias` the front pair's share of it plus
     `brake_balance`.
   - The linkage is the subframe's (`items::linkages`): `suspension::Linkage`, each kind
     behind one `pose`, moved to the car's track and wheel size (`ArmGeometry::of`).

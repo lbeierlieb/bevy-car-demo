@@ -21,7 +21,8 @@ takes, as simple solids. What a car is like to drive never depends on it.
 - **At the corners** (`wheels.rs`): a corner's frame is x out of the car on either side, the left
   one the right one's mirror image (`Pose::mirrored`). The subframe's arms have a point for each
   upright (one interface, the left one first: a part `held` by one of several takes the one its slot
-  is), the knuckle one for the hub and one for the caliper, the hub its face, the rim (each size its
+  is), the knuckle one for the hub and one for the caliper, the hub its face (the wheel's and the
+  brake disc's), the rim (each size its
   own geometry: `Geometries::in_size`) its bead seats, which hold the tire. A hub is as high as the
   tire's radius and the springs make it.
 - **A wheel's room**: outwards the tread under the wing's lip over the wheel's middle (`Arch`; a
@@ -30,8 +31,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
   leaf beside it (`Geometry::beside`, only a tire minds it). "The rear left tire stands 1 cm out of
   the rear wing". What's at a corner isn't checked against the shell's solids (the wells are taken
   for everything else).
-  - A rim and a tire are hollow (`Solid::Ring`), and only the hub and the tire are joined to a rim:
-    a caliper on the knuckle's point is checked inside it as it is.
+  - A rim and a tire are hollow (`Solid::Ring`), and only the hub and the tire are joined to a rim.
   - **Full lock**: some models' straight wells are drawn into where the car's own wheels turn (the
     Shrike's, the Corwin's, the Bothy's, the Harlow Drift's): there the wall counts as far as the
     factory's widest sweep (`wheels::with_room_to_steer`).
@@ -42,6 +42,18 @@ takes, as simple solids. What a car is like to drive never depends on it.
     its wheels: the struts' clamps for the widest factory tires, the Skerry's small uprights.
     Guessed, not measured: the models have no suspension.
   - Which sizes go where, and why not: the ignored `tires_in_the_arches`.
+- **The brakes** (`brakes.rs`, of the parts' figures: `mechanicals` and `rims` draw them by the same
+  functions): a caliper about its knuckle's point (`brakes::MOUNT`), always behind the axle, alike
+  above and below; a disc about the hub's face. They're checked inside the rim's barrel and behind
+  its middle, against each other, the knuckle and the strut or spring beside them: **that is what
+  says which wheel goes over a brake**, no figure of a rim's size. "The front left rim hits the
+  front left brake caliper by 2 mm". A caliper and the knuckle it's bolted to aren't checked.
+  - `Caliper::at` and `Disc::depth` must agree (the hub's face less the depth is where the caliper
+    has its disc's middle), or they hit.
+  - The booster bolts to the shell at `Chassis::brakes_at` (stated in its file, on the firewall
+    before the driver) and offers the master cylinder's point; a shell without a place for a booster
+    has that itself. With the booster out, the master cylinder is on nothing, so isn't checked.
+  - Hoses aren't modelled.
 - **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`).
   Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
   is the room something needs; an engine and what's bolted to it move together and need none

@@ -15,7 +15,7 @@ use crate::items::{
     Steers, Trades, Trim, Variant, Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
-use crate::physics::brakes::Brake;
+use crate::physics::brakes::{Acts, Booster, Caliper, Cast, Disc, Master, Pads, Room};
 use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{EgtProtection, KnockControl};
@@ -77,11 +77,7 @@ fields!(Sizes {
     sump
 });
 fields!(Tank { litres, at, height });
-fields!(WheelRoom {
-    diameter,
-    width,
-    min_rim
-});
+fields!(WheelRoom { diameter, width });
 fields!(EngineBay {
     place as LongText,
     orientation,
@@ -185,6 +181,7 @@ fields!(Chassis {
     name as LongText,
     class as LongText,
     about as LongText,
+    brakes_at,
     mass,
     mass_at,
     cg_height,
@@ -533,7 +530,7 @@ tagged!(Kind {
     3 => Wheel,
     4 => Rim,
     5 => Tire,
-    6 => Brake,
+    6 => Caliper,
     7 => Spring,
     8 => Damper,
     9 => AntiRollBar,
@@ -557,6 +554,10 @@ tagged!(Kind {
     29 => Flares,
     30 => Knuckle,
     37 => Hub,
+    38 => Disc,
+    39 => Pads,
+    40 => MasterCylinder,
+    41 => Booster,
     31 => Gadget(gadget),
     32 => Horn,
     33 => Deadening,
@@ -571,7 +572,7 @@ tagged!(Does {
     2 => Wheel,
     3 => Rim(d),
     4 => Tire(c),
-    5 => Brake(brake),
+    5 => Caliper(caliper),
     6 => Spring(k),
     7 => Damper(k),
     8 => AntiRollBar { axle: axle, rate: non_negative },
@@ -596,6 +597,10 @@ tagged!(Does {
     29 => Arch { wider: arch },
     30 => Knuckle(steers),
     36 => Hub(hub),
+    37 => Disc(disc),
+    38 => Pads(pads),
+    39 => MasterCylinder(master),
+    40 => Booster(booster),
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
@@ -684,14 +689,31 @@ fields!(Differential {
     && (0.0..=1e5).contains(&made.limit)
     && (0.0..=1.0).contains(&made.preload));
 
-fields!(Brake {
-    torque,
-    min_rim,
-    heat,
-    cooling,
-    fade,
-    life
+// Brakes: what they're drawn by within what a wheel or a bay holds, no figure that makes nothing
+// of the others.
+tagged!(Acts {
+    0 => Floating,
+    1 => Fixed,
+    2 => Drum { servo },
 });
+tagged!(Cast {
+    0 => Solid,
+    1 => Vented,
+    2 => Drilled,
+    3 => Slotted,
+    4 => Drum { wall },
+});
+fields!(Room {
+    long,
+    inside,
+    outside,
+    over
+});
+fields!(Caliper { acts, pistons, bore, takes, pad, at, body, color } check |made| made.fine());
+fields!(Disc { cast, diameter, thickness, depth, bolts, bore, air } check |made| made.fine());
+fields!(Pads { friction, fade, span, left, life } check |made| made.fine());
+fields!(Master { bore, rear } check |made| made.fine());
+fields!(Booster { gain, diameter, depth } check |made| made.fine());
 fields!(Aero {
     drag,
     downforce,

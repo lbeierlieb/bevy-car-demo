@@ -1,0 +1,20 @@
+// The sixties car's: small solid discs in front, drums at the rear, behind 14" steel
+// wheels.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, four-piston, 268 mm",
+    packed: (0.17, 0.08, 0.08),
+    mass: 3.3,
+    interfaces: ["corwin.caliper.front"],
+    data: (
+        acts: Fixed,
+        pistons: 4,
+        bore: 42.8, // mm
+        takes: (268.0, 11.1), // mm, the disc
+        pads: "corwin.pads.front-disc",
+        pad: 46.0, // mm
+        at: 9.5, // mm
+        body: (long: 140.0, inside: 34.0, outside: 30.0, over: 18.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

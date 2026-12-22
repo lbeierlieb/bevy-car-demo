@@ -1,5 +1,5 @@
 # car-sim car
-version 8
+version 9
 fuel 21.5 95
 part	0	-	skerry	primer-grey	0	Brake force=1	Brake balance=0
 part	1	Nose	skerry.front-bumper	primer-grey	0
@@ -15,7 +15,9 @@ part	2	Hub	skerry.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×8.5 ET20 centre lock
 part	4	Tire	tire.race	-	235/40 R13	Pressure=1.4
-part	1	Brake, front left	skerry.brake.front-vented	-	0
+part	3	Brake disc	skerry.brake.front-vented.disc	-	0
+part	2	Brake caliper	skerry.brake.front-vented.caliper	-	0
+part	3	Brake pads	skerry.brake.front-vented.pads	-	0
 part	1	Spring, front left	skerry.spring.stock	-	0	Ride height=0
 part	1	Damper, front left	skerry.damper.stock	-	0	Camber=-2.5	Toe=0
 part	1	Steering knuckle, front right	skerry.knuckle.front	-	0
@@ -23,7 +25,9 @@ part	2	Hub	skerry.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×8.5 ET20 centre lock
 part	4	Tire	tire.race	-	235/40 R13	Pressure=1.4
-part	1	Brake, front right	skerry.brake.front-vented	-	0
+part	3	Brake disc	skerry.brake.front-vented.disc	-	0
+part	2	Brake caliper	skerry.brake.front-vented.caliper	-	0
+part	3	Brake pads	skerry.brake.front-vented.pads	-	0
 part	1	Spring, front right	skerry.spring.stock	-	0	Ride height=0
 part	1	Damper, front right	skerry.damper.stock	-	0	Camber=-2.5	Toe=0
 part	1	Hub carrier, rear left	skerry.knuckle.rear	-	0
@@ -31,7 +35,9 @@ part	2	Hub	skerry.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×10.5 ET10 centre lock
 part	4	Tire	tire.race	-	295/45 R13	Pressure=1.4
-part	1	Brake, rear left	skerry.brake.rear-vented	-	0
+part	3	Brake disc	skerry.brake.rear-vented.disc	-	0
+part	2	Brake caliper	skerry.brake.rear-vented.caliper	-	0
+part	3	Brake pads	skerry.brake.rear-vented.pads	-	0
 part	1	Spring, rear left	skerry.spring.stock	-	0	Ride height=0
 part	1	Damper, rear left	skerry.damper.stock	-	0	Camber=-1.5	Toe=0.25
 part	1	Hub carrier, rear right	skerry.knuckle.rear	-	0
@@ -39,7 +45,9 @@ part	2	Hub	skerry.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	skerry.rim.race	-	13×10.5 ET10 centre lock
 part	4	Tire	tire.race	-	295/45 R13	Pressure=1.4
-part	1	Brake, rear right	skerry.brake.rear-vented	-	0
+part	3	Brake disc	skerry.brake.rear-vented.disc	-	0
+part	2	Brake caliper	skerry.brake.rear-vented.caliper	-	0
+part	3	Brake pads	skerry.brake.rear-vented.pads	-	0
 part	1	Spring, rear right	skerry.spring.stock	-	0	Ride height=0
 part	1	Damper, rear right	skerry.damper.stock	-	0	Camber=-1.5	Toe=0.25
 part	1	Front anti-roll bar	skerry.anti-roll-bar.front	-	18 mm
@@ -80,6 +88,7 @@ part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20s	-	0
 part	1	Instrument cluster	cluster.standard.280-10000-8600	-	0
+part	1	Brake master cylinder	skerry.brake.master-cylinder	-	0
 cargo
 tune
 # car-sim ECU tune

@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-sport",
+    name: "Drilled rear brake disc, 340 mm",
+    packed: (0.35, 0.35, 0.07),
+    mass: 7.7,
+    data: (
+        cast: Drilled,
+        diameter: 340.0, thickness: 19.7, // mm
+        depth: 46.0, // mm
+        bolts: "5x130", bore: 71.6, // mm
+        air: (0.656, 0.63),
+    ),
+)

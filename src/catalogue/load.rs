@@ -484,7 +484,10 @@ mod tests {
             ),
             (
                 with("vireo/hub/rear.ron", edit("\"4x100\"", "\"5x130\"")),
-                [TRIM, "drilled 4×100, and the hub is 5×130"],
+                [
+                    TRIM,
+                    "goes on bolts.4x100, and there's \"bolts.5x130\" there",
+                ],
             ),
             (
                 with("vireo/hub/rear.ron", edit("bore: 56.1", "bore: 60.1")),
@@ -617,8 +620,8 @@ mod tests {
                 ["harlow/", "no suspension kit \"track\""],
             ),
             (
-                gone("vireo/brake/rear-drum.ron"),
-                ["vireo.brake.rear-drum", "the Vireo 1.6 has"],
+                gone("vireo/brake/rear-drum/drum.ron"),
+                ["vireo.brake.rear-drum.drum", "the Vireo 1.6 has"],
             ),
             (
                 with("vireo/anti-roll-bar/front.ron", edit("(size: 20),", "")),

@@ -1,0 +1,19 @@
+// A heavy, fast car's: big vented discs all round, behind 17" wheels.
+Caliper(
+    maker: "brakes-sport",
+    name: "Front brake caliper, four-piston, 331 mm",
+    packed: (0.18, 0.09, 0.09),
+    mass: 3.5,
+    interfaces: ["merrow.caliper.front"],
+    data: (
+        acts: Fixed,
+        pistons: 4,
+        bore: 37.3, // mm
+        takes: (331.0, 22.4), // mm, the disc
+        pads: "merrow.pads.front-vented",
+        pad: 50.0, // mm
+        at: 12.0, // mm
+        body: (long: 150.0, inside: 36.0, outside: 34.0, over: 22.0), // mm
+        color: (0.6, 0.45, 0.14),
+    ),
+)

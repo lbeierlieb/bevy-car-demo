@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-road",
+    name: "Solid front brake disc, 244 mm",
+    packed: (0.25, 0.25, 0.05),
+    mass: 3.9,
+    data: (
+        cast: Solid,
+        diameter: 244.0, thickness: 11.0, // mm
+        depth: 35.5, // mm
+        bolts: "4x100", bore: 56.1, // mm
+        air: (0.99, 0.95),
+    ),
+)

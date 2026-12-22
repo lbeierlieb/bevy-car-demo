@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Bothy brake booster",
+    packed: (0.24, 0.24, 0.14),
+    mass: 2.5,
+    interfaces: ["bothy.booster"],
+    data: (
+        gain: 3.4,
+        diameter: 220.0, depth: 100.0, // mm
+        master: "bothy.master-cylinder",
+    ),
+)

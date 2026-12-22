@@ -1,5 +1,5 @@
 # car-sim car
-version 8
+version 9
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0	Brake force=1	Brake balance=0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -20,7 +20,9 @@ part	2	Hub	shrike.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.touring	-	19×8.5 ET53 5×130
 part	4	Tire	tire.sport	-	235/40 R19	Pressure=2
-part	1	Brake, front left	shrike.brake.front-vented	-	0
+part	3	Brake disc	shrike.brake.front-vented.disc	-	0
+part	2	Brake caliper	shrike.brake.front-vented.caliper	-	0
+part	3	Brake pads	shrike.brake.front-vented.pads	-	0
 part	1	Spring, front left	shrike.spring.stock	-	0
 part	1	Damper, front left	shrike.damper.stock	-	0	Camber=-1.2	Toe=0
 part	1	Steering knuckle, front right	shrike.knuckle.front	-	0
@@ -28,7 +30,9 @@ part	2	Hub	shrike.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.touring	-	19×8.5 ET53 5×130
 part	4	Tire	tire.sport	-	235/40 R19	Pressure=2
-part	1	Brake, front right	shrike.brake.front-vented	-	0
+part	3	Brake disc	shrike.brake.front-vented.disc	-	0
+part	2	Brake caliper	shrike.brake.front-vented.caliper	-	0
+part	3	Brake pads	shrike.brake.front-vented.pads	-	0
 part	1	Spring, front right	shrike.spring.stock	-	0
 part	1	Damper, front right	shrike.damper.stock	-	0	Camber=-1.2	Toe=0
 part	1	Hub carrier, rear left	shrike.knuckle.rear	-	0
@@ -36,7 +40,9 @@ part	2	Hub	shrike.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.touring	-	20×10.5 ET60 5×130
 part	4	Tire	tire.sport	-	305/30 R20	Pressure=2.15
-part	1	Brake, rear left	shrike.brake.rear-vented	-	0
+part	3	Brake disc	shrike.brake.rear-vented.disc	-	0
+part	2	Brake caliper	shrike.brake.rear-vented.caliper	-	0
+part	3	Brake pads	shrike.brake.rear-vented.pads	-	0
 part	1	Spring, rear left	shrike.spring.stock	-	0
 part	1	Damper, rear left	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
 part	1	Hub carrier, rear right	shrike.knuckle.rear	-	0
@@ -44,7 +50,9 @@ part	2	Hub	shrike.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	shrike.rim.touring	-	20×10.5 ET60 5×130
 part	4	Tire	tire.sport	-	305/30 R20	Pressure=2.15
-part	1	Brake, rear right	shrike.brake.rear-vented	-	0
+part	3	Brake disc	shrike.brake.rear-vented.disc	-	0
+part	2	Brake caliper	shrike.brake.rear-vented.caliper	-	0
+part	3	Brake pads	shrike.brake.rear-vented.pads	-	0
 part	1	Spring, rear right	shrike.spring.stock	-	0
 part	1	Damper, rear right	shrike.damper.stock	-	0	Camber=-2	Toe=0.25
 part	1	Front anti-roll bar	shrike.anti-roll-bar.front	-	28 mm
@@ -88,6 +96,8 @@ part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	shrike.sound-deadening	-	0
 part	1	Suspension bushings	bushings.rubber	-	0
 part	1	Instrument cluster	cluster.sport-centre.300-9000-7500	-	0
+part	1	Brake master cylinder	shrike.brake.master-cylinder	-	0
+part	1	Brake booster	shrike.brake.booster	-	0
 cargo
 tune
 # car-sim ECU tune

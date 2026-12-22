@@ -162,6 +162,9 @@ out).
   - **Wheels** (tire shops): the tree opens at them; a new one is a rim (only those that bolt to
     the hub there), its size, a tire and its size, with ET, bolts, category, indices and how far
     the wheel moves (`owned::facts`, `rim_rows`, `tire_rows`).
+  - **Brakes** (car workshops): a slot's screen says what the whole brake there holds; a caliper's
+    dialog fits it with the disc and pads for it (`fit::brake_set`), as another size of disc goes
+    on with its caliper only.
   - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
     named at the top of the window and drawn in red on the car on the lift, whose lids come off
     meanwhile (`bay::show_misfits`, `geometry::view`): what the server just refused for it (until

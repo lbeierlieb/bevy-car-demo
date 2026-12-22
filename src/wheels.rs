@@ -623,8 +623,8 @@ pub fn out(face: f32, rim: &Rim) -> f32 {
     face - f32::from(rim.et) / 1000.0
 }
 
-/// The room in a wheel well: the largest tire (outside diameter, m, and width, mm), and the
-/// smallest rim that clears the brakes (inches).
+/// The room in a wheel well: the largest tire (outside diameter, m, and width, mm). Whether a rim
+/// goes over the brake is measured (`geometry::fit`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(
     any(test, server),
@@ -634,7 +634,6 @@ pub fn out(face: f32, rim: &Rim) -> f32 {
 pub struct WheelRoom {
     pub diameter: f32,
     pub width: u16,
-    pub min_rim: u8,
 }
 
 impl WheelRoom {
@@ -647,11 +646,6 @@ impl WheelRoom {
             } else {
                 format!("{} tires don't suit {} rims", tire.label(), rim.label())
             })
-        } else if rim.diameter < self.min_rim {
-            Some(format!(
-                "{}\" rims don't clear the brakes (at least {}\")",
-                rim.diameter, self.min_rim
-            ))
         } else if 2.0 * tire.radius() > self.diameter + 1e-4 {
             Some(format!(
                 "{} tires are too tall for the wheel wells ({:.0} mm, room for {:.0})",
@@ -722,7 +716,6 @@ mod tests {
         let room = WheelRoom {
             diameter: 0.66,
             width: 225,
-            min_rim: 15,
         };
         let wheel = |rim, tire| Wheel {
             rim,
@@ -732,10 +725,6 @@ mod tests {
         };
         assert_eq!(room.misfit(&wheel(rim(16, 70), tire)), None);
         assert!(room.misfit(&wheel(rim(17, 70), tire)).is_some());
-        assert!(
-            room.misfit(&wheel(rim(14, 60), size(205, 65, 14)))
-                .is_some()
-        );
         assert!(
             room.misfit(&wheel(rim(16, 70), size(205, 75, 16)))
                 .is_some()

@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Front brake pads, 331 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 1.4,
+    interfaces: ["merrow.pads.front-vented"],
+    data: (
+        friction: 0.418,
+        fade: 720.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 800.0, // MJ
+    ),
+)

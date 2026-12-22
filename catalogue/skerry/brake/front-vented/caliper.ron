@@ -1,0 +1,20 @@
+// The formula car's: vented discs all round behind 13" wheels, light and strong, made
+// for the grip the wings give at speed.
+Caliper(
+    maker: "brakes-sport",
+    name: "Front brake caliper, four-piston, 261 mm",
+    packed: (0.15, 0.07, 0.08),
+    mass: 1.2,
+    interfaces: ["skerry.caliper.front"],
+    data: (
+        acts: Fixed,
+        pistons: 4,
+        bore: 39.2, // mm
+        takes: (261.0, 22.3), // mm, the disc
+        pads: "skerry.pads.front-vented",
+        pad: 38.0, // mm
+        at: 4.0, // mm
+        body: (long: 115.0, inside: 30.0, outside: 27.0, over: 13.0), // mm
+        color: (0.62, 0.63, 0.65),
+    ),
+)

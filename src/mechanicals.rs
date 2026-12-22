@@ -1,6 +1,6 @@
 //! What's under the body, drawn from the parts a car is built of: the engine bay (the
 //! engine's long block, intake and throttle, air filter, exhaust manifold and turbo, the
-//! gearbox, radiator, intercooler and battery), the cabin's seats and dashboard, and
+//! gearbox, radiator, intercooler and battery; the brakes' booster and master cylinder), the cabin's seats and dashboard, and
 //! underneath the fuel tank and the exhaust line part by part (front pipe, catalyst,
 //! silencer, tailpipe). One flat-shaded mesh with vertex colours in the body's design
 //! frame (see `body`), drawn with it; seen where a body part is missing, through the
@@ -13,7 +13,7 @@ use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{Chassis, EngineBay, GearboxKind};
 use crate::cockpit::{DASH_REACH, LAYER};
 use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
-use crate::geometry::{Pose, Shape, Solid, view};
+use crate::geometry::{Pose, Shape, Solid, brakes, view};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::families::{relative_size, usual_throttle};
@@ -27,6 +27,8 @@ const HOT: [f32; 3] = [0.4, 0.31, 0.26];
 /// Cast iron manifolds and turbine housings.
 const IRON: [f32; 3] = [0.24, 0.21, 0.19];
 const BLACK: [f32; 3] = [0.03, 0.03, 0.03];
+/// The brake fluid's reservoir.
+const TANK: [f32; 3] = [0.75, 0.72, 0.6];
 const CORE: [f32; 3] = [0.14, 0.14, 0.15];
 const CLOTH: [f32; 3] = [0.16, 0.16, 0.18];
 /// How far the exhaust hangs under the floor (its pipe's centre).
@@ -194,6 +196,7 @@ pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Bu
         },
     };
     let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
+    pedal_box(&mut b, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);
     // An engine subframe's, or the chassis' own bay behind the rear axle.
     let rear = crate::items::rear_engine(catalogue, car).is_some()
@@ -245,6 +248,34 @@ fn bay_of<'a>(
     match crate::items::engine_subframe(catalogue, car) {
         Some((_, subframe, bay)) if std::ptr::eq(subframe, holder) => (bay, holder),
         _ => (&chassis.bay, car),
+    }
+}
+
+/// The brakes' booster where the shell has it, and the master cylinder on it (on the shell of a car
+/// without a place for a booster; with that place empty there's nothing it's on).
+fn pedal_box(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) {
+    let does = |kind| (car.fitted(catalogue, kind).next()).map(|part| &part.def(catalogue).does);
+    let mut at = brakes::on_the_shell(chassis.brakes_at, chassis.wheelbase);
+    let mut draw = |shapes: Vec<Shape>, at: &Pose| {
+        for (n, shape) in shapes.iter().enumerate() {
+            let color = match (shape.name.contains("booster"), n) {
+                (true, _) => COVER,
+                (_, 0) => ALLOY,
+                _ => TANK,
+            };
+            view::draw(b, &shape.solid.placed(at), color);
+        }
+    };
+    let slots = &car.def(catalogue).slots;
+    if slots.iter().any(|slot| slot.kind == Kind::Booster) {
+        let Some(Does::Booster(booster)) = does(Kind::Booster) else {
+            return;
+        };
+        draw(brakes::booster(booster), &at);
+        at = at.then(&Pose::shifted(Vec3::X * booster.depth / 1000.0));
+    }
+    if let Some(Does::MasterCylinder(master)) = does(Kind::MasterCylinder) {
+        draw(brakes::master_cylinder(master), &at);
     }
 }
 

@@ -1,0 +1,20 @@
+// The small roadster's: vented discs in front and solid ones at the rear behind 14"
+// wheels, light.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, single-piston, 254 mm",
+    packed: (0.15, 0.08, 0.10),
+    mass: 2.6,
+    interfaces: ["linnet.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 51.6, // mm
+        takes: (254.0, 19.0), // mm, the disc
+        pads: "linnet.pads.front-vented",
+        pad: 42.0, // mm
+        at: 9.5, // mm
+        body: (long: 115.0, inside: 50.0, outside: 26.0, over: 20.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

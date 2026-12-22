@@ -14,7 +14,7 @@ use super::items::{bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
 use crate::geometry::engine::{Measured, frame, gearbox, seat};
 use crate::geometry::fit::{Geometries, placed};
-use crate::geometry::{Geometry, Point, Pose, Shape, Solid, wheels};
+use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, wheels};
 use crate::items::{Does, Kind, PartDef, Size};
 use crate::physics::engine::parts::{Change, Effect, Field};
 
@@ -52,7 +52,7 @@ pub fn seats(catalogue: &mut Catalogue, contents: &Contents) {
 pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, String> {
     let mut all = vec![None; catalogue.defs.len()];
     for (d, def) in catalogue.defs.iter().enumerate() {
-        all[d] = figured(catalogue, &def.does).map(Arc::new);
+        all[d] = figured(catalogue, def).map(Arc::new);
     }
     let place = |id: &str| catalogue.defs.iter().position(|def| def.id == id);
     let mut said = Vec::new();
@@ -113,10 +113,42 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
             all[d] = Some(Arc::new(Geometry { points, ..own }));
         }
     }
+    pedal_box(catalogue, contents, &mut all);
     corners(catalogue, contents, &mut all);
     let mut geometries = Geometries(all, sizes(catalogue));
     room_to_steer(catalogue, &mut geometries);
     Ok(geometries)
+}
+
+/// Where the brakes' booster bolts to each shell (without a place for one, the master cylinder),
+/// and the master cylinder to each booster.
+fn pedal_box(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geometry>>]) {
+    for (d, def) in catalogue.defs.iter().enumerate() {
+        let made = match def.does {
+            Does::Chassis(c) => {
+                let made = &catalogue.chassis[c];
+                let slot = |kind: Kind| def.slots.iter().find(|slot| slot.kind == kind);
+                let slot = slot(Kind::Booster).or(slot(Kind::MasterCylinder));
+                let mount = slot.and_then(|slot| slot.mount.clone());
+                mount.map(|mount| {
+                    let at = brakes::on_the_shell(made.brakes_at, made.wheelbase);
+                    point("brake pedal's rod", &mount, at)
+                })
+            }
+            Does::Booster(booster) => (contents.boosters.iter())
+                .find(|product| product.id == def.id)
+                .map(|product| {
+                    let at = Pose::shifted(Vec3::X * booster.depth / 1000.0);
+                    point("master cylinder", &product.data.master, at)
+                }),
+            _ => None,
+        };
+        let Some(made) = made else { continue };
+        let own = all[d].take();
+        let mut own = own.map_or_else(Geometry::default, |own| (*own).clone());
+        own.points.push(made);
+        all[d] = Some(Arc::new(own));
+    }
 }
 
 /// The rims' and the tires' geometry, each size's own.
@@ -232,12 +264,12 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geo
                 add(d, &mut |own| {
                     let mount = knuckles.as_deref().unwrap_or_default();
                     own.held = Some(point("arms", mount, Pose::HERE));
-                    for slot in &def.slots {
+                    for slot in def.slots.iter().filter(|slot| slot.kind == Kind::Hub) {
                         let hub = slot.mount.as_deref().unwrap_or_default();
                         own.points.push(point("hub", hub, Pose::HERE));
                     }
                     if let Some(caliper) = &caliper {
-                        let at = Pose::shifted(Vec3::new(-0.02, 0.0, 0.09));
+                        let at = Pose::shifted(brakes::MOUNT);
                         own.points.push(point("caliper", caliper, at));
                     }
                     for (name, at) in &points {
@@ -260,10 +292,9 @@ fn corners(catalogue: &Catalogue, contents: &Contents, all: &mut [Option<Arc<Geo
         let splines = made.and_then(|product| product.data.splines.clone());
         add(d, &mut |own| {
             let face = Pose::shifted(Vec3::X * hub.face);
-            for slot in &def.slots {
-                let bolts = slot.mount.as_deref().unwrap_or_default();
-                own.points.push(point("wheel", bolts, face));
-            }
+            // (The wheel's and the disc's: both go over the same studs.)
+            own.points
+                .push(point("wheel", &hub.bolts.interface(), face));
             if let (Some(splines), Some(inwards)) =
                 (&splines, Pose::new(Vec3::X * -0.04, Vec3::NEG_X, Vec3::Y))
             {
@@ -342,8 +373,23 @@ fn point(name: &str, interface: &str, pose: Pose) -> Point {
 }
 
 /// The geometry a part's figures make, if it's one of the kinds drawn from them.
-fn figured(catalogue: &Catalogue, does: &Does) -> Option<Geometry> {
-    match *does {
+fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
+    let taking = |shapes| {
+        Some(Geometry {
+            shapes,
+            ..Geometry::default()
+        })
+    };
+    match def.does {
+        Does::Caliper(caliper) => taking(brakes::caliper(&caliper)),
+        Does::Disc(disc) => taking(brakes::disc(&disc)),
+        Does::Booster(booster) => taking(brakes::booster(&booster)),
+        // (On the booster, or on the shell of a car without a place for one.)
+        Does::MasterCylinder(master) => Some(Geometry {
+            held: (def.mounts.first()).map(|mount| point("flange", mount, Pose::HERE)),
+            shapes: brakes::master_cylinder(&master),
+            ..Geometry::default()
+        }),
         Does::Block { family, version } => {
             let family = &catalogue.families[family];
             let engine = Measured::of(family, &family.versions[version].block);

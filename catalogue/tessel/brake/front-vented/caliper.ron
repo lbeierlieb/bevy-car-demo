@@ -1,0 +1,19 @@
+// The Vireo's kind made for 1.28 times the braking, behind 15" rims.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, single-piston, 285 mm",
+    packed: (0.15, 0.09, 0.10),
+    mass: 3.7,
+    interfaces: ["tessel.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 54.1, // mm
+        takes: (285.0, 20.5), // mm, the disc
+        pads: "tessel.pads.front-vented",
+        pad: 46.0, // mm
+        at: 9.0, // mm
+        body: (long: 125.0, inside: 54.0, outside: 28.0, over: 20.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

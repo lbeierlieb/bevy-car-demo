@@ -264,10 +264,22 @@ fn wares_at(catalogue: &Catalogue, shop: &Shop, tree: Tree, path: &[u8]) -> Vec<
     };
     let block = block_above(catalogue, tree, path);
     let hub = hub_at(catalogue, tree, path);
+    // (A disc's slot is on a hub, on a knuckle.)
+    let knuckle = (path.len().checked_sub(2))
+        .and_then(|n| item_in(tree, &path[..n]))
+        .map(|holder| holder.def(catalogue))
+        .filter(|def| def.kind == Kind::Knuckle);
     (wares(catalogue, shop, slot).into_iter())
         // A rim that bolts to the hub in one of its fitments at least.
         .filter(|ware| match (ware_def(catalogue, ware), hub) {
             (Some(def), Some(hub)) if def.kind == Kind::Rim => bolts_on(def, hub),
+            // A disc some caliper for that corner takes (many cars' hubs have the same bolts).
+            (Some(def), Some(hub)) => match (&def.does, knuckle) {
+                (Does::Disc(disc), Some(knuckle)) => {
+                    crate::items::disc_for(catalogue, knuckle, hub, disc)
+                }
+                _ => true,
+            },
             _ => true,
         })
         .filter(|ware| match (ware, block) {
@@ -963,6 +975,9 @@ fn slot_screen(
         if wears(catalogue, item) {
             kit::info(ui, "Condition", &crate::trade::condition(catalogue, item));
         }
+        if matches!(kind, Kind::Caliper | Kind::Disc | Kind::Pads) && !loose(path) {
+            brake_holds(ui, bench, path);
+        }
         if let Does::FrontSubframe { linkage, wider } | Does::RearSubframe { linkage, wider, .. } =
             item.def(catalogue).does
         {
@@ -1251,7 +1266,6 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
             made.rims()
                 .filter(|(_, rim)| hub.is_none_or(|hub| rim.misbolt(hub.bolts, hub.bore).is_none()))
                 .filter(|(_, rim)| tire.is_none_or(|tire| tire.fits(rim)))
-                .filter(|(_, rim)| rim.diameter >= room.min_rim)
                 .map(|(i, _)| i)
                 .collect()
         }
@@ -1450,6 +1464,14 @@ fn ware_screen(
                 }
                 Does::Hub(hub) => hub_rows(ui, bench, d, &hub, path),
                 Does::Tire(_) => tire_rows(ui, bench, d, fitter.variant, path),
+                Does::Caliper(_) | Does::Disc(_) => {
+                    if let Some(works) = brake_rows(ui, bench, d, place) {
+                        *asks = Some(works);
+                    }
+                }
+                Does::Pads(_) | Does::MasterCylinder(_) | Does::Booster(_) => {
+                    facts_of(ui, bench, d, 0);
+                }
                 Does::Rim(_) => rim_rows(ui, bench, d, fitter.variant, path),
                 Does::Knuckle(Some(steers)) => {
                     let chassis = bench.car.setup.build.chassis();
@@ -2248,7 +2270,7 @@ fn group(kind: Kind) -> &'static str {
         Kind::Seat(_) | Kind::Deadening => "Interior",
         Kind::Gadget(_) | Kind::Ecu | Kind::Horn | Kind::Cluster => "Electronics",
         Kind::Wheel | Kind::Rim | Kind::Tire => "Wheels",
-        Kind::Brake => "Brakes",
+        Kind::Caliper | Kind::Disc | Kind::Pads | Kind::MasterCylinder | Kind::Booster => "Brakes",
         Kind::Spring
         | Kind::Damper
         | Kind::AntiRollBar
@@ -2432,6 +2454,17 @@ fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             "{}, {:.1} mm centre",
             hub.bolts.label(),
             f32::from(hub.bore) / 10.0
+        ),
+        Does::Caliper(caliper) => {
+            let what = if caliper.drum() { "drums" } else { "discs" };
+            let size = crate::physics::brakes::size_label(caliper.takes);
+            format!("Takes {size} {what}")
+        }
+        Does::Disc(disc) => format!("{}, {}", disc.label(), disc.make()),
+        Does::Pads(pads) => format!(
+            "Friction {:.2}, fading from {:.0} °C",
+            pads.friction,
+            pads.fade - 273.15
         ),
         Does::Rim(design) => catalogue.designs.get(design)?.material.name().into(),
         Does::Tire(compound) => {
@@ -2765,6 +2798,114 @@ fn hub_rows(ui: &mut egui::Ui, bench: &Bench, def: usize, hub: &crate::items::Hu
     }
 }
 
+/// The figures of a caliper or a disc (`def`) for `place`, and what it doesn't go with there: a
+/// caliper is made for one size of disc. A caliper can go on with the discs and pads for it, sold
+/// here; gives those works when that's picked.
+fn brake_rows(ui: &mut egui::Ui, bench: &Bench, def: usize, place: &Place) -> Option<Vec<Work>> {
+    let catalogue = bench.catalogue;
+    facts_of(ui, bench, def, 0);
+    let corner = crate::items::corner_of(catalogue, bench.worn, &place.slots[0])?;
+    let there = crate::items::corner_parts(catalogue, bench.worn)[corner];
+    let does = |part: Option<&Item>| part.map(|part| &part.def(catalogue).does);
+    let caliper = match catalogue.defs[def].does {
+        Does::Disc(disc) => {
+            if let Some(Does::Caliper(caliper)) = does(there.caliper)
+                && !caliper.goes_over(&disc)
+            {
+                kit::warning(
+                    ui,
+                    &format!(
+                        "What's on the knuckle takes {}: pick its caliper to change both.",
+                        crate::physics::brakes::size_label(caliper.takes)
+                    ),
+                );
+            }
+            return None;
+        }
+        Does::Caliper(caliper) => caliper,
+        _ => return None,
+    };
+    if let Some(Does::Disc(disc)) = does(there.disc)
+        && !caliper.goes_over(disc)
+    {
+        let label = disc.label();
+        kit::warning(
+            ui,
+            &format!("What's on the hub now is {label}: not its size."),
+        );
+    }
+    let works = brake_set(bench, def, &place.slots).filter(|_| !bench.sells_only())?;
+    let label = match caliper.drum() {
+        true => "Fit it with a new drum and shoes",
+        false => "Fit it with a new disc and pads",
+    };
+    (kit::button_with(ui, label, &place.label).clicked()).then_some(works)
+}
+
+/// The works that fit the caliper `def` into the slots `at` with a disc and pads for it, new ones
+/// sold here (none: it's not sold whole, or there's no hub to put a disc on).
+fn brake_set(bench: &Bench, def: usize, at: &[Path]) -> Option<Vec<Work>> {
+    let catalogue = bench.catalogue;
+    let made = &catalogue.defs[def];
+    let Does::Caliper(caliper) = made.does else {
+        return None;
+    };
+    let new = |def: usize| Supply::Part {
+        def: def as u16,
+        variant: 0,
+        paint: 0,
+    };
+    let slot_of = |holder: &Item, kind: Kind| {
+        let slots = &holder.def(catalogue).slots;
+        slots.iter().position(|slot| slot.kind == kind)
+    };
+    let mut discs = Vec::new();
+    let mut disc = None;
+    for path in at {
+        let knuckle = &path[..path.len().checked_sub(1)?];
+        let hub = slot_of(bench.at(knuckle)?, Kind::Hub)?;
+        let hub = [knuckle, &[hub as u8]].concat();
+        let slot = slot_of(bench.at(&hub)?, Kind::Disc)?;
+        let slot = [hub.as_slice(), &[slot as u8]].concat();
+        disc = (bench.wares_for(&slot).into_iter()).find(|ware| {
+            matches!(ware_def(catalogue, ware).map(|def| &def.does),
+                Some(Does::Disc(disc)) if caliper.goes_over(disc))
+        });
+        discs.push(slot);
+    }
+    let inside = made.slots.iter().position(|slot| slot.kind == Kind::Pads)?;
+    let pads = wares(catalogue, bench.shop, &made.slots[inside]);
+    let pads_at = (at.iter()).map(|path| [path.as_slice(), &[inside as u8]].concat());
+    let fit = |slots: Vec<Path>, supply: Supply| Work::Fit {
+        slots,
+        supply,
+        keep: Vec::new(),
+    };
+    Some(vec![
+        fit(at.to_vec(), new(def)),
+        fit(discs, disc?),
+        fit(pads_at.collect(), pads.into_iter().next()?),
+    ])
+}
+
+/// What the brake at the slot at `path` holds the wheel with, whole.
+fn brake_holds(ui: &mut egui::Ui, bench: &Bench, path: &Path) {
+    let catalogue = bench.catalogue;
+    let Some(corner) = crate::items::corner_of(catalogue, bench.worn, path) else {
+        return;
+    };
+    let whole = crate::items::corner_parts(catalogue, bench.worn)[corner].brake(catalogue);
+    let holds = whole.map(|(caliper, disc, pads)| {
+        let pressure = crate::items::brake_pressures(catalogue, bench.worn)[corner / 2];
+        crate::physics::brakes::Brake::of(&caliper, &disc, &pads, pressure, 0.0).torque
+    });
+    let text = match holds {
+        Some(torque) if torque > 0.0 => format!("{torque:.0} N·m, the pedal floored"),
+        _ => "nothing: a part is missing".into(),
+    };
+    kit::info(ui, "The brake holds", &text);
+}
+
 /// A rim's figures in its fitment `variant`, and how far the wheel moves on it.
 fn rim_rows(ui: &mut egui::Ui, bench: &Bench, def: usize, variant: usize, path: &Path) {
     facts_of(ui, bench, def, variant);
@@ -2833,16 +2974,15 @@ fn new_wheel_screen(
         fitter.rim = (rims[0], 0);
     }
     kit::pick(ui, "Rim", &mut fitter.rim.0, &rims, name);
-    // The fitments it's made in that go on the hub and clear the brakes; not made in the one
+    // The fitments it's made in that go on the hub; not made in the one
     // there: the first.
     let made = &catalogue.defs[fitter.rim.0];
     let fitments: Vec<usize> = (made.rims())
-        .filter(|(_, rim)| rim.diameter >= room.min_rim)
         .filter(|(_, rim)| hub.is_none_or(|hub| rim.misbolt(hub.bolts, hub.bore).is_none()))
         .map(|(at, _)| at)
         .collect();
     let Some(&first) = fitments.first() else {
-        kit::warning(ui, "That rim isn't made in a size that clears the brakes.");
+        kit::warning(ui, "That rim isn't made in a size that goes on the hub.");
         return;
     };
     if !fitments.contains(&fitter.rim.1) {

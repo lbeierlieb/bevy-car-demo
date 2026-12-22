@@ -360,7 +360,9 @@ fn build_hall(
             Does::Rim(_)
             | Does::Block { .. }
             | Does::Gearbox(_)
-            | Does::Brake(_)
+            | Does::Caliper(_)
+            | Does::Disc(_)
+            | Does::MasterCylinder(_)
             | Does::Hub(_)
             | Does::Knuckle(_) => &metal,
             _ => item.paint.and_then(|p| paints.get(p)).unwrap_or(&cardboard),

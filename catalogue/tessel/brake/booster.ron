@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Tessel brake booster",
+    packed: (0.22, 0.22, 0.14),
+    mass: 2.5,
+    interfaces: ["tessel.booster"],
+    data: (
+        gain: 2.6,
+        diameter: 200.0, depth: 95.0, // mm
+        master: "tessel.master-cylinder",
+    ),
+)

@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Linnet brake booster",
+    packed: (0.19, 0.19, 0.13),
+    mass: 2.5,
+    interfaces: ["linnet.booster"],
+    data: (
+        gain: 2.1,
+        diameter: 170.0, depth: 90.0, // mm
+        master: "linnet.master-cylinder",
+    ),
+)

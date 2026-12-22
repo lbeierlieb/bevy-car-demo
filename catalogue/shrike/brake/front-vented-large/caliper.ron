@@ -1,0 +1,18 @@
+Caliper(
+    maker: "brakes-sport",
+    name: "Front brake caliper, six-piston, 357 mm",
+    packed: (0.21, 0.10, 0.10),
+    mass: 2.6,
+    interfaces: ["shrike.caliper.front"],
+    data: (
+        acts: Fixed,
+        pistons: 6,
+        bore: 35.0, // mm
+        takes: (357.0, 23.1), // mm, the disc
+        pads: "shrike.pads.front-vented-large",
+        pad: 54.0, // mm
+        at: 6.5, // mm
+        body: (long: 185.0, inside: 42.0, outside: 35.0, over: 24.0), // mm
+        color: (0.62, 0.07, 0.05),
+    ),
+)

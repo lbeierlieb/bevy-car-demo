@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake pads, 240 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["vireo.pads.rear-disc"],
+    data: (
+        friction: 0.366,
+        fade: 640.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 200.0, // MJ
+    ),
+)

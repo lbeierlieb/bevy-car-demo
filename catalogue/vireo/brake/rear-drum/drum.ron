@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-road",
+    name: "Rear brake drum, 180 mm",
+    packed: (0.20, 0.20, 0.05),
+    mass: 2.6,
+    data: (
+        cast: Drum(wall: 11.7), // mm
+        diameter: 180.0, thickness: 43.0, // mm, inside: across and deep
+        depth: 0.0,
+        bolts: "4x100", bore: 56.1, // mm
+        air: (1.26, 1.2),
+    ),
+)

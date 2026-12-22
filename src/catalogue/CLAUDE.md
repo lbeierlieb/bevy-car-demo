@@ -70,7 +70,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   `construction`, its `rubber`, and for each size its load and speed indices (`wheels::Rating`),
   in the usual sizes of its kind, whether a rim is made for them or not. Tests of another
   category or construction make their own. The touring tire is the tests' (`testdata/parts`).
-- **What's made for a chassis** is in a folder of its name (`vireo/brake/rear-drum.ron`)
+- **What's made for a chassis** is in a folder of its name (`vireo/brake/rear-drum/drum.ron`)
   and goes on the chassis' own mounts, declared in `interfaces/vireo.ron`. The chassis
   (`vireo/chassis.ron`, stating its id `vireo`) and its trims (`vireo/trim/1-6.ron`, stating
   `vireo.1-6`) are there too: see "A car's files".
@@ -108,7 +108,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   (`the_files_order_means_nothing`): a test finds a tire's compound by name
   (`catalogue::tire`, `physics::tire::rubber`), never by a number.
 - **A car's files** (`files/cars.rs`; made by `catalogue/chassis.rs` and `trims.rs`):
-  - **Places have roles** (`roles::Role`: `FrontBrakes`, `Hatch`), the only names the files
+  - **Places have roles** (`roles::Role`: `FrontCalipers`, `Hatch`), the only names the files
     use for them. A role is both sides of a car at once (a factory car has the same on
     either), and knows its kind, what its slots are called, whether they need a part and who
     fits them; a file overrides the name (not a pair's) and `required`. A `slots` list says
@@ -446,13 +446,12 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   carries everything in its body, and trims that differ from it in such parts weigh
   differently. **Two tests hold this, keep both passing**:
   `factory_bodies_weigh_what_the_shells_did` and the fixtures' fingerprint. Counted
-  elsewhere: seats, brakes, knuckles with what's on them (unsprung), the engine (`built_mass`), the
+  elsewhere: seats, knuckles with what's on them (the brakes too, unsprung), the engine (`built_mass`), the
   gearbox. Traffic weighs the factory car (`car::factory_body`). The engine parts'
   masses are placeholders per slot.
 - What else must hold: aero is `Does::Body` with an `Aero`, scaled by ride height and
   pitch (`CarSetup::downforce`), and a missing piece adds `Panel::missing_drag`;
-  `BrakeState` is in the `Corner` snapshot; brake parts aren't kept apart front and
-  rear, and `Bench::finish` checks each brake against its corner's rim; `Condition`
+  `BrakeState` is in the `Corner` snapshot; `Condition`
   carries pads, clutch, gears and shafts (`Car::place` keeps them, `rebuilt` for the
   same parts).
 - **The track is the subframes'** (`items::track`): the chassis' `track`, wider by what
@@ -498,6 +497,31 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
     (`items::wheels_out`): the track and the scrub radius follow.
   - `Chassis::arms` is what the arms and shafts add to a corner's unsprung mass.
   - A slot's name in a corner says which: "Wheel, front left" (`items::slot_name`).
+- **Brakes** (`physics/brakes.rs`: what each part's figures mean, and `Brake::of`, what they come
+  to; a folder for each brake: `vireo/brake/front-vented/caliper.ron`, `disc.ron`, `pads.ron`;
+  every car's own, no others): the caliper is on the knuckle (its front or rear mount), the pads
+  in it (a mount for each caliper), the disc on the hub under the wheel, on the hub's bolts. A
+  drum is a disc, its backing plate a caliper, its shoes pads (`Acts::Drum`, `Cast::Drum`). The
+  master cylinder and the booster are on the shell.
+  - A caliper goes over discs of one size, a disc over a hub's centre no wider than its bore
+    (`CornerParts::brake_misfit`): `Bench::finish` refuses what's new, a trim is refused for it.
+    So a bigger brake goes on whole (the dialog's "Fit it with a new disc and pads",
+    `fit::brake_set`), or once the old disc is off. Many cars share a bolt pattern: the shops list
+    only discs some caliper for that corner takes (`items::disc_for`).
+  - **The torque, the balance, the heat and the cooling are worked out, never stated**: the pedal
+    (`brakes::PEDAL`) through the booster over the master cylinder's area is the pressure
+    (`items::brake_pressures`; the rears get the share the master cylinder's own valve lets
+    through), times the pistons' area, the pads' friction and how far out they press. The figures
+    come out to the newton metre, the heat to ten J/K and the cooling to a tenth: the factory's
+    were found so (thickness and piston to a tenth of a mm, the friction to three places) that
+    every trim brakes to the bit as it did when its brakes were one part. A change of one shows
+    in the fixtures' fingerprint.
+  - A corner brakes with all three of its parts. Without a master cylinder the pedal does
+    nothing, the handbrake still holds; without the booster the foot presses alone. An axle's
+    figures are its left brake's, as its wheel's. Tests: `a_brakes_parts_go_together`,
+    `sim/missing.rs`.
+  - The disc's inertia isn't its own yet: it's in `wheels::HUB_INERTIA`'s share of the hub's
+    mass.
 - **Needs/provides** (tags; `items::unmet_need`, `fitting::needs_missing`): phasers
   and switching cams need `OVERHEAD_CAMS`, a prop shaft `TUNNEL`. `BONNET_CUT_OUT` is
   provided by no bonnet at all (user's decision), and nothing in the catalogue needs it

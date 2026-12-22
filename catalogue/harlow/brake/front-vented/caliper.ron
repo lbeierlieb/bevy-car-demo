@@ -1,0 +1,21 @@
+// The modern coupé's: vented discs all round behind 17" wheels, larger ones with four
+// pistons behind the V8's 19s. Its brakes are its own: the hatch's kinds made for its
+// weight would be far too front-biased.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, two-piston, 331 mm",
+    packed: (0.18, 0.09, 0.10),
+    mass: 2.6,
+    interfaces: ["harlow.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 2,
+        bore: 43.7, // mm
+        takes: (331.0, 20.0), // mm, the disc
+        pads: "harlow.pads.front-vented",
+        pad: 50.0, // mm
+        at: 14.0, // mm
+        body: (long: 150.0, inside: 54.0, outside: 28.0, over: 22.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

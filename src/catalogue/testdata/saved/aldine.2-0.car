@@ -1,5 +1,5 @@
 # car-sim car
-version 8
+version 9
 fuel 21.5 95
 part	0	-	aldine	slate	0	Brake force=1	Brake balance=0
 part	1	Front bumper	aldine.front-bumper	slate	0
@@ -22,7 +22,9 @@ part	2	Hub	aldine.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	aldine.rim.alloy	-	16×6.5 ET50 5×114.3
 part	4	Tire	tire.street	-	205/60 R16	Pressure=2.6
-part	1	Brake, front left	aldine.brake.front-vented	-	0
+part	3	Brake disc	aldine.brake.front-vented.disc	-	0
+part	2	Brake caliper	aldine.brake.front-vented.caliper	-	0
+part	3	Brake pads	aldine.brake.front-vented.pads	-	0
 part	1	Spring, front left	aldine.spring.stock	-	0
 part	1	Damper, front left	aldine.damper.stock	-	0	Camber=-0.6	Toe=0
 part	1	Steering knuckle, front right	aldine.knuckle.front	-	0
@@ -30,7 +32,9 @@ part	2	Hub	aldine.hub.front	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	aldine.rim.alloy	-	16×6.5 ET50 5×114.3
 part	4	Tire	tire.street	-	205/60 R16	Pressure=2.6
-part	1	Brake, front right	aldine.brake.front-vented	-	0
+part	3	Brake disc	aldine.brake.front-vented.disc	-	0
+part	2	Brake caliper	aldine.brake.front-vented.caliper	-	0
+part	3	Brake pads	aldine.brake.front-vented.pads	-	0
 part	1	Spring, front right	aldine.spring.stock	-	0
 part	1	Damper, front right	aldine.damper.stock	-	0	Camber=-0.6	Toe=0
 part	1	Hub carrier, rear left	aldine.knuckle.rear	-	0
@@ -38,7 +42,9 @@ part	2	Hub	aldine.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	aldine.rim.alloy	-	16×6.5 ET50 5×114.3
 part	4	Tire	tire.street	-	205/60 R16	Pressure=2
-part	1	Brake, rear left	aldine.brake.rear-disc	-	0
+part	3	Brake disc	aldine.brake.rear-disc.disc	-	0
+part	2	Brake caliper	aldine.brake.rear-disc.caliper	-	0
+part	3	Brake pads	aldine.brake.rear-disc.pads	-	0
 part	1	Spring, rear left	aldine.spring.stock	-	0
 part	1	Damper, rear left	aldine.damper.stock	-	0	Camber=-1	Toe=0.25
 part	1	Hub carrier, rear right	aldine.knuckle.rear	-	0
@@ -46,7 +52,9 @@ part	2	Hub	aldine.hub.rear	-	0
 part	3	Wheel	wheel	-	0
 part	4	Rim	aldine.rim.alloy	-	16×6.5 ET50 5×114.3
 part	4	Tire	tire.street	-	205/60 R16	Pressure=2
-part	1	Brake, rear right	aldine.brake.rear-disc	-	0
+part	3	Brake disc	aldine.brake.rear-disc.disc	-	0
+part	2	Brake caliper	aldine.brake.rear-disc.caliper	-	0
+part	3	Brake pads	aldine.brake.rear-disc.pads	-	0
 part	1	Spring, rear right	aldine.spring.stock	-	0
 part	1	Damper, rear right	aldine.damper.stock	-	0	Camber=-1	Toe=0.25
 part	1	Front anti-roll bar	aldine.anti-roll-bar.front	-	22 mm
@@ -90,6 +98,8 @@ part	1	Horn	horn.dual	-	0
 part	1	Sound deadening	aldine.sound-deadening	-	0
 part	1	Suspension bushings	bushings.rubber	-	0
 part	1	Instrument cluster	cluster.standard.240-8000-6900	-	0
+part	1	Brake master cylinder	aldine.brake.master-cylinder	-	0
+part	1	Brake booster	aldine.brake.booster	-	0
 cargo
 tune
 # car-sim ECU tune

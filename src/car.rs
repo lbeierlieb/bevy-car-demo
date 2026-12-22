@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, DAMPER_CLICK};
 use crate::input::WheelInput;
-use crate::items::{Aero, Does, Item, Kind, PartDef, Seat};
+use crate::items::{Aero, Does, Item, Kind, Seat};
 use crate::net::wire::{Reader, Wire, decode, encode};
 use crate::physics::Ambient;
 use crate::physics::brakes::Brake;
@@ -26,13 +26,14 @@ use crate::wheels::{HUB_INERTIA, Wheel};
 /// A tank with less than this in it (L) leaves a car stranded (`Car::stranded`).
 pub const STRANDED_LITRES: f32 = 0.5;
 
-/// What a corner without a brake part has (never, in a car read whole).
+/// What an axle without a whole brake has (never, in a car read whole).
 const NO_BRAKE: Brake = Brake {
     torque: 0.0,
-    min_rim: 0,
     heat: 1000.0,
     cooling: [10.0, 1.0],
     fade: 600.0,
+    span: 200.0,
+    left: 0.45,
     life: 1.0,
 };
 
@@ -151,7 +152,7 @@ enum Hung {
 /// `Hung`), each part with what's in it: the subframes, shafts and engine mounts, and
 /// each other slot of the shell's (body panels with their add-ons, springs, dampers,
 /// anti-roll bars, flares, the exhaust from the catalyst back, cooling, the ECU,
-/// gadgets). Counted elsewhere: seats, brakes and knuckles (with the wheels), and the engine and
+/// gadgets). Counted elsewhere: seats, knuckles (with the brakes and wheels), and the engine and
 /// gearbox (`Family::built_mass`, the gearbox's own mass), with the intercooler where
 /// the engine's mass already has it (a supercharger's). An absent part ("None") weighs
 /// nothing. A group nothing of which is fitted isn't there.
@@ -184,7 +185,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
     let slots = &car.def(catalogue).slots;
     for (place, (slot, item)) in slots.iter().zip(&car.slots).enumerate() {
         let group = match slot.kind {
-            Kind::Seat(_) | Kind::Brake | Kind::Knuckle | Kind::Gearbox => continue,
+            Kind::Seat(_) | Kind::Knuckle | Kind::Gearbox => continue,
             Kind::EnginePart(crate::catalogue::INTERCOOLER) if charged => continue,
             Kind::RearSubframe => Hung::RearSubframe,
             Kind::DriveShafts => Hung::FrontShafts,
@@ -220,7 +221,8 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 /// subframe and the fenders at the front axle, the prop shaft, side skirts and the exhaust
 /// from the catalyst back halfway along, engine mounts where the engine is; the front
 /// bumper and cooling at the nose, the bonnet over the shell's own engine bay (a rear-engined car's front lid at the front axle), doors,
-/// mirrors, the ECU and gadgets at the front seats, the horn at the nose, rear doors at the rear bench, the lid
+/// mirrors, the ECU and gadgets at the front seats, the horn at the nose, the brakes' master
+/// cylinder and booster where they bolt on, rear doors at the rear bench, the lid
 /// and a spoiler on the shell halfway from the rear axle to the tail, the rear bumper and
 /// diffuser at the tail; springs, dampers and anti-roll bars at their axle (sprung: what
 /// the physics knew of them before they carried their masses was nothing unsprung).
@@ -249,6 +251,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::Differential => 0.0,
                 Kind::AntiRollBar => axle(1),
                 Kind::Flares => made.wheelbase,
+                Kind::MasterCylinder | Kind::Booster => made.brakes_at[0],
                 // The exhaust from the catalyst back, and cooling (in the car).
                 Kind::EnginePart(s) => {
                     match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
@@ -471,18 +474,15 @@ impl CarSetup {
         // What each corner has (see `items::corner_parts`); an axle's figures are its first
         // corner's that has the part (the left one, as the bridge goes).
         let corners = crate::items::corner_parts(catalogue, &car);
-        let brake_of = |item: Option<&Item>| match item.map(|item| item.def(catalogue)) {
-            Some(PartDef {
-                does: Does::Brake(brake),
-                mass,
-                ..
-            }) => Some((*brake, *mass)),
-            _ => None,
-        };
-        // The brakes front and rear.
+        // The brakes front and rear, as the line's pressure works them, and what an axle's weigh.
+        let pressures = crate::items::brake_pressures(catalogue, &car);
         let brakes = [0, 1].map(|i| {
             (corners[2 * i..2 * i + 2].iter())
-                .find_map(|corner| brake_of(corner.brake))
+                .find_map(|corner| {
+                    let (caliper, disc, pads) = corner.brake(catalogue)?;
+                    let brake = Brake::of(&caliper, &disc, &pads, pressures[i], 0.0);
+                    Some((brake, corner.brake_mass(catalogue)))
+                })
                 .unwrap_or((NO_BRAKE, 0.0))
         });
         // The knuckles and hubs with the arms' share (the axle's first corner's that has any).
@@ -596,7 +596,7 @@ impl CarSetup {
             let (i, parts) = (n / 2, &corners[n]);
             let mut corner = axles[i];
             let hub = chassis.arms[i] + parts.hub_mass(catalogue);
-            let brake = brake_of(parts.brake).map_or(0.0, |(_, mass)| mass);
+            let brake = parts.brake_mass(catalogue);
             let rolls = parts.rolls(catalogue);
             let (rim, tire) = parts.rim_and_tire(catalogue);
             let (wheel_mass, wheel_inertia) = match rolls {
@@ -628,7 +628,7 @@ impl CarSetup {
             if parts.damper.is_none() {
                 corner.damping = 0.0;
             }
-            corner.braked = parts.brake.is_some();
+            corner.braked = parts.brake(catalogue).is_some();
             corner
         });
 
@@ -1414,18 +1414,17 @@ impl Car {
         let same_tires = [true, false].map(same_tires);
         // Each corner keeps its brake's state if it's the same brake.
         let brakes = |setup: &CarSetup| {
-            let catalogue = &setup.build.catalogue;
-            (setup.car.fitted(catalogue, Kind::Brake))
-                .map(|item| item.def)
-                .collect::<Vec<_>>()
+            crate::items::corner_parts(&setup.build.catalogue, &setup.car).map(|corner| {
+                [corner.caliper, corner.disc, corner.pads].map(|part| part.map(|part| part.def))
+            })
         };
-        let same_brakes = brakes(&car.setup) == brakes(&self.setup);
-        for (corner, old) in car.corners.iter_mut().zip(&self.corners) {
+        let (new_brakes, old_brakes) = (brakes(&car.setup), brakes(&self.setup));
+        for (n, (corner, old)) in car.corners.iter_mut().zip(&self.corners).enumerate() {
             corner.omega = old.omega;
             if same_tires[usize::from(!corner.front)] {
                 corner.tread = old.tread;
             }
-            if same_brakes {
+            if new_brakes[n] == old_brakes[n] {
                 corner.brake = old.brake;
             }
         }

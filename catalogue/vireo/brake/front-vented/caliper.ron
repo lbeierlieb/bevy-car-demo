@@ -1,0 +1,18 @@
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, single-piston, 263 mm",
+    packed: (0.15, 0.08, 0.10),
+    mass: 4.1,
+    interfaces: ["vireo.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 50.5, // mm
+        takes: (263.0, 19.0), // mm, the disc
+        pads: "vireo.pads.front-vented",
+        pad: 44.0, // mm
+        at: 9.5, // mm
+        body: (long: 120.0, inside: 52.0, outside: 28.0, over: 20.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

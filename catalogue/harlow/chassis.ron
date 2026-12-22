@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.78, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 784.1, // kg
+    mass: 780.6, // kg
     data: (
         class: "Coupé",
         about: "A modern long-bonnet fastback with two seats in front and two small ones
@@ -27,8 +27,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.72, // m
             track: (1.58, 1.65), // m
@@ -39,8 +38,8 @@ Chassis(
             ),
             // Room for 285s at the rear.
             room: (
-                (diameter: 0.72, width: 295, min_rim: 17),
-                (diameter: 0.73, width: 325, min_rim: 17),
+                (diameter: 0.72, width: 295),
+                (diameter: 0.73, width: 325),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (3.5, 4.5), // kg a corner
@@ -118,6 +117,10 @@ Chassis(
             final_drive: 3.55,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.93, 0.66, 0.40),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.75, 1.07, 0.37), // m behind the nose, above the ground, left of the middle
@@ -152,14 +155,13 @@ Chassis(
             RearBumper: (mount: "harlow.rear-bumper"),
             DriverSeat: (), PassengerSeat: (), RearBench: (),
             // The corners.
-            FrontBrakes: (mount: "harlow.hub"),
             FrontKnuckles: (mount: "harlow.knuckle.front"),
             FrontSprings: (mount: "harlow.spring"),
             FrontDampers: (mount: "harlow.damper"),
             RearKnuckles: (mount: "harlow.knuckle.rear"),
-            RearBrakes: (mount: "harlow.hub"),
             RearSprings: (mount: "harlow.spring"),
             RearDampers: (mount: "harlow.damper"),
+            MasterCylinder: (mount: "harlow.master-cylinder"), BrakeBooster: (mount: "harlow.booster"),
             FrontAntiRollBar: (mount: "harlow.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "harlow.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

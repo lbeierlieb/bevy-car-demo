@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-sport",
+    name: "Vented rear brake disc, 251 mm",
+    packed: (0.26, 0.26, 0.06),
+    mass: 2.5,
+    data: (
+        cast: Vented,
+        diameter: 251.0, thickness: 18.1, // mm
+        depth: 38.0, // mm
+        bolts: "centre-lock", bore: 68.0, // mm
+        air: (1.244, 1.32),
+    ),
+)

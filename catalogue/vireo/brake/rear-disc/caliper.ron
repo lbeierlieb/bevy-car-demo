@@ -1,0 +1,18 @@
+Caliper(
+    maker: "brakes-road",
+    name: "Rear brake caliper, single-piston, 240 mm",
+    packed: (0.12, 0.07, 0.07),
+    mass: 2.3,
+    interfaces: ["vireo.caliper.rear"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 29.0, // mm
+        takes: (240.0, 8.9), // mm, the disc
+        pads: "vireo.pads.rear-disc",
+        pad: 34.0, // mm
+        at: 22.5, // mm
+        body: (long: 85.0, inside: 42.0, outside: 22.0, over: 18.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

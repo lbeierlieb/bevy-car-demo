@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake pads, 251 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["tessel.pads.rear-disc"],
+    data: (
+        friction: 0.377,
+        fade: 640.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 260.0, // MJ
+    ),
+)

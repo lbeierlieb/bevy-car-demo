@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Rear brake pads, 251 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["skerry.pads.rear-vented"],
+    data: (
+        friction: 0.473,
+        fade: 740.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 400.0, // MJ
+    ),
+)

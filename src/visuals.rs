@@ -28,7 +28,7 @@ use crate::wading::Wade;
 use crate::wheels::{Rim, TireSize};
 
 /// How far from the camera another car's small parts are drawn (m): the arms, uprights,
-/// coilovers and spokes (`PartKind::small`). Beyond, they're a pixel or two, and a moving
+/// coilovers, brakes and spokes (`PartKind::small`). Beyond, they're a pixel or two, and a moving
 /// car's would all be posed and prepared again every frame; popping in is fine (user's
 /// decision). Our own car's always are; every close view (the chase and driver's cameras,
 /// the shops' scenes, watching) is well within.
@@ -111,6 +111,10 @@ enum PartKind {
     Spoke(f32),
     Upright,
     Coilover,
+    /// A brake's disc or drum, which turns with the wheel, and its caliper or backing plate,
+    /// which doesn't (`rims`).
+    Rotor,
+    Caliper,
     /// The two links of an A-arm: (upper arm?, front link?).
     ArmLink {
         upper: bool,
@@ -135,9 +139,15 @@ struct Part {
     kind: PartKind,
     /// A tire's mesh whole and popped.
     tire: Option<[Handle<Mesh>; 2]>,
+    /// How far out of the wheel's middle what its mesh is about is, along the axle (m).
+    out: f32,
     /// Left unposed while no view saw it (`pose_parts`).
     stale: bool,
 }
+
+/// A brake's disc or caliper: its mesh, and how far out of the wheel's middle it's about
+/// (`Part::out`).
+type Brake = (Handle<Mesh>, f32);
 
 /// What a car's corners have, to spawn its small parts (`PartKind::small`) when it comes
 /// near (`near_parts`).
@@ -145,6 +155,8 @@ struct Part {
 struct SmallParts {
     /// Which corners have a spring or a damper.
     coilovers: [bool; 4],
+    /// Each corner's disc and caliper, each if there.
+    brakes: [[Option<Brake>; 2]; 4],
     /// Whether they're there.
     spawned: bool,
 }
@@ -244,6 +256,8 @@ struct Shared {
     /// Each rim by its catalogue, design and size, bare or not, and each tire by its size, whole and popped.
     rims: HashMap<(u64, usize, Rim, bool), Handle<Mesh>>,
     tires: HashMap<TireSize, [Handle<Mesh>; 2]>,
+    /// Each brake disc and caliper by its catalogue and part, a caliper with its pads or without.
+    brakes: HashMap<(u64, usize, bool), Handle<Mesh>>,
     /// Each body with what's under it, one mesh (they share the material and the place):
     /// by catalogue, chassis, `Dress::key` (none before the game has the model) and the
     /// underside's `mechanicals::key`.
@@ -390,7 +404,8 @@ impl Materials {
         match part {
             None => &self.paint,
             Some(PartKind::Tire) => &self.rubber,
-            Some(PartKind::Rim) => &self.rim,
+            // (The brakes' colours are in their vertices too.)
+            Some(PartKind::Rim | PartKind::Rotor | PartKind::Caliper) => &self.rim,
             Some(PartKind::Disc) => &self.alloy,
             Some(PartKind::Spoke(_)) => &self.dark,
             Some(PartKind::Coilover) => &self.spring,
@@ -536,6 +551,34 @@ fn add_car_meshes(
             });
             (rim, tire)
         });
+        // The brakes, where the knuckle and the hub hold them.
+        let further = crate::items::wheels_out(&build.catalogue, &looks.car);
+        let brakes: [_; 4] = std::array::from_fn(|n| {
+            let (corner, axle) = (&parts[n], n / 2);
+            let bearing = -(build.chassis().offset[axle] + further[axle]);
+            let mut mesh = |part: Option<&crate::items::Item>, pads: bool| {
+                let part = part?;
+                let made = || match part.def(&build.catalogue).does {
+                    crate::items::Does::Disc(disc) => Some(crate::rims::disc_mesh(&disc)),
+                    crate::items::Does::Caliper(caliper) => {
+                        Some(crate::rims::caliper_mesh(&caliper, pads))
+                    }
+                    _ => None,
+                };
+                let key = (key.0, part.def, pads);
+                if let Some(mesh) = shared.brakes.get(&key) {
+                    return Some(mesh.clone());
+                }
+                let mesh = meshes.add(made()?);
+                shared.brakes.insert(key, mesh.clone());
+                Some(mesh)
+            };
+            let face = corner.hub_of(&build.catalogue).map_or(0.0, |hub| hub.face);
+            [
+                mesh(corner.disc, false).map(|mesh| (mesh, bearing + face)),
+                mesh(corner.caliper, corner.pads.is_some()).map(|mesh| (mesh, bearing)),
+            ]
+        });
         let m = shared.materials(&mut materials, Finish::of(ghost, None, 0.0));
         let _span = crate::profile_span!("car meshes: spawned");
         // Dressed as it should be by `refinish`; the small parts come when it's near
@@ -547,6 +590,7 @@ fn add_car_meshes(
                 Visibility::default(),
                 SmallParts {
                     coilovers,
+                    brakes,
                     spawned: false,
                 },
             ))
@@ -609,6 +653,7 @@ fn spawn_part<'a>(
             corner,
             kind,
             tire: None,
+            out: 0.0,
             stale: false,
         },
         Mesh3d(mesh),
@@ -659,9 +704,19 @@ fn near_parts(
             // (A car drawn this frame has no finish yet: `refinish` dresses them all.)
             let bar = shared.bar.clone();
             let m = shared.materials(&mut materials, finish.copied().unwrap_or_default());
-            let coilovers = small.coilovers;
+            let (coilovers, brakes) = (small.coilovers, small.brakes.clone());
             commands.entity(entity).with_children(|parent| {
-                for (corner, coilover) in coilovers.into_iter().enumerate() {
+                for (corner, (coilover, brake)) in coilovers.into_iter().zip(brakes).enumerate() {
+                    for (kind, made) in [PartKind::Rotor, PartKind::Caliper].into_iter().zip(brake)
+                    {
+                        let Some((mesh, out)) = made else { continue };
+                        let mut part =
+                            spawn_part(parent, m, (corner, kind), mesh, !ours, &graphics);
+                        part.entry::<Part>()
+                            .and_modify(move |mut part| part.out = out);
+                        // (In the tire's shadow, or the wheel well's.)
+                        part.insert(NotShadowCaster);
+                    }
                     let mut part = |kind| {
                         let bar = bar.clone();
                         spawn_part(parent, m, (corner, kind), bar, !ours, &graphics);
@@ -969,6 +1024,22 @@ fn pose_parts(
             // A flat one unspun (its flat stays on the road).
             PartKind::Tire if flat => wheel(pose.upright),
             PartKind::Tire | PartKind::Rim => wheel(spinning),
+            PartKind::Rotor | PartKind::Caliper => {
+                // (A left caliper turned over: its outside out, and still behind the axle.)
+                let over = match corner % 2 {
+                    0 => Quat::from_rotation_z(std::f32::consts::PI),
+                    _ => Quat::IDENTITY,
+                };
+                let axle = pose.upright * outwards * Vec3::X;
+                Transform {
+                    translation: pose.wheel_center + axle * part.out,
+                    rotation: match part.kind {
+                        PartKind::Rotor => spinning,
+                        _ => pose.upright * over,
+                    },
+                    ..default()
+                }
+            }
             // (A rig's.)
             PartKind::Disc | PartKind::Spoke(_) => continue,
             PartKind::Upright => bar(pose.lower_ball, pose.upper_ball, 0.06),
@@ -1152,6 +1223,62 @@ mod tests {
         world.get_mut::<Motion>(car).unwrap().wheels[0].spin = 2.0;
         assert!(written(&mut world, &mut frame) > 0);
         assert_eq!(written(&mut world, &mut frame), 0);
+    }
+
+    /// A brake's disc turns with its wheel, inside of it; the caliper stays where it is, behind the
+    /// axle, its outside out on either side of the car.
+    #[test]
+    fn a_disc_turns_and_its_caliper_doesnt() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.2-0").unwrap();
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        let car = (world.spawn((Looks::of(&setup), Motion::default()))).id();
+        let mut frame = Schedule::default();
+        frame.add_systems((add_car_meshes, near_parts, pose_parts).chain());
+        frame.run(&mut world);
+        // (Everything's looked at.)
+        let mut parts = world.query_filtered::<&mut ViewVisibility, With<Part>>();
+        for mut seen in parts.iter_mut(&mut world) {
+            *seen = ViewVisibility::VISIBLE;
+        }
+        let mut turned = |world: &mut World, spin: f32| {
+            for wheel in &mut world.get_mut::<Motion>(car).unwrap().wheels {
+                wheel.spin = spin;
+            }
+            frame.run(world);
+            let mut parts = world.query::<(&Part, &Transform)>();
+            let mut at = [[Transform::IDENTITY; 4]; 3];
+            let mut found = 0;
+            for (part, transform) in parts.iter(world) {
+                let kind = match part.kind {
+                    PartKind::Rim => 0,
+                    PartKind::Rotor => 1,
+                    PartKind::Caliper => 2,
+                    _ => continue,
+                };
+                at[kind][part.corner] = *transform;
+                found += 1;
+            }
+            assert_eq!(found, 12);
+            at
+        };
+        let [_, still, held] = turned(&mut world, 0.0);
+        let [rims, discs, calipers] = turned(&mut world, 1.0);
+        assert_eq!(calipers, held);
+        for corner in 0..4 {
+            let out = if corner % 2 == 0 { -1.0 } else { 1.0 };
+            assert_eq!(discs[corner].rotation, rims[corner].rotation);
+            assert!(discs[corner].rotation.angle_between(still[corner].rotation) > 0.9);
+            // The hub's face is out of the wheel's middle by its offset, 45 mm.
+            let face = discs[corner].translation - rims[corner].translation;
+            assert!((face.x * out - 0.045).abs() < 0.001, "{face}");
+            let caliper = calipers[corner].rotation;
+            assert!((caliper * Vec3::X).x * out > 0.99);
+            assert!((caliper * Vec3::Z).z > 0.99);
+        }
     }
 
     /// Another car's small parts are drawn only near the camera, its tires and rims to the

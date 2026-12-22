@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake shoes, 180 mm",
+    packed: (0.2, 0.12, 0.08),
+    mass: 0.7,
+    interfaces: ["vireo.pads.rear-drum"],
+    data: (
+        friction: 0.35,
+        fade: 560.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 250.0, // MJ
+    ),
+)

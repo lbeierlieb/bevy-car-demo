@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.2, 0.92, 1.4),
     // The bare shell, without the seat and the parts on it: the tub, floor and sidepods.
-    mass: 109.0, // kg
+    mass: 108.4, // kg
     data: (
         class: "Formula",
         about: "A single-seat formula car of the early nineties, the size of the junior
@@ -27,8 +27,8 @@ Chassis(
         ),
 
         // Front and rear: what the corners stand on, the room in the arches (the largest
-        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // tire, m across and mm wide), and what a corner weighs without its wheel, brake, hub
+        // and knuckle.
         axles: (
             wheelbase: 2.75, // m
             track: (1.56, 1.5), // m
@@ -39,8 +39,8 @@ Chassis(
             // Open wheels: only the suspension and the bodywork beside them limit their
             // size.
             room: (
-                (diameter: 0.6, width: 285, min_rim: 13),
-                (diameter: 0.66, width: 345, min_rim: 13),
+                (diameter: 0.6, width: 285),
+                (diameter: 0.66, width: 345),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.5, 2.5), // kg a corner
@@ -112,6 +112,10 @@ Chassis(
             final_drive: 3.6,
         ),
 
+        // Where the master cylinder bolts on, on the pedal box: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (-0.05, 0.36, 0.00),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             // The driver lies back in the middle, the head over the cockpit's rim.
@@ -140,14 +144,13 @@ Chassis(
             Diffuser: (mount: "skerry.diffuser"),
             DriverSeat: (),
             // The corners: rod ends, no bushings.
-            FrontBrakes: (mount: "skerry.hub"),
             FrontKnuckles: (mount: "skerry.knuckle.front"),
             FrontSprings: (mount: "skerry.spring"),
             FrontDampers: (mount: "skerry.damper"),
             RearKnuckles: (mount: "skerry.knuckle.rear"),
-            RearBrakes: (mount: "skerry.hub"),
             RearSprings: (mount: "skerry.spring"),
             RearDampers: (mount: "skerry.damper"),
+            MasterCylinder: (mount: "skerry.master-cylinder"),
             FrontAntiRollBar: (mount: "skerry.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "skerry.anti-roll-bar.rear"),
             // The subframes and the drive.

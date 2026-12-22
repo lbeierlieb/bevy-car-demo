@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-sport",
+    name: "Merrow brake booster",
+    packed: (0.22, 0.22, 0.14),
+    mass: 2.5,
+    interfaces: ["merrow.booster"],
+    data: (
+        gain: 2.6,
+        diameter: 200.0, depth: 100.0, // mm
+        master: "merrow.master-cylinder",
+    ),
+)

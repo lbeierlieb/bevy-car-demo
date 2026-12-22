@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Front brake pads, 261 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["skerry.pads.front-vented"],
+    data: (
+        friction: 0.461,
+        fade: 760.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 500.0, // MJ
+    ),
+)

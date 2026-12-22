@@ -685,9 +685,10 @@ pub fn path_of(catalogue: &Catalogue, item: &Item, kind: Kind) -> Option<Path> {
 pub struct Bench<'a> {
     catalogue: &'a Shared,
     shop: &'a Shop,
-    /// Why each corner's wheel didn't bolt to its hub before the works, where it didn't (a
+    /// Why each corner's wheel didn't bolt to its hub before the works, and why its brake's parts
+    /// didn't go together, where they didn't (a
     /// change of the catalogue): only what's new is refused.
-    unbolted: [Option<String>; 4],
+    unbolted: [[Option<String>; 2]; 4],
     pub car: Item,
     pub ecu: Ecu,
     pub cargo: Vec<Item>,
@@ -713,13 +714,18 @@ pub struct Done {
     pub shipped: Vec<(u16, Item)>,
 }
 
+/// Why a corner's wheel doesn't bolt to its hub, and why its brake's parts don't go together.
+fn misfits(catalogue: &Catalogue, corner: &crate::items::CornerParts) -> [Option<String>; 2] {
+    [corner.misbolt(catalogue), corner.brake_misfit(catalogue)]
+}
+
 impl<'a> Bench<'a> {
     pub fn new(catalogue: &'a Shared, shop: &'a Shop, spec: &CarSpec, held: &[Item]) -> Self {
         Self {
             catalogue,
             shop,
             unbolted: crate::items::corner_parts(catalogue, &spec.car)
-                .map(|corner| corner.misbolt(catalogue)),
+                .map(|corner| misfits(catalogue, &corner)),
             car: spec.car.clone(),
             ecu: spec.ecu.clone(),
             cargo: spec.cargo.clone(),
@@ -1159,8 +1165,8 @@ impl<'a> Bench<'a> {
             (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
         }
         // Every wheel fitted (a rim and a tire), not just the left ones the simulation goes
-        // by, against its arch; every brake inside its corner's rim (a corner may lack
-        // either, or the tire: a bare rim rolls on).
+        // by, against its arch and its hub, and every brake's parts against each other. (Whether
+        // a brake is inside its rim is measured: `geometry::fit`.)
         for (n, corner) in crate::items::corner_parts(catalogue, &self.car)
             .iter()
             .enumerate()
@@ -1171,20 +1177,11 @@ impl<'a> Bench<'a> {
                     return Err(format!("{}: {why}", crate::items::CORNERS[n]));
                 }
             }
-            let misbolt = corner.misbolt(catalogue);
-            if let Some(why) = misbolt.filter(|why| self.unbolted[n].as_ref() != Some(why)) {
-                return Err(format!("{}: {why}", crate::items::CORNERS[n]));
-            }
-            let (rim, _) = corner.rim_and_tire(catalogue);
-            if let (Some(Does::Brake(brake)), Some(rim)) =
-                (corner.brake.map(|brake| &brake.def(catalogue).does), rim)
-                && rim.diameter < brake.min_rim
+            let misfits = misfits(catalogue, corner);
+            if let Some(why) = (misfits.into_iter().zip(&self.unbolted[n]))
+                .find_map(|(why, before)| why.filter(|why| before.as_ref() != Some(why)))
             {
-                return Err(format!(
-                    "{}: the brake needs at least {}\" rims",
-                    crate::items::CORNERS[n],
-                    brake.min_rim
-                ));
+                return Err(format!("{}: {why}", crate::items::CORNERS[n]));
             }
         }
         // The tune goes with the ECU of an engine that runs; one that doesn't keeps the
@@ -1664,31 +1661,152 @@ mod tests {
         assert!(run(&catalogue, &paint, &before, &[fit]).is_err());
     }
 
+    /// The works that put the brake whose parts are in the folder `id` on `car`'s `axle`: its
+    /// caliper, disc and pads (a drum's plate, drum and shoes) on both sides.
+    fn brake_works(catalogue: &Catalogue, car: &Item, axle: usize, id: &str) -> Vec<Work> {
+        let knuckles = &slots_of(catalogue, car, Kind::Knuckle)[2 * axle..][..2];
+        let part = |names: [&str; 2]| {
+            let id = names.map(|name| format!("{id}.{name}"));
+            let there = (id.iter()).find(|id| crate::items::by_id(catalogue, id).is_some());
+            new(catalogue, there.unwrap_or(&id[0]))
+        };
+        // (On a knuckle the hub, then the caliper; on a hub the wheel, then the disc.)
+        [
+            (["caliper", "backing-plate"], &[1][..]),
+            (["disc", "drum"], &[0, 1]),
+            (["pads", "shoes"], &[1, 0]),
+        ]
+        .map(|(names, more)| Work::Fit {
+            slots: knuckles.iter().map(|&at| under(&[at], more)).collect(),
+            supply: part(names),
+            keep: Vec::new(),
+        })
+        .into()
+    }
+
+    /// The big brakes go on hatches with the 2.0's 15" wheels, not in the 1.6's 14" ones: that's
+    /// measured, as the server does.
     #[test]
     fn a_big_brake_needs_a_big_rim() {
+        use crate::geometry::fit;
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
         let workshop = shop(ShopKind::Car, &["vireo.brake.*"]);
         let fit = |option: usize| {
             let before = spec_in(&catalogue, option);
-            let brakes = slots_of(&catalogue, &before.car, Kind::Brake);
-            let work = Work::Fit {
-                slots: vec![vec![brakes[0]], vec![brakes[1]]],
-                supply: new(&catalogue, "vireo.brake.front-big"),
-                keep: Vec::new(),
-            };
-            run(&catalogue, &workshop, &before, &[work])
+            let works = brake_works(&catalogue, &before.car, 0, "vireo.brake.front-big");
+            let done = run(&catalogue, &workshop, &before, &works).unwrap();
+            let had = fit::check(&catalogue, &before.car);
+            let now = fit::check(&catalogue, &done.spec.car);
+            (done, fit::line(&fit::new_hits(&had, &now)))
         };
-        // The 1.6's 14" steel rims don't clear it, the 2.0's 15" alloys do.
-        let err = fit(0).unwrap_err();
-        assert!(err.contains("15\""), "{err}");
-        let done = fit(1).unwrap();
+        let (_, why) = fit(0);
+        let why = why.expect("the 1.6's 14\" steel rims don't clear it");
+        assert!(why.contains(" rim hits the front "), "{why}");
+        assert!(why.contains(" brake caliper by "), "{why}");
+        assert!(why.ends_with(", on both sides"), "{why}");
+        // The 2.0's 15" alloys do.
+        let (done, why) = fit(1);
+        assert_eq!(why, None);
         let setup = done
             .spec
             .setup_with(crate::physics::engine::maps::EngineMaps::blank());
         assert!(
             setup.brakes[0].torque
                 > CarSetup::of_trim(&catalogue, "vireo.2-0").unwrap().brakes[0].torque
+        );
+    }
+
+    /// A brake is parts that are made for each other: a caliper goes over its own disc alone, a
+    /// front one on no rear knuckle, a disc on hubs of its bolts and bore. Taking the hub off takes
+    /// the disc along, the caliper its pads, and both keep their wear.
+    #[test]
+    fn a_brakes_parts_go_together() {
+        let catalogue = builtin();
+        let before = spec_in(&catalogue, 0);
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let run = |car: &CarSpec, works: &[Work]| run(&catalogue, &workshop, car, works);
+        let knuckles = slots_of(&catalogue, &before.car, Kind::Knuckle);
+        let one = |at: usize, more: &[u8], id: &str| Work::Fit {
+            slots: vec![under(&[knuckles[at]], more)],
+            supply: new(&catalogue, id),
+            keep: Vec::new(),
+        };
+        // The 2.0's caliper alone: the disc that's there isn't its.
+        let caliper = one(0, &[1], "vireo.brake.front-vented.caliper");
+        let why = run(&before, std::slice::from_ref(&caliper)).unwrap_err();
+        assert_eq!(
+            why,
+            "front left: the brake caliper takes 263 × 19 mm discs, and the disc on the hub is \
+             244 × 11 mm"
+        );
+        // Off with the disc first, it goes on; the pads it had don't go into it.
+        let disc = Work::Remove {
+            slot: under(&[knuckles[0]], &[0, 1]),
+        };
+        let bare = run(&before, &[disc, caliper]).unwrap();
+        let ids = |held: &[Item]| -> Vec<String> {
+            let mut ids: Vec<String> = (held.iter())
+                .map(|item| item.def(&catalogue).id.clone())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let came_off = [&bare.spec.cargo[..], &bare.held].concat();
+        assert_eq!(
+            ids(&came_off),
+            [
+                "vireo.brake.front-solid.caliper",
+                "vireo.brake.front-solid.disc"
+            ]
+        );
+        let corner = |spec: &CarSpec| {
+            let parts = crate::items::corner_parts(&catalogue, &spec.car)[0];
+            [parts.caliper, parts.disc, parts.pads].map(|part| part.is_some())
+        };
+        assert_eq!(corner(&bare.spec), [true, false, false]);
+        // The whole set in one go drives as the 2.0's.
+        let set = brake_works(&catalogue, &before.car, 0, "vireo.brake.front-vented");
+        let done = run(&before, &set).unwrap();
+        let blank = crate::physics::engine::maps::EngineMaps::blank;
+        let now = done.spec.setup_with(blank());
+        let hot = CarSetup::of_trim(&catalogue, "vireo.2-0").unwrap();
+        assert_eq!(now.brakes[0], hot.brakes[0]);
+        // A front caliper isn't for the rear, nor a five-stud disc for a four-stud hub, nor a disc
+        // of a smaller bore.
+        let why = run(&before, &[one(2, &[1], "vireo.brake.front-solid.caliper")]).unwrap_err();
+        assert!(why.contains("vireo.caliper.rear"), "{why}");
+        let disc = |id: &str| run(&before, &[one(0, &[0, 1], id)]).unwrap_err();
+        let why = disc("tessel.brake.front-vented.disc");
+        assert!(why.contains("bolts.5x114.3"), "{why}");
+        let why = disc("linnet.brake.front-vented.disc");
+        assert_eq!(
+            why,
+            "front left: the brake disc's 54.1 mm bore doesn't go over the hub's 56.1 mm centre"
+        );
+        // Worn pads stay worn in their caliper, off the car and on again.
+        let mut worn = before.clone();
+        let pads = item_mut(&mut worn.car, &under(&[knuckles[0]], &[1, 0])).unwrap();
+        pads.wear = vec![0.6];
+        let off = Work::Remove {
+            slot: under(&[knuckles[0]], &[1]),
+        };
+        let off = run(&worn, &[off]).unwrap();
+        assert_eq!(corner(&off.spec), [false, true, false]);
+        assert_eq!(off.spec.cargo[0].slots[0].as_ref().unwrap().wear, [0.6]);
+        let on = Work::Fit {
+            slots: vec![under(&[knuckles[0]], &[1])],
+            supply: Supply::Trunk(0),
+            keep: Vec::new(),
+        };
+        let on = run(&off.spec, &[on]).unwrap();
+        assert_eq!(on.spec.car, worn.car);
+        let hub = Work::Remove {
+            slot: under(&[knuckles[0]], &[0]),
+        };
+        assert_eq!(
+            corner(&run(&before, &[hub]).unwrap().spec),
+            [true, false, true]
         );
     }
 
@@ -3700,7 +3818,7 @@ mod tests {
                 t.width > now
                     && t.width <= now + 40
                     && 2.0 * t.radius() <= room.diameter
-                    && t.rim >= room.min_rim.max(14)
+                    && t.rim >= 14
                     && alloy.rims().any(|(_, r)| t.fits(&r))
             })?;
             let (rim, _) = alloy.rims().find(|(_, r)| size.fits(r))?;

@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Front brake pads, 268 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.9,
+    interfaces: ["corwin.pads.front-disc"],
+    data: (
+        friction: 0.358,
+        fade: 620.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 350.0, // MJ
+    ),
+)

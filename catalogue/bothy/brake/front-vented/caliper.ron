@@ -1,0 +1,19 @@
+// The Vireo's kind made for 1.9 times the braking, behind 16" rims.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, single-piston, 303 mm",
+    packed: (0.17, 0.09, 0.11),
+    mass: 4.1,
+    interfaces: ["bothy.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 60.5, // mm
+        takes: (303.0, 27.2), // mm, the disc
+        pads: "bothy.pads.front-vented",
+        pad: 50.0, // mm
+        at: 9.5, // mm
+        body: (long: 135.0, inside: 58.0, outside: 29.0, over: 22.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Front brake pads, 334 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 1.4,
+    interfaces: ["bothy.pads.front-vented-large"],
+    data: (
+        friction: 0.382,
+        fade: 690.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 950.0, // MJ
+    ),
+)

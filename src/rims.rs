@@ -5,11 +5,19 @@
 //! A mesh is about the wheel's middle, x out of the car. The spokes start on the hub's face, as far
 //! out of the middle as the rim's offset, and end inside its lip: a wide rim with little offset is
 //! deep by itself. They're kept to a few hundred triangles, as every parked car has four.
+//!
+//! Behind it the brake, of its parts' figures (`geometry::brakes`): a disc or a drum, about the
+//! middle of the hub's face, which turns, and a caliper or a drum's plate, about the middle of the
+//! knuckle's bearing, which doesn't. A caliper is alike above and below, so one mesh does for both
+//! sides of a car: on the left it's turned over about the car's length (`visuals`).
 
 use bevy::prelude::*;
 
 use crate::body::Builder;
+use crate::geometry::brakes::{Piece, caliper_pieces, drum_outside, hat};
+use crate::geometry::{Solid, columns};
 use crate::maths;
+use crate::physics::brakes::{Caliper, Cast, Disc};
 use crate::wheels::{Rim, TireSize};
 
 /// A round's sides.
@@ -21,9 +29,21 @@ const LIP: f32 = 0.018;
 /// How thick a wheel is where it's bolted on, and its spokes (m).
 const PAD: f32 = 0.034;
 const SPOKE: f32 = 0.03;
-/// What's behind the spokes: the inside of the barrel, and the brake's shadow.
+/// What's behind the spokes: the inside of the barrel, and the dark behind the brake.
 const BARREL: f32 = 0.2;
 const BEHIND: [f32; 3] = [0.025, 0.025, 0.028];
+/// A disc where the pads run, and its hat and edge; a drum's iron; the channels and holes in a
+/// disc; pads.
+const SWEPT: [f32; 3] = [0.74, 0.74, 0.75];
+const HAT: [f32; 3] = [0.4, 0.38, 0.36];
+const DRUM: [f32; 3] = [0.2, 0.2, 0.21];
+const HOLE: [f32; 3] = [0.06, 0.06, 0.06];
+const LINING: [f32; 3] = [0.13, 0.12, 0.12];
+/// How thick a pad is with its plate (m).
+const PAD_THICK: f32 = 0.009;
+/// How many holes round a drilled disc, in twos, and slots round a slotted one.
+const HOLES: u8 = 18;
+const SLOTS: u8 = 8;
 /// (A tire's colour is its material's.)
 const RUBBER: [f32; 3] = [1.0; 3];
 
@@ -140,10 +160,11 @@ pub fn rim_mesh(rim: &Rim, look: &RimLook, bare: bool) -> Mesh {
     let hub = f32::from(rim.et) / 1000.0;
     let front = (hub + PAD).min(lip - 0.004);
     let outer = (lip - 0.004 - look.inset / 1000.0).max(hub.min(lip - 0.03));
-    // The brake's shadow behind it, seen from outside and from under the car.
-    let back = (hub - 0.05).max(-half);
+    // The dark behind the brake as it's seen from outside, at the barrel's inner end, and the
+    // brake's shadow from under the car.
     let shadow = |_| BEHIND;
-    lathe(&mut b, &[[back, inside], [back, 0.0]], SIDES / 2, shadow);
+    lathe(&mut b, &[[-half, inside], [-half, 0.0]], SIDES / 2, shadow);
+    let back = (hub - 0.05).max(-half);
     lathe(&mut b, &[[back, 0.0], [back, inside]], SIDES / 2, shadow);
     let bolts = (f32::from(rim.bolts.circle.max(rim.bore)) / 20_000.0 + 0.014).min(0.4 * inside);
     match look.style {
@@ -201,6 +222,133 @@ pub fn rim_mesh(rim: &Rim, look: &RimLook, bare: bool) -> Mesh {
                     spoke(&mut b, from, to, [look.waist * wide, wide], color);
                 }
             }
+        }
+    }
+    b.build()
+}
+
+/// A brake disc or a drum, about the middle of the hub's face, with the hub's centre through it.
+pub fn disc_mesh(disc: &Disc) -> Mesh {
+    let mut b = Builder::default();
+    let (outside, hat) = (drum_outside(disc), hat(disc));
+    let (deep, thick) = (disc.depth / 1000.0, disc.thickness / 1000.0);
+    let centre = (disc.bore / 2000.0).min(0.8 * hat);
+    lathe(
+        &mut b,
+        &[[0.0, centre], [0.006, centre], [0.006, 0.0]],
+        SIDES / 2,
+        |_| HAT,
+    );
+    if disc.drum() {
+        let edge = outside - 0.006;
+        let shell = [
+            [-thick, outside],
+            [-0.012, outside],
+            [-0.004, edge],
+            [0.0, 0.7 * edge],
+            [0.0, centre],
+        ];
+        lathe(&mut b, &shell, SIDES, |n| {
+            shade(DRUM, [1.0, 0.8, 1.1, 0.9][n])
+        });
+        return b.build();
+    }
+    let (inner, outer) = (-deep - thick / 2.0, -deep + thick / 2.0);
+    let rim = 0.3 * thick;
+    // From its inner face over the edge (the channels in it) and the outer one to the hat.
+    let profile = [
+        [inner, hat],
+        [inner, outside],
+        [inner + rim, outside],
+        [outer - rim, outside],
+        [outer, outside],
+        [outer, hat],
+        [0.0, hat],
+        [0.0, centre],
+    ];
+    let channel = match disc.cast {
+        Cast::Solid => HAT,
+        _ => HOLE,
+    };
+    lathe(&mut b, &profile, SIDES, |n| {
+        [SWEPT, HAT, channel, HAT, SWEPT, HAT, HAT][n]
+    });
+    // Holes and slots, dark, a hair proud of the outer face.
+    let x = outer + 0.0006;
+    let wide = outside - hat;
+    let mut mark = |turn: f32, r: [f32; 2], half: f32, slant: f32| {
+        let at = |r: f32, side: f32, slant: f32| {
+            Vec3::X * x + round(turn + slant) * r + Vec3::X.cross(round(turn)) * side
+        };
+        b.quad(
+            at(r[0], -half, 0.0),
+            at(r[1], -half, slant),
+            at(r[1], half, slant),
+            at(r[0], half, 0.0),
+            HOLE,
+        );
+    };
+    let step = |count: u8| std::f32::consts::TAU / f32::from(count);
+    match disc.cast {
+        Cast::Drilled => {
+            for k in 0..HOLES {
+                for (n, share) in [0.32, 0.72].into_iter().enumerate() {
+                    let (turn, r) = (f32::from(k) + 0.5 * n as f32, hat + share * wide);
+                    mark(turn * step(HOLES), [r - 0.0035, r + 0.0035], 0.0035, 0.0);
+                }
+            }
+        }
+        Cast::Slotted => {
+            for k in 0..SLOTS {
+                let turn = f32::from(k) * step(SLOTS);
+                mark(turn, [hat + 0.15 * wide, hat + 0.9 * wide], 0.0018, 0.2);
+            }
+        }
+        _ => {}
+    }
+    b.build()
+}
+
+/// A caliper (`pads`: with them in it), or a drum's backing plate, about the middle of the
+/// knuckle's bearing.
+pub fn caliper_mesh(caliper: &Caliper, pads: bool) -> Mesh {
+    let mut b = Builder::default();
+    for (piece, solid) in caliper_pieces(caliper) {
+        match solid {
+            Solid::Box { mut pose, mut size } => {
+                // The pads are between its halves and the disc.
+                let way = match piece {
+                    Piece::Inside => -1.0,
+                    Piece::Outside => 1.0,
+                    _ => 0.0,
+                };
+                let thick: f32 = match piece {
+                    Piece::Inside | Piece::Outside => PAD_THICK.min(0.6 * size.x),
+                    _ => 0.0,
+                };
+                if pads && thick > 0.0 {
+                    let mut pad = pose;
+                    pad.at.x -= way * (size.x - thick) / 2.0;
+                    let size = Vec3::new(thick, 0.92 * size.y, 0.72 * size.z);
+                    pad.at -= pad.axes.z_axis * 0.1 * size.z;
+                    b.oriented_box(pad.at, columns(&pad.axes), size, LINING);
+                }
+                pose.at.x += way * thick / 2.0;
+                size.x -= thick;
+                let color = match piece {
+                    Piece::Bridge => shade(caliper.color, 0.8),
+                    _ => caliper.color,
+                };
+                b.oriented_box(pose.at, columns(&pose.axes), size, color);
+            }
+            // (Closed in the middle: the hub in its hole isn't drawn.)
+            Solid::Ring {
+                from, to, outer, ..
+            } => {
+                let plate = [[from.x, 0.0], [from.x, outer], [to.x, outer], [to.x, 0.0]];
+                lathe(&mut b, &plate, SIDES, |_| caliper.color);
+            }
+            _ => {}
         }
     }
     b.build()
@@ -282,7 +430,7 @@ mod tests {
     use super::*;
     use bevy::camera::primitives::MeshAabb;
 
-    /// Every factory rim and tire is drawn as big as it is, its spokes from its hub's face, in few
+    /// Every factory rim, brake and tire is drawn as big as it is, its spokes from its hub's face, in few
     /// triangles.
     #[test]
     fn wheels_are_drawn_as_big_as_they_are() {
@@ -307,6 +455,39 @@ mod tests {
                 println!("{} {}: {triangles} triangles", def.id, rim.fitment());
                 assert!(triangles < 420, "{}: {triangles}", def.id);
             }
+        }
+        // The brakes as big as the room they take, in fewer still.
+        for def in &catalogue.defs {
+            let (mesh, shapes) = match def.does {
+                crate::items::Does::Disc(disc) => {
+                    (disc_mesh(&disc), crate::geometry::brakes::disc(&disc))
+                }
+                crate::items::Does::Caliper(caliper) => {
+                    let pieces = caliper_pieces(&caliper).into_iter();
+                    let shapes = pieces.map(|(_, solid)| crate::geometry::Shape {
+                        name: String::new(),
+                        solid,
+                        margin: 0.0,
+                    });
+                    (caliper_mesh(&caliper, true), shapes.collect())
+                }
+                _ => continue,
+            };
+            let (low, high) = bounds(&mesh);
+            let mut room = [Vec3::MAX, Vec3::MIN];
+            for shape in &shapes {
+                let [low, high] = shape.solid.bounds();
+                room = [room[0].min(low), room[1].max(high)];
+            }
+            assert!(
+                low.cmpge(room[0] - 0.002).all() && high.cmple(room[1] + Vec3::splat(0.007)).all(),
+                "{}: {low} to {high} in {room:?}",
+                def.id
+            );
+            assert!((high - low - (room[1] - room[0])).abs().max_element() < 0.01);
+            let triangles = mesh.count_vertices() / 3;
+            println!("{}: {triangles} triangles", def.id);
+            assert!(triangles < 420, "{}: {triangles}", def.id);
         }
         let tire = TireSize {
             width: 205,

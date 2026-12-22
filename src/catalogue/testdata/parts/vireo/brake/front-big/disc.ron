@@ -1,0 +1,13 @@
+BrakeDisc(
+    maker: "brakes-sport",
+    name: "Slotted front brake disc, 288 mm",
+    packed: (0.30, 0.30, 0.07),
+    mass: 6.9,
+    data: (
+        cast: Slotted,
+        diameter: 288.0, thickness: 22.2, // mm
+        depth: 46.0, // mm
+        bolts: "4x100", bore: 56.1, // mm
+        air: (1.1, 1.04),
+    ),
+)

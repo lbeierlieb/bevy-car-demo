@@ -447,7 +447,7 @@ pub fn check(catalogue: &Catalogue, car: &Item) -> Vec<Hit> {
 fn at_a_corner(catalogue: &Catalogue, item: &Item) -> bool {
     matches!(
         item.def(catalogue).kind,
-        Kind::Knuckle | Kind::Hub | Kind::Rim | Kind::Tire
+        Kind::Knuckle | Kind::Hub | Kind::Rim | Kind::Tire | Kind::Caliper | Kind::Disc
     )
 }
 

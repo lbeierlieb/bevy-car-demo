@@ -1,0 +1,21 @@
+// The wide trims'. Rear-engined, the car's rears carry more of the braking than a
+// front-engined one's, but these no more than the small ones: with more on the rears
+// the wide cars spun braking in a fast bend near the grip.
+Caliper(
+    maker: "brakes-sport",
+    name: "Rear brake caliper, four-piston, 340 mm",
+    packed: (0.16, 0.09, 0.09),
+    mass: 1.6,
+    interfaces: ["shrike.caliper.rear"],
+    data: (
+        acts: Fixed,
+        pistons: 4,
+        bore: 32.6, // mm
+        takes: (340.0, 19.7), // mm, the disc
+        pads: "shrike.pads.rear-vented-large",
+        pad: 44.0, // mm
+        at: 16.0, // mm
+        body: (long: 130.0, inside: 36.0, outside: 33.0, over: 21.0), // mm
+        color: (0.62, 0.07, 0.05),
+    ),
+)

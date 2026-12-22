@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Pipit brake booster",
+    packed: (0.20, 0.20, 0.14),
+    mass: 2.5,
+    interfaces: ["pipit.booster"],
+    data: (
+        gain: 2.3,
+        diameter: 180.0, depth: 95.0, // mm
+        master: "pipit.master-cylinder",
+    ),
+)

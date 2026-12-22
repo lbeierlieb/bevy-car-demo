@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake pads, 289 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["bothy.pads.rear-disc"],
+    data: (
+        friction: 0.383,
+        fade: 640.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 380.0, // MJ
+    ),
+)

@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake pads, 313 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.7,
+    interfaces: ["harlow.pads.rear-vented"],
+    data: (
+        friction: 0.398,
+        fade: 680.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 500.0, // MJ
+    ),
+)

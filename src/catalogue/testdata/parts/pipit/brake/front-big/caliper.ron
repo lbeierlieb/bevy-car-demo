@@ -1,0 +1,19 @@
+// No factory car has it: kept for tuning parts to come back.
+Caliper(
+    maker: "brakes-sport",
+    name: "Big front brake caliper, four-piston, 312 mm",
+    packed: (0.17, 0.09, 0.09),
+    mass: 3.8,
+    interfaces: ["pipit.caliper.front"],
+    data: (
+        acts: Fixed,
+        pistons: 4,
+        bore: 37.3, // mm
+        takes: (312.0, 22.5), // mm, the disc
+        pads: "pipit.pads.front-big",
+        pad: 48.0, // mm
+        at: 2.0, // mm
+        body: (long: 140.0, inside: 36.0, outside: 32.0, over: 20.0), // mm
+        color: (0.62, 0.07, 0.05),
+    ),
+)

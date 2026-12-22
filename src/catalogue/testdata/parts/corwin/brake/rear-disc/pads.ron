@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-road",
+    name: "Rear brake pads, 287 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.5,
+    interfaces: ["corwin.pads.rear-disc"],
+    data: (
+        friction: 0.379,
+        fade: 640.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 280.0, // MJ
+    ),
+)

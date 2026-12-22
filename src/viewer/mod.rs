@@ -197,7 +197,11 @@ fn section(kind: Kind) -> (usize, &'static str) {
         Kind::Wheel
         | Kind::Rim
         | Kind::Tire
-        | Kind::Brake
+        | Kind::Caliper
+        | Kind::Disc
+        | Kind::Pads
+        | Kind::MasterCylinder
+        | Kind::Booster
         | Kind::Spring
         | Kind::Damper
         | Kind::AntiRollBar
@@ -250,7 +254,11 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Wheel => "Wheels",
         Kind::Rim => "Rims",
         Kind::Tire => "Tires",
-        Kind::Brake => "Brakes",
+        Kind::Caliper => "Brake calipers and backing plates",
+        Kind::Disc => "Brake discs and drums",
+        Kind::Pads => "Brake pads and shoes",
+        Kind::MasterCylinder => "Brake master cylinders",
+        Kind::Booster => "Brake boosters",
         Kind::Spring => "Springs",
         Kind::Damper => "Dampers",
         Kind::AntiRollBar => "Anti-roll bars",

@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (3.95, 1.675, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 374.8, // kg
+    mass: 371.3, // kg
     data: (
         class: "Roadster",
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
@@ -27,8 +27,7 @@ Chassis(
 
         // Front and rear: what the corners stand on, the most its arches take on any wheel (the
         // tallest and the widest tire, m and mm; what goes there on which wheel is measured:
-        // `space.ron`) and the smallest rim (inches), and what a corner
-        // weighs without its wheel, brake, hub and knuckle.
+        // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.265, // m
             track: (1.41, 1.43), // m
@@ -37,8 +36,8 @@ Chassis(
                 (rim: ("linnet.rim.alloy", "14×5.5 ET45 4×100"), tire: ("tire.street", "185/60 R14")),
             ),
             room: (
-                (diameter: 0.62, width: 235, min_rim: 14),
-                (diameter: 0.62, width: 235, min_rim: 14),
+                (diameter: 0.62, width: 235),
+                (diameter: 0.62, width: 235),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (3.0, 3.5), // kg a corner
@@ -112,6 +111,10 @@ Chassis(
             final_drive: 4.3,
         ),
 
+        // Where the brakes' booster bolts on, on the firewall: behind the front axle, above the
+        // ground, left of the middle (m).
+        brakes_at: (0.806, 0.50, 0.34),
+
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
             eye: (2.4, 0.98, 0.33), // m behind the nose, above the ground, left of the middle
@@ -145,14 +148,13 @@ Chassis(
             RearBumper: (mount: "linnet.rear-bumper"),
             DriverSeat: (), PassengerSeat: (),
             // The corners.
-            FrontBrakes: (mount: "linnet.hub"),
             FrontKnuckles: (mount: "linnet.knuckle.front"),
             FrontSprings: (mount: "linnet.spring"),
             FrontDampers: (mount: "linnet.damper"),
             RearKnuckles: (mount: "linnet.knuckle.rear"),
-            RearBrakes: (mount: "linnet.hub"),
             RearSprings: (mount: "linnet.spring"),
             RearDampers: (mount: "linnet.damper"),
+            MasterCylinder: (mount: "linnet.master-cylinder"), BrakeBooster: (mount: "linnet.booster"),
             FrontAntiRollBar: (mount: "linnet.anti-roll-bar.front"),
             RearAntiRollBar: (mount: "linnet.anti-roll-bar.rear"),
             CamberPlates: (), Bushings: (),

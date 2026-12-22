@@ -1,0 +1,12 @@
+BrakeBooster(
+    maker: "brakes-road",
+    name: "Harlow brake booster",
+    packed: (0.24, 0.24, 0.14),
+    mass: 2.5,
+    interfaces: ["harlow.booster"],
+    data: (
+        gain: 2.8,
+        diameter: 220.0, depth: 100.0, // mm
+        master: "harlow.master-cylinder",
+    ),
+)

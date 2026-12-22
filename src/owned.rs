@@ -205,6 +205,7 @@ fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
 /// its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
     use crate::items::Does;
+    use crate::physics::brakes::{Acts, size_label};
     let mm = |tenths: u16| format!("{:.1} mm", f32::from(tenths) / 10.0);
     match item.def(catalogue).does {
         Does::Wheel => (item.slots.iter().flatten())
@@ -243,6 +244,41 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             .chain(rating.into_iter().flatten())
             .collect()
         }
+        Does::Caliper(caliper) if caliper.drum() => vec![
+            ("Wheel cylinder", format!("{} mm", caliper.bore)),
+            ("Takes", format!("{} drums", size_label(caliper.takes))),
+        ],
+        Does::Caliper(caliper) => {
+            let acts = match caliper.acts {
+                Acts::Fixed => "from both sides",
+                _ => "floating",
+            };
+            let pistons = format!("{} of {} mm, {acts}", caliper.pistons, caliper.bore);
+            vec![
+                ("Pistons", pistons),
+                ("Takes", format!("{} discs", size_label(caliper.takes))),
+            ]
+        }
+        Does::Disc(disc) => vec![
+            ("Size", format!("{}, {}", disc.label(), disc.make())),
+            (
+                "Bolts",
+                format!("{}, {:.1} mm bore", disc.bolts.label(), disc.bore),
+            ),
+        ],
+        Does::Pads(pads) => vec![
+            ("Friction", format!("{:.2}", pads.friction)),
+            ("Fade from", format!("{:.0} °C", pads.fade - 273.15)),
+            ("Last", format!("{:.0} MJ of braking", pads.life)),
+        ],
+        Does::MasterCylinder(master) => vec![
+            ("Bore", format!("{} mm", master.bore)),
+            (
+                "Rear brakes get",
+                format!("{:.0} % of the pressure", master.rear * 100.0),
+            ),
+        ],
+        Does::Booster(booster) => vec![("Pushes", format!("{} times the foot", booster.gain))],
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
         Does::Knuckle(Some(steers)) => vec![
             ("Steering lock", format!("{:.0}°", steers.lock.to_degrees())),

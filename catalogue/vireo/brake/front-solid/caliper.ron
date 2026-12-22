@@ -1,0 +1,20 @@
+// The hatch's, behind small wheels. The other small hatches', the saloon's and the
+// estate's are its kinds made for their weight and wheels.
+Caliper(
+    maker: "brakes-road",
+    name: "Front brake caliper, single-piston, 244 mm",
+    packed: (0.14, 0.08, 0.09),
+    mass: 3.2,
+    interfaces: ["vireo.caliper.front"],
+    data: (
+        acts: Floating,
+        pistons: 1,
+        bore: 49.0, // mm
+        takes: (244.0, 11.0), // mm, the disc
+        pads: "vireo.pads.front-solid",
+        pad: 40.0, // mm
+        at: 14.5, // mm
+        body: (long: 110.0, inside: 50.0, outside: 27.0, over: 20.0), // mm
+        color: (0.36, 0.36, 0.37),
+    ),
+)

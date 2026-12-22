@@ -12,7 +12,8 @@
 //!   the widebody's or the flare's further out);
 //! - **inwards** the tire stays off the wheel well's inner wall and its ends, straight ahead and
 //!   with a front wheel turned to its knuckle's full lock about the steering axis (`Well`);
-//! - **at its own corner** it stays off the strut or the spring beside it (`Geometry::beside`).
+//! - **at its own corner** it stays off the strut or the spring beside it (`Geometry::beside`), as
+//!   the brake does.
 //!
 //! Up and down isn't checked: the models' wells are a few centimetres over the tires while the
 //! simulation's wheels travel twelve, so a tire's height is still limited by the chassis' own
@@ -293,6 +294,31 @@ pub(super) fn check(catalogue: &Catalogue, car: &Item, placed: &[Placed], hits: 
     let axis_in = axis(crate::items::linkages(catalogue, car)[0]);
     // How far the arms' own wheel is out: the axis goes by that, wherever this one's middle is.
     let further = crate::items::wheels_out(catalogue, car);
+    for part in placed {
+        // A brake off the strut or the spring beside it (the arms are the subframe's: no solids).
+        let Some(n) = part.corner else { continue };
+        if !matches!(part.item.def(catalogue).kind, Kind::Caliper | Kind::Disc) {
+            continue;
+        }
+        let knuckle = (placed.iter())
+            .find(|of| of.corner == Some(n) && of.item.def(catalogue).kind == Kind::Knuckle);
+        for shape in knuckle.map_or(&[][..], |knuckle| &knuckle.geometry.beside) {
+            let Some(knuckle) = knuckle else { continue };
+            let beside = shape.solid.placed(&knuckle.pose);
+            for (name, solid) in part.shapes() {
+                let short = -apart(&solid, &beside);
+                if short > MEASURED {
+                    hits.push(Hit::of_a_wheel(
+                        (part.item.def, format!("{} {name}", CORNERS[n])),
+                        (knuckle.item.def, format!("{} {}", CORNERS[n], shape.name)),
+                        short,
+                        How::Into,
+                        [solid, beside.clone()],
+                    ));
+                }
+            }
+        }
+    }
     for (n, wheel) in wheels(catalogue, car, placed).into_iter().enumerate() {
         let Some(wheel) = wheel else { continue };
         let (front, side) = (n < 2, if n % 2 == 0 { -1.0 } else { 1.0 });

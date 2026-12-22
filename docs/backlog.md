@@ -526,9 +526,10 @@ Engines and parts:
   numbers, to tune by driving; the wheels' looks (`rims::RimLook`) are Claude's too.
 - A knuckle taken off takes the hub and the wheel along as one piece into the trunk
   ("Knuckles, hubs, wheels" in `src/catalogue/CLAUDE.md`).
-- A front brake goes on a rear hub (both are the chassis' `hub` interface, so the shops fit
-  either to either axle, on every car): meant or not, the user's to say; step 5.2 of
-  `docs/parts.md` gives brakes mounts of their own.
+- Brakes ("Brakes" in `src/catalogue/CLAUDE.md`): the parts' looks, boosters, pistons and
+  frictions are Claude's numbers, found so that every trim brakes as before; discs don't wear, a
+  heavier one doesn't turn harder, a pad has no grip of its own cold; no hoses, no dust shields, no
+  studs drawn on a bare hub.
 - The shops' words for a part that doesn't go there aren't grammatical for plurals and vowels
   ("mounts doesn't", "a aldine"; `fitting::Bench::fit`).
 - Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
@@ -563,8 +564,8 @@ Engines and parts:
   carburetted engines ("ECUs", "ECU logs").
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
   the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
-  low-drag wing), wider arches for every car, sport and track kits and big brakes beyond the
-  trims', stiffer bushings, sport and race clutches, the touring tire, the air horn, the
+  low-drag wing), wider arches for every car, sport and track kits, big brakes and other discs and
+  drums beyond the trims' (whole sets: caliper, disc, pads), stiffer bushings, sport and race clutches, the touring tire, the air horn, the
   close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,
   cranks, rods, turbos, manifolds, intercoolers, radiators, intake and exhaust parts).
 - Injectors: short pulses aren't linear, no wear or clogging; the dyno's injector flow

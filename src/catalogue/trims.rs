@@ -250,7 +250,9 @@ fn problem(catalogue: &Shared, car: &Item) -> Option<String> {
             .find_map(|axle| items::wheel_room(catalogue, car, axle).misfit(&build.wheels[axle]))
             .or_else(|| {
                 let bolted = items::corner_parts(catalogue, car);
-                bolted.iter().find_map(|corner| corner.misbolt(catalogue))
+                (bolted.iter()).find_map(|corner| {
+                    (corner.misbolt(catalogue)).or_else(|| corner.brake_misfit(catalogue))
+                })
             })
     };
     set.or_else(needs)

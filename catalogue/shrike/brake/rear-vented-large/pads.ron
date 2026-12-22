@@ -1,0 +1,14 @@
+BrakePads(
+    maker: "brakes-sport",
+    name: "Rear brake pads, 340 mm",
+    packed: (0.16, 0.1, 0.06),
+    mass: 0.7,
+    interfaces: ["shrike.pads.rear-vented-large"],
+    data: (
+        friction: 0.416,
+        fade: 710.0, // K
+        span: 200.0, // K
+        left: 0.45,
+        life: 650.0, // MJ
+    ),
+)
