@@ -532,8 +532,6 @@ Engines and parts:
   numbers, to tune by driving; the wheels' looks (`rims::RimLook`) are Claude's too.
 - Cars nobody drives (the showroom's, the garage park's, traffic's) are drawn at the design height
   (`scene::at_rest`), a hot trim too, which stands lower once it's driven.
-- With a limited-slip differential a driven hub without its wheel turns at idle in neutral, and the
-  other tire smokes (seen on the Vireo 2.0 with a front wheel off; no part of the suspension's step).
 - A knuckle taken off takes the hub and the wheel along as one piece into the trunk
   ("Knuckles, hubs, wheels" in `src/catalogue/CLAUDE.md`).
 - Brakes ("Brakes" in `src/catalogue/CLAUDE.md`): the parts' looks, boosters, pistons and

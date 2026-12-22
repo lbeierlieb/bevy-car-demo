@@ -180,7 +180,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   Printers: `shaft_torques_of_the_stock_cars`.
 - **Differentials** (`drivetrain::Slip`, as figures `Differential`): an axle's moves torque by the
   speed between its wheels (`coupling`) up to `limit`, and a share of the torque going through it more
-  (`bite`: plates and helical gears, which no factory car has).
+  (`bite`: plates and helical gears, which no factory car has). It's explicit in the step, so a hub without its wheel is too light for it:
+  `sim::evens_out` bounds it, and the centre coupling, where a corner is lighter than its axle's.
 - **The live axle** (`Linkage::LiveAxle`; user's decision: a real beam, not independent
   arms): `sim::step_car` gives each end the other as the substep began (`Partner`), and
   `Corner::step` adds the other end's tire, spring and damper through the beam. The leaf's

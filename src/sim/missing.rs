@@ -498,3 +498,32 @@ fn without_springs_dampers_or_brakes() {
     let lighter = whole.corners[0].unsprung_mass - bare.corners[0].unsprung_mass;
     assert!((lighter - 3.9).abs() < 1e-3, "{lighter}");
 }
+
+/// The limited slip between a bare hub and a wheel on the ground doesn't shake the light hub to and
+/// fro: standing at idle in neutral with a front wheel off, nothing turns, and nothing's pulled.
+#[test]
+fn a_limited_slip_leaves_a_bare_hub_at_rest() {
+    for trim in ["vireo.2-0", "pipit.1-6-r4"] {
+        let spec = without(trim, &["Wheel, front left"]);
+        assert_ne!(
+            spec.setup().engine.differentials[0],
+            crate::physics::drivetrain::Differential::OPEN
+        );
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(spec.setup(), &terrain, 0.0, 300.0, 0.0);
+        car.start_engine();
+        car.corners[0].omega = 0.5;
+        let mut most = [0.0f32; 4];
+        for step in 0..600 {
+            step_car(&mut car, &terrain, STEP);
+            if step >= 300 {
+                for (most, corner) in most.iter_mut().zip(&car.corners) {
+                    *most = most.max(corner.omega.abs());
+                }
+            }
+        }
+        assert!(car.drivetrain.running);
+        println!("{trim}: {most:?}");
+        assert!(most.iter().all(|omega| *omega < 0.2), "{trim}: {most:?}");
+    }
+}

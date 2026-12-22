@@ -401,6 +401,25 @@ fn shaft_torques(setup: &CarSetup, corners: &[Corner; 4], spun: [f32; 4], dt: f3
     ]
 }
 
+/// The most a differential or a centre coupling moves (N·m) from one side's wheels to the
+/// `other`'s, turning `apart` (rad/s on average), where a corner lacks parts: what has them turn
+/// alike by the end of the step. A bare hub is so light that more shakes it to and fro, step by step,
+/// and the wheel on the other side with it. Without bounds where every wheel is on: a whole wheel's
+/// too heavy for that.
+fn evens_out(setup: &CarSetup, apart: f32, one: &[usize], other: &[usize], dt: f32) -> f32 {
+    let inertia = |i: usize| setup.corners[i].wheel_inertia;
+    let whole = |&i: &usize| inertia(i) >= setup.axle(i < 2).wheel_inertia;
+    if one.iter().chain(other).all(whole) {
+        return f32::INFINITY;
+    }
+    // (Each of a side's wheels gets its share, and the side turns as they do on average.)
+    let gives = |side: &[usize]| {
+        let share = side.len() as f32;
+        side.iter().map(|&i| 1.0 / inertia(i)).sum::<f32>() / (share * share)
+    };
+    apart.abs() / dt / (gives(one) + gives(other))
+}
+
 /// Engine torque to the driven wheels through the differentials (less what traction
 /// control holds back), biased brakes (less what ABS holds back, plus traction control's
 /// on a spinning wheel), rear handbrake, and steering; the air through the radiator, as
@@ -528,6 +547,8 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
         if driving.is_some_and(|drive| drive.drives(axle)) {
             let through = torque[left] + torque[right];
             let moved = engine.differentials[axle].transfer(omega[left], omega[right], through);
+            let most = evens_out(setup, omega[left] - omega[right], &[left], &[right], dt);
+            let moved = moved.max(-most).min(most);
             torque[left] -= moved;
             torque[right] += moved;
         }
@@ -552,8 +573,9 @@ fn apply_controls(car: &mut Car, cooling: f32, dt: f32) {
         let moved =
             engine
                 .centre
-                .centre_transfer(main, other, drive.torque, c.throttle, c.handbrake)
-                / 2.0;
+                .centre_transfer(main, other, drive.torque, c.throttle, c.handbrake);
+        let most = evens_out(setup, front - rear, &[0, 1], &[2, 3], dt);
+        let moved = moved.max(-most).min(most) / 2.0;
         for (i, torque) in torque.iter_mut().enumerate() {
             *torque += if (i < 2) == main_front { -moved } else { moved };
         }
