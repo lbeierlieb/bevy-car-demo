@@ -341,6 +341,8 @@ fn show(
                 items::Does::Caliper(caliper) => crate::rims::caliper_mesh(&caliper, false),
                 _ => return nothing,
             };
+            // (Its outside to the camera, as a wheel's.)
+            let mesh = mesh.rotated_by(Quat::from_rotation_y(std::f32::consts::PI));
             let material = crate::visuals::body_material(materials);
             one(commands, mesh, meshes, MeshMaterial3d(material))
         }

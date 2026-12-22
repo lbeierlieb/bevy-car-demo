@@ -63,6 +63,17 @@ must bake maps for a few seconds later).
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
 - A car's wheels from the front corner: `PARKED=1 TRIM=9,1 TIME=day CARCAM="-3.0,1.0,3.0,0.7"`,
   130 frames.
+- Brakes behind the spokes: `PARKED=1 TIME=day WEATHER=clear TRIM=10,1
+  CARCAM="-2.4,0.5,1.35,1.25"` (the Shrike 4.0 R's red calipers), 90 frames; with the wheel off
+  `TRIM=5,1 UNSLOT="Wheel, front left"`, 240 frames. The booster and the master cylinder: a
+  bay's recipe above.
+- A brake at the car workshop: `TRIM=0,0 PLACE="-1566,-1329,150"`, taps `Enter@200;Enter@210`, 70
+  `ArrowDown`s 3 frames apart from 216 (the 2.0's front caliper in the parts list), `Enter@429`,
+  `ArrowRight@438;ArrowRight@442` (both at the front): its dialog, 460 frames; `ArrowDown@448;Enter@456`
+  fits it with its disc and pads. Refused by the rim, in red: the same with a `CATALOGUE` that has
+  `src/catalogue/testdata/parts/vireo/brake/front-big` in `vireo/brake/`, then `Enter@486`, 506 frames.
+- The brakes' balance at the alignment shop (only a car with a valve has it): `TRIM=7,0
+  PLACE="-1480,-1305,150"`, `Enter@190`, nine `ArrowDown`s 4 frames apart from 215, 290 frames.
 - The tire shop with the Vireo 2.0, a new wheel's rim, tire and figures: `TRIM=0,1
   PLACE="-2502,-1763,150" TAPS="Enter@200;ArrowDown*16@220;Enter@265;ArrowDown*3@275;Enter@290"`,
   360 frames; refused because it hits the well at full lock (205/55 R15 on all four): then
