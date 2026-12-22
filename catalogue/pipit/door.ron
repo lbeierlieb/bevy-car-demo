@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-hatch-small",
+    name: "Door",
+    packed: (1.3, 0.2, 1.1),
+    mass: 20.0,
+    interfaces: ["pipit.door"],
+    data: (
+        panel: Door,
+        slots: {Mirrors: (mount: "pipit.mirror")},
+    ),
+)

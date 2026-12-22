@@ -1,0 +1,215 @@
+// The small roadster: a light open two-seater of the late eighties, a 1.6 twin-cam set back
+// along the nose, the rear wheels driven, pop-up lamps.
+Chassis(
+    id: "linnet",
+    maker: "cars-roadster-small",
+    name: "Linnet",
+    // The shell: its length, width and height (m).
+    packed: (3.95, 1.675, 1.4),
+    // The bare shell: without the seats and the parts on it.
+    mass: 374.8, // kg
+    data: (
+        class: "Roadster",
+        about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
+                along a short nose with pop-up lamps, a short-throw five-speed, the rear
+                wheels driven, the soft top folded behind the seats; little power and
+                nothing to carry it",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 9,
+        traffic: 0.5,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.15, // m behind the front axle
+            height: 0.45, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.265, // m
+            track: (1.41, 1.43), // m
+            wheels: (
+                (rim: ("rim.alloy", "14×5.5"), tire: ("tire.street", "185/60 R14")),
+                (rim: ("rim.alloy", "14×5.5"), tire: ("tire.street", "185/60 R14")),
+            ),
+            room: (
+                (diameter: 0.62, width: 215, min_rim: 14),
+                (diameter: 0.62, width: 215, min_rim: 14),
+            ),
+            // Without the brakes.
+            hub: (10.0, 14.0), // kg a corner
+            // The rear's a little high for its load, for a touch more understeer.
+            pressure: (2.25, 2.2), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.45, 1.55), // Hz
+            damping: 0.3,
+            bars: (
+                ("linnet.anti-roll-bar.front", "19 mm"),
+                ("linnet.anti-roll-bar.rear", "11 mm"),
+            ),
+            camber: (-0.8, -1.2), // degrees
+            // A light rear-drive roadster's.
+            caster: 4.5, // degrees
+            // A rear-drive roadster's: some anti-dive, the rear's line from the hub rising
+            // for anti-squat.
+            side_angle: (4.0, 12.0), // degrees
+            side_arm: (3.5, 2.5), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend.
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a light roadster's, firm-ish. Toe-out at the front, toe-in at
+            // the rear under cornering (both steer the car out of a bend); none with the
+            // drive at the rear.
+            compliance_steer: (-0.12, 0.05), // degrees/kN
+            compliance_camber: (0.12, 0.1), // degrees/kN
+            recession: (1.5, 1.5), // mm/kN
+            recession_steer: (0.02, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.58, // radians
+            // Partial, as a light roadster's.
+            ackermann: 35.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            // Cd ~0.47 with the top down (0.38 with it up) on ~1.7 m², no downforce.
+            drag_area: 0.8, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        // Behind the seats, over the rear axle.
+        tank: (
+            litres: 45.0,
+            at: 2.05, // m behind the front axle
+            height: 0.4, // m above the ground
+        ),
+
+        // Along the nose, the engine set back behind the front axle.
+        bay: (
+            place: "front-mid, longitudinal",
+            orientation: Longitudinal,
+            length: 0.8, // m along the car
+            width: 0.9, // m across it
+            height: 0.7, // m up
+            engine_at: 0.25, // m behind the front axle
+            gearbox_at: 0.85, // m behind the front axle
+            header_room: 0.96, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Factory,
+            gearbox: "gearbox.5-speed-inline-n-pattern",
+            clutch: "clutch.stock",
+            final_drive: 4.3,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.4, 0.98, 0.33), // m behind the nose, above the ground, left of the middle
+            insulation: 0.15,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // A small boot under the lid behind the tank, and the passenger seat's place
+            // while it's out.
+            from: 2.1,
+            left: -0.6,
+            base: 0.2,
+            areas: [
+                (along: (9, 17), across: (1, 11), floor: 2, ceiling: 6),
+                (along: (0, 7), across: (7, 12), floor: 0, ceiling: 6, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "linnet.front-bumper"),
+            Bonnet: (mount: "linnet.bonnet"),
+            Fenders: (mount: "linnet.fender"),
+            Doors: (mount: "linnet.door"),
+            SideSkirts: (mount: "linnet.side-skirt"),
+            Hatch: (name: "Boot lid", mount: "linnet.hatch"),
+            RearBumper: (mount: "linnet.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "linnet.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "linnet.spring"),
+            FrontDampers: (mount: "linnet.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "linnet.hub"),
+            RearSprings: (mount: "linnet.spring"),
+            RearDampers: (mount: "linnet.damper"),
+            FrontAntiRollBar: (mount: "linnet.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "linnet.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "linnet.front-subframe"),
+            RearSubframe: (mount: "linnet.rear-subframe"),
+            Gearbox: (mount: "inline gearbox"),
+            PropShaft: (mount: "linnet.prop-shaft"),
+            // Welded in or on.
+            RearFlares: (mount: "linnet.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "linnet.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/linnet.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "linnet",
+        body: (
+            length: 3.95,
+            width: 1.675,
+            front_overhang: 0.85,
+            floor: 0.12,
+            // As its model (`tools/models/linnet.py`, sampled from its curves): a low nose
+            // over the bumper's mouth, the pop-up lids' panel, the short bonnet rising to
+            // the cowl, the doors' tops through the cockpit, the rear deck and the boot
+            // lid's ducktail, the tail panel down to the bumper.
+            deck: [
+                (0.0, 0.33), (0.008, 0.39), (0.025, 0.44), (0.05, 0.485), (0.08, 0.52),
+                (0.12, 0.55), (0.17, 0.572), (0.3, 0.6), (0.42, 0.618), (0.55, 0.636),
+                (0.75, 0.665), (1.0, 0.705), (1.25, 0.74), (1.55, 0.78), (1.62, 0.79),
+                (1.66, 0.798), (2.0, 0.81), (2.5, 0.82), (2.85, 0.83), (2.98, 0.832),
+                (3.3, 0.842), (3.6, 0.852), (3.78, 0.861), (3.84, 0.862), (3.86, 0.85),
+                (3.88, 0.81), (3.9, 0.76), (3.915, 0.7), (3.925, 0.64), (3.938, 0.58),
+                (3.945, 0.52), (3.948, 0.47), (3.95, 0.42),
+            ],
+            // The windscreen's foot and top: no roof.
+            cabin: [(1.62, 0.794), (2.02, 1.12)],
+            nose: 0.75,
+            tail: 0.85,
+            plan: [],
+            tumblehome: 0.9,
+            // The cockpit, from behind the windscreen's foot to behind the seats.
+            openings: [(1.66, 2.85, 0.6)],
+            bumpers: (0.25, 0.22),
+            bumper_top: 0.55,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

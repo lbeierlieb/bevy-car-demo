@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 
-# The chassis (`catalogue/chassis.rs`, `aldine()`), kept as they are.
+# The chassis (`catalogue/aldine/chassis.ron`), kept as they are.
 LENGTH = 4.80
 HALF = 1.82 / 2
 FRONT_OVERHANG = 0.95

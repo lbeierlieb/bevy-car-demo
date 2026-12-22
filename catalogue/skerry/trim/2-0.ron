@@ -1,0 +1,57 @@
+// Slicks' size on the race compound, its own brakes, a limited slip in the transaxle.
+Trim(
+    id: "skerry.2-0",
+    chassis: "skerry",
+    name: "2.0",
+    shown: 1,
+    base: true,
+    stock: true,
+    year: 1991,
+    price: 0, // cents
+    paint: "primer-grey",
+    engine: "K20R",
+    parts: {
+        // The body and seats.
+        FrontBumper: "skerry.front-bumper",
+        FrontLip: "skerry.front-lip",
+        Bonnet: "skerry.bonnet",
+        Mirrors: "skerry.mirror",
+        RearSpoiler: "skerry.rear-spoiler",
+        Diffuser: "skerry.diffuser",
+        DriverSeat: "seat.stock",
+        // The corners: a part for both sides, a size where it has several.
+        FrontRims: ("rim.alloy", "13×8.5"),
+        FrontTires: ("tire.race", "235/40 R13"),
+        RearRims: ("rim.alloy", "13×10.5"),
+        RearTires: ("tire.race", "295/45 R13"),
+        FrontBrakes: "skerry.brake.front-vented",
+        RearBrakes: "skerry.brake.rear-vented",
+        Knuckles: "knuckle.standard",
+        FrontSprings: "skerry.spring.stock",
+        RearSprings: "skerry.spring.stock",
+        FrontDampers: "skerry.damper.stock",
+        RearDampers: "skerry.damper.stock",
+        FrontAntiRollBar: ("skerry.anti-roll-bar.front", "18 mm"),
+        RearAntiRollBar: ("skerry.anti-roll-bar.rear", "14 mm"),
+        // The subframes and the drive.
+        FrontSubframe: "skerry.front-subframe",
+        EngineMounts: "skerry.engine-mounts.k-series",
+        RearSubframe: "skerry.rear-subframe",
+        Clutch: "clutch.stock",
+        Gearbox: "gearbox.k-6-speed-sequential-transaxle",
+        FinalDrive: "final-drive",
+        Differential: "differential.limited-slip",
+        RearDriveShafts: "skerry.rear-drive-shafts",
+        // The engine's parts that stay with the car.
+        ExhaustPipe: "exhaust-pipe.stock",
+        Catalyst: "catalyst.stock",
+        Silencer: "silencer.stock",
+        Radiator: "radiator.medium",
+        Intercooler: "intercooler.none",
+        DiverterValve: "diverter-valve.none",
+        Ecu: "ecu.k20r",
+        // The cabin and the horn.
+        InstrumentCluster: "cluster.standard.240-10000-8600",
+    },
+    settings: (final_drive: 3.6),
+)

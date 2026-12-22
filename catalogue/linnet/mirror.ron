@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-roadster-small",
+    name: "Mirror",
+    packed: (0.25, 0.15, 0.15),
+    mass: 1.0,
+    interfaces: ["linnet.mirror"],
+    data: (panel: Mirror),
+)

@@ -2,8 +2,17 @@
 [
     (name: "skerry.anti-roll-bar.front", is: Pattern),
     (name: "skerry.anti-roll-bar.rear", is: Pattern),
+    (name: "skerry.bonnet", is: Pattern),
     (name: "skerry.damper", is: Pattern),
+    (name: "skerry.diffuser", is: Pattern),
+    (name: "skerry.engine-mounts", is: Pattern),
+    (name: "skerry.front-bumper", is: Pattern),
+    (name: "skerry.front-lip", is: Pattern),
+    (name: "skerry.front-subframe", is: Pattern),
     (name: "skerry.hub", is: Pattern),
+    (name: "skerry.mirror", is: Pattern),
     (name: "skerry.rear-drive-shafts", is: Pattern),
+    (name: "skerry.rear-spoiler", is: Pattern),
+    (name: "skerry.rear-subframe", is: Pattern),
     (name: "skerry.spring", is: Pattern),
 ]

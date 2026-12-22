@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-roadster-v10",
+    name: "Light sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 3.4,
+    interfaces: ["merrow.sound-deadening"],
+    data: (share: 0.4),
+)

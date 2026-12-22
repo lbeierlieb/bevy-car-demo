@@ -54,7 +54,7 @@ from mathutils import Vector  # noqa: E402
 # meet at more than this (degrees) or two tones meet.
 SMOOTH = car.SMOOTH_ANGLE
 
-# The chassis (`catalogue/chassis.rs`, `vireo()`): the factory's wheels.
+# The chassis (`catalogue/vireo/chassis.ron`): the factory's wheels.
 LENGTH = 4.07
 HALF = 1.695 / 2
 FRONT_OVERHANG = 0.85
@@ -684,7 +684,7 @@ def decals(pieces):
     on(door, [(hx, SH - 0.55), (hx + 0.13, SH - 0.55), (hx + 0.13, SH - 0.15), (hx, SH - 0.15)], "Dark", 0.004, (0.3, 1.0))
 
 
-# The driver's eye (the chassis' `eye`, `catalogue/chassis.rs`): x, a, z; the driver sits
+# The driver's eye (the chassis' `eye`, `catalogue/vireo/chassis.ron`): x, a, z; the driver sits
 # on the left. The mirrors are aimed for it (see "Mirrors" in CLAUDE.md).
 EYE = Vector((2.25, -0.36, 1.08))
 # The door mirrors: the glass's half width and height, and how much wider each (left,

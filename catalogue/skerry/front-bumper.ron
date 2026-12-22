@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-formula",
+    name: "Nose",
+    packed: (1.0, 0.4, 0.35),
+    mass: 6.0,
+    interfaces: ["skerry.front-bumper"],
+    data: (
+        panel: FrontBumper,
+        slots: {FrontLip: (name: "Front wing", mount: "skerry.front-lip")},
+    ),
+)

@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-hatch-small",
+    name: "Fender",
+    packed: (1.0, 0.3, 0.7),
+    mass: 4.0,
+    interfaces: ["pipit.fender"],
+    data: (panel: Fender),
+)

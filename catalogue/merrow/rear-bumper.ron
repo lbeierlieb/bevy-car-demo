@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-roadster-v10",
+    name: "Rear bumper",
+    packed: (1.7, 0.4, 0.4),
+    mass: 6.0,
+    interfaces: ["merrow.rear-bumper"],
+    data: (
+        panel: RearBumper,
+        slots: {Diffuser: (mount: "merrow.diffuser")},
+    ),
+)

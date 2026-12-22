@@ -8,9 +8,10 @@
 //!   that design.
 //! - `suspension-kits/*.ron`: what the springs and dampers of a kit do (`super::Suspension`),
 //!   whatever car they're made for.
-//! - Every other `.ron` file, in whatever folders: a product (`Part`), its id its path
-//!   (`tire/street.ron` is `tire.street`) unless it states another. Files of other types are
-//!   left alone (models beside their parts, notes).
+//! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
+//! - Every other `.ron` file, in whatever folders: a product (`Part`), or a stock car
+//!   (`Trim`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
+//!   another. Files of other types are left alone (models beside their parts, notes).
 //!
 //! The files are read in the order of their paths, so a catalogue is the same on every
 //! machine; no order means anything. An error names the file and what's wrong with it.
@@ -29,6 +30,11 @@ use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
 
+pub use cars::{
+    Chassis, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe, Slots,
+    SoundDeadening, Trim, Wheel,
+};
+
 /// A file of the catalogue: its path in the folder (with `/` between folders), and its text.
 #[derive(Clone, Debug)]
 pub struct File {
@@ -41,6 +47,7 @@ const MAKERS: &str = "makers/";
 const INTERFACES: &str = "interfaces/";
 const DIALS: &str = "dials/";
 const KITS: &str = "suspension-kits/";
+const PAINTS: &str = "paints/";
 
 /// The `.ron` files in `dir` and its folders, in the order of their paths.
 #[cfg(not(target_arch = "wasm32"))]
@@ -102,9 +109,12 @@ pub enum Meets {
 /// envelope all kinds share (`Part`), and `Contents` has a list for each.
 macro_rules! kinds {
     ($($kind:ident => $list:ident,)*) => {
+        // (A chassis is large; there's one of these at a time, taken apart at once.)
+        #[allow(clippy::large_enum_variant)]
         #[derive(Deserialize)]
         enum Part {
             $($kind(Product<$kind>),)*
+            Trim(Trim),
         }
 
         /// What the files say, checked as far as they can be on their own: every name of a
@@ -118,6 +128,9 @@ macro_rules! kinds {
             /// The clusters' looks, by the files' names.
             pub dials: BTreeMap<String, Dials>,
             pub kits: Vec<Suspension>,
+            /// The paint shops' first, else in the order they're listed in.
+            pub paints: Vec<Paint>,
+            pub trims: Vec<Trim>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -131,17 +144,27 @@ macro_rules! kinds {
                         self.$list.push(product);
                         Ok(id)
                     })*
+                    Part::Trim(trim) => {
+                        let id = known.own_id(file, &trim.id)?;
+                        self.trims.push(Trim {
+                            file: file.path.clone(),
+                            id: id.clone(),
+                            ..trim
+                        });
+                        Ok(id)
+                    }
                 }
             }
 
-            /// Every product's id and file.
+            /// Every product's and trim's id and file.
             pub fn ids(&self) -> Vec<(&str, &str)> {
                 let mut ids = Vec::new();
                 $(ids.extend((self.$list.iter()).map(|p| (p.id.as_str(), p.file.as_str())));)*
+                ids.extend((self.trims.iter()).map(|trim| (trim.id.as_str(), trim.file.as_str())));
                 ids
             }
 
-            /// The file of the product `id` (its id, if there's none).
+            /// The file of the product or trim `id` (its id, if there's none).
             pub fn file<'a>(&'a self, id: &'a str) -> &'a str {
                 (self.ids().into_iter())
                     .find(|(product, _)| *product == id)
@@ -172,6 +195,13 @@ kinds! {
     Clutch => clutches,
     DriveShafts => drive_shafts,
     PropShaft => prop_shafts,
+    Chassis => chassis,
+    Panel => panels,
+    Flares => flares,
+    SoundDeadening => deadenings,
+    FrontSubframe => front_subframes,
+    RearSubframe => rear_subframes,
+    FloorTunnel => tunnels,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -382,6 +412,9 @@ macro_rules! one_form {
         }
     };
 }
+
+// (After the macro, which it uses.)
+mod cars;
 
 /// `Some(why)` unless `fine`.
 fn unless(fine: bool, why: &str) -> Option<String> {
@@ -724,10 +757,21 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                 id: id_of(name).map_err(at)?,
                 ..ron_of(file)?
             });
+        } else if file.path.starts_with(PAINTS) {
+            for paint in ron_of::<Vec<Paint>>(file)? {
+                if !fine_id(&paint.id) {
+                    return Err(at(format!("{:?} is no id ({ID})", paint.id)));
+                }
+                if contents.paints.iter().any(|other| other.id == paint.id) {
+                    return Err(at(format!("the paint {} is there twice", paint.id)));
+                }
+                contents.paints.push(paint);
+            }
         } else {
             parts.push((file, ron_of::<Part>(file)?));
         }
     }
+    contents.paints.sort_by_key(|paint| !paint.shop);
     contents.start = start.ok_or_else(|| format!("no {ROOT}"))?;
     let known = Known {
         makers: contents.makers.clone(),
@@ -763,16 +807,22 @@ struct Known {
 }
 
 impl Known {
+    /// The id of what's in `file`: the `stated` one, else its path's.
+    fn own_id(&self, file: &File, stated: &str) -> Result<String, String> {
+        let id = match stated {
+            "" => id_of(&file.path),
+            _ if fine_id(stated) => Ok(stated.into()),
+            _ => Err(format!("{stated:?} is no id ({ID})")),
+        };
+        id.map_err(|why| format!("{}: {why}", file.path))
+    }
+
     /// `product` from `file`, its id and its variants' names settled, if it's sound.
     fn product<K: Sort>(&self, file: &File, product: Product<K>) -> Result<Product<K>, String> {
         let at = |why: String| format!("{}: {why}", file.path);
         let mut product = product;
         product.file = file.path.clone();
-        if product.id.is_empty() {
-            product.id = id_of(&file.path).map_err(at)?;
-        } else if !fine_id(&product.id) {
-            return Err(at(format!("{:?} is no id ({ID})", product.id)));
-        }
+        product.id = self.own_id(file, &product.id)?;
         if !self.makers.iter().any(|maker| maker.id == product.maker) {
             return Err(at(format!("there's no maker {:?}", product.maker)));
         }

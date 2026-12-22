@@ -1,0 +1,228 @@
+// The hot hatch.
+Chassis(
+    id: "vireo",
+    maker: "cars-everyday",
+    name: "Vireo",
+    // The shell: its length, width and height (m).
+    packed: (4.07, 1.695, 1.4),
+    // The bare shell, without the parts on it and the seats (50 kg with them, placed by
+    // the eyes, the car's centre where it was). To the bit
+    // (`factory_bodies_weigh_what_the_shells_did`).
+    mass: 551.69995, // kg
+    data: (
+        class: "Hatchback",
+        about: "A light three-door hatch from the early nineties: low nose, long glass, a
+                chopped tail, front-wheel drive and eager fours; the 2.0 and the
+                high-revving 1.6R come with alloys, bigger brakes and a limited-slip
+                differential",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 1,
+        traffic: 3.0,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.2503, // m behind the front axle
+            height: 0.5, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.57, // m
+            track: (1.475, 1.465), // m
+            // The 1.6's wheels; the 2.0 and 1.6R have their own.
+            wheels: (
+                (rim: ("rim.steel", "14×5.5"), tire: ("tire.street", "185/60 R14")),
+                (rim: ("rim.steel", "14×5.5"), tire: ("tire.street", "185/60 R14")),
+            ),
+            room: (
+                (diameter: 0.62, width: 215, min_rim: 13),
+                (diameter: 0.62, width: 215, min_rim: 13),
+            ),
+            // Without the brakes.
+            hub: (5.0, 6.0), // kg a corner
+            pressure: (2.45, 2.1), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.5, 1.7), // Hz
+            damping: 0.32,
+            bars: (
+                ("vireo.anti-roll-bar.front", "20 mm"),
+                ("vireo.anti-roll-bar.rear", "16 mm"),
+            ),
+            camber: (-1.0, -1.0), // degrees
+            // A front-drive car's.
+            caster: 3.5, // degrees
+            // A front-drive car's: the front's centre far back, so its line from the hub
+            // still rises (anti-lift pulling away); some anti-lift at the rear braking.
+            side_angle: (4.0, 8.0), // degrees
+            side_arm: (7.0, 3.0), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend.
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a hatch's. Toe-out at the front, toe-in at the rear under
+            // cornering (both steer the car out of a bend); toe-in braking at both ends.
+            compliance_steer: (-0.15, 0.05), // degrees/kN
+            compliance_camber: (0.15, 0.1), // degrees/kN
+            recession: (2.0, 2.0), // mm/kN
+            recession_steer: (0.03, 0.03), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.55, // radians
+            // A little under half, as a light hatch's.
+            ackermann: 45.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            drag_area: 0.62, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 45.0,
+            at: 2.15, // m behind the front axle
+            height: 0.3, // m above the ground
+        ),
+
+        bay: (
+            place: "front, transverse",
+            orientation: Transverse,
+            length: 0.74, // m along the car
+            width: 1.0, // m across it
+            // Tall enough for a K-series four too (0.68 m), the classic swap.
+            height: 0.68, // m up
+            engine_at: -0.12, // m behind the front axle
+            gearbox_at: -0.12, // m behind the front axle
+            header_room: 1.15, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Never,
+            gearbox: "gearbox.5-speed-transverse",
+            clutch: "clutch.stock",
+            final_drive: 4.25,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.25, 1.08, 0.36), // m behind the nose, above the ground, left of the middle
+            insulation: 0.4,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // From the passenger's footwell to the hatch: the trunk under its cover, 0.7 m
+            // deep; the rear bench's place and the passenger seat's while they're out.
+            from: 1.75,
+            left: -0.6,
+            base: 0.2,
+            areas: [
+                (along: (15, 22), across: (0, 12), floor: 3, ceiling: 7),
+                (along: (8, 15), across: (0, 12), floor: 1, ceiling: 9, seat: RearBench),
+                (along: (0, 8), across: (7, 12), floor: 0, ceiling: 9, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "vireo.front-bumper"),
+            Bonnet: (mount: "vireo.bonnet"),
+            Fenders: (mount: "vireo.fender"),
+            Doors: (mount: "vireo.door"),
+            SideSkirts: (mount: "vireo.side-skirt"),
+            Hatch: (mount: "vireo.hatch"),
+            RearBumper: (mount: "vireo.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "vireo.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "vireo.spring"),
+            FrontDampers: (mount: "vireo.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "vireo.hub"),
+            RearSprings: (mount: "vireo.spring"),
+            RearDampers: (mount: "vireo.damper"),
+            FrontAntiRollBar: (mount: "vireo.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "vireo.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "vireo.front-subframe"),
+            RearSubframe: (mount: "vireo.rear-subframe"),
+            FrontDriveShafts: (mount: "vireo.drive-shafts"),
+            // Welded in or on.
+            RearFlares: (mount: "vireo.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "vireo.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/vireo.py`), and its outlines: lengths
+        // in m, points from the nose and above the ground.
+        model: "vireo",
+        body: (
+            length: 4.07,
+            width: 1.695,
+            front_overhang: 0.85,
+            floor: 0.14,
+            // As its model (`tools/models/vireo.py`): an upright bumper under slim lamps,
+            // the bonnet rising in a long curve to the cowl, then the belt along the
+            // greenhouse, low at the doors and rising over the rear arch; the tail panel
+            // falls nearly upright from the rear glass's foot to the bumper.
+            deck: [
+                (0.0, 0.43), (0.001, 0.497), (0.004, 0.503), (0.035, 0.513), (0.075, 0.548),
+                (0.115, 0.58), (0.15, 0.612), (0.2, 0.648), (0.3, 0.692), (0.45, 0.74),
+                (0.6, 0.777), (0.8, 0.818), (1.0, 0.852), (1.12, 0.868), (1.3, 0.85),
+                (1.5, 0.832), (2.0, 0.845), (2.4, 0.86), (2.6, 0.868), (3.0, 0.903),
+                (3.3, 0.935), (3.45, 0.95), (3.71, 0.945), (3.86, 0.93), (3.991, 0.905),
+                (3.995, 0.85), (3.998, 0.7), (4.0, 0.586), (4.066, 0.566), (4.069, 0.558),
+                (4.07, 0.48),
+            ],
+            // A long, fast windscreen (its foot in the middle, ahead of the corners), a
+            // roof highest over the doors and falling a little to the rear, then the steep
+            // rear glass in the hatch, down to the tail panel.
+            cabin: [
+                (1.12, 0.868), (1.2, 0.91), (1.3, 0.967), (1.4, 1.024), (1.5, 1.08),
+                (1.6, 1.133), (1.7, 1.185), (1.8, 1.232), (1.88, 1.268), (1.95, 1.292),
+                (2.0, 1.305), (2.1, 1.322), (2.2, 1.333), (2.3, 1.34), (2.5, 1.345),
+                (2.7, 1.3445), (3.0, 1.338), (3.3, 1.317), (3.5, 1.297), (3.6, 1.283),
+                (3.66, 1.268), (3.71, 1.243), (3.76, 1.195), (3.8, 1.152), (3.85, 1.102),
+                (3.9, 1.05), (3.94, 1.005), (3.975, 0.95), (3.991, 0.905),
+            ],
+            nose: 0.8,
+            tail: 0.9,
+            // The model's half-width under the deck: a nose round in plan, straight sides,
+            // the tail drawn in.
+            plan: [
+                (0.0, 0.55), (0.1, 0.66), (0.2, 0.736), (0.3, 0.789), (0.407, 0.823),
+                (0.5, 0.839), (0.62, 0.846), (0.814, 0.848), (3.5, 0.848), (3.663, 0.844),
+                (3.8, 0.823), (3.9, 0.785), (3.97, 0.728), (4.07, 0.62),
+            ],
+            tumblehome: 0.87,
+            openings: [],
+            // Bumpers wrapping round the ends, their tops along the side's crease.
+            bumpers: (0.3, 0.3),
+            bumper_top: 0.53,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

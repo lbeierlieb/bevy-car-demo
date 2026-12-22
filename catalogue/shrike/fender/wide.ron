@@ -1,0 +1,13 @@
+// The wide trims': with the rear flares, room for the tires their wide-track subframes move
+// out.
+Panel(
+    maker: "cars-rear-engined",
+    name: "Widebody fender",
+    packed: (1.1, 0.4, 0.75),
+    mass: 5.0,
+    interfaces: ["shrike.fender"],
+    data: (
+        panel: Fender,
+        arch: 80,
+    ),
+)

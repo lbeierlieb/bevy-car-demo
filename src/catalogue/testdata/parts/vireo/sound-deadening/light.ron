@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-everyday",
+    name: "Light sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 8.4,
+    interfaces: ["vireo.sound-deadening"],
+    data: (share: 0.4),
+)

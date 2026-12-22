@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-everyday",
+    name: "Mirror",
+    packed: (0.25, 0.15, 0.15),
+    mass: 1.0,
+    interfaces: ["aldine.mirror"],
+    data: (panel: Mirror),
+)

@@ -23,6 +23,7 @@ use crate::wheels::{Rim, TireSize, Wheel};
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
 /// simulated).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Panel {
     FrontBumper,
     FrontLip,
@@ -817,6 +818,10 @@ pub struct Trim {
     pub base: bool,
     /// Its chassis' stock car with its engine (`trim_of`).
     pub stock: bool,
+    /// The year it's from, and what it cost new (cents; 0: not said yet, as every part's
+    /// price).
+    pub year: u16,
+    pub price: u32,
     pub car: Item,
 }
 
@@ -2475,9 +2480,9 @@ pub fn spring_knobs(low: f32, high: f32, default: f32) -> Vec<Knob> {
     vec![knob("Ride height", low, high, default)]
 }
 
-/// A wing's knob: its angle of attack (degrees).
-pub fn wing_knobs() -> Vec<Knob> {
-    vec![knob("Wing angle", 0.0, 16.0, 6.0)]
+/// A wing's knob: its angle of attack (degrees), within `low`..`high`, from `default`.
+pub fn wing_knobs(low: f32, high: f32, default: f32) -> Vec<Knob> {
+    vec![knob("Wing angle", low, high, default)]
 }
 
 /// A damper's knobs: its camber (degrees; its range is the kit's) and toe; an

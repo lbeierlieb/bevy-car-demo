@@ -46,8 +46,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   runs Blender headless (from nixpkgs; the first run fetches it) and writes
   `src/catalogue/models/<car>.model`, committed with the script. The build is
   deterministic. A new model needs a line in `catalogue/models.rs`'s `MODELS` and
-  `models::fingerprint("<car>")` as the chassis' `Body::model`
-  (`catalogue/chassis.rs`). A rebuilt model has a new fingerprint, so players fetch it
+  the chassis' file naming it (`model: "<car>"`). A rebuilt model has a new fingerprint, so players fetch it
   again by themselves.
 - **Renders** (`car.render`): Cycles on the CPU only (Workbench and EEVEE need OpenGL,
   which the sandbox hasn't got); orthographic views, more in `car.EXTRA_VIEWS`, `scale`

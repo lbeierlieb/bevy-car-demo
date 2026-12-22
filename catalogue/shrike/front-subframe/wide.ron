@@ -1,0 +1,13 @@
+// The wide trims', 2 cm wider; braced, heavier than the plain one.
+FrontSubframe(
+    maker: "cars-rear-engined",
+    name: "Wide-track front subframe",
+    packed: (1.2, 0.9, 0.3),
+    mass: 34.0,
+    interfaces: ["shrike.front-subframe"],
+    data: (
+        linkage: Strut,
+        wider: 0.02,
+        slots: {EngineMounts: (mount: "shrike.engine-mounts")},
+    ),
+)

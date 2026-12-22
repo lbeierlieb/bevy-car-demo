@@ -138,7 +138,7 @@ fields!(Suspension {
     adjustable,
     bumper,
 });
-fields!(Paint { name as LongText, color, shop });
+fields!(Paint { id as LongText, name as LongText, color, shop });
 fields!(Compound {
     grip,
     peak_angle,
@@ -714,7 +714,7 @@ fields!(PartDef {
     knobs,
     slots,
 });
-fields!(Trim { id as LongText, name as LongText, base, stock, car });
+fields!(Trim { id as LongText, name as LongText, base, stock, year, price, car });
 fields!(Assembly { id as LongText, name as LongText, item });
 
 /// How deep a tree of items goes at most (a car, its engine, its long block, a part).

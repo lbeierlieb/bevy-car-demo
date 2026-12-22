@@ -50,6 +50,11 @@ const ROOF_SLOPE: f32 = 0.2;
 const CABIN_WIDTH: f32 = 0.85;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Body {
     pub length: f32,
     pub width: f32,
@@ -86,6 +91,7 @@ pub struct Body {
     pub open_wheels: bool,
     /// The fingerprint of the model it's drawn as (`model.rs`, built around the factory's
     /// wheels; the server sends it); until the game has it (or 0), nothing is drawn.
+    #[cfg_attr(any(test, server), serde(skip))]
     pub model: u64,
 }
 

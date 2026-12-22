@@ -1,0 +1,11 @@
+FrontSubframe(
+    maker: "cars-everyday",
+    name: "Front subframe",
+    packed: (1.2, 0.9, 0.3),
+    mass: 22.0,
+    interfaces: ["aldine.front-subframe"],
+    data: (
+        linkage: Wishbone,
+        slots: {EngineMounts: (mount: "aldine.engine-mounts")},
+    ),
+)

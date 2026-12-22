@@ -24,7 +24,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   compliance, wilder kinematics) must stay inside it, or grow it. See "Roads" in
   `src/editor/CLAUDE.md`.
 - **Catalogues**: the server's `catalogue::Catalogue` (see "Server catalogue"); the
-  repo's is `catalogue/` and `src/catalogue/` (`chassis.rs`, `engines.rs`, `parts.rs`).
+  repo's is `catalogue/` and `src/catalogue/` (its files, `engines.rs`, `parts.rs`).
   A tire's rubber is in its file (`catalogue/tire/`; in tests `tire::rubber`).
 - **Tests**: `CarSetup`'s, `EngineSetup`'s and `EngineBuild`'s `Default` impls are
   test-only. `EngineHardware::default` is the W20, a test engine everything is scaled

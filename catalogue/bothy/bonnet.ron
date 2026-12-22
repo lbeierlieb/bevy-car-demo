@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-everyday",
+    name: "Bonnet",
+    packed: (1.2, 1.4, 0.1),
+    mass: 12.0,
+    interfaces: ["bothy.bonnet"],
+    data: (panel: Bonnet),
+)

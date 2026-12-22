@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-hatch-small",
+    name: "Sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 24.2,
+    interfaces: ["pipit.sound-deadening"],
+    data: (share: 1.0),
+)

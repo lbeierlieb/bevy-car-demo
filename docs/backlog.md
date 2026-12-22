@@ -149,7 +149,7 @@ settled with the user.
   parts' weights set it apart, as the Harlow's trims); its rear linkages (trailing
   arms, wishbones under the wide subframe), the wide subframes' and its gearboxes'
   figures, its traffic share and the dealers selling it are Claude's picks; its model
-  waits for the user's review (`pipit` in `catalogue/chassis.rs`,
+  waits for the user's review (`catalogue/pipit/chassis.ron`,
   `tools/models/pipit.py`).
 - The Shrike: the targets it was built to (3.6 about 260 kW and 390 N·m, the R about
   385 kW at 8500 and 465 N·m, the TT about 470 kW and 800 N·m), the 8- and 7-speed
@@ -162,10 +162,9 @@ settled with the user.
   `sim/spins.rs`, not tuned by driving. Left there: the 3.6 still spins on a full stick
   turning in off the gas at 120 km/h and slides braking in a bend at 150 km/h; the R on
   keys cooks its rear tires holding 250 km/h on the motorway and then spins (`roads`).
-- Wide-track subframes are made only for the Pipit and the Shrike (`Car::wide`) ("Parts with
-  physics").
-- The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
-  `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
+- Wide-track subframes are made only for the Pipit and the Shrike ("Parts with physics").
+- The Corwin's name and the F-series V8's are Claude's placeholders (`catalogue/corwin/chassis.ron`,
+  the F47 in `catalogue/engines.rs`).
 - Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
   soft ones well under) and switched on ("Smooth shading" in `tools/models/CLAUDE.md`).
 - Car models: only the Corwin's skin is welded; the others' insides crack along bent
@@ -623,7 +622,7 @@ Cars and handling:
   it's the test bot's launch. No performance-pack variants, active exhaust or line lock;
   its suspension stands in for the real one's ("The cars and engines", Harlow).
 - The Corwin: quicker to 100 km/h than its period targets; other bodies, the six, a
-  big-block trim, period options (`corwin` in `catalogue/chassis.rs`).
+  big-block trim, period options (`catalogue/corwin/chassis.ron`).
 - The Linnet: pop-up lamps drawn closed (user's decision for now); working ones, a 1.8
   trim, a limited-slip trim, a hard top, the top up ("The cars and engines", Linnet).
 - The Skerry: no hint that its grip grows with speed, a road car's gauges, no circuit to
@@ -823,7 +822,7 @@ On real hardware, by ear, by eye:
   magnitudes, but a big change in feel).
 - To tune by driving: the suspension kits' numbers (dampers' valving and clicks, the bump
   rubbers' lengths, `BUMPER_SOLID`), each chassis' Ackermann and the plates' camber and
-  caster (`catalogue/chassis.rs`, "Cars").
+  caster (the cars' `chassis.ron`, "Cars").
 - Suspension, not done: bump steer is linear (no curve); the semi-trailing arm and the
   live axle keep their own side view and toe; the arms' mass isn't in the corner's
   inertia; springs are linear on every kit (no progressive ones) ("Cars").

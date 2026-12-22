@@ -8,8 +8,8 @@ Reference in `src/catalogue/NOTES-reference.md`, read on demand: the ignored pri
 and measuring tests; the server binary's account options; and what to know before
 changing trading, accounts and saving, the drawing of the body and what's under it, or
 the superchargers. The cars' and engines' data is in the files (`catalogue/`, "The
-catalogue's files") and, until it moves there, the code (`catalogue/chassis.rs`,
-`engines.rs`, `parts.rs`, `items.rs`), not the notes'.
+catalogue's files") and, until it moves there, the code (`catalogue/engines.rs`,
+`parts.rs`, `items.rs`), not the notes'.
 
 ## Server catalogue
 
@@ -62,10 +62,15 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
 - **`suspension-kits/*.ron`** (`catalogue::Suspension`) are what the springs and dampers
   of a kit do on any chassis, no products either: a spring's or damper's file names its
   kit, and a spring's how far its perch goes. A chassis says the kit its own figures are
-  for (`Chassis::suspension`), a trim the one it's on (`TrimSpec::suspension`); tests find
+  for (`Chassis::suspension`), a trim's springs and dampers are of the one it's on; tests find
   one with `catalogue::kit`.
 - **What's made for a chassis** is in a folder of its name (`vireo/brake/rear-drum.ron`)
-  and goes on the chassis' own mounts, declared in `interfaces/vireo.ron`.
+  and goes on the chassis' own mounts, declared in `interfaces/vireo.ron`. The chassis
+  (`vireo/chassis.ron`, stating its id `vireo`) and its trims (`vireo/trim/1-6.ron`, stating
+  `vireo.1-6`) are there too: see "A car's files".
+- **`paints/*.ron`**: colours by their ids, a trim's by its id. The shops' are offered in
+  the order they're listed in; the shops' come first in `Catalogue::paints`. Saved cars have
+  the id (or, from before, the name).
 - **A product** is its kind around one envelope (`files::Product`), the same for every
   kind: `Tire(maker, name, packed, mass, price, interfaces, geometry, data, variants)`.
   `data` is the kind's own block, a variant's `size` the kind's own type (`files::Sort`:
@@ -95,15 +100,40 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
 - **Files are read in the order of their paths, which means nothing**
   (`the_files_order_means_nothing`): a test finds a tire's compound by name
   (`catalogue::tire`, `physics::tire::rubber`), never by a number.
+- **A car's files** (`files/cars.rs`; made by `catalogue/chassis.rs` and `trims.rs`):
+  - **Places have roles** (`roles::Role`: `FrontBrakes`, `Hatch`), the only names the files
+    use for them. A role is both sides of a car at once (a factory car has the same on
+    either), and knows its kind, what its slots are called, whether they need a part and who
+    fits them; a file overrides the name (not a pair's) and `required`. A `slots` list says
+    which places a shell, a panel or a subframe has and the interface each offers (checked to
+    be declared). Slots come in one order whatever the file's (`roles::on_shell`: the corners
+    are counted, `items::corner_parts`).
+  - **A chassis** states its figures in groups, the kit, gearbox, clutch and bars they're
+    for, and its body model by name (`models.rs`: compiled in; an unknown one is refused with
+    the names there are). Its factory engines and its paint aren't in it: they follow from
+    its trims (`chassis::factory`), the base trim's first.
+  - **A trim** lists a part for each place but the engine's own insides and bolt-ons, which
+    come with the engine (named by its code): `"vireo.bonnet"`, or with its size
+    `("rim.steel", "14×5.5")` (an x does too). A place that needs a part and isn't listed, a
+    part that's listed and has no place, one that doesn't go there, an engine too big for the
+    bay, wheels the arches have no room for, a car that can't run or drive: each refuses the
+    catalogue with the trim's file and why (`trims::built`, `trims::problem`).
+  - `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
+    but nothing shows or uses them yet.
+  - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's.
+    A rear subframe has a mount for a differential iff it has a place for one.
+  - Later fields (keep-out spaces, hangers, openings) go into a chassis' `data` as groups
+    with `#[serde(default)]`, where a slot sits into `files::Place`.
+- **Still made in the code**: engine mounts, for every family that fits a bay
+  (`items::engine_mounts`: which exist follows from the engines' sizes and names, so they
+  move with the engines; the subframe's interface for them is declared), the engines and
+  their parts, the ECUs, and the `wheel` that holds a rim and a tire.
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire
   no factory car has fails `every_part_is_the_factorys` until tuning parts come back. **To
   move a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`, what
   makes its `PartDef`s in `catalogue/items.rs` (from `made`), `items::Size` where it has
-  sizes, and what a trim has of it in `items::fitted`, so a catalogue without it is
-  refused by name before the cars are put together. Every tire needs a rim that's made
+  sizes. The trims name it by its id already. Every tire needs a rim that's made
   (`every_tire_has_a_rim`).
-- **Tests name the car they mean** (`CarSetup::named("vireo.1-6")`, `catalogue::car`,
-  `catalogue::trim`), never its place in a list.
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
   `testdata/parts` (the touring tire, big brakes, clutches, a gearbox) and has tires and
   rims in every size and every kit's springs and dampers for every road car. The web's one
@@ -188,7 +218,7 @@ The game is about tuning every aspect of a car.
   Taking a part off takes what's on it. Mounts are made in `catalogue/items.rs`.
 - **Engines sit on subframes** (user's decision): every shell has a required front
   subframe with a slot for engine mounts. Mounts are made for every family that fits
-  the shell's bay (`front_defs`; named by `mounts_name`, by family where families share
+  the shell's bay (`items::engine_mounts`; named by `mounts_name`, by family where families share
   a bellhousing pattern) and carry an engine of their family. A swap to another family is new mounts with the engine on them.
 - **The engine is the long block** (`Kind::LongBlock`, on the mounts). Its insides
   (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS`) are engine shop work. A **transverse
@@ -254,7 +284,7 @@ The game is about tuning every aspect of a car.
 
 ### The Merrow
 
-The open V10 roadster (`merrow` in `catalogue/chassis.rs`). Its power slides are caught
+The open V10 roadster (`catalogue/merrow/chassis.ron`). Its power slides are caught
 only **with traction control**; without, the test bot spins it
 (`a_power_slide_can_be_caught`; see "Handling").
 
@@ -475,7 +505,7 @@ manifolds on it are workshops'.
 
 `Kind::Gadget`, `Does::Nothing`: things the game shows but the simulation doesn't know.
 Only their masses count, and no factory car has one, so they aren't in the fixtures'
-fingerprint. Every chassis has optional slots for them (`gadget_slots`).
+fingerprint. Every chassis has optional slots for them (every chassis' file).
 `items::Gadgets::of` says what a car has; the HUD (`hud::instruments`) shows each gauge
 only when fitted, and the λ gauge, knock light and EGT gauge also need the wideband
 sensor, the knock sensor and the EGT probe (without the probe the EGT gauge reads a
@@ -498,15 +528,15 @@ numbers are assumptions.
 
 User's decisions: removable on every road car (not the Skerry), to save weight; it
 changes what's heard in the cabin; a light one as well as the full one, the Shrike R
-leaving the factory with the light one (`TrimSpec::light_deadening`), made only where a
-trim has it.
+leaving the factory with the light one, made only where a trim has it.
 Its numbers are assumptions.
 - `Kind::Deadening`, `Does::Deadening` with its share of the full lining, made per
-  chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`, `LIGHT_DEADENING`),
+  chassis (`<id>.sound-deadening` and `<id>.sound-deadening.light`),
   in a required slot after the horn, so trims and cars saved before it have it (the
   chassis' base trim's); taken out, a car is saved with it empty and stays so.
-- The full one's mass is `deadening_mass` (bigger and quieter shells carry more), the
-  light one's its share of it; `Chassis::mass` is without it: the fitted one carries its
+- The full one's mass was set by the shell's floor and insulation (bigger and quieter
+  shells carry more; the rule is at `files::SoundDeadening`), the light one's is its share
+  of it, and the files state both; `Chassis::mass` is without it: the fitted one carries its
   mass. It hangs at the shell's centre.
 - `CarBuild::deadening` (on the wire) is the share fitted: the cabin keeps `BARE` of the
   shell's `Chassis::insulation` without any, and that share of the rest (see "Inside
@@ -532,7 +562,7 @@ A part chosen by Claude: one set per road car, any car's
 A part chosen by Claude: slotted front top mounts, the
 pair, for any road car (not the Skerry). Its numbers are assumptions.
 - `Kind::Plates` in an optional slot on the shell after the bushings: no factory car
-  has them but the Harlow 5.0 Drift (`TrimSpec::plates`), so cars saved before simply
+  has them but the Harlow 5.0 Drift, so cars saved before simply
   have none. `Does::Plates` is how much further either way than the kit's reach the
   front camber goes (their file's `camber`, `CarBuild::plates`); their knob
   (`items::plate_knobs`) is the caster from the chassis' (`CarBuild::caster`, within
@@ -585,8 +615,7 @@ A programmable digital cluster is for later (the backlog).
   size, so twin dials and a large centre rev counter with a smaller speedometer are both
   just data); a cluster is a product naming its dials with its scales, one per design and
   scales the trims have (`cluster/<design>/<speedo>-<revs>-<red>.ron`; trims alike share
-  one). A remade car gets a design of its own there. A trim says its cluster
-  (`TrimSpec::cluster`).
+  one). A remade car gets a design of its own there.
 - **The scales** (`factory_clusters_read_their_trims`, which measures every trim's top
   speed): the speedometer goes to the first 20 km/h at or above the trim's top speed (a
   change that moves a top speed across one fails the test: another cluster), the rev
@@ -628,15 +657,15 @@ so the web client needn't bake.
 
 ## The cars and engines
 
-The cars are in `catalogue/chassis.rs`, the engine families in `catalogue/engines.rs`;
-their numbers are there and in the tests that hold them, not here.
+The cars are in their folders of `catalogue/`, the engine families in
+`src/catalogue/engines.rs`; their numbers are there and in the tests that hold them
+(`src/catalogue/chassis.rs` for the cars), not here.
 
-- **A built-in car is one constructor** in `catalogue/chassis.rs` (`vireo`, `harlow`, …)
-  returning a `chassis::Car`: its `Chassis` and what `catalogue/items.rs` makes its parts
-  and trims from (`Layout`, horn, linkages, trims). `catalogue/items.rs` matches on no
-  car's name: it loops over `cars()`. A new car needs its constructor, a line in `cars()`
-  (its place there is the chassis'), its body model (`catalogue/models.rs`), and what is
-  checked per car: the fixtures, `every_swap_drives`, the shops file.
+- **A new car** needs its folder (a chassis, its own parts, its trims: copy a car of its
+  kind), its interfaces, its body model (`src/catalogue/models.rs`), and what is checked per
+  car: the fixtures, `every_swap_drives`, the shops file. No code matches on a car's name.
+- **Tests name the car they mean** (`CarSetup::named("vireo.1-6")`, `catalogue::car`,
+  `catalogue::trim`), never its place.
 - Index: Vireo (hatch; B family, the start car), Merrow (R80), Tessel, Aldine, Bothy
   (the K cars, front drive), Harlow (D23T, H50), Corwin (F47), Skerry (formula car;
   K20R, K20S), Linnet (roadster; N16), Pipit (small hatch; the T triples: T15, and
@@ -644,11 +673,10 @@ their numbers are there and in the tests that hold them, not here.
   S36, S40, S37T). The D and H families share a bellhousing.
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
-  automatic; the Drift on the track kit), the Shrike 4.0 R and 3.7 TT, and the Pipit 1.6 R4, which also has the sport silencer
-  (`TrimSpec::suspension`, `TrimSpec::fitted`).
-- A chassis with several trims on one engine says which is the stock car with it
-  (`TrimSpec::stock`, `Trim::stock`: what `items::trim_of` gives), and which trim is
-  its factory car (`Car::base`, `items::base_trim`).
+  automatic; the Drift on the track kit), the Shrike 4.0 R and 3.7 TT, and the Pipit
+  1.6 R4, which also has the sport silencer.
+- One trim with each engine says it's the `stock` car with it (`Trim::stock`: what
+  `items::trim_of` gives), and one of a chassis that it's its `base` (`items::base_trim`).
 - Everything factory goes through `Parts::hardware` of the preset, not the block alone
   (the D23T's block is naturally aspirated; its preset fits the turbo).
 - **The D23T misses its torque and spool targets** (power is met): it's knock-limited
@@ -671,10 +699,9 @@ their numbers are there and in the tests that hold them, not here.
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: the hatch's made for its weight would be far too front-biased.
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
-    on modified knuckles (`TrimSpec::knuckle`), the track kit on camber and caster plates
-    (`TrimSpec::plates`, at the factory's caster) with its own camber (`TrimSpec::camber`:
-    the front's past the kit's, so the loaded outside front, which the caster leans out
-    at opposite lock, stands about upright 40° into a drift), bucket seats (`TrimSpec::bucket_seats`), the 5.0's sport tires all
+    on modified knuckles, the track kit on camber and caster plates
+    (at the factory's caster) with its own camber (the trim's `settings`: the front's past the kit's, so the loaded outside front, which the caster leans out
+    at opposite lock, stands about upright 40° into a drift), bucket seats, the 5.0's sport tires all
     round (street rears kicked out hardly sooner and oversteered on the road). Listed
     last, after the automatics, so the others keep their places.
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like
@@ -688,10 +715,10 @@ their numbers are there and in the tests that hold them, not here.
 - **Pipit** (name, trims and the T family are the user's decisions): one three-door
   shell for both trims (user's decision). The 1.5's has its floor tunnel's and rear
   flares' slots empty; the 1.6 R4 comes with both welded in, widebody fenders and the
-  wide-track subframes (`TrimSpec::wide`, `Car::wide`), the rear one on wishbones where
+  wide-track subframes (`fender/wide.ron` and the rest), the rear one on wishbones where
   the plain one has trailing arms. Its centre coupling is the reactive one, as the
   Bothy's.
-  - Its arches make more room than the other cars' (`Wide::arches`), as the wide track
+  - Its arches make more room than the other cars' (their files' `arch`), as the wide track
     takes it away again: the wide rear subframe under a shell without the flares fits
     no tire, so the flares go on first.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
@@ -701,30 +728,30 @@ their numbers are there and in the tests that hold them, not here.
   own name, body and lamps, never the 911's; the 3.6, the 4.0 R and the 3.7 TT;
   dual-clutch gearboxes, a manual only on the 3.6; the R and the TT wide, the TT
   all-wheel drive; no rear-wheel steering or direct injection for now): one shell for
-  every trim, as the Pipit's; the R and the TT come wide (`TrimSpec::wide`). Each trim
+  every trim, as the Pipit's; the R and the TT come wide. Each trim
   weighs what its parts make it (as the Harlow's), so the R isn't the lightest. The 3.6
   is on sport tires with a limited slip (Claude's: without, it swung its tail far out
   lifting off), the hot trims also on the sport suspension. Its bay is the chassis' own, behind the rear axle
   (`place` "rear"), lengthwise, the transaxle ahead of the engine (`gearbox_at` <
   `engine_at`); only the flat six is low enough for it. The bonnet is the front trunk's
-  lid (`Layout::bonnet`), hung at the front axle (`car::hung_at`), the hatch the engine
+  lid (its slot's `name`), hung at the front axle (`car::hung_at`), the hatch the engine
   lid. Its wide rear subframe carries only drive shafts, as behind any transaxle.
   - **All-wheel drive from a rear transaxle** (the TT): the gearbox's transfer output
     through its centre coupling and a prop shaft forward (the floor has a factory
-    tunnel) to a front differential and front drive shafts on the shell, slots only a
-    rear transaxle with a tunnel has (`transaxle_awd`); `items::driveline`'s transaxle
+    tunnel) to a front differential and front drive shafts on the shell, slots only its
+    shell has; `items::driveline`'s transaxle
     arm.
   - **The S series needs 98 RON** (user's decision): `Version::octane`, so its stock
     ECUs are calibrated for it and the cars come filled with it. Its only gearbox is the
     Shrike's, so swapping it anywhere else is a known gap (`S_PATTERN` in
     `every_swap_drives`).
   - The R leaves the factory with the light sound deadening (user's decision), the
-    rear wing, without a splitter (`TrimSpec::wing`: it spun the car lifting off at speed).
+    rear wing, without a splitter (it spun the car lifting off at speed).
   - **The R and the TT forgive as the 3.6 does** (the user's wish; their setup Claude's,
     from `sim/spins.rs`): on the wide trims the tires are staggered further than the
     3.6's (a narrower front, the widest rear there is), the large brakes put no more of
     the braking on the rears than the small ones, and the TT's centre coupling is the
-    controlled one (`TrimSpec::centre`), pressed by the pedal but not pulled by the axles'
+    controlled one, pressed by the pedal but not pulled by the axles'
     speeds. Less stagger, more of the braking on the rears or the reactive coupling (which
     brakes the rears with the fronts) spin them turning in off the gas and lifting or
     braking in fast bends, though their steady balance is the 3.6's.
@@ -734,7 +761,8 @@ their numbers are there and in the tests that hold them, not here.
   and tuning shops; no horn):
   - Its close-ratio gearbox isn't called sequential (user's decision), but its id stays
     `gearbox.k-6-speed-sequential-transaxle`, as saved cars have it.
-  - `Layout::formula` and `Body::open_wheels` (on the wire): tests that want the body
+  - Its body's slots are its own (a nose, wings on the shell, no doors or lid) and
+    `Body::open_wheels` is on the wire: tests that want the body
     over the wheels, doors, a lid or a driver on the left take them into account.
   - **`Body::floor` must not go lower**: the collision box, which reaches out to the
     wheels, then meets the road as the car rolls and pumps energy into it.
@@ -768,8 +796,8 @@ Shrikes' flares).
 The drive is worked out from the tree (`items::driveline`; see "Cars"): the rear
 subframe (with a differential and drive shafts where it has a mount), the prop shaft
 (needs `items::TUNNEL`, provided by a `Tunnel::Factory` chassis or a welded floor
-tunnel), drive shafts, and an AWD gearbox's centre coupling. The subframes
-are made per chassis by `rear_defs`; the rest are files.
+tunnel), drive shafts, and an AWD gearbox's centre coupling. All of
+it is in the files.
 - A piece missing on the way to an axle leaves it undriven; a prop shaft with nothing
   to turn it or nothing to drive turns nothing, and a car may drive no wheels. So the
   pieces go on in any order. A new AWD gearbox comes without a coupling.

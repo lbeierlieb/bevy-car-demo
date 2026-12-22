@@ -1,0 +1,16 @@
+// See the front wing (`front-lip.ron`) for the car's balance.
+Panel(
+    maker: "cars-formula",
+    name: "Rear wing",
+    packed: (1.0, 0.5, 0.6),
+    mass: 7.0,
+    interfaces: ["skerry.rear-spoiler"],
+    data: (
+        panel: RearSpoiler,
+        air: (
+            drag: 0.3,
+            downforce: (0.0, 1.85),
+            angle: (low: 0.0, high: 16.0, default: 6.0),
+        ),
+    ),
+)

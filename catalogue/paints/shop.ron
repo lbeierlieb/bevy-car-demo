@@ -1,0 +1,13 @@
+// What the paint shops have, in the order they offer it (sRGB).
+[
+    (id: "signal-red", name: "Signal red", color: (0.8, 0.1, 0.08), shop: true),
+    (id: "racing-blue", name: "Racing blue", color: (0.1, 0.28, 0.75), shop: true),
+    (id: "sunflower", name: "Sunflower", color: (0.95, 0.72, 0.08), shop: true),
+    (id: "glacier-white", name: "Glacier white", color: (0.9, 0.9, 0.88), shop: true),
+    (id: "graphite", name: "Graphite", color: (0.2, 0.21, 0.23), shop: true),
+    (id: "silver", name: "Silver", color: (0.62, 0.64, 0.67), shop: true),
+    (id: "forest-green", name: "Forest green", color: (0.08, 0.32, 0.18), shop: true),
+    (id: "tangerine", name: "Tangerine", color: (0.92, 0.42, 0.08), shop: true),
+    (id: "black", name: "Black", color: (0.04, 0.04, 0.05), shop: true),
+    (id: "sky-blue", name: "Sky blue", color: (0.4, 0.66, 0.86), shop: true),
+]

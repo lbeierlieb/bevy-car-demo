@@ -1,0 +1,224 @@
+// The K-series hatch: a tall one-box three-door from the early two-thousands.
+Chassis(
+    id: "tessel",
+    maker: "cars-everyday",
+    name: "Tessel",
+    // The shell: its length, width and height (m).
+    packed: (4.15, 1.7, 1.4),
+    // The bare shell, without the parts on it and the seats (50 kg with them, placed by
+    // the eyes, the car's centre where it was).
+    mass: 599.0, // kg
+    data: (
+        class: "Hatchback",
+        about: "A roomy three-door hatch from the early two-thousands: a short, sloping
+                bonnet running into a long windscreen, a tall cabin and a K-series two-litre
+                across the nose; the 2.0R revs to 8600 with a close six-speed, a
+                limited-slip differential, 17-inch wheels and bigger brakes",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 3,
+        traffic: 0.8,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.0527, // m behind the front axle
+            height: 0.52, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.57, // m
+            track: (1.48, 1.475), // m
+            // The 2.0's wheels; the 2.0R has its own.
+            wheels: (
+                (rim: ("rim.alloy", "15×6.5"), tire: ("tire.street", "195/60 R15")),
+                (rim: ("rim.alloy", "15×6.5"), tire: ("tire.street", "195/60 R15")),
+            ),
+            room: (
+                (diameter: 0.65, width: 225, min_rim: 15),
+                (diameter: 0.65, width: 225, min_rim: 14),
+            ),
+            // Without the brakes.
+            hub: (6.0, 7.0), // kg a corner
+            pressure: (2.55, 1.95), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.5, 1.7), // Hz
+            damping: 0.32,
+            bars: (
+                ("tessel.anti-roll-bar.front", "20 mm"),
+                ("tessel.anti-roll-bar.rear", "16 mm"),
+            ),
+            camber: (-0.8, -1.2), // degrees
+            // A front-drive car's, a little more for the 2.0R's sport tires.
+            caster: 4.0, // degrees
+            // A front-drive car's: the front's centre far back, so its line from the hub
+            // still rises (anti-lift pulling away); some anti-lift at the rear braking.
+            side_angle: (4.0, 8.0), // degrees
+            side_arm: (7.0, 3.0), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend.
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a hatch's. Toe-out at the front, toe-in at the rear under
+            // cornering (both steer the car out of a bend); toe-in braking at both ends.
+            compliance_steer: (-0.15, 0.05), // degrees/kN
+            compliance_camber: (0.15, 0.1), // degrees/kN
+            recession: (2.0, 2.0), // mm/kN
+            recession_steer: (0.03, 0.03), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.55, // radians
+            // Half, as a hatch's, for town.
+            ackermann: 50.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            drag_area: 0.7, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 50.0,
+            at: 2.05, // m behind the front axle
+            height: 0.3, // m above the ground
+        ),
+
+        // Room for a K-series four with its gearbox across the car and its long-tube
+        // headers (the 2.0R's) behind it.
+        bay: (
+            place: "front, transverse",
+            orientation: Transverse,
+            length: 0.85, // m along the car
+            width: 1.08, // m across it
+            height: 0.72, // m up
+            engine_at: -0.14, // m behind the front axle
+            gearbox_at: -0.14, // m behind the front axle
+            header_room: 1.2, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Kit,
+            gearbox: "gearbox.k-5-speed-transverse",
+            clutch: "clutch.stock",
+            final_drive: 4.29,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.12, 1.14, 0.37), // m behind the nose, above the ground, left of the middle
+            insulation: 0.45,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // From the passenger's footwell to the hatch: the trunk behind the rear bench,
+            // the bench's place and the passenger seat's while they're out.
+            from: 1.75,
+            left: -0.6,
+            base: 0.2,
+            areas: [
+                (along: (16, 23), across: (0, 12), floor: 3, ceiling: 8),
+                (along: (9, 16), across: (0, 12), floor: 1, ceiling: 10, seat: RearBench),
+                (along: (0, 8), across: (7, 12), floor: 0, ceiling: 10, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "tessel.front-bumper"),
+            Bonnet: (mount: "tessel.bonnet"),
+            Fenders: (mount: "tessel.fender"),
+            Doors: (mount: "tessel.door"),
+            SideSkirts: (mount: "tessel.side-skirt"),
+            Hatch: (mount: "tessel.hatch"),
+            RearBumper: (mount: "tessel.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "tessel.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "tessel.spring"),
+            FrontDampers: (mount: "tessel.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "tessel.hub"),
+            RearSprings: (mount: "tessel.spring"),
+            RearDampers: (mount: "tessel.damper"),
+            FrontAntiRollBar: (mount: "tessel.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "tessel.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "tessel.front-subframe"),
+            RearSubframe: (mount: "tessel.rear-subframe"),
+            FrontDriveShafts: (mount: "tessel.drive-shafts"),
+            PropShaft: (mount: "tessel.prop-shaft"),
+            // Welded in or on.
+            FloorTunnel: (mount: "tessel.tunnel"),
+            RearFlares: (mount: "tessel.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "tessel.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/tessel.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "tessel",
+        body: (
+            length: 4.15,
+            width: 1.7,
+            front_overhang: 0.87,
+            floor: 0.15,
+            // As its model (`tools/models/tessel.py`): a rounded bumper under the lamps, a
+            // short, high bonnet rising to the cowl far forward, then the high belt along
+            // the greenhouse rising to the rear and dipping into the tail; the tailgate
+            // falls nearly upright from the rear glass's foot to the bumper.
+            deck: [
+                (0.0, 0.3), (0.005, 0.4), (0.016, 0.48), (0.04, 0.54), (0.07, 0.575),
+                (0.1, 0.617), (0.14, 0.668), (0.18, 0.7), (0.24, 0.727), (0.35, 0.762),
+                (0.55, 0.811), (0.75, 0.857), (0.92, 0.896), (1.045, 0.925), (1.1, 0.915),
+                (1.4, 0.928), (1.8, 0.943), (2.2, 0.955), (2.6, 0.969), (3.0, 0.981),
+                (3.3, 0.989), (3.6, 0.996), (3.75, 0.986), (3.94, 0.965), (3.97, 0.955),
+                (4.01, 0.862), (4.045, 0.755), (4.075, 0.665), (4.11, 0.648),
+                (4.135, 0.627), (4.146, 0.575), (4.149, 0.465), (4.15, 0.34),
+            ],
+            // A long windscreen raked nearly as the bonnet from over the front wheels, a
+            // high roof falling a little to the rear, long door glass and a quarter window
+            // kicking up to a forward-raked rear edge, then a painted D pillar beside the
+            // steep rear glass in the hatch.
+            cabin: [
+                (1.1, 0.94), (1.2, 0.991), (1.3, 1.048), (1.4, 1.101), (1.5, 1.154),
+                (1.6, 1.206), (1.7, 1.255), (1.78, 1.292), (1.86, 1.326), (1.96, 1.362),
+                (2.04, 1.382), (2.2, 1.41), (2.5, 1.432), (2.85, 1.44), (3.2, 1.434),
+                (3.45, 1.42), (3.62, 1.4), (3.66, 1.352), (3.71, 1.291), (3.76, 1.228),
+                (3.81, 1.163), (3.86, 1.097), (3.9, 1.043), (3.94, 0.99),
+            ],
+            nose: 0.8,
+            tail: 0.9,
+            plan: [],
+            tumblehome: 0.83,
+            openings: [],
+            // Bumpers wrapping round the ends, their tops along the side's crease.
+            bumpers: (0.32, 0.28),
+            bumper_top: 0.62,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

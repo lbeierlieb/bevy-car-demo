@@ -1,0 +1,228 @@
+// The small three-door hatch of the twenty-twenties, and its all-wheel-drive version made
+// for rallying.
+Chassis(
+    id: "pipit",
+    maker: "cars-hatch-small",
+    name: "Pipit",
+    // The shell: its length, width and height (m).
+    packed: (4.0, 1.75, 1.4),
+    // The bare shell: without the seats and the parts on it.
+    mass: 478.0, // kg
+    data: (
+        class: "Hatchback",
+        about: "A small three-door hatch of the twenty-twenties: short and tall, a steep
+                tailgate under a falling roof, a thrifty 1.5 triple and front-wheel drive;
+                the 1.6 R4 is the one built for rallying, with a turbo triple, all four
+                wheels driven, a wider track under flared arches, 18-inch wheels and bigger
+                brakes",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 10,
+        traffic: 0.9,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.07, // m behind the front axle
+            height: 0.52, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.56, // m
+            track: (1.49, 1.49), // m
+            // The 1.5's wheels (the model is built round them); the 1.6 R4 has its own.
+            wheels: (
+                (rim: ("rim.steel", "15×6.0"), tire: ("tire.street", "185/60 R15")),
+                (rim: ("rim.steel", "15×6.0"), tire: ("tire.street", "185/60 R15")),
+            ),
+            // The wide-track subframes move the wheels out: with them, tires this wide need
+            // the widebody arches.
+            room: (
+                (diameter: 0.66, width: 225, min_rim: 14),
+                (diameter: 0.66, width: 225, min_rim: 14),
+            ),
+            // Without the brakes.
+            hub: (5.0, 6.0), // kg a corner
+            pressure: (2.4, 2.0), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.5, 1.7), // Hz
+            damping: 0.32,
+            bars: (
+                ("pipit.anti-roll-bar.front", "20 mm"),
+                ("pipit.anti-roll-bar.rear", "16 mm"),
+            ),
+            camber: (-0.8, -1.2), // degrees
+            // A front-drive car's.
+            caster: 3.5, // degrees
+            // A front-drive car's: the front's centre far back, so its line from the hub
+            // still rises (anti-lift pulling away); the rear's for the wide wishbones (the
+            // trailing arms have their own).
+            side_angle: (4.0, 10.0), // degrees
+            side_arm: (7.0, 2.5), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend (the rear's for the wide wishbones).
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a modern hatch's. Toe-out at the front under cornering; the
+            // trailing arms' bushings set to toe in a touch (a modern rear's), nothing with
+            // braking; toe-in braking at the front.
+            compliance_steer: (-0.15, 0.03), // degrees/kN
+            compliance_camber: (0.15, 0.1), // degrees/kN
+            recession: (2.0, 2.0), // mm/kN
+            recession_steer: (0.03, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.55, // radians
+            // Much, as a small town car's, for its tight turning circle.
+            ackermann: 55.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            // Cd ~0.31 on ~2.1 m².
+            drag_area: 0.66, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 42.0,
+            at: 2.1, // m behind the front axle
+            height: 0.3, // m above the ground
+        ),
+
+        // Room for the triple with its gearbox across the car, and for a four in its place.
+        bay: (
+            place: "front, transverse",
+            orientation: Transverse,
+            length: 0.8, // m along the car
+            width: 1.0, // m across it
+            height: 0.68, // m up
+            engine_at: -0.12, // m behind the front axle
+            gearbox_at: -0.12, // m behind the front axle
+            header_room: 1.1, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Kit,
+            gearbox: "gearbox.t-6-speed-transverse",
+            clutch: "clutch.stock",
+            final_drive: 3.9,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.0, 1.14, 0.36), // m behind the nose, above the ground, left of the middle
+            insulation: 0.45,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // From the passenger's footwell to the hatch: the short trunk behind the rear
+            // bench, the bench's place and the passenger seat's while they're out.
+            from: 1.6,
+            left: -0.6,
+            base: 0.2,
+            areas: [
+                (along: (15, 20), across: (0, 12), floor: 3, ceiling: 7),
+                (along: (8, 15), across: (0, 12), floor: 1, ceiling: 9, seat: RearBench),
+                (along: (0, 8), across: (7, 12), floor: 0, ceiling: 9, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "pipit.front-bumper"),
+            Bonnet: (mount: "pipit.bonnet"),
+            Fenders: (mount: "pipit.fender"),
+            Doors: (mount: "pipit.door"),
+            SideSkirts: (mount: "pipit.side-skirt"),
+            Hatch: (mount: "pipit.hatch"),
+            RearBumper: (mount: "pipit.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "pipit.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "pipit.spring"),
+            FrontDampers: (mount: "pipit.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "pipit.hub"),
+            RearSprings: (mount: "pipit.spring"),
+            RearDampers: (mount: "pipit.damper"),
+            FrontAntiRollBar: (mount: "pipit.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "pipit.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "pipit.front-subframe"),
+            RearSubframe: (mount: "pipit.rear-subframe"),
+            FrontDriveShafts: (mount: "pipit.drive-shafts"),
+            PropShaft: (mount: "pipit.prop-shaft"),
+            // Welded in or on.
+            FloorTunnel: (mount: "pipit.tunnel"),
+            RearFlares: (mount: "pipit.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "pipit.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/pipit.py`), and its outlines: lengths
+        // in m, points from the nose and above the ground.
+        model: "pipit",
+        body: (
+            length: 4.0,
+            width: 1.75,
+            front_overhang: 0.8,
+            floor: 0.15,
+            // As its model (`tools/models/pipit.py`, sampled from its curves): a rounded
+            // bumper under slim lamps, a short, high bonnet rising to the cowl, the belt
+            // rising along the greenhouse and dipping into the tail; the tailgate leans
+            // down from the rear glass's foot to the bumper standing out under it.
+            deck: [
+                (0.0, 0.3), (0.005, 0.4), (0.016, 0.48), (0.04, 0.535), (0.07, 0.57),
+                (0.1, 0.615), (0.14, 0.668), (0.18, 0.705), (0.22, 0.732), (0.35, 0.79),
+                (0.55, 0.85), (0.75, 0.9), (0.93, 0.935), (0.98, 0.925), (1.3, 0.943),
+                (1.7, 0.968), (2.1, 0.995), (2.5, 1.025), (2.9, 1.056), (3.2, 1.065),
+                (3.45, 1.054), (3.64, 1.005), (3.67, 1.0), (3.74, 0.93), (3.82, 0.83),
+                (3.89, 0.725), (3.93, 0.665), (3.96, 0.648), (3.985, 0.627), (3.996, 0.575),
+                (3.999, 0.465), (4.0, 0.34),
+            ],
+            // A windscreen set well back, the roof highest over the front seats and falling
+            // to the rear, long door glass and a quarter window kicking up to a raked rear
+            // edge, then a painted C pillar beside the steep rear glass.
+            cabin: [
+                (0.98, 0.95), (1.08, 1.012), (1.18, 1.079), (1.28, 1.141), (1.38, 1.201),
+                (1.48, 1.26), (1.58, 1.317), (1.68, 1.37), (1.75, 1.403), (1.8, 1.42),
+                (1.95, 1.448), (2.2, 1.46), (2.5, 1.456), (2.8, 1.44), (3.1, 1.415),
+                (3.34, 1.385), (3.38, 1.34), (3.42, 1.293), (3.46, 1.245), (3.5, 1.196),
+                (3.55, 1.135), (3.6, 1.075), (3.64, 1.03),
+            ],
+            nose: 0.8,
+            tail: 0.88,
+            plan: [],
+            tumblehome: 0.766,
+            openings: [],
+            // Bumpers wrapping round the ends, their tops along the side's crease.
+            bumpers: (0.3, 0.28),
+            bumper_top: 0.62,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

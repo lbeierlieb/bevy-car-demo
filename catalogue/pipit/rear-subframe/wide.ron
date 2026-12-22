@@ -1,0 +1,17 @@
+// The 1.6 R4's: double wishbones in place of the beam's trailing arms, with a differential,
+// 8 cm wider; braced, heavier than a plain one.
+RearSubframe(
+    maker: "cars-hatch-small",
+    name: "Wide-track rear subframe with a differential mount",
+    packed: (1.3, 0.7, 0.35),
+    mass: 48.0,
+    interfaces: ["pipit.rear-subframe"],
+    data: (
+        linkage: Wishbone,
+        wider: 0.08,
+        slots: {
+            RearDifferential: (),
+            RearDriveShafts: (mount: "pipit.rear-drive-shafts"),
+        },
+    ),
+)

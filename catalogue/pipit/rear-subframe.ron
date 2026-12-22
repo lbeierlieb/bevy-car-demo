@@ -1,0 +1,9 @@
+// A beam's trailing arms.
+RearSubframe(
+    maker: "cars-hatch-small",
+    name: "Rear subframe",
+    packed: (1.3, 0.7, 0.35),
+    mass: 18.0,
+    interfaces: ["pipit.rear-subframe"],
+    data: (linkage: Arm),
+)

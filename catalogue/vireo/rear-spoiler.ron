@@ -1,0 +1,15 @@
+// The 2.0's and the 1.6R's: a little downforce at the back.
+Panel(
+    maker: "cars-everyday",
+    name: "Roof spoiler",
+    packed: (1.1, 0.3, 0.1),
+    mass: 2.0,
+    interfaces: ["vireo.rear-spoiler"],
+    data: (
+        panel: RearSpoiler,
+        air: (
+            drag: 0.006,
+            downforce: (0.0, 0.03),
+        ),
+    ),
+)

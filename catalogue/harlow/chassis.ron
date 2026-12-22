@@ -1,0 +1,238 @@
+// The modern 2+2 coupé: a long-bonnet fastback with a turbo four or a V8 along the nose,
+// driving the rear wheels.
+Chassis(
+    id: "harlow",
+    maker: "cars-muscle",
+    name: "Harlow",
+    // The shell: its length, width and height (m).
+    packed: (4.78, 1.92, 1.4),
+    // The bare shell: without the seats and the parts on it.
+    mass: 784.1, // kg
+    data: (
+        class: "Coupé",
+        about: "A modern long-bonnet fastback with two seats in front and two small ones
+                behind: the engine along the nose, set back behind the front axle, the 2.3
+                turbo four or the five-litre twin-cam V8, a six-speed and the rear wheels
+                driven",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 6,
+        traffic: 1.0,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.36, // m behind the front axle
+            height: 0.5, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.72, // m
+            track: (1.58, 1.65), // m
+            // The V8's wheels (the model is built round them); the four has its own.
+            wheels: (
+                (rim: ("rim.alloy", "19×9.0"), tire: ("tire.street", "255/40 R19")),
+                (rim: ("rim.alloy", "19×9.5"), tire: ("tire.street", "275/40 R19")),
+            ),
+            // Room for 285s at the rear.
+            room: (
+                (diameter: 0.72, width: 275, min_rim: 17),
+                (diameter: 0.73, width: 295, min_rim: 17),
+            ),
+            // Without the brakes.
+            hub: (12.0, 17.0), // kg a corner
+            pressure: (2.4, 2.2), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.4, 1.55), // Hz
+            damping: 0.3,
+            // Front-biased roll stiffness, as a rear-drive car's.
+            bars: (
+                ("harlow.anti-roll-bar.front", "28 mm"),
+                ("harlow.anti-roll-bar.rear", "20 mm"),
+            ),
+            camber: (-0.8, -1.0), // degrees
+            // A modern rear-drive coupé's: much caster for the stability and the weight at
+            // speed.
+            caster: 7.0, // degrees
+            // A modern rear-drive coupé's: some anti-dive, the rear's line from the hub
+            // rising for anti-squat.
+            side_angle: (4.0, 12.0), // degrees
+            side_arm: (3.5, 2.5), // m
+            // A little toe-out in bump at the front (roll understeer); none at the rear
+            // (with toe-in in bump the power-slide bot in third left the 5.0 in a steady
+            // drift).
+            bump_toe: (-1.0, 0.0), // degrees/m
+            // The bushings: a modern coupé's, firm-ish. Toe-out at the front, toe-in at the
+            // rear under cornering (both steer the car out of a bend); none with the drive
+            // at the rear (linear in the force, toe-in braking would be toe-out under
+            // power).
+            compliance_steer: (-0.12, 0.05), // degrees/kN
+            compliance_camber: (0.12, 0.1), // degrees/kN
+            recession: (1.5, 1.5), // mm/kN
+            recession_steer: (0.02, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.52, // radians
+            // Partial, as a modern coupé's: enough to park without scrubbing.
+            ackermann: 40.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            // Cd ~0.35 on ~2.2 m², a little downforce from the boot lid's lip.
+            drag_area: 0.75, // m²
+            downforce_area: (0.0, 0.04), // m²
+        ),
+
+        // Under the rear bench.
+        tank: (
+            litres: 61.0,
+            at: 2.3, // m behind the front axle
+            height: 0.32, // m above the ground
+        ),
+
+        // Along the nose, set back behind the front axle as far as the V8 allows: wide
+        // enough for its heads and long-tube headers beside them.
+        bay: (
+            place: "front, longitudinal",
+            orientation: Longitudinal,
+            length: 0.95, // m along the car
+            width: 1.05, // m across it
+            height: 0.76, // m up
+            engine_at: 0.3, // m behind the front axle
+            gearbox_at: 1.05, // m behind the front axle
+            header_room: 1.0, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Factory,
+            gearbox: "gearbox.6-speed-inline-h-d-pattern",
+            clutch: "clutch.stock",
+            final_drive: 3.55,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.75, 1.07, 0.37), // m behind the nose, above the ground, left of the middle
+            insulation: 0.5,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // From the passenger's footwell to the boot: the boot under its lid behind the
+            // rear bench, the bench's place and the passenger seat's while they're out.
+            from: 2.4,
+            left: -0.65,
+            base: 0.2,
+            areas: [
+                (along: (16, 22), across: (0, 13), floor: 2, ceiling: 7),
+                (along: (8, 14), across: (0, 13), floor: 1, ceiling: 8, seat: RearBench),
+                (along: (0, 7), across: (8, 13), floor: 0, ceiling: 8, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "harlow.front-bumper"),
+            Bonnet: (mount: "harlow.bonnet"),
+            Fenders: (mount: "harlow.fender"),
+            Doors: (mount: "harlow.door"),
+            SideSkirts: (mount: "harlow.side-skirt"),
+            Hatch: (name: "Boot lid", mount: "harlow.hatch"),
+            RearBumper: (mount: "harlow.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "harlow.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "harlow.spring"),
+            FrontDampers: (mount: "harlow.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "harlow.hub"),
+            RearSprings: (mount: "harlow.spring"),
+            RearDampers: (mount: "harlow.damper"),
+            FrontAntiRollBar: (mount: "harlow.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "harlow.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "harlow.front-subframe"),
+            RearSubframe: (mount: "harlow.rear-subframe"),
+            Gearbox: (mount: "inline gearbox"),
+            PropShaft: (mount: "harlow.prop-shaft"),
+            // Welded in or on.
+            RearFlares: (mount: "harlow.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "harlow.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/harlow.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "harlow",
+        body: (
+            length: 4.78,
+            width: 1.92,
+            front_overhang: 0.94,
+            floor: 0.14,
+            // The body's outlines, as its model (`tools/models/harlow.py`, sampled from its
+            // curves): the shark nose's high leading edge, a long bonnet rising to the
+            // cowl, the belt rising along the greenhouse, a short boot lid with its lip,
+            // the tail falling nearly upright to the bumper.
+            deck: [
+                (0.0, 0.675), (0.006, 0.7), (0.02, 0.718), (0.05, 0.736), (0.1, 0.752),
+                (0.15, 0.766), (0.25, 0.79), (0.45, 0.824), (0.7, 0.858), (1.0, 0.89),
+                (1.3, 0.917), (1.6, 0.938), (1.84, 0.952), (1.9, 0.933), (2.283, 0.946),
+                (2.667, 0.96), (3.05, 0.976), (3.433, 0.993), (3.817, 1.013), (4.2, 1.033),
+                (4.3, 1.046), (4.42, 1.041), (4.55, 1.042), (4.63, 1.048), (4.675, 1.057),
+                (4.7, 1.06), (4.708, 1.04), (4.716, 1.0), (4.726, 0.94), (4.737, 0.88),
+                (4.748, 0.82), (4.758, 0.76), (4.766, 0.7), (4.773, 0.63), (4.778, 0.565),
+                (4.78, 0.5),
+            ],
+            // A long raked windscreen, a short roof, the fastback's rear glass running down
+            // to the boot lid.
+            cabin: [
+                (1.9, 0.958), (2.002, 1.007), (2.105, 1.057), (2.208, 1.107), (2.31, 1.155),
+                (2.413, 1.2), (2.515, 1.245), (2.618, 1.289), (2.72, 1.33), (2.85, 1.362),
+                (3.0, 1.378), (3.15, 1.376), (3.28, 1.362), (3.4, 1.34), (3.5, 1.312),
+                (3.6, 1.278), (3.7, 1.24), (3.8, 1.2), (3.9, 1.16), (4.0, 1.12),
+                (4.1, 1.083), (4.2, 1.058),
+            ],
+            nose: 0.86,
+            tail: 0.86,
+            // A waist between the arches (the model's half-width under the deck).
+            plan: [
+                (0.0, 0.72), (0.239, 0.8), (0.478, 0.878), (0.717, 0.927), (0.956, 0.944),
+                (1.195, 0.932), (1.434, 0.912), (1.673, 0.903), (1.912, 0.9), (2.151, 0.9),
+                (2.39, 0.9), (2.629, 0.9), (2.868, 0.906), (3.107, 0.924), (3.346, 0.944),
+                (3.585, 0.96), (3.824, 0.953), (4.063, 0.926), (4.302, 0.885),
+                (4.541, 0.819), (4.78, 0.75),
+            ],
+            // The roof (0.56 m across at the glass's top) over the cabin's base at the
+            // doors' waist.
+            tumblehome: 0.732,
+            openings: [],
+            bumpers: (0.3, 0.32),
+            bumper_top: 0.6,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

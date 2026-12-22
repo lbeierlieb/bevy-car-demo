@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::files::File;
 use super::files::{self, Contents, Product};
-use super::{Catalogue, Clutch, Shared, TireCompound, chassis, engines, items, parts};
+use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, items, parts};
 use crate::chassis::Gearbox;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
@@ -116,12 +116,7 @@ pub fn made(contents: &Contents, every_item: bool) -> Result<Catalogue, String> 
 }
 
 /// The first stage: the cars, engines, gearboxes, rubbers and the rest, and the makers.
-struct Hardware {
-    catalogue: Catalogue,
-    cars: Vec<chassis::Car>,
-}
-
-fn hardware(contents: &Contents) -> Result<Hardware, String> {
+fn hardware(contents: &Contents) -> Result<Catalogue, String> {
     let compounds: Vec<TireCompound> = (contents.tires.iter())
         .map(|tire| TireCompound {
             id: tire.id.clone(),
@@ -130,39 +125,9 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
             rubber: tire.data.rubber,
         })
         .collect();
-    let stock = chassis::Stock::of(contents);
-    let cars = chassis::cars(&stock);
-    if let Some(why) = stock.missing() {
-        return Err(why);
-    }
-    for car in &cars {
-        let name = &car.chassis.name;
-        if !contents.makers.iter().any(|maker| maker.id == car.maker) {
-            return Err(format!(
-                "the {name}'s maker, {:?}, isn't in makers/",
-                car.maker
-            ));
-        }
-        // The tires the cars have must be made in their sizes.
-        let trims = car.trims.iter().flat_map(|trim| trim.wheels);
-        for wheel in trims.chain(car.chassis.wheels) {
-            let tire = &contents.tires[wheel.compound];
-            if !tire
-                .variants
-                .iter()
-                .any(|variant| variant.size == wheel.tire)
-            {
-                let size = wheel.tire.label();
-                return Err(format!(
-                    "{}: the {name} has it in {size}, which isn't a variant",
-                    tire.file
-                ));
-            }
-        }
-    }
-    let catalogue = Catalogue {
+    Ok(Catalogue {
         makers: contents.makers.clone(),
-        chassis: cars.iter().map(|car| car.chassis.clone()).collect(),
+        chassis: chassis::all(contents)?,
         gearboxes: (contents.gearboxes.iter()).map(gearbox).collect(),
         clutches: (contents.clutches.iter())
             .map(|clutch| Clutch {
@@ -172,13 +137,19 @@ fn hardware(contents: &Contents) -> Result<Hardware, String> {
             })
             .collect(),
         suspensions: contents.kits.clone(),
-        paints: chassis::paints(),
+        paints: (contents.paints.iter())
+            .map(|paint| Paint {
+                id: paint.id.clone(),
+                name: paint.name.clone(),
+                color: paint.color,
+                shop: paint.shop,
+            })
+            .collect(),
         compounds,
         families: engines::families(),
         slots: parts::slots(),
         ..Catalogue::default()
-    };
-    Ok(Hardware { catalogue, cars })
+    })
 }
 
 /// The gearbox a product is.
@@ -204,10 +175,10 @@ fn gearbox(product: &Product<files::Gearbox>) -> Gearbox {
 
 /// The second stage: every engine's maps come with the game, or the catalogue is refused,
 /// naming the engine (the server doesn't bake a catalogue's engines).
-fn shipped(hardware: &Hardware) -> Result<(), String> {
+fn shipped(hardware: &Catalogue) -> Result<(), String> {
     use crate::physics::engine::parts::Parts;
     use crate::physics::engine::store::is_stock;
-    let catalogue: Shared = Arc::new(hardware.catalogue.clone());
+    let catalogue: Shared = Arc::new(hardware.clone());
     for (f, family) in catalogue.families.iter().enumerate() {
         for (v, version) in family.versions.iter().enumerate() {
             if !is_stock(&Parts::of_version(&catalogue, f, v).hardware()) {
@@ -224,16 +195,13 @@ fn shipped(hardware: &Hardware) -> Result<(), String> {
 /// The last stages: the ECUs, tuned on the engines' maps, then the items, the stock cars
 /// and the engines sold whole.
 fn finished(
-    hardware: Hardware,
+    hardware: Catalogue,
     contents: &Contents,
     every_item: bool,
 ) -> Result<Catalogue, String> {
-    let Hardware {
-        mut catalogue,
-        cars,
-    } = hardware;
+    let mut catalogue = hardware;
     catalogue.ecus = engines::ecus(&mut catalogue);
-    let mut catalogue = items::with_items(catalogue, &cars, contents, every_item)?;
+    let mut catalogue = items::with_items(catalogue, contents, every_item)?;
     catalogue.start = (catalogue.trims.iter())
         .position(|trim| trim.id == contents.start)
         .ok_or_else(|| {
@@ -328,6 +296,10 @@ mod tests {
         let turned = Arc::new(made(&contents, false).unwrap());
         let catalogue = builtin();
         assert_ne!(turned.compounds, catalogue.compounds);
+        // The showrooms' order and the paint shops' are stated.
+        let ids = |c: &Shared| -> Vec<String> { c.trims.iter().map(|t| t.id.clone()).collect() };
+        assert_eq!(ids(&turned), ids(&catalogue));
+        assert_eq!(turned.paints, catalogue.paints);
         let start = |c: &Shared| c.trims[c.start].id.clone();
         assert_eq!(start(&turned), start(&catalogue));
         for trim in &catalogue.trims {
@@ -343,6 +315,8 @@ mod tests {
     #[test]
     fn a_mistake_names_its_file() {
         const STREET: &str = "tire/street.ron";
+        const SHELL: &str = "vireo/chassis.ron";
+        const TRIM: &str = "vireo/trim/1-6.ron";
         let edit = |from: &'static str, to: &'static str| {
             move |text: &str| {
                 assert!(text.contains(from), "{from}");
@@ -359,6 +333,7 @@ mod tests {
             assert!(text.is_empty());
             file.text
         };
+        let mut wrong = Vec::new();
         for (files, words) in [
             (
                 with(STREET, edit("tires-road", "nobody")),
@@ -423,7 +398,17 @@ mod tests {
                     "rim/steel.ron",
                     edit("(size: (diameter: 14, width: 55)),", ""),
                 ),
-                ["rim/steel.ron", "the Vireo 1.6 has it in 14×5.5"],
+                ["rim/steel.ron", "the Vireo has it in 14×5.5"],
+            ),
+            (
+                with(
+                    "rim/alloy.ron",
+                    edit("(size: (diameter: 15, width: 60)),", ""),
+                ),
+                [
+                    "vireo/trim/2-0.ron",
+                    "the Vireo 2.0 has it in 15×6.0, which isn't a variant of rim/alloy.ron",
+                ],
             ),
             (
                 with("tire/Street 2.ron", street),
@@ -439,7 +424,18 @@ mod tests {
                 with("tire/other.ron", |text| {
                     street(text).replacen("maker:", "id: \"vireo.bonnet\", maker:", 1)
                 }),
-                ["tire/other.ron", "another part vireo.bonnet"],
+                ["tire/other.ron", "the same id as vireo/bonnet.ron"],
+            ),
+            (
+                // (Engine mounts are still made in the code.)
+                with("tire/other.ron", |text| {
+                    let id = "id: \"vireo.engine-mounts.b-series\", maker:";
+                    street(text).replacen("maker:", id, 1)
+                }),
+                [
+                    "tire/other.ron",
+                    "another part vireo.engine-mounts.b-series",
+                ],
             ),
             (
                 gone("knuckle/modified.ron"),
@@ -490,14 +486,139 @@ mod tests {
             (gone("catalogue.ron"), ["catalogue.ron", "no"]),
             (gone("tire/race.ron"), ["tire.race", "no"]),
             (gone("rim/steel.ron"), ["rim.steel", "Vireo"]),
-            (gone("makers/cars-muscle.ron"), ["Harlow", "cars-muscle"]),
+            (gone("makers/cars-muscle.ron"), ["corwin/", "cars-muscle"]),
+            (
+                with(SHELL, edit("model: \"vireo\"", "model: \"virago\"")),
+                [SHELL, "no body model \"virago\""],
+            ),
+            (
+                with(
+                    SHELL,
+                    edit("mount: \"vireo.door\"", "mount: \"vireo.gate\""),
+                ),
+                [SHELL, "\"vireo.gate\""],
+            ),
+            (with(SHELL, edit("Doors:", "Gates:")), [SHELL, "Gates"]),
+            (
+                with(SHELL, edit("Doors:", "Bonnet: (), Doors:")),
+                [SHELL, "Bonnet is there twice"],
+            ),
+            (
+                with(SHELL, edit("Doors:", "EngineMounts:")),
+                [SHELL, "no place for EngineMounts"],
+            ),
+            (
+                with(SHELL, edit("Knuckles: (),", "")),
+                [SHELL, "a place for Knuckles"],
+            ),
+            (
+                with(SHELL, edit("RearBench: (),", "")),
+                [SHELL, "a place for the seat"],
+            ),
+            (
+                with(
+                    "vireo/trim/2-0.ron",
+                    edit("shown: 2,", "shown: 2, base: true,"),
+                ),
+                [SHELL, "2 of its 3 trims say they're its `base`"],
+            ),
+            (
+                with("vireo/trim/2-0.ron", edit("stock: true,", "")),
+                [SHELL, "0 of its trims with the B20"],
+            ),
+            (
+                with(TRIM, edit("chassis: \"vireo\"", "chassis: \"virago\"")),
+                [TRIM, "no chassis \"virago\""],
+            ),
+            (gone("paints/factory.ron"), ["trim/", "no paint"]),
+            (
+                with("paints/shop.ron", edit("racing-blue", "signal-red")),
+                ["paints/shop.ron", "signal-red is there twice"],
+            ),
+            (
+                with(TRIM, edit("engine: \"B16\"", "engine: \"B17\"")),
+                [TRIM, "no engine \"B17\""],
+            ),
+            // Trims that can't be put together, or make no car to drive off in.
+            (
+                with(TRIM, edit("\"vireo.bonnet\"", "\"merrow.bonnet\"")),
+                [TRIM, "the merrow.bonnet goes on merrow.bonnet"],
+            ),
+            (
+                with(TRIM, edit("\"vireo.bonnet\"", "\"vireo.hatch\"")),
+                [TRIM, "Bonnet: the vireo.hatch is no part for there"],
+            ),
+            (
+                with(TRIM, edit("Horn: \"horn.single\",", "")),
+                [TRIM, "nothing for Horn"],
+            ),
+            (
+                with(
+                    TRIM,
+                    edit("Horn:", "PropShaft: \"vireo.drive-shafts\", Horn:"),
+                ),
+                [TRIM, "nothing on the car has a place for PropShaft"],
+            ),
+            (
+                with(TRIM, edit("gearbox.5-speed", "gearbox.k-5-speed")),
+                [TRIM, "the gearbox.k-5-speed-transverse goes on"],
+            ),
+            (
+                with(
+                    "harlow/trim/2-3t.ron",
+                    edit("PropShaft: \"harlow.prop-shaft\",", ""),
+                ),
+                ["harlow/trim/2-3t.ron", "prop shaft"],
+            ),
+            (
+                with(TRIM, edit("final_drive: 4.25", "final_drive: 42.5")),
+                [TRIM, "ratio at 42.5 is outside"],
+            ),
+            (
+                with(
+                    TRIM,
+                    edit("final_drive: 4.25", "final_drive: 4.25, caster: 1.0"),
+                ),
+                [TRIM, "only CamberPlates"],
+            ),
+            (
+                with(
+                    "vireo/trim/1-6r.ron",
+                    edit(
+                        "RearDampers: \"vireo.damper.sport\"",
+                        "RearDampers: \"vireo.damper.stock\"",
+                    ),
+                ),
+                ["vireo/trim/1-6r.ron", "RearDampers: a car's springs"],
+            ),
+            (
+                with("vireo/trim/1-6r.ron", |text| {
+                    let text = text.replace("\"15×6.0\"", "\"16×7.5\"");
+                    text.replace("\"195/55 R15\"", "\"235/60 R16\"")
+                }),
+                ["vireo/trim/1-6r.ron", "235/60 R16"],
+            ),
+            (
+                with("vireo/trim/1-6.ron", |text| {
+                    let v10 = text.replace("engine: \"B16\"", "engine: \"R80\"");
+                    v10.replace("    stock: true,\n", "")
+                }),
+                [SHELL, "0 of its trims with the R80"],
+            ),
+            (
+                with(
+                    "vireo/trim/1-6.ron",
+                    edit("engine: \"B16\"", "engine: \"R80\""),
+                ),
+                [TRIM, "too wide for the front, transverse bay"],
+            ),
         ] {
             let why = refused(&files);
-            assert!(
-                words.iter().all(|word| why.contains(word)),
-                "{why}: {words:?}"
-            );
+            if !words.iter().all(|word| why.contains(word)) {
+                wrong.push(format!("{why}: {words:?}"));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// A product may state its id, its variants their names, masses and prices, and it may
@@ -559,7 +680,7 @@ mod tests {
         let contents = files::parse(&repo_files()).unwrap();
         let mut hardware = hardware(&contents).unwrap();
         assert_eq!(shipped(&hardware), Ok(()));
-        let family = &mut hardware.catalogue.families[0];
+        let family = &mut hardware.families[0];
         let code = family.versions[1].code.clone();
         family.versions[1].block.stroke *= 1.01;
         assert!(shipped(&hardware).unwrap_err().contains(&code));
@@ -578,13 +699,7 @@ mod tests {
             use crate::items::Kind;
             let code = matches!(
                 def.kind,
-                Kind::Body(_)
-                    | Kind::Deadening
-                    | Kind::Flares
-                    | Kind::Tunnel
-                    | Kind::FrontSubframe
-                    | Kind::RearSubframe
-                    | Kind::EngineMounts
+                Kind::EngineMounts
                     | Kind::LongBlock
                     | Kind::Head
                     | Kind::Manifold

@@ -1,0 +1,210 @@
+// The formula car: a single seater of the early nineties the size of the junior series, a
+// K20R behind the driver and a transaxle at the rear axle, wings at both ends and a shaped
+// floor: grip that grows with the square of the speed.
+Chassis(
+    id: "skerry",
+    maker: "cars-formula",
+    name: "Skerry",
+    // The shell: its length, width and height (m).
+    packed: (4.2, 0.92, 1.4),
+    // The bare shell, without the seat and the parts on it: the tub, floor and sidepods.
+    mass: 109.0, // kg
+    data: (
+        class: "Formula",
+        about: "A single-seat formula car of the early nineties, the size of the junior
+                series: a two-litre four behind the driver, open wheels, wings at both ends
+                and a shaped floor that press it onto the road harder the faster it goes",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 8,
+        // Never in traffic.
+        traffic: 0.0,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.5, // m behind the front axle
+            height: 0.3, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.75, // m
+            track: (1.56, 1.5), // m
+            wheels: (
+                (rim: ("rim.alloy", "13×8.5"), tire: ("tire.race", "235/40 R13")),
+                (rim: ("rim.alloy", "13×10.5"), tire: ("tire.race", "295/45 R13")),
+            ),
+            // Open wheels: only the suspension and the bodywork beside them limit their
+            // size.
+            room: (
+                (diameter: 0.6, width: 285, min_rim: 13),
+                (diameter: 0.66, width: 345, min_rim: 13),
+            ),
+            // Without the brakes.
+            hub: (6.0, 11.0), // kg a corner
+            pressure: (1.4, 1.4), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (3.2, 3.6), // Hz
+            damping: 0.5,
+            bars: (
+                ("skerry.anti-roll-bar.front", "18 mm"),
+                ("skerry.anti-roll-bar.rear", "14 mm"),
+            ),
+            camber: (-2.5, -1.5), // degrees
+            // A single-seater's.
+            caster: 5.0, // degrees
+            // A single-seater's: little of either.
+            side_angle: (2.0, 6.0), // degrees
+            side_arm: (3.0, 4.0), // m
+            // Little: a single-seater's, a touch of toe-in in bump at the rear.
+            bump_toe: (0.0, 1.0), // degrees/m
+            // Rod ends, not rubber: next to nothing gives (the uprights and the arms' own
+            // flex).
+            compliance_steer: (-0.02, 0.0), // degrees/kN
+            compliance_camber: (0.02, 0.02), // degrees/kN
+            recession: (0.1, 0.1), // mm/kN
+            recession_steer: (0.0, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.38, // radians
+            // Next to none, as a single-seater's: it turns no tight corners, and at speed
+            // both fronts slip alike.
+            ackermann: 10.0, // per cent
+            wheel_range: 240.0, // degrees, lock to lock
+        ),
+
+        air: (
+            // The tub, the open wheels and the driver's head in the air; the wings' drag is
+            // their own parts'.
+            drag_area: 0.62, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 40.0,
+            at: 1.62, // m behind the front axle
+            height: 0.25, // m above the ground
+        ),
+
+        bay: (
+            place: "middle, longitudinal",
+            orientation: Longitudinal,
+            length: 0.8, // m along the car
+            // The primaries run back beside the engine over the floor: the K20R's long
+            // tubes fit.
+            width: 0.92, // m across it
+            height: 0.72, // m up
+            engine_at: 1.95, // m behind the front axle
+            gearbox_at: 2.6, // m behind the front axle
+            header_room: 1.0, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Never,
+            gearbox: "gearbox.k-6-speed-sequential-transaxle",
+            clutch: "clutch.stock",
+            // The K20R's limit in sixth past where the drag stops it.
+            final_drive: 3.6,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            // The driver lies back in the middle, the head over the cockpit's rim.
+            eye: (2.33, 0.86, 0.0), // m behind the nose, above the ground, left of the middle
+            insulation: 0.0,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // Nowhere to carry anything.
+            from: 0.0,
+            left: 0.0,
+            base: 0.0,
+            areas: [],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (name: "Nose", mount: "skerry.front-bumper"),
+            Bonnet: (name: "Engine cover", mount: "skerry.bonnet"),
+            Mirrors: (mount: "skerry.mirror"),
+            RearSpoiler: (name: "Rear wing", mount: "skerry.rear-spoiler"),
+            Diffuser: (mount: "skerry.diffuser"),
+            DriverSeat: (),
+            // The corners: rod ends, no bushings.
+            FrontWheels: (),
+            FrontBrakes: (mount: "skerry.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "skerry.spring"),
+            FrontDampers: (mount: "skerry.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "skerry.hub"),
+            RearSprings: (mount: "skerry.spring"),
+            RearDampers: (mount: "skerry.damper"),
+            FrontAntiRollBar: (mount: "skerry.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "skerry.anti-roll-bar.rear"),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "skerry.front-subframe"),
+            RearSubframe: (mount: "skerry.rear-subframe"),
+            Gearbox: (mount: "transaxle gearbox"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/skerry.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "skerry",
+        body: (
+            length: 4.2,
+            width: 0.92,
+            front_overhang: 0.9,
+            // Lower, the collision box (out to the wheels) meets the road as it rolls.
+            floor: 0.1,
+            // As its model (`tools/models/skerry.py`): the nose rising from its tip to the
+            // scuttle, the cockpit's rim, the airbox over the roll hoop behind the driver's
+            // head and the engine cover falling to the gearbox.
+            deck: [
+                (0.0, 0.24), (0.05, 0.29), (0.2, 0.33), (0.5, 0.39), (0.9, 0.45),
+                (1.3, 0.52), (1.55, 0.6), (1.62, 0.64), (2.0, 0.62), (2.45, 0.62),
+                (2.5, 0.8), (2.6, 0.98), (2.75, 1.0), (3.0, 0.93), (3.3, 0.8), (3.6, 0.64),
+                (3.9, 0.52), (4.05, 0.46), (4.2, 0.4),
+            ],
+            // No windscreen.
+            cabin: [],
+            nose: 0.2,
+            tail: 0.35,
+            // The narrow nose, the tub at the cockpit, the sidepods (the shell's) and the
+            // engine cover tapering to the gearbox (no wings).
+            plan: [
+                (0.0, 0.1), (0.3, 0.13), (0.9, 0.18), (1.3, 0.24), (1.6, 0.3), (1.85, 0.3),
+                (1.95, 0.44), (2.2, 0.46), (2.9, 0.46), (3.1, 0.4), (3.25, 0.31),
+                (3.5, 0.26), (3.8, 0.2), (4.2, 0.16),
+            ],
+            tumblehome: 0.9,
+            // The cockpit.
+            openings: [(1.62, 2.48, 0.24)],
+            bumpers: (0.9, 0.25),
+            bumper_top: 0.45,
+            side_pipes: false,
+            open_wheels: true,
+        ),
+    ),
+)

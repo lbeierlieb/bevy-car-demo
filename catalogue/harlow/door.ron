@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-muscle",
+    name: "Door",
+    packed: (1.3, 0.2, 1.1),
+    mass: 20.0,
+    interfaces: ["harlow.door"],
+    data: (
+        panel: Door,
+        slots: {Mirrors: (mount: "harlow.mirror")},
+    ),
+)

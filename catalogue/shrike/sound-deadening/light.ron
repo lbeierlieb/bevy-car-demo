@@ -1,0 +1,9 @@
+// The 4.0 R's: less of it, for less weight.
+SoundDeadening(
+    maker: "cars-rear-engined",
+    name: "Light sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 8.7,
+    interfaces: ["shrike.sound-deadening"],
+    data: (share: 0.4),
+)

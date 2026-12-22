@@ -1,0 +1,14 @@
+RearSubframe(
+    maker: "cars-roadster-small",
+    name: "Rear subframe with a differential mount",
+    packed: (1.3, 0.7, 0.35),
+    mass: 34.0,
+    interfaces: ["linnet.rear-subframe"],
+    data: (
+        linkage: Wishbone,
+        slots: {
+            RearDifferential: (),
+            RearDriveShafts: (mount: "linnet.rear-drive-shafts"),
+        },
+    ),
+)

@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-muscle",
+    name: "Light sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 12.5,
+    interfaces: ["harlow.sound-deadening"],
+    data: (share: 0.4),
+)

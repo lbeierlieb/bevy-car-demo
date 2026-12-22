@@ -60,6 +60,16 @@ static PACKED: LazyLock<HashMap<u64, Vec<u8>>> = LazyLock::new(|| {
         .collect()
 });
 
+/// The names of the chassis' models, for people.
+pub fn names() -> Vec<&'static str> {
+    MODELS.iter().map(|m| m.0).collect()
+}
+
+/// The fingerprint of the chassis' model called `name`, if there's one.
+pub fn find(name: &str) -> Option<u64> {
+    (MODELS.iter().any(|m| m.0 == name)).then(|| fingerprint(name))
+}
+
 /// The fingerprint of the model called `name` (for `Body::model`, `Rig::model`,
 /// `rail::TrainLooks::model`, the rocket's in `ToClient::Travel`).
 pub fn fingerprint(name: &str) -> u64 {

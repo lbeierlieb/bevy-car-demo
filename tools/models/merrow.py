@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 
-# The chassis (`catalogue/chassis.rs`, `merrow()`), kept as they are.
+# The chassis (`catalogue/merrow/chassis.ron`), kept as they are.
 LENGTH = 4.45
 HALF = 1.92 / 2
 FRONT_OVERHANG = 0.95

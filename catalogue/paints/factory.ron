@@ -1,0 +1,16 @@
+// The dull ones cars leave the factory in, a chassis each, so there's a reason to go to a
+// paint shop (sRGB).
+[
+    (id: "pale-beige", name: "Pale beige", color: (0.76, 0.71, 0.6)),
+    (id: "putty", name: "Putty", color: (0.62, 0.6, 0.54)),
+    (id: "faded-olive", name: "Faded olive", color: (0.42, 0.43, 0.32)),
+    (id: "primer-grey", name: "Primer grey", color: (0.47, 0.48, 0.47)),
+    (id: "mushroom", name: "Mushroom", color: (0.55, 0.5, 0.45)),
+    (id: "off-white", name: "Off-white", color: (0.8, 0.79, 0.74)),
+    (id: "mud-brown", name: "Mud brown", color: (0.36, 0.29, 0.22)),
+    (id: "slate", name: "Slate", color: (0.33, 0.36, 0.39)),
+    (id: "dull-navy", name: "Dull navy", color: (0.18, 0.21, 0.3)),
+    (id: "dove-grey", name: "Dove grey", color: (0.66, 0.66, 0.64)),
+    (id: "khaki", name: "Khaki", color: (0.58, 0.53, 0.4)),
+    (id: "oxide-red", name: "Oxide red", color: (0.45, 0.22, 0.18)),
+]

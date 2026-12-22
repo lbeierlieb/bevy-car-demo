@@ -1,0 +1,71 @@
+// The twin-turbo 3.7 driving all four wheels, the transaxle's output through the controlled
+// coupling (the reactive one, pulling the axles together braking, braked the rears with the
+// fronts and spun it braking in a fast bend) and a prop shaft forward to an open front
+// differential. Wide on staggered tires as the 4.0 R (see there).
+Trim(
+    id: "shrike.3-7-tt",
+    chassis: "shrike",
+    name: "3.7 TT",
+    shown: 3,
+    stock: true,
+    year: 2021,
+    price: 0, // cents
+    paint: "pale-beige",
+    engine: "S37T",
+    parts: {
+        // The body and seats.
+        FrontBumper: "shrike.front-bumper",
+        Bonnet: "shrike.bonnet",
+        Fenders: "shrike.fender.wide",
+        RearFlares: "shrike.flares.rear",
+        Doors: "shrike.door",
+        Mirrors: "shrike.mirror",
+        Hatch: "shrike.hatch",
+        RearSpoiler: "shrike.rear-spoiler",
+        RearBumper: "shrike.rear-bumper",
+        DriverSeat: "seat.stock",
+        PassengerSeat: "seat.stock",
+        RearBench: "rear-bench.stock",
+        // The corners: a part for both sides, a size where it has several.
+        FrontRims: ("rim.alloy", "20×8.5"),
+        FrontTires: ("tire.sport", "245/35 R20"),
+        RearRims: ("rim.alloy", "20×11.0"),
+        RearTires: ("tire.sport", "345/30 R20"),
+        FrontBrakes: "shrike.brake.front-vented-large",
+        RearBrakes: "shrike.brake.rear-vented-large",
+        Knuckles: "knuckle.standard",
+        FrontSprings: "shrike.spring.sport",
+        RearSprings: "shrike.spring.sport",
+        FrontDampers: "shrike.damper.sport",
+        RearDampers: "shrike.damper.sport",
+        FrontAntiRollBar: ("shrike.anti-roll-bar.front", "28 mm"),
+        RearAntiRollBar: ("shrike.anti-roll-bar.rear", "16 mm"),
+        Bushings: "bushings.rubber",
+        // The subframes and the drive.
+        FrontSubframe: "shrike.front-subframe.wide",
+        EngineMounts: "shrike.engine-mounts.s-series",
+        RearSubframe: "shrike.rear-subframe.wide",
+        Clutch: "clutch.stock",
+        Gearbox: "gearbox.s-8-speed-dual-clutch-awd-transaxle",
+        FinalDrive: "final-drive",
+        Differential: "differential.limited-slip",
+        CentreCoupling: "centre.controlled",
+        FrontDifferential: "differential.open",
+        FrontDriveShafts: "shrike.drive-shafts",
+        PropShaft: "shrike.prop-shaft",
+        RearDriveShafts: "shrike.rear-drive-shafts",
+        // The engine's parts that stay with the car.
+        ExhaustPipe: "exhaust-pipe.stock",
+        Catalyst: "catalyst.stock",
+        Silencer: "silencer.stock",
+        Radiator: "radiator.race",
+        Intercooler: "intercooler.large",
+        DiverterValve: "diverter-valve.recirculating",
+        Ecu: "ecu.s37t",
+        // The cabin and the horn.
+        SoundDeadening: "shrike.sound-deadening",
+        InstrumentCluster: "cluster.sport-centre.380-8000-7200",
+        Horn: "horn.dual",
+    },
+    settings: (final_drive: 3.15),
+)

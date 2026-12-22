@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-rear-engined",
+    name: "Sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 21.8,
+    interfaces: ["shrike.sound-deadening"],
+    data: (share: 1.0),
+)

@@ -1,0 +1,72 @@
+// The V8 made to drift: the modified knuckles' lock, the track kit on camber and caster
+// plates with the front's camber past the kit's, so the loaded outside front stands about
+// upright at opposite lock 40° into a drift (the caster leans it out there;
+// `drift_setups`), the factory's caster (more drifts no deeper), bucket seats; the 5.0's
+// sport tires all round (street tires at the rear kicked out a tenth sooner but oversteered
+// on the road).
+Trim(
+    id: "harlow.5-0-drift",
+    chassis: "harlow",
+    name: "5.0 Drift",
+    shown: 5,
+    year: 2020,
+    price: 0, // cents
+    paint: "oxide-red",
+    engine: "H50",
+    parts: {
+        // The body and seats.
+        FrontBumper: "harlow.front-bumper",
+        Bonnet: "harlow.bonnet",
+        Fenders: "harlow.fender",
+        Doors: "harlow.door",
+        Mirrors: "harlow.mirror",
+        Hatch: "harlow.hatch",
+        RearBumper: "harlow.rear-bumper",
+        DriverSeat: "seat.bucket",
+        PassengerSeat: "seat.bucket",
+        RearBench: "rear-bench.stock",
+        // The corners: a part for both sides, a size where it has several.
+        FrontRims: ("rim.alloy", "19×9.0"),
+        FrontTires: ("tire.sport", "255/40 R19"),
+        RearRims: ("rim.alloy", "19×9.5"),
+        RearTires: ("tire.sport", "275/40 R19"),
+        FrontBrakes: "harlow.brake.front-vented-large",
+        RearBrakes: "harlow.brake.rear-vented",
+        Knuckles: "knuckle.modified",
+        FrontSprings: "harlow.spring.track",
+        RearSprings: "harlow.spring.track",
+        FrontDampers: "harlow.damper.track",
+        RearDampers: "harlow.damper.track",
+        FrontAntiRollBar: ("harlow.anti-roll-bar.front", "28 mm"),
+        RearAntiRollBar: ("harlow.anti-roll-bar.rear", "20 mm"),
+        CamberPlates: "plates.camber-caster",
+        Bushings: "bushings.rubber",
+        // The subframes and the drive.
+        FrontSubframe: "harlow.front-subframe",
+        EngineMounts: "harlow.engine-mounts.h-series",
+        RearSubframe: "harlow.rear-subframe",
+        Clutch: "clutch.stock",
+        Gearbox: "gearbox.6-speed-inline-h-d-pattern",
+        FinalDrive: "final-drive",
+        PropShaft: "harlow.prop-shaft",
+        RearDifferential: "differential.limited-slip",
+        RearDriveShafts: "harlow.rear-drive-shafts",
+        // The engine's parts that stay with the car.
+        ExhaustPipe: "exhaust-pipe.stock",
+        Catalyst: "catalyst.stock",
+        Silencer: "silencer.stock",
+        Radiator: "radiator.extra-large",
+        Intercooler: "intercooler.none",
+        DiverterValve: "diverter-valve.none",
+        Ecu: "ecu.h50",
+        // The cabin and the horn.
+        SoundDeadening: "harlow.sound-deadening",
+        InstrumentCluster: "cluster.standard.320-9000-7500",
+        Horn: "horn.low-dual",
+    },
+    settings: (
+        final_drive: 3.55,
+        // Degrees.
+        camber: (-6.6, -1.0),
+    ),
+)

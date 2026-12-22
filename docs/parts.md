@@ -36,9 +36,9 @@ with options:
    - Then the other factory parts, a kind at a time (in files so far: tires, rims, seats,
      horns, knuckles, bushings, camber plates, gadgets, instrument clusters,
      brakes, springs and dampers, anti-roll bars, gearboxes,
-     final drives, differentials, centre couplings, clutches, shafts). Left in Rust: the
-     chassis, their body parts, sound deadening, subframes, tunnel, flares and engine
-     mounts, the trims, the paints; the engines, their parts and sensors, and the ECUs. The engines' parts become absolute values here, with
+     final drives, differentials, centre couplings, clutches, shafts, the chassis with
+     their body parts, sound deadening, subframes, tunnels and flares, the trims, the
+     paints). Left in Rust: the engines, their mounts, parts and sensors, and the ECUs. The engines' parts become absolute values here, with
      the resolved engine the same to the bit.
 3. **The catalogue viewer,** browsing only; what fits where comes with step 4.
 4. **Geometry and fit:** connection points, collision shapes, the check and its view in

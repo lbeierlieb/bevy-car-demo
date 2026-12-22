@@ -1,0 +1,406 @@
+//! The places a car has for parts, by the names the files give them (`Role`): a chassis'
+//! file says which its shell has and what each offers, a panel's or a subframe's what goes
+//! on it, a trim's which part is in each. Both sides of the car are one role (a factory car
+//! has the same on either).
+
+use serde::Deserialize;
+
+use super::{DIVERTER, EXHAUST, INTERCOOLER, RADIATOR};
+use crate::items::{Gadget, Kind, Panel, Seat, Trades};
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Role {
+    FrontBumper,
+    /// On the front bumper (a formula car's front wing on its nose).
+    FrontLip,
+    Bonnet,
+    Fenders,
+    Doors,
+    RearDoors,
+    SideSkirts,
+    /// The lid at the back, whatever it is: a hatch, a boot's, a rear engine's.
+    Hatch,
+    RearBumper,
+    /// On the front doors, or on the shell of a car without any.
+    Mirrors,
+    /// On the lid, or on the shell: a spoiler or a wing.
+    RearSpoiler,
+    /// Under the rear bumper, or the shell's.
+    Diffuser,
+    DriverSeat,
+    PassengerSeat,
+    RearBench,
+    /// A chassis has places for wheels, a trim says their rims and tires.
+    FrontWheels,
+    RearWheels,
+    FrontRims,
+    FrontTires,
+    RearRims,
+    RearTires,
+    FrontBrakes,
+    RearBrakes,
+    /// The steered corners'.
+    Knuckles,
+    FrontSprings,
+    RearSprings,
+    FrontDampers,
+    RearDampers,
+    FrontAntiRollBar,
+    RearAntiRollBar,
+    /// On the shell (inline, a transaxle), or on a transverse engine.
+    Gearbox,
+    /// In the gearbox.
+    FinalDrive,
+    /// The gearbox's own (all but an inline one have one in them).
+    Differential,
+    /// In a gearbox with a transfer output.
+    CentreCoupling,
+    /// Of an engine that drives the rear wheels with a transaxle and the front ones besides.
+    FrontDifferential,
+    FrontDriveShafts,
+    FrontSubframe,
+    /// On the front subframe.
+    EngineMounts,
+    /// On the engine's flywheel.
+    Clutch,
+    RearSubframe,
+    /// In the rear subframe.
+    RearDifferential,
+    RearDriveShafts,
+    FloorTunnel,
+    RearFlares,
+    PropShaft,
+    ExhaustPipe,
+    Catalyst,
+    Silencer,
+    Radiator,
+    Intercooler,
+    DiverterValve,
+    Ecu,
+    TireSensors,
+    TireGauge,
+    LambdaGauge,
+    KnockLight,
+    Laptop,
+    BoostGauge,
+    EgtGauge,
+    Horn,
+    SoundDeadening,
+    Bushings,
+    /// Camber and caster plates.
+    CamberPlates,
+    InstrumentCluster,
+}
+
+use Role::*;
+
+/// The shell's places for the body and the seats, for the drive and the rest, in the order
+/// of a car's slots (its corners' come between: `on_shell`).
+const BODY: [Role; 14] = [
+    FrontBumper,
+    Bonnet,
+    Fenders,
+    Doors,
+    RearDoors,
+    SideSkirts,
+    Hatch,
+    RearBumper,
+    Mirrors,
+    RearSpoiler,
+    Diffuser,
+    DriverSeat,
+    PassengerSeat,
+    RearBench,
+];
+const REST: [Role; 29] = [
+    FrontAntiRollBar,
+    RearAntiRollBar,
+    Gearbox,
+    FrontDifferential,
+    FrontDriveShafts,
+    FrontSubframe,
+    RearSubframe,
+    FloorTunnel,
+    RearFlares,
+    PropShaft,
+    ExhaustPipe,
+    Catalyst,
+    Silencer,
+    Radiator,
+    Intercooler,
+    DiverterValve,
+    Ecu,
+    TireSensors,
+    TireGauge,
+    LambdaGauge,
+    KnockLight,
+    Laptop,
+    BoostGauge,
+    EgtGauge,
+    Horn,
+    SoundDeadening,
+    Bushings,
+    CamberPlates,
+    InstrumentCluster,
+];
+/// An axle's corners' places (the rear one's without knuckles).
+const FRONT_CORNER: [Role; 5] = [
+    FrontWheels,
+    FrontBrakes,
+    Knuckles,
+    FrontSprings,
+    FrontDampers,
+];
+const REAR_CORNER: [Role; 4] = [RearWheels, RearBrakes, RearSprings, RearDampers];
+
+/// What the simulation needs a place for on every shell (`items::corner_parts` counts them).
+pub const EVERY_SHELL: [Role; 13] = [
+    FrontWheels,
+    RearWheels,
+    FrontBrakes,
+    RearBrakes,
+    Knuckles,
+    FrontSprings,
+    RearSprings,
+    FrontDampers,
+    RearDampers,
+    FrontAntiRollBar,
+    RearAntiRollBar,
+    FrontSubframe,
+    RearSubframe,
+];
+
+/// What goes on another part than the shell: on a panel, in a front or a rear subframe.
+pub const ON_A_PANEL: &[Role] = &[FrontLip, Mirrors, RearSpoiler, Diffuser];
+pub const IN_FRONT_SUBFRAME: &[Role] = &[EngineMounts];
+pub const IN_REAR_SUBFRAME: &[Role] = &[RearDifferential, RearDriveShafts];
+
+/// Every place a shell can have, in the order of a car's slots: the role, and which of its
+/// slots (`Role::names`). Each corner's are together, in `items::CORNERS`' order.
+pub fn on_shell() -> Vec<(Role, usize)> {
+    let each = |roles: &'static [Role]| {
+        (roles.iter()).flat_map(|&role| (0..role.names().len()).map(move |n| (role, n)))
+    };
+    let corner = |roles: &'static [Role], side| roles.iter().map(move |&role| (role, side));
+    each(&BODY)
+        .chain(corner(&FRONT_CORNER, 0))
+        .chain(corner(&FRONT_CORNER, 1))
+        .chain(corner(&REAR_CORNER, 0))
+        .chain(corner(&REAR_CORNER, 1))
+        .chain(each(&REST))
+        .collect()
+}
+
+impl Role {
+    /// The kind of part that goes there.
+    pub fn kind(self) -> Kind {
+        self.about().0
+    }
+
+    /// What its slots are called, for people (and in saved cars), where a file says no other
+    /// name: one, a pair's left and right one, or each corner's.
+    pub fn names(self) -> &'static [&'static str] {
+        self.about().1
+    }
+
+    /// What it's called on a part that has one of a pair (a door's mirror).
+    pub fn single(self) -> &'static str {
+        match self {
+            Mirrors => "Mirror",
+            _ => self.names()[0],
+        }
+    }
+
+    /// Whether a new car must have something there (`SlotDef::required`), where a file
+    /// doesn't say.
+    pub fn required(self) -> bool {
+        self.about().2
+    }
+
+    /// Which shops work on it.
+    pub fn trades(self) -> Trades {
+        match self {
+            FrontWheels | RearWheels | FrontRims | FrontTires | RearRims | RearTires => {
+                Trades::TIRE
+            }
+            // Whole engines are engine shops' work too.
+            EngineMounts => Trades::WORKSHOP | Trades::ENGINE,
+            // Welded.
+            FloorTunnel | RearFlares => Trades::CHASSIS,
+            _ => Trades::WORKSHOP,
+        }
+    }
+
+    fn about(self) -> (Kind, &'static [&'static str], bool) {
+        match self {
+            FrontBumper => (Kind::Body(Panel::FrontBumper), &["Front bumper"], false),
+            FrontLip => (Kind::Body(Panel::FrontLip), &["Front lip"], false),
+            Bonnet => (Kind::Body(Panel::Bonnet), &["Bonnet"], false),
+            Fenders => (
+                Kind::Body(Panel::Fender),
+                &["Left fender", "Right fender"],
+                false,
+            ),
+            Doors => (Kind::Body(Panel::Door), &["Left door", "Right door"], false),
+            RearDoors => (
+                Kind::Body(Panel::RearDoor),
+                &["Left rear door", "Right rear door"],
+                false,
+            ),
+            SideSkirts => (
+                Kind::Body(Panel::SideSkirt),
+                &["Left side skirt", "Right side skirt"],
+                false,
+            ),
+            Hatch => (Kind::Body(Panel::Hatch), &["Hatch"], false),
+            RearBumper => (Kind::Body(Panel::RearBumper), &["Rear bumper"], false),
+            Mirrors => (
+                Kind::Body(Panel::Mirror),
+                &["Left mirror", "Right mirror"],
+                false,
+            ),
+            RearSpoiler => (Kind::Body(Panel::RearSpoiler), &["Rear spoiler"], false),
+            Diffuser => (Kind::Body(Panel::Diffuser), &["Diffuser"], false),
+            DriverSeat => (Kind::Seat(Seat::Front), &["Driver's seat"], true),
+            PassengerSeat => (Kind::Seat(Seat::Front), &["Passenger seat"], false),
+            RearBench => (Kind::Seat(Seat::RearBench), &["Rear bench"], false),
+            FrontWheels => (
+                Kind::Wheel,
+                &["Wheel, front left", "Wheel, front right"],
+                true,
+            ),
+            RearWheels => (
+                Kind::Wheel,
+                &["Wheel, rear left", "Wheel, rear right"],
+                true,
+            ),
+            FrontRims | RearRims => (Kind::Rim, &["Rim"], true),
+            FrontTires | RearTires => (Kind::Tire, &["Tire"], true),
+            FrontBrakes => (
+                Kind::Brake,
+                &["Brake, front left", "Brake, front right"],
+                true,
+            ),
+            RearBrakes => (
+                Kind::Brake,
+                &["Brake, rear left", "Brake, rear right"],
+                true,
+            ),
+            Knuckles => (
+                Kind::Knuckle,
+                &[
+                    "Steering knuckle, front left",
+                    "Steering knuckle, front right",
+                ],
+                true,
+            ),
+            FrontSprings => (
+                Kind::Spring,
+                &["Spring, front left", "Spring, front right"],
+                true,
+            ),
+            RearSprings => (
+                Kind::Spring,
+                &["Spring, rear left", "Spring, rear right"],
+                true,
+            ),
+            FrontDampers => (
+                Kind::Damper,
+                &["Damper, front left", "Damper, front right"],
+                true,
+            ),
+            RearDampers => (
+                Kind::Damper,
+                &["Damper, rear left", "Damper, rear right"],
+                true,
+            ),
+            FrontAntiRollBar => (Kind::AntiRollBar, &["Front anti-roll bar"], true),
+            RearAntiRollBar => (Kind::AntiRollBar, &["Rear anti-roll bar"], true),
+            Gearbox => (Kind::Gearbox, &["Gearbox"], true),
+            FinalDrive => (Kind::FinalDrive, &["Final drive"], true),
+            Differential => (Kind::Differential, &["Differential"], true),
+            CentreCoupling => (Kind::Centre, &["Centre coupling"], false),
+            FrontDifferential => (Kind::Differential, &["Front differential"], false),
+            FrontDriveShafts => (Kind::DriveShafts, &["Front drive shafts"], true),
+            FrontSubframe => (Kind::FrontSubframe, &["Front subframe"], true),
+            EngineMounts => (Kind::EngineMounts, &["Engine mounts"], false),
+            Clutch => (Kind::Clutch, &["Clutch"], true),
+            RearSubframe => (Kind::RearSubframe, &["Rear subframe"], true),
+            RearDifferential => (Kind::Differential, &["Rear differential"], false),
+            RearDriveShafts => (Kind::DriveShafts, &["Rear drive shafts"], false),
+            FloorTunnel => (Kind::Tunnel, &["Floor tunnel"], false),
+            RearFlares => (Kind::Flares, &["Rear flares"], false),
+            PropShaft => (Kind::PropShaft, &["Prop shaft"], false),
+            ExhaustPipe => (Kind::EnginePart(EXHAUST[2]), &["Exhaust pipe"], true),
+            Catalyst => (Kind::EnginePart(EXHAUST[0]), &["Catalyst"], true),
+            Silencer => (Kind::EnginePart(EXHAUST[1]), &["Silencer"], true),
+            Radiator => (Kind::EnginePart(RADIATOR), &["Radiator"], true),
+            Intercooler => (Kind::EnginePart(INTERCOOLER), &["Intercooler"], true),
+            DiverterValve => (Kind::EnginePart(DIVERTER), &["Diverter valve"], true),
+            Ecu => (Kind::Ecu, &["ECU"], true),
+            TireSensors => (
+                Kind::Gadget(Gadget::TireSensor),
+                &[
+                    "Tire temperature sensor, front left",
+                    "Tire temperature sensor, front right",
+                    "Tire temperature sensor, rear left",
+                    "Tire temperature sensor, rear right",
+                ],
+                false,
+            ),
+            TireGauge => (
+                Kind::Gadget(Gadget::TireGauge),
+                &["Tire temperature gauge"],
+                false,
+            ),
+            LambdaGauge => (Kind::Gadget(Gadget::LambdaGauge), &["Lambda gauge"], false),
+            KnockLight => (Kind::Gadget(Gadget::KnockLight), &["Knock light"], false),
+            Laptop => (Kind::Gadget(Gadget::Laptop), &["Laptop"], false),
+            BoostGauge => (Kind::Gadget(Gadget::BoostGauge), &["Boost gauge"], false),
+            EgtGauge => (Kind::Gadget(Gadget::EgtGauge), &["EGT gauge"], false),
+            Horn => (Kind::Horn, &["Horn"], true),
+            SoundDeadening => (Kind::Deadening, &["Sound deadening"], true),
+            Bushings => (Kind::Bushings, &["Suspension bushings"], true),
+            CamberPlates => (Kind::Plates, &["Camber and caster plates"], false),
+            InstrumentCluster => (Kind::Cluster, &["Instrument cluster"], true),
+        }
+    }
+
+    /// The role of the `n`th slot of `kind` on a part of the kind `on`, `front` saying which
+    /// axle's wheel it is (a rim's, a tire's); none: the engine's, or a wheel's own (its rim
+    /// and tire have theirs).
+    pub fn of(on: Kind, kind: Kind, n: usize, front: bool) -> Option<Role> {
+        let axle = |front: Role, rear: Role, n: usize| Some([front, rear][(n / 2).min(1)]);
+        match kind {
+            Kind::Wheel => None,
+            Kind::Rim => Some(if front { FrontRims } else { RearRims }),
+            Kind::Tire => Some(if front { FrontTires } else { RearTires }),
+            Kind::Brake => axle(FrontBrakes, RearBrakes, n),
+            Kind::Spring => axle(FrontSprings, RearSprings, n),
+            Kind::Damper => axle(FrontDampers, RearDampers, n),
+            Kind::AntiRollBar => Some([FrontAntiRollBar, RearAntiRollBar][n.min(1)]),
+            Kind::Seat(Seat::Front) => Some([DriverSeat, PassengerSeat][n.min(1)]),
+            Kind::Differential => Some(match on {
+                Kind::Gearbox => Differential,
+                Kind::RearSubframe => RearDifferential,
+                _ => FrontDifferential,
+            }),
+            Kind::DriveShafts => Some(match on {
+                Kind::RearSubframe => RearDriveShafts,
+                _ => FrontDriveShafts,
+            }),
+            // The rest have a role each.
+            _ => (BODY.iter().chain(&REST))
+                .chain(&[
+                    Knuckles,
+                    FrontLip,
+                    EngineMounts,
+                    Clutch,
+                    FinalDrive,
+                    CentreCoupling,
+                ])
+                .copied()
+                .find(|role| role.kind() == kind),
+        }
+    }
+}

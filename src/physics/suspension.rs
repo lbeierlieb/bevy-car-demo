@@ -79,6 +79,7 @@ pub const REFERENCE_SPEED: f32 = 0.25;
 
 /// How a corner's wheel is located: what moves it as the suspension travels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Linkage {
     /// Double wishbone (a multi-link is one with virtual points): lower and upper arm,
     /// the upright between their ball joints, the coilover on the lower arm.

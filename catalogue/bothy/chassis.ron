@@ -1,0 +1,224 @@
+// The K-series box: a tall, square four-door with a split tailgate.
+Chassis(
+    id: "bothy",
+    maker: "cars-everyday",
+    name: "Bothy",
+    // The shell: its length, width and height (m).
+    packed: (4.3, 1.82, 1.4),
+    // The bare shell: without the seats and the parts on it.
+    mass: 897.7, // kg
+    data: (
+        class: "Tall wagon",
+        about: "A tall, square box on wheels from the early two-thousands: upright glass,
+                four doors, a split tailgate, unpainted cladding all round and a floor made
+                for muddy boots, with the 2.4 K-series and a short five-speed; built with a
+                tunnel for a propeller shaft",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 5,
+        traffic: 1.6,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.12, // m behind the front axle
+            height: 0.64, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.575, // m
+            track: (1.565, 1.565), // m
+            wheels: (
+                (rim: ("rim.steel", "16×6.5"), tire: ("tire.street", "215/70 R16")),
+                (rim: ("rim.steel", "16×6.5"), tire: ("tire.street", "215/70 R16")),
+            ),
+            room: (
+                (diameter: 0.74, width: 245, min_rim: 16),
+                (diameter: 0.74, width: 245, min_rim: 15),
+            ),
+            // Without the brakes.
+            hub: (8.0, 9.0), // kg a corner
+            pressure: (2.65, 2.1), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.35, 1.55), // Hz
+            damping: 0.32,
+            bars: (
+                ("bothy.anti-roll-bar.front", "24 mm"),
+                ("bothy.anti-roll-bar.rear", "16 mm"),
+            ),
+            camber: (-0.5, -0.8), // degrees
+            // A front-drive car's: little, the drive shafts' pull is in the wheel already.
+            caster: 3.0, // degrees
+            // The front as a front-drive car's; the trailing arms at the rear have their
+            // own.
+            side_angle: (4.0, 0.0), // degrees
+            side_arm: (7.0, 0.0), // m
+            // A little toe-out in bump at the front (roll understeer); the trailing arms
+            // have their own.
+            bump_toe: (-1.0, 0.0), // degrees/m
+            // The bushings: a comfortable box's, soft. Toe-out at the front under
+            // cornering; the trailing arms toe out under cornering and braking, as simple
+            // arms on rubber do (a little compliance oversteer). Negative scrub: toe-in
+            // braking at the front.
+            compliance_steer: (-0.2, -0.08), // degrees/kN
+            compliance_camber: (0.2, 0.15), // degrees/kN
+            recession: (2.5, 2.5), // mm/kN
+            recession_steer: (0.03, -0.05), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.58, // radians
+            // Much, as a town car's, for its tight turning circle.
+            ackermann: 55.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            drag_area: 1.25, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 60.0,
+            at: 2.0, // m behind the front axle
+            height: 0.38, // m above the ground
+        ),
+
+        // Room for a K-series four with its gearbox across the car and long headers.
+        bay: (
+            place: "front, transverse",
+            orientation: Transverse,
+            length: 0.9, // m along the car
+            width: 1.2, // m across it
+            height: 0.8, // m up
+            engine_at: -0.15, // m behind the front axle
+            gearbox_at: -0.15, // m behind the front axle
+            header_room: 1.2, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Factory,
+            gearbox: "gearbox.k-5-speed-short-transverse",
+            clutch: "clutch.stock",
+            final_drive: 4.76,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.05, 1.42, 0.4), // m behind the nose, above the ground, left of the middle
+            insulation: 0.4,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // From the passenger's footwell to the tailgate: the tall load space behind the
+            // rear bench, the bench's place and the passenger seat's while they're out.
+            from: 1.75,
+            left: -0.7,
+            base: 0.2,
+            areas: [
+                (along: (16, 24), across: (0, 14), floor: 3, ceiling: 13),
+                (along: (9, 16), across: (0, 14), floor: 1, ceiling: 13, seat: RearBench),
+                (along: (0, 8), across: (8, 14), floor: 0, ceiling: 12, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "bothy.front-bumper"),
+            Bonnet: (mount: "bothy.bonnet"),
+            Fenders: (mount: "bothy.fender"),
+            Doors: (mount: "bothy.door"),
+            RearDoors: (mount: "bothy.rear-door"),
+            SideSkirts: (mount: "bothy.side-skirt"),
+            Hatch: (name: "Tailgate", mount: "bothy.hatch"),
+            RearBumper: (mount: "bothy.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "bothy.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "bothy.spring"),
+            FrontDampers: (mount: "bothy.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "bothy.hub"),
+            RearSprings: (mount: "bothy.spring"),
+            RearDampers: (mount: "bothy.damper"),
+            FrontAntiRollBar: (mount: "bothy.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "bothy.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "bothy.front-subframe"),
+            RearSubframe: (mount: "bothy.rear-subframe"),
+            FrontDriveShafts: (mount: "bothy.drive-shafts"),
+            PropShaft: (mount: "bothy.prop-shaft"),
+            // Welded in or on.
+            RearFlares: (mount: "bothy.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "bothy.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/bothy.py`), and its outlines: lengths
+        // in m, points from the nose and above the ground.
+        model: "bothy",
+        body: (
+            length: 4.3,
+            width: 1.82,
+            front_overhang: 0.88,
+            floor: 0.2,
+            // As its model (`tools/models/bothy.py`): an unpainted bumper under an upright
+            // nose, a short bonnet rising to the cowl, a high belt nearly level to the
+            // upright tailgate, the rear bumper standing out under it as a step.
+            deck: [
+                (0.0, 0.32), (0.004, 0.4), (0.012, 0.48), (0.025, 0.535), (0.04, 0.56),
+                (0.045, 0.572), (0.055, 0.63), (0.07, 0.74), (0.085, 0.83), (0.1, 0.89),
+                (0.12, 0.918), (0.16, 0.935), (0.3, 0.955), (0.5, 0.977), (0.7, 1.0),
+                (0.9, 1.025), (1.0, 1.04), (1.05, 1.03), (1.451, 1.037), (1.851, 1.045),
+                (2.252, 1.052), (2.652, 1.06), (3.053, 1.067), (3.454, 1.075),
+                (3.854, 1.084), (4.255, 1.095), (4.26, 1.0), (4.264, 0.85), (4.268, 0.64),
+                (4.272, 0.626), (4.285, 0.615), (4.293, 0.6), (4.298, 0.55), (4.2995, 0.46),
+                (4.3, 0.36),
+            ],
+            // A raked windscreen, a flat roof stepping up over the rear seats, the side
+            // glass to the quarter windows, then the D pillars beside the tailgate's
+            // upright glass.
+            cabin: [
+                (1.05, 1.055), (1.138, 1.152), (1.227, 1.261), (1.315, 1.364),
+                (1.403, 1.467), (1.492, 1.568), (1.58, 1.67), (1.64, 1.695), (1.7, 1.715),
+                (1.85, 1.728), (2.1, 1.735), (2.4, 1.738), (2.47, 1.748), (2.55, 1.775),
+                (2.62, 1.79), (3.0, 1.795), (3.6, 1.795), (3.93, 1.793), (4.0, 1.792),
+                (4.12, 1.788), (4.16, 1.78), (4.18, 1.77), (4.19, 1.758), (4.201, 1.694),
+                (4.212, 1.592), (4.223, 1.491), (4.233, 1.387), (4.244, 1.27),
+                (4.255, 1.12),
+            ],
+            nose: 0.86,
+            tail: 0.96,
+            plan: [],
+            tumblehome: 0.9,
+            openings: [],
+            // The bumpers' tops along the sides' cladding.
+            bumpers: (0.36, 0.3),
+            bumper_top: 0.6,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

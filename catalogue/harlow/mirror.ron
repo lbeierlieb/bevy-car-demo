@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-muscle",
+    name: "Mirror",
+    packed: (0.25, 0.15, 0.15),
+    mass: 1.0,
+    interfaces: ["harlow.mirror"],
+    data: (panel: Mirror),
+)

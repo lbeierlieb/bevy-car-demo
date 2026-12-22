@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-roadster-v10",
+    name: "Door",
+    packed: (1.3, 0.2, 1.1),
+    mass: 20.0,
+    interfaces: ["merrow.door"],
+    data: (
+        panel: Door,
+        slots: {Mirrors: (mount: "merrow.mirror")},
+    ),
+)

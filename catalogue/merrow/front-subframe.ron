@@ -1,0 +1,11 @@
+FrontSubframe(
+    maker: "cars-roadster-v10",
+    name: "Front subframe",
+    packed: (1.2, 0.9, 0.3),
+    mass: 22.0,
+    interfaces: ["merrow.front-subframe"],
+    data: (
+        linkage: Wishbone,
+        slots: {EngineMounts: (mount: "merrow.engine-mounts")},
+    ),
+)

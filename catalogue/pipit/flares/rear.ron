@@ -1,0 +1,8 @@
+Flares(
+    maker: "cars-hatch-small",
+    name: "Rear flares",
+    packed: (1.0, 0.5, 0.6),
+    mass: 6.0,
+    interfaces: ["pipit.flares.rear"],
+    data: (arch: 80),
+)

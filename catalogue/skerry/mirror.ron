@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-formula",
+    name: "Mirror",
+    packed: (0.2, 0.1, 0.1),
+    mass: 0.5,
+    interfaces: ["skerry.mirror"],
+    data: (panel: Mirror),
+)

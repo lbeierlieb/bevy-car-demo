@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-rear-engined",
+    name: "Bonnet",
+    packed: (1.2, 1.4, 0.1),
+    mass: 12.0,
+    interfaces: ["shrike.bonnet"],
+    data: (panel: Bonnet),
+)

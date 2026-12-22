@@ -1,0 +1,8 @@
+SoundDeadening(
+    maker: "cars-everyday",
+    name: "Sound deadening",
+    packed: (1.2, 0.6, 0.4),
+    mass: 22.5,
+    interfaces: ["bothy.sound-deadening"],
+    data: (share: 1.0),
+)

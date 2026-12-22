@@ -412,9 +412,13 @@ impl Parts {
             return Ok(());
         }
         let mut item = Item::new(catalogue, def, 0);
+        // (By its name in cars saved before the paints had ids.)
         item.paint = made.painted.then(|| {
-            (catalogue.paints.iter().position(|p| p.name == *paint))
-                .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
+            (catalogue
+                .paints
+                .iter()
+                .position(|p| p.id == *paint || p.name == *paint))
+            .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
         });
         item.variant = size.unwrap_or(0);
         for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
@@ -639,7 +643,7 @@ fn write_item(catalogue: &Catalogue, item: &Item, depth: usize, slot: &str, text
     let paint = item
         .paint
         .and_then(|paint| catalogue.paints.get(paint))
-        .map_or("-", |paint| paint.name.as_str());
+        .map_or("-", |paint| paint.id.as_str());
     *text += &format!(
         "part\t{depth}\t{slot}\t{}\t{paint}\t{}",
         def.id,

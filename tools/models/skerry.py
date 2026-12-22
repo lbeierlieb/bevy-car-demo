@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
-# The chassis (`catalogue/chassis.rs`, `skerry()`), kept as they are.
+# The chassis (`catalogue/skerry/chassis.ron`), kept as they are.
 LENGTH = 4.2
 FRONT_OVERHANG = 0.9
 WHEELBASE = 2.75

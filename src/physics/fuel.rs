@@ -22,6 +22,11 @@ pub const PUMP_OCTANE: f32 = 95.0;
 
 /// Where a chassis has its tank and how big it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Tank {
     /// Capacity (L).
     pub litres: f32,

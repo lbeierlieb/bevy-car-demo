@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 
-# The chassis (`catalogue/chassis.rs`, `pipit()`), kept as they are.
+# The chassis (`catalogue/pipit/chassis.ron`), kept as they are.
 LENGTH = 4.0
 HALF = 1.75 / 2
 FRONT_OVERHANG = 0.80
@@ -41,8 +41,8 @@ ARCH_CLEARANCE = 0.055
 WELL_CLEARANCE = (0.17, 0.04)  # inside the wheels: the front ones steer
 FLOOR = 0.15
 # The widebody arches: how far their lips stand out past the stock ones (for the wide
-# track's wheels, `chassis.rs`'s `Wide`), how far along from the axle they reach, and how
-# far a skin over the shell stands off it at its edges.
+# track's wheels, `catalogue/pipit/rear-subframe/wide.ron`), how far along from the axle
+# they reach, and how far a skin over the shell stands off it at its edges.
 WIDE_OUT = 0.042
 WIDE_REACH = 0.44
 SKIN = 0.003

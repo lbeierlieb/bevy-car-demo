@@ -1,0 +1,70 @@
+// The high-revving 4.0, a shorter final drive, the light sound deadening (user's decision),
+// the fixed rear wing. Wide, as the TT: widebody fenders, welded rear flares and the
+// wide-track subframes, 20s on sport tires, the large brakes, a limited slip, the sport
+// suspension. The tires staggered further than the 3.6's, the rears the widest there are:
+// on 255/325s (less stagger than the 3.6's 235/305) the tail-heavy car's rears ran out of
+// grip before the fronts, so turning in off the gas, or lifting or braking in a fast bend,
+// spun it (`sim/spins.rs`).
+Trim(
+    id: "shrike.4-0-r",
+    chassis: "shrike",
+    name: "4.0 R",
+    shown: 2,
+    stock: true,
+    year: 2022,
+    price: 0, // cents
+    paint: "pale-beige",
+    engine: "S40",
+    parts: {
+        // The body and seats.
+        FrontBumper: "shrike.front-bumper",
+        Bonnet: "shrike.bonnet",
+        Fenders: "shrike.fender.wide",
+        RearFlares: "shrike.flares.rear",
+        Doors: "shrike.door",
+        Mirrors: "shrike.mirror",
+        Hatch: "shrike.hatch",
+        RearSpoiler: "shrike.wing",
+        RearBumper: "shrike.rear-bumper",
+        DriverSeat: "seat.stock",
+        PassengerSeat: "seat.stock",
+        RearBench: "rear-bench.stock",
+        // The corners: a part for both sides, a size where it has several.
+        FrontRims: ("rim.alloy", "20×8.5"),
+        FrontTires: ("tire.sport", "245/35 R20"),
+        RearRims: ("rim.alloy", "20×11.0"),
+        RearTires: ("tire.sport", "345/30 R20"),
+        FrontBrakes: "shrike.brake.front-vented-large",
+        RearBrakes: "shrike.brake.rear-vented-large",
+        Knuckles: "knuckle.standard",
+        FrontSprings: "shrike.spring.sport",
+        RearSprings: "shrike.spring.sport",
+        FrontDampers: "shrike.damper.sport",
+        RearDampers: "shrike.damper.sport",
+        FrontAntiRollBar: ("shrike.anti-roll-bar.front", "28 mm"),
+        RearAntiRollBar: ("shrike.anti-roll-bar.rear", "16 mm"),
+        Bushings: "bushings.rubber",
+        // The subframes and the drive.
+        FrontSubframe: "shrike.front-subframe.wide",
+        EngineMounts: "shrike.engine-mounts.s-series",
+        RearSubframe: "shrike.rear-subframe.wide",
+        Clutch: "clutch.stock",
+        Gearbox: "gearbox.s-7-speed-dual-clutch-close-ratio-transaxle",
+        FinalDrive: "final-drive",
+        Differential: "differential.limited-slip",
+        RearDriveShafts: "shrike.rear-drive-shafts",
+        // The engine's parts that stay with the car.
+        ExhaustPipe: "exhaust-pipe.big-bore",
+        Catalyst: "catalyst.high-flow",
+        Silencer: "silencer.sport",
+        Radiator: "radiator.race",
+        Intercooler: "intercooler.none",
+        DiverterValve: "diverter-valve.none",
+        Ecu: "ecu.s40",
+        // The cabin and the horn.
+        SoundDeadening: "shrike.sound-deadening.light",
+        InstrumentCluster: "cluster.sport-centre.320-10000-9000",
+        Horn: "horn.dual",
+    },
+    settings: (final_drive: 4.7),
+)

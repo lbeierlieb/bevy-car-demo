@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-roadster-small",
+    name: "Fender",
+    packed: (1.0, 0.3, 0.7),
+    mass: 4.0,
+    interfaces: ["linnet.fender"],
+    data: (panel: Fender),
+)

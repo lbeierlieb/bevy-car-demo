@@ -1,0 +1,16 @@
+// The shaped floor's: its share of the downforce (`ground`) grows nearer the ground.
+Panel(
+    maker: "cars-formula",
+    name: "Diffuser",
+    packed: (1.0, 0.9, 0.2),
+    mass: 5.0,
+    interfaces: ["skerry.diffuser"],
+    data: (
+        panel: Diffuser,
+        air: (
+            drag: -0.02,
+            downforce: (0.24, 0.64),
+            ground: 0.04,
+        ),
+    ),
+)

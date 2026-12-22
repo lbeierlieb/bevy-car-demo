@@ -1,0 +1,9 @@
+// Trailing arms: a low floor under the tall box.
+RearSubframe(
+    maker: "cars-everyday",
+    name: "Rear subframe",
+    packed: (1.3, 0.7, 0.35),
+    mass: 18.0,
+    interfaces: ["bothy.rear-subframe"],
+    data: (linkage: Arm),
+)

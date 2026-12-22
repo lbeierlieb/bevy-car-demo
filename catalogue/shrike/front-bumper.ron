@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-rear-engined",
+    name: "Front bumper",
+    packed: (1.7, 0.4, 0.4),
+    mass: 6.0,
+    interfaces: ["shrike.front-bumper"],
+    data: (
+        panel: FrontBumper,
+        slots: {FrontLip: (mount: "shrike.front-lip")},
+    ),
+)

@@ -3036,7 +3036,7 @@ pub mod tests_with_parts {
                 aero(0.05, [0.0, 0.32], 0.0, true),
                 Some("vireo.rear-spoiler"),
                 6.0,
-                crate::items::wing_knobs(),
+                crate::items::wing_knobs(0.0, 16.0, 6.0),
             ),
         ])
     }

@@ -1,0 +1,256 @@
+// The rear-engined 2+2 coupé: a flat six hung behind the rear axle, a front trunk, a long
+// fastback roof over a pair of small rear seats; in three trims (user's decisions: the 3.6,
+// the 4.0 R and the 3.7 TT; see "Shrike" in `src/catalogue/CLAUDE.md`).
+Chassis(
+    id: "shrike",
+    maker: "cars-rear-engined",
+    name: "Shrike",
+    // The shell: its length, width and height (m).
+    packed: (4.52, 1.852, 1.4),
+    // The bare shell, without the seats and the parts on it.
+    mass: 750.0, // kg
+    data: (
+        class: "Sports car",
+        about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the
+                rear axle, a short front trunk, a long fastback roof and wide hips. The 3.6
+                is the one for the road; the 4.0 R the one for the track, revving to 9000,
+                winged and wide; the 3.7 TT the fastest, twin-turbo and all four wheels
+                driven. All of them want 98 RON",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 11,
+        traffic: 0.4,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.2, // m behind the front axle
+            height: 0.46, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.45, // m
+            track: (1.59, 1.56), // m
+            // The 3.6's staggered wheels (the model is built round them); the wide trims
+            // have their own.
+            wheels: (
+                (rim: ("rim.alloy", "19×8.5"), tire: ("tire.sport", "235/40 R19")),
+                (rim: ("rim.alloy", "20×10.5"), tire: ("tire.sport", "305/30 R20")),
+            ),
+            // The wide-track subframes move the wheels out: with them, tires this wide need
+            // the widebody arches.
+            room: (
+                (diameter: 0.72, width: 255, min_rim: 18),
+                (diameter: 0.73, width: 315, min_rim: 19),
+            ),
+            // Without the brakes.
+            hub: (6.0, 8.0), // kg a corner
+            pressure: (2.0, 2.15), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.9, 1.75), // Hz
+            damping: 0.34,
+            bars: (
+                ("shrike.anti-roll-bar.front", "28 mm"),
+                ("shrike.anti-roll-bar.rear", "16 mm"),
+            ),
+            camber: (-1.2, -2.0), // degrees
+            // Much, as its kind's: the light nose's steering kept steady at speed.
+            caster: 7.5, // degrees
+            // Its kind's: some anti-dive and anti-lift, little anti-squat (with more the
+            // R's tail came further round lifting off at 150 km/h, and at 12° traction
+            // control hunted launching the 3.6).
+            side_angle: (4.0, 8.0), // degrees
+            side_arm: (3.5, 2.5), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend.
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a sports car's, stiff. Toe-out at the front, toe-in at the rear
+            // under cornering (both steer the car out of a bend; the tail-heavy car wants
+            // it); none with the drive at the rear.
+            compliance_steer: (-0.1, 0.06), // degrees/kN
+            compliance_camber: (0.1, 0.08), // degrees/kN
+            recession: (1.0, 1.0), // mm/kN
+            recession_steer: (0.02, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.56, // radians
+            // Little, as a sports car's: the front wheels work alike at speed.
+            ackermann: 30.0, // per cent
+            wheel_range: 450.0, // degrees, lock to lock
+        ),
+
+        air: (
+            // Cd ~0.30 on ~2.0 m², and the cooling air through the nose and round the
+            // engine (its top speeds as the real cars of its kind).
+            drag_area: 0.72, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        // In the nose, ahead of the front axle, under the front trunk's floor.
+        tank: (
+            litres: 64.0,
+            at: -0.15, // m behind the front axle
+            height: 0.3, // m above the ground
+        ),
+
+        // Behind the rear axle, along the car: the transaxle ahead of the engine, its
+        // differential at the axle. Low: only a flat six fits under the engine lid.
+        bay: (
+            place: "rear",
+            orientation: Longitudinal,
+            length: 0.8, // m along the car
+            width: 1.1, // m across it
+            height: 0.6, // m up
+            engine_at: 2.8, // m behind the front axle
+            gearbox_at: 2.35, // m behind the front axle
+            header_room: 1.2, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            // Room along the floor for a prop shaft forward to the front axle (the TT's).
+            tunnel: Factory,
+            gearbox: "gearbox.s-8-speed-dual-clutch-transaxle",
+            clutch: "clutch.stock",
+            final_drive: 3.3,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            // Checked against the model: 0.76 m behind the windscreen's foot at the sides
+            // (the dash's front, `DASH_REACH` + 0.35 ahead, at 1.60 under the belt at 0.92;
+            // its top 0.17 under the eye at 0.89), 0.23 under the roof, the roof lining
+            // (the cabin from 2.12 to 3.0, lowest 1.246 at its rear end) 0.18 over it.
+            eye: (2.38, 1.06, 0.37), // m behind the nose, above the ground, left of the middle
+            // Its shell is lined less than a grand tourer's: the engine comes through.
+            insulation: 0.4,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // The front trunk, the small rear seats' place while they're out and the
+            // passenger seat's.
+            from: 0.3,
+            left: -0.5,
+            base: 0.25,
+            areas: [
+                (along: (0, 9), across: (0, 10), floor: 0, ceiling: 4),
+                (along: (25, 29), across: (1, 10), floor: 1, ceiling: 6, seat: RearBench),
+                (along: (19, 24), across: (7, 11), floor: 0, ceiling: 7, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "shrike.front-bumper"),
+            Bonnet: (name: "Front lid", mount: "shrike.bonnet"),
+            Fenders: (mount: "shrike.fender"),
+            Doors: (mount: "shrike.door"),
+            SideSkirts: (mount: "shrike.side-skirt"),
+            Hatch: (name: "Engine lid", mount: "shrike.hatch"),
+            RearBumper: (mount: "shrike.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "shrike.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "shrike.spring"),
+            FrontDampers: (mount: "shrike.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "shrike.hub"),
+            RearSprings: (mount: "shrike.spring"),
+            RearDampers: (mount: "shrike.damper"),
+            FrontAntiRollBar: (mount: "shrike.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "shrike.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "shrike.front-subframe"),
+            RearSubframe: (mount: "shrike.rear-subframe"),
+            Gearbox: (mount: "transaxle gearbox"),
+            FrontDifferential: (),
+            FrontDriveShafts: (mount: "shrike.drive-shafts", required: false),
+            PropShaft: (mount: "shrike.prop-shaft"),
+            // Welded in or on.
+            RearFlares: (mount: "shrike.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "shrike.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/shrike.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "shrike",
+        body: (
+            length: 4.52,
+            width: 1.852,
+            front_overhang: 1.0,
+            floor: 0.12,
+            // As its model (`tools/models/shrike.py`, sampled from its curves): the
+            // bumper's rounded nose under the lamps' band, the short front lid low between
+            // the wings, the belt nearly level along the greenhouse to the quarter windows'
+            // points, up the hips' crease to the rear glass's foot, then the engine lid
+            // falling on in the roof's sweep to its lip, the tail panel under it and the
+            // bumper's top sloping down to its face.
+            deck: [
+                (0.0, 0.47), (0.001, 0.545), (0.004, 0.56), (0.012, 0.568), (0.03, 0.578),
+                (0.06, 0.598), (0.1, 0.625), (0.14, 0.648), (0.2, 0.668), (0.3, 0.698),
+                (0.4, 0.727), (0.5, 0.754), (0.6, 0.779), (0.8, 0.826), (1.0, 0.866),
+                (1.2, 0.899), (1.36, 0.925), (1.62, 0.922), (1.8, 0.915), (2.04, 0.92),
+                (2.4, 0.93), (2.8, 0.942), (3.0, 0.95), (3.2, 0.959), (3.4, 0.967),
+                (3.45, 0.972), (3.6, 0.951), (3.766, 0.942), (3.77, 1.057), (3.9, 1.019),
+                (4.0, 0.989), (4.1, 0.958), (4.2, 0.927), (4.3, 0.893), (4.36, 0.868),
+                (4.375, 0.86), (4.378, 0.853), (4.385, 0.843), (4.415, 0.802), (4.44, 0.77),
+                (4.48, 0.716), (4.505, 0.678), (4.516, 0.648), (4.519, 0.635), (4.52, 0.5),
+            ],
+            // A short, steep windscreen (its foot swept ahead in the middle), the roof
+            // peaking over the driver, the long rear glass falling ever steeper on to the
+            // engine lid.
+            cabin: [
+                (1.36, 0.925), (1.4, 0.95), (1.48, 0.999), (1.56, 1.045), (1.64, 1.087),
+                (1.72, 1.128), (1.8, 1.165), (1.88, 1.2), (1.96, 1.23), (2.0, 1.242),
+                (2.04, 1.253), (2.08, 1.263), (2.12, 1.272), (2.2, 1.281), (2.3, 1.287),
+                (2.4, 1.29), (2.5, 1.29), (2.6, 1.287), (2.7, 1.281), (2.8, 1.273),
+                (2.9, 1.259), (3.0, 1.246), (3.1, 1.225), (3.2, 1.204), (3.3, 1.181),
+                (3.4, 1.157), (3.5, 1.131), (3.6, 1.105), (3.7, 1.077), (3.766, 1.058),
+            ],
+            nose: 0.8,
+            tail: 0.88,
+            // A nose rounded far round, the front wings, a waist along the doors, the rear
+            // hips the widest (over the 305s' outer faces), a tail rounded further still
+            // (the model's half-width under the deck; the tips are lines across).
+            plan: [
+                (0.0, 0.1), (0.03, 0.272), (0.08, 0.43), (0.15, 0.585), (0.25, 0.731),
+                (0.35, 0.808), (0.452, 0.848), (0.6, 0.898), (0.8, 0.918), (1.0, 0.918),
+                (1.2, 0.917), (1.4, 0.913), (1.65, 0.899), (1.9, 0.89), (2.2, 0.886),
+                (2.5, 0.886), (2.8, 0.89), (3.1, 0.925), (3.35, 0.933), (3.6, 0.933),
+                (3.85, 0.926), (4.068, 0.832), (4.2, 0.766), (4.3, 0.689), (4.38, 0.6),
+                (4.44, 0.463), (4.48, 0.296), (4.52, 0.1),
+            ],
+            // The roof (the side glass's top 0.55 m from the middle, the roof's panel 0.49)
+            // over the cabin's base at the belt (0.735).
+            tumblehome: 0.71,
+            openings: [],
+            bumpers: (0.3, 0.3),
+            bumper_top: 0.58,
+            side_pipes: false,
+            open_wheels: false,
+        ),
+    ),
+)

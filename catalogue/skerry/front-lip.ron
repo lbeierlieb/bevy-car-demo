@@ -1,0 +1,19 @@
+// The wings' numbers are at `WING_REFERENCE` (`items.rs`; the angle is a setting): with the
+// floor's about 2.8 m² of downforce area at the factory angle, under a third of it at the
+// front, against ~0.9 m² of drag area with the chassis'. The downforce's balance sits
+// behind the weight's, so the car grows more stable as the air takes over.
+Panel(
+    maker: "cars-formula",
+    name: "Front wing",
+    packed: (1.4, 0.5, 0.25),
+    mass: 6.0,
+    interfaces: ["skerry.front-lip"],
+    data: (
+        panel: FrontLip,
+        air: (
+            drag: 0.12,
+            downforce: (0.9, 0.0),
+            angle: (low: 0.0, high: 16.0, default: 6.0),
+        ),
+    ),
+)

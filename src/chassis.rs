@@ -26,6 +26,7 @@ const HEADER_LEAST: f32 = 0.55;
 
 /// Where the engine sits and which way its crank points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Orientation {
     /// Across the car, the gearbox on the end of the crank beside it.
     Transverse,
@@ -33,6 +34,11 @@ pub enum Orientation {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct EngineBay {
     pub place: String,
     pub orientation: Orientation,
@@ -103,6 +109,7 @@ pub struct Gearbox {
 /// Whether a chassis' floor has a tunnel for a prop shaft to the rear axle: from the
 /// factory, once a floor tunnel is welded in (a part, at a chassis shop), or never.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Tunnel {
     Never,
     Kit,

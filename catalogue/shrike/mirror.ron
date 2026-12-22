@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-rear-engined",
+    name: "Mirror",
+    packed: (0.25, 0.15, 0.15),
+    mass: 1.0,
+    interfaces: ["shrike.mirror"],
+    data: (panel: Mirror),
+)

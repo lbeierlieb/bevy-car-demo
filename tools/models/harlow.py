@@ -26,7 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 
-# The chassis (`catalogue/chassis.rs`, `harlow()`): the factory's V8 wheels.
+# The chassis (`catalogue/harlow/chassis.ron`): the factory's V8 wheels.
 LENGTH = 4.78
 HALF = 1.92 / 2
 FRONT_OVERHANG = 0.94

@@ -1,0 +1,13 @@
+// Double wishbones stand in for a multi-link. Behind a transaxle it carries only the drive
+// shafts.
+RearSubframe(
+    maker: "cars-rear-engined",
+    name: "Rear subframe",
+    packed: (1.3, 0.7, 0.35),
+    mass: 18.0,
+    interfaces: ["shrike.rear-subframe"],
+    data: (
+        linkage: Wishbone,
+        slots: {RearDriveShafts: (mount: "shrike.rear-drive-shafts")},
+    ),
+)

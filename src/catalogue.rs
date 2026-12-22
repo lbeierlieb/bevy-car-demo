@@ -47,6 +47,10 @@ pub mod models {
 mod fixtures;
 #[cfg(any(test, server))]
 mod parts;
+#[cfg(any(test, server))]
+mod roles;
+#[cfg(any(test, server))]
+mod trims;
 mod wire;
 
 #[cfg(server)]
@@ -158,6 +162,8 @@ pub struct Suspension {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paint {
+    /// Stable, for saved cars and the files: e.g. `signal-red`.
+    pub id: String,
     pub name: String,
     /// sRGB.
     pub color: [f32; 3],

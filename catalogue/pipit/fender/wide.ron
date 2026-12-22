@@ -1,0 +1,13 @@
+// The 1.6 R4's: with the rear flares, room for its 225s, which the wide-track subframes
+// move out.
+Panel(
+    maker: "cars-hatch-small",
+    name: "Widebody fender",
+    packed: (1.1, 0.4, 0.75),
+    mass: 5.0,
+    interfaces: ["pipit.fender"],
+    data: (
+        panel: Fender,
+        arch: 80,
+    ),
+)

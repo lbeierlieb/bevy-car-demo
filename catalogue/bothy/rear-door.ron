@@ -1,0 +1,8 @@
+Panel(
+    maker: "cars-everyday",
+    name: "Rear door",
+    packed: (1.0, 0.2, 1.1),
+    mass: 16.0,
+    interfaces: ["bothy.rear-door"],
+    data: (panel: RearDoor),
+)

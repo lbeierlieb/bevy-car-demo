@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-roadster-small",
+    name: "Boot lid",
+    packed: (1.3, 1.0, 0.25),
+    mass: 15.0,
+    interfaces: ["linnet.hatch"],
+    data: (
+        panel: Hatch,
+        slots: {RearSpoiler: (name: "Boot spoiler", mount: "linnet.rear-spoiler")},
+    ),
+)

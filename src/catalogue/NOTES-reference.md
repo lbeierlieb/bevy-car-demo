@@ -1,7 +1,7 @@
 # Reference: catalogue, owned cars and parts
 
 Reference for the notes in `src/catalogue/CLAUDE.md`; read the section a task needs.
-The cars' and engines' specs are the code's (`catalogue/chassis.rs`, `engines.rs`,
+The cars' specs are the files' (`catalogue/`), the engines' the code's (`engines.rs`,
 `parts.rs`, `items.rs`) and what they must make is in the tests that hold them; the
 ignored printers below measure them afresh.
 

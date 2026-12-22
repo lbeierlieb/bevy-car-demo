@@ -1,0 +1,11 @@
+Panel(
+    maker: "cars-everyday",
+    name: "Hatch",
+    packed: (1.3, 1.0, 0.25),
+    mass: 15.0,
+    interfaces: ["tessel.hatch"],
+    data: (
+        panel: Hatch,
+        slots: {RearSpoiler: (name: "Roof spoiler", mount: "tessel.rear-spoiler")},
+    ),
+)

@@ -1,0 +1,212 @@
+// The V10 roadster.
+Chassis(
+    id: "merrow",
+    maker: "cars-roadster-v10",
+    name: "Merrow",
+    // The shell: its length, width and height (m).
+    packed: (4.45, 1.92, 1.4),
+    // The bare shell: without the seats and the parts on it.
+    mass: 537.8, // kg
+    data: (
+        class: "Roadster",
+        about: "An early-nineties open two-seater built round an eight-litre V10: a long,
+                low bonnet, the engine set back behind the front axle, wide tires at the
+                back, side pipes and no roof to speak of",
+        // Its place in the showrooms, and how often it turns up in traffic, relative to the
+        // others.
+        shown: 2,
+        // Rare in traffic: about one car in fifty.
+        traffic: 0.15,
+
+        // Where the centre of mass is: the bare shell's along the car, the whole car's up.
+        weight: (
+            at: 1.42, // m behind the front axle
+            height: 0.46, // m above the ground, the whole car's
+        ),
+
+        // Front and rear: what the corners stand on, the room in the arches (the largest
+        // tire, m across and mm wide, and the smallest rim, inches), and what a corner
+        // weighs without its wheel, brake and knuckle.
+        axles: (
+            wheelbase: 2.44, // m
+            track: (1.52, 1.54), // m
+            wheels: (
+                (rim: ("rim.alloy", "17×9.5"), tire: ("tire.street", "275/40 R17")),
+                (rim: ("rim.alloy", "17×11.5"), tire: ("tire.street", "335/35 R17")),
+            ),
+            room: (
+                (diameter: 0.7, width: 295, min_rim: 17),
+                (diameter: 0.71, width: 345, min_rim: 17),
+            ),
+            // Without the brakes.
+            hub: (13.0, 20.0), // kg a corner
+            pressure: (2.1, 1.85), // bar, cold
+        ),
+
+        // Front and rear; the figures are with the suspension kit `kit`.
+        suspension: (
+            kit: "stock",
+            ride: (1.45, 1.6), // Hz
+            damping: 0.3,
+            bars: (
+                ("merrow.anti-roll-bar.front", "28 mm"),
+                ("merrow.anti-roll-bar.rear", "20 mm"),
+            ),
+            camber: (-0.8, -1.0), // degrees
+            // More than the Vireo's: rear-drive, and its nose is light.
+            caster: 5.0, // degrees
+            // A rear-drive car's: some anti-dive, the rear's line from the hub rising for
+            // anti-squat.
+            side_angle: (4.0, 12.0), // degrees
+            side_arm: (3.5, 2.5), // m
+            // A little toe-out in bump at the front, toe-in in bump at the rear: as it
+            // rolls, both steer the car out of a bend.
+            bump_toe: (-1.0, 2.0), // degrees/m
+            // The bushings: a sports car's, stiff. Toe-out at the front, toe-in at the rear
+            // under cornering (both steer the car out of a bend); none with the drive at
+            // the rear.
+            compliance_steer: (-0.1, 0.04), // degrees/kN
+            compliance_camber: (0.1, 0.08), // degrees/kN
+            recession: (1.0, 1.0), // mm/kN
+            recession_steer: (0.02, 0.0), // degrees/kN
+        ),
+
+        steering: (
+            max_steer: 0.5, // radians
+            // Little, as a sports car's: the front wheels work alike at speed.
+            ackermann: 25.0, // per cent
+            wheel_range: 540.0, // degrees, lock to lock
+        ),
+
+        air: (
+            drag_area: 0.82, // m²
+            downforce_area: (0.0, 0.0), // m²
+        ),
+
+        tank: (
+            litres: 85.0,
+            at: 2.15, // m behind the front axle
+            height: 0.35, // m above the ground
+        ),
+
+        bay: (
+            place: "front-mid, longitudinal",
+            orientation: Longitudinal,
+            length: 0.98, // m along the car
+            width: 0.92, // m across it
+            // Room for a twin-cam four's head too.
+            height: 0.7, // m up
+            engine_at: 0.42, // m behind the front axle
+            gearbox_at: 1.25, // m behind the front axle
+            header_room: 0.8, // m, the longest exhaust primaries that fit
+        ),
+
+        // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
+        // and clutch.
+        drive: (
+            tunnel: Factory,
+            gearbox: "gearbox.6-speed-heavy-duty-inline",
+            clutch: "clutch.stock",
+            final_drive: 3.07,
+        ),
+
+        // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
+        cabin: (
+            eye: (2.68, 0.98, 0.36), // m behind the nose, above the ground, left of the middle
+            insulation: 0.15,
+        ),
+
+        // Where it carries loose parts, in cells of 10 cm from its corner (m from the nose,
+        // from the middle, above the ground); a seat's place only while the seat is out.
+        hold: (
+            // A small trunk under the boot lid, over the rear axle, and the passenger
+            // seat's place while it's out.
+            from: 2.4,
+            left: -0.6,
+            base: 0.2,
+            areas: [
+                (along: (10, 19), across: (1, 11), floor: 2, ceiling: 6),
+                (along: (0, 7), across: (7, 12), floor: 0, ceiling: 6, seat: PassengerSeat),
+            ],
+        ),
+
+        // Its places for parts, and the interface each offers; one without takes any part
+        // of its kind.
+        slots: {
+            // The body and seats.
+            FrontBumper: (mount: "merrow.front-bumper"),
+            Bonnet: (mount: "merrow.bonnet"),
+            Fenders: (mount: "merrow.fender"),
+            Doors: (mount: "merrow.door"),
+            SideSkirts: (mount: "merrow.side-skirt"),
+            Hatch: (name: "Boot lid", mount: "merrow.hatch"),
+            RearBumper: (mount: "merrow.rear-bumper"),
+            DriverSeat: (), PassengerSeat: (),
+            // The corners.
+            FrontWheels: (),
+            FrontBrakes: (mount: "merrow.hub"),
+            Knuckles: (),
+            FrontSprings: (mount: "merrow.spring"),
+            FrontDampers: (mount: "merrow.damper"),
+            RearWheels: (),
+            RearBrakes: (mount: "merrow.hub"),
+            RearSprings: (mount: "merrow.spring"),
+            RearDampers: (mount: "merrow.damper"),
+            FrontAntiRollBar: (mount: "merrow.anti-roll-bar.front"),
+            RearAntiRollBar: (mount: "merrow.anti-roll-bar.rear"),
+            CamberPlates: (), Bushings: (),
+            // The subframes and the drive.
+            FrontSubframe: (mount: "merrow.front-subframe"),
+            RearSubframe: (mount: "merrow.rear-subframe"),
+            Gearbox: (mount: "inline gearbox"),
+            PropShaft: (mount: "merrow.prop-shaft"),
+            // Welded in or on.
+            RearFlares: (mount: "merrow.flares.rear"),
+            // The engine's parts that stay with the car.
+            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            DiverterValve: (), Ecu: (),
+            // The cabin and what makes noise.
+            SoundDeadening: (mount: "merrow.sound-deadening"),
+            Horn: (), InstrumentCluster: (),
+            // Sensors, gauges and the laptop.
+            TireSensors: (), TireGauge: (), LambdaGauge: (), KnockLight: (), BoostGauge: (),
+            EgtGauge: (), Laptop: (),
+        },
+
+        // The body model it's drawn as (`tools/models/merrow.py`), and its outlines:
+        // lengths in m, points from the nose and above the ground.
+        model: "merrow",
+        body: (
+            length: 4.45,
+            width: 1.92,
+            front_overhang: 0.95,
+            floor: 0.12,
+            // As its model (`tools/models/merrow.py`): a raked nose over the bumper's
+            // mouth, a very long bonnet (the top of its bulge) rising to the cowl, the
+            // doors' tops through the cockpit, a high rear deck between the haunches and a
+            // short tail falling nearly upright to the bumper.
+            deck: [
+                (0.0, 0.19), (0.008, 0.24), (0.025, 0.29), (0.05, 0.335), (0.09, 0.385),
+                (0.14, 0.43), (0.2, 0.478), (0.28, 0.53), (0.36, 0.568), (0.44, 0.588),
+                (0.55, 0.625), (0.8, 0.69), (1.1, 0.738), (1.4, 0.778), (1.65, 0.806),
+                (1.8, 0.82), (1.88, 0.828), (1.92, 0.832), (2.2, 0.838), (2.5, 0.842),
+                (2.8, 0.85), (2.95, 0.862), (3.16, 0.897), (3.4, 0.89), (3.8, 0.902),
+                (4.1, 0.902), (4.22, 0.893), (4.29, 0.877), (4.335, 0.852), (4.37, 0.815),
+                (4.4, 0.75), (4.425, 0.665), (4.438, 0.6), (4.446, 0.52), (4.449, 0.45),
+                (4.45, 0.4),
+            ],
+            // The windscreen's foot and top: no roof.
+            cabin: [(1.88, 0.828), (2.36, 1.115)],
+            nose: 0.76,
+            tail: 0.9,
+            plan: [],
+            tumblehome: 0.9,
+            // The cockpit, from behind the windscreen's foot to behind the seats.
+            openings: [(1.92, 3.16, 0.66)],
+            bumpers: (0.36, 0.3),
+            bumper_top: 0.42,
+            side_pipes: true,
+            open_wheels: false,
+        ),
+    ),
+)

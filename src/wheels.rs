@@ -297,6 +297,11 @@ impl Wheel {
 /// The room in a wheel well: the largest tire (outside diameter, m, and width, mm), and the
 /// smallest rim that clears the brakes (inches).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct WheelRoom {
     pub diameter: f32,
     pub width: u16,

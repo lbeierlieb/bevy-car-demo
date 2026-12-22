@@ -1,0 +1,9 @@
+// Welded in for the 1.6 R4's prop shaft.
+FloorTunnel(
+    maker: "cars-hatch-small",
+    name: "Floor tunnel",
+    packed: (1.6, 0.4, 0.25),
+    mass: 8.0,
+    interfaces: ["pipit.tunnel"],
+    data: (),
+)
