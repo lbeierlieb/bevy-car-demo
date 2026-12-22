@@ -8,8 +8,8 @@
 //! have the same catalogue.
 //!
 //! The server reads it from files (`load`: the repo's `catalogue/`, or the folder it's
-//! given) and, for what isn't moved there yet, from the code (`chassis`, `engines`,
-//! `parts`, `items`). None of that is in the packaged game or the web build: they only ever
+//! given) and, for what isn't moved there yet, from the code (the engines with
+//! their mounts and parts, the ECUs: `engines`, `parts`, `items`). None of that is in the packaged game or the web build: they only ever
 //! join a server, so they have no use for it, and leaving it out shows that the game's
 //! code needs no catalogue of its own.
 

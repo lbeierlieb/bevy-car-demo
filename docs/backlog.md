@@ -512,6 +512,8 @@ Sound:
 
 Engines and parts:
 
+- A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
+  years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
 - Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
   `src/catalogue/CLAUDE.md`; their fitting code and tests are in git before the reset):
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car

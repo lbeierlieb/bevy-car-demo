@@ -116,7 +116,8 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
     come with the engine (named by its code): `"vireo.bonnet"`, or with its size
     `("rim.steel", "14×5.5")` (an x does too). A place that needs a part and isn't listed, a
     part that's listed and has no place, one that doesn't go there, an engine too big for the
-    bay, wheels the arches have no room for, a car that can't run or drive: each refuses the
+    bay, wheels the arches have no room for, springs of another kit than the dampers' (a car has one,
+    `CarBuild::suspension`), a car that can't run or drive: each refuses the
     catalogue with the trim's file and why (`trims::built`, `trims::problem`).
   - `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
     but nothing shows or uses them yet.
