@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn no_head_flows_more_than_real_heads() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let slot = (catalogue.slots.iter())
             .position(|s| s.name == "Porting")
             .unwrap();

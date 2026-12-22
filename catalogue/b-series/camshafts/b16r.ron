@@ -1,0 +1,16 @@
+// The mild profile lifts very little: it runs out of breath past the middle, where the wild
+// one takes over.
+Camshafts(
+    maker: "cars-everyday",
+    name: "B16R switching camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "b-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 212.0, exhaust: 212.0, separation: 112.0, lift: 5.9),
+            (intake: 236.0, exhaust: 236.0, separation: 108.0, lift: 10.6),
+        ],
+    ),
+)

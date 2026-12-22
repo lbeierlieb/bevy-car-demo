@@ -1,0 +1,12 @@
+// For the wild profile at 8600 rpm.
+ValveSprings(
+    maker: "engine-internals",
+    name: "K20R valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "k-series",
+        seat: 381.0, // N, the valve shut
+        rate: 42.3, // N/mm
+    ),
+)

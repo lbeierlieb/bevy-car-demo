@@ -1,0 +1,11 @@
+ThrottleBody(
+    maker: "induction",
+    name: "B20 throttle body, 55 mm",
+    packed: (0.15, 0.15, 0.15),
+    mass: 1.0,
+    data: (
+        family: "b-series",
+        diameter: 55.0, // mm
+        idle_valve: 118.47711, // mm²
+    ),
+)

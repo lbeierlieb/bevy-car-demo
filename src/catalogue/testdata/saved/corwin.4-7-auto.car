@@ -1,5 +1,5 @@
 # car-sim car
-version 6
+version 7
 fuel 21.5 95
 part	0	-	corwin	Faded olive	0	Brake force=1	Brake balance=0
 part	1	Front bumper	corwin.front-bumper	Faded olive	0
@@ -47,25 +47,25 @@ part	1	Gearbox	gearbox.3-speed-automatic-inline-f-pattern	-	0
 part	2	Final drive	final-drive	-	0	Ratio=2.8
 part	1	Front subframe	corwin.front-subframe	-	0
 part	2	Engine mounts	corwin.engine-mounts.f-series	-	0
-part	3	Engine	f47	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
-part	4	Crankshaft	crankshaft.f47.stock	-	0
-part	5	Connecting rods	connecting-rods.f47.stock.cast	-	0
-part	6	Pistons	pistons.f47.stock-cast	-	0
-part	4	Head gasket	head-gasket.stock	-	0
-part	4	Cylinder head	f47.head	-	0
-part	5	Porting	porting.stock	-	0
-part	5	Camshafts	camshafts.stock	-	0
-part	5	Valve springs	valve-springs.stock	-	0
-part	5	Cam phasers	cam-phasers.stock	-	0
-part	5	Intake manifold	intake-manifold.stock	-	0
-part	6	Throttle body	throttle-body.stock	-	0
-part	7	Air filter	air-filter.stock	-	0
+part	3	Engine	f-series.block.f47	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
+part	4	Crankshaft	f-series.crankshaft.f47	-	0
+part	5	Connecting rods	f-series.connecting-rods.f47	-	0
+part	6	Pistons	f-series.pistons.f47	-	0
+part	4	Head gasket	f-series.head-gasket.stock	-	0
+part	4	Cylinder head	f-series.head.f47	-	0
+part	5	Porting	porting.as-cast	-	0
+part	5	Camshafts	f-series.camshafts.f47	-	0
+part	5	Valve springs	f-series.valve-springs.f47	-	0
+part	5	Cam phasers	f-series.cam-phasers.sprockets	-	0
+part	5	Intake manifold	f-series.intake-manifold.f47	-	0
+part	6	Throttle body	f-series.throttle-body.f47	-	0
+part	7	Air filter	f-series.air-filter.f47	-	0
 part	6	Injectors	injectors.none	-	0
-part	5	Exhaust manifold	f.manifolds.stock	-	0
+part	5	Exhaust manifold	f-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
-part	4	Flywheel	flywheel.stock	-	0
+part	4	Flywheel	f-series.flywheel.f47	-	0
 part	5	Clutch	clutch.stock	-	0
-part	4	Supercharger	turbocharger.none	-	0
+part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.none	-	0
 part	1	Rear subframe	corwin.rear-subframe	-	0
 part	2	Rear differential	differential.limited-slip	-	0

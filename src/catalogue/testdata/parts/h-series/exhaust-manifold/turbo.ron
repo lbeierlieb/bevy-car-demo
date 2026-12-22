@@ -1,0 +1,13 @@
+ExhaustManifold(
+    maker: "cars-muscle",
+    name: "Turbo manifolds (pair)",
+    packed: (0.7, 0.35, 0.3),
+    mass: 15.599999,
+    data: (
+        family: "h-series",
+        primaries: 450.0, // mm
+        made: Cast,
+        branches: 2,
+        turbos: true,
+    ),
+)

@@ -1,0 +1,14 @@
+// Short, cast with the turbo's flange.
+ExhaustManifold(
+    maker: "cars-muscle",
+    name: "D23T cast turbo manifold",
+    packed: (0.66, 0.35, 0.3),
+    mass: 7.8,
+    data: (
+        family: "d-series",
+        primaries: 350.0, // mm
+        made: Cast,
+        branches: 1,
+        turbos: true,
+    ),
+)

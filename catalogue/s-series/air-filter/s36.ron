@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "S36 air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "s-series",
+        area: 4521.026, // mm²
+        duct: 3.616821, // l, to the throttle
+    ),
+)

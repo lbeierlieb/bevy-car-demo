@@ -1,5 +1,5 @@
 # car-sim car
-version 6
+version 7
 fuel 21.5 95
 part	0	-	harlow	Oxide red	0	Brake force=1	Brake balance=0
 part	1	Front bumper	harlow.front-bumper	Oxide red	0
@@ -47,25 +47,25 @@ part	1	Gearbox	gearbox.10-speed-automatic-inline-h-d-pattern	-	0
 part	2	Final drive	final-drive	-	0	Ratio=3.15
 part	1	Front subframe	harlow.front-subframe	-	0
 part	2	Engine mounts	harlow.engine-mounts.h-series	-	0
-part	3	Engine	h50	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
-part	4	Crankshaft	crankshaft.h50.stock	-	0
-part	5	Connecting rods	connecting-rods.h50.stock.cast	-	0
-part	6	Pistons	pistons.h50.stock-cast	-	0
-part	4	Head gasket	head-gasket.stock	-	0
-part	4	Cylinder head	h50.head	-	0
-part	5	Porting	porting.stock	-	0
-part	5	Camshafts	camshafts.stock	-	0
-part	5	Valve springs	valve-springs.stock	-	0
-part	5	Cam phasers	cam-phasers.stock	-	0
-part	5	Intake manifold	intake-manifold.stock	-	0
-part	6	Throttle body	throttle-body.stock	-	0
-part	7	Air filter	air-filter.stock	-	0
+part	3	Engine	h-series.block.h50	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
+part	4	Crankshaft	h-series.crankshaft.h50	-	0
+part	5	Connecting rods	h-series.connecting-rods.h50	-	0
+part	6	Pistons	h-series.pistons.h50	-	0
+part	4	Head gasket	h-series.head-gasket.stock	-	0
+part	4	Cylinder head	h-series.head.h50	-	0
+part	5	Porting	porting.as-cast	-	0
+part	5	Camshafts	h-series.camshafts.h50	-	0
+part	5	Valve springs	h-series.valve-springs.h50	-	0
+part	5	Cam phasers	h-series.cam-phasers.intake-50-exhaust-50	-	0
+part	5	Intake manifold	h-series.intake-manifold.h50	-	0
+part	6	Throttle body	h-series.throttle-body.h50	-	0
+part	7	Air filter	h-series.air-filter.h50	-	0
 part	6	Injectors	injectors.350-cc-min	-	0
-part	5	Exhaust manifold	h.manifolds.stock	-	0
+part	5	Exhaust manifold	h-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
-part	4	Flywheel	flywheel.stock	-	0
+part	4	Flywheel	h-series.flywheel.h50	-	0
 part	5	Clutch	clutch.stock	-	0
-part	4	Supercharger	turbocharger.none	-	0
+part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	harlow.rear-subframe	-	0
 part	2	Rear differential	differential.limited-slip	-	0

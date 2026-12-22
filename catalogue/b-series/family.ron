@@ -1,0 +1,12 @@
+// The small everyday four: one block design from 1.6 to 2.0 litres, with a plain 8-valve
+// head or the hot 1.6's twin-cam one. The bay it was made for lies across the car.
+Family(
+    id: "b-series",
+    name: "B-series four",
+    about: "A small four: light, simple and willing",
+    layout: Inline4,
+    size: (0.58, 0.58, 0.63), // m: along the crank, across, high, with its ancillaries
+    mass: 100.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "B-series",
+    primaries: 700.0, // mm: a shorter or longer header is drawn as such
+)

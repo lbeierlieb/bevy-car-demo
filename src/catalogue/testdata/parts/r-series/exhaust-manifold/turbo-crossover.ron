@@ -1,0 +1,14 @@
+// Its primaries cross over the valley from the far bank to one big turbo.
+ExhaustManifold(
+    maker: "exhausts",
+    name: "10-into-1 turbo manifold (crossover)",
+    packed: (0.86, 0.35, 0.3),
+    mass: 19.5,
+    data: (
+        family: "r-series",
+        primaries: 900.0, // mm
+        made: Tubes,
+        branches: 1,
+        turbos: true,
+    ),
+)

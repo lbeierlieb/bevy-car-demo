@@ -8,10 +8,9 @@
 //! have the same catalogue.
 //!
 //! The server reads it from files (`load`: the repo's `catalogue/`, or the folder it's
-//! given) and, for what isn't moved there yet, from the code (the engines with
-//! their mounts and parts, the ECUs: `engines`, `parts`, `items`). None of that is in the packaged game or the web build: they only ever
-//! join a server, so they have no use for it, and leaving it out shows that the game's
-//! code needs no catalogue of its own.
+//! given). None of that is in the packaged game or the web build: they only ever join a
+//! server, so they have no use for it, and leaving it out shows that the game's code needs
+//! no catalogue of its own.
 
 use std::sync::Arc;
 
@@ -51,6 +50,8 @@ mod parts;
 mod roles;
 #[cfg(any(test, server))]
 mod trims;
+#[cfg(test)]
+mod tuning;
 mod wire;
 
 #[cfg(server)]
@@ -65,20 +66,25 @@ pub const RADIATOR: usize = 16;
 /// a modified one (`Parts::is_factory`).
 pub const EXHAUST: [usize; 3] = [13, 14, 15];
 pub const DIVERTER: usize = 20;
+#[cfg(test)]
+pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]
 pub use parts::{
-    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FORGED_PISTONS, FORGED_RODS,
-    HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LARGE_INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, PISTONS,
-    ROOTS_BLOWER, SUPERCHARGER, TURBO, injectors_part,
+    CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, PISTONS,
+    ROOTS_BLOWER, SUPERCHARGER, TURBO,
+};
+#[cfg(test)]
+pub use tuning::{
+    BLOWER_MANIFOLD, FORGED_PISTONS, FORGED_RODS, LARGE_INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER,
+    forged, injectors_part,
 };
 
 /// The built-in catalogue's slots for turbos (on the exhaust manifold's mounts) and for a
-/// supercharger, and its superchargers (found by these names: `car.rs`'s masses, the
-/// engine's missing parts' words, `catalogue/items.rs`'s sizes and ids).
+/// supercharger, and the Roots blower (found by these names: `car.rs`'s masses, the
+/// engine's missing parts' words).
 pub const TURBO_SLOT: &str = "Turbo";
 pub const SUPERCHARGER_SLOT: &str = "Supercharger";
 pub const ROOTS: &str = "Roots blower";
-pub const CENTRIFUGAL: &str = "Centrifugal supercharger";
 
 /// A catalogue shared by the cars built from it.
 pub type Shared = Arc<Catalogue>;

@@ -484,7 +484,7 @@ mod tests {
             .find(|g| g.name == "10-speed automatic (inline, H/D pattern)")
             .expect("the automatic");
         assert_eq!(made.kind, GearboxKind::Inline);
-        assert_eq!(made.bellhousing, super::super::engines::H_D_BELLHOUSING);
+        assert_eq!(made.bellhousing, "H/D-series");
         assert_eq!(
             made.gears,
             [4.70, 2.99, 2.15, 1.80, 1.52, 1.28, 1.00, 0.85, 0.69, 0.64]

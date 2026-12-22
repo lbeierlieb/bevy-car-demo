@@ -1,0 +1,51 @@
+// Big bores on the 3.6's stroke, very high compression, a racing head's valves under a mild
+// cam and a wild one switched in from the middle up, both phased, short runners and light
+// internals: it revs to 9000. It needs its long-tube headers, sport filter, big throttle
+// and free exhaust high up.
+Block(
+    maker: "cars-rear-engined",
+    name: "4.0 DOHC flat six",
+    packed: (0.64, 0.88, 0.56),
+    mass: 126.0,
+    data: (
+        family: "s-series",
+        code: "S40",
+        bore: 102.0, // mm
+        stroke: 81.5, // mm: the crankshafts it takes
+        coolant_capacity: 87988.44, // J/K, with the block
+        oil_capacity: 23996.846, // J/K, with the sump
+        octane: 98.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 3799.3342, catalyst: 3999.2994, silencer: 3199.4393),
+        parts: (
+            // In the block.
+            crankshaft: "s-series.crankshaft.s36",
+            connecting_rods: "s-series.connecting-rods.s40",
+            pistons: "s-series.pistons.s40",
+            head_gasket: "s-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "s-series.head.s40",
+            camshafts: "s-series.camshafts.s40",
+            valve_springs: "s-series.valve-springs.s40",
+            cam_phasers: "s-series.cam-phasers.intake-50-exhaust-30",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "s-series.intake-manifold.s40",
+            throttle_body: "s-series.throttle-body.big",
+            air_filter: "s-series.air-filter.sport",
+            injectors: "injectors.550-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "s-series.exhaust-manifold.long-tube",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "s-series.flywheel.s40",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.s40",
+            exhaust_pipe: "exhaust-pipe.big-bore",
+            catalyst: "catalyst.high-flow",
+            silencer: "silencer.sport",
+            radiator: "radiator.race",
+        ),
+    ),
+)

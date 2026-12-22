@@ -1,0 +1,20 @@
+// What's made for the K-series engines goes on these.
+[
+    (name: "k-series air filter", is: Pattern),
+    (name: "k-series cam phasers", is: Pattern),
+    (name: "k-series camshafts", is: Pattern),
+    (name: "k-series connecting rods, 86.0 mm stroke", is: Pattern),
+    (name: "k-series connecting rods, 99.0 mm stroke", is: Pattern),
+    (name: "k-series crankshaft, 86.0 mm stroke", is: Pattern),
+    (name: "k-series crankshaft, 99.0 mm stroke", is: Pattern),
+    (name: "k-series engine", is: Pattern),
+    (name: "k-series exhaust ports", is: Pattern),
+    (name: "k-series flywheel", is: Pattern),
+    (name: "k-series head", is: Pattern),
+    (name: "k-series head gasket", is: Pattern),
+    (name: "k-series intake manifold", is: Pattern),
+    (name: "k-series pistons, 86.0 mm bore", is: Pattern),
+    (name: "k-series pistons, 87.0 mm bore", is: Pattern),
+    (name: "k-series throttle body", is: Pattern),
+    (name: "k-series valve springs", is: Pattern),
+]

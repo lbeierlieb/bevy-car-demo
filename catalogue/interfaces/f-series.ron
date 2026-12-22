@@ -1,0 +1,17 @@
+// What's made for the F-series engines goes on these.
+[
+    (name: "f-series air filter", is: Pattern),
+    (name: "f-series cam phasers", is: Pattern),
+    (name: "f-series camshafts", is: Pattern),
+    (name: "f-series connecting rods, 72.9 mm stroke", is: Pattern),
+    (name: "f-series crankshaft, 72.9 mm stroke", is: Pattern),
+    (name: "f-series engine", is: Pattern),
+    (name: "f-series exhaust ports", is: Pattern),
+    (name: "f-series flywheel", is: Pattern),
+    (name: "f-series head", is: Pattern),
+    (name: "f-series head gasket", is: Pattern),
+    (name: "f-series intake manifold", is: Pattern),
+    (name: "f-series pistons, 101.6 mm bore", is: Pattern),
+    (name: "f-series throttle body", is: Pattern),
+    (name: "f-series valve springs", is: Pattern),
+]

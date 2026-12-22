@@ -33,13 +33,12 @@ with options:
      (built).
    - Then the format, loader, makers and interfaces, with one kind of part as the proof
      (built: the tires; "The catalogue's files" in `src/catalogue/CLAUDE.md`).
-   - Then the other factory parts, a kind at a time (in files so far: tires, rims, seats,
-     horns, knuckles, bushings, camber plates, gadgets, instrument clusters,
-     brakes, springs and dampers, anti-roll bars, gearboxes,
-     final drives, differentials, centre couplings, clutches, shafts, the chassis with
-     their body parts, sound deadening, subframes, tunnels and flares, the trims, the
-     paints). Left in Rust: the engines, their mounts, parts and sensors, and the ECUs. The engines' parts become absolute values here, with
-     the resolved engine the same to the bit.
+   - Then the other factory parts, a kind at a time, the engines last, whose parts became
+     absolute values with the resolved engine the same to the bit (built: everything is in
+     files). Left relative, so that a car with a swapped engine drives as it did: the exhaust
+     after the manifold, whose parts say how much of the engine's own exhaust they flow
+     (step 5.6 gives them sizes of their own), and the diverter valve, as big as its turbo's
+     port.
 3. **The catalogue viewer,** browsing only; what fits where comes with step 4.
 4. **Geometry and fit:** connection points, collision shapes, the check and its view in
    the viewer and the shops, and each chassis' own geometry (keep-out spaces, bumper

@@ -1,0 +1,11 @@
+ValveSprings(
+    maker: "engine-internals",
+    name: "D23T valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "d-series",
+        seat: 181.0, // N, the valve shut
+        rate: 19.8, // N/mm
+    ),
+)

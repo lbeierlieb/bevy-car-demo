@@ -1,0 +1,8 @@
+// Reads the mixture, for the lambda gauge and an ECU that can use it.
+LambdaSensor(
+    maker: "engine-electronics",
+    name: "Wideband lambda sensor",
+    packed: (0.15, 0.05, 0.05),
+    mass: 0.1,
+    data: (wideband: true),
+)

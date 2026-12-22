@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "R80 cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "r-series",
+        stroke: 98.6, // mm: the crankshafts they're made for
+        length: 164.0, // mm, centre to centre
+        mass: 0.96, // kg, each
+        strength: 43500.0, // N: the pull that breaks one
+    ),
+)

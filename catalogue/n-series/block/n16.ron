@@ -1,0 +1,48 @@
+// Long-stroke for a twin-cam, four small valves under mild fixed cams and long runners: it
+// pulls evenly and keeps going to 7000, without much torque anywhere.
+Block(
+    maker: "cars-roadster-small",
+    name: "1.6 DOHC four",
+    packed: (0.6, 0.6, 0.66),
+    mass: 75.6,
+    data: (
+        family: "n-series",
+        code: "N16",
+        bore: 78.0, // mm
+        stroke: 83.6, // mm: the crankshafts it takes
+        coolant_capacity: 48388.46, // J/K, with the block
+        oil_capacity: 13196.853, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1519.3357, catalyst: 1599.3007, silencer: 1279.4405),
+        parts: (
+            // In the block.
+            crankshaft: "n-series.crankshaft.n16",
+            connecting_rods: "n-series.connecting-rods.n16",
+            pistons: "n-series.pistons.n16",
+            head_gasket: "n-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "n-series.head.n16",
+            camshafts: "n-series.camshafts.n16",
+            valve_springs: "n-series.valve-springs.n16",
+            cam_phasers: "n-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "n-series.intake-manifold.n16",
+            throttle_body: "n-series.throttle-body.n16",
+            air_filter: "n-series.air-filter.n16",
+            injectors: "injectors.190-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "n-series.exhaust-manifold.cast-4-into-1",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "n-series.flywheel.n16",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.n16",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.small",
+        ),
+    ),
+)

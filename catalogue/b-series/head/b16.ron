@@ -1,0 +1,41 @@
+// One cam over two valves per cylinder, working them through rockers. Flat ports, as cast:
+// they come in nearly level and turn hard into the valves over a tight short side, and
+// they're long.
+Head(
+    maker: "cars-everyday",
+    name: "B16 cylinder head",
+    packed: (0.58, 0.3, 0.25),
+    mass: 18.0,
+    data: (
+        family: "b-series",
+        bore: 78.0, // mm: the block it's made for
+        valves: (
+            cams: Sohc,
+            count: 2, // a cylinder
+            intake: 0.46, // diameters, over the bore
+            exhaust: 0.38,
+            mass: 0.095, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.12, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.86,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 70.0,
+                short_turn: 0.25,
+                stem: 0.17,
+                length: 1.2,
+            ),
+            exhaust: (
+                throat: 0.84,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 60.0,
+                short_turn: 0.25,
+                stem: 0.2,
+                length: 0.9,
+            ),
+        ),
+    ),
+)

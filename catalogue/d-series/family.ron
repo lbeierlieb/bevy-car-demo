@@ -1,0 +1,13 @@
+// The coupe's turbo four. A whole engine weighs 145 kg with its turbo and intercooler
+// (`Family::built_mass` adds those). It shares its bellhousing pattern with the H-series,
+// so a gearbox for one bolts to the other.
+Family(
+    id: "d-series",
+    name: "D-series turbo four",
+    about: "A modern turbocharged four: a big engine's torque from 2.3 litres",
+    layout: Inline4,
+    size: (0.66, 0.62, 0.7), // m: along the crank, across, high, with its ancillaries
+    mass: 127.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "H/D-series",
+    primaries: 350.0, // mm: a shorter or longer header is drawn as such
+)

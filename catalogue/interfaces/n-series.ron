@@ -1,0 +1,17 @@
+// What's made for the N-series engines goes on these.
+[
+    (name: "n-series air filter", is: Pattern),
+    (name: "n-series cam phasers", is: Pattern),
+    (name: "n-series camshafts", is: Pattern),
+    (name: "n-series connecting rods, 83.6 mm stroke", is: Pattern),
+    (name: "n-series crankshaft, 83.6 mm stroke", is: Pattern),
+    (name: "n-series engine", is: Pattern),
+    (name: "n-series exhaust ports", is: Pattern),
+    (name: "n-series flywheel", is: Pattern),
+    (name: "n-series head", is: Pattern),
+    (name: "n-series head gasket", is: Pattern),
+    (name: "n-series intake manifold", is: Pattern),
+    (name: "n-series pistons, 78.0 mm bore", is: Pattern),
+    (name: "n-series throttle body", is: Pattern),
+    (name: "n-series valve springs", is: Pattern),
+]

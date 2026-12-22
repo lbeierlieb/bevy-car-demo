@@ -1,0 +1,8 @@
+EngineMounts(
+    maker: "cars-roadster-small",
+    name: "S-series engine mounts",
+    packed: (0.5, 0.3, 0.2),
+    mass: 5.0,
+    interfaces: ["linnet.engine-mounts"],
+    data: (family: "s-series"),
+)

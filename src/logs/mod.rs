@@ -870,7 +870,7 @@ mod tests {
 
     /// The hot hatch with a programmable ECU (and a wideband sensor, if `wideband`).
     pub(crate) fn programmable(wideband: bool) -> crate::car::CarSetup {
-        let mut setup = crate::car::CarSetup::named("vireo.1-6");
+        let mut setup = crate::car::CarSetup::tunable("vireo.1-6");
         let parts = &mut setup.engine.parts;
         parts.ecu = (parts.catalogue.ecus.iter())
             .position(|ecu| ecu.id == "ecu.programmable-4")

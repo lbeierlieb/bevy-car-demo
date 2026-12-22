@@ -1,0 +1,13 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "K20R ECU",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        tuned_for: "K20R",
+        cylinders: 4,
+        switching: true,
+        phasers: true,
+        knock: true,
+    ),
+)

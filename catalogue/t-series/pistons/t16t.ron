@@ -1,0 +1,15 @@
+// Low compression, for the boost.
+Pistons(
+    maker: "engine-internals",
+    name: "T16T cast pistons, 9.0:1",
+    packed: (0.4, 0.3, 0.15),
+    mass: 2.0,
+    data: (
+        family: "t-series",
+        bore: 87.5, // mm
+        compression: 9.0, // to 1, in the engine they're made for
+        mass: 0.442, // kg, each with its pin and rings
+        toughness: 1.0, // knock taken, over plain cast ones'
+        speed: 25.0, // m/s: the highest mean speed they take
+    ),
+)

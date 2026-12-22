@@ -1,0 +1,11 @@
+CamPhasers(
+    maker: "cars-rear-engined",
+    name: "S-series intake cam phaser, 50°",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "s-series",
+        intake: 50.0, // crank degrees
+        exhaust: 0.0,
+    ),
+)

@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "B20 cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "b-series",
+        stroke: 89.0, // mm: the crankshafts they're made for
+        length: 148.0, // mm, centre to centre
+        mass: 0.592, // kg, each
+        strength: 28600.0, // N: the pull that breaks one
+    ),
+)

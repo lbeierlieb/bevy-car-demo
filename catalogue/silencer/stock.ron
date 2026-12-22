@@ -1,0 +1,9 @@
+// As much as the engine it's behind left the factory with. How much it flows is against the
+// engine's own exhaust from the factory (`exhaust` in its block's file).
+Silencer(
+    maker: "exhausts",
+    name: "Stock silencer",
+    packed: (0.6, 0.35, 0.2),
+    mass: 7.0,
+    data: (flows: 1.0),
+)

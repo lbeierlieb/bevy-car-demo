@@ -1,0 +1,11 @@
+// A light one, and light internals with it.
+Flywheel(
+    maker: "cars-rear-engined",
+    name: "S40 flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "s-series",
+        inertia: 0.16, // kg·m², with the crankshaft's
+    ),
+)

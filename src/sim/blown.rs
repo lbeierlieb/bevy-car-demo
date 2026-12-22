@@ -14,7 +14,7 @@ const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 /// The superchargers (`catalogue::with_every_variant` has parts for them): the Roots blower
 /// (on the blower manifold) and the centrifugal one, for any engine.
 const ROOTS: &str = "roots-blower.roots-blower";
-const CENTRIFUGAL: &str = "turbocharger.centrifugal-supercharger";
+const CENTRIFUGAL: &str = "supercharger.centrifugal-supercharger";
 
 /// `trim` with `charger` fitted at a tuning shop, nothing else changed (its own ECU and
 /// tune, its own clutch).

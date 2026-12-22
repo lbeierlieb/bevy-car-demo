@@ -1,0 +1,13 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "T16T ECU",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        tuned_for: "T16T",
+        cylinders: 3,
+        phasers: true,
+        knock: true,
+        egt: true,
+    ),
+)

@@ -1,0 +1,12 @@
+// The rear-engined car's flat sixes. They're all calibrated for 98 RON and their cars come
+// filled with it (user's decision). Their gearboxes bolt to nothing else.
+Family(
+    id: "s-series",
+    name: "S-series flat six",
+    about: "A twin-cam flat six made to hang behind a sports car's rear axle: low, short and wide, all of them on 98 RON",
+    layout: Flat6,
+    size: (0.64, 0.88, 0.56), // m: along the crank, across, high, with its ancillaries
+    mass: 180.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "S-series",
+    primaries: 450.0, // mm: a shorter or longer header is drawn as such
+)

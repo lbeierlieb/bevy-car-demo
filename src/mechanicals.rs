@@ -14,7 +14,9 @@ use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{Chassis, EngineBay, GearboxKind, Orientation};
 use crate::cockpit::{DASH_REACH, LAYER};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
-use crate::physics::engine::hardware::{CamDrive, EngineHardware};
+use crate::physics::engine::carburettor::Carburettor;
+use crate::physics::engine::families::{relative_size, usual_throttle};
+use crate::physics::engine::hardware::{CamDrive, EngineHardware, Made};
 
 const CAST: [f32; 3] = [0.42, 0.43, 0.45];
 const ALLOY: [f32; 3] = [0.68, 0.69, 0.7];
@@ -34,10 +36,14 @@ const OPEN_FILTER: f32 = 1.5;
 /// A turbo's turbine snail's radius over its turbine wheel's diameter.
 const SNAIL: f32 = 1.465;
 
-/// What the engine fitted to a car comes to (`hardware`, from the tree resolved), and the
-/// same engine with its slots' first parts (`stock`, as the factory makes it; no turbo or
-/// supercharger): the parts are drawn by what they change, sizes relative to the stock
-/// ones, so any catalogue's parts draw as what they do.
+/// A plain radiator's frontal area (m²): a bigger one is drawn bigger.
+const PLAIN_RADIATOR: f32 = 0.24;
+
+/// What the engine fitted to a car comes to (`hardware`, from the tree resolved), and an engine
+/// of its size as engines usually are (`stock`): its block's own with the head on it, an air
+/// filter and a throttle as its displacement asks for, a plain radiator. The parts are drawn by
+/// what they change, sizes relative to the stock ones, so any catalogue's parts draw as what
+/// they do.
 struct Engine {
     hardware: EngineHardware,
     stock: EngineHardware,
@@ -49,14 +55,21 @@ impl Engine {
     fn of(catalogue: &Shared, car: &Item, family: usize, version: usize) -> Self {
         match car.resolve(catalogue) {
             Ok((_, parts)) => {
-                let stock = crate::physics::engine::parts::Parts {
-                    chosen: vec![0; parts.chosen.len()],
-                    ..parts.clone()
-                };
-                Self {
-                    hardware: parts.hardware(),
-                    stock: stock.hardware(),
+                let family = parts.family();
+                let mut stock = family.versions[parts.version].block.clone();
+                if let Some(head) = family.heads.get(parts.head) {
+                    head.fit(&mut stock);
                 }
+                let two_litres = EngineHardware::default().intake;
+                stock.intake.filter_area = two_litres.filter_area * relative_size(&stock);
+                stock.intake.throttle_diameter = usual_throttle(&stock);
+                stock.cooling.radiator_area = PLAIN_RADIATOR;
+                let hardware = parts.hardware();
+                if hardware.carburettor.is_some() {
+                    // (A carburettor has bores of its own.)
+                    stock.intake.throttle_diameter = Carburettor::throttle_diameter();
+                }
+                Self { hardware, stock }
             }
             Err(_) => {
                 let block = &catalogue.families[family].versions[version].block;
@@ -102,7 +115,7 @@ pub fn key(car: &Item) -> u64 {
 }
 
 /// How the exhaust manifold fitted looks: cast (a log with stubs) or bent of tubes, its
-/// primaries' length against the family's own manifold's, how many branches it gathers
+/// primaries' length against its family's usual ones, how many branches it gathers
 /// the cylinders into, and the turbos on its mounts (their turbine snails' radius, m).
 struct Headers {
     cast: bool,
@@ -124,18 +137,9 @@ impl Headers {
             Does::Manifold { manifold, .. } => family.manifolds.get(manifold),
             _ => None,
         });
-        let stock = family.manifolds.first();
-        let Some(made) = made.or(stock) else {
-            return Self {
-                cast: true,
-                paired: false,
-                share: 1.0,
-                branches: if family.layout.is_vee() { 2 } else { 1 },
-                turbos: Vec::new(),
-            };
-        };
-        let length = |m: &crate::physics::engine::families::ManifoldDef| m.manifold.primary_length;
-        let share = length(made) / stock.map_or(length(made), length);
+        // (The factory's where there's none.)
+        let made = made.map_or(engine.stock.exhaust.manifold, |made| made.manifold);
+        let share = made.primary_length / family.primaries;
         // A turbo on each mount filled, its snail as big as its turbine wheel (which the
         // turbo is sized to the displacement behind its mount with).
         let snail = (engine.hardware.turbo).map(|turbo| SNAIL * turbo.turbine.diameter);
@@ -146,10 +150,10 @@ impl Headers {
             _ => Vec::new(),
         };
         Self {
-            cast: made.cast(),
-            paired: made.manifold.made == crate::physics::engine::hardware::Made::CastPaired,
+            cast: made.made != Made::Tubes,
+            paired: made.made == Made::CastPaired,
             share,
-            branches: made.manifold.branches,
+            branches: made.branches,
             turbos,
         }
     }
@@ -1446,7 +1450,7 @@ mod tests {
                 if made.mounts && blown {
                     continue;
                 }
-                let turbo = made.mounts.then_some("turbocharger.45-mm");
+                let turbo = made.mounts.then_some("turbo.45-mm");
                 let car = with_manifold(&catalogue, &trim.car, &made.id, turbo);
                 let mesh = mesh(&catalogue, chassis, &car);
                 let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
@@ -1477,8 +1481,12 @@ mod tests {
             .find(|t| t.id == "merrow.r80")
             .unwrap();
         let chassis = &catalogue.chassis[crate::catalogue::car("Merrow")];
-        let [pair, crossover] = ["r.manifolds.turbo", "r.manifold.turbo-crossover"].map(|id| {
-            let car = with_manifold(&catalogue, &merrow.car, id, Some("turbocharger.45-mm"));
+        let [pair, crossover] = [
+            "r-series.exhaust-manifold.turbo",
+            "r-series.exhaust-manifold.turbo-crossover",
+        ]
+        .map(|id| {
+            let car = with_manifold(&catalogue, &merrow.car, id, Some("turbo.45-mm"));
             let empty = with_manifold(&catalogue, &merrow.car, id, None);
             triangles(&mesh(&catalogue, chassis, &car))
                 - triangles(&mesh(&catalogue, chassis, &empty))

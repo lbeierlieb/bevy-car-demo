@@ -1,0 +1,39 @@
+// Two cams over four small valves, plain pent-roof ports.
+Head(
+    maker: "cars-roadster-small",
+    name: "N16 cylinder head",
+    packed: (0.6, 0.3, 0.25),
+    mass: 19.44,
+    data: (
+        family: "n-series",
+        bore: 78.0, // mm: the block it's made for
+        valves: (
+            cams: Dohc,
+            count: 4, // a cylinder
+            intake: 0.36, // diameters, over the bore
+            exhaust: 0.3,
+            mass: 0.075, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.0, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.87,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 45.0,
+                short_turn: 0.35,
+                stem: 0.18,
+                length: 1.0,
+            ),
+            exhaust: (
+                throat: 0.85,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 40.0,
+                short_turn: 0.3,
+                stem: 0.2,
+                length: 0.8,
+            ),
+        ),
+    ),
+)

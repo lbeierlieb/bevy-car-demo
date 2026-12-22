@@ -1,0 +1,13 @@
+// The plain B engines'.
+ExhaustManifold(
+    maker: "cars-everyday",
+    name: "B-series cast 4-into-1 manifold",
+    packed: (0.58, 0.35, 0.3),
+    mass: 6.0,
+    data: (
+        family: "b-series",
+        primaries: 700.0, // mm
+        made: Cast,
+        branches: 1,
+    ),
+)

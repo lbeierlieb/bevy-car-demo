@@ -2,15 +2,16 @@
 //! their size and what bolts to them), each in a few factory versions. A version is a
 //! block (bore, stroke, cams and the rest of the stock hardware) and the parts the factory
 //! fits to it, such as a turbo. They're independent of the cars: any engine goes into any
-//! car it fits into. The catalogue says which there are (see `catalogue::engines` for
-//! the built-in ones).
+//! car it fits into. The catalogue says which there are (`catalogue::engines`
+//! makes them of its files).
 
-use super::hardware::{CamProfile, EngineHardware, Made, Manifold, ValveLayout, ValveTrain};
+use super::hardware::{EngineHardware, Manifold, ValveLayout, ValveTrain};
 use super::parts::Preset;
 use super::ports::Ports;
 
 /// How the cylinders are arranged, which is what an engine sounds like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Layout {
     Inline3,
     Inline4,
@@ -46,7 +47,6 @@ impl Layout {
         Layout::OddFireV10,
     ];
 
-    #[cfg(test)]
     pub fn cylinders(self) -> u32 {
         match self {
             Layout::Inline3 => 3,
@@ -90,6 +90,8 @@ impl Layout {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Family {
+    /// Stable (`b-series`): what's made for the family names it.
+    pub id: String,
     pub name: String,
     pub about: String,
     pub layout: Layout,
@@ -100,8 +102,10 @@ pub struct Family {
     pub height: f32,
     pub mass: f32,
     pub versions: Vec<Version>,
-    /// The exhaust manifolds made for the family (the first is the factory's).
+    /// The exhaust manifolds made for the family, and how long their primaries usually are
+    /// (m): shorter and longer ones are drawn as such (`mechanicals`).
     pub manifolds: Vec<ManifoldDef>,
+    pub primaries: f32,
     /// The cylinder heads made for the family (each version's factory head is its
     /// preset's): any goes onto any of its blocks.
     pub heads: Vec<HeadDef>,
@@ -110,50 +114,37 @@ pub struct Family {
     pub bellhousing: String,
 }
 
-/// A cylinder head made for an engine family: its valves, their springs, the cams over
-/// them (or, on a pushrod engine, the cam working them), their phasers and how its ports
-/// flow. Its valves
-/// keep their size on a block of another bore: they're relative to the bore it's made for.
+/// A cylinder head made for an engine family: its valves, what works them but the cams and the
+/// springs (parts of their own, in its slots), and how its ports flow. Its valves keep their
+/// size on a block of another bore: they're relative to the bore it's made for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeadDef {
-    /// Stable, for saved cars and items: e.g. `b16r.head`.
+    /// Stable, for saved cars and items: e.g. `b-series.head.b16r`.
     pub id: String,
     pub name: String,
     /// The bore it's made for (m).
     pub bore: f32,
-    pub cams: Vec<CamProfile>,
-    pub valves: ValveTrain,
+    /// What a spring moves, and the rockers (see `ValveTrain`): a valve's mass, the rocker
+    /// ratio, the lifters' and pushrods' mass, and whether they roll.
+    pub valve_mass: f32,
+    pub rocker_ratio: f32,
+    pub cam_side_mass: f32,
+    pub rollers: bool,
     pub valvetrain: ValveLayout,
     pub ports: Ports,
-    /// The range of its own cam phasers (crank degrees; intake advanced, exhaust
-    /// retarded), none without: they turn its cams, so they come with it.
-    pub intake_phasing: f32,
-    pub exhaust_phasing: f32,
 }
 
 impl HeadDef {
-    /// The head of `block` (a version's factory hardware).
-    pub fn of(id: &str, name: &str, block: &EngineHardware) -> Self {
-        Self {
-            id: id.into(),
-            name: name.into(),
-            bore: block.bore,
-            cams: block.cams.clone(),
-            valves: block.valves,
-            valvetrain: block.valvetrain,
-            ports: block.ports,
-            intake_phasing: block.intake_phasing,
-            exhaust_phasing: block.exhaust_phasing,
-        }
-    }
-
     /// This head on `hardware`'s block, its valves the size they are on its own bore.
     pub fn fit(&self, hardware: &mut EngineHardware) {
-        hardware.cams = self.cams.clone();
-        hardware.valves = self.valves;
+        hardware.valves = ValveTrain {
+            mass: self.valve_mass,
+            rocker_ratio: self.rocker_ratio,
+            cam_side_mass: self.cam_side_mass,
+            rollers: self.rollers,
+            ..hardware.valves
+        };
         hardware.ports = self.ports;
-        hardware.intake_phasing = self.intake_phasing;
-        hardware.exhaust_phasing = self.exhaust_phasing;
         let mut layout = self.valvetrain;
         if self.bore != hardware.bore {
             let k = self.bore / hardware.bore;
@@ -169,7 +160,7 @@ impl HeadDef {
 /// one). One item, even when it's a pair (a V engine's, one per bank).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManifoldDef {
-    /// Stable, for saved cars and items: e.g. `b.headers.long-tube`.
+    /// Stable, for saved cars and items: e.g. `b-series.manifold.cast`.
     pub id: String,
     pub name: String,
     pub manifold: Manifold,
@@ -177,11 +168,6 @@ pub struct ManifoldDef {
 }
 
 impl ManifoldDef {
-    /// Cast in iron (stubby primaries into a log, or pairs) rather than bent of tubes.
-    pub fn cast(&self) -> bool {
-        self.manifold.made != Made::Tubes
-    }
-
     /// How many turbos it carries when filled.
     pub fn mounts(&self) -> u32 {
         if self.mounts {
@@ -197,7 +183,10 @@ pub struct Version {
     /// The factory's code, e.g. "W20T".
     pub code: String,
     pub name: String,
-    /// The block as the factory builds it, before any parts.
+    /// The engine its block makes with the factory's parts, but for what's bolted on (a turbo,
+    /// a supercharger, the injectors, the sensors): what a part that changes a figure
+    /// changes, and what stands in for one that's missing. The parts are the figures' owners;
+    /// this is worked out of them as the catalogue is made.
     pub block: EngineHardware,
     /// The parts the factory fits.
     pub preset: Preset,
@@ -232,8 +221,14 @@ impl Family {
     }
 }
 
-/// Displacement relative to the 2-litre four's, which the parts around the cylinders (and
-/// turbos) are sized by.
+/// How big a throttle an engine of `hardware`'s size usually has (m): the catalogue's have one so
+/// wide unless they're made to breathe high up.
+pub fn usual_throttle(hardware: &EngineHardware) -> f32 {
+    let two_litres = EngineHardware::default().intake.throttle_diameter;
+    super::parts::round_to(two_litres * relative_size(hardware).sqrt(), 1e-3)
+}
+
+/// Displacement relative to the 2-litre four's.
 pub fn relative_size(hardware: &EngineHardware) -> f32 {
     hardware.displacement() / EngineHardware::default().displacement()
 }

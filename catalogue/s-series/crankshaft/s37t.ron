@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-rear-engined",
+    name: "S37T crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "s-series",
+        stroke: 75.5, // mm
+    ),
+)

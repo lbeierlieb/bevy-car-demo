@@ -1,0 +1,55 @@
+// Nearly square with big bores, low compression for its boost, a twin-cam head phased on
+// both cams and a turbo on a short cast manifold. More boost or a lower compression made no
+// more on 95 RON: it is knock-limited, as the D23T; the next turbo up spools 1200 rpm later
+// for no more power. Accepted as it is (user's decision).
+Block(
+    maker: "cars-hatch-small",
+    name: "1.6 turbo triple",
+    packed: (0.5, 0.6, 0.66),
+    mass: 61.6,
+    data: (
+        family: "t-series",
+        code: "T16T",
+        bore: 87.5, // mm
+        stroke: 89.7, // mm: the crankshafts it takes
+        coolant_capacity: 48723.195, // J/K, with the block
+        oil_capacity: 13288.145, // J/K, with the sump
+        octane: 95.0, // RON
+        boost: 1.0, // bar, where the wastegate opens
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1538.6082, catalyst: 1619.5877, silencer: 1295.67),
+        parts: (
+            // In the block.
+            crankshaft: "t-series.crankshaft.t16t",
+            connecting_rods: "t-series.connecting-rods.t16t",
+            pistons: "t-series.pistons.t16t",
+            head_gasket: "t-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "t-series.head.t16t",
+            camshafts: "t-series.camshafts.t16t",
+            valve_springs: "t-series.valve-springs.t16t",
+            cam_phasers: "t-series.cam-phasers.intake-40-exhaust-40",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "t-series.intake-manifold.t16t",
+            throttle_body: "t-series.throttle-body.t16t",
+            air_filter: "t-series.air-filter.t16t",
+            injectors: "injectors.630-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "t-series.exhaust-manifold.cast-turbo",
+            turbo: "turbo.45-mm",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "t-series.flywheel.t16t",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.t16t",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.small",
+            intercooler: "intercooler.large",
+            diverter_valve: "diverter-valve.recirculating",
+        ),
+    ),
+)

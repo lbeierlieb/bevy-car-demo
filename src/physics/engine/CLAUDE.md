@@ -129,8 +129,10 @@ switching).
   raises the knock limit, a leaner one lowers it, through `Engine::charge_lambda`. It is
   live and the factory calibration leaves it out, so factory maps and power don't depend
   on it.
-- **Engine parts** (`engine/parts.rs`: a slot per kind, each part a list of `Effect`s
-  relative to the hardware; the built-in ones in `catalogue/parts.rs`). The redline
+- **Engine parts** (`engine/parts.rs`: a slot per kind, `catalogue/parts.rs`, each part a list
+  of `Effect`s on the hardware; the catalogue's set their own absolute figures, "The
+  catalogue's files" in `src/catalogue/CLAUDE.md`; an effect can also change what the factory
+  builds the engine with, as the tests' tuning parts do). The redline
   follows from the hardware (`safe_rpm`: valve float, the rods' pull, and the pistons'
   mean speed limit, `PISTON_SPEED` cast and `FORGED_PISTON_SPEED` forged; user's
   decision); the factory rev limit and the rev counter follow it. No factory engine is
@@ -144,7 +146,7 @@ switching).
   out for minutes, on the road or cruising fast, in S or D (`sim/turbos.rs`). Repairs
   are new parts. What wears each: the reference's "Damage: details".
 - **Valvetrains**: `EngineHardware::valvetrain` (`ValveLayout`) is what `cycle.rs`
-  breathes through; a block's head is data (`catalogue::engines::Head`). With one cam
+  breathes through; a head is a file (`<family>/head/`). With one cam
   (Ohv, Sohc) `Parts::hardware` retards the exhaust with the intake's advance and the
   dyno shows one knob. Phasers and switching cams need `items::OVERHEAD_CAMS`. The factory
   idle speed follows the cams' overlap, not the duration.

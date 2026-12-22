@@ -1,0 +1,13 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "S37T ECU",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        tuned_for: "S37T",
+        cylinders: 6,
+        phasers: true,
+        knock: true,
+        egt: true,
+    ),
+)

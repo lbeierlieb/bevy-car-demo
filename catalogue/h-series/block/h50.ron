@@ -1,0 +1,48 @@
+// Square, high compression, big valves under two phased cams, short runners: it revs.
+Block(
+    maker: "cars-muscle",
+    name: "5.0 DOHC V8",
+    packed: (0.7, 0.8, 0.7),
+    mass: 140.0,
+    data: (
+        family: "h-series",
+        code: "H50",
+        bore: 93.0, // mm
+        stroke: 92.7, // mm: the crankshafts it takes
+        coolant_capacity: 105194.43, // J/K, with the block
+        oil_capacity: 28689.39, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 4789.9825, catalyst: 5042.087, silencer: 4033.6694),
+        parts: (
+            // In the block.
+            crankshaft: "h-series.crankshaft.h50",
+            connecting_rods: "h-series.connecting-rods.h50",
+            pistons: "h-series.pistons.h50",
+            head_gasket: "h-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "h-series.head.h50",
+            camshafts: "h-series.camshafts.h50",
+            valve_springs: "h-series.valve-springs.h50",
+            cam_phasers: "h-series.cam-phasers.intake-50-exhaust-50",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "h-series.intake-manifold.h50",
+            throttle_body: "h-series.throttle-body.h50",
+            air_filter: "h-series.air-filter.h50",
+            injectors: "injectors.350-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "h-series.exhaust-manifold.cast",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "h-series.flywheel.h50",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.h50",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.extra-large",
+        ),
+    ),
+)

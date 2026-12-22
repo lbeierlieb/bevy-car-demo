@@ -1,0 +1,5 @@
+// ECUs, injectors and the sensors they read.
+(
+    name: "Halvenmark",
+    kinds: [Supplier],
+)

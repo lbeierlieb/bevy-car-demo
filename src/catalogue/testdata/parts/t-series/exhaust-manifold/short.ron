@@ -1,0 +1,12 @@
+ExhaustManifold(
+    maker: "exhausts",
+    name: "Short 3-into-1 headers",
+    packed: (0.5, 0.35, 0.3),
+    mass: 4.5,
+    data: (
+        family: "t-series",
+        primaries: 390.0, // mm
+        made: Tubes,
+        branches: 1,
+    ),
+)

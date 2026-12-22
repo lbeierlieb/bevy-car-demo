@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-everyday",
+    name: "B20 flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "b-series",
+        inertia: 0.15, // kg·m², with the crankshaft's
+    ),
+)

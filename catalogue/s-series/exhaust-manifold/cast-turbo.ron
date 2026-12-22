@@ -1,0 +1,14 @@
+// One a bank, each with its own turbo.
+ExhaustManifold(
+    maker: "cars-rear-engined",
+    name: "S37T cast turbo manifolds (pair)",
+    packed: (0.64, 0.35, 0.3),
+    mass: 11.7,
+    data: (
+        family: "s-series",
+        primaries: 400.0, // mm
+        made: Cast,
+        branches: 2,
+        turbos: true,
+    ),
+)

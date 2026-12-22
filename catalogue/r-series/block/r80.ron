@@ -1,0 +1,47 @@
+// Eight litres of pushrod V10: torque everywhere, done by 6000.
+Block(
+    maker: "cars-roadster-v10",
+    name: "8.0 V10",
+    packed: (0.86, 0.78, 0.6),
+    mass: 210.0,
+    data: (
+        family: "r-series",
+        code: "R80",
+        bore: 101.6, // mm
+        stroke: 98.6, // mm: the crankshafts it takes
+        coolant_capacity: 154014.89, // J/K, with the block
+        oil_capacity: 42004.062, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 7600.8574, catalyst: 8000.903, silencer: 6400.7216),
+        parts: (
+            // In the block.
+            crankshaft: "r-series.crankshaft.r80",
+            connecting_rods: "r-series.connecting-rods.r80",
+            pistons: "r-series.pistons.r80",
+            head_gasket: "r-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "r-series.head.r80",
+            camshafts: "r-series.camshafts.r80",
+            valve_springs: "r-series.valve-springs.r80",
+            cam_phasers: "r-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "r-series.intake-manifold.r80",
+            throttle_body: "r-series.throttle-body.r80",
+            air_filter: "r-series.air-filter.r80",
+            injectors: "injectors.290-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "r-series.exhaust-manifold.cast",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "r-series.flywheel.r80",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.r80",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.huge",
+        ),
+    ),
+)

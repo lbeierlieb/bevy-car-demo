@@ -1,0 +1,40 @@
+// Two cams over four valves through a good modern twin-cam's ports: wide throats, steep,
+// with a generous short side.
+Head(
+    maker: "cars-everyday",
+    name: "K20 cylinder head",
+    packed: (0.62, 0.3, 0.25),
+    mass: 20.7,
+    data: (
+        family: "k-series",
+        bore: 86.0, // mm: the block it's made for
+        valves: (
+            cams: Dohc,
+            count: 4, // a cylinder
+            intake: 0.36, // diameters, over the bore
+            exhaust: 0.3,
+            mass: 0.1, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.0, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.9,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 40.0,
+                short_turn: 0.6,
+                stem: 0.18,
+                length: 1.0,
+            ),
+            exhaust: (
+                throat: 0.87,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 35.0,
+                short_turn: 0.45,
+                stem: 0.2,
+                length: 0.8,
+            ),
+        ),
+    ),
+)

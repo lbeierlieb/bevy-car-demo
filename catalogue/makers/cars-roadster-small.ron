@@ -1,4 +1,4 @@
-// The small roadster.
+// The small roadster and its N engine.
 (
     name: "Penhallam",
     kinds: [Cars],

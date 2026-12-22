@@ -1,0 +1,15 @@
+// The mild profile lifts little; the wild one makes up for it from the middle up.
+Camshafts(
+    maker: "cars-everyday",
+    name: "K20R switching camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "k-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 224.0, exhaust: 224.0, separation: 112.0, lift: 9.4),
+            (intake: 236.0, exhaust: 236.0, separation: 110.0, lift: 12.2),
+        ],
+    ),
+)

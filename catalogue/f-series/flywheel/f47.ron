@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-muscle",
+    name: "F47 flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "f-series",
+        inertia: 0.28, // kg·m², with the crankshaft's
+    ),
+)

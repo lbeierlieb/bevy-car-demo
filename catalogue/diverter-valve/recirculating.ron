@@ -1,0 +1,9 @@
+// Lets the boost out when the throttle shuts on it, back to the compressor's inlet with a
+// quiet whoosh. As big as the turbo's port for it (`diverter` in the turbo's file).
+DiverterValve(
+    maker: "turbos",
+    name: "Recirculating diverter valve",
+    packed: (0.12, 0.1, 0.1),
+    mass: 0.4,
+    data: (vents: false),
+)

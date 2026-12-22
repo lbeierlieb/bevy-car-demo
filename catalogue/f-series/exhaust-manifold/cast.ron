@@ -1,0 +1,13 @@
+// Short logs, one a bank.
+ExhaustManifold(
+    maker: "cars-muscle",
+    name: "F-series cast manifolds (pair)",
+    packed: (0.7, 0.35, 0.3),
+    mass: 12.0,
+    data: (
+        family: "f-series",
+        primaries: 350.0, // mm
+        made: Cast,
+        branches: 2,
+    ),
+)

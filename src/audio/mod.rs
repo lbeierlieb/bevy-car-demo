@@ -2123,7 +2123,7 @@ mod tests {
     #[ignore]
     fn write_blow_off_wavs() {
         use crate::physics::engine::{Engine, EngineBuild};
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let dir = std::env::var("BLOW_OFF_WAV").unwrap_or("blow-off-wav".into());
         std::fs::create_dir_all(&dir).unwrap();
         const TICK: f32 = 1.0 / 60.0;
@@ -2358,9 +2358,9 @@ mod tests {
         assert!(no_cat.muffle < high_flow.muffle && high_flow.muffle < stock.muffle);
         let big_bore = ExhaustSound::of(&with("Exhaust pipe", 1));
         assert!(big_bore.bore > 1.1);
-        let [short, long] = [1, 2].map(|manifold| {
+        let [short, long] = ["short", "long-tube"].map(|manifold| {
             let mut parts = Parts::stock();
-            parts.manifold = manifold;
+            parts.fit_manifold(&format!("b-series.exhaust-manifold.{manifold}"));
             ExhaustSound::of(&parts.hardware())
         });
         assert!(short.header > stock.header && stock.header > long.header);
@@ -2369,7 +2369,7 @@ mod tests {
             1.0
         );
         // The R80's pair of turbo manifolds carries two turbos, the 10-into-1 one.
-        let r80 = crate::car::CarSetup::named("merrow.r80").engine.parts;
+        let r80 = crate::car::CarSetup::tunable("merrow.r80").engine.parts;
         let turbos = |id: &str| {
             let mut parts = r80.clone();
             parts.manifold = (parts.family().manifolds.iter())
@@ -2378,11 +2378,11 @@ mod tests {
             parts.fit_turbo(2);
             ExhaustSound::of(&parts.hardware()).turbos
         };
-        assert_eq!(turbos("r.manifolds.turbo"), 2.0);
-        assert_eq!(turbos("r.manifold.turbo-crossover"), 1.0);
+        assert_eq!(turbos("r-series.exhaust-manifold.turbo"), 2.0);
+        assert_eq!(turbos("r-series.exhaust-manifold.turbo-crossover"), 1.0);
         assert_eq!(ExhaustSound::of(&r80.hardware()).turbos, 0.0);
         // Every factory engine has a silencer and its pipes sized for it.
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         for family in 0..catalogue.families.len() {
             let versions = &catalogue.families[family].versions;
             for version in 0..versions.len() {
@@ -2603,7 +2603,7 @@ mod tests {
     #[test]
     fn a_diverter_valve_bursts_and_falls_silent_while_coasting() {
         use crate::physics::engine::{Engine, EngineBuild};
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
         const TICK: f32 = 1.0 / 60.0;
         // (Seconds, engine speed, throttle.)
@@ -3165,7 +3165,7 @@ mod tests {
     #[ignore]
     fn write_flutter_wav() {
         use crate::physics::engine::{Engine, EngineBuild};
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let dir = std::env::var("FLUTTER_WAV").unwrap_or("flutter-wav".into());
         std::fs::create_dir_all(&dir).unwrap();
         const TICK: f32 = 1.0 / 60.0;

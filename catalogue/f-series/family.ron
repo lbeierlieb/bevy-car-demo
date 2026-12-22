@@ -1,0 +1,11 @@
+// The sixties fastback's V8. Its own gearboxes bolt to it, nothing else's.
+Family(
+    id: "f-series",
+    name: "F-series V8",
+    about: "A sixties small-block V8: pushrods, two valves and a four-barrel, torque from idle and a lazy rumble",
+    layout: V8,
+    size: (0.7, 0.66, 0.72), // m: along the crank, across, high, with its ancillaries
+    mass: 215.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "F-series",
+    primaries: 350.0, // mm: a shorter or longer header is drawn as such
+)

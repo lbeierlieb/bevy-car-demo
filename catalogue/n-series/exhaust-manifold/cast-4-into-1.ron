@@ -1,0 +1,12 @@
+ExhaustManifold(
+    maker: "cars-roadster-small",
+    name: "N-series cast 4-into-1 manifold",
+    packed: (0.6, 0.35, 0.3),
+    mass: 6.0,
+    data: (
+        family: "n-series",
+        primaries: 650.0, // mm
+        made: Cast,
+        branches: 1,
+    ),
+)

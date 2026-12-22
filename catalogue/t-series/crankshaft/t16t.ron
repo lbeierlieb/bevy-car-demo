@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-hatch-small",
+    name: "T16T crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "t-series",
+        stroke: 89.7, // mm
+    ),
+)

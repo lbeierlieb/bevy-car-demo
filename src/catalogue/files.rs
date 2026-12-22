@@ -9,8 +9,8 @@
 //! - `suspension-kits/*.ron`: what the springs and dampers of a kit do (`super::Suspension`),
 //!   whatever car they're made for.
 //! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
-//! - Every other `.ron` file, in whatever folders: a product (`Part`), or a stock car
-//!   (`Trim`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
+//! - Every other `.ron` file, in whatever folders: a product (`Part`), a stock car (`Trim`)
+//!   or an engine family (`Family`). Its id is its path (`tire/street.ron` is `tire.street`) unless it states
 //!   another. Files of other types are left alone (models beside their parts, notes).
 //!
 //! The files are read in the order of their paths, so a catalogue is the same on every
@@ -29,6 +29,8 @@ use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{self, Automatic, MAX_GEARS};
 use crate::physics::tire::Compound;
 use crate::wheels::TireSize;
+
+pub use engines::*;
 
 pub use cars::{
     Chassis, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe, Slots,
@@ -115,6 +117,7 @@ macro_rules! kinds {
         enum Part {
             $($kind(Product<$kind>),)*
             Trim(Trim),
+            Family(Family),
         }
 
         /// What the files say, checked as far as they can be on their own: every name of a
@@ -131,6 +134,7 @@ macro_rules! kinds {
             /// The paint shops' first, else in the order they're listed in.
             pub paints: Vec<Paint>,
             pub trims: Vec<Trim>,
+            pub families: Vec<Family>,
             $(pub $list: Vec<Product<$kind>>,)*
         }
 
@@ -153,6 +157,14 @@ macro_rules! kinds {
                         });
                         Ok(id)
                     }
+                    Part::Family(family) => {
+                        let id = known.own_id(file, &family.id)?;
+                        self.families.push(Family {
+                            file: file.path.clone(),
+                            ..known.family(file, family)?
+                        });
+                        Ok(id)
+                    }
                 }
             }
 
@@ -161,6 +173,7 @@ macro_rules! kinds {
                 let mut ids = Vec::new();
                 $(ids.extend((self.$list.iter()).map(|p| (p.id.as_str(), p.file.as_str())));)*
                 ids.extend((self.trims.iter()).map(|trim| (trim.id.as_str(), trim.file.as_str())));
+                ids.extend((self.families.iter()).map(|made| (made.id.as_str(), made.file.as_str())));
                 ids
             }
 
@@ -202,6 +215,35 @@ kinds! {
     FrontSubframe => front_subframes,
     RearSubframe => rear_subframes,
     FloorTunnel => tunnels,
+    EngineMounts => engine_mounts,
+    Block => blocks,
+    Crankshaft => crankshafts,
+    ConnectingRods => connecting_rods,
+    Pistons => pistons,
+    HeadGasket => head_gaskets,
+    Head => heads,
+    Camshafts => camshafts,
+    ValveSprings => valve_springs,
+    CamPhasers => cam_phasers,
+    Porting => portings,
+    IntakeManifold => intake_manifolds,
+    ThrottleBody => throttle_bodies,
+    AirFilter => air_filters,
+    Injectors => injectors,
+    ExhaustManifold => exhaust_manifolds,
+    Turbo => turbos,
+    Supercharger => superchargers,
+    Intercooler => intercoolers,
+    DiverterValve => diverter_valves,
+    Flywheel => flywheels,
+    LambdaSensor => lambda_sensors,
+    KnockSensor => knock_sensors,
+    EgtProbe => egt_probes,
+    ExhaustPipe => exhaust_pipes,
+    Catalyst => catalysts,
+    Silencer => silencers,
+    Radiator => radiators,
+    Ecu => ecus,
 }
 
 /// The envelope: what a file says of a product of any kind.
@@ -413,8 +455,9 @@ macro_rules! one_form {
     };
 }
 
-// (After the macro, which it uses.)
+// (After the macro, which they use.)
 mod cars;
+mod engines;
 
 /// `Some(why)` unless `fine`.
 fn unless(fine: bool, why: &str) -> Option<String> {
@@ -815,6 +858,26 @@ impl Known {
             _ => Err(format!("{stated:?} is no id ({ID})")),
         };
         id.map_err(|why| format!("{}: {why}", file.path))
+    }
+
+    /// `family` from `file`, if it's sound.
+    fn family(&self, file: &File, family: Family) -> Result<Family, String> {
+        let at = |why: String| format!("{}: {why}", file.path);
+        let bolts = bellhousing_mount(&family.bellhousing);
+        if self.interfaces.get(&bolts) != Some(&Meets::Bellhousing) {
+            return Err(at(format!("the interface {bolts:?} isn't declared")));
+        }
+        let figures = [
+            family.size.as_slice(),
+            &[family.mass, engines::mm(family.primaries)],
+        ]
+        .concat();
+        if !figures.iter().all(|x| x.is_finite() && *x > 0.0) {
+            return Err(at(
+                "a family has a size, a mass and a length of primaries".into()
+            ));
+        }
+        Ok(family)
     }
 
     /// `product` from `file`, its id and its variants' names settled, if it's sound.

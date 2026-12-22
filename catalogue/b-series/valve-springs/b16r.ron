@@ -1,0 +1,12 @@
+// For the wild profile at 8200 rpm.
+ValveSprings(
+    maker: "engine-internals",
+    name: "B16R valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "b-series",
+        seat: 262.0, // N, the valve shut
+        rate: 31.0, // N/mm
+    ),
+)

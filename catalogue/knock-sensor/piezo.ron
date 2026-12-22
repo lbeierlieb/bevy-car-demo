@@ -1,0 +1,8 @@
+// On the block: an ECU that reads it pulls the spark back until the knocking stops.
+KnockSensor(
+    maker: "engine-electronics",
+    name: "Piezo knock sensor",
+    packed: (0.06, 0.04, 0.04),
+    mass: 0.1,
+    data: (),
+)

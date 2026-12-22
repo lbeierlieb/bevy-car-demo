@@ -1,0 +1,8 @@
+// Only says rich or lean of the ideal: enough to hold it there at part load.
+LambdaSensor(
+    maker: "engine-electronics",
+    name: "Narrowband lambda sensor",
+    packed: (0.15, 0.05, 0.05),
+    mass: 0.1,
+    data: (wideband: false),
+)

@@ -1,0 +1,17 @@
+// What's made for the R-series engines goes on these.
+[
+    (name: "r-series air filter", is: Pattern),
+    (name: "r-series cam phasers", is: Pattern),
+    (name: "r-series camshafts", is: Pattern),
+    (name: "r-series connecting rods, 98.6 mm stroke", is: Pattern),
+    (name: "r-series crankshaft, 98.6 mm stroke", is: Pattern),
+    (name: "r-series engine", is: Pattern),
+    (name: "r-series exhaust ports", is: Pattern),
+    (name: "r-series flywheel", is: Pattern),
+    (name: "r-series head", is: Pattern),
+    (name: "r-series head gasket", is: Pattern),
+    (name: "r-series intake manifold", is: Pattern),
+    (name: "r-series pistons, 101.6 mm bore", is: Pattern),
+    (name: "r-series throttle body", is: Pattern),
+    (name: "r-series valve springs", is: Pattern),
+]

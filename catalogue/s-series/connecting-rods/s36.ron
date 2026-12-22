@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "S36 cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "s-series",
+        stroke: 81.5, // mm: the crankshafts they're made for
+        length: 135.0, // mm, centre to centre
+        mass: 0.723, // kg, each
+        strength: 46900.0, // N: the pull that breaks one
+    ),
+)

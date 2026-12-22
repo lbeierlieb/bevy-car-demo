@@ -335,7 +335,7 @@ nothing, so add them freely in heavy code.
   server, no recompile; tests use the embedded copy (`Terrain::baked`). Commit the
   re-baked file.
 - Stock engine maps: every factory engine of the built-in catalogue
-  (`catalogue/engines.rs`), plus the W20 (`EngineHardware::default`, which tests
+  (its `block` files), plus the W20 (`EngineHardware::default`, which tests
   measure against) and the B16T (`EngineHardware::turbo`), are baked into
   `src/physics/engine/baked/<code>.maps`, listed in `engine/store.rs`'s `BAKED`. Re-bake
   all of them (the rule is in "Cross-cutting rules") with `nix develop -c bash -c

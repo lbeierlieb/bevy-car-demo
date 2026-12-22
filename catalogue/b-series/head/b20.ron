@@ -1,0 +1,39 @@
+// The B16's design for the bigger bore.
+Head(
+    maker: "cars-everyday",
+    name: "B20 cylinder head",
+    packed: (0.58, 0.3, 0.25),
+    mass: 18.0,
+    data: (
+        family: "b-series",
+        bore: 84.0, // mm: the block it's made for
+        valves: (
+            cams: Sohc,
+            count: 2, // a cylinder
+            intake: 0.46, // diameters, over the bore
+            exhaust: 0.38,
+            mass: 0.119, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.1, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.86,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 70.0,
+                short_turn: 0.25,
+                stem: 0.17,
+                length: 1.2,
+            ),
+            exhaust: (
+                throat: 0.84,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 60.0,
+                short_turn: 0.25,
+                stem: 0.2,
+                length: 0.9,
+            ),
+        ),
+    ),
+)

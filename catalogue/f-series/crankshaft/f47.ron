@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-muscle",
+    name: "F47 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "f-series",
+        stroke: 72.9, // mm
+    ),
+)

@@ -1,0 +1,15 @@
+// The mild profile below the middle, the wild one above.
+Camshafts(
+    maker: "cars-rear-engined",
+    name: "S40 switching camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "s-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 224.0, exhaust: 224.0, separation: 112.0, lift: 13.3),
+            (intake: 250.0, exhaust: 250.0, separation: 108.0, lift: 16.6),
+        ],
+    ),
+)

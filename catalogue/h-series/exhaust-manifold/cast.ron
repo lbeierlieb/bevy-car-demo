@@ -1,0 +1,13 @@
+// One a bank.
+ExhaustManifold(
+    maker: "cars-muscle",
+    name: "H-series cast manifolds (pair)",
+    packed: (0.7, 0.35, 0.3),
+    mass: 12.0,
+    data: (
+        family: "h-series",
+        primaries: 450.0, // mm
+        made: Cast,
+        branches: 2,
+    ),
+)

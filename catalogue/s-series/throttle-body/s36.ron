@@ -1,0 +1,11 @@
+ThrottleBody(
+    maker: "induction",
+    name: "S36 throttle body, 74 mm",
+    packed: (0.15, 0.15, 0.15),
+    mass: 1.0,
+    data: (
+        family: "s-series",
+        diameter: 74.0, // mm
+        idle_valve: 217.00925, // mm²
+    ),
+)

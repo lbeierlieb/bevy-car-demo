@@ -36,12 +36,13 @@ use crate::net::wire::{decode_with, encode};
 use crate::physics::drivetrain::{FRONT_SHAFTS, MAX_GEARS, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::damage::Damage;
 use crate::physics::engine::ecu::Ecu;
+use crate::physics::engine::parts::Effect;
 use crate::physics::fuel::Fuel;
 use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -515,7 +516,7 @@ fn fill_new_slots(
 }
 
 /// An engine without a turbo has "None" for its diverter valve
-/// (`engines::without_forced_induction_parts`), but nothing takes the valve out with the
+/// (its block's file lists none), but nothing takes the valve out with the
 /// turbo: a car read with the stock (recirculating) valve and no turbo (taken off since
 /// the valve went in), where it does nothing, gets "None" in its place (the valve is
 /// gone). A vented valve stays.
@@ -531,13 +532,14 @@ fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
             continue;
         };
         let idle = s == DIVERTER && !turbo;
-        let part = catalogue.slots[s].stock;
-        let stock = Does::EnginePart { slot: s, part };
-        if !idle
-            || !place
-                .as_ref()
-                .is_some_and(|item| item.def(catalogue).does == stock)
-        {
+        let recirculates = |item: &Item| match item.def(catalogue).does {
+            Does::EnginePart { slot, part } => {
+                let part = &catalogue.slots[slot].parts[part];
+                !item.def(catalogue).absent && !part.effects.contains(&Effect::Vented)
+            }
+            _ => false,
+        };
+        if !idle || !place.as_ref().is_some_and(recirculates) {
             continue;
         }
         let none = (catalogue.defs.iter()).position(|def| def.absent && slot.takes(def));
@@ -575,7 +577,7 @@ fn fill_slots_in(
             }
             _ if empty.contains(&slot.name) => continue,
             (None, Kind::EnginePart(s)) if slot.required => {
-                let factory = engine.and_then(|(family, version)| {
+                let part = engine.and_then(|(family, version)| {
                     let preset = &catalogue
                         .families
                         .get(family)?
@@ -584,17 +586,14 @@ fn fill_slots_in(
                         .preset;
                     preset.chosen.get(s).copied()
                 });
-                let does = Does::EnginePart {
-                    slot: s,
-                    part: factory.unwrap_or(catalogue.slots[s].stock),
-                };
+                let part = part.or(catalogue.slots[s].none);
                 // Pistons made for the block.
                 let block = engine.and_then(|(family, version)| {
                     let block = Does::Block { family, version };
                     catalogue.defs.iter().find(|def| def.does == block)
                 });
                 (catalogue.defs.iter()).position(|def| {
-                    def.does == does
+                    part.is_some_and(|part| def.does == Does::EnginePart { slot: s, part })
                         && slot.takes(def)
                         && block
                             .is_none_or(|block| crate::items::made_for_block(catalogue, def, block))
@@ -886,13 +885,13 @@ mod tests {
         };
         // The pistons' knock damage, then their scuffing, a value for each of the four.
         assert_eq!(
-            worn("pistons.b16.stock-cast"),
+            worn("b-series.pistons.b16"),
             [0.0, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]
         );
-        assert_eq!(worn("connecting-rods.b16.stock.cast"), [0.0, 0.0, 0.3]);
-        assert_eq!(worn("b16.head"), [0.2]);
-        assert_eq!(worn("crankshaft.b16.stock"), [0.1]);
-        assert!(worn("head-gasket.stock").is_empty());
+        assert_eq!(worn("b-series.connecting-rods.b16"), [0.0, 0.0, 0.3]);
+        assert_eq!(worn("b-series.head.b16"), [0.2]);
+        assert_eq!(worn("b-series.crankshaft.b16"), [0.1]);
+        assert!(worn("b-series.head-gasket.stock").is_empty());
         let tires = tires_mut(&catalogue, &mut tree);
         assert_eq!(tires[0].wear, [1.0; RIBS + 1]);
         assert_eq!(tires[3].wear, [0.1, 0.2, 0.3, 0.2, 0.15]);

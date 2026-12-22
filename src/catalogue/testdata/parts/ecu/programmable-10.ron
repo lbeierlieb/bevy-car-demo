@@ -1,0 +1,14 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "Programmable ECU (up to 10 cylinders)",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        cylinders: 10,
+        switching: true,
+        phasers: true,
+        wideband: true,
+        knock: true,
+        egt: true,
+    ),
+)

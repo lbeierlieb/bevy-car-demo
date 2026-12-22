@@ -1,0 +1,14 @@
+Pistons(
+    maker: "engine-internals",
+    name: "S36 cast pistons, 12.0:1",
+    packed: (0.4, 0.3, 0.15),
+    mass: 2.0,
+    data: (
+        family: "s-series",
+        bore: 97.0, // mm
+        compression: 12.0, // to 1, in the engine they're made for
+        mass: 0.603, // kg, each with its pin and rings
+        toughness: 1.0, // knock taken, over plain cast ones'
+        speed: 25.0, // m/s: the highest mean speed they take
+    ),
+)

@@ -1,0 +1,9 @@
+// Where the exhaust leaves the manifold: a gauge shows it, and a turbo engine's ECU
+// protects its turbine by it.
+EgtProbe(
+    maker: "engine-electronics",
+    name: "Thermocouple EGT probe",
+    packed: (0.15, 0.03, 0.03),
+    mass: 0.1,
+    data: (),
+)

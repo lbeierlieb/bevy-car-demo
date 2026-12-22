@@ -1,0 +1,46 @@
+// One cam in the block, hydraulic flat tappets and pushrods to 1.6:1 rockers over two
+// valves smaller than a modern pushrod head's (a sixties small block's: 1.67" and 1.45" on
+// a 4" bore). Long ports pinched by the pushrods, turning hard over a tight short side into
+// valves sunk in a wedge, close to the bore's wall.
+Head(
+    maker: "cars-muscle",
+    name: "F47 cylinder head",
+    packed: (0.7, 0.3, 0.25),
+    mass: 38.7,
+    data: (
+        family: "f-series",
+        bore: 101.6, // mm: the block it's made for
+        valves: (
+            cams: Ohv,
+            count: 2, // a cylinder
+            intake: 0.417, // diameters, over the bore
+            exhaust: 0.36,
+            mass: 0.191, // kg, each with what moves with it
+            rocker_ratio: 1.6,
+            lifter_mass: 0.25, // kg: a lifter and its pushrod
+        ),
+        // The large shroud is deliberate: the model can't hold a sixties V8 back
+        // otherwise.
+        ports: (
+            shroud: 0.4, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.85,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 80.0,
+                short_turn: 0.1,
+                stem: 0.19,
+                length: 1.5,
+            ),
+            exhaust: (
+                throat: 0.8,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 70.0,
+                short_turn: 0.1,
+                stem: 0.2,
+                length: 1.1,
+            ),
+        ),
+    ),
+)

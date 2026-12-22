@@ -1,0 +1,20 @@
+// What's made for the S-series engines goes on these.
+[
+    (name: "s-series air filter", is: Pattern),
+    (name: "s-series cam phasers", is: Pattern),
+    (name: "s-series camshafts", is: Pattern),
+    (name: "s-series connecting rods, 75.5 mm stroke", is: Pattern),
+    (name: "s-series connecting rods, 81.5 mm stroke", is: Pattern),
+    (name: "s-series crankshaft, 75.5 mm stroke", is: Pattern),
+    (name: "s-series crankshaft, 81.5 mm stroke", is: Pattern),
+    (name: "s-series engine", is: Pattern),
+    (name: "s-series exhaust ports", is: Pattern),
+    (name: "s-series flywheel", is: Pattern),
+    (name: "s-series head", is: Pattern),
+    (name: "s-series head gasket", is: Pattern),
+    (name: "s-series intake manifold", is: Pattern),
+    (name: "s-series pistons, 102.0 mm bore", is: Pattern),
+    (name: "s-series pistons, 97.0 mm bore", is: Pattern),
+    (name: "s-series throttle body", is: Pattern),
+    (name: "s-series valve springs", is: Pattern),
+]

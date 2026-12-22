@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "K24 cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "k-series",
+        stroke: 99.0, // mm: the crankshafts they're made for
+        length: 164.0, // mm, centre to centre
+        mass: 0.707, // kg, each
+        strength: 34000.0, // N: the pull that breaks one
+    ),
+)

@@ -331,12 +331,12 @@ fn saved_trims_load_as_the_trims() {
 /// The vented diverter valve vents, and the engine's maps are the stock ones (no bake).
 #[test]
 fn the_vented_diverter_valve_runs_on_the_stock_maps() {
-    let catalogue = builtin();
+    let catalogue = crate::catalogue::with_every_variant();
     let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
     let mut parts = setup.engine.parts.clone();
     let stock = parts.hardware();
     assert!(!stock.turbo.unwrap().diverter.unwrap().vents);
-    parts.chosen[super::parts::DIVERTER] = 1;
+    parts.fit("diverter-valve.vented-blow-off");
     let vented = parts.hardware();
     assert!(vented.turbo.unwrap().diverter.unwrap().vents);
     use crate::physics::engine::maps::fingerprint;

@@ -1,0 +1,12 @@
+// Plain sprockets: the cams stay as they're timed.
+CamPhasers(
+    maker: "cars-roadster-v10",
+    name: "R-series cam sprockets",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "r-series",
+        intake: 0.0, // crank degrees
+        exhaust: 0.0,
+    ),
+)

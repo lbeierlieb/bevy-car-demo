@@ -1581,15 +1581,21 @@ fn ware_screen(
                 let does = &old_inner.def(catalogue).does;
                 let inner_at = [path.as_slice(), &[at as u8]].concat();
                 let block = bench.block_above(path).map(|block| block.def(catalogue));
-                let with = (wares(catalogue, bench.shop, inner).into_iter()).find(|ware| {
+                // (Another crank's own rods, where there are none doing the same as these.)
+                let mut wares = wares(catalogue, bench.shop, inner);
+                wares.retain(|ware| {
                     matches!(ware, Supply::Part { def, .. }
-                    if catalogue.defs[usize::from(*def)].does == *does
-                        && block.is_none_or(|block| crate::items::made_for_block(
-                            catalogue,
-                            &catalogue.defs[usize::from(*def)],
-                            block,
-                        )))
+                    if block.is_none_or(|block| crate::items::made_for_block(
+                        catalogue,
+                        &catalogue.defs[usize::from(*def)],
+                        block,
+                    )))
                 });
+                let alike = wares.iter().position(|ware| {
+                    matches!(ware, Supply::Part { def, .. }
+                    if catalogue.defs[usize::from(*def)].does == *does)
+                });
+                let with = (!wares.is_empty()).then(|| wares.remove(alike.unwrap_or(0)));
                 let Some(with) = with else {
                     kit::note(
                         ui,

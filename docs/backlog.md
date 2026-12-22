@@ -164,7 +164,7 @@ settled with the user.
   keys cooks its rear tires holding 250 km/h on the motorway and then spins (`roads`).
 - Wide-track subframes are made only for the Pipit and the Shrike ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`catalogue/corwin/chassis.ron`,
-  the F47 in `catalogue/engines.rs`).
+  `catalogue/f-series/block/f47.ron`).
 - Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
   soft ones well under) and switched on ("Smooth shading" in `tools/models/CLAUDE.md`).
 - Car models: only the Corwin's skin is welded; the others' insides crack along bent
@@ -532,8 +532,8 @@ Engines and parts:
 - Uprated and race drive and prop shafts ("Drive shafts").
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
   carburetted engines ("ECUs", "ECU logs").
-- The other tuning parts, whose data stays in the catalogue's lists and the tests' parts
-  (`src/catalogue/testdata/parts`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
+- The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
+  the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
   low-drag wing), wider arches for every car, sport and track kits and big brakes beyond the
   trims', stiffer bushings, sport and race clutches, the touring tire, the air horn, the
   close-ratio transverse gearbox, light sound deadening, and the engine's (cams, pistons,
@@ -581,7 +581,7 @@ Engines and parts:
   runs in the game; a trial wish isn't dropped on the server when the player leaves the
   dyno; the scenes' systems aren't run in a test (`cars_only_looked_at_bake_nothing`)
   ("Engine model"; "Trial bakes" in "Server authority").
-- Catalogue: engine parts' masses are placeholders, one per slot (`engine_part_size`),
+- Catalogue: engine parts' masses are placeholders, one per kind (in their files),
   so `car::lacking_mass` splits roughly; what's in a gearbox isn't counted ("Parts with
   physics").
 - Car tree: ports for drive and exhaust (`items::driveline` walks known places), arms

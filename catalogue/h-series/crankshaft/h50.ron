@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-muscle",
+    name: "H50 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "h-series",
+        stroke: 92.7, // mm
+    ),
+)

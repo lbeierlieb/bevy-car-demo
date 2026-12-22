@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-roadster-small",
+    name: "N16 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "n-series",
+        stroke: 83.6, // mm
+    ),
+)

@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-hatch-small",
+    name: "T15 flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "t-series",
+        inertia: 0.12, // kg·m², with the crankshaft's
+    ),
+)

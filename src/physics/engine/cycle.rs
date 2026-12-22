@@ -1030,7 +1030,7 @@ mod tests {
     #[ignore]
     fn head_flow_bench() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let mut heads = Vec::new();
         for family in &catalogue.families {
             for version in &family.versions {
@@ -1104,7 +1104,7 @@ mod tests {
     #[test]
     fn a_race_ported_head_burns_slowly_low_down() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let slot = (catalogue.slots.iter())
             .position(|s| s.name == "Porting")
             .unwrap();

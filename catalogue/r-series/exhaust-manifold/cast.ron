@@ -1,0 +1,13 @@
+// One a bank.
+ExhaustManifold(
+    maker: "cars-roadster-v10",
+    name: "R-series cast manifolds (pair)",
+    packed: (0.86, 0.35, 0.3),
+    mass: 15.0,
+    data: (
+        family: "r-series",
+        primaries: 500.0, // mm
+        made: Cast,
+        branches: 2,
+    ),
+)

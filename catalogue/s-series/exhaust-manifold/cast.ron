@@ -1,0 +1,13 @@
+// One a bank, the primaries running back under the heads.
+ExhaustManifold(
+    maker: "cars-rear-engined",
+    name: "S-series cast manifolds (pair)",
+    packed: (0.64, 0.35, 0.3),
+    mass: 9.0,
+    data: (
+        family: "s-series",
+        primaries: 450.0, // mm
+        made: Cast,
+        branches: 2,
+    ),
+)

@@ -1,0 +1,21 @@
+// Sized for a 1.6: on the hot small hatch's triple.
+Turbo(
+    maker: "turbos",
+    name: "45 mm turbo",
+    packed: (0.35, 0.3, 0.3),
+    mass: 9.0,
+    data: (
+        compressor: (
+            diameter: 44.72136, // mm
+            efficiency: 0.74356145,
+        ),
+        turbine: (
+            diameter: 48.29907, // mm
+            area: 480.00002, // mm²
+            efficiency: 0.69356143,
+        ),
+        inertia: 0.000014310834, // kg·m², the shaft with both wheels
+        wastegate: 240.00001, // mm², fully open
+        diverter: 400.00002, // mm², the diverter valve it takes
+    ),
+)

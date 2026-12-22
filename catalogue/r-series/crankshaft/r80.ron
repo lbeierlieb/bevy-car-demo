@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-roadster-v10",
+    name: "R80 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "r-series",
+        stroke: 98.6, // mm
+    ),
+)

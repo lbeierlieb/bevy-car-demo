@@ -1,0 +1,12 @@
+ExhaustManifold(
+    maker: "exhausts",
+    name: "Long-tube 4-2-1 headers",
+    packed: (0.6, 0.35, 0.3),
+    mass: 6.0,
+    data: (
+        family: "n-series",
+        primaries: 960.0, // mm
+        made: Tubes,
+        branches: 1,
+    ),
+)

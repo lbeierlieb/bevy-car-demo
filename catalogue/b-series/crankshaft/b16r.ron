@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-everyday",
+    name: "B16R crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "b-series",
+        stroke: 77.4, // mm
+    ),
+)

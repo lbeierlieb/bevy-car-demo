@@ -1,0 +1,49 @@
+// Long-stroke, high compression, mild cams (the intake's phased) and long runners: an even
+// pull, done by 6600.
+Block(
+    maker: "cars-hatch-small",
+    name: "1.5 DOHC triple",
+    packed: (0.5, 0.6, 0.66),
+    mass: 61.6,
+    data: (
+        family: "t-series",
+        code: "T15",
+        bore: 80.5, // mm
+        stroke: 97.6, // mm: the crankshafts it takes
+        coolant_capacity: 46610.56, // J/K, with the block
+        oil_capacity: 12711.97, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1416.9713, catalyst: 1491.5488, silencer: 1193.239),
+        parts: (
+            // In the block.
+            crankshaft: "t-series.crankshaft.t15",
+            connecting_rods: "t-series.connecting-rods.t15",
+            pistons: "t-series.pistons.t15",
+            head_gasket: "t-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "t-series.head.t15",
+            camshafts: "t-series.camshafts.t15",
+            valve_springs: "t-series.valve-springs.t15",
+            cam_phasers: "t-series.cam-phasers.intake-40",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "t-series.intake-manifold.t15",
+            throttle_body: "t-series.throttle-body.t15",
+            air_filter: "t-series.air-filter.t15",
+            injectors: "injectors.260-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "t-series.exhaust-manifold.cast-3-into-1",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "t-series.flywheel.t15",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.t15",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.small",
+        ),
+    ),
+)

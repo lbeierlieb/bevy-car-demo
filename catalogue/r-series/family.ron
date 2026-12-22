@@ -1,0 +1,11 @@
+// The big V10: pushrods, two valves a cylinder.
+Family(
+    id: "r-series",
+    name: "R-series V10",
+    about: "Eight litres in a low, wide V10 with pushrods: torque everywhere",
+    layout: OddFireV10,
+    size: (0.86, 0.78, 0.6), // m: along the crank, across, high, with its ancillaries
+    mass: 300.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "R-series",
+    primaries: 500.0, // mm: a shorter or longer header is drawn as such
+)

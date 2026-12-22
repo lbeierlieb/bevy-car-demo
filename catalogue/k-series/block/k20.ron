@@ -1,0 +1,48 @@
+// Square, mild fixed cams and long runners: torque low down and a modest top end.
+Block(
+    maker: "cars-everyday",
+    name: "2.0 DOHC four",
+    packed: (0.62, 0.62, 0.68),
+    mass: 80.5,
+    data: (
+        family: "k-series",
+        code: "K20",
+        bore: 86.0, // mm
+        stroke: 86.0, // mm: the crankshafts it takes
+        coolant_capacity: 55000.0, // J/K, with the block
+        oil_capacity: 15000.0, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1900.0, catalyst: 2000.0, silencer: 1600.0),
+        parts: (
+            // In the block.
+            crankshaft: "k-series.crankshaft.k20",
+            connecting_rods: "k-series.connecting-rods.k20",
+            pistons: "k-series.pistons.k20",
+            head_gasket: "k-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "k-series.head.k20",
+            camshafts: "k-series.camshafts.k20",
+            valve_springs: "k-series.valve-springs.k20",
+            cam_phasers: "k-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "k-series.intake-manifold.k20",
+            throttle_body: "k-series.throttle-body.k20",
+            air_filter: "k-series.air-filter.k20",
+            injectors: "injectors.240-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "k-series.exhaust-manifold.cast-4-into-1",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "k-series.flywheel.k20",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.k20",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.medium",
+        ),
+    ),
+)

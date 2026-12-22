@@ -1164,7 +1164,6 @@ mod tests {
     #[test]
     fn the_twin_cam_head_on_the_two_litre_pays() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
         let measured = |name: &str, parts: &Parts| {
             let build = EngineBuild::new(parts.hardware(), ecu::EcuModel::PROGRAMMABLE);
             let (torque, power, at) = peaks(&build);
@@ -1177,12 +1176,7 @@ mod tests {
         let b20 = measured("B20", &factory("B20"));
         let b16r = measured("B16R", &factory("B16R"));
         let mut swap = factory("B20");
-        let family = &catalogue.families[swap.family];
-        swap.head = family
-            .heads
-            .iter()
-            .position(|h| h.id == "b16r.head")
-            .unwrap();
+        swap.fit_head("b-series.head.b16r");
         // (With the B16R's injectors: the B20's run out.)
         swap.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("B16R");
         let headed = measured("B20 with the B16R head", &swap);
@@ -1191,7 +1185,7 @@ mod tests {
         let short = measured("… and short runners", &swap);
         swap.chosen[crate::catalogue::CONNECTING_RODS] = crate::catalogue::FORGED_RODS;
         let forged = measured("… and forged rods", &swap);
-        swap.manifold = 4;
+        swap.fit_manifold("b-series.exhaust-manifold.cast-4-2-1");
         let built = measured("… and the B16R's manifold", &swap);
         // The stock three: the 2.0 pulls harder than the 1.6, the 1.6R makes far more power.
         assert!(b20.0 > 1.15 * b16.0 && b20.1 > b16.1, "{b16:?} {b20:?}");
@@ -1232,7 +1226,7 @@ mod tests {
     fn factory_engines_on_their_manifolds() {
         use crate::physics::engine::parts::Parts;
         let only = std::env::var("MEASURE").ok().filter(|v| !v.is_empty());
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         for family in &catalogue.families {
             for version in &family.versions {
                 let code = &version.code;
@@ -1357,10 +1351,10 @@ mod tests {
                 ("Throttle body", "Biggest"),
                 ("Catalyst", "None"),
                 ("Silencer", "None (straight pipe)"),
-                ("Exhaust pipe", "Big bore"),
+                ("Exhaust pipe", "Big bore exhaust pipe"),
             ],
             "D23T",
-            "k.manifold.4-2-1",
+            "k-series.exhaust-manifold.cast-4-2-1",
             (10.0, 0.0),
         )
     }
@@ -1382,11 +1376,11 @@ mod tests {
                 ("Throttle body", "Biggest"),
                 ("Catalyst", "None"),
                 ("Silencer", "None (straight pipe)"),
-                ("Exhaust pipe", "Big bore"),
+                ("Exhaust pipe", "Big bore exhaust pipe"),
                 ("Porting", "Race, big valves"),
             ],
             "B16R",
-            "n.headers.long-tube",
+            "n-series.exhaust-manifold.long-tube",
             (6.0, 10.0),
         )
     }
@@ -1885,7 +1879,7 @@ mod tests {
     #[test]
     fn the_carburettor_feeds_and_fires_the_classic_v8() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
+        let catalogue = crate::catalogue::with_every_variant();
         let carb = Parts::factory("F47").unwrap();
         assert!(carb.ecu_model().carburettor && carb.ecu_model().locked);
         let build = EngineBuild::of_parts(&carb);
@@ -2027,7 +2021,6 @@ mod tests {
     #[test]
     fn the_k20r_head_on_the_k24_block_pays() {
         use crate::physics::engine::parts::Parts;
-        let catalogue = crate::catalogue::builtin();
         let measured = |name: &str, parts: &Parts| {
             let build = EngineBuild::new(parts.hardware(), ecu::EcuModel::PROGRAMMABLE);
             let (torque, power, at) = peaks(&build);
@@ -2038,22 +2031,19 @@ mod tests {
         let k20r = measured("K20R", &Parts::factory("K20R").unwrap());
         let k24 = measured("K24", &Parts::factory("K24").unwrap());
         let mut swap = Parts::factory("K24").unwrap();
-        let family = &catalogue.families[swap.family];
-        swap.head = (family.heads.iter())
-            .position(|h| h.id == "k20r.head")
-            .unwrap();
+        swap.fit_head("k-series.head.k20r");
         // (With the K20R's injectors: the K24's run out.)
         swap.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("K20R");
         let headed = measured("K24 with the K20R head", &swap);
         // The phaser comes with the head.
         assert_eq!(swap.hardware().intake_phasing, 50.0);
         let mut built = swap.clone();
-        use crate::catalogue::{CONNECTING_RODS, FORGED_PISTONS, FORGED_RODS, PISTONS};
+        use crate::catalogue::{CONNECTING_RODS, FORGED_RODS, PISTONS, forged};
         built.chosen[CONNECTING_RODS] = FORGED_RODS;
-        built.chosen[PISTONS] = FORGED_PISTONS[built.chosen[PISTONS]];
+        built.chosen[PISTONS] = forged(built.chosen[PISTONS]);
         // (The intake manifold's short runners.)
         built.chosen[7] = 2;
-        built.manifold = 2;
+        built.fit_manifold("k-series.exhaust-manifold.long-tube");
         let forged = measured("… forged, short runners,", &built);
         println!("{:30} (and long-tube headers)", "");
         built.chosen[crate::catalogue::PISTONS] = 3;
@@ -2081,7 +2071,7 @@ mod tests {
         // mild cam.
         let ecu = |code: &str| {
             let mut parts = swap.clone();
-            parts.ecu = (catalogue.ecus.iter())
+            parts.ecu = (parts.catalogue.ecus.iter())
                 .position(|e| e.factory.as_deref() == Some(code))
                 .unwrap();
             EngineBuild::of_parts(&parts)
@@ -2327,11 +2317,9 @@ mod tests {
         let engine = run_flat_out(&stock, 5500.0, 20.0);
         assert!(engine.blown(&stock.hardware), "{:?}", engine.damage);
         // Forged rods and pistons and a steel gasket hold it.
-        use crate::catalogue::{
-            CONNECTING_RODS, FORGED_PISTONS, FORGED_RODS, HEAD_GASKET, PISTONS,
-        };
+        use crate::catalogue::{CONNECTING_RODS, FORGED_RODS, HEAD_GASKET, PISTONS, forged};
         parts.chosen[CONNECTING_RODS] = FORGED_RODS;
-        parts.chosen[PISTONS] = FORGED_PISTONS[parts.chosen[PISTONS]];
+        parts.chosen[PISTONS] = forged(parts.chosen[PISTONS]);
         parts.chosen[HEAD_GASKET] = 1;
         let strong = build(&parts);
         let engine = run_flat_out(&strong, 5500.0, 20.0);
@@ -2564,9 +2552,9 @@ mod tests {
             rpms.map(|rpm| run_flat_out(&build, rpm, 3.0).torque(&build, rpm))
         };
         let (cast, empty, long) = (
-            torques("r.manifolds.stock"),
-            torques("r.manifolds.turbo"),
-            torques("r.headers.long-tube"),
+            torques("r-series.exhaust-manifold.cast"),
+            torques("r-series.exhaust-manifold.turbo"),
+            torques("r-series.exhaust-manifold.long-tube"),
         );
         println!("cast {cast:?}\nempty turbo manifolds {empty:?}\nlong tubes {long:?}");
         let mean = |t: &[f32; 5]| t.iter().sum::<f32>() / 5.0;
@@ -2595,9 +2583,9 @@ mod tests {
             EngineBuild::new(parts.hardware(), ecu::EcuModel::PROGRAMMABLE)
         };
         let (cast, paired, tubes) = (
-            on("k.manifold.stock"),
-            on("k.manifold.4-2-1"),
-            on("k.headers.long-tube"),
+            on("k-series.exhaust-manifold.cast-4-into-1"),
+            on("k-series.exhaust-manifold.cast-4-2-1"),
+            on("k-series.exhaust-manifold.long-tube"),
         );
         let power = |build: &EngineBuild| peaks(build).1;
         let (cast_kw, paired_kw, tubes_kw) = (power(&cast), power(&paired), power(&tubes));
@@ -2619,8 +2607,8 @@ mod tests {
     #[test]
     fn twin_turbos_hold_boost_where_one_small_turbo_cannot() {
         let (pair, single) = (
-            r80_on("r.manifolds.turbo", PAIR),
-            r80_on("r.manifold.turbo-crossover", CROSSOVER),
+            r80_on("r-series.exhaust-manifold.turbo", PAIR),
+            r80_on("r-series.exhaust-manifold.turbo-crossover", CROSSOVER),
         );
         assert_eq!((pair.hardware.turbos, single.hardware.turbos), (2, 1));
         let (small, big) = (pair.hardware.turbo.unwrap(), single.hardware.turbo.unwrap());
@@ -2637,8 +2625,8 @@ mod tests {
         assert!(crept > boost, "{crept} bar against {boost}");
         // Held to 1.8 bar the one spins past its limit at the top, where the pair holds.
         let (pair, single) = (
-            r80_boosted("r.manifolds.turbo", PAIR, 1.8),
-            r80_boosted("r.manifold.turbo-crossover", CROSSOVER, 1.8),
+            r80_boosted("r-series.exhaust-manifold.turbo", PAIR, 1.8),
+            r80_boosted("r-series.exhaust-manifold.turbo-crossover", CROSSOVER, 1.8),
         );
         let (held, burst) = (
             run_flat_out(&pair, 5800.0, 5.0),
@@ -2659,7 +2647,7 @@ mod tests {
     /// by the coolant as a big engine's is) holds.
     #[test]
     fn twin_turbos_last_on_the_factory_tune() {
-        let build = r80_on("r.manifolds.turbo", 5);
+        let build = r80_on("r-series.exhaust-manifold.turbo", 5);
         let mut engine = Engine {
             airspeed: 40.0,
             ..Engine::default()
@@ -2712,7 +2700,10 @@ mod tests {
         let b = EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK);
         println!("B16T medium: {:?}", boost_curve(&b, &rpms, 4.0));
         for turbo in 1..=6 {
-            for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
+            for id in [
+                "r-series.exhaust-manifold.turbo",
+                "r-series.exhaust-manifold.turbo-crossover",
+            ] {
                 let build = r80_on(id, turbo);
                 let t = build.hardware.turbo.unwrap();
                 println!(
@@ -2724,7 +2715,10 @@ mod tests {
                 );
             }
         }
-        for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
+        for id in [
+            "r-series.exhaust-manifold.turbo",
+            "r-series.exhaust-manifold.turbo-crossover",
+        ] {
             let build = r80_boosted(id, PAIR, 1.2);
             println!(
                 "{id} 63 mm at 1.2 bar: {:?}",
@@ -2741,7 +2735,10 @@ mod tests {
             }
         }
         for turbo in 1..=6 {
-            for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
+            for id in [
+                "r-series.exhaust-manifold.turbo",
+                "r-series.exhaust-manifold.turbo-crossover",
+            ] {
                 let build = r80_on(id, turbo);
                 let spool: Vec<_> = [2500.0, 3000.0, 3500.0, 4000.0]
                     .map(|rpm| (rpm, spool_time(&build, rpm, 0.4)))
@@ -2750,9 +2747,9 @@ mod tests {
             }
         }
         for id in [
-            "r.manifolds.stock",
-            "r.headers.long-tube",
-            "r.manifolds.turbo",
+            "r-series.exhaust-manifold.cast",
+            "r-series.exhaust-manifold.long-tube",
+            "r-series.exhaust-manifold.turbo",
         ] {
             println!("{id}: {:?}", boost_curve(&r80_on(id, 0), &rpms, 3.0));
         }

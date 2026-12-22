@@ -1,0 +1,11 @@
+ValveSprings(
+    maker: "engine-internals",
+    name: "F47 valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "f-series",
+        seat: 280.0, // N, the valve shut
+        rate: 26.3, // N/mm
+    ),
+)

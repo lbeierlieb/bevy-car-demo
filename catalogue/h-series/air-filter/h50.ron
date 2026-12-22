@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "H50 air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "h-series",
+        area: 6302.608, // mm²
+        duct: 5.042087, // l, to the throttle
+    ),
+)

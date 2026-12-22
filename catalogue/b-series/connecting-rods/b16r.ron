@@ -1,0 +1,14 @@
+// Strong for its size: made for 8200 rpm.
+ConnectingRods(
+    maker: "engine-internals",
+    name: "B16R cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "b-series",
+        stroke: 77.4, // mm: the crankshafts they're made for
+        length: 128.0, // mm, centre to centre
+        mass: 0.479, // kg, each
+        strength: 32200.0, // N: the pull that breaks one
+    ),
+)

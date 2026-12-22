@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-rear-engined",
+    name: "S36 flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "s-series",
+        inertia: 0.2, // kg·m², with the crankshaft's
+    ),
+)

@@ -1,0 +1,49 @@
+// Oversquare and short-stroke, a mild hydraulic cam on flat tappets, a small-valve head
+// that runs out of breath early, a dual-plane intake's long runners: the torque low down,
+// the power done by 5000. A carburettor feeds it and a distributor fires it.
+Block(
+    maker: "cars-muscle",
+    name: "4.7 V8",
+    packed: (0.7, 0.66, 0.72),
+    mass: 150.5,
+    data: (
+        family: "f-series",
+        code: "F47",
+        bore: 101.6, // mm
+        stroke: 72.9, // mm: the crankshafts it takes
+        coolant_capacity: 100084.266, // J/K, with the block
+        oil_capacity: 27295.709, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 4495.761, catalyst: 4732.38, silencer: 3785.9038),
+        parts: (
+            // In the block.
+            crankshaft: "f-series.crankshaft.f47",
+            connecting_rods: "f-series.connecting-rods.f47",
+            pistons: "f-series.pistons.f47",
+            head_gasket: "f-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "f-series.head.f47",
+            camshafts: "f-series.camshafts.f47",
+            valve_springs: "f-series.valve-springs.f47",
+            cam_phasers: "f-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "f-series.intake-manifold.f47",
+            throttle_body: "f-series.throttle-body.f47",
+            air_filter: "f-series.air-filter.f47",
+            // (No injectors: the carburettor feeds it.)
+            // The exhaust side.
+            exhaust_manifold: "f-series.exhaust-manifold.cast",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "f-series.flywheel.f47",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.f47",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.extra-large",
+        ),
+    ),
+)

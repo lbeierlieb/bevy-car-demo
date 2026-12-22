@@ -1,0 +1,49 @@
+// Oversquare, high compression for 98 RON, big valves under two cams (the intake's phased)
+// and middling runners: strong all through, done by 7500.
+Block(
+    maker: "cars-rear-engined",
+    name: "3.6 DOHC flat six",
+    packed: (0.64, 0.88, 0.56),
+    mass: 126.0,
+    data: (
+        family: "s-series",
+        code: "S36",
+        bore: 97.0, // mm
+        stroke: 81.5, // mm: the crankshafts it takes
+        coolant_capacity: 81677.55, // J/K, with the block
+        oil_capacity: 22275.693, // J/K, with the sump
+        octane: 98.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 3435.9798, catalyst: 3616.821, silencer: 2893.4565),
+        parts: (
+            // In the block.
+            crankshaft: "s-series.crankshaft.s36",
+            connecting_rods: "s-series.connecting-rods.s36",
+            pistons: "s-series.pistons.s36",
+            head_gasket: "s-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "s-series.head.s36",
+            camshafts: "s-series.camshafts.s36",
+            valve_springs: "s-series.valve-springs.s36",
+            cam_phasers: "s-series.cam-phasers.intake-50",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "s-series.intake-manifold.s36",
+            throttle_body: "s-series.throttle-body.s36",
+            air_filter: "s-series.air-filter.s36",
+            injectors: "injectors.350-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "s-series.exhaust-manifold.cast",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "s-series.flywheel.s36",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.s36",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.race",
+        ),
+    ),
+)

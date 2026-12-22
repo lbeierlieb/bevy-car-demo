@@ -1,0 +1,5 @@
+// Exhaust pipes, catalysts, silencers and tubular headers.
+(
+    name: "Dolmarsh",
+    kinds: [Supplier, Aftermarket],
+)

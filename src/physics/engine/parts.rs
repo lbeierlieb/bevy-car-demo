@@ -1,20 +1,18 @@
 //! Parts to build an engine from, as a garage stocks them: a slot per kind of part, each
 //! with a few to choose from, fitted onto a factory version of an engine family. A part is
 //! data, a list of `Effect`s on the engine's hardware, so a catalogue can describe parts
-//! the game's code has never heard of, as long as they do what effects can. The effects
-//! are relative to the engine they go onto (a stroker crank for any block, turbos sized
-//! for its displacement). Some slots change the cylinder side, so fitting their parts
-//! means baking the maps again; the rest act live.
+//! the game's code has never heard of, as long as they do what effects can. The
+//! catalogue's parts state their own figures (`Change::To`, a turbo's whole `Turbo`),
+//! whatever engine they go onto; an effect may also change what's there (a regrind of the
+//! cams, more compression), which is then what the factory builds the engine with. Some
+//! slots change the cylinder side, so fitting their parts means baking the maps again; the
+//! rest act live.
 
 use super::carburettor::Carburettor;
-use super::families::{Family, ManifoldDef, Version, relative_size};
-use super::hardware::{
-    CamProfile, Compressor, Diverter, EngineHardware, Injectors, Intercooler, Turbine, Turbo,
-    Wastegate,
-};
+use super::families::{Family, ManifoldDef, Version, relative_size, usual_throttle};
+use super::hardware::{CamProfile, Diverter, EngineHardware, Injectors, Intercooler, Turbo};
 use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
-use crate::maths;
 
 /// A kind of part, and the parts there are of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,15 +22,14 @@ pub struct Slot {
     pub name: String,
     pub about: String,
     pub parts: Vec<Part>,
-    /// The part (in `parts`) a slot has where nothing says otherwise: the plain one, or
-    /// the one standing for none.
-    pub stock: usize,
+    /// The part (in `parts`) standing for none, in a slot that may do without one.
+    pub none: Option<usize>,
     /// What the slot's part comes to on an engine, e.g. "92 mm, 2.1 l" for a crank.
     pub readout: Readout,
     /// What its parts need to do anything (an intercooler a compressor).
     pub needs: Needs,
     /// Its parts go on the exhaust manifold's turbo mounts, one on each (turbos), not into
-    /// a slot of the engine's; the stock one stands for none.
+    /// a slot of the engine's.
     pub mounted: bool,
 }
 
@@ -52,6 +49,8 @@ impl Needs {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
+    /// Its definition's (`PartDef::id`).
+    pub id: String,
     pub name: String,
     pub effects: Vec<Effect>,
 }
@@ -68,6 +67,11 @@ pub enum Effect {
     },
     /// Takes the catalyst or the silencer out.
     Remove(Field),
+    /// Camshafts of these profiles: one, or two to switch between.
+    Cams {
+        mild: CamProfile,
+        wild: Option<CamProfile>,
+    },
     /// Regrinds every cam profile.
     Regrind(Regrind),
     /// Cams that switch between two profiles: a single profile becomes `mild` and `wild`
@@ -77,8 +81,10 @@ pub enum Effect {
         wild: Regrind,
         wilder: Regrind,
     },
-    /// A turbo kit (see `TurboKit`).
-    Turbo(TurboKit),
+    /// A turbo, one on each of the exhaust manifold's branches, with a diverter valve and
+    /// the piping (more volume ahead of the throttle); no intercooler (`Intercooler`). Its
+    /// wastegate opens at the engine's boost (`Parts::boost`).
+    Turbo(Turbo),
     /// A supercharger kit (see `SuperchargerKit`).
     Supercharger(SuperchargerKit),
     /// This intercooler, the same on any engine; nothing without a turbo or a
@@ -156,10 +162,13 @@ pub enum Field {
     /// The turbos' diverter valve (`Effect::Remove` takes it off: no valve).
     DiverterArea,
     PistonSpeed,
+    RodLength,
+    IdleValveArea,
+    PlenumVolume,
 }
 
 impl Field {
-    pub const ALL: [Field; 27] = [
+    pub const ALL: [Field; 30] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodStrength,
@@ -187,6 +196,9 @@ impl Field {
         Field::Inertia,
         Field::DiverterArea,
         Field::PistonSpeed,
+        Field::RodLength,
+        Field::IdleValveArea,
+        Field::PlenumVolume,
     ];
 
     /// The number in `h`, if it has it.
@@ -196,6 +208,7 @@ impl Field {
             Field::Stroke => &mut h.stroke,
             Field::RodStrength => &mut h.bottom_end.rod_strength,
             Field::RodMass => &mut h.bottom_end.rod_mass,
+            Field::RodLength => &mut h.rod_length,
             Field::PistonMass => &mut h.bottom_end.piston_mass,
             Field::PistonToughness => &mut h.bottom_end.piston_toughness,
             Field::PistonSpeed => &mut h.bottom_end.piston_speed,
@@ -207,7 +220,9 @@ impl Field {
             Field::ValveMass => &mut h.valves.mass,
             Field::FilterArea => &mut h.intake.filter_area,
             Field::ThrottleDiameter => &mut h.intake.throttle_diameter,
+            Field::IdleValveArea => &mut h.intake.idle_valve_area,
             Field::RunnerLength => &mut h.intake.runner_length,
+            Field::PlenumVolume => &mut h.intake.plenum_volume,
             Field::TractVolume => &mut h.intake.tract_volume,
             Field::HeaderLength => &mut h.exhaust.manifold.primary_length,
             Field::PipeArea => &mut h.exhaust.pipe_area,
@@ -265,66 +280,14 @@ impl Regrind {
     }
 }
 
-/// What a turbo's compressor and turbine gain in efficiency per doubling of its size.
-const TURBO_SCALE_EFFICIENCY: f32 = 0.02;
+/// How much bigger a turbo's piping, or a supercharger's, makes the volume ahead of the
+/// throttle than the air filter's duct alone.
+const TURBO_PIPING: f32 = 3.0;
+const ROOTS_PIPING: f32 = 1.5;
+const CENTRIFUGAL_PIPING: f32 = 2.5;
 
-/// A turbo kit: the turbo with compressor and turbine wheels of these diameters (m), the
-/// turbine's flow area (m²), the shaft's inertia (kg·m²) and the wastegate's flow area
-/// (m²; a small turbine needs a big one to let the excess exhaust past), a diverter valve
-/// and the piping (more volume ahead of the throttle); no intercooler (`Effect::Intercooler`
-/// adds one). The numbers are those of a turbo for a 2-litre engine, made `size` times as
-/// big (flow areas with it, so wheel diameters with its root): a turbo is the same on any
-/// engine (user's decision), one on each of the exhaust manifold's branches.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TurboKit {
-    pub compressor: f32,
-    pub turbine: f32,
-    pub turbine_area: f32,
-    pub inertia: f32,
-    pub wastegate: f32,
-    pub size: f32,
-}
-
-impl TurboKit {
-    fn fit(&self, hardware: &mut EngineHardware) {
-        let turbos = hardware.exhaust.manifold.branches.max(1);
-        let size = self.size;
-        let wheel = size.sqrt();
-        // Bigger wheels are a little more efficient (tip clearances and the blades' edges
-        // count less), smaller ones less.
-        let scale = (TURBO_SCALE_EFFICIENCY * maths::log2(size)).clamp(-0.05, 0.05);
-        hardware.intake.tract_volume *= 3.0;
-        hardware.turbos = turbos;
-        hardware.turbo = Some(Turbo {
-            compressor: Compressor {
-                diameter: self.compressor * wheel,
-                head: 0.7,
-                choke: 0.29,
-                efficiency: 0.75 + scale,
-            },
-            turbine: Turbine {
-                diameter: self.turbine * wheel,
-                area: self.turbine_area * size,
-                efficiency: 0.7 + scale,
-            },
-            inertia: self.inertia * maths::powi(wheel, 5),
-            wastegate: Wastegate {
-                area: self.wastegate * size,
-                spring: 0.6e5,
-                span: 0.12e5,
-            },
-            diverter: Some(Diverter {
-                area: 5e-4 * size,
-                opens: 0.3e5,
-                span: 0.2e5,
-                vents: false,
-            }),
-        });
-    }
-}
-
-/// A supercharger kit for a 2-litre engine, scaled to the engine's displacement like a
-/// turbo kit: a Roots blower's volume per turn of its rotors (m³) and its leak area (m²),
+/// A supercharger kit: its numbers are those of one for a 2-litre engine, made `size` times as
+/// big (none: as big as the engine is, by its displacement, a kit made to measure): a Roots blower's volume per turn of its rotors (m³) and its leak area (m²),
 /// or a centrifugal one's impeller diameter (m); the pulleys' (and step-up gear's) ratio;
 /// the belt's drag (N·m, and per 1000 rpm). The piping adds volume ahead of the throttle.
 /// No intercooler comes with it (`Effect::Intercooler` adds one).
@@ -336,12 +299,17 @@ pub struct SuperchargerKit {
     pub impeller: f32,
     pub ratio: f32,
     pub drag: [f32; 2],
+    pub size: Option<f32>,
 }
 
 impl SuperchargerKit {
     fn fit(&self, hardware: &mut EngineHardware) {
-        let size = relative_size(hardware);
-        hardware.intake.tract_volume *= if self.roots { 1.5 } else { 2.5 };
+        let size = self.size.unwrap_or_else(|| relative_size(hardware));
+        hardware.intake.tract_volume *= if self.roots {
+            ROOTS_PIPING
+        } else {
+            CENTRIFUGAL_PIPING
+        };
         hardware.supercharger = Some(super::hardware::Supercharger {
             roots: self.roots,
             displacement: self.displacement * size,
@@ -395,6 +363,9 @@ impl Effect {
                 }
                 _ => {}
             },
+            Effect::Cams { mild, wild } => {
+                h.cams = std::iter::once(*mild).chain(*wild).collect();
+            }
             Effect::Regrind(regrind) => {
                 for cam in &mut h.cams {
                     *cam = regrind.apply(cam);
@@ -407,7 +378,11 @@ impl Effect {
                     [] => vec![],
                 };
             }
-            Effect::Turbo(kit) => kit.fit(h),
+            Effect::Turbo(turbo) => {
+                h.intake.tract_volume *= TURBO_PIPING;
+                h.turbos = h.exhaust.manifold.branches.max(1);
+                h.turbo = Some(*turbo);
+            }
             Effect::Supercharger(kit) => kit.fit(h),
             // (Taken off again where nothing compresses: `Parts::hardware`.)
             Effect::Intercooler(cooler) => h.intercooler = Some(*cooler),
@@ -558,20 +533,6 @@ pub struct Preset {
     pub ecu: usize,
 }
 
-impl Preset {
-    /// The stock part in every one of `slots`.
-    #[cfg(any(test, server))]
-    pub fn stock(slots: &[Slot]) -> Self {
-        Self {
-            chosen: slots.iter().map(|slot| slot.stock).collect(),
-            manifold: 0,
-            head: 0,
-            boost: 0.6,
-            ecu: 0,
-        }
-    }
-}
-
 /// Whether a car's engine is there and has every part it needs to run (see `Parts`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fitted {
@@ -655,10 +616,47 @@ impl Parts {
         Some(Self::of_version(catalogue, family, version))
     }
 
-    /// The factory version with the code `code` in the built-in catalogue.
+    /// The factory version with the code `code` in the built-in catalogue with the tests'
+    /// parts (`catalogue::with_every_variant`), to build on.
     #[cfg(test)]
     pub fn factory(code: &str) -> Option<Self> {
-        Self::factory_in(&crate::catalogue::builtin(), code)
+        Self::factory_in(&crate::catalogue::with_every_variant(), code)
+    }
+
+    /// The part `id` in its slot, wherever it is in the list.
+    #[cfg(test)]
+    pub fn fit(&mut self, id: &str) {
+        let slots = &self.catalogue.slots;
+        let at = (slots.iter().enumerate())
+            .find_map(|(s, slot)| Some((s, slot.parts.iter().position(|part| part.id == id)?)));
+        let (slot, part) = at.unwrap_or_else(|| panic!("no part {id}"));
+        self.chosen[slot] = part;
+    }
+
+    /// The family's head `id` with the cams, springs, phasers and ports of the engine it's
+    /// the factory's on.
+    #[cfg(test)]
+    pub fn fit_head(&mut self, id: &str) {
+        use crate::catalogue::HEAD_SLOTS;
+        let family = &self.catalogue.families[self.family];
+        let head = family.heads.iter().position(|head| head.id == id);
+        self.head = head.unwrap_or_else(|| panic!("no head {id}"));
+        let version = family.versions.iter().find(|v| v.preset.head == self.head);
+        let whole = version.expect("the head's engine").preset.chosen.clone();
+        for slot in HEAD_SLOTS {
+            self.chosen[slot] = whole[slot];
+        }
+    }
+
+    /// The family's exhaust manifold `id`.
+    #[cfg(test)]
+    pub fn fit_manifold(&mut self, id: &str) {
+        let made = self
+            .family()
+            .manifolds
+            .iter()
+            .position(|made| made.id == id);
+        self.manifold = made.unwrap_or_else(|| panic!("no manifold {id}"));
     }
 
     /// The built-in catalogue's stock engine, the hot hatch's 1.6 four.
@@ -832,8 +830,8 @@ impl Parts {
         // ECUs are being made, there are none to look at: the engine is calibrated as
         // injected.)
         if (self.catalogue.ecus.get(self.ecu)).is_some_and(|ecu| ecu.model.carburettor) {
-            // (A bigger throttle body stands for a bigger carburettor.)
-            let bigger = hardware.intake.throttle_diameter / version.block.intake.throttle_diameter;
+            // (A bigger throttle body than usual stands for a bigger carburettor.)
+            let bigger = hardware.intake.throttle_diameter / usual_throttle(&version.block);
             hardware.carburettor = Some(self.carburettor);
             hardware.intake.throttle_diameter = Carburettor::throttle_diameter() * bigger;
         }
@@ -898,13 +896,14 @@ mod tests {
         assert!(!parts.one_cam());
         assert_eq!((dohc.intake_timing, dohc.exhaust_timing), (4.0, 2.0));
         // The B16's head: one cam over both rows.
-        parts.head = 0;
+        parts.fit_head("b-series.head.b16");
         assert!(parts.one_cam());
         // Advancing the cam advances the exhausts too: they're retarded by minus as much.
         let sohc = parts.hardware();
         assert_eq!((sohc.intake_timing, sohc.exhaust_timing), (4.0, -4.0));
-        parts.catalogue = crate::catalogue::builtin_changed(|c| {
-            c.families[0].heads[0].valvetrain =
+        let (family, head) = (parts.family, parts.head);
+        parts.catalogue = crate::catalogue::changed(&parts.catalogue, |c| {
+            c.families[family].heads[head].valvetrain =
                 crate::physics::engine::hardware::ValveLayout::PUSHROD;
         });
         assert!(parts.one_cam());
@@ -916,7 +915,7 @@ mod tests {
     fn a_head_keeps_its_valves_on_another_bore() {
         let mut parts = Parts::factory("B20").unwrap();
         let own = parts.hardware();
-        parts.head = 0;
+        parts.fit_head("b-series.head.b16");
         let swapped = parts.hardware();
         let b16 = Parts::stock().hardware();
         assert_eq!((swapped.bore, swapped.stroke), (own.bore, own.stroke));
@@ -931,7 +930,8 @@ mod tests {
     fn the_presets_are_the_stock_engines() {
         let stock = Parts::stock().hardware();
         assert_eq!(stock.name, "B16 1.6 SOHC four");
-        let block = &builtin().families[0].versions[0].block;
+        let (family, version) = builtin().find_engine("B16").unwrap();
+        let block = &builtin().families[family].versions[version].block;
         // The block with its factory injectors and the small radiator (about its own).
         let injectors = Injectors {
             flow: 140.0,
@@ -973,7 +973,7 @@ mod tests {
         );
         assert_eq!(big.compressor, small.compressor);
         assert_eq!(parts.label(1, 2), "Stroker (89.5 mm, 1.7 l)");
-        assert_eq!(parts.label(TURBO, 2), "45 mm");
+        assert_eq!(parts.label(TURBO, 2), "45 mm turbo");
         // Each size flows √2 times the one before: its wheels √√2 as big.
         let wheel = |turbo| {
             let mut parts = Parts::stock();
@@ -994,7 +994,7 @@ mod tests {
         assert_eq!(hardware.exhaust.manifold.primary_length, 0.6);
         // It's still the factory's engine, in a tight car.
         assert_eq!(hardware.name, "B16 1.6 SOHC four");
-        parts.manifold = 1;
+        parts.fit_manifold("b-series.exhaust-manifold.short");
         assert_eq!(parts.hardware().exhaust.manifold.primary_length, 0.39);
     }
 
@@ -1002,8 +1002,9 @@ mod tests {
     #[test]
     fn a_manifolds_label_gives_its_primaries_length() {
         let mut parts = Parts::factory("R80").unwrap();
-        parts.manifold = 1;
-        assert_eq!(parts.manifold_label(1), "Long-tube headers (pair) (690 mm)");
+        parts.fit_manifold("r-series.exhaust-manifold.long-tube");
+        let label = parts.manifold_label(parts.manifold);
+        assert_eq!(label, "Long-tube headers (pair) (690 mm)");
     }
 
     #[test]
@@ -1088,9 +1089,15 @@ mod tests {
         );
     }
 
+    /// (With the tests' parts, and none made for another family.)
     #[test]
     fn every_part_fits_every_engine() {
-        let catalogue = builtin();
+        let catalogue = crate::catalogue::with_every_variant();
+        let families: Vec<&str> = catalogue.families.iter().map(|f| f.id.as_str()).collect();
+        let theirs = |part: &Part, family: &str| {
+            let made_for = part.id.split('.').next().unwrap_or("");
+            made_for != family && families.contains(&made_for)
+        };
         for (f, family) in catalogue.families.iter().enumerate() {
             for (v, version) in family.versions.iter().enumerate() {
                 let factory = Parts::of_version(&catalogue, f, v);
@@ -1109,6 +1116,9 @@ mod tests {
                 }
                 for (i, slot) in catalogue.slots.iter().enumerate() {
                     for (j, part) in slot.parts.iter().enumerate() {
+                        if theirs(part, &family.id) {
+                            continue;
+                        }
                         let mut parts = factory.clone();
                         parts.chosen[i] = j;
                         let hardware = parts.hardware();

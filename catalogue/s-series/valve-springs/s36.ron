@@ -1,0 +1,11 @@
+ValveSprings(
+    maker: "engine-internals",
+    name: "S36 valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "s-series",
+        seat: 415.0, // N, the valve shut
+        rate: 40.9, // N/mm
+    ),
+)

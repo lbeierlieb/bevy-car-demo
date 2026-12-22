@@ -1,0 +1,8 @@
+// What a head comes with: its ports as they were cast, the figures the head's own.
+Porting(
+    maker: "cars-everyday",
+    name: "Ports as cast",
+    packed: (0.3, 0.2, 0.1),
+    mass: 0.5,
+    data: (),
+)

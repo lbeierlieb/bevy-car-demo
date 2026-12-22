@@ -1,0 +1,17 @@
+// What's made for the H-series engines goes on these.
+[
+    (name: "h-series air filter", is: Pattern),
+    (name: "h-series cam phasers", is: Pattern),
+    (name: "h-series camshafts", is: Pattern),
+    (name: "h-series connecting rods, 92.7 mm stroke", is: Pattern),
+    (name: "h-series crankshaft, 92.7 mm stroke", is: Pattern),
+    (name: "h-series engine", is: Pattern),
+    (name: "h-series exhaust ports", is: Pattern),
+    (name: "h-series flywheel", is: Pattern),
+    (name: "h-series head", is: Pattern),
+    (name: "h-series head gasket", is: Pattern),
+    (name: "h-series intake manifold", is: Pattern),
+    (name: "h-series pistons, 93.0 mm bore", is: Pattern),
+    (name: "h-series throttle body", is: Pattern),
+    (name: "h-series valve springs", is: Pattern),
+]

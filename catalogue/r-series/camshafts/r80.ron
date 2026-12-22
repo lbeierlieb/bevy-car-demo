@@ -1,0 +1,17 @@
+// Abstract, as the F47's and the N16's (a real mild cam makes far too much torque low down
+// in the model): a long duration on a wide lobe separation. The intake closes late (the
+// torque comes early and stays flat, as on the big American V10s), with little overlap (it
+// idles low).
+Camshafts(
+    maker: "cars-roadster-v10",
+    name: "R80 camshaft",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "r-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 276.0, exhaust: 276.0, separation: 130.0, lift: 12.7),
+        ],
+    ),
+)

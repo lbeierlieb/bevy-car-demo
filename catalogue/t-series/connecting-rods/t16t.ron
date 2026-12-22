@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "T16T cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "t-series",
+        stroke: 89.7, // mm: the crankshafts they're made for
+        length: 149.0, // mm, centre to centre
+        mass: 0.648, // kg, each
+        strength: 35000.0, // N: the pull that breaks one
+    ),
+)

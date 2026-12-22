@@ -1,0 +1,11 @@
+// The small hatch's triples.
+Family(
+    id: "t-series",
+    name: "T-series triple",
+    about: "A modern twin-cam three-cylinder, short and light: thrifty without a turbo, fierce with one",
+    layout: Inline3,
+    size: (0.5, 0.6, 0.66), // m: along the crank, across, high, with its ancillaries
+    mass: 88.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "T-series",
+    primaries: 550.0, // mm: a shorter or longer header is drawn as such
+)

@@ -1,0 +1,11 @@
+// Lighter than the plain B engines', as its internals.
+Flywheel(
+    maker: "cars-everyday",
+    name: "B16R flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "b-series",
+        inertia: 0.11, // kg·m², with the crankshaft's
+    ),
+)

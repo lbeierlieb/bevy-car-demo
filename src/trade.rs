@@ -870,7 +870,7 @@ mod tests {
     #[test]
     fn a_used_v8_part_is_worn_on_every_cylinder() {
         let catalogue = builtin();
-        let head = by_id_in(&catalogue, "h50.head");
+        let head = by_id_in(&catalogue, "h-series.head.h50");
         let mut item = Item::new(&catalogue, head, 0);
         wear_out(&catalogue, &mut item, 0.8, &mut Dice::new(1));
         let valves = item.wear_of(item.def(&catalogue), Wear::Valves);

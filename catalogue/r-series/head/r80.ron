@@ -1,0 +1,43 @@
+// One cam in the block, hydraulic roller lifters and long pushrods to 1.6:1 rockers over
+// two big valves. Long ports around the pushrods, turning down into the valves.
+Head(
+    maker: "cars-roadster-v10",
+    name: "R80 cylinder head",
+    packed: (0.86, 0.3, 0.25),
+    mass: 54.0,
+    data: (
+        family: "r-series",
+        bore: 101.6, // mm: the block it's made for
+        valves: (
+            cams: Ohv,
+            count: 2, // a cylinder
+            intake: 0.48, // diameters, over the bore
+            exhaust: 0.39,
+            mass: 0.22, // kg, each with what moves with it
+            rocker_ratio: 1.6,
+            lifter_mass: 0.2, // kg: a lifter and its pushrod
+            rollers: true,
+        ),
+        ports: (
+            shroud: 0.12, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.87,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 60.0,
+                short_turn: 0.3,
+                stem: 0.17,
+                length: 1.4,
+            ),
+            exhaust: (
+                throat: 0.85,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 55.0,
+                short_turn: 0.3,
+                stem: 0.2,
+                length: 1.0,
+            ),
+        ),
+    ),
+)

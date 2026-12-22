@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-muscle",
+    name: "D23T flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "d-series",
+        inertia: 0.14, // kg·m², with the crankshaft's
+    ),
+)

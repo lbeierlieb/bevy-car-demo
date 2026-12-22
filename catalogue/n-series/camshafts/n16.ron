@@ -1,0 +1,14 @@
+// Abstract: real figures made far too much torque low down. Don't "correct" them.
+Camshafts(
+    maker: "cars-roadster-small",
+    name: "N16 camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "n-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 256.0, exhaust: 256.0, separation: 130.0, lift: 8.6),
+        ],
+    ),
+)

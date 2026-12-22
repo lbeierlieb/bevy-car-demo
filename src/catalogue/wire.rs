@@ -24,7 +24,6 @@ use crate::physics::engine::hardware::{
 };
 use crate::physics::engine::parts::{
     Change, Effect, Field, Needs, Part, Porting, Preset, Readout, Regrind, Slot, SuperchargerKit,
-    TurboKit,
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
@@ -392,6 +391,7 @@ fields!(Preset {
 fields!(Version { code as LongText, name as LongText, block, preset, octane }
     check |version| (80.0..=110.0).contains(&version.octane));
 fields!(Family {
+    id as LongText,
     name as LongText,
     about as LongText,
     bellhousing as LongText,
@@ -402,8 +402,9 @@ fields!(Family {
     mass,
     versions,
     manifolds,
+    primaries,
     heads,
-});
+} check |family| (0.05..=3.0).contains(&family.primaries));
 
 fields!(Manifold {
     primary_length,
@@ -418,13 +419,15 @@ fields!(HeadDef {
     id as LongText,
     name as LongText,
     bore,
-    cams,
-    valves,
+    valve_mass,
+    rocker_ratio,
+    cam_side_mass,
+    rollers,
     valvetrain,
     ports,
-    intake_phasing,
-    exhaust_phasing,
-});
+} check |head| head.valve_mass > 0.0
+    && head.cam_side_mass >= 0.0
+    && (0.5..=3.0).contains(&head.rocker_ratio));
 
 fields!(Regrind {
     duration,
@@ -437,14 +440,7 @@ fields!(SuperchargerKit {
     leak,
     impeller,
     ratio,
-    drag
-});
-fields!(TurboKit {
-    compressor,
-    turbine,
-    turbine_area,
-    inertia,
-    wastegate,
+    drag,
     size
 });
 
@@ -479,7 +475,7 @@ tagged!(Effect {
     1 => Remove(field),
     2 => Regrind(regrind),
     3 => Switching { mild, wild, wilder },
-    4 => Turbo(kit),
+    4 => Turbo(turbo),
     5 => Supercharger(kit),
     6 => Wideband,
     7 => Vented,
@@ -488,10 +484,11 @@ tagged!(Effect {
     10 => Intercooler(cooler),
     11 => Porting(porting),
     12 => EgtProbe,
+    13 => Cams { mild, wild },
 });
 
-fields!(Part { name as LongText, effects });
-fields!(Slot { role, name as LongText, about as LongText, parts, stock, readout, needs, mounted });
+fields!(Part { id as LongText, name as LongText, effects });
+fields!(Slot { role, name as LongText, about as LongText, parts, none, readout, needs, mounted });
 
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);
@@ -890,14 +887,9 @@ impl Catalogue {
                         && version.preset.manifold < family.manifolds.len()
                         && version.preset.head < family.heads.len()
                 })
-                && (family.heads.iter()).all(|head| {
-                    !head.cams.is_empty()
-                        && head.bore > 0.0
-                        && (0.0..=90.0).contains(&head.intake_phasing)
-                        && (0.0..=90.0).contains(&head.exhaust_phasing)
-                })
+                && (family.heads.iter()).all(|head| head.bore > 0.0)
         };
-        let slot = |slot: &Slot| slot.stock < slot.parts.len();
+        let slot = |slot: &Slot| slot.none.is_none_or(|none| none < slot.parts.len());
         let does = |def: &PartDef| match def.does {
             Does::Chassis(c) => c < self.chassis.len(),
             Does::Tire(c) => c < self.compounds.len(),

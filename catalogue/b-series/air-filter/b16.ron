@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "B16 air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "b-series",
+        area: 1999.1258, // mm²
+        duct: 1.5993007, // l, to the throttle
+    ),
+)

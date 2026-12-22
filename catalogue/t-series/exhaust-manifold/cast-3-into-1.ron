@@ -1,0 +1,12 @@
+ExhaustManifold(
+    maker: "cars-hatch-small",
+    name: "T-series cast 3-into-1 manifold",
+    packed: (0.5, 0.35, 0.3),
+    mass: 4.5,
+    data: (
+        family: "t-series",
+        primaries: 550.0, // mm
+        made: Cast,
+        branches: 1,
+    ),
+)

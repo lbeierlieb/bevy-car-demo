@@ -1,0 +1,40 @@
+// Two cams over four big valves through sporting ports, the intakes a little narrower than
+// the valves: the big bores' charge fast enough to burn in time.
+Head(
+    maker: "cars-rear-engined",
+    name: "S36 cylinder head",
+    packed: (0.64, 0.3, 0.25),
+    mass: 32.4,
+    data: (
+        family: "s-series",
+        bore: 97.0, // mm: the block it's made for
+        valves: (
+            cams: Dohc,
+            count: 4, // a cylinder
+            intake: 0.41, // diameters, over the bore
+            exhaust: 0.35,
+            mass: 0.163, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.0, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.92,
+                seat_angle: 45.0,
+                area: 0.75,
+                turn: 35.0,
+                short_turn: 0.8,
+                stem: 0.18,
+                length: 1.0,
+            ),
+            exhaust: (
+                throat: 0.88,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 35.0,
+                short_turn: 0.5,
+                stem: 0.2,
+                length: 0.8,
+            ),
+        ),
+    ),
+)

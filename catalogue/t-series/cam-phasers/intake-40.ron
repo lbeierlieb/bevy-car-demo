@@ -1,0 +1,11 @@
+CamPhasers(
+    maker: "cars-hatch-small",
+    name: "T-series intake cam phaser, 40°",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "t-series",
+        intake: 40.0, // crank degrees
+        exhaust: 0.0,
+    ),
+)

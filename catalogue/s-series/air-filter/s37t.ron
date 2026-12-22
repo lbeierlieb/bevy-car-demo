@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "S37T air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "s-series",
+        area: 4631.0895, // mm²
+        duct: 3.7048717, // l, to the throttle or the compressor
+    ),
+)

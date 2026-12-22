@@ -1,0 +1,11 @@
+// The small roadster's four. Its own gearbox bolts to it, nothing else's.
+Family(
+    id: "n-series",
+    name: "N-series four",
+    about: "A small twin-cam four made to sit along a light roadster's nose: eager to rev, light on torque",
+    layout: Inline4,
+    size: (0.6, 0.6, 0.66), // m: along the crank, across, high, with its ancillaries
+    mass: 108.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "N-series",
+    primaries: 650.0, // mm: a shorter or longer header is drawn as such
+)

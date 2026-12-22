@@ -1,0 +1,13 @@
+// Belt-driven, beside the K20S's block from the factory: its boost rises with the revs. The
+// same on any engine, so a bigger one gets less boost of it.
+Supercharger(
+    maker: "turbos",
+    name: "Centrifugal supercharger",
+    packed: (0.35, 0.3, 0.3),
+    mass: 9.0,
+    data: (
+        impeller: 50.0, // mm
+        ratio: 17.0, // the impeller's speed over the crank's
+        drag: (1.5, 0.4), // N·m at the crank, and more per 1000 rpm
+    ),
+)

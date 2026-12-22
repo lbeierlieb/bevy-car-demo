@@ -1,0 +1,8 @@
+// The V10's.
+Radiator(
+    maker: "cooling",
+    name: "Huge radiator",
+    packed: (0.7, 0.1, 0.45),
+    mass: 6.0,
+    data: (area: 1.2, effectiveness: 0.6),
+)

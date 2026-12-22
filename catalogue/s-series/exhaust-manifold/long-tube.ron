@@ -1,0 +1,14 @@
+// The 4.0's from the factory: the long primaries make its top end. One a bank, running back
+// under the heads.
+ExhaustManifold(
+    maker: "exhausts",
+    name: "S40 long-tube headers (pair)",
+    packed: (0.64, 0.35, 0.3),
+    mass: 9.0,
+    data: (
+        family: "s-series",
+        primaries: 1000.0, // mm
+        made: Tubes,
+        branches: 2,
+    ),
+)

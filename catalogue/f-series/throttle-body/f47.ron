@@ -1,0 +1,13 @@
+// What the carburettor sits on; its bore counts only with an injection system in the
+// carburettor's place.
+ThrottleBody(
+    maker: "induction",
+    name: "F47 throttle body, 85 mm",
+    packed: (0.15, 0.15, 0.15),
+    mass: 1.0,
+    data: (
+        family: "f-series",
+        diameter: 85.0, // mm
+        idle_valve: 283.9428, // mm²
+    ),
+)

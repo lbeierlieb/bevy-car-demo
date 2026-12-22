@@ -1,0 +1,14 @@
+// Abstract: real figures made far too much torque low down. Don't "correct" them.
+Camshafts(
+    maker: "cars-muscle",
+    name: "F47 camshaft",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "f-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 290.0, exhaust: 290.0, separation: 134.0, lift: 9.3),
+        ],
+    ),
+)

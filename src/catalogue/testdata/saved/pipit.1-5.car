@@ -1,5 +1,5 @@
 # car-sim car
-version 6
+version 7
 fuel 21.5 95
 part	0	-	pipit	Mushroom	0	Brake force=1	Brake balance=0
 part	1	Front bumper	pipit.front-bumper	Mushroom	0
@@ -46,25 +46,25 @@ part	1	Rear anti-roll bar	pipit.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	pipit.drive-shafts	-	0
 part	1	Front subframe	pipit.front-subframe	-	0
 part	2	Engine mounts	pipit.engine-mounts.t-series	-	0
-part	3	Engine	t15	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
-part	4	Crankshaft	crankshaft.t15.stock	-	0
-part	5	Connecting rods	connecting-rods.t15.stock.cast	-	0
-part	6	Pistons	pistons.t15.stock-cast	-	0
-part	4	Head gasket	head-gasket.stock	-	0
-part	4	Cylinder head	t15.head	-	0
-part	5	Porting	porting.stock	-	0
-part	5	Camshafts	camshafts.stock	-	0
-part	5	Valve springs	valve-springs.stock	-	0
-part	5	Cam phasers	cam-phasers.stock	-	0
-part	5	Intake manifold	intake-manifold.stock	-	0
-part	6	Throttle body	throttle-body.stock	-	0
-part	7	Air filter	air-filter.stock	-	0
+part	3	Engine	t-series.block.t15	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
+part	4	Crankshaft	t-series.crankshaft.t15	-	0
+part	5	Connecting rods	t-series.connecting-rods.t15	-	0
+part	6	Pistons	t-series.pistons.t15	-	0
+part	4	Head gasket	t-series.head-gasket.stock	-	0
+part	4	Cylinder head	t-series.head.t15	-	0
+part	5	Porting	porting.as-cast	-	0
+part	5	Camshafts	t-series.camshafts.t15	-	0
+part	5	Valve springs	t-series.valve-springs.t15	-	0
+part	5	Cam phasers	t-series.cam-phasers.intake-40	-	0
+part	5	Intake manifold	t-series.intake-manifold.t15	-	0
+part	6	Throttle body	t-series.throttle-body.t15	-	0
+part	7	Air filter	t-series.air-filter.t15	-	0
 part	6	Injectors	injectors.260-cc-min	-	0
-part	5	Exhaust manifold	t.manifold.stock	-	0
+part	5	Exhaust manifold	t-series.exhaust-manifold.cast-3-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
-part	4	Flywheel	flywheel.stock	-	0
+part	4	Flywheel	t-series.flywheel.t15	-	0
 part	5	Clutch	clutch.stock	-	0
-part	4	Supercharger	turbocharger.none	-	0
+part	4	Supercharger	supercharger.none	-	0
 part	4	Gearbox	gearbox.t-6-speed-transverse	-	0
 part	5	Final drive	final-drive	-	0	Ratio=3.9
 part	5	Differential	differential.open	-	0

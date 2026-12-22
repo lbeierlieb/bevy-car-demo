@@ -1,0 +1,12 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "B16R ECU",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        tuned_for: "B16R",
+        cylinders: 4,
+        switching: true,
+        knock: true,
+    ),
+)

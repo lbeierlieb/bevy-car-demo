@@ -1,0 +1,10 @@
+Crankshaft(
+    maker: "cars-muscle",
+    name: "D23T crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "d-series",
+        stroke: 94.0, // mm
+    ),
+)

@@ -1,0 +1,12 @@
+// The modern twin-cam four of the everyday cars and the formula car: the 2.0 and the taller
+// 2.4 share their heads.
+Family(
+    id: "k-series",
+    name: "K-series four",
+    about: "A modern twin-cam four, square or long-stroke: strong everywhere",
+    layout: Inline4,
+    size: (0.62, 0.62, 0.68), // m: along the crank, across, high, with its ancillaries
+    mass: 115.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "K-series",
+    primaries: 650.0, // mm: a shorter or longer header is drawn as such
+)

@@ -1,0 +1,20 @@
+// What's made for the T-series engines goes on these.
+[
+    (name: "t-series air filter", is: Pattern),
+    (name: "t-series cam phasers", is: Pattern),
+    (name: "t-series camshafts", is: Pattern),
+    (name: "t-series connecting rods, 89.7 mm stroke", is: Pattern),
+    (name: "t-series connecting rods, 97.6 mm stroke", is: Pattern),
+    (name: "t-series crankshaft, 89.7 mm stroke", is: Pattern),
+    (name: "t-series crankshaft, 97.6 mm stroke", is: Pattern),
+    (name: "t-series engine", is: Pattern),
+    (name: "t-series exhaust ports", is: Pattern),
+    (name: "t-series flywheel", is: Pattern),
+    (name: "t-series head", is: Pattern),
+    (name: "t-series head gasket", is: Pattern),
+    (name: "t-series intake manifold", is: Pattern),
+    (name: "t-series pistons, 80.5 mm bore", is: Pattern),
+    (name: "t-series pistons, 87.5 mm bore", is: Pattern),
+    (name: "t-series throttle body", is: Pattern),
+    (name: "t-series valve springs", is: Pattern),
+]

@@ -1,0 +1,11 @@
+IntakeManifold(
+    maker: "cars-everyday",
+    name: "K24 intake manifold",
+    packed: (0.5, 0.3, 0.25),
+    mass: 4.0,
+    data: (
+        family: "k-series",
+        runners: 450.0, // mm, plenum to valve
+        plenum: 3.5342686, // l, with the runners
+    ),
+)

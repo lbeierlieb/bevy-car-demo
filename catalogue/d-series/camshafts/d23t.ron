@@ -1,0 +1,14 @@
+// Lifting further than the K20's, for the turbo.
+Camshafts(
+    maker: "cars-muscle",
+    name: "D23T camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "d-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 240.0, exhaust: 240.0, separation: 112.0, lift: 10.2),
+        ],
+    ),
+)

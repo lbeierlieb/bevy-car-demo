@@ -64,8 +64,9 @@ What wears each part (`damage.rs`; rates and thresholds are its constants):
 
 ## Factory injectors
 
-Each version's set and the rule it was picked by are `catalogue::parts::FACTORY_INJECTORS`
-(the sets there are, with their dead times: `INJECTOR_SETS`).
+Each version's set is in its block's file (`catalogue/<family>/block/`), the sets with their dead
+times in `catalogue/injectors/`; the rule they were picked by is in "ECUs"
+(`src/catalogue/CLAUDE.md`).
 
 ## The R-series V10
 

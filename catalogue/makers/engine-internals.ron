@@ -1,0 +1,5 @@
+// Pistons, connecting rods and valve springs.
+(
+    name: "Brannoth",
+    kinds: [Supplier, Aftermarket],
+)

@@ -1,0 +1,11 @@
+// The K20R's and the K20S's too.
+Crankshaft(
+    maker: "cars-everyday",
+    name: "K20 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "k-series",
+        stroke: 86.0, // mm
+    ),
+)

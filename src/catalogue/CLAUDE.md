@@ -8,8 +8,7 @@ Reference in `src/catalogue/NOTES-reference.md`, read on demand: the ignored pri
 and measuring tests; the server binary's account options; and what to know before
 changing trading, accounts and saving, the drawing of the body and what's under it, or
 the superchargers. The cars' and engines' data is in the files (`catalogue/`, "The
-catalogue's files") and, until it moves there, the code (`catalogue/engines.rs`,
-`parts.rs`, `items.rs`), not the notes'.
+catalogue's files"), not the notes'.
 
 ## Server catalogue
 
@@ -43,8 +42,8 @@ server; the server sends engine maps; the catalogue is files the server reads).
 ## The catalogue's files
 
 `catalogue/` in the repo (`src/catalogue/files.rs` reads them, `load.rs` makes the
-catalogue): RON, only the server parses it. What's in files so far is marked in
-`docs/parts.md`; the rest is Rust data the same stages take in.
+catalogue): RON, only the server parses it. The files are the only source; the code makes
+just the `wheel` that holds a rim and a tire, and the "None"s.
 
 - **Where the server looks**: `--catalogue DIR`; else the packaged server's own
   (share/car-sim/catalogue beside its bin folder), `catalogue/` in the working directory, the
@@ -83,9 +82,8 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
 - **`geometry`** has only named points with an interface yet (checked, not sent): any
   number of them, so a Y-pipe's ports have their place.
 - **Makers**: one to a product and to a car (`Car::maker`), its id neutral
-  (`cars-everyday`), its name inside, made up. Parts still in Rust have none
-  (`PartDef::maker`); no menu shows them yet. Every kind in files has
-  (`everything_moved_has_a_maker`).
+  (`cars-everyday`), its name inside, made up. Everything but the wheel and the "None"s has
+  one (`everything_has_a_maker`); no menu shows them yet.
 - **A gearbox's mount follows from its block** (`files::Gearbox::mount`: its pattern's
   bellhousing or where such a box hangs on the shell), so its file lists no `interfaces`;
   the block also says the parts that go into its empty slots.
@@ -125,18 +123,48 @@ catalogue): RON, only the server parses it. What's in files so far is marked in
     A rear subframe has a mount for a differential iff it has a place for one.
   - Later fields (keep-out spaces, hangers, openings) go into a chassis' `data` as groups
     with `#[serde(default)]`, where a slot sits into `files::Place`.
-- **Still made in the code**: engine mounts, for every family that fits a bay
-  (`items::engine_mounts`: which exist follows from the engines' sizes and names, so they
-  move with the engines; the subframe's interface for them is declared), the engines and
-  their parts, the ECUs, and the `wheel` that holds a rim and a tire.
+- **Engines** (`files/engines.rs`, made by `catalogue/engines.rs`): a family has a folder
+  (`b-series/`), with what's made for it in a folder each kind.
+  - `family.ron` (its `id` is what its parts name as their `family`), no product: the size,
+    the layout, the bellhousing. `block/b16.ron` is an engine version as the factory builds
+    it, whole: the block's own figures and the `parts` it's built of, by id, those of the car
+    it's tuned with too (the ECU, the exhaust, the radiator). A trim lists the car's own.
+  - **Every figure is one part's**, in its file, and absolute: the crankshaft the stroke;
+    the rods their length and strength; the pistons the compression; the head the valves and
+    ports; the camshafts their profiles, lift included; springs, phasers, intake manifold,
+    throttle body, air filter (with the duct), exhaust manifold, flywheel (with the
+    crankshaft's inertia) theirs; the block the bore, the capacities, the octane and the
+    boost. `files/engines.rs` says each one's unit.
+  - **Exceptions**: the exhaust after the manifold and the diverter valve stay with the car
+    in a swap, and a car with a swapped engine is to drive as it did: so the block's
+    `exhaust` says what the factory's flows, the exhaust's parts how much of that they do
+    (`flows`), until exhausts are made to measure (`docs/parts.md`); and a diverter valve is
+    as big as its turbo's port (`Turbo::diverter`).
+  - **What goes where follows from the figures**: a part goes on its family's mount
+    (`items::made_for`), a crankshaft into blocks of its `stroke`, rods onto cranks of theirs,
+    pistons into bores of theirs; each such mount is declared in `interfaces/b-series.ron`.
+    Turbos, superchargers, intercoolers, radiators, injectors, sensors and the exhaust go on
+    any engine.
+  - Versions of a family share a part where every figure is the same; it's called after the
+    first with it.
+  - `Version::block` is worked out of the parts (`engines::version`): what stands in for a
+    missing part, and what an effect that changes a figure changes.
+  - **A new engine, or another figure on its cylinder side, needs its maps baked** ("Re-bake
+    rule"), or the server refuses the catalogue, naming it. A version needs its ECU
+    (`ecu/`, `tuned_for` its code), a trim with it, and its line in the shops file's `sells`.
+- **Engine mounts** are files in a chassis' folder, one for each family that fits its bay
+  (`every_family_that_fits_a_bay_has_mounts`).
 - **To add a product** of a kind there is: a file, and its new maker or interface. A tire
   no factory car has fails `every_part_is_the_factorys` until tuning parts come back. **To
-  move a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`, what
+  add a kind**: its line in `files::kinds!`, a `Sort` with its `data` and `Size`, what
   makes its `PartDef`s in `catalogue/items.rs` (from `made`), `items::Size` where it has
-  sizes. The trims name it by its id already. Every tire needs a rim that's made
+  sizes, and a place for it (a `Role`, or a slot of the part it goes on). Every tire needs a rim that's made
   (`every_tire_has_a_rim`).
 - Tests: hardware the factory doesn't fit is `with_every_variant`'s, which also reads
-  `testdata/parts` (the touring tire, big brakes, clutches, a gearbox) and has tires and
+  `testdata/parts` (the touring tire, big brakes, clutches, a gearbox, headers and turbo
+  manifolds, programmable ECUs), has the engine parts of `catalogue/tuning.rs` (what a part
+  can do to an engine beyond the files: `Parts::factory` builds on it, `Parts::fit`,
+  `fit_head`, `fit_manifold`, `fit_turbo` fit them), and tires and
   rims in every size and every kit's springs and dampers for every road car. The web's one
   test has no folders to read: `build.rs` puts the files into its build.
 
@@ -201,13 +229,9 @@ The game is about tuning every aspect of a car.
   tire or rim in the usual sizes of its kind besides the factory's: what the trims and
   factory engines are built of, engine mounts for swaps between factory engines, the
   gadgets (sensors, gauges, the laptop) and the "None" parts (`every_part_is_the_factorys`
-  holds it). The lists the engines' parts are made from (the slots' parts,
-  `Family::manifolds`, `Catalogue::ecus` with the programmable ones) stay whole as the
-  engine model's data; only what the factory fits is made a part (`Factory` in
-  `catalogue/items.rs`). The physics of other hardware stays, so a part can come back as
-  data: tests build it on `catalogue::with_every_variant` (parts made for every entry of
-  those lists) or with parts made for them (`catalogue::items::test_part`,
-  `catalogue::with_parts`). The special fitting cases to come back are in the backlog.
+  holds it). The physics of other hardware stays, so a part can come back as data: tests
+  build it on `catalogue::with_every_variant` or with parts made for them
+  (`catalogue::items::test_part`, `catalogue::with_parts`). The special fitting cases to come back are in the backlog.
 
 - `PartDef` is a definition, `Item` a part owned, `Trim` a stock car's tree,
   `items::Assembly` a factory engine as the trims have it. `SlotDef::required` refuses
@@ -219,20 +243,19 @@ The game is about tuning every aspect of a car.
   Taking a part off takes what's on it. Mounts are made in `catalogue/items.rs`.
 - **Engines sit on subframes** (user's decision): every shell has a required front
   subframe with a slot for engine mounts. Mounts are made for every family that fits
-  the shell's bay (`items::engine_mounts`; named by `mounts_name`, by family where families share
-  a bellhousing pattern) and carry an engine of their family. A swap to another family is new mounts with the engine on them.
+  the shell's bay (files in the chassis' folder) and carry an engine of their family. A swap to another family is new mounts with the engine on them.
 - **The engine is the long block** (`Kind::LongBlock`, on the mounts). Its insides
-  (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS`) are engine shop work. A **transverse
+  and head (`HEAD_SLOTS`) are engine shop work. A **transverse
   gearbox is on its bellhousing**, so it stays with its family and comes out with the
   engine (user's decision). The exhaust from the catalyst back, cooling, the
-  intercooler and the diverter valve are the car's (`CAR_SLOTS`). An inline gearbox or
+  intercooler and the diverter valve are the car's. An inline gearbox or
   transaxle hangs on the shell's "Gearbox" slot and stays on an engine swap; whether it
   bolts to the engine is `Catalogue::bolts` (the same bellhousing pattern;
   `items::drivetrain_misfit`). So a family whose gearboxes are all transverse can't
   drive lying along a car (`IMPOSSIBLE` in `every_swap_drives`).
 - **The engine's insides** (user's decisions: nested block → crankshaft → connecting
   rods → pistons, the long block staying the top item; rods made for their crank;
-  pistons made for their engine): `insides` in `catalogue/items.rs`.
+  pistons made for their engine): `engine_parts` in `catalogue/items.rs`.
   `items::bores_mismatch` keeps an engine from running whose pistons aren't made for
   its block or aren't its oversize. Rod length isn't a part: `Parts::hardware` works it
   out from the crank.
@@ -257,8 +280,8 @@ The game is about tuning every aspect of a car.
 - **No order means anything** (`docs/parts.md`): what's special is said, not first: the
   start car (`Catalogue::start`, a trim), a chassis' base trim and the stock car with
   each engine (`Trim::base`, `Trim::stock`; `Catalogue::holds_together` checks there's one
-  each, the base one with the chassis' base engine), an engine slot's stock part
-  (`Slot::stock`), what goes into a gearbox's empty slots (`SlotDef::stock`). Engine slots
+  each, the base one with the chassis' base engine), what stands for none in an engine slot
+  (`Slot::none`), what goes into a gearbox's empty slots (`SlotDef::stock`). Engine slots
   are known by their `Slot::role`; the constants the code uses for their places
   (`catalogue/parts.rs`) are checked against the roles as the slots are made.
 - A factory car is its trim's tree (`items::trim_of`), always complete: the start car,
@@ -426,7 +449,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   car never read `Chassis::track`, which is what the body model and traffic are built
   on.
 - **Superchargers** (user's decision): the centrifugal one is universal, on the block's
-  slot (`catalogue::SUPERCHARGER_SLOT`; its ids stay `turbocharger.*`; the K20S's). The
+  slot (`catalogue::SUPERCHARGER_SLOT`; the K20S's), the same size on any engine, as a turbo. The
   **Roots blower replaces the intake**: the blower manifold (`catalogue::BLOWER_MANIFOLD`
   in the intake manifold's slot) carries the throttle body, the injectors and the
   blower's slot (`catalogue::ROOTS_BLOWER`). So a blower and a normal intake can't both
@@ -436,12 +459,11 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   "Superchargers" before changing how a kit is scaled.
 - **Forced induction's parts are separate** (user's decision: a turbo fitted is just a
   turbo; the intercooler and the diverter valve are fitted on their own): a factory
-  engine without a turbo has "None" in both slots
-  (`engines::without_forced_induction_parts`), so a turbo or supercharger put on it
+  engine without a turbo has "None" in both slots (its block's file lists neither), so a turbo or supercharger put on it
   runs without either until they're fitted. Tests' turbo engines: `Parts::fit_turbo`.
   A vented diverter valve isn't in the fingerprint either.
 - **Intercoolers and radiators are the same on any engine** (user's decision), sized
-  absolutely (`parts::INTERCOOLERS`, `parts::RADIATORS`), and the car's: they stay on
+  absolutely, and the car's: they stay on
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
   the manifold (`catalogue::EXHAUST`), so a trim's sport silencer leaves its engine the
   factory's.
@@ -475,10 +497,10 @@ in the head's slot, turbos are items on its mounts.
 - Rules (`items::engine_misfit`): every mount holds the same turbo with the same knobs,
   or none; no turbo with a supercharger. Turbos go on and come off every mount at once;
   another manifold takes them over only onto as many mounts.
-- A version's block takes its factory manifold (`engines::with_factory_manifolds`),
-  which has turbo mounts only where the factory fits a turbo.
-- **Turbos are the same on any engine** (user's decision): `TURBO_SIZES`, named by the
-  compressor wheel. Too small a turbo for its engine creeps past its wastegate's boost
+- A factory manifold has turbo mounts only where the factory fits a turbo.
+- One's `primaries` are drawn short or long against its family's usual ones
+  (`Family::primaries`).
+- **Turbos are the same on any engine** (user's decision), named by the compressor wheel. Too small a turbo for its engine creeps past its wastegate's boost
   and overspeeds (`twin_turbos_hold_boost_where_one_small_turbo_cannot`).
 - The maps' fingerprint has the primaries, the collector and `made`, not the branches.
 
@@ -492,14 +514,15 @@ a turbine), which needs no re-bake to tune.
 ## Cylinder heads
 
 A head is an item (`Does::Head`) in the long block's slot: `Family::heads` (`HeadDef`),
-each version's factory head its preset's (`engines::with_heads`). Any head of a family
+each version's factory head its preset's. Any head of a family
 fits any of its blocks. `HeadDef::fit` lays it over the block in `Parts::hardware`
 before the parts: valve sizes stay what they are on its own bore, so a small engine's
-head on a bigger block has small valves for it. Head work is the engine shop's; the
+head on a bigger block has small valves for it. The cams, springs, phasers and ports' work
+are parts in it: a new head is bare, and takes over the old one's (so it keeps those cams).
+Head work is the engine shop's; the
 manifolds on it are workshops'.
-- Each factory block's breathing is tuned by its `Block::shroud` in
-  `catalogue/engines.rs` (second values where that isn't enough: the head's lift, the
-  valves, the runners). The F47's large shroud is deliberate: the model can't hold a
+- Each factory engine's breathing is tuned by its head's `shroud` (second values where that
+  isn't enough: the cams' lift, the valves, the runners). The F47's large shroud is deliberate: the model can't hold a
   sixties V8 back otherwise.
 
 ## Gadgets: sensors, gauges, the laptop
@@ -628,39 +651,37 @@ A programmable digital cluster is for later (the backlog).
 
 ## ECUs
 
-`Catalogue::ecus` (`EcuDef`, `EcuModel`). Built-in (`engines::ecus`): a locked stock
-ECU per factory version, and programmable ones, which are in the list but made as
-parts only for tests (`catalogue::with_every_variant`): no car can have one now. A stock ECU's tune is made from the
-baked maps of the factory build when the catalogue is built: the catalogue carries it,
-so the web client needn't bake.
+`Catalogue::ecus` (`EcuDef`, `EcuModel`), `ecu/*.ron`: what each can do. A factory one says
+the engine it's `tuned_for`, and is locked; programmable ones are only the tests'
+(`testdata/parts/ecu`): no car can have one now. A stock ECU's tune is made from the baked
+maps of the factory build when the catalogue is made (`engines::ecus`): the catalogue
+carries it, so the web client needn't bake.
 - **A locked ECU runs its tune on whatever engine**; the dyno shows no editor for it
   and `Work::Tune` on it is refused. An ECU firing fewer cylinders than the engine has
   leaves it dead. `Parts::is_factory` ignores the ECU.
 - Programmable ECUs record logs (see "ECU logs"); stock ECUs and carburettors don't.
-- **Injectors** are universal (user's decision: one list of sets for any engine):
-  `INJECTOR_SETS`, each factory version with the set nearest its need
-  (`FACTORY_INJECTORS`). A stock ECU always thinks its version's set is fitted; a
+- **Injectors** are universal (user's decision: one list of sets for any engine), each
+  factory version with the set nearest its need: held open about 80 % of the time where it
+  burns the most fuel flat out. A stock ECU always thinks its version's set is fitted; a
   programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
   injectors keeps the tune (the ECU isn't told). See "Engine model".
-- **Knock sensors**: from the factory on `KNOCK_SENSED`, whose stock ECUs have
-  `EcuModel::knock`; the programmable ones have it too.
+- **Knock sensors**: from the factory on all but the 8-valve B series, the N16, the R80 and
+  the F47; their stock ECUs have `EcuModel::knock`, the programmable ones too.
 - **EGT probes** (`EGT_PROBE`, on the exhaust manifold after its lambda sensor, so it
   comes off with it; tuning shops sell them): no factory engine has one. The turbo
   engines' stock ECUs and the programmable ones have `EcuModel::egt`: with a probe they
   protect the turbine (`EgtProtection`, see "Engine model").
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a
   carburettor and distributor, jets and advance set at the dyno, injection with a
-  programmable ECU): `EcuModel::carburettor`, for the versions in
-  `CARBURETTED`. Its knobs (`items::carburettor_knobs`) are `Parts::carburettor`, sent
+  programmable ECU): `EcuModel::carburettor`, the F47's. Its knobs (`items::carburettor_knobs`) are `Parts::carburettor`, sent
   as knob works like the cams. Its locked tune is the injected engine's calibration:
   only its idle speed and rev limit count, and a programmable ECU fitted in its place
   starts from it.
 
 ## The cars and engines
 
-The cars are in their folders of `catalogue/`, the engine families in
-`src/catalogue/engines.rs`; their numbers are there and in the tests that hold them
-(`src/catalogue/chassis.rs` for the cars), not here.
+The cars and the engine families are in their folders of `catalogue/`; their numbers are there
+and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not here.
 
 - **A new car** needs its folder (a chassis, its own parts, its trims: copy a car of its
   kind), its interfaces, its body model (`src/catalogue/models.rs`), and what is checked per

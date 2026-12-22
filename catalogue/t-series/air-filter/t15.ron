@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "T15 air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "t-series",
+        area: 1864.436, // mm²
+        duct: 1.4915488, // l, to the throttle
+    ),
+)

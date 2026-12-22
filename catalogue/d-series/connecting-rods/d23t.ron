@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "D23T cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "d-series",
+        stroke: 94.0, // mm: the crankshafts they're made for
+        length: 156.0, // mm, centre to centre
+        mass: 0.679, // kg, each
+        strength: 32100.0, // N: the pull that breaks one
+    ),
+)

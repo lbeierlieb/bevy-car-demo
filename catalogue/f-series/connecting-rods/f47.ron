@@ -1,0 +1,13 @@
+ConnectingRods(
+    maker: "engine-internals",
+    name: "F47 cast connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "f-series",
+        stroke: 72.9, // mm: the crankshafts they're made for
+        length: 121.0, // mm, centre to centre
+        mass: 0.71, // kg, each
+        strength: 41900.0, // N: the pull that breaks one
+    ),
+)

@@ -1,9 +1,8 @@
 # Reference: catalogue, owned cars and parts
 
 Reference for the notes in `src/catalogue/CLAUDE.md`; read the section a task needs.
-The cars' specs are the files' (`catalogue/`), the engines' the code's (`engines.rs`,
-`parts.rs`, `items.rs`) and what they must make is in the tests that hold them; the
-ignored printers below measure them afresh.
+The cars' and engines' specs are the files' (`catalogue/`), and what they must make is in the
+tests that hold them; the ignored printers below measure them afresh.
 
 ## Tests per area
 
@@ -49,7 +48,11 @@ terminal, else a line of stdin). NixOS (`nix/module.nix`): `database` (SQLite un
 ## Superchargers
 
 `physics/engine/supercharger.rs`; `Effect::Supercharger` with a `SuperchargerKit`.
-- **A kit is for a 2-litre engine and is scaled to the engine** (`SuperchargerKit::fit`):
+- **The catalogue's centrifugal one** (the K20S's) **has one size** (`SuperchargerKit::size`): the
+  same impeller and gearing on any engine, so the same tip speed, and the less boost the
+  bigger the engine is for it.
+- **A kit without a `size`** (the tests' centrifugal one and Roots blower) **is for a 2-litre
+  engine and is scaled to the engine** (`SuperchargerKit::fit`):
   a Roots blower's displacement and leak go with the engine's size, a centrifugal one's
   impeller with its root and the gearing with one over that, so the tip speed and about
   the same boost come out on any engine. Never the same gearing for every size: a big
@@ -69,7 +72,7 @@ terminal, else a line of stdin). NixOS (`nix/module.nix`): `database` (SQLite un
 - The model's pieces are hollow (inner faces in the bay's or the cabin's colours, glass
   single-sided), so a missing piece shows what's under it.
 - **`mechanicals.rs` draws parts by what they do, never by name** (`mechanicals::Engine`:
-  the tree resolved, compared with the same engine with each slot's first part): sizes
+  the tree resolved, compared with its block's own as an engine of its size usually is): sizes
   and colours follow the hardware's figures against the stock ones'.
 - Where the engine is drawn follows `items::powertrain` (an engine subframe's at the
   rear).

@@ -1,0 +1,40 @@
+// The turbo four's design, as on the D23T: middling valves through big-throated steep
+// ports.
+Head(
+    maker: "cars-hatch-small",
+    name: "T16T cylinder head",
+    packed: (0.5, 0.3, 0.25),
+    mass: 15.84,
+    data: (
+        family: "t-series",
+        bore: 87.5, // mm: the block it's made for
+        valves: (
+            cams: Dohc,
+            count: 4, // a cylinder
+            intake: 0.36, // diameters, over the bore
+            exhaust: 0.3,
+            mass: 0.105, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.0, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.92,
+                seat_angle: 45.0,
+                area: 0.85,
+                turn: 35.0,
+                short_turn: 0.8,
+                stem: 0.18,
+                length: 1.0,
+            ),
+            exhaust: (
+                throat: 0.88,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 35.0,
+                short_turn: 0.5,
+                stem: 0.2,
+                length: 0.8,
+            ),
+        ),
+    ),
+)

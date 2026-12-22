@@ -1,0 +1,11 @@
+// The coupe's V8. It shares its bellhousing pattern with the D-series.
+Family(
+    id: "h-series",
+    name: "H-series V8",
+    about: "Five litres of twin-cam V8, square and high-revving: it pulls and it sings",
+    layout: V8,
+    size: (0.7, 0.8, 0.7), // m: along the crank, across, high, with its ancillaries
+    mass: 200.0, // kg, whole, without turbos or a supercharger
+    bellhousing: "H/D-series",
+    primaries: 450.0, // mm: a shorter or longer header is drawn as such
+)

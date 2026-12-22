@@ -1,0 +1,21 @@
+// Sized for a 2.3, or half a 3.7: one on the D23T, a pair on the S37T.
+Turbo(
+    maker: "turbos",
+    name: "53 mm turbo",
+    packed: (0.35, 0.3, 0.3),
+    mass: 9.0,
+    data: (
+        compressor: (
+            diameter: 53.174246, // mm
+            efficiency: 0.75355196,
+        ),
+        turbine: (
+            diameter: 57.428185, // mm
+            area: 678.60004, // mm²
+            efficiency: 0.70355195,
+        ),
+        inertia: 0.000034009216, // kg·m², the shaft with both wheels
+        wastegate: 339.30002, // mm², fully open
+        diverter: 565.50006, // mm², the diverter valve it takes
+    ),
+)

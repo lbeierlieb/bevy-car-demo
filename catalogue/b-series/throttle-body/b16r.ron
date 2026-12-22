@@ -1,0 +1,11 @@
+ThrottleBody(
+    maker: "induction",
+    name: "B16R throttle body, 49 mm",
+    packed: (0.15, 0.15, 0.15),
+    mass: 1.0,
+    data: (
+        family: "b-series",
+        diameter: 49.0, // mm
+        idle_valve: 95.806914, // mm²
+    ),
+)

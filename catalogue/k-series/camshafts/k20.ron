@@ -1,0 +1,14 @@
+// Fixed and mild.
+Camshafts(
+    maker: "cars-everyday",
+    name: "K20 camshafts",
+    packed: (0.6, 0.1, 0.1),
+    mass: 4.0,
+    data: (
+        family: "k-series",
+        // Durations in crank degrees, the lobes' separation in cam degrees, the lift in mm.
+        profiles: [
+            (intake: 236.0, exhaust: 236.0, separation: 112.0, lift: 9.5),
+        ],
+    ),
+)

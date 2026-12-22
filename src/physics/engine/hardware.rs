@@ -154,6 +154,7 @@ pub struct BottomEnd {
 /// rockers (one cam for both rows of valves), or over the valves in the head (one cam or
 /// one for the intakes and one for the exhausts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum CamDrive {
     Ohv,
     Sohc,
@@ -404,6 +405,7 @@ pub struct Manifold {
 /// How an exhaust manifold is made: what the waves leaving a cylinder meet at the end of
 /// its primary, and what reaches it from the other cylinders' (`cycle.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Made {
     /// Tubular headers: smooth bends of even bore, each primary on its own until it opens
     /// into a big collector cone. Most of a wave comes back inverted, and the other

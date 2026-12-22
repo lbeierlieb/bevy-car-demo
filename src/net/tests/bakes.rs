@@ -11,7 +11,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
         name: "Engines".to_string(),
         at: Vec2::ZERO,
         heading: 0.0,
-        sells: vec!["pistons.*".into()],
+        sells: vec!["*-series.pistons.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
     server.insert_resource(with.with_shops(vec![shop]));
@@ -23,7 +23,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
     let tree = car(&mut anna).setup.car.clone();
     let engine = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::LongBlock).unwrap();
     let pistons = (catalogue.defs.iter())
-        .position(|def| def.id == "pistons.b16.stock-cast")
+        .position(|def| def.id == "b-series.pistons.b16")
         .unwrap() as u16;
     let pistons_at = crate::fitting::path_of(
         &catalogue,

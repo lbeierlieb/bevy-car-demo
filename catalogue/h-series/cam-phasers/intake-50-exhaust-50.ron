@@ -1,0 +1,11 @@
+CamPhasers(
+    maker: "cars-muscle",
+    name: "H-series cam phasers, 50° and 50°",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "h-series",
+        intake: 50.0, // crank degrees
+        exhaust: 50.0,
+    ),
+)

@@ -1,0 +1,11 @@
+IntakeManifold(
+    maker: "cars-muscle",
+    name: "H50 intake manifold",
+    packed: (0.5, 0.3, 0.25),
+    mass: 4.0,
+    data: (
+        family: "h-series",
+        runners: 420.0, // mm, plenum to valve
+        plenum: 7.56313, // l, with the runners
+    ),
+)

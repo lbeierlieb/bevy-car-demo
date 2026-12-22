@@ -1,0 +1,7 @@
+Injectors(
+    maker: "engine-electronics",
+    name: "140 cc/min injectors",
+    packed: (0.3, 0.15, 0.1),
+    mass: 0.5,
+    data: (flow: 140.0, dead: 0.9),
+)

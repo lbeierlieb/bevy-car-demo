@@ -1,0 +1,15 @@
+// The sixties engine's carburettor and distributor (user's decision), bigger and heavier
+// than a box of electronics. Its jets and advance are set at the dyno; of the tune only the
+// idle speed and the rev limit count, and it's what a programmable ECU fitted in its place
+// starts from.
+Ecu(
+    maker: "induction",
+    name: "F47 carburettor and distributor",
+    packed: (0.3, 0.3, 0.2),
+    mass: 6.0,
+    data: (
+        tuned_for: "F47",
+        cylinders: 8,
+        carburettor: true,
+    ),
+)

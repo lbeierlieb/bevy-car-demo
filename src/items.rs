@@ -1236,13 +1236,13 @@ impl Item {
         let turbo = (manifold.and_then(|manifold| manifold.find(catalogue, Kind::Turbo)))
             .map(|turbo| &turbo.def(catalogue).does);
         // Engine parts sit wherever they hang, on the engine or in the car (the engine's
-        // first), turbos on the manifold's mounts (none: the slot's stock part, which
-        // stands for none). A part missing leaves the factory's (the engine lacks it).
+        // first), turbos on the manifold's mounts (none: the part that stands
+        // for none). A part missing leaves the factory's (the engine lacks it).
         for (slot, chosen) in parts.chosen.iter_mut().enumerate() {
             if catalogue.slots[slot].mounted {
                 *chosen = match turbo {
                     Some(&Does::EnginePart { slot: s, part }) if s == slot => part,
-                    _ => catalogue.slots[slot].stock,
+                    _ => catalogue.slots[slot].none.unwrap_or(0),
                 };
                 continue;
             }
@@ -1390,7 +1390,7 @@ pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
     None
 }
 
-/// What pistons made for a family's blocks of a bore (m) name as their mount (the slot
+/// What pistons made for a family's (its id) blocks of a bore (m) name as their mount (the slot
 /// they go in on the rods offers none: `bores_mismatch` holds them to the block).
 pub fn pistons_for(family: &str, bore: f32) -> String {
     format!("{family} pistons, {:.1} mm bore", bore * 1e3)
@@ -1404,7 +1404,7 @@ pub fn block_pistons(catalogue: &Catalogue, def: &PartDef) -> Option<String> {
     };
     let family = catalogue.families.get(family)?;
     Some(pistons_for(
-        &family.name,
+        &family.id,
         family.versions.get(version)?.block.bore,
     ))
 }
@@ -2298,7 +2298,7 @@ impl Settle<'_> {
         // on none.
         if catalogue.defs[holder_def].kind == Kind::Manifold {
             let turbo = (catalogue.slots.iter().zip(&self.parts.chosen))
-                .position(|(slot, &part)| slot.mounted && part != slot.stock);
+                .position(|(slot, &part)| slot.mounted && Some(part) != slot.none);
             let mut mounted = false;
             for (slot, place) in slots.iter().zip(&mut holder.slots) {
                 if slot.kind != Kind::Turbo {
@@ -2723,10 +2723,10 @@ mod tests {
             .collect();
         assert_eq!(drivetrain_misfit(&catalogue, &car), None);
         for id in [
-            "d23t",
+            "d-series.block.d23t",
             "gearbox.6-speed-inline-h-d-pattern",
-            "d.manifold.turbo",
-            "turbocharger.53-mm",
+            "d-series.exhaust-manifold.cast-turbo",
+            "turbo.53-mm",
             "intercooler.large",
         ] {
             assert!(ids.contains(&id), "{id} in {ids:?}");

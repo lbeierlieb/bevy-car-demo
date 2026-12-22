@@ -1,0 +1,56 @@
+// Long-stroke, low compression for its boost, a twin-cam head phased on both cams, long
+// runners for the low end, and a turbo on a short cast manifold. More boost than its 1.0
+// bar knocks more on 95 RON at 9.5:1 and makes no more torque here; a smaller turbo spools
+// earlier but hunts. It misses its torque and spool targets for want of direct injection,
+// and is accepted as it is (user's decision).
+Block(
+    maker: "cars-muscle",
+    name: "2.3 turbo four",
+    packed: (0.66, 0.62, 0.7),
+    mass: 88.9,
+    data: (
+        family: "d-series",
+        code: "D23T",
+        bore: 87.5, // mm
+        stroke: 94.0, // mm: the crankshafts it takes
+        coolant_capacity: 59338.99, // J/K, with the block
+        oil_capacity: 16183.36, // J/K, with the sump
+        octane: 95.0, // RON
+        boost: 1.0, // bar, where the wastegate opens
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 2149.8203, catalyst: 2262.9688, silencer: 1810.375),
+        parts: (
+            // In the block.
+            crankshaft: "d-series.crankshaft.d23t",
+            connecting_rods: "d-series.connecting-rods.d23t",
+            pistons: "d-series.pistons.d23t",
+            head_gasket: "d-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "d-series.head.d23t",
+            camshafts: "d-series.camshafts.d23t",
+            valve_springs: "d-series.valve-springs.d23t",
+            cam_phasers: "d-series.cam-phasers.intake-40-exhaust-40",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "d-series.intake-manifold.d23t",
+            throttle_body: "d-series.throttle-body.d23t",
+            air_filter: "d-series.air-filter.d23t",
+            injectors: "injectors.630-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "d-series.exhaust-manifold.cast-turbo",
+            turbo: "turbo.53-mm",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "d-series.flywheel.d23t",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.d23t",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.large",
+            intercooler: "intercooler.large",
+            diverter_valve: "diverter-valve.recirculating",
+        ),
+    ),
+)

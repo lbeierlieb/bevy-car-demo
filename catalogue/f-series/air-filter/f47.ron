@@ -1,0 +1,11 @@
+AirFilter(
+    maker: "induction",
+    name: "F47 air filter",
+    packed: (0.3, 0.3, 0.2),
+    mass: 1.0,
+    data: (
+        family: "f-series",
+        area: 5915.4746, // mm²
+        duct: 4.73238, // l, to the throttle
+    ),
+)

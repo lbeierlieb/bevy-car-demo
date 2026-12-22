@@ -1,0 +1,48 @@
+// The B16 bored and stroked to two litres, with more torque and a little less appetite for
+// revs.
+Block(
+    maker: "cars-everyday",
+    name: "2.0 SOHC four",
+    packed: (0.58, 0.58, 0.63),
+    mass: 70.0,
+    data: (
+        family: "b-series",
+        code: "B20",
+        bore: 84.0, // mm
+        stroke: 89.0, // mm: the crankshafts it takes
+        coolant_capacity: 54581.21, // J/K, with the block
+        oil_capacity: 14885.784, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1875.8876, catalyst: 1974.6188, silencer: 1579.6948),
+        parts: (
+            // In the block.
+            crankshaft: "b-series.crankshaft.b20",
+            connecting_rods: "b-series.connecting-rods.b20",
+            pistons: "b-series.pistons.b20",
+            head_gasket: "b-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "b-series.head.b20",
+            camshafts: "b-series.camshafts.b20",
+            valve_springs: "b-series.valve-springs.b20",
+            cam_phasers: "b-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "b-series.intake-manifold.b20",
+            throttle_body: "b-series.throttle-body.b20",
+            air_filter: "b-series.air-filter.b20",
+            injectors: "injectors.170-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "b-series.exhaust-manifold.cast-4-into-1",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "b-series.flywheel.b20",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.b20",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.medium",
+        ),
+    ),
+)

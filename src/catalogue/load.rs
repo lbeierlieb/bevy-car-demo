@@ -1,5 +1,4 @@
-//! Making the catalogue from its files (`files`) and from the parts still written in Rust,
-//! in stages: the hardware, then the engines' maps, then the ECUs (their factory tunes are
+//! Making the catalogue from its files (`files`), in stages: the hardware, then the engines' maps, then the ECUs (their factory tunes are
 //! worked out from the maps), then the items and the stock cars.
 
 use std::sync::Arc;
@@ -7,7 +6,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::files::File;
 use super::files::{self, Contents, Product};
-use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, items, parts};
+use super::{Catalogue, Clutch, Paint, Shared, TireCompound, chassis, engines, items};
 use crate::chassis::Gearbox;
 
 /// The catalogue's folder, in the repo and in the packaged server's `share/car-sim`.
@@ -24,7 +23,7 @@ pub fn load(dir: Option<&std::path::Path>) -> Result<Shared, String> {
     };
     let within = |why: String| format!("The catalogue in {}: {why}", dir.display());
     let contents = files::parse(&files::read(&dir)?).map_err(within)?;
-    let hardware = hardware(&contents).map_err(within)?;
+    let hardware = hardware(&contents, false).map_err(within)?;
     shipped(&hardware).map_err(within)?;
     let catalogue = Arc::new(finished(hardware, &contents, false).map_err(within)?);
     sendable(&catalogue).map_err(within)?;
@@ -112,11 +111,13 @@ fn test_files() -> Vec<File> {
 /// The catalogue `contents` make, with whatever engine maps there are.
 #[cfg(test)]
 pub fn made(contents: &Contents, every_item: bool) -> Result<Catalogue, String> {
-    finished(hardware(contents)?, contents, every_item)
+    finished(hardware(contents, every_item)?, contents, every_item)
 }
 
-/// The first stage: the cars, engines, gearboxes, rubbers and the rest, and the makers.
-fn hardware(contents: &Contents) -> Result<Catalogue, String> {
+/// The first stage: the cars, engines, gearboxes, rubbers and the rest, and the makers; `all`:
+/// with the engine parts made for tests.
+fn hardware(contents: &Contents, all: bool) -> Result<Catalogue, String> {
+    let slots = engines::slots(contents, all);
     let compounds: Vec<TireCompound> = (contents.tires.iter())
         .map(|tire| TireCompound {
             id: tire.id.clone(),
@@ -146,8 +147,8 @@ fn hardware(contents: &Contents) -> Result<Catalogue, String> {
             })
             .collect(),
         compounds,
-        families: engines::families(),
-        slots: parts::slots(),
+        families: engines::families(contents, &slots)?,
+        slots,
         ..Catalogue::default()
     })
 }
@@ -200,7 +201,7 @@ fn finished(
     every_item: bool,
 ) -> Result<Catalogue, String> {
     let mut catalogue = hardware;
-    catalogue.ecus = engines::ecus(&mut catalogue);
+    catalogue.ecus = engines::ecus(&catalogue, contents)?;
     let mut catalogue = items::with_items(catalogue, contents, every_item)?;
     catalogue.start = (catalogue.trims.iter())
         .position(|trim| trim.id == contents.start)
@@ -317,6 +318,8 @@ mod tests {
         const STREET: &str = "tire/street.ron";
         const SHELL: &str = "vireo/chassis.ron";
         const TRIM: &str = "vireo/trim/1-6.ron";
+        const BLOCK: &str = "b-series/block/b16.ron";
+        const HEAD: &str = "b-series/head/b16.ron";
         let edit = |from: &'static str, to: &'static str| {
             move |text: &str| {
                 assert!(text.contains(from), "{from}");
@@ -427,15 +430,88 @@ mod tests {
                 ["tire/other.ron", "the same id as vireo/bonnet.ron"],
             ),
             (
-                // (Engine mounts are still made in the code.)
+                // (The wheel is made in the code.)
                 with("tire/other.ron", |text| {
-                    let id = "id: \"vireo.engine-mounts.b-series\", maker:";
-                    street(text).replacen("maker:", id, 1)
+                    street(text).replacen("maker:", "id: \"wheel\", maker:", 1)
                 }),
+                ["tire/other.ron", "another part wheel"],
+            ),
+            // Engines that can't be put together.
+            (
+                with(HEAD, edit("\"b-series\"", "\"q-series\"")),
+                [HEAD, "q-series head"],
+            ),
+            (
+                with(
+                    "vireo/engine-mounts/b-series.ron",
+                    edit("b-series", "q-series"),
+                ),
+                ["vireo/engine-mounts/b-series.ron", "q-series engine"],
+            ),
+            (gone(HEAD), [BLOCK, "no head b-series.head.b16"]),
+            (
+                gone("b-series/camshafts/b16.ron"),
                 [
-                    "tire/other.ron",
-                    "another part vireo.engine-mounts.b-series",
+                    BLOCK,
+                    "no b-series.camshafts.b16 among the parts for its camshafts",
                 ],
+            ),
+            (
+                with(
+                    BLOCK,
+                    edit("b-series.camshafts.b16", "b-series.pistons.b16"),
+                ),
+                [
+                    BLOCK,
+                    "no b-series.pistons.b16 among the parts for its camshafts",
+                ],
+            ),
+            (
+                with(
+                    BLOCK,
+                    edit("b-series.camshafts.b16", "k-series.camshafts.k20"),
+                ),
+                [BLOCK, "made for a k-series camshafts, which the B16 hasn't"],
+            ),
+            (
+                with(
+                    BLOCK,
+                    edit("b-series.crankshaft.b16", "b-series.crankshaft.b20"),
+                ),
+                [BLOCK, "made for a b-series crankshaft, 89.0 mm stroke"],
+            ),
+            (
+                with(BLOCK, edit("ecu: \"ecu.b16\"", "ecu: \"ecu.b20\"")),
+                [BLOCK, "ecu.b20 isn't tuned for the B16"],
+            ),
+            (
+                with(
+                    BLOCK,
+                    edit("lambda_sensor:", "turbo: \"turbo.45-mm\", lambda_sensor:"),
+                ),
+                [
+                    BLOCK,
+                    "its b-series.exhaust-manifold.cast-4-into-1 has no mounts for turbos",
+                ],
+            ),
+            (
+                with("b-series/block/b20.ron", edit("\"B20\"", "\"B16\"")),
+                [BLOCK, "b-series/block/b20.ron is a B16 too"],
+            ),
+            (
+                with("b-series/block/b20.ron", edit("bore: 84.0", "bore: 85.0")),
+                ["b-series/block/b20.ron", "85.0 mm bore\", declared"],
+            ),
+            (
+                with("ecu/b16.ron", edit("\"B16\"", "\"B17\"")),
+                [BLOCK, "ecu.b16 isn't tuned for the B16"],
+            ),
+            (
+                with(
+                    "b-series/pistons/b16.ron",
+                    edit("compression: 9.4", "compression: 94"),
+                ),
+                ["b-series/pistons/b16.ron", "5 to 20:1"],
             ),
             (
                 gone("knuckle/modified.ron"),
@@ -674,41 +750,51 @@ mod tests {
         }
     }
 
+    /// A chassis has engine mounts for every engine family that fits its bay, and no other.
+    #[test]
+    fn every_family_that_fits_a_bay_has_mounts() {
+        use crate::items::Does;
+        let catalogue = builtin();
+        for (c, chassis) in catalogue.chassis.iter().enumerate() {
+            let shell = (catalogue.defs.iter()).find(|def| def.does == Does::Chassis(c));
+            let start = format!("{}.engine-mounts.", shell.expect("its shell").id);
+            for (f, family) in catalogue.families.iter().enumerate() {
+                let fits = chassis.fit_in(&catalogue, f, &chassis.bay).is_ok();
+                let made = (catalogue.defs.iter()).any(|def| {
+                    def.does == Does::EngineMounts { family: f } && def.id.starts_with(&start)
+                });
+                assert_eq!(made, fits, "{start}{}", family.id);
+            }
+        }
+    }
+
     /// An engine whose maps aren't shipped is refused by its name.
     #[test]
     fn an_engine_without_maps_is_refused_by_name() {
-        let contents = files::parse(&repo_files()).unwrap();
-        let mut hardware = hardware(&contents).unwrap();
-        assert_eq!(shipped(&hardware), Ok(()));
-        let family = &mut hardware.families[0];
-        let code = family.versions[1].code.clone();
-        family.versions[1].block.stroke *= 1.01;
-        assert!(shipped(&hardware).unwrap_err().contains(&code));
+        let checked = |files: &[File]| {
+            let contents = files::parse(files).unwrap();
+            shipped(&hardware(&contents, false).unwrap())
+        };
+        assert_eq!(checked(&repo_files()), Ok(()));
+        // Other pistons in the B20: another engine.
+        let changed = with("b-series/pistons/b20.ron", |text| {
+            text.replacen("compression: 9.2", "compression: 9.3", 1)
+        });
+        assert!(checked(&changed).unwrap_err().contains("the engine B20"));
     }
 
-    /// Every car has a maker, and every maker makes something here.
+    /// Every car and part has a maker, and every maker makes something here.
     #[test]
-    fn everything_moved_has_a_maker() {
+    fn everything_has_a_maker() {
         let catalogue = builtin();
         let mut makes = vec![false; catalogue.makers.len()];
         for def in &catalogue.defs {
             if let Some(maker) = def.maker {
                 makes[maker] = true;
             }
-            // (These are still in Rust, and a wheel is only a rim with its tire.)
-            use crate::items::Kind;
-            let code = matches!(
-                def.kind,
-                Kind::EngineMounts
-                    | Kind::LongBlock
-                    | Kind::Head
-                    | Kind::Manifold
-                    | Kind::Turbo
-                    | Kind::EnginePart(_)
-                    | Kind::Ecu
-                    | Kind::Wheel
-            );
-            assert!(code || def.maker.is_some(), "{} has no maker", def.id);
+            // (A wheel is only a rim with its tire, a "None" nothing.)
+            let made = def.kind != crate::items::Kind::Wheel && !def.absent;
+            assert!(!made || def.maker.is_some(), "{} has no maker", def.id);
         }
         assert!(makes.iter().all(|makes| *makes), "{:?}", catalogue.makers);
     }

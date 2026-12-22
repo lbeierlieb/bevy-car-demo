@@ -1,0 +1,11 @@
+// The 4.0's too.
+Crankshaft(
+    maker: "cars-rear-engined",
+    name: "S36 crankshaft",
+    packed: (0.6, 0.2, 0.2),
+    mass: 14.0,
+    data: (
+        family: "s-series",
+        stroke: 81.5, // mm
+    ),
+)

@@ -755,6 +755,13 @@ impl CarSetup {
         Self::of_trim(&crate::catalogue::builtin(), id).unwrap_or_else(|| panic!("no trim {id}"))
     }
 
+    /// Likewise of the catalogue with the tests' parts, for tests that fit some.
+    #[cfg(test)]
+    pub fn tunable(id: &str) -> Self {
+        let catalogue = crate::catalogue::with_every_variant();
+        Self::of_trim(&catalogue, id).unwrap_or_else(|| panic!("no trim {id}"))
+    }
+
     /// `catalogue`'s `chassis` as it leaves the factory, with the factory's engine
     /// `option` for it. Bakes if its maps aren't shipped: not on the web (a car only to
     /// look at is `to_look_at`).

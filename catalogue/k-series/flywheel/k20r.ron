@@ -1,0 +1,10 @@
+Flywheel(
+    maker: "cars-everyday",
+    name: "K20R flywheel",
+    packed: (0.3, 0.3, 0.05),
+    mass: 8.0,
+    data: (
+        family: "k-series",
+        inertia: 0.12, // kg·m², with the crankshaft's
+    ),
+)

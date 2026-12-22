@@ -1,0 +1,40 @@
+// Two cams over four big valves, and ports made to rev: big throats, steep, a wide short
+// side, the intakes a little narrower than the valves for the charge's speed at low revs.
+Head(
+    maker: "cars-everyday",
+    name: "B16R cylinder head",
+    packed: (0.58, 0.3, 0.25),
+    mass: 18.0,
+    data: (
+        family: "b-series",
+        bore: 81.0, // mm: the block it's made for
+        valves: (
+            cams: Dohc,
+            count: 4, // a cylinder
+            intake: 0.41, // diameters, over the bore
+            exhaust: 0.35,
+            mass: 0.095, // kg, each with what moves with it
+        ),
+        ports: (
+            shroud: 0.0, // the share of the flow the chamber crowds out
+            intake: (
+                throat: 0.92,
+                seat_angle: 45.0,
+                area: 0.75,
+                turn: 35.0,
+                short_turn: 0.8,
+                stem: 0.18,
+                length: 1.0,
+            ),
+            exhaust: (
+                throat: 0.88,
+                seat_angle: 45.0,
+                area: 0.8,
+                turn: 35.0,
+                short_turn: 0.5,
+                stem: 0.2,
+                length: 0.8,
+            ),
+        ),
+    ),
+)

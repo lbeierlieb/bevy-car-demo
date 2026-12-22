@@ -1,5 +1,5 @@
 # car-sim car
-version 6
+version 7
 fuel 21.5 95
 part	0	-	tessel	Off-white	0	Brake force=1	Brake balance=0
 part	1	Front bumper	tessel.front-bumper	Off-white	0
@@ -46,25 +46,25 @@ part	1	Rear anti-roll bar	tessel.anti-roll-bar.rear	-	16 mm
 part	1	Front drive shafts	tessel.drive-shafts	-	0
 part	1	Front subframe	tessel.front-subframe	-	0
 part	2	Engine mounts	tessel.engine-mounts.k-series	-	0
-part	3	Engine	k20	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
-part	4	Crankshaft	crankshaft.k20.stock	-	0
-part	5	Connecting rods	connecting-rods.k20.stock.cast	-	0
-part	6	Pistons	pistons.k20.stock-cast	-	0
-part	4	Head gasket	head-gasket.stock	-	0
-part	4	Cylinder head	k20.head	-	0
-part	5	Porting	porting.stock	-	0
-part	5	Camshafts	camshafts.stock	-	0
-part	5	Valve springs	valve-springs.stock	-	0
-part	5	Cam phasers	cam-phasers.stock	-	0
-part	5	Intake manifold	intake-manifold.stock	-	0
-part	6	Throttle body	throttle-body.stock	-	0
-part	7	Air filter	air-filter.stock	-	0
+part	3	Engine	k-series.block.k20	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
+part	4	Crankshaft	k-series.crankshaft.k20	-	0
+part	5	Connecting rods	k-series.connecting-rods.k20	-	0
+part	6	Pistons	k-series.pistons.k20	-	0
+part	4	Head gasket	k-series.head-gasket.stock	-	0
+part	4	Cylinder head	k-series.head.k20	-	0
+part	5	Porting	porting.as-cast	-	0
+part	5	Camshafts	k-series.camshafts.k20	-	0
+part	5	Valve springs	k-series.valve-springs.k20	-	0
+part	5	Cam phasers	k-series.cam-phasers.sprockets	-	0
+part	5	Intake manifold	k-series.intake-manifold.k20	-	0
+part	6	Throttle body	k-series.throttle-body.k20	-	0
+part	7	Air filter	k-series.air-filter.k20	-	0
 part	6	Injectors	injectors.240-cc-min	-	0
-part	5	Exhaust manifold	k.manifold.stock	-	0
+part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
-part	4	Flywheel	flywheel.stock	-	0
+part	4	Flywheel	k-series.flywheel.k20	-	0
 part	5	Clutch	clutch.stock	-	0
-part	4	Supercharger	turbocharger.none	-	0
+part	4	Supercharger	supercharger.none	-	0
 part	4	Gearbox	gearbox.k-5-speed-transverse	-	0
 part	5	Final drive	final-drive	-	0	Ratio=4.29
 part	5	Differential	differential.open	-	0

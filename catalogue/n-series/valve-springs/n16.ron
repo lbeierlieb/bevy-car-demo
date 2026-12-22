@@ -1,0 +1,11 @@
+ValveSprings(
+    maker: "engine-internals",
+    name: "N16 valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "n-series",
+        seat: 121.0, // N, the valve shut
+        rate: 14.8, // N/mm
+    ),
+)

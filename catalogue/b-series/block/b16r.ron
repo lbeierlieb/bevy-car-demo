@@ -1,0 +1,51 @@
+// The hot 1.6. Short and oversquare, big valves and ports that flow freely, a mild cam
+// lifting little for the street (out of breath past about 6000 rpm) and a wild one with far
+// more lift switched in from about 5500, and a long cast 4-2-1 manifold tuned for it: it
+// revs.
+Block(
+    maker: "cars-everyday",
+    name: "1.6 DOHC four",
+    packed: (0.58, 0.58, 0.63),
+    mass: 70.0,
+    data: (
+        family: "b-series",
+        code: "B16R",
+        bore: 81.0, // mm
+        stroke: 77.4, // mm: the crankshafts it takes
+        coolant_capacity: 48346.906, // J/K, with the block
+        oil_capacity: 13185.52, // J/K, with the sump
+        octane: 95.0, // RON
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1516.9429, catalyst: 1596.782, silencer: 1277.4256),
+        parts: (
+            // In the block.
+            crankshaft: "b-series.crankshaft.b16r",
+            connecting_rods: "b-series.connecting-rods.b16r",
+            pistons: "b-series.pistons.b16r",
+            head_gasket: "b-series.head-gasket.stock",
+            // The head and what's in it.
+            head: "b-series.head.b16r",
+            camshafts: "b-series.camshafts.b16r",
+            valve_springs: "b-series.valve-springs.b16r",
+            cam_phasers: "b-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "b-series.intake-manifold.b16r",
+            throttle_body: "b-series.throttle-body.b16r",
+            air_filter: "b-series.air-filter.b16r",
+            injectors: "injectors.260-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "b-series.exhaust-manifold.cast-4-2-1",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "b-series.flywheel.b16r",
+            knock_sensor: "knock-sensor.piezo",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.b16r",
+            exhaust_pipe: "exhaust-pipe.stock",
+            catalyst: "catalyst.stock",
+            silencer: "silencer.stock",
+            radiator: "radiator.small",
+        ),
+    ),
+)

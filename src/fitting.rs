@@ -1362,7 +1362,7 @@ pub fn read_works(r: &mut Reader) -> Option<Vec<Work>> {
 }
 
 /// `trim` with the supercharger `charger` (the Roots blower, `roots-blower.roots-blower`, on
-/// the blower manifold, or `turbocharger.centrifugal-supercharger`) fitted at a car workshop
+/// the blower manifold, or `supercharger.centrifugal-supercharger`) fitted at a car workshop
 /// as a player would, a factory turbo taken off first, and the ECU `ecu` in place of its own
 /// if one is named: for tests, on a catalogue with those parts
 /// (`catalogue::with_every_variant`).
@@ -2212,9 +2212,13 @@ mod tests {
         "pistons.*",
         "crankshaft.*",
         "connecting-rods.*",
-        "b16",
-        "b20",
         "camshafts.*",
+        "*-series.pistons.*",
+        "*-series.crankshaft.*",
+        "*-series.connecting-rods.*",
+        "*-series.camshafts.*",
+        "b-series.block.b16",
+        "b-series.block.b20",
     ];
 
     #[test]
@@ -2308,11 +2312,11 @@ mod tests {
             supply: new(&catalogue, id),
             keep: Vec::new(),
         };
-        let done = run(&catalogue, &engines, &before, &[swap("b16")]).unwrap();
+        let done = run(&catalogue, &engines, &before, &[swap("b-series.block.b16")]).unwrap();
         assert_eq!(done.spec.cargo.len() + done.held.len(), 1);
         let swapped = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
         assert_eq!(swapped.damage.cylinders[0].rod, 0.2);
-        let bare = run(&catalogue, &engines, &before, &[swap("b20")]).unwrap();
+        let bare = run(&catalogue, &engines, &before, &[swap("b-series.block.b20")]).unwrap();
         assert!(!bare.spec.parts.runs());
         let why = crate::items::engine_lacks(&catalogue, &bare.spec.car).unwrap();
         assert!(why.contains("crankshaft"), "{why}");
@@ -2336,7 +2340,7 @@ mod tests {
             .collect()
     }
 
-    const TUNING: &[&str] = &["b.*", "r.*", "turbocharger.*"];
+    const TUNING: &[&str] = &["b-series.*", "r-series.*", "turbo.*", "supercharger.*"];
 
     #[test]
     fn long_tubes_have_no_mount_for_a_turbo() {
@@ -2347,32 +2351,33 @@ mod tests {
         let manifold = manifold_at(&catalogue, &before);
         let headers = Work::Fit {
             slots: vec![manifold.clone()],
-            supply: new(&catalogue, "b.headers.long-tube"),
+            supply: new(&catalogue, "b-series.exhaust-manifold.long-tube"),
             keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, std::slice::from_ref(&headers)).unwrap();
         assert!(turbos(&catalogue, &done.spec).is_empty());
-        assert_eq!(done.spec.parts.manifold, 2);
+        let long_tubes = "b-series.exhaust-manifold.long-tube";
+        assert_eq!(done.spec.parts.manifold().id, long_tubes);
         let carried: Vec<&str> = (done.spec.cargo.iter())
             .map(|item| item.def(&catalogue).id.as_str())
             .collect();
-        assert_eq!(carried, ["b.manifold.stock"]);
+        assert_eq!(carried, ["b-series.exhaust-manifold.cast-4-into-1"]);
         // Nowhere to put a turbo on them; on the turbo manifold, it goes on its mount.
         let mut mount = manifold.clone();
         mount.push(0);
         let turbo = Work::Fit {
             slots: vec![mount],
-            supply: new(&catalogue, "turbocharger.45-mm"),
+            supply: new(&catalogue, "turbo.45-mm"),
             keep: Vec::new(),
         };
         assert!(run(&catalogue, &tuning, &before, &[headers, turbo.clone()]).is_err());
         let turbo_manifold = Work::Fit {
             slots: vec![manifold],
-            supply: new(&catalogue, "b.manifold.turbo"),
+            supply: new(&catalogue, "b-series.exhaust-manifold.turbo"),
             keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[turbo_manifold, turbo]).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.45-mm"]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbo.45-mm"]);
         // The B16 has no intercooler or diverter valve from the factory, and a turbo comes
         // alone: neither until they're fitted too.
         use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER};
@@ -2400,7 +2405,7 @@ mod tests {
         let manifold = manifold_at(&catalogue, &before);
         let pair = Work::Fit {
             slots: vec![manifold.clone()],
-            supply: new(&catalogue, "r.manifolds.turbo"),
+            supply: new(&catalogue, "r-series.exhaust-manifold.turbo"),
             keep: Vec::new(),
         };
         // With the pair of turbo manifolds on, a mount is either side of it.
@@ -2414,11 +2419,11 @@ mod tests {
         assert!(super::mounts(&catalogue, tree, &manifold).is_empty());
         let both = Work::Fit {
             slots: mounts.clone(),
-            supply: new(&catalogue, "turbocharger.38-mm"),
+            supply: new(&catalogue, "turbo.38-mm"),
             keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[pair.clone(), both]).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.38-mm"; 2]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbo.38-mm"; 2]);
         assert_eq!(done.spec.parts.chosen[crate::catalogue::TURBO], 1);
         assert!(done.spec.parts.hardware().turbo.is_some());
         // One side alone, or different turbos either side, won't do.
@@ -2431,7 +2436,7 @@ mod tests {
             &catalogue,
             &tuning,
             &before,
-            &[pair.clone(), fit(&mounts[0], "turbocharger.38-mm")],
+            &[pair.clone(), fit(&mounts[0], "turbo.38-mm")],
         )
         .unwrap_err();
         assert!(one.contains("every mount"), "{one}");
@@ -2441,8 +2446,8 @@ mod tests {
             &before,
             &[
                 pair,
-                fit(&mounts[0], "turbocharger.38-mm"),
-                fit(&mounts[1], "turbocharger.63-mm"),
+                fit(&mounts[0], "turbo.38-mm"),
+                fit(&mounts[1], "turbo.63-mm"),
             ],
         )
         .unwrap_err();
@@ -2450,17 +2455,17 @@ mod tests {
         // The 10-into-1 has one mount, for one big turbo.
         let crossover = Work::Fit {
             slots: vec![manifold.clone()],
-            supply: new(&catalogue, "r.manifold.turbo-crossover"),
+            supply: new(&catalogue, "r-series.exhaust-manifold.turbo-crossover"),
             keep: Vec::new(),
         };
         let done = run(
             &catalogue,
             &tuning,
             &before,
-            &[crossover, fit(&first, "turbocharger.63-mm")],
+            &[crossover, fit(&first, "turbo.63-mm")],
         )
         .unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.63-mm"]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbo.63-mm"]);
     }
 
     #[test]
@@ -2480,24 +2485,27 @@ mod tests {
         let mut right = manifold.clone();
         right.push(1);
         let pair = [
-            fit("r.manifolds.turbo", vec![manifold.clone()]),
-            fit("turbocharger.38-mm", vec![left, right]),
+            fit("r-series.exhaust-manifold.turbo", vec![manifold.clone()]),
+            fit("turbo.38-mm", vec![left, right]),
         ];
         // From the pair to the 10-into-1: its one mount stays empty, the turbos on the
         // pair taken off.
         let mut works = pair.to_vec();
-        works.push(fit("r.manifold.turbo-crossover", vec![manifold.clone()]));
+        works.push(fit(
+            "r-series.exhaust-manifold.turbo-crossover",
+            vec![manifold.clone()],
+        ));
         let done = run(&catalogue, &tuning, &before, &works).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["-"]);
         let off = (done.spec.cargo.iter().chain(&done.held))
-            .find(|item| item.def(&catalogue).id == "r.manifolds.turbo")
+            .find(|item| item.def(&catalogue).id == "r-series.exhaust-manifold.turbo")
             .unwrap();
         assert_eq!(off.fitted(&catalogue, Kind::Turbo).count(), 2);
         // From one pair of turbo manifolds to another alike, they move over.
         let mut works = pair.to_vec();
-        works.push(fit("r.manifolds.turbo", vec![manifold]));
+        works.push(fit("r-series.exhaust-manifold.turbo", vec![manifold]));
         let done = run(&catalogue, &tuning, &before, &works).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.38-mm"; 2]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbo.38-mm"; 2]);
     }
 
     /// A turbo manifold swapped for long tubes: the turbo can't move over (it stays on the
@@ -2519,8 +2527,8 @@ mod tests {
             keep: Vec::new(),
         };
         let turbo = [
-            fit(&manifold, "b.manifold.turbo"),
-            fit(&mount, "turbocharger.45-mm"),
+            fit(&manifold, "b-series.exhaust-manifold.turbo"),
+            fit(&mount, "turbo.45-mm"),
         ];
         let before = run(&catalogue, &tuning, &spec_in(&catalogue, 0), &turbo)
             .unwrap()
@@ -2532,11 +2540,11 @@ mod tests {
                 .collect()
         };
         // Onto long tubes the turbo stays behind; the lambda sensor moves.
-        let tubes = part("b.headers.long-tube");
+        let tubes = part("b-series.exhaust-manifold.long-tube");
         let (moved, left) =
             moves_over(&catalogue, &before.car, &manifold, &tubes, tuning.kind, &[]).unwrap();
         assert_eq!(ids(&moved), ["lambda-sensor.narrowband"]);
-        assert_eq!(ids(&left), ["turbocharger.45-mm"]);
+        assert_eq!(ids(&left), ["turbo.45-mm"]);
         // Without the sensor nothing moves.
         let mut bare = before.car.clone();
         let on = item_mut(&mut bare, &manifold).unwrap();
@@ -2549,33 +2557,30 @@ mod tests {
         let (moved, left) =
             moves_over(&catalogue, &bare, &manifold, &tubes, tuning.kind, &[]).unwrap();
         assert!(moved.is_empty(), "{:?}", ids(&moved));
-        assert_eq!(ids(&left), ["turbocharger.45-mm"]);
-        let other = part("b.manifold.turbo");
+        assert_eq!(ids(&left), ["turbo.45-mm"]);
+        let other = part("b-series.exhaust-manifold.turbo");
         let (moved, left) =
             moves_over(&catalogue, &before.car, &manifold, &other, tuning.kind, &[]).unwrap();
-        assert_eq!(
-            ids(&moved),
-            ["turbocharger.45-mm", "lambda-sensor.narrowband"]
-        );
+        assert_eq!(ids(&moved), ["turbo.45-mm", "lambda-sensor.narrowband"]);
         assert!(left.is_empty());
         // Everything off: onto another turbo manifold too, the turbo stays on the old one.
         let off = [
             Work::Remove {
                 slot: manifold.clone(),
             },
-            fit(&manifold, "b.manifold.turbo"),
+            fit(&manifold, "b-series.exhaust-manifold.turbo"),
         ];
         let done = run(&catalogue, &tuning, &before, &off).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["-"]);
         let old = (done.spec.cargo.iter().chain(&done.held))
-            .find(|item| item.def(&catalogue).id == "b.manifold.turbo")
+            .find(|item| item.def(&catalogue).id == "b-series.exhaust-manifold.turbo")
             .expect("the old manifold comes off");
         assert_eq!(
             ids(&old
                 .fitted(&catalogue, Kind::Turbo)
                 .cloned()
                 .collect::<Vec<_>>()),
-            ["turbocharger.45-mm"]
+            ["turbo.45-mm"]
         );
     }
 
@@ -2596,17 +2601,17 @@ mod tests {
         let works = [
             Work::Fit {
                 slots: vec![manifold],
-                supply: new(&catalogue, "b.manifold.turbo"),
+                supply: new(&catalogue, "b-series.exhaust-manifold.turbo"),
                 keep: Vec::new(),
             },
             Work::Fit {
                 slots: vec![mount],
-                supply: new(&catalogue, "turbocharger.38-mm"),
+                supply: new(&catalogue, "turbo.38-mm"),
                 keep: Vec::new(),
             },
             Work::Fit {
                 slots: vec![charger],
-                supply: new(&catalogue, "turbocharger.centrifugal-supercharger"),
+                supply: new(&catalogue, "supercharger.centrifugal-supercharger"),
                 keep: Vec::new(),
             },
         ];
@@ -2627,14 +2632,29 @@ mod tests {
             supply: new(&catalogue, id),
             keep: Vec::new(),
         };
-        let err = run(&catalogue, &tuning, &before, &[fit("b.manifold.stock")]).unwrap_err();
+        let err = run(
+            &catalogue,
+            &tuning,
+            &before,
+            &[fit("b-series.exhaust-manifold.cast-4-into-1")],
+        )
+        .unwrap_err();
         assert!(err.contains("R80"), "{err}");
-        let done = run(&catalogue, &tuning, &before, &[fit("r.headers.long-tube")]).unwrap();
-        assert_eq!(done.spec.parts.manifold, 1);
+        let done = run(
+            &catalogue,
+            &tuning,
+            &before,
+            &[fit("r-series.exhaust-manifold.long-tube")],
+        )
+        .unwrap();
+        let long_tubes = "r-series.exhaust-manifold.long-tube";
+        assert_eq!(done.spec.parts.manifold().id, long_tubes);
         // What the shop offers for the slot is only the family's.
         let slot = slot_at(&catalogue, &before.car, &manifold).unwrap();
-        let b_stock = &catalogue.defs[usize::from(def(&catalogue, "b.manifold.stock"))];
-        let r_stock = &catalogue.defs[usize::from(def(&catalogue, "r.manifolds.stock"))];
+        let b_stock = &catalogue.defs
+            [usize::from(def(&catalogue, "b-series.exhaust-manifold.cast-4-into-1"))];
+        let r_stock =
+            &catalogue.defs[usize::from(def(&catalogue, "r-series.exhaust-manifold.cast"))];
         assert!(!slot.takes(b_stock) && slot.takes(r_stock));
     }
 
@@ -2643,7 +2663,7 @@ mod tests {
         let catalogue = builtin();
         let before = spec(0);
         let engines = shop(ShopKind::Engine, ENGINE_SHOP);
-        let (pistons, block) = in_block(&catalogue, &before.car, "pistons.b16.stock-cast");
+        let (pistons, block) = in_block(&catalogue, &before.car, "b-series.pistons.b16");
         let rebore = Work::Rebore {
             at: block.clone(),
             size: 2,
@@ -2656,7 +2676,7 @@ mod tests {
         let oversize = Work::Fit {
             slots: vec![pistons.clone()],
             supply: Supply::Part {
-                def: def(&catalogue, "pistons.b16.stock-cast"),
+                def: def(&catalogue, "b-series.pistons.b16"),
                 variant: 2,
                 paint: 0,
             },
@@ -2721,13 +2741,13 @@ mod tests {
         let id = |path: &[u8]| item_at(car, path).unwrap().def(&catalogue).id.clone();
         assert_eq!(id(&crank), "crankshaft.b16.stroker");
         assert_eq!(id(&rods), "connecting-rods.b16.stroker.cast");
-        assert_eq!(id(&under(&rods, &[0])), "pistons.b16.stock-cast");
+        assert_eq!(id(&under(&rods, &[0])), "b-series.pistons.b16");
         let now = crate::saved::Condition::of_parts(&catalogue, car, 30.0, 95.0);
         assert_eq!(now.damage.cylinders[1].piston, 0.3);
         // The old crank with its rods (no pistons) off.
         let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
         assert_eq!(off.len(), 1);
-        assert_eq!(off[0].def(&catalogue).id, "crankshaft.b16.stock");
+        assert_eq!(off[0].def(&catalogue).id, "b-series.crankshaft.b16");
         assert!(off[0].slots[0].as_ref().unwrap().slots[0].is_none());
         let (was, stroked) = (before.parts.hardware(), done.spec.parts.hardware());
         assert!(stroked.stroke > was.stroke && stroked.rod_length < was.rod_length);
@@ -2741,7 +2761,7 @@ mod tests {
         let catalogue = crate::catalogue::with_every_variant();
         let before = spec_in(&catalogue, 0);
         assert!(before.car.fine(&catalogue));
-        let (pistons, _) = in_block(&catalogue, &before.car, "pistons.b16.stock-cast");
+        let (pistons, _) = in_block(&catalogue, &before.car, "b-series.pistons.b16");
         let with = |id: &str, variant: usize| {
             let mut car = before.car.clone();
             let mut item = Item::new(&catalogue, usize::from(def(&catalogue, id)), 0);
@@ -2756,7 +2776,7 @@ mod tests {
         assert!(runs(&with("pistons.b16.race-forged", 0)));
         assert!(!runs(&with("pistons.b20.race-forged", 0)));
         assert!(!runs(&with("pistons.b16.race-forged", 1)));
-        let why = bores_mismatch(&catalogue, &with("pistons.b20.stock-cast", 0)).unwrap();
+        let why = bores_mismatch(&catalogue, &with("b-series.pistons.b20", 0)).unwrap();
         assert!(why.contains("another engine"), "{why}");
     }
 
@@ -2768,7 +2788,7 @@ mod tests {
         let engines = shop(ShopKind::Engine, ENGINE_SHOP);
         // The B20 engine kept there, its rods worn.
         let mut kept = catalogue.assemblies[1].item.clone();
-        let (rods, block) = in_block(&catalogue, &before.car, "connecting-rods.b16.stock.cast");
+        let (rods, block) = in_block(&catalogue, &before.car, "b-series.connecting-rods.b16");
         item_mut(&mut kept, &rods[block.len()..]).unwrap().wear = vec![0.5; 4];
         let (pistons, _) = in_block(&catalogue, &before.car, "pistons.b16.race-forged");
         let at_held = |path: &Path| {
@@ -2809,7 +2829,13 @@ mod tests {
             })
             .unwrap();
         let done = bench.finish().unwrap();
-        assert_eq!(done.spec.parts.version, 1);
+        assert!(
+            done.spec
+                .parts
+                .hardware()
+                .name
+                .contains("B-series four 2.0")
+        );
         let held: Vec<Kind> = done.held.iter().map(|i| i.def(&catalogue).kind).collect();
         assert!(held.contains(&Kind::LongBlock), "{held:?}");
         let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
@@ -3014,7 +3040,8 @@ mod tests {
             assert!(why.contains("doesn't bolt"), "{code}: {why}");
             let done = at(&[swap, gearbox]).unwrap();
             let block = done.spec.car.find(&catalogue, Kind::LongBlock).unwrap();
-            assert_eq!(block.def(&catalogue).id, code.to_lowercase());
+            let id = format!("{}-series.block.{}", &code[..1], code).to_lowercase();
+            assert_eq!(block.def(&catalogue).id, id);
             assert_eq!(
                 done.spec.build.gearbox().name,
                 "6-speed (inline, H/D pattern)"
@@ -3179,9 +3206,9 @@ mod tests {
         let (spec, there) = at_shop(&catalogue, &workshop, (&before, &shipped), &kept);
         assert_eq!(spec.car.find(&catalogue, Kind::Gearbox), Some(&awd));
         let block = spec.car.find(&catalogue, Kind::LongBlock).unwrap();
-        assert_eq!(block.def(&catalogue).id, "k20r");
+        assert_eq!(block.def(&catalogue).id, "k-series.block.k20r");
         let off = off_ids(&catalogue, &spec, &there);
-        assert!(off.contains(&"k24"), "{off:?}");
+        assert!(off.contains(&"k-series.block.k24"), "{off:?}");
         assert!(
             (spec.cargo.iter().chain(&there))
                 .any(|item| item.def(&catalogue).kind == Kind::Gearbox
@@ -3977,7 +4004,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(done.spec, before);
-        assert_eq!(off_ids(&catalogue, &done.spec, &done.held), ["k20"]);
+        assert_eq!(
+            off_ids(&catalogue, &done.spec, &done.held),
+            ["k-series.block.k20"]
+        );
         let to = place_of("Werkstatt Knockäcker");
         let done = run(&catalogue, &tuning, &before, &[buy(k20, Dest::Ship(to))]).unwrap();
         assert!(done.held.is_empty() && done.spec == before);

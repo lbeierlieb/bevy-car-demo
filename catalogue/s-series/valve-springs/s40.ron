@@ -1,0 +1,12 @@
+// For the wild profile at 9000 rpm.
+ValveSprings(
+    maker: "engine-internals",
+    name: "S40 valve springs",
+    packed: (0.3, 0.2, 0.1),
+    mass: 1.5,
+    data: (
+        family: "s-series",
+        seat: 813.0, // N, the valve shut
+        rate: 76.1, // N/mm
+    ),
+)

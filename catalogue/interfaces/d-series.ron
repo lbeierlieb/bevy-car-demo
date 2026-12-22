@@ -1,0 +1,17 @@
+// What's made for the D-series engines goes on these.
+[
+    (name: "d-series air filter", is: Pattern),
+    (name: "d-series cam phasers", is: Pattern),
+    (name: "d-series camshafts", is: Pattern),
+    (name: "d-series connecting rods, 94.0 mm stroke", is: Pattern),
+    (name: "d-series crankshaft, 94.0 mm stroke", is: Pattern),
+    (name: "d-series engine", is: Pattern),
+    (name: "d-series exhaust ports", is: Pattern),
+    (name: "d-series flywheel", is: Pattern),
+    (name: "d-series head", is: Pattern),
+    (name: "d-series head gasket", is: Pattern),
+    (name: "d-series intake manifold", is: Pattern),
+    (name: "d-series pistons, 87.5 mm bore", is: Pattern),
+    (name: "d-series throttle body", is: Pattern),
+    (name: "d-series valve springs", is: Pattern),
+]
