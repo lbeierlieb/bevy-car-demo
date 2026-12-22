@@ -53,6 +53,8 @@ pub struct Panel<'a> {
     pub back: Option<&'a str>,
     /// Whether there's anything to choose (else the prompt line doesn't offer it).
     pub choose: bool,
+    /// See `Panel::notice`.
+    pub notice: Vec<String>,
 }
 
 impl<'a> Panel<'a> {
@@ -65,6 +67,7 @@ impl<'a> Panel<'a> {
             width: 440.0,
             back: Some("Back"),
             choose: true,
+            notice: Vec::new(),
         }
     }
 
@@ -85,6 +88,12 @@ impl<'a> Panel<'a> {
 
     pub fn back(mut self, back: Option<&'a str>) -> Self {
         self.back = back;
+        self
+    }
+
+    /// What's said in red under its title, over whatever its list is scrolled to.
+    pub fn notice(mut self, notice: Vec<String>) -> Self {
+        self.notice = notice;
         self
     }
 
@@ -121,9 +130,14 @@ impl<'a> Panel<'a> {
                                 .color(TEXT),
                         );
                         ui.add_space(6.0);
+                        let top = ui.cursor().top();
+                        for line in &self.notice {
+                            warning(ui, line);
+                        }
+                        let noticed = ui.cursor().top() - top;
                         let prompt_height = 26.0;
                         let inner = egui::ScrollArea::vertical()
-                            .max_height(most_height - 32.0 - TITLE - 16.0 - prompt_height)
+                            .max_height(most_height - 32.0 - TITLE - 16.0 - prompt_height - noticed)
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 nav::follow_focus(ui);

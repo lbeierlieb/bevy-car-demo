@@ -1069,22 +1069,30 @@ fn refit(
     }
 }
 
-/// What wasn't done because it would be in the way of something, and what already is.
+/// What already is in the way of something.
 fn misfits(ui: &mut bevy_egui::egui::Ui, fit: &Fit) {
-    for (hits, what) in [
-        (&fit.refused, "That doesn't fit, so it wasn't done:"),
-        (
-            &fit.hits,
-            "These don't fit each other as they are. Nothing that makes it worse is fitted:",
-        ),
-    ] {
-        if !hits.is_empty() {
-            kit::note(ui, what);
-            for hit in hits {
-                kit::warning(ui, &format!("{}.", hit.says));
-            }
-        }
+    if fit.hits.is_empty() {
+        return;
     }
+    let what = "These don't fit each other as they are. Nothing that makes it worse is fitted:";
+    kit::note(ui, what);
+    for hit in &fit.hits {
+        kit::warning(ui, &format!("{}.", hit.says));
+    }
+}
+
+/// Why the last thing asked wasn't done: what it would have been in the way of, the worst few, or
+/// what the server said.
+fn why_not(fit: &Fit, refused: Option<&str>) -> Vec<String> {
+    const MOST: usize = 3;
+    if fit.refused.is_empty() {
+        return refused.map(str::to_owned).into_iter().collect();
+    }
+    let more = fit.refused.len().saturating_sub(MOST);
+    (std::iter::once("That doesn't fit, so it wasn't done:".to_string()))
+        .chain((fit.refused.iter().take(MOST)).map(|hit| format!("{}.", hit.says)))
+        .chain((more > 0).then(|| format!("And {more} more.")))
+        .collect()
 }
 
 /// The fitting window, on the right; the wallet, the trunk and parts; and leaving.
@@ -1125,11 +1133,9 @@ fn window(
     Panel::new("fitting", shop.kind.title())
         .place(Place::Right)
         .width(470.0)
+        .notice(why_not(&fit, refused.as_deref()))
         .back(Some(if bay.fitter.deeper() { "Back" } else { "Leave" }))
         .show(ctx, |ui| {
-            if let Some(why) = refused.as_ref().filter(|_| fit.refused.is_empty()) {
-                kit::warning(ui, why);
-            }
             misfits(ui, &fit);
             let bench = fit::Bench {
                 catalogue: &catalogue.0,

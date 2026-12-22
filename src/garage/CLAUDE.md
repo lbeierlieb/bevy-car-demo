@@ -170,7 +170,8 @@ out).
     dialog fits it with the disc and pads for it (`fit::brake_set`), as another size of disc goes
     on with its caliper only.
   - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
-    named at the top of the window and drawn in red on the car on the lift, whose lids come off
+    named at the top of the window (what was just refused over the list, `Panel::notice`, however far
+    down that's scrolled) and drawn in red on the car on the lift, whose lids come off
     meanwhile (`bay::show_misfits`, `geometry::view`): what the server just refused for it (until
     the next thing asked), and what doesn't fit already. The game can't say so before asking: it
     has no geometry.
