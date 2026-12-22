@@ -190,8 +190,8 @@ pub struct Shop {
     /// so.
     pub heading: f32,
     /// What it sells (its assortment): ids of the catalogue's part definitions and
-    /// assemblies (a showroom's: trims), each exact or, ending in `*`, every id starting
-    /// with what's before it.
+    /// assemblies (a showroom's: trims), a `*` in one standing for anything (`tire.*`,
+    /// `*-series.head.*`).
     pub sells: Vec<String>,
 }
 
@@ -203,12 +203,20 @@ impl Shop {
 
     /// Whether it sells what has the id `id`.
     pub fn sells(&self, id: &str) -> bool {
-        self.sells
-            .iter()
-            .any(|pattern| match pattern.strip_suffix('*') {
-                Some(start) => id.starts_with(start),
-                None => id == pattern,
-            })
+        // What's between the stars, one after another.
+        let fits = |pattern: &String| {
+            let mut pieces = pattern.split('*');
+            let (Some(first), last) = (pieces.next(), pieces.next_back()) else {
+                return false;
+            };
+            let Some(last) = last else { return id == first };
+            let inside = (id.strip_prefix(first)).and_then(|rest| rest.strip_suffix(last));
+            (inside.and_then(|inside| {
+                pieces.try_fold(inside, |rest, piece| Some(rest.split_once(piece)?.1))
+            }))
+            .is_some()
+        };
+        self.sells.iter().any(fits)
     }
 }
 
@@ -1012,6 +1020,18 @@ mod tests {
         let shops = parse("tire 1 2 0 Rubber\n  sells rim.* tire.street\nsells tire.race").unwrap();
         assert!(shops[0].sells("rim.steel") && shops[0].sells("tire.race"));
         assert!(!shops[0].sells("tire.sport"));
+        let shops = parse("engine 1 2 0 Pistons\n  sells *-series.head.* k*.b*1").unwrap();
+        for id in ["b-series.head.b16", "kab.b.1"] {
+            assert!(shops[0].sells(id), "{id}");
+        }
+        for id in [
+            "b-series.head-gasket.stock",
+            "b-series.pistons.b16",
+            "k.b",
+            "k.1",
+        ] {
+            assert!(!shops[0].sells(id), "{id}");
+        }
         assert!(parse("sells rim.*").is_err());
     }
 
