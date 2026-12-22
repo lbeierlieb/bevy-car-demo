@@ -430,6 +430,27 @@ pub(super) fn ware_screen(
             }
         }
     }
+    // And the springs that go on a damper that doesn't take those there.
+    if let Does::Damper(_) = part.def(catalogue).does {
+        let setup = &bench.car.setup;
+        let known = (fitter.springs.as_ref())
+            .filter(|(of, car, _)| *of == works && *car == setup.car)
+            .is_some();
+        if !known {
+            let set = spring_set(setup, &place.slots, &part, &|at, one| {
+                spring_offers(bench, at, one)
+            });
+            fitter.springs = Some((works.clone(), setup.car.clone(), set));
+        }
+        if let Some((_, _, Some((springs, names)))) = &fitter.springs {
+            let mut all: Vec<Work> = works.iter().chain(springs).cloned().collect();
+            in_order(&mut all);
+            price_row(ui, bench, &all);
+            if kit::button_with(ui, "Fit it with", names).clicked() {
+                *asks = Some(all);
+            }
+        }
+    }
     price_row(ui, bench, &works);
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
         *asks = Some(works);

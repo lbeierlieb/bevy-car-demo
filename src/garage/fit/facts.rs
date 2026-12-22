@@ -79,6 +79,112 @@ pub(super) fn spring_rows(
     }
 }
 
+/// The works that put springs on with the damper `damper` in `slots` of `car` where it doesn't take
+/// those there (a coilover's body and a car's own springs), and what they are, for people. Of the
+/// springs `offered` for a place (whether it's the only one), those the car stands nearest to its
+/// height now on.
+pub(super) fn spring_set(
+    setup: &crate::car::CarSetup,
+    slots: &[Path],
+    damper: &Item,
+    offered: &dyn Fn(u8, bool) -> Vec<(Supply, Item)>,
+) -> SpringSet {
+    let (catalogue, car) = (&setup.build.catalogue, &setup.car);
+    let Does::Damper(made) = damper.def(catalogue).does else {
+        return None;
+    };
+    let goes = |spring: &Item| match &spring.def(catalogue).does {
+        Does::Spring {
+            made: spring,
+            coilover,
+        } => made.misfit(spring, *coilover).is_none(),
+        _ => false,
+    };
+    let springs: Vec<u8> = (car.def(catalogue).slots.iter().zip(0..))
+        .filter(|(slot, _)| slot.kind == Kind::Spring)
+        .map(|(_, at)| at)
+        .collect();
+    let (mut works, mut names) = (Vec::new(), Vec::new());
+    for axle in 0..2 {
+        // The dampers' places of it, and the springs' beside them.
+        let here: Vec<(&Path, u8)> = (slots.iter())
+            .filter_map(|path| Some((path, crate::items::corner_of(catalogue, car, path)?)))
+            .filter(|(_, corner)| corner / 2 == axle)
+            .map(|(path, corner)| (path, springs[corner]))
+            .collect();
+        let there = |at: u8| car.slots[usize::from(at)].as_ref();
+        if here.iter().all(|&(_, at)| there(at).is_some_and(goes)) {
+            continue;
+        }
+        let off = |spring: &Item| {
+            let mut car = car.clone();
+            for &(path, at) in &here {
+                let (&last, holder) = path.split_last()?;
+                let holder = crate::fitting::item_mut(&mut car, holder)?;
+                holder.slots[usize::from(last)] = Some(damper.clone());
+                car.slots[usize::from(at)] = Some(spring.clone());
+            }
+            let then = crate::car::CarSetup::looked_at(catalogue, &car, &[])?;
+            let front = axle == 0;
+            Some((then.axle(front).stands - setup.axle(front).stands).abs())
+        };
+        let (supply, spring, _) = (offered(here[0].1, here.len() == 1).into_iter())
+            .filter(|(_, spring)| goes(spring))
+            .filter_map(|(supply, spring)| {
+                let off = off(&spring)?;
+                Some((supply, spring, off))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))?;
+        names.push(match supply.is_new() {
+            true => format!("new {}", name(catalogue, &spring)),
+            false => format!("the {} brought", worn_name(catalogue, &spring)),
+        });
+        works.push(Work::Fit {
+            slots: here.iter().map(|&(_, at)| vec![at]).collect(),
+            supply,
+            keep: Vec::new(),
+        });
+    }
+    names.dedup();
+    (!works.is_empty()).then(|| (works, names.join(" and ")))
+}
+
+/// The springs for the car's slot `at`: those sold here, in every size, and for a single one
+/// (`one`) those brought.
+pub(super) fn spring_offers(bench: &Bench, at: u8, one: bool) -> Vec<(Supply, Item)> {
+    let catalogue = bench.catalogue;
+    let new = (bench.wares_for(&[at]).into_iter()).flat_map(|ware| match ware {
+        Supply::Part { def, paint, .. } => sizes(bench, &vec![at], usize::from(def))
+            .into_iter()
+            .map(|variant| Supply::Part {
+                def,
+                variant: variant as u16,
+                paint,
+            })
+            .collect(),
+        _ => Vec::new(),
+    });
+    let trunk = (0..bench.car.setup.cargo.len()).map(|i| Supply::Trunk(i as u16));
+    let held = (0..bench.held.len()).map(|i| Supply::Held(i as u16));
+    let slot = &bench.worn.def(catalogue).slots[usize::from(at)];
+    (new.chain(trunk.chain(held).filter(|_| one)))
+        .filter_map(|supply| Some((supply.clone(), bench.part(&supply)?)))
+        .filter(|(_, spring)| slot.takes(spring.def(catalogue)))
+        .collect()
+}
+
+/// Of `works` that take parts brought, those from the end of their lists first, so that the others
+/// stay where they are.
+pub(super) fn in_order(works: &mut [Work]) {
+    works.sort_by_key(|work| match work {
+        Work::Fit {
+            supply: Supply::Trunk(i) | Supply::Held(i),
+            ..
+        } => std::cmp::Reverse(Some(*i)),
+        _ => std::cmp::Reverse(None),
+    });
+}
+
 /// A hub's figures.
 pub(super) fn hub_rows(
     ui: &mut egui::Ui,

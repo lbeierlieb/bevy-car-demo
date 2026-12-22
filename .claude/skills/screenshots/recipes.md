@@ -162,6 +162,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   many presses down), then `Enter` and 50 frames for the camera to get there. `TRIM=5,1
   PLACE="-1566,-1329,150"`: the prop shaft 34 presses, the silencer 37 (36 in the Vireo; the exhaust's line), the
   front right spring 18; `TRIM=0,0`: the engine 31, the front bar 26.
+- A coilover with its springs: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200;Enter@210`, 58
+  `ArrowDown`s 3 frames apart from 216 (the front coilover strut in the parts list), `Enter`, three
+  `ArrowRight`s 8 frames apart (both at the front).
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200;Enter@210"`, 235 frames: what it
   sells for the car's engine (the crankshaft, the pistons, the heads…). The engine itself is in
   the tree (below).

@@ -198,6 +198,10 @@ out).
   - **Brakes** (car workshops): a slot's screen says what the whole brake there holds; a caliper's
     dialog fits it with the disc and pads for it (`fit::brake_set`), as another size of disc goes
     on with its caliper only.
+  - **Dampers** go on with springs for them in one go where those there don't (a coilover, and back;
+    `facts::spring_set`): of the shop's, or brought for a single corner, the ones the car stands
+    nearest to its height now on. Each corner's and each spring's set-up is built for that, so it's
+    worked out once for what's asked (`Fitter::springs`), not every frame.
   - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
     named at the top of the window (what was just refused over the list, `Panel::notice`, however far
     down that's scrolled) and drawn in red on the car on the lift, whose lids come off

@@ -882,8 +882,6 @@ On real hardware, by ear, by eye:
   pulls the wheel up instead of coming loose ("Cars").
 - A new engine changes the ride height, as it should, and nothing says so before the swap: the
   engine shop's dialogs could ("Springs and dampers" in `src/catalogue/CLAUDE.md`).
-- Coilovers are fitted with the old spring out first (a coilover takes coilover springs alone): the
-  shop could offer the set, as for a brake.
 - How the bodies stand: on their springs every factory car sits up to 6 mm under its design height
   (the linkage's coarse angles near it, "Cars").
 - The Pipit 1.6 R4's front shafts: floored on grass without traction control, its shift

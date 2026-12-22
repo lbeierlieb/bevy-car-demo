@@ -55,6 +55,9 @@ use slot::*;
 use tree::*;
 use wheels::*;
 
+/// The works that put springs on, and what those are, for people.
+type SpringSet = Option<(Vec<Work>, String)>;
+
 /// The window's screens, in a stack (the first the car's slots).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
@@ -114,6 +117,8 @@ pub struct Fitter {
     dest: Option<Dest>,
     /// Where on the car what the screen is about is (its slot), for looking at it.
     pub at: Option<Path>,
+    /// The springs that go on with a damper (`spring_set`), for these works on this car.
+    springs: Option<(Vec<Work>, Item, SpringSet)>,
     /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
     open: std::collections::HashMap<Path, bool>,
 }
@@ -143,6 +148,7 @@ impl Default for Fitter {
             only_now: false,
             dest: None,
             at: None,
+            springs: None,
             open: std::collections::HashMap::new(),
         }
     }
@@ -900,6 +906,71 @@ mod tests {
         // Two mounts, two turbos: what's held first (a list of its own), then the trunk's
         // later one, so the places of the others don't move.
         assert_eq!(supplies, [Supply::Held(0), Supply::Trunk(4)]);
+    }
+
+    /// A coilover goes on with a spring for it in one go, and the car's own damper with its own
+    /// spring again: of those there are, one the car stands about as high on; none where the
+    /// springs there do.
+    #[test]
+    fn dampers_go_on_with_springs_for_them() {
+        use crate::car::CarSetup;
+        use crate::fitting::{Bench, Work};
+        let catalogue = crate::catalogue::builtin();
+        let shop = crate::swaps::shop_of_everything(ShopKind::named("car"));
+        let mut setup = CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
+        let height = setup.front.stands;
+        let new = |id: &str, variant: usize| {
+            let def = crate::items::by_id(&catalogue, id).unwrap();
+            let supply = Supply::Part {
+                def: def as u16,
+                variant: variant as u16,
+                paint: 0,
+            };
+            let mut item = Item::new(&catalogue, def, 0);
+            item.variant = variant;
+            (supply, item)
+        };
+        let coils = crate::items::by_id(&catalogue, "coilover-spring.linear").unwrap();
+        let offered = |_: u8, one: bool| {
+            assert!(!one);
+            let sizes = 0..catalogue.defs[coils].variant_count();
+            let own = ["harlow.spring.front", "harlow.spring.front-sport"];
+            (sizes.map(|size| new("coilover-spring.linear", size)))
+                .chain(own.map(|id| new(id, 0)))
+                .collect()
+        };
+        for (damper, spring) in [
+            ("harlow.damper.front-coilover", "coilover-spring.linear"),
+            ("harlow.damper.front-sport", "harlow.spring.front"),
+        ] {
+            let slots = &setup.car.def(&catalogue).slots;
+            let front: Vec<Path> = (0..slots.len() as u8)
+                .filter(|&at| slots[usize::from(at)].kind == Kind::Damper)
+                .take(2)
+                .map(|at| vec![at])
+                .collect();
+            let (supply, damper) = new(damper, 0);
+            let (springs, _) = spring_set(&setup, &front, &damper, &offered).expect("springs");
+            let mut works = vec![Work::Fit {
+                slots: front.clone(),
+                supply,
+                keep: Vec::new(),
+            }];
+            works.extend(springs);
+            let spec = crate::spec::CarSpec::of(&setup);
+            let mut bench = Bench::new(&catalogue, &shop, &spec, &[]);
+            for work in &works {
+                bench.work(work).unwrap();
+            }
+            let done = bench.finish().unwrap();
+            setup = CarSetup::looked_at(&catalogue, &done.spec.car, &[]).unwrap();
+            let on = setup.car.find(&catalogue, Kind::Spring).unwrap();
+            assert!(on.def(&catalogue).id.starts_with(spring));
+            let off = setup.front.stands - height;
+            assert!(off.abs() < 0.02, "{spring}: {off}");
+            // The springs there now do.
+            assert_eq!(spring_set(&setup, &front, &damper, &offered), None);
+        }
     }
 
     /// The tree at first shows the car's slots and, opened, the parts the engine hangs on
