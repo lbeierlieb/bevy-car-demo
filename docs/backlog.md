@@ -552,8 +552,13 @@ Engines and parts:
 - The drive's shapes ("The drive" in `src/geometry/CLAUDE.md`) are Claude's guesses: the gearboxes'
   cases (most of a kind alike), axle drives, joints, and where the mounts' bolts are (where the factory
   gearbox comes to). Not modelled: how steep a joint may stand, a bearing halfway along a long prop
-  shaft, a shaft's intermediate one, the engine rocking its shafts, the exhaust in the prop shaft's
-  way (step 5.6), clutches inside their bellhousing but for the diameter.
+  shaft, a shaft's intermediate one, the engine rocking its shafts, clutches inside their bellhousing but for the diameter.
+- The factory exhausts' layouts are Claude's guesses (one line or two, where they run, the crossovers, the
+  silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The
+  Skerry's tip comes out under its wing: its model has no opening for one.
+- Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
+  their hangers, wear; the volume (`Line::volume`) is worked out and used by nothing. An engine out of a car's own set
+  runs open at the front pipe until fabrication makes one ("Exhausts" in `src/catalogue/CLAUDE.md`).
 - A clutch and a flywheel weigh nothing of their own in a whole car (the engine's mass has them), and a
   flywheel's inertia is with its crankshaft's.
 - A part that didn't fit the car already goes back where it was only until the player leaves the game:

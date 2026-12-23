@@ -161,8 +161,10 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   dialog, which says and shows what it would hit), 80 frames more.
 - A part looked at closer, how a tube runs: the tree's row (the ignored `rows_of_the_tree` says how
   many presses down), then `Enter` and 50 frames for the camera to get there. `TRIM=5,1
-  PLACE="-1566,-1329,150"`: the prop shaft 34 presses, the silencer 37 (36 in the Vireo; the exhaust's line), the
+  PLACE="-1566,-1329,150"`: the prop shaft 34 presses, the silencer 37 (36 in the Vireo; a place taken empty shows the rest of the line), the
   front right spring 18; `TRIM=0,0`: the engine 31, the front bar 26.
+- An exhaust's tips from behind: `PARKED=1 WEATHER=clear TRIM=5,1 CARCAM="-1.0,0.3,-5.5"`, 90 frames. A gap:
+  `UNSLOT="Catalyst"` on the lift, 34 presses to the front pipe.
 - A coilover with its springs: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200;Enter@210`, 58
   `ArrowDown`s 3 frames apart from 216 (the front coilover strut in the parts list), `Enter`, three
   `ArrowRight`s 8 frames apart (both at the front).

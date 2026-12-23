@@ -37,10 +37,7 @@ with options:
      (built: the tires; "The catalogue's files" in `src/catalogue/CLAUDE.md`).
    - Then the other factory parts, a kind at a time, the engines last, whose parts became
      absolute values with the resolved engine the same to the bit (built: everything is in
-     files). Left relative, so that a car with a swapped engine drives as it did: the exhaust
-     after the manifold, whose parts say how much of the engine's own exhaust they flow
-     (step 5.6 gives them sizes of their own), and the diverter valve, as big as its turbo's
-     port.
+     files). Left relative: the diverter valve, as big as its turbo's port.
 3. **The catalogue viewer** (built: `src/viewer/CLAUDE.md`): browsing, the game's own
    pictures, and what fits where as the shops have it.
 4. **Geometry and fit** (built: `src/geometry/CLAUDE.md`): connection points, collision
@@ -64,7 +61,10 @@ with options:
    5. shops as data, with the generic blocks (built: "Kinds of shop" and "The shops" in
       `src/garage/CLAUDE.md`; the shops do what they did, and every factory car drives as before to
       the bit);
-   6. exhaust, its missing parts and the fabrication shop;
+   6. exhaust, its missing parts and the fabrication shop (built, the first half: the exhaust as
+      pipes that meet or don't, and gaps along it: "Exhausts" in `src/catalogue/CLAUDE.md`, "The
+      exhaust" in `src/geometry/CLAUDE.md`; every factory car drives as before to the bit. To do:
+      the bake with the header's diameter and open ports, and the fabrication with its shop);
    7. cooling and the fuel system;
    8. intake and its missing parts;
    9. ECUs, pressure sensors, boost control and flashing;
@@ -355,7 +355,6 @@ are. A test that would need a looser bound or another scenario is a question for
   - Bakes for players go through one queue with a limit for the whole server, one waiting
     bake per player and a daily limit (user's decision). A bake that's no longer wanted
     is cancelled, and finished maps are kept on disk, within a size limit.
-  - The geometric fit replaces the bay's `header_room`.
   - Other players get a reduced form of a shape.
   - The shape is a bounded field of the item: a fixed most points, ranges the server
     checks, its own text form in the saves. The game only asks for a shape; the server
