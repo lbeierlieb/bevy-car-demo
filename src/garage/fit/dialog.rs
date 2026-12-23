@@ -99,10 +99,12 @@ pub(super) fn ware_screen(
                 | Does::Differential(_)
                 | Does::Centre { .. }
                 | Does::DriveShafts(_)
+                | Does::FuelTank(_)
+                | Does::FuelPump(_)
                 | Does::PropShaft(_)
                 | Does::Exhaust(_)
                 | Does::EnginePart {
-                    slot: crate::catalogue::FLYWHEEL,
+                    slot: crate::catalogue::FLYWHEEL | crate::catalogue::INJECTORS,
                     ..
                 } => facts_of(ui, bench, d, 0),
                 Does::Fans(_)

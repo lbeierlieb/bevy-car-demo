@@ -451,7 +451,7 @@ pub fn lambda_sensor(car: &Car) -> String {
     format!("{sensor}, trim {:+.0} %", actuators.trim * 100.0)
 }
 
-/// The injectors page: what's fitted, what the ECU thinks is, the pulse and duty now;
+/// The injectors page: what the pump gives of its most, what's fitted, what the ECU thinks is, the pulse and duty now;
 /// on a programmable ECU, telling it the injectors' flow and dead time (what's on their
 /// box).
 pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
@@ -460,6 +460,19 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
     let def = car.setup.engine.parts.ecu_def().clone();
     let (rpm, actuators) = (car.drivetrain.rpm, car.drivetrain.engine.actuators);
     let build = &mut car.setup.engine.build;
+    let fed = car.drivetrain.engine.fed(build, rpm);
+    if let Some(feed) = fed {
+        kit::section(ui, "Fuel pump");
+        let reading = feed.label();
+        if feed.share < 1.0 {
+            kit::warning(
+                ui,
+                &format!("{reading}: it can't keep up, the engine runs lean"),
+            );
+        } else {
+            kit::info(ui, "Now", &reading);
+        }
+    }
     kit::section(ui, "Injectors");
     let fitted = build.hardware.injectors;
     match fitted {

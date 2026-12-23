@@ -56,7 +56,7 @@ switching).
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries' length and bore, collector and how it is made, whether there is a turbo, the head's `Ports`,
-  the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors,
+  the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors, the fuel pump,
   the lambda and knock sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
   valvetrain's friction, everything on the turbo's side.
 - **Re-bake rule**: any edit to `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`
@@ -122,6 +122,13 @@ switching).
     runs rich or lean. With the two the same, the cylinders get exactly `Actuators::fuel`,
     to the bit: factory engines' numbers don't depend on their injectors. Factory sets
     have room to spare (`factory_engines_have_injectors_to_spare`).
+  - **Fuel pump** (`EngineHardware::fuel_pump`, `fuel::Pump`, `Engine::fed`): it delivers less the
+    more pressure it works against, the rail's and the boost over it. Asked for more, the rail's
+    pressure falls until what goes through the injectors is what comes, and the engine runs lean,
+    with the knock and heat that brings; the ECU doesn't know. Within its limit the share is exactly
+    1. On a test bench there is none, and fuel is never short. A carburettor's float bowl asks for
+    hardly any pressure. Worked out from the state, no state of its own; the ECU logs, the dyno's
+    screen and its injectors page show it. Not modelled: volts, the pump's wear or heat, a sensor.
   - Transient fuelling (`Ecu::manifold_ahead`, every injected ECU): the ECU runs its own
     model of the intake (`Ecu::intake`) and fuels and fires for the manifold as the step
     will leave it. The model's pressures run free, never set from the sensor, so a settled

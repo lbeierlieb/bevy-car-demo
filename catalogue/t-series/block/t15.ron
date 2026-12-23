@@ -32,7 +32,7 @@ Block(
             intake_manifold: "t-series.intake-manifold.t15",
             throttle_body: "t-series.throttle-body.t15",
             air_filter: "t-series.air-filter.t15",
-            injectors: "injectors.260-cc-min",
+            injectors: "t-series.injectors.260-cc-min",
             // The exhaust side.
             exhaust_manifold: "t-series.exhaust-manifold.cast-3-into-1",
             lambda_sensor: "lambda-sensor.narrowband",

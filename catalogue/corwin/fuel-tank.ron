@@ -1,0 +1,16 @@
+// Steel, in the tail behind the axle.
+FuelTank(
+    maker: "cars-muscle",
+    name: "Corwin fuel tank",
+    packed: (0.91, 0.4, 0.2),
+    mass: 13.0,
+    interfaces: ["corwin.fuel-tank"],
+    data: (
+        litres: 61.0,
+        at: 3.15, // m behind the front axle: its fuel's weight
+        height: 0.45, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (-0.25, 0.19, 1.85), // m: right, up, back from the middle between the axles
+        size: (0.5, 0.18, 0.68), // m across, high, along
+    ),
+)

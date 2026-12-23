@@ -1,0 +1,16 @@
+// In the tub's back, behind the seat.
+FuelTank(
+    maker: "cars-formula",
+    name: "Skerry fuel tank",
+    packed: (0.44, 0.37, 0.29),
+    mass: 6.0,
+    interfaces: ["skerry.fuel-tank"],
+    data: (
+        litres: 40.0,
+        at: 1.62, // m behind the front axle: its fuel's weight
+        height: 0.25, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (0.0, 0.295, 0.07), // m: right, up, back from the middle between the axles
+        size: (0.423, 0.35, 0.27), // m across, high, along
+    ),
+)

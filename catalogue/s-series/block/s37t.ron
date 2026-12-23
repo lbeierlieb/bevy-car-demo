@@ -33,7 +33,7 @@ Block(
             intake_manifold: "s-series.intake-manifold.s37t",
             throttle_body: "s-series.throttle-body.s37t",
             air_filter: "s-series.air-filter.s37t",
-            injectors: "injectors.750-cc-min",
+            injectors: "s-series.injectors.750-cc-min",
             // The exhaust side.
             exhaust_manifold: "s-series.exhaust-manifold.cast-turbo",
             turbo: "turbo.53-mm",

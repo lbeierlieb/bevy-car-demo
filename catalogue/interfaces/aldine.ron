@@ -20,6 +20,7 @@
     (name: "aldine.front-bumper", is: Pattern),
     (name: "aldine.front-lip", is: Pattern),
     (name: "aldine.front-subframe", is: Pattern),
+    (name: "aldine.fuel-tank", is: Pattern),
     (name: "aldine.hatch", is: Pattern),
     (name: "aldine.hub.front", is: Pattern),
     (name: "aldine.hub.rear", is: Pattern),

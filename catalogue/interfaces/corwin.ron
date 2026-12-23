@@ -23,6 +23,7 @@
     (name: "corwin.front-bumper", is: Pattern),
     (name: "corwin.front-lip", is: Pattern),
     (name: "corwin.front-subframe", is: Pattern),
+    (name: "corwin.fuel-tank", is: Pattern),
     (name: "corwin.hatch", is: Pattern),
     (name: "corwin.hub.front", is: Pattern),
     (name: "corwin.hub.rear", is: Pattern),

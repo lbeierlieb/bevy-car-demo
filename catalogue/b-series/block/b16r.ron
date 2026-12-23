@@ -34,7 +34,7 @@ Block(
             intake_manifold: "b-series.intake-manifold.b16r",
             throttle_body: "b-series.throttle-body.b16r",
             air_filter: "b-series.air-filter.b16r",
-            injectors: "injectors.260-cc-min",
+            injectors: "b-series.injectors.260-cc-min",
             // The exhaust side.
             exhaust_manifold: "b-series.exhaust-manifold.cast-4-2-1",
             lambda_sensor: "lambda-sensor.narrowband",

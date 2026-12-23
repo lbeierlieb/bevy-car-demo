@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -73,7 +73,7 @@ part	5	Cam phasers	b-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	b-series.intake-manifold.b16	-	0
 part	6	Throttle body	b-series.throttle-body.b16	-	0
 part	7	Air filter	b-series.air-filter.b16	-	0
-part	6	Injectors	injectors.140-cc-min	-	0
+part	6	Injectors	b-series.injectors.140-cc-min	-	0
 part	5	Exhaust manifold	b-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
@@ -101,6 +101,8 @@ part	1	Front top mounts	vireo.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.white-twin.200-7000-6300	-	0
 part	1	Brake master cylinder	vireo.brake.master-cylinder	-	0
 part	1	Brake booster	vireo.brake.booster	-	0
+part	1	Fuel tank	vireo.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.40-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

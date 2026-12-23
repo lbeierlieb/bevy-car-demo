@@ -1,0 +1,16 @@
+// Under the floor.
+FuelTank(
+    maker: "cars-everyday",
+    name: "Vireo fuel tank",
+    packed: (0.65, 0.42, 0.2),
+    mass: 8.8,
+    interfaces: ["vireo.fuel-tank"],
+    data: (
+        litres: 45.0,
+        at: 2.15, // m behind the front axle: its fuel's weight
+        height: 0.3, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (-0.2, 0.18, 0.865), // m: right, up, back from the middle between the axles
+        size: (0.625, 0.18, 0.4), // m across, high, along
+    ),
+)

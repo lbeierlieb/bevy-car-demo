@@ -15,6 +15,7 @@
     (name: "b-series flywheel", is: Pattern),
     (name: "b-series head", is: Pattern),
     (name: "b-series head gasket", is: Pattern),
+    (name: "b-series injectors", is: Pattern),
     (name: "b-series intake manifold", is: Pattern),
     (name: "b-series pistons, 78.0 mm bore", is: Pattern),
     (name: "b-series pistons, 81.0 mm bore", is: Pattern),

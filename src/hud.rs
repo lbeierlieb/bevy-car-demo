@@ -59,7 +59,7 @@ struct Needles {
 
 impl Needles {
     fn follow(&mut self, entity: Entity, car: &Car, dt: f32) {
-        let fuel = (car.fuel.litres() / car.setup.tank.litres).clamp(0.0, 1.0);
+        let fuel = car.setup.tank.share(car.fuel.litres());
         let coolant = car.drivetrain.engine.thermal.coolant;
         if self.car != Some(entity) {
             *self = Self {

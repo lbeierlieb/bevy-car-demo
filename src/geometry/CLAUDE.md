@@ -141,8 +141,10 @@ takes, as simple solids. What a car is like to drive never depends on it.
     (`engine.rs`): bore, stroke, cylinders, layout, rods, and the family file's `shape`.
     **`mechanicals.rs` draws them by the same functions**: change a shape there, and the drawing
     and the check stay together. A gearbox's is by its kind and its own `case`; a head's is for
-    the first engine with it. The fuel tank's is `mechanicals::tank_box`:
-    left of the middle, clear of a prop shaft where the floor has room for one.
+    the first engine with it.
+  - The fuel tank's is the box its file states (`fuel::Tank::solid`, drawn by it too), in the body's
+    frame: left of the middle, clear of a prop shaft where the floor has room for one. The shell
+    has a point for it, so it's joined with it.
   - A radiator, its fans and an intercooler: `cooling.rs`, of their figures, on the places the
     chassis' file has for them (`CoolingPlaces`), with the radiator support and the crash bar round
     them. They stand in the shell's own room, so they're checked against the shell that holds them

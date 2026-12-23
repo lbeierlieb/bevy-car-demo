@@ -1022,7 +1022,7 @@ fn samples() -> Vec<Sample> {
     data(
         "ToServer.BakeFor",
         Message::Up(ToServer::BakeFor {
-            parts: spec.parts.clone(),
+            parts: Box::new(spec.parts.clone()),
         }),
     );
     let path = vec![0u8, 2];

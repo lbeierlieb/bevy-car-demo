@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	aldine	slate	0
 part	1	Front bumper	aldine.front-bumper	slate	0
@@ -75,7 +75,7 @@ part	5	Cam phasers	k-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	k-series.intake-manifold.k20	-	0
 part	6	Throttle body	k-series.throttle-body.k20	-	0
 part	7	Air filter	k-series.air-filter.k20	-	0
-part	6	Injectors	injectors.240-cc-min	-	0
+part	6	Injectors	k-series.injectors.240-cc-min	-	0
 part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
@@ -103,6 +103,8 @@ part	1	Front top mounts	aldine.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.240-8000-6900	-	0
 part	1	Brake master cylinder	aldine.brake.master-cylinder	-	0
 part	1	Brake booster	aldine.brake.booster	-	0
+part	1	Fuel tank	aldine.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.60-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

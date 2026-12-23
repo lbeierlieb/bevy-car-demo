@@ -23,6 +23,7 @@
     (name: "bothy.front-bumper", is: Pattern),
     (name: "bothy.front-lip", is: Pattern),
     (name: "bothy.front-subframe", is: Pattern),
+    (name: "bothy.fuel-tank", is: Pattern),
     (name: "bothy.hatch", is: Pattern),
     (name: "bothy.hub.front", is: Pattern),
     (name: "bothy.hub.rear", is: Pattern),

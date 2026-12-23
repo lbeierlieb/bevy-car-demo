@@ -1,0 +1,7 @@
+Injectors(
+    maker: "engine-electronics",
+    name: "S-series 750 cc/min injectors",
+    packed: (0.3, 0.15, 0.1),
+    mass: 0.5,
+    data: (family: "s-series", flow: 750.0, dead: 1.1),
+)

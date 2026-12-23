@@ -606,7 +606,12 @@ Engines and parts:
   cranks, rods, turbos, manifolds, intercoolers, radiators, intake and exhaust parts).
 - Injectors: short pulses aren't linear, no wear or clogging; the dyno's injector flow
   only steps on the arrows; knock control is one retard for the engine; fuel pressure
-  as a sensor and regulator part, a bigger fuel pump ("Engine model").
+  as a sensor and regulator part, a bigger fuel pump than the factory's, a baffled or surge tank, a
+  fuel cell ("Engine model").
+- Fuel system: the pumps' flows, the tanks' masses and shapes are guesses (the Shrike's stands over its front axle, but
+  its fuel still weighs lower down); the Corwin has an electric
+  pump and a regulator where a car like it had a mechanical one; what a tank taken off held is gone
+  ("The fuel system" in `src/catalogue/CLAUDE.md`).
 - Carburettors: no choke or cold start, no accelerator pump, no altitude or temperature
   richening; the ECU's idle control and rev limiter stand in for an idle screw and the
   valves' own limit; never meets boost ("Engine model").

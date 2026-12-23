@@ -17,7 +17,7 @@ use crate::physics::drivetrain::Drive;
 use crate::physics::engine::parts::Fitted;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
-use bevy::math::{Vec3, Vec3Swizzles};
+use bevy::math::{Quat, Vec3, Vec3Swizzles};
 use std::f32::consts::FRAC_PI_2;
 
 /// Trim `trim` with `change` made to its tree, as a game sends it and as it's saved: both
@@ -276,6 +276,33 @@ fn a_part_the_engine_needs_stays_off_when_saved() {
     assert_eq!(spec.parts.fitted, Fitted::Lacking);
     let why = crate::items::engine_lacks(&spec.build.catalogue, &spec.car).unwrap();
     assert!(why.contains("radiator"), "{why}");
+}
+
+/// Without its fuel tank, or without the pump in it, a car runs on nothing: the starter turns the
+/// engine, and the shop says why it doesn't start. Lighter by the tank; a new tank isn't empty.
+#[test]
+fn without_a_fuel_tank_or_its_pump_it_doesnt_run() {
+    let catalogue = builtin();
+    for (slot, why) in [
+        ("Fuel tank", "The car has no fuel tank"),
+        ("Fuel pump", "The fuel tank has no pump"),
+    ] {
+        let spec = without("harlow.2-3t", &[slot]);
+        assert_eq!(spec.parts.fitted, Fitted::Lacking);
+        let lacks = crate::items::engine_lacks(&spec.build.catalogue, &spec.car);
+        assert_eq!(lacks.as_deref(), Some(why));
+        let (_, ran) = run(&spec, 0.0, true, 0.3, 3.0);
+        assert!(!ran, "{slot}");
+    }
+    let stock = CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+    let whole = Car::new(stock.clone(), Vec3::Y, Quat::IDENTITY);
+    let bare = without("harlow.2-3t", &["Fuel tank"]).setup_with(stock.engine.build.maps.clone());
+    let lighter = stock.sprung_mass - bare.sprung_mass;
+    assert!((9.0..15.0).contains(&lighter), "{lighter}");
+    let empty = whole.rebuilt(bare);
+    assert_eq!(empty.fuel.litres(), 0.0);
+    let back = empty.rebuilt(stock);
+    assert!((1.0..10.0).contains(&back.fuel.litres()));
 }
 
 /// Trim `trim` with the parts in the slots `slots` of the shell taken off (wherever they

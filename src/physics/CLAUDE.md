@@ -207,7 +207,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   ("Geometry and fit"), it's never cut.
 - **Parts are relative** to the engine they go onto (`engine/parts.rs`); turbos,
   intercoolers and radiators are the same on any engine (what they do is the car's openings'
-  too: "Cooling" in `src/catalogue/CLAUDE.md`), injectors too. **Rods are made for
+  too: "Cooling" in `src/catalogue/CLAUDE.md`). **Rods are made for
   their crank** (user's decision; no rod length parts): `Parts::hardware` sets the rod
   length so the pistons reach the same deck.
 - **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car
@@ -290,7 +290,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`Car::load_fuel`). Springs, tires and brakes are matched to half a tank
   (`corner_mass`). Starved or empty, the engine stops and needs the ignition once fuel
   comes back; a dry tank (`Fuel::dry`) isn't started at all (`Car::start_engine`). The
-  tank's octane mixes by volume (`Fuel::fill`). R keeps the fuel; cars start full.
+  tank's octane mixes by volume (`Fuel::fill`). What the pump gives is the engine's ("Fuel pump" in
+  `src/physics/engine/CLAUDE.md`). R keeps the fuel; cars start full.
 - **The driver** (user's decision): every car carries `car::DRIVER_MASS` at
   `CarSetup::driver_at` (`car::driver_place`), a point load in `Car::load_fuel` like the
   fuel; driven traffic cars too.

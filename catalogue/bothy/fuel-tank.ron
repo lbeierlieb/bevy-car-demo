@@ -1,0 +1,16 @@
+// Under the floor.
+FuelTank(
+    maker: "cars-everyday",
+    name: "Bothy fuel tank",
+    packed: (0.9, 0.4, 0.2),
+    mass: 10.6,
+    interfaces: ["bothy.fuel-tank"],
+    data: (
+        litres: 60.0,
+        at: 2.0, // m behind the front axle: its fuel's weight
+        height: 0.38, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (-0.36, 0.24, 0.713), // m: right, up, back from the middle between the axles
+        size: (0.38, 0.18, 0.877), // m across, high, along
+    ),
+)

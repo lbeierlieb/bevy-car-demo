@@ -34,7 +34,7 @@ Block(
             intake_manifold: "s-series.intake-manifold.s40",
             throttle_body: "s-series.throttle-body.big",
             air_filter: "s-series.air-filter.sport",
-            injectors: "injectors.550-cc-min",
+            injectors: "s-series.injectors.550-cc-min",
             // The exhaust side.
             exhaust_manifold: "s-series.exhaust-manifold.long-tube",
             lambda_sensor: "lambda-sensor.narrowband",

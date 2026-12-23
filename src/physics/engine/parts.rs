@@ -17,6 +17,7 @@ use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
 use crate::physics::cooling::{Cooler, InCar, Radiator};
 use crate::physics::exhaust::Line;
+use crate::physics::fuel::Pump;
 
 /// A kind of part, and the parts there are of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -600,6 +601,9 @@ pub struct Parts {
     /// The radiator, the fans and the intercooler in the air that gets to them in its car (its tree
     /// says it: not on the wire). None: on a test bench, where the block's own figures do.
     pub cooling: Option<InCar>,
+    /// The pump in its car's tank (its tree says it: not on the wire). None: on a test bench, whose
+    /// fuel is never short.
+    pub fuel_pump: Option<Pump>,
     /// Whether the engine is there and can run (not on the wire: a car's tree says it).
     pub fitted: Fitted,
 }
@@ -624,6 +628,7 @@ impl Parts {
             carburettor: Carburettor::FACTORY,
             exhaust: None,
             cooling: None,
+            fuel_pump: None,
             fitted: Fitted::Whole,
         }
     }
@@ -814,6 +819,7 @@ impl Parts {
         let mut factory = Self {
             exhaust: self.exhaust.clone(),
             cooling: self.cooling,
+            fuel_pump: self.fuel_pump,
             ecu: self.ecu,
             carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
@@ -871,6 +877,7 @@ impl Parts {
         if let Some(cooling) = &self.cooling {
             cooling.fit(&mut hardware);
         }
+        hardware.fuel_pump = self.fuel_pump;
         hardware.intake_timing = self.intake_timing;
         hardware.exhaust_timing = self.exhaust_timing;
         // One cam in the block: its gear advances the exhaust lobes with the intake ones.

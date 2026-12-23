@@ -36,7 +36,7 @@ Block(
             intake_manifold: "d-series.intake-manifold.d23t",
             throttle_body: "d-series.throttle-body.d23t",
             air_filter: "d-series.air-filter.d23t",
-            injectors: "injectors.630-cc-min",
+            injectors: "d-series.injectors.630-cc-min",
             // The exhaust side.
             exhaust_manifold: "d-series.exhaust-manifold.cast-turbo",
             turbo: "turbo.53-mm",

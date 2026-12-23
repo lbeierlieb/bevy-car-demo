@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.78, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 769.9, // kg
+    mass: 758.3, // kg
     data: (
         class: "Coupé",
         about: "A modern long-bonnet fastback with two seats in front and two small ones
@@ -95,11 +95,7 @@ Chassis(
             support: (0.84, 0.45, 0.14), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 61.0,
-            at: 2.3, // m behind the front axle
-            height: 0.32, // m above the ground
-        ),
+        tank: "harlow.fuel-tank",
 
         // Along the nose, set back behind the front axle as far as the V8 allows: wide
         // enough for its heads and long-tube headers beside them.
@@ -168,6 +164,7 @@ Chassis(
             RearKnuckles: (mount: "harlow.knuckle.rear"),
             RearSprings: (mount: "harlow.spring.rear"),
             RearDampers: (mount: "harlow.damper.rear"),
+            FuelTank: (mount: "harlow.fuel-tank"),
             MasterCylinder: (mount: "harlow.master-cylinder"), BrakeBooster: (mount: "harlow.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "harlow.brake-ducts.front"),

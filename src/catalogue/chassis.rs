@@ -132,7 +132,10 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         drag_area: data.air.drag_area,
         downforce_area: data.air.downforce_area,
         cooling: data.cooling.clone(),
-        tank: data.tank,
+        tank: (contents.fuel_tanks.iter())
+            .find(|tank| tank.id == data.tank)
+            .ok_or_else(|| lacks(&data.tank))?
+            .data,
         bay: data.bay.clone(),
         // (`geometry::seats`, once there are engines.)
         seats: Vec::new(),

@@ -7,7 +7,7 @@ use crate::physics::engine::Engine;
 const STEP: f32 = 1.0 / 120.0;
 
 /// The car's engine run at `rpm` and `throttle` for `seconds`, the car driving at `speed` (m/s).
-fn run(setup: &CarSetup, rpm: f32, throttle: f32, speed: f32, seconds: f32) -> Engine {
+pub(super) fn run(setup: &CarSetup, rpm: f32, throttle: f32, speed: f32, seconds: f32) -> Engine {
     let mut engine = Engine::default();
     engine.airspeed = speed;
     for _ in 0..(seconds / STEP) as usize {
@@ -52,7 +52,7 @@ fn cooling_of_the_trims() {
 }
 
 /// Trim `trim` with the parts `fitted` (the names of their slots, the part's id, none: taken off).
-fn with(trim: &str, fitted: &[(&str, Option<&str>)]) -> CarSetup {
+pub(super) fn with(trim: &str, fitted: &[(&str, Option<&str>)]) -> CarSetup {
     let catalogue = crate::catalogue::with_every_variant();
     let mut car = crate::catalogue::trim(&catalogue, trim).car.clone();
     for &(slot, id) in fitted {

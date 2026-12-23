@@ -13,6 +13,7 @@
     (name: "t-series flywheel", is: Pattern),
     (name: "t-series head", is: Pattern),
     (name: "t-series head gasket", is: Pattern),
+    (name: "t-series injectors", is: Pattern),
     (name: "t-series intake manifold", is: Pattern),
     (name: "t-series pistons, 80.5 mm bore", is: Pattern),
     (name: "t-series pistons, 87.5 mm bore", is: Pattern),

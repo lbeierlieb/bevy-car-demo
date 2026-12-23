@@ -3014,6 +3014,7 @@ mod tests {
         old.chosen[crate::catalogue::PISTONS] = 0;
         old.exhaust = done.spec.parts.exhaust.clone();
         old.cooling = done.spec.parts.cooling;
+        old.fuel_pump = done.spec.parts.fuel_pump;
         let mut kitted = done.spec.parts.clone();
         (kitted.chosen[INTERCOOLER], kitted.chosen[DIVERTER]) = (NO_INTERCOOLER + 1, 0);
         assert_eq!(kitted.hardware(), old.hardware());

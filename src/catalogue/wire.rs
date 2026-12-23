@@ -34,7 +34,7 @@ use crate::physics::engine::parts::{
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::exhaust::{Boss, End, ExhaustPart, Inside, Pipe, Shell, Stage};
-use crate::physics::fuel::Tank;
+use crate::physics::fuel::{Pump, Tank};
 use crate::physics::shafts::{AxleCase, AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
@@ -84,7 +84,8 @@ fields!(Sizes {
     head,
     sump
 });
-fields!(Tank { litres, at, height });
+fields!(Tank { litres, at, height, slosh, middle, size } check |made| made.fine());
+fields!(Pump { flow, at, most } check |made| made.fine());
 fields!(CoolingPlaces { openings, radiator, leans, support, top, side } check |made| made.fine());
 listed!(CoolerLayout, CoolerLayout::ALL);
 listed!(CoreOf, [CoreOf::Aluminium, CoreOf::CopperBrass]);
@@ -431,6 +432,7 @@ fields!(EngineHardware {
     inertia,
     carburettor,
     injectors,
+    fuel_pump,
     knock_sensor,
     egt_probe,
 });
@@ -608,6 +610,8 @@ tagged!(Kind {
     42 => BrakeValve,
     43 => BrakeDucts,
     45 => Fans,
+    46 => FuelTank,
+    47 => FuelPump,
     44 => Exhaust(stage),
     31 => Gadget(gadget),
     32 => Horn,
@@ -656,6 +660,8 @@ tagged!(Does {
     42 => BrakeDucts(more: non_negative),
     43 => Exhaust(part),
     46 => Fans(fans),
+    47 => FuelTank(tank),
+    48 => FuelPump(pump),
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),

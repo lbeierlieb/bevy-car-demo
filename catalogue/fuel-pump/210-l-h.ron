@@ -1,0 +1,11 @@
+FuelPump(
+    maker: "engine-electronics",
+    name: "210 l/h in-tank fuel pump",
+    packed: (0.25, 0.12, 0.12),
+    mass: 0.9,
+    data: (
+        flow: 210.0, // l/h
+        at: 3.0, // bar: the rail's, over the manifold
+        most: 7.0, // bar, where nothing comes through any more
+    ),
+)

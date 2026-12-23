@@ -1360,7 +1360,8 @@ mod tests {
             let (nose, tail) = (body.z(0.0, &wheels), body.z(body.length, &wheels));
             let mut names = Vec::new();
             for part in placed(&catalogue, car) {
-                if !made_for_the_shell(&catalogue, part.item) {
+                let tank = part.item.def(&catalogue).kind == Kind::FuelTank;
+                if !tank && !made_for_the_shell(&catalogue, part.item) {
                     continue;
                 }
                 for (name, solid) in part.shapes() {

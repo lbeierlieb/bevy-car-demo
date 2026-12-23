@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
@@ -72,7 +72,7 @@ part	5	Cam phasers	n-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	n-series.intake-manifold.n16	-	0
 part	6	Throttle body	n-series.throttle-body.n16	-	0
 part	7	Air filter	n-series.air-filter.n16	-	0
-part	6	Injectors	injectors.190-cc-min	-	0
+part	6	Injectors	n-series.injectors.190-cc-min	-	0
 part	5	Exhaust manifold	n-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
@@ -102,6 +102,8 @@ part	1	Front top mounts	linnet.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.200-8000-7200	-	0
 part	1	Brake master cylinder	linnet.brake.master-cylinder	-	0
 part	1	Brake booster	linnet.brake.booster	-	0
+part	1	Fuel tank	linnet.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.50-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

@@ -17,7 +17,6 @@ use super::{Meets, OneForm, Setting, Sort, unless};
 use crate::body::Body;
 use crate::chassis::{CoolingPlaces, EngineBay, Tunnel};
 use crate::items::{Panel as Piece, Size};
-use crate::physics::fuel::Tank;
 use crate::physics::suspension::Linkage;
 use crate::wheels::WheelRoom;
 
@@ -191,7 +190,8 @@ pub struct Chassis {
     pub steering: Steering,
     pub air: Air,
     pub cooling: CoolingPlaces,
-    pub tank: Tank,
+    /// The tank it left the factory with (its id).
+    pub tank: String,
     pub bay: EngineBay,
     pub drive: Drive,
     /// Where the brakes' booster bolts on, or without a place for one the master cylinder: behind

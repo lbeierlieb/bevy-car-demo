@@ -1,0 +1,16 @@
+// Under the floor.
+FuelTank(
+    maker: "cars-everyday",
+    name: "Tessel fuel tank",
+    packed: (0.75, 0.4, 0.2),
+    mass: 9.5,
+    interfaces: ["tessel.fuel-tank"],
+    data: (
+        litres: 50.0,
+        at: 2.05, // m behind the front axle: its fuel's weight
+        height: 0.3, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (-0.36, 0.19, 0.765), // m: right, up, back from the middle between the axles
+        size: (0.38, 0.18, 0.731), // m across, high, along
+    ),
+)

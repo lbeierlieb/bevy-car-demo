@@ -11,6 +11,7 @@
     (name: "n-series flywheel", is: Pattern),
     (name: "n-series head", is: Pattern),
     (name: "n-series head gasket", is: Pattern),
+    (name: "n-series injectors", is: Pattern),
     (name: "n-series intake manifold", is: Pattern),
     (name: "n-series pistons, 78.0 mm bore", is: Pattern),
     (name: "n-series throttle body", is: Pattern),

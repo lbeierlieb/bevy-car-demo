@@ -235,6 +235,8 @@ kinds! {
     BrakeBooster => boosters,
     BrakeValve => brake_valves,
     BrakeDucts => brake_ducts,
+    FuelTank => fuel_tanks,
+    FuelPump => fuel_pumps,
     Spring => springs,
     Damper => dampers,
     AntiRollBar => bars,
@@ -859,6 +861,20 @@ one_form!(
 #[serde(deny_unknown_fields)]
 pub struct BrakeValve {}
 one_form!(BrakeValve, |_| None);
+
+/// A fuel tank, made for a car's shell (`fuel::Tank`).
+pub type FuelTank = crate::physics::fuel::Tank;
+one_form!(FuelTank, |made| unless(
+    made.fine(),
+    "a fuel tank holds 1 to 500 l in a box of 2 cm to 3 m, and up to all of it sloshes"
+));
+
+/// The pump in the tank (`fuel::Pump`).
+pub type FuelPump = crate::physics::fuel::Pump;
+one_form!(FuelPump, |made| unless(
+    made.fine(),
+    "a fuel pump delivers something at a pressure under the most it can make"
+));
 
 /// Brake ducts, an axle's pair: how much more of the air that driving moves past the discs they blow
 /// on them (a share). Where they run is their file's `geometry`, in the car's frame.

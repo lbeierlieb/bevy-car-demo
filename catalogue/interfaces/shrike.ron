@@ -23,6 +23,7 @@
     (name: "shrike.front-bumper", is: Pattern),
     (name: "shrike.front-lip", is: Pattern),
     (name: "shrike.front-subframe", is: Pattern),
+    (name: "shrike.fuel-tank", is: Pattern),
     (name: "shrike.hatch", is: Pattern),
     (name: "shrike.hub.front", is: Pattern),
     (name: "shrike.hub.rear", is: Pattern),

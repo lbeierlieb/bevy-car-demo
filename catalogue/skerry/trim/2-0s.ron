@@ -29,6 +29,8 @@ Trim(
         RearCalipers: "skerry.brake.rear-vented.caliper",
         RearDiscs: "skerry.brake.rear-vented.disc",
         RearPads: "skerry.brake.rear-vented.pads",
+        FuelTank: "skerry.fuel-tank",
+        FuelPump: "fuel-pump.140-l-h",
         MasterCylinder: "skerry.brake.master-cylinder",
         BrakeValve: "skerry.brake.balance-bar",
         FrontKnuckles: "skerry.knuckle.front",

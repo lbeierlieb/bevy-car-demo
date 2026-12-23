@@ -11,6 +11,7 @@
     (name: "r-series flywheel", is: Pattern),
     (name: "r-series head", is: Pattern),
     (name: "r-series head gasket", is: Pattern),
+    (name: "r-series injectors", is: Pattern),
     (name: "r-series intake manifold", is: Pattern),
     (name: "r-series pistons, 101.6 mm bore", is: Pattern),
     (name: "r-series throttle body", is: Pattern),

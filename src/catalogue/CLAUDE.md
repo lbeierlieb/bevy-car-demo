@@ -146,7 +146,7 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   - **What goes where follows from the figures**: a part goes on its family's mount
     (`items::made_for`), a crankshaft into blocks of its `stroke`, rods onto cranks of theirs,
     pistons into bores of theirs; each such mount is declared in `interfaces/b-series.ron`.
-    Turbos, superchargers, intercoolers, radiators, injectors and sensors go on
+    Turbos, superchargers, intercoolers, radiators and sensors go on
     any engine; exhaust pipes are made for a car with its engine.
   - Versions of a family share a part where every figure is the same; it's called after the
     first with it.
@@ -481,6 +481,16 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
   the manifold, so a trim's freer exhaust leaves its engine the
   factory's.
+- **The fuel system** (`physics/fuel.rs`): a tank is made for its shell (`<car>/fuel-tank.ron`: its
+  litres, its slosh, its box, which is what's drawn and checked), a pump goes in any tank.
+  `items::fuel_parts` reads them. The chassis' file names the tank it left the factory with
+  (`Chassis::tank`: what springs, tires and brakes are matched to); what a car has is
+  `CarSetup::tank`, without litres where there's none, so go by `Tank::share`, not a division.
+  - Without a tank or its pump the engine lacks a part (`items::engine_lacks`), and the shop says so.
+    Taken off, a tank's fuel is gone; a new one comes with a few litres (`Car::rebuilt`).
+  - Every trim's pump has flow to spare as its boost overshoots too
+    (`factory_pumps_have_flow_to_spare`): one that hadn't would change how its car drives. A changed
+    pump, boost or engine wants that test.
 - **Cooling** (`physics/cooling.rs`; what it does in a car is `items::cooling`, resolved into
   `Parts::cooling`): a radiator and an intercooler are cores (width, height, thickness; a pair is
   one part), the radiator with its fans on its back.
@@ -786,8 +796,8 @@ carries it, so the web client needn't bake.
   and `Work::Tune` on it is refused. An ECU firing fewer cylinders than the engine has
   leaves it dead. `Parts::is_factory` ignores the ECU.
 - Programmable ECUs record logs (see "ECU logs"); stock ECUs and carburettors don't.
-- **Injectors** are universal (user's decision: one list of sets for any engine), each
-  factory version with the set nearest its need: held open about 80 % of the time where it
+- **Injectors** are made for a family's rail (`docs/parts.md`, "Fuel system"; the tests' sets go on
+  any), each factory version with the set nearest its need: held open about 80 % of the time where it
   burns the most fuel flat out. A stock ECU always thinks its version's set is fitted; a
   programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
   injectors keeps the tune (the ECU isn't told). See "Engine model".

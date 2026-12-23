@@ -243,6 +243,20 @@ fn brakes(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
         let does = Does::BrakeDucts(product.data.air);
         add(made(catalogue, product, Kind::BrakeDucts, does));
     }
+    for product in &contents.fuel_tanks {
+        let pump = on(slot("Fuel pump", Kind::FuelPump, true), FUEL_PUMP);
+        let def = made(
+            catalogue,
+            product,
+            Kind::FuelTank,
+            Does::FuelTank(product.data),
+        );
+        add(def.slots(vec![pump]));
+    }
+    for product in &contents.fuel_pumps {
+        let does = Does::FuelPump(product.data);
+        add(made(catalogue, product, Kind::FuelPump, does).on(FUEL_PUMP));
+    }
 }
 
 /// The parts at the corners and between them, made for a chassis: springs, dampers,
@@ -553,6 +567,7 @@ fn craft(kind: Kind) -> Craft {
         Kind::Head => Craft::EngineInsides,
         Kind::Manifold | Kind::Turbo | Kind::Exhaust(_) => Craft::Exhaust,
         Kind::Fans => Craft::Cooling,
+        Kind::FuelTank | Kind::FuelPump => Craft::BoltOns,
         Kind::EnginePart(slot) => match slot {
             CRANKSHAFT | CONNECTING_RODS | PISTONS | HEAD_GASKET | PORTING | CAMSHAFTS
             | VALVE_SPRINGS | CAM_PHASERS => Craft::EngineInsides,
@@ -591,6 +606,8 @@ pub(super) fn stocked(slot: SlotDef, part: &str) -> SlotDef {
     }
 }
 
+/// What's in any tank.
+pub const FUEL_PUMP: &str = "fuel pump";
 /// What's bolted to any radiator's back.
 pub const RADIATOR_FANS: &str = "radiator fans";
 
@@ -910,7 +927,8 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
     }
     for product in &contents.intake_manifolds {
         let throttle = mounted(in_engine(THROTTLE_BODY), &product.data.family);
-        add(engine_part(catalogue, product).slots(vec![throttle, in_engine(INJECTORS)]));
+        let injectors = mounted(in_engine(INJECTORS), &product.data.family);
+        add(engine_part(catalogue, product).slots(vec![throttle, injectors]));
     }
     for product in &contents.throttle_bodies {
         let filter = mounted(in_engine(AIR_FILTER), &product.data.family);

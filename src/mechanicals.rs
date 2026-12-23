@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, Holes, METAL, TRIM, Wheels};
 use crate::catalogue::{Catalogue, Shared};
-use crate::chassis::{Chassis, Orientation, Tunnel};
+use crate::chassis::{Chassis, Orientation};
 use crate::cockpit::{DASH_REACH, LAYER};
 use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
 use crate::geometry::exhaust::{self, Headers, under_turbine};
@@ -147,7 +147,9 @@ fn everything(b: &mut Builder, catalogue: &Shared, chassis: &Chassis, car: &Item
     pedal_box(b, catalogue, chassis, car);
     towers(b, catalogue, chassis, car);
     cabin(b, &frame, catalogue, chassis, car);
-    view::draw(b, &tank_box(chassis), DARK);
+    if let Some(tank) = crate::items::fuel_parts(catalogue, car).0 {
+        view::draw(b, &tank.solid(), DARK);
+    }
     for (stage, _, _, part) in exhaust::parts(catalogue, car) {
         exhaust_part(b, stage, part);
     }
@@ -1202,41 +1204,6 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
             b.oriented_box(back, axes, Vec3::new(bench, 0.55, 0.1), CLOTH);
         }
     }
-}
-
-/// The fuel tank, as it's drawn and as anything else has to stay clear of it (in the body's design
-/// frame): as big as its litres, under the floor on the left; a formula car's stands tall in the
-/// middle of the tub's back, behind the seat.
-pub(crate) fn tank_box(chassis: &Chassis) -> Solid {
-    let body = &chassis.body;
-    let litres = chassis.tank.litres / 1000.0;
-    let depth = if body.open_wheels { 0.35 } else { 0.18 };
-    let (length, width) = (
-        0.8 * (litres / depth).sqrt(),
-        1.25 * (litres / depth).sqrt(),
-    );
-    // Left of the middle: over the exhaust, and beside a prop shaft where the floor has room for one,
-    // narrower and longer there.
-    let (length, width, across, middle) = if body.open_wheels {
-        (length, width, 0.0, depth / 2.0 + 0.02)
-    } else if chassis.tunnel != Tunnel::Never {
-        let [from, to] = [0.17, 0.55];
-        (
-            length * width / (to - from),
-            to - from,
-            -(from + to) / 2.0,
-            0.04,
-        )
-    } else {
-        (length, width, -0.4 * width + 0.05, 0.04)
-    };
-    let x = match body.cockpit().filter(|_| body.open_wheels) {
-        // (In the tub's back, whose wall is there.)
-        Some((_, back)) => back - length / 2.0,
-        None => body.front_overhang + chassis.tank.at,
-    };
-    let at = Vec3::new(across, body.floor + middle, body.z(x, &chassis.wheels()));
-    Solid::cuboid(at, Vec3::new(width, depth, length))
 }
 
 #[cfg(test)]

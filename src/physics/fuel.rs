@@ -1,15 +1,15 @@
 //! The fuel tank: what's in it, where it sits, and whether the pump's pickup draws fuel
-//! or air when the fuel sloshes away from it.
+//! or air when the fuel sloshes away from it; and the pump in it, which delivers only so much
+//! against the rail's pressure and the boost over it.
 
 use bevy::prelude::*;
+
+use crate::geometry::Solid;
 
 /// Density of petrol (kg/L).
 pub const DENSITY: f32 = 0.745;
 /// Fuel the pump can't reach even standing level, as a share of the tank.
 const UNUSABLE: f32 = 0.01;
-/// How much of the tank the fuel needs to keep the pickup covered per g of sideways or
-/// lengthwise acceleration (a baffled tank with a small swirl pot).
-const SLOSH: f32 = 0.12;
 /// Over how much of the tank the pickup goes from covered to drawing only air.
 const UNCOVERING: f32 = 0.015;
 /// How quickly the fuel sloshes over to a new acceleration (s).
@@ -20,7 +20,12 @@ const LINES_TIME: f32 = 0.25;
 /// What a car comes with (RON).
 pub const PUMP_OCTANE: f32 = 95.0;
 
-/// Where a chassis has its tank and how big it is.
+/// What the rail holds over the manifold, the injectors' figures' pressure (bar), and what a pressure
+/// regulator before a carburettor's float bowl leaves of the pump's.
+pub const RAIL: f32 = 3.0;
+const FLOAT_BOWL: f32 = 0.3;
+
+/// A fuel tank: made for a chassis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(
     any(test, server),
@@ -33,6 +38,146 @@ pub struct Tank {
     /// Its centre: behind the front axle, and above the ground (m).
     pub at: f32,
     pub height: f32,
+    /// How much of it the fuel needs to keep the pickup covered per g of sideways or lengthwise
+    /// acceleration (its baffles, a swirl pot round the pickup).
+    pub slosh: f32,
+    /// Its shape, a box: its middle (right, up and back from the ground between the axles) and its
+    /// size across, high and along (m).
+    pub middle: [f32; 3],
+    pub size: [f32; 3],
+}
+
+impl Tank {
+    /// No tank: `self`'s place without anything there.
+    pub fn none(&self) -> Self {
+        Self {
+            litres: 0.0,
+            ..*self
+        }
+    }
+
+    pub fn fine(&self) -> bool {
+        (1.0..=500.0).contains(&self.litres)
+            && [self.at, self.height]
+                .iter()
+                .chain(&self.middle)
+                .all(|x| (-10.0..=10.0).contains(x))
+            && (0.0..=1.0).contains(&self.slosh)
+            && self.size.iter().all(|x| (0.02..=3.0).contains(x))
+    }
+
+    /// Its shape, in the body's design frame.
+    pub fn solid(&self) -> Solid {
+        Solid::cuboid(self.middle.into(), self.size.into())
+    }
+
+    /// How full it is with `litres` in it (a share; none: there's no tank).
+    pub fn share(&self, litres: f32) -> f32 {
+        match self.litres > 0.0 {
+            true => (litres / self.litres).clamp(0.0, 1.0),
+            false => 0.0,
+        }
+    }
+}
+
+/// An electric fuel pump, in the tank: what it delivers falls straight with the pressure it works
+/// against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct Pump {
+    /// What it delivers (l/h) at the pressure `at` (bar).
+    pub flow: f32,
+    pub at: f32,
+    /// The pressure nothing comes through at any more (bar).
+    pub most: f32,
+}
+
+/// What the pump gives an engine that wants more or less of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feed {
+    /// What the injectors would let through at the rail's pressure, and the most the pump holds that
+    /// pressure with (l/h).
+    pub wants: f32,
+    pub limit: f32,
+    /// The rail's pressure over the manifold (bar), and the share of what's asked for that comes.
+    pub rail: f32,
+    pub share: f32,
+}
+
+impl Feed {
+    /// What's asked for as a share of the most there is (over 1: too much).
+    pub fn of_limit(&self) -> f32 {
+        match self.limit > 0.0 {
+            true => self.wants / self.limit,
+            false if self.wants > 0.0 => f32::MAX,
+            false => 0.0,
+        }
+    }
+
+    /// "61 of 170 l/h at 3.0 bar".
+    pub fn label(&self) -> String {
+        format!(
+            "{:.0} of {:.0} l/h at {:.1} bar",
+            self.wants, self.limit, self.rail
+        )
+    }
+}
+
+impl Pump {
+    pub fn fine(&self) -> bool {
+        (1.0..=5000.0).contains(&self.flow)
+            && (0.0..=20.0).contains(&self.at)
+            && self.most <= 100.0
+            && self.at + 0.1 <= self.most
+    }
+
+    /// What it delivers at `pressure` (bar; l/h).
+    pub fn delivers(&self, pressure: f32) -> f32 {
+        let open = self.flow / (1.0 - self.at / self.most);
+        (open * (1.0 - pressure / self.most)).max(0.0)
+    }
+
+    /// It feeding injectors that want `wants` (l/h) at the rail's pressure over a manifold at
+    /// `boost` (bar over the air; under it: less than 0). Where it can't hold that pressure, the
+    /// pressure falls until what goes through the injectors (with its root) is what comes.
+    pub fn feeds(&self, wants: f32, boost: f32, carburettor: bool) -> Feed {
+        let rail = if carburettor { FLOAT_BOWL } else { RAIL };
+        let limit = self.delivers(rail + boost);
+        let share = if wants <= limit {
+            1.0
+        } else {
+            // (At the share s the rail has s² of its pressure:
+            // s wants = open (1 - (boost + s² rail) / most).)
+            let open = self.delivers(0.0);
+            let (a, c) = (open * rail / self.most, self.delivers(boost));
+            ((wants * wants + 4.0 * a * c).sqrt() - wants) / (2.0 * a)
+        };
+        Feed {
+            wants,
+            limit,
+            rail: rail * share * share,
+            share,
+        }
+    }
+
+    /// The most power (W) of a petrol engine it's good for at `boost` (bar), burning rich as at full
+    /// throttle: at `GRAMS_A_KWH`.
+    pub fn good_for(&self, boost: f32) -> f32 {
+        power_of(self.delivers(RAIL + boost))
+    }
+}
+
+/// What a petrol engine burns at full throttle for its power (g/kWh): naturally aspirated about 280,
+/// a turbo's richer.
+const GRAMS_A_KWH: f32 = 300.0;
+
+/// The power (W) `flow` (l/h) of petrol makes at full throttle.
+pub fn power_of(flow: f32) -> f32 {
+    flow * DENSITY * 1000.0 / GRAMS_A_KWH * 1000.0
 }
 
 /// The fuel in a car's tank.
@@ -134,7 +279,10 @@ impl Fuel {
 
     /// How well the pickup is covered (0 draws only air, 1 only fuel).
     fn covered(&self, tank: &Tank) -> f32 {
-        let needed = tank.litres * (UNUSABLE + SLOSH * self.slosh.min(2.0));
+        if tank.litres <= 0.0 {
+            return 0.0;
+        }
+        let needed = tank.litres * (UNUSABLE + tank.slosh * self.slosh.min(2.0));
         ((self.litres() - needed) / (tank.litres * UNCOVERING)).clamp(0.0, 1.0)
     }
 }
@@ -156,6 +304,9 @@ mod tests {
         litres: 50.0,
         at: 2.3,
         height: 0.35,
+        slosh: 0.12,
+        middle: [0.0, 0.2, 1.0],
+        size: [0.6, 0.18, 0.5],
     };
     const LEVEL: Vec3 = Vec3::new(0.0, 9.81, 0.0);
 
@@ -217,5 +368,50 @@ mod tests {
         let mut fuel = Fuel::new(0.2);
         settle(&mut fuel, LEVEL);
         assert!(fuel.supply < 0.01, "empty: {}", fuel.supply);
+    }
+
+    /// Up to what it delivers at the rail's pressure and the boost over it a pump gives exactly what's
+    /// asked; past that the rail's pressure falls, and what comes is what it delivers there.
+    #[test]
+    fn a_pump_delivers_less_the_more_it_works_against() {
+        let pump = Pump {
+            flow: 60.0,
+            at: 3.0,
+            most: 7.0,
+        };
+        assert!((pump.delivers(3.0) - 60.0).abs() < 1e-4);
+        assert!((pump.delivers(5.0) - 30.0).abs() < 1e-4);
+        assert_eq!(pump.delivers(8.0), 0.0);
+        let easy = pump.feeds(59.0, 0.0, false);
+        assert_eq!((easy.share, easy.rail), (1.0, 3.0));
+        for (wants, boost) in [(70.0, 0.0), (120.0, 0.0), (70.0, 1.0), (60.0, 6.0)] {
+            let feed = pump.feeds(wants, boost, false);
+            assert!((0.0..1.0).contains(&feed.share), "{feed:?}");
+            let comes = pump.delivers(boost + feed.rail);
+            assert!(
+                (comes - feed.share * wants).abs() < 0.01,
+                "{feed:?} {comes}"
+            );
+        }
+        // It meets the limit without a step, and gives nothing past what it can push against.
+        let edge = pump.feeds(60.01, 0.0, false);
+        assert!(edge.share > 0.999, "{edge:?}");
+        assert_eq!(pump.feeds(60.0, 8.0, false).share, 0.0);
+        // A float bowl asks for hardly any pressure.
+        assert_eq!(pump.feeds(95.0, 0.0, true).share, 1.0);
+    }
+
+    /// Without a tank there's nothing to draw, and nothing goes in.
+    #[test]
+    fn no_tank_holds_no_fuel() {
+        let mut fuel = Fuel::new(20.0);
+        fuel.fit(&TANK.none());
+        fuel.fill(&TANK.none(), 10.0, 95.0);
+        assert_eq!(fuel.litres(), 0.0);
+        assert!(fuel.dry(&TANK.none()));
+        for _ in 0..240 {
+            fuel.step(&TANK.none(), 0.0, LEVEL, 1.0 / 120.0);
+        }
+        assert!(fuel.supply < 0.01 && TANK.none().share(1.0) == 0.0);
     }
 }

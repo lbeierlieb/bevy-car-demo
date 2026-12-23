@@ -76,13 +76,17 @@ pub enum Channel {
     EgtProtection = 31,
     /// The turbo's speed as a share of its limit.
     TurboShare = 32,
+    /// The rail's pressure over the manifold, and what the engine asks for of the most the pump
+    /// gives at it.
+    FuelPressure = 33,
+    PumpShare = 34,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 33] = [
+    pub const ALL: [Channel; 35] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -116,6 +120,8 @@ impl Channel {
         Channel::Egt,
         Channel::EgtProtection,
         Channel::TurboShare,
+        Channel::FuelPressure,
+        Channel::PumpShare,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -157,6 +163,8 @@ impl Channel {
             Channel::Egt => "Exhaust temperature",
             Channel::EgtProtection => "EGT protection",
             Channel::TurboShare => "Turbo speed of its limit",
+            Channel::FuelPressure => "Fuel pressure",
+            Channel::PumpShare => "Fuel pump of its limit",
         }
     }
 
@@ -168,7 +176,9 @@ impl Channel {
             | Channel::Trim
             | Channel::IdleValve
             | Channel::EgtProtection
-            | Channel::TurboShare => "%",
+            | Channel::TurboShare
+            | Channel::PumpShare => "%",
+            Channel::FuelPressure => "bar",
             Channel::IntakePressure => "kPa",
             Channel::Boost => "kPa",
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil | Channel::Egt => "°C",
@@ -198,7 +208,7 @@ impl Channel {
     pub fn group(self) -> usize {
         match self as u8 {
             0..=5 => 0,
-            6..=11 | 30 | 31 => 1,
+            6..=11 | 30 | 31 | 33 | 34 => 1,
             12..=16 | 28 | 29 => 2,
             _ => 3,
         }
@@ -223,6 +233,8 @@ impl Channel {
             Channel::Throttle | Channel::IdleValve | Channel::EgtProtection => (0.0, 100.0),
             Channel::Egt => (0.0, 1600.0),
             Channel::TurboShare => (0.0, 150.0),
+            Channel::FuelPressure => (0.0, 10.0),
+            Channel::PumpShare => (0.0, 300.0),
             Channel::IntakePressure => (0.0, 500.0),
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil => (-50.0, 250.0),
             Channel::InjectorPulse => (0.0, 120.0),
@@ -305,6 +317,7 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
             Channel::Egt => hardware.egt_probe,
             Channel::EgtProtection => model.egt && hardware.egt_probe,
             Channel::TurboShare => hardware.turbo.is_some(),
+            Channel::FuelPressure | Channel::PumpShare => hardware.fuel_pump.is_some(),
             _ => true,
         })
         .collect()
@@ -368,6 +381,10 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
             .hardware
             .turbo
             .map_or(0.0, |turbo| engine.turbo_speed / turbo.max_speed() * 100.0),
+        Channel::FuelPressure => engine.fed(build, rpm).map_or(0.0, |feed| feed.rail),
+        Channel::PumpShare => engine
+            .fed(build, rpm)
+            .map_or(0.0, |feed| feed.of_limit() * 100.0),
     }
 }
 
@@ -780,7 +797,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::TurboShare as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::PumpShare as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

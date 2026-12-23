@@ -34,6 +34,8 @@ Trim(
         RearCalipers: "corwin.brake.rear-drum.backing-plate",
         RearDiscs: "corwin.brake.rear-drum.drum",
         RearPads: "corwin.brake.rear-drum.shoes",
+        FuelTank: "corwin.fuel-tank",
+        FuelPump: "fuel-pump.50-l-h",
         MasterCylinder: "corwin.brake.master-cylinder",
         BrakeBooster: "corwin.brake.booster",
         FrontKnuckles: "corwin.knuckle.front",

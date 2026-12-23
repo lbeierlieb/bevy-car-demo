@@ -111,6 +111,9 @@ pub enum Role {
     /// The front's, which hold the struts' or springs' upper ends: rubber, or camber plates.
     TopMounts,
     InstrumentCluster,
+    FuelTank,
+    /// In the tank.
+    FuelPump,
 }
 
 use Role::*;
@@ -133,7 +136,7 @@ const BODY: [Role; 14] = [
     PassengerSeat,
     RearBench,
 ];
-const REST: [Role; 36] = [
+const REST: [Role; 37] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
@@ -170,6 +173,7 @@ const REST: [Role; 36] = [
     BrakeValve,
     FrontBrakeDucts,
     RearBrakeDucts,
+    FuelTank,
 ];
 /// An axle's corners' places.
 const FRONT_CORNER: [Role; 3] = [FrontKnuckles, FrontSprings, FrontDampers];
@@ -341,6 +345,8 @@ impl Role {
             Intercooler => (Kind::EnginePart(INTERCOOLER), &["Intercooler"], true),
             DiverterValve => (Kind::EnginePart(DIVERTER), &["Diverter valve"], true),
             Ecu => (Kind::Ecu, &["ECU"], true),
+            FuelTank => (Kind::FuelTank, &["Fuel tank"], true),
+            FuelPump => (Kind::FuelPump, &["Fuel pump"], true),
             TireSensors => (
                 Kind::Gadget(Gadget::TireSensor),
                 &[
@@ -403,7 +409,14 @@ impl Role {
             }),
             // The rest have a role each.
             _ => (BODY.iter().chain(&REST))
-                .chain(&[FrontLip, EngineMounts, Clutch, CentreCoupling, RadiatorFans])
+                .chain(&[
+                    FrontLip,
+                    EngineMounts,
+                    Clutch,
+                    CentreCoupling,
+                    RadiatorFans,
+                    FuelPump,
+                ])
                 .copied()
                 .find(|role| role.kind() == kind),
         }

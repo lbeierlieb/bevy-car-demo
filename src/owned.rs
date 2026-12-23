@@ -6,6 +6,7 @@
 //! player is told what they own (`OwnedView`) whenever it changes.
 
 use crate::catalogue::Catalogue;
+use crate::dyno::rollers::HORSEPOWER;
 use crate::items::{Item, Kind};
 use crate::net::wire::{Reader, fields, listed, tagged};
 use crate::saved::Condition;
@@ -407,6 +408,21 @@ fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static s
     rows
 }
 
+/// What an injector set does.
+fn injector_facts(
+    set: &crate::physics::engine::hardware::Injectors,
+) -> Vec<(&'static str, String)> {
+    let watts = crate::physics::fuel::power_of(set.flow * 0.06);
+    vec![
+        ("Flow", format!("{:.0} cc/min each, held open", set.flow)),
+        ("Opens in", format!("{:.2} ms", set.dead * 1e3)),
+        (
+            "Good for",
+            format!("about {:.0} hp a cylinder", watts / HORSEPOWER),
+        ),
+    ]
+}
+
 /// What a radiator or an intercooler is, and does.
 fn cooling_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'static str, String)> {
     use crate::physics::cooling::STATED_OPENING;
@@ -547,6 +563,55 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
                 format!("at {:.0} °C, off at {:.0} °C", fans.on, fans.off),
             ),
         ],
+        Does::FuelTank(tank) => vec![
+            ("Holds", format!("{:.0} l", tank.litres)),
+            (
+                "Size",
+                format!(
+                    "{:.0} × {:.0} × {:.0} cm",
+                    tank.size[2] * 100.0,
+                    tank.size[0] * 100.0,
+                    tank.size[1] * 100.0
+                ),
+            ),
+            (
+                "Cornering at 1 g",
+                format!("keeps {:.0} l from the pickup", tank.slosh * tank.litres),
+            ),
+        ],
+        Does::FuelPump(pump) => {
+            let good = |boost| {
+                let watts = pump.good_for(boost);
+                format!("about {:.0} hp", watts / HORSEPOWER)
+            };
+            let l_h = |boost| {
+                format!(
+                    "{:.0} l/h",
+                    pump.delivers(crate::physics::fuel::RAIL + boost)
+                )
+            };
+            vec![
+                (
+                    "Delivers",
+                    format!("{}, {} at 1 bar of boost", l_h(0.0), l_h(1.0)),
+                ),
+                ("Good for", good(0.0)),
+                ("At 1 bar", good(1.0)),
+            ]
+        }
+        Does::EnginePart {
+            slot: crate::catalogue::INJECTORS,
+            part,
+        } => {
+            let part = catalogue.slots[crate::catalogue::INJECTORS].parts.get(part);
+            let set = part.into_iter().flat_map(|part| &part.effects);
+            set.filter_map(|effect| match effect {
+                crate::physics::engine::parts::Effect::Injectors(set) => Some(set),
+                _ => None,
+            })
+            .flat_map(injector_facts)
+            .collect()
+        }
         Does::EnginePart { slot, part }
             if [crate::catalogue::RADIATOR, crate::catalogue::INTERCOOLER].contains(&slot) =>
         {

@@ -92,20 +92,19 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
     }
     for (d, def) in catalogue.defs.iter().enumerate() {
         if let Does::Chassis(c) = def.does {
-            // (Drawn from its litres, not measured.)
             let own = all[d]
                 .take()
                 .map_or_else(Geometry::default, |own| (*own).clone());
             let mut shapes = own.shapes.clone();
-            shapes.push(Shape {
-                name: "fuel tank".into(),
-                solid: crate::mechanicals::tank_box(&catalogue.chassis[c]),
-                margin: 0.0,
-            });
             let made = &catalogue.chassis[c];
             shapes.extend(cooling::support(&made.cooling, made.wheelbase));
             let mut points = own.points.clone();
             points.extend(cooling::points(made));
+            // (The tank says itself where in the shell it is.)
+            let tank = def.slots.iter().find(|slot| slot.kind == Kind::FuelTank);
+            if let Some(mount) = tank.and_then(|slot| slot.mount.as_deref()) {
+                points.push(point("fuel tank", mount, Pose::HERE));
+            }
             all[d] = Some(Arc::new(Geometry {
                 points,
                 shapes,
@@ -448,6 +447,15 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
         Does::Caliper(caliper) => taking(brakes::caliper(&caliper)),
         Does::Disc(disc) => taking(brakes::disc(&disc)),
         Does::Booster(booster) => taking(brakes::booster(&booster)),
+        Does::FuelTank(tank) => Some(Geometry {
+            held: (def.mounts.first()).map(|mount| point("shell", mount, Pose::HERE)),
+            shapes: vec![Shape {
+                name: "fuel tank".into(),
+                solid: tank.solid(),
+                margin: 0.0,
+            }],
+            ..Geometry::default()
+        }),
         Does::Fans(fans) => Some(Geometry {
             held: Some(point("shroud", RADIATOR_FANS, Pose::HERE)),
             shapes: cooling::fans(&fans),

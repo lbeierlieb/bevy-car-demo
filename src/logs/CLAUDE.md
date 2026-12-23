@@ -21,7 +21,8 @@ records every sensor and output `RATE` times a second. The catalogue has none no
   packed into a `u16` over a fixed range (`Channel::range`).
 - The injector pulse is the one the ECU commanded and the duty that over two revolutions
   (`hardware::duty`): over 100 % the fitted injectors can't keep up and the engine really
-  runs lean (see "Engine model").
+  runs lean (see "Engine model"). So with the pump's share of its limit, where the fuel pressure falls
+  (`Engine::fed`).
 - **The server records** (`net/logging.rs`): `LogAsk::Start` makes a `Recorder` of the
   server's own car, sampled right after the car's step. It stops on `LogAsk::Stop`, when
   full, when the car changes (another car, a part, a tune) and when the player is away (a

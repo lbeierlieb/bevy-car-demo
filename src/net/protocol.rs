@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 272;
+pub const PROTOCOL: u32 = 273;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -158,7 +158,7 @@ pub enum ToServer {
     /// The maps of our car's engine built of `parts` (only set otherwise: the dyno's
     /// trial), baked if need be (see `trials`): answered with `BakedFor`.
     BakeFor {
-        parts: crate::physics::engine::parts::Parts,
+        parts: Box<crate::physics::engine::parts::Parts>,
     },
     /// A run of our car on the dyno it's stopped at, with us in its room, or something
     /// about the run under way (see `dyno::rollers`): the server runs its car on the

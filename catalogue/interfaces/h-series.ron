@@ -11,6 +11,7 @@
     (name: "h-series flywheel", is: Pattern),
     (name: "h-series head", is: Pattern),
     (name: "h-series head gasket", is: Pattern),
+    (name: "h-series injectors", is: Pattern),
     (name: "h-series intake manifold", is: Pattern),
     (name: "h-series pistons, 93.0 mm bore", is: Pattern),
     (name: "h-series throttle body", is: Pattern),

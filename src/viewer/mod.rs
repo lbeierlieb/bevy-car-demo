@@ -195,6 +195,7 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::Deadening
         | Kind::Cluster
         | Kind::Horn => (0, "Body and cabin"),
+        Kind::FuelTank | Kind::FuelPump => (3, "Engine parts"),
         Kind::Wheel
         | Kind::Rim
         | Kind::Tire
@@ -264,6 +265,8 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::BrakeValve => "Brake balance valves",
         Kind::BrakeDucts => "Brake ducts",
         Kind::Fans => "Radiator fans",
+        Kind::FuelTank => "Fuel tanks",
+        Kind::FuelPump => "Fuel pumps",
         Kind::Spring => "Springs",
         Kind::Damper => "Dampers",
         Kind::AntiRollBar => "Anti-roll bars",

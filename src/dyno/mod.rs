@@ -851,9 +851,31 @@ fn screen(
             dim
         },
     );
+    // What the engine asks of its fuel pump, and what the injectors are open for.
+    let feed = engine
+        .fed(build, drivetrain.rpm)
+        .filter(|_| drivetrain.running);
+    if let Some(feed) = feed {
+        let mut fuel = format!("FUEL {:>3.0}/{:.0} L/H", feed.wants, feed.limit);
+        if build.hardware.carburettor.is_none() {
+            let duty = crate::physics::engine::hardware::duty(engine.actuators.pulse, rpm);
+            fuel += &format!("  RAIL {:.1} BAR  DUTY {:>3.0} %", feed.rail, duty * 100.0);
+        }
+        painter.text(
+            egui::pos2(left, rect.top() + 0.632 * h),
+            Align2::LEFT_TOP,
+            fuel,
+            font(0.055),
+            if feed.share < 1.0 {
+                Color32::from_rgb(255, 90, 60)
+            } else {
+                dim
+            },
+        );
+    }
     // The pull's curve, wheel power by rpm.
     let graph = egui::Rect::from_min_max(
-        egui::pos2(left, rect.top() + 0.68 * h),
+        egui::pos2(left, rect.top() + 0.70 * h),
         egui::pos2(rect.right() - 0.05 * rect.width(), rect.bottom() - 0.06 * h),
     );
     painter.rect_stroke(graph, 0.0, Stroke::new(1.0, dim), egui::StrokeKind::Inside);

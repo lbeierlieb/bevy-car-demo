@@ -13,6 +13,7 @@
     (name: "s-series flywheel", is: Pattern),
     (name: "s-series head", is: Pattern),
     (name: "s-series head gasket", is: Pattern),
+    (name: "s-series injectors", is: Pattern),
     (name: "s-series intake manifold", is: Pattern),
     (name: "s-series pistons, 102.0 mm bore", is: Pattern),
     (name: "s-series pistons, 97.0 mm bore", is: Pattern),

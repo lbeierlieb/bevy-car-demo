@@ -31,7 +31,7 @@ Block(
             intake_manifold: "r-series.intake-manifold.r80",
             throttle_body: "r-series.throttle-body.r80",
             air_filter: "r-series.air-filter.r80",
-            injectors: "injectors.290-cc-min",
+            injectors: "r-series.injectors.290-cc-min",
             // The exhaust side.
             exhaust_manifold: "r-series.exhaust-manifold.cast",
             lambda_sensor: "lambda-sensor.narrowband",

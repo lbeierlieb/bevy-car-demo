@@ -16,6 +16,7 @@
     (name: "skerry.front-bumper", is: Pattern),
     (name: "skerry.front-lip", is: Pattern),
     (name: "skerry.front-subframe", is: Pattern),
+    (name: "skerry.fuel-tank", is: Pattern),
     (name: "skerry.hub.front", is: Pattern),
     (name: "skerry.hub.rear", is: Pattern),
     (name: "skerry.knuckle.front", is: Pattern),

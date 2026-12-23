@@ -793,6 +793,8 @@ fn display(
     let (litres, tank) = (station.shown, car.setup.tank.litres);
     let state = if station.pumping {
         "PUMPING"
+    } else if tank <= 0.0 {
+        "NO TANK"
     } else if tank - litres < 0.05 {
         "FULL"
     } else if station.pumped > 0.0 {
@@ -810,7 +812,7 @@ fn display(
         dim,
     );
     // The tank as a bar along the bottom.
-    let share = (litres / tank).clamp(0.0, 1.0);
+    let share = car.setup.tank.share(litres);
     let bar = [(0.05, 0.86), (0.95, 0.86), (0.95, 0.93), (0.05, 0.93)];
     if let Some(outline) = bar
         .iter()
@@ -869,7 +871,11 @@ fn window(
         let label = if pumping {
             format!("Stop ({:.1} L in)", station.pumped)
         } else if room < 0.05 {
-            "The tank is full".to_string()
+            let full = match tank > 0.0 {
+                true => "The tank is full",
+                false => "The car has no fuel tank",
+            };
+            full.to_string()
         } else {
             format!("Pump {}", GRADES[station.grade].0)
         };

@@ -35,6 +35,8 @@ Trim(
         RearCalipers: "harlow.brake.rear-disc.caliper",
         RearDiscs: "harlow.brake.rear-disc.disc",
         RearPads: "harlow.brake.rear-disc.pads",
+        FuelTank: "harlow.fuel-tank",
+        FuelPump: "fuel-pump.210-l-h",
         MasterCylinder: "harlow.brake.master-cylinder",
         BrakeBooster: "harlow.brake.booster",
         FrontKnuckles: "harlow.knuckle.front",

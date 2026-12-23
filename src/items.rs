@@ -23,6 +23,7 @@ use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::hardware::Manifold;
 use crate::physics::engine::parts::{Effect, Fitted, Header, Parts};
 use crate::physics::exhaust::{Boss, ExhaustPart, Stage};
+use crate::physics::fuel::{Pump, Tank};
 use crate::physics::tubes::Shape;
 use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
@@ -234,6 +235,9 @@ pub enum Kind {
     BrakeDucts,
     /// A radiator's electric fans, on its back.
     Fans,
+    /// The fuel tank, and the pump in it.
+    FuelTank,
+    FuelPump,
     Spring,
     Damper,
     AntiRollBar,
@@ -336,6 +340,8 @@ pub enum Does {
     /// share).
     BrakeDucts(f32),
     Fans(Fans),
+    FuelTank(Tank),
+    FuelPump(Pump),
     /// A spring, how it's made (how stiff and how long is its size's: `Size::Spring`), and whether
     /// it's a coilover's, made for no car (`Damper::misfit`).
     Spring {
@@ -950,6 +956,22 @@ pub fn cooling_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
     })
 }
 
+/// `car`'s fuel tank and the pump in it, those that are there.
+pub fn fuel_parts(catalogue: &Catalogue, car: &Item) -> (Option<Tank>, Option<Pump>) {
+    let Some(part) = car.fitted(catalogue, Kind::FuelTank).next() else {
+        return (None, None);
+    };
+    let Does::FuelTank(tank) = part.def(catalogue).does else {
+        return (None, None);
+    };
+    let pump = part.fitted(catalogue, Kind::FuelPump).next();
+    let pump = pump.and_then(|pump| match pump.def(catalogue).does {
+        Does::FuelPump(pump) => Some(pump),
+        _ => None,
+    });
+    (Some(tank), pump)
+}
+
 /// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
 pub fn bar_of<'a>(catalogue: &'a Catalogue, car: &'a Item, axle: usize) -> Option<&'a Item> {
     (car.find_all(catalogue, Kind::AntiRollBar).into_iter())
@@ -1162,7 +1184,8 @@ pub enum Craft {
     Engines,
     /// What's in a block, its head, and what's in that.
     EngineInsides,
-    /// What's bolted onto an engine: intake, injectors, flywheel, supercharger, knock sensor.
+    /// What's bolted onto an engine: intake, injectors, flywheel, supercharger, knock sensor; and the
+    /// fuel tank and its pump, which feed it.
     BoltOns,
     /// Exhaust manifolds, turbos and their valve, and all after them, with their sensors.
     Exhaust,
@@ -1822,6 +1845,7 @@ impl Item {
         // The exhaust, as it's laid from this engine's outlets on.
         parts.exhaust = crate::geometry::exhaust::line(catalogue, made, self, &parts.hardware());
         parts.cooling = Some(cooling(catalogue, self));
+        parts.fuel_pump = fuel_parts(catalogue, self).1;
         Ok((build, parts))
     }
 }
@@ -1938,6 +1962,11 @@ pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
     }
     if let Some(why) = bores_mismatch(catalogue, block) {
         return Some(why);
+    }
+    match fuel_parts(catalogue, car) {
+        (None, _) => return Some("The car has no fuel tank".into()),
+        (_, None) => return Some("The fuel tank has no pump".into()),
+        _ => {}
     }
     let Does::Block { family, version } = block.def(catalogue).does else {
         return None;
@@ -3381,6 +3410,7 @@ mod tests {
         let mut bench = Parts {
             exhaust: None,
             cooling: None,
+            fuel_pump: None,
             ..parts
         };
         // (As its radiator is the car's, not one of the engine's own.)
@@ -3548,6 +3578,7 @@ mod tests {
         let bench = Parts {
             exhaust: None,
             cooling: None,
+            fuel_pump: None,
             ..back
         };
         assert_eq!(bench.hardware(), parts.hardware());
@@ -3592,6 +3623,8 @@ mod tests {
         parts.exhaust = None;
         assert!(made.cooling.take().is_some());
         parts.cooling = None;
+        assert!(made.fuel_pump.take().is_some());
+        parts.fuel_pump = None;
         assert_eq!((built, made), (build, parts));
         // Every painted part has the new paint.
         let painted: Vec<_> = (changed.all().into_iter())

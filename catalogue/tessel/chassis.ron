@@ -7,7 +7,7 @@ Chassis(
     packed: (4.15, 1.7, 1.4),
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was).
-    mass: 592.4, // kg
+    mass: 582.0, // kg
     data: (
         class: "Hatchback",
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping
@@ -87,11 +87,7 @@ Chassis(
             support: (0.6, 0.3, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 50.0,
-            at: 2.05, // m behind the front axle
-            height: 0.3, // m above the ground
-        ),
+        tank: "tessel.fuel-tank",
 
         // Room for a K-series four with its gearbox across the car and its long-tube
         // headers (the 2.0R's) behind it.
@@ -160,6 +156,7 @@ Chassis(
             RearKnuckles: (mount: "tessel.knuckle.rear"),
             RearSprings: (mount: "tessel.spring.rear"),
             RearDampers: (mount: "tessel.damper.rear"),
+            FuelTank: (mount: "tessel.fuel-tank"),
             MasterCylinder: (mount: "tessel.master-cylinder"), BrakeBooster: (mount: "tessel.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "tessel.brake-ducts.front"),

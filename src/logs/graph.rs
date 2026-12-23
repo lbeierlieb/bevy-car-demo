@@ -239,8 +239,9 @@ pub fn graph(ui: &mut egui::Ui, view: &mut View, log: &Log) {
         let (lo, hi) = padded(extent);
         let inner = plot.shrink2(vec2(0.0, 6.0));
         let to_y = |v: f32| inner.bottom() - (v - lo) / (hi - lo) * inner.height();
-        // A duty over 100 % is past what the injectors can do: the line red there.
-        if channel == Channel::InjectorDuty && hi > 100.0 && lo < 100.0 {
+        // Over 100 % is past what the injectors, or the pump, can do: the line red there.
+        if matches!(channel, Channel::InjectorDuty | Channel::PumpShare) && hi > 100.0 && lo < 100.0
+        {
             painter.line_segment(
                 [
                     pos2(plot.left(), to_y(100.0)),
@@ -281,7 +282,7 @@ pub fn graph(ui: &mut egui::Ui, view: &mut View, log: &Log) {
                 Channel::TargetLambda.show(log.value(cursor, over))
             );
         }
-        let warn = channel == Channel::InjectorDuty && value > 100.0;
+        let warn = matches!(channel, Channel::InjectorDuty | Channel::PumpShare) && value > 100.0;
         // On a dark patch, over the lines.
         let ink = if warn { RED } else { color };
         let galley = painter.layout_no_wrap(label, FontId::proportional(13.0), ink);
@@ -453,7 +454,8 @@ pub fn readings(ui: &mut egui::Ui, view: &View, log: &Log) {
         for (index, channel) in channels {
             y += LINE;
             let value = log.value(sample, index);
-            let warn = channel == Channel::InjectorDuty && value > 100.0;
+            let warn =
+                matches!(channel, Channel::InjectorDuty | Channel::PumpShare) && value > 100.0;
             let font = FontId::proportional(12.5);
             painter.text(
                 pos2(rect.left(), y),

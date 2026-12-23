@@ -23,6 +23,7 @@
     (name: "merrow.front-bumper", is: Pattern),
     (name: "merrow.front-lip", is: Pattern),
     (name: "merrow.front-subframe", is: Pattern),
+    (name: "merrow.fuel-tank", is: Pattern),
     (name: "merrow.hatch", is: Pattern),
     (name: "merrow.hub.front", is: Pattern),
     (name: "merrow.hub.rear", is: Pattern),

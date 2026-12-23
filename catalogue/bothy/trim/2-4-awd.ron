@@ -33,6 +33,8 @@ Trim(
         RearCalipers: "bothy.brake.rear-drum.backing-plate",
         RearDiscs: "bothy.brake.rear-drum.drum",
         RearPads: "bothy.brake.rear-drum.shoes",
+        FuelTank: "bothy.fuel-tank",
+        FuelPump: "fuel-pump.60-l-h",
         MasterCylinder: "bothy.brake.master-cylinder",
         BrakeBooster: "bothy.brake.booster",
         FrontKnuckles: "bothy.knuckle.front",

@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (3.95, 1.675, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 368.8, // kg
+    mass: 359.1, // kg
     data: (
         class: "Roadster",
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
@@ -90,11 +90,7 @@ Chassis(
             support: (0.58, 0.22, 0.19), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 45.0,
-            at: 2.05, // m behind the front axle
-            height: 0.4, // m above the ground
-        ),
+        tank: "linnet.fuel-tank",
 
         // Along the nose, the engine set back behind the front axle.
         bay: (
@@ -161,6 +157,7 @@ Chassis(
             RearKnuckles: (mount: "linnet.knuckle.rear"),
             RearSprings: (mount: "linnet.spring.rear"),
             RearDampers: (mount: "linnet.damper.rear"),
+            FuelTank: (mount: "linnet.fuel-tank"),
             MasterCylinder: (mount: "linnet.master-cylinder"), BrakeBooster: (mount: "linnet.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "linnet.brake-ducts.front"),

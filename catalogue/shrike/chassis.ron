@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.52, 1.852, 1.4),
     // The bare shell, without the seats and the parts on it.
-    mass: 736.60004, // kg
+    mass: 724.80005, // kg
     data: (
         class: "Sports car",
         about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the
@@ -98,11 +98,7 @@ Chassis(
             side: (1.86, 0.4, 0.0),
         ),
 
-        tank: (
-            litres: 64.0,
-            at: -0.15, // m behind the front axle
-            height: 0.3, // m above the ground
-        ),
+        tank: "shrike.fuel-tank",
 
         // Behind the rear axle, along the car: the transaxle ahead of the engine, its
         // differential at the axle. Low: only a flat six fits under the engine lid.
@@ -177,6 +173,7 @@ Chassis(
             RearKnuckles: (mount: "shrike.knuckle.rear"),
             RearSprings: (mount: "shrike.spring.rear"),
             RearDampers: (mount: "shrike.damper.rear"),
+            FuelTank: (mount: "shrike.fuel-tank"),
             MasterCylinder: (mount: "shrike.master-cylinder"), BrakeBooster: (mount: "shrike.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "shrike.brake-ducts.front"),

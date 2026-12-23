@@ -33,6 +33,8 @@ Trim(
         RearCalipers: "vireo.brake.rear-disc.caliper",
         RearDiscs: "vireo.brake.rear-disc.disc",
         RearPads: "vireo.brake.rear-disc.pads",
+        FuelTank: "vireo.fuel-tank",
+        FuelPump: "fuel-pump.60-l-h",
         MasterCylinder: "vireo.brake.master-cylinder",
         BrakeBooster: "vireo.brake.booster",
         FrontKnuckles: "vireo.knuckle.front",

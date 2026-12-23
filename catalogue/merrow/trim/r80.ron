@@ -32,6 +32,8 @@ Trim(
         RearCalipers: "merrow.brake.rear-vented.caliper",
         RearDiscs: "merrow.brake.rear-vented.disc",
         RearPads: "merrow.brake.rear-vented.pads",
+        FuelTank: "merrow.fuel-tank",
+        FuelPump: "fuel-pump.170-l-h",
         MasterCylinder: "merrow.brake.master-cylinder",
         BrakeBooster: "merrow.brake.booster",
         FrontKnuckles: "merrow.knuckle.front",

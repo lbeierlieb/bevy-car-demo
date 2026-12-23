@@ -20,6 +20,7 @@
     (name: "vireo.front-bumper", is: Pattern),
     (name: "vireo.front-lip", is: Pattern),
     (name: "vireo.front-subframe", is: Pattern),
+    (name: "vireo.fuel-tank", is: Pattern),
     (name: "vireo.hatch", is: Pattern),
     (name: "vireo.hub.front", is: Pattern),
     (name: "vireo.hub.rear", is: Pattern),

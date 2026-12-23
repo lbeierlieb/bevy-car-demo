@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.8, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 684.7, // kg
+    mass: 672.8, // kg
     data: (
         class: "Saloon",
         about: "A long, quiet four-door saloon from the early two-thousands: a low nose, a
@@ -86,11 +86,7 @@ Chassis(
             support: (0.62, 0.32, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 65.0,
-            at: 2.3, // m behind the front axle
-            height: 0.3, // m above the ground
-        ),
+        tank: "aldine.fuel-tank",
 
         // Room for a K-series four with its gearbox across the car and long headers.
         bay: (
@@ -159,6 +155,7 @@ Chassis(
             RearKnuckles: (mount: "aldine.knuckle.rear"),
             RearSprings: (mount: "aldine.spring.rear"),
             RearDampers: (mount: "aldine.damper.rear"),
+            FuelTank: (mount: "aldine.fuel-tank"),
             MasterCylinder: (mount: "aldine.master-cylinder"), BrakeBooster: (mount: "aldine.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "aldine.brake-ducts.front"),

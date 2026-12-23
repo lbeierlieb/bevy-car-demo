@@ -65,7 +65,9 @@ with options:
       `src/catalogue/CLAUDE.md`, "The exhaust" in `src/geometry/CLAUDE.md`, "Open ports" in
       `src/physics/engine/CLAUDE.md`, "Made of tube" in `src/garage/CLAUDE.md`, "One queue for all
       bakes" in `src/net/CLAUDE.md`; every factory car drives as before to the bit);
-   7. cooling and the fuel system;
+   7. cooling and the fuel system (built: "Cooling" and "The fuel system" in
+      `src/catalogue/CLAUDE.md`, "Fuel pump" in `src/physics/engine/CLAUDE.md`; every factory car
+      weighs, drives and keeps its temperatures as before to the bit);
    8. intake and its missing parts;
    9. ECUs, pressure sensors, boost control and flashing;
    10. direct injection;

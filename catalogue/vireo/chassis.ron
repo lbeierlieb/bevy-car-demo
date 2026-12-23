@@ -8,7 +8,7 @@ Chassis(
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was). To the bit
     // (`factory_bodies_weigh_what_the_shells_did`).
-    mass: 544.0, // kg
+    mass: 534.3, // kg
     data: (
         class: "Hatchback",
         about: "A light three-door hatch from the early nineties: low nose, long glass, a
@@ -88,11 +88,7 @@ Chassis(
             support: (0.6, 0.32, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 45.0,
-            at: 2.15, // m behind the front axle
-            height: 0.3, // m above the ground
-        ),
+        tank: "vireo.fuel-tank",
 
         bay: (
             place: "front, transverse",
@@ -160,6 +156,7 @@ Chassis(
             RearKnuckles: (mount: "vireo.knuckle.rear"),
             RearSprings: (mount: "vireo.spring.rear"),
             RearDampers: (mount: "vireo.damper.rear"),
+            FuelTank: (mount: "vireo.fuel-tank"),
             MasterCylinder: (mount: "vireo.master-cylinder"), BrakeBooster: (mount: "vireo.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "vireo.brake-ducts.front"),

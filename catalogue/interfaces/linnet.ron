@@ -23,6 +23,7 @@
     (name: "linnet.front-bumper", is: Pattern),
     (name: "linnet.front-lip", is: Pattern),
     (name: "linnet.front-subframe", is: Pattern),
+    (name: "linnet.fuel-tank", is: Pattern),
     (name: "linnet.hatch", is: Pattern),
     (name: "linnet.hub.front", is: Pattern),
     (name: "linnet.hub.rear", is: Pattern),

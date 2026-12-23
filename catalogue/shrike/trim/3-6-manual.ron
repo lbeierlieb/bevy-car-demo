@@ -31,6 +31,8 @@ Trim(
         RearCalipers: "shrike.brake.rear-vented.caliper",
         RearDiscs: "shrike.brake.rear-vented.disc",
         RearPads: "shrike.brake.rear-vented.pads",
+        FuelTank: "shrike.fuel-tank",
+        FuelPump: "fuel-pump.140-l-h",
         MasterCylinder: "shrike.brake.master-cylinder",
         BrakeBooster: "shrike.brake.booster",
         FrontKnuckles: "shrike.knuckle.front",

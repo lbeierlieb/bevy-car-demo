@@ -32,6 +32,8 @@ Trim(
         RearCalipers: "linnet.brake.rear-disc.caliper",
         RearDiscs: "linnet.brake.rear-disc.disc",
         RearPads: "linnet.brake.rear-disc.pads",
+        FuelTank: "linnet.fuel-tank",
+        FuelPump: "fuel-pump.50-l-h",
         MasterCylinder: "linnet.brake.master-cylinder",
         BrakeBooster: "linnet.brake.booster",
         FrontKnuckles: "linnet.knuckle.front",

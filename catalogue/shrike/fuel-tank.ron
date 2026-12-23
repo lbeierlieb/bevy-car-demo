@@ -1,0 +1,16 @@
+// In the nose, over the front axle and its drive.
+FuelTank(
+    maker: "cars-rear-engined",
+    name: "Shrike fuel tank",
+    packed: (0.96, 0.4, 0.2),
+    mass: 10.9,
+    interfaces: ["shrike.fuel-tank"],
+    data: (
+        litres: 64.0,
+        at: -0.15, // m behind the front axle: its fuel's weight
+        height: 0.3, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (0.1, 0.57, -1.27), // m: right, up, back from the middle between the axles
+        size: (0.86, 0.22, 0.34), // m across, high, along
+    ),
+)

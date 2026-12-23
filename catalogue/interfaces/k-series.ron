@@ -13,6 +13,7 @@
     (name: "k-series flywheel", is: Pattern),
     (name: "k-series head", is: Pattern),
     (name: "k-series head gasket", is: Pattern),
+    (name: "k-series injectors", is: Pattern),
     (name: "k-series intake manifold", is: Pattern),
     (name: "k-series pistons, 86.0 mm bore", is: Pattern),
     (name: "k-series pistons, 87.0 mm bore", is: Pattern),

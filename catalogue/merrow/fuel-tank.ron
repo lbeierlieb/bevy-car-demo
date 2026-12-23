@@ -1,0 +1,16 @@
+// Under the floor.
+FuelTank(
+    maker: "cars-roadster-v10",
+    name: "Merrow fuel tank",
+    packed: (1.26, 0.4, 0.2),
+    mass: 13.5,
+    interfaces: ["merrow.fuel-tank"],
+    data: (
+        litres: 85.0,
+        at: 2.15, // m behind the front axle: its fuel's weight
+        height: 0.35, // m above the ground
+        slosh: 0.12, // of the tank a g of cornering keeps from the pickup
+        middle: (-0.36, 0.21, 0.66), // m: right, up, back from the middle between the axles
+        size: (0.38, 0.28, 0.8), // m across, high, along
+    ),
+)

@@ -30,6 +30,7 @@ pub mod thermal;
 pub mod turbo;
 
 use crate::maths;
+use crate::physics::fuel::{DENSITY, Feed};
 use std::f32::consts::PI;
 
 use damage::{Damage, Strain};
@@ -627,6 +628,18 @@ impl Engine {
             / 120.0
     }
 
+    /// What the fuel pump gives at `rpm` of what the injectors (or the carburettor) ask for, if there
+    /// is one (`EngineHardware::fuel_pump`).
+    pub fn fed(&self, build: &EngineBuild, rpm: f32) -> Option<Feed> {
+        let hardware = &build.hardware;
+        let pump = hardware.fuel_pump?;
+        let rpm = rpm.abs();
+        let asked = injected(build, &self.actuators, rpm) * hardware.cylinders as f32;
+        let wants = asked * rpm / 120.0 / DENSITY * 3600.0;
+        let boost = (self.intake_pressure - AMBIENT_PRESSURE) / 1e5;
+        Some(pump.feeds(wants, boost, hardware.carburettor.is_some()))
+    }
+
     /// What one cycle does at `rpm` in the current state.
     pub fn cycle(&self, build: &EngineBuild, rpm: f32) -> Cycle {
         let (hardware, maps) = (&build.hardware, &build.maps);
@@ -638,7 +651,10 @@ impl Engine {
         let air = ve * p / (R_AIR * self.charge_temperature) * displacement;
         let load = air / (ambient_density() * displacement);
         let fuel = if self.firing {
-            injected(build, a, rpm) * hardware.cylinders as f32 * self.fuel_supply
+            injected(build, a, rpm)
+                * hardware.cylinders as f32
+                * self.fuel_supply
+                * self.fed(build, rpm).map_or(1.0, |feed| feed.share)
         } else {
             0.0
         };

@@ -32,7 +32,7 @@ Block(
             intake_manifold: "s-series.intake-manifold.s36",
             throttle_body: "s-series.throttle-body.s36",
             air_filter: "s-series.air-filter.s36",
-            injectors: "injectors.350-cc-min",
+            injectors: "s-series.injectors.350-cc-min",
             // The exhaust side.
             exhaust_manifold: "s-series.exhaust-manifold.cast",
             lambda_sensor: "lambda-sensor.narrowband",

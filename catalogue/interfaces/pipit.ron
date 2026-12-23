@@ -23,6 +23,7 @@
     (name: "pipit.front-bumper", is: Pattern),
     (name: "pipit.front-lip", is: Pattern),
     (name: "pipit.front-subframe", is: Pattern),
+    (name: "pipit.fuel-tank", is: Pattern),
     (name: "pipit.hatch", is: Pattern),
     (name: "pipit.hub.front", is: Pattern),
     (name: "pipit.hub.rear", is: Pattern),

@@ -1,0 +1,4 @@
+// The fuel pump, in any tank.
+[
+    (name: "fuel pump", is: Pattern),
+]

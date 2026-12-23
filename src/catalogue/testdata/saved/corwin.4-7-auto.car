@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	corwin	faded-olive	0
 part	1	Front bumper	corwin.front-bumper	faded-olive	0
@@ -102,6 +102,8 @@ part	1	Front top mounts	corwin.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.chrome-twin.220-7000-5800	-	0
 part	1	Brake master cylinder	corwin.brake.master-cylinder	-	0
 part	1	Brake booster	corwin.brake.booster	-	0
+part	1	Fuel tank	corwin.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.50-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

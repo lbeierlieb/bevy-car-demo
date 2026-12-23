@@ -11,6 +11,7 @@
     (name: "d-series flywheel", is: Pattern),
     (name: "d-series head", is: Pattern),
     (name: "d-series head gasket", is: Pattern),
+    (name: "d-series injectors", is: Pattern),
     (name: "d-series intake manifold", is: Pattern),
     (name: "d-series pistons, 87.5 mm bore", is: Pattern),
     (name: "d-series throttle body", is: Pattern),

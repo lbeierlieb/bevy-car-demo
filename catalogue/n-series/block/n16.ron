@@ -32,7 +32,7 @@ Block(
             intake_manifold: "n-series.intake-manifold.n16",
             throttle_body: "n-series.throttle-body.n16",
             air_filter: "n-series.air-filter.n16",
-            injectors: "injectors.190-cc-min",
+            injectors: "n-series.injectors.190-cc-min",
             // The exhaust side.
             exhaust_manifold: "n-series.exhaust-manifold.cast-4-into-1",
             lambda_sensor: "lambda-sensor.narrowband",

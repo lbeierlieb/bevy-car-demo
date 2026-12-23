@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	merrow	dull-navy	0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
@@ -72,7 +72,7 @@ part	5	Cam phasers	r-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	r-series.intake-manifold.r80	-	0
 part	6	Throttle body	r-series.throttle-body.r80	-	0
 part	7	Air filter	r-series.air-filter.r80	-	0
-part	6	Injectors	injectors.290-cc-min	-	0
+part	6	Injectors	r-series.injectors.290-cc-min	-	0
 part	5	Exhaust manifold	r-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
@@ -102,6 +102,8 @@ part	1	Front top mounts	merrow.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.standard.300-7000-6000	-	0
 part	1	Brake master cylinder	merrow.brake.master-cylinder	-	0
 part	1	Brake booster	merrow.brake.booster	-	0
+part	1	Fuel tank	merrow.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.170-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

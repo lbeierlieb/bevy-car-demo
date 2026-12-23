@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.2, 0.92, 1.4),
     // The bare shell, without the seat and the parts on it: the tub, floor and sidepods.
-    mass: 106.5, // kg
+    mass: 99.6, // kg
     data: (
         class: "Formula",
         about: "A single-seat formula car of the early nineties, the size of the junior
@@ -90,11 +90,7 @@ Chassis(
             side: (1.2, 0.2, -0.35),
         ),
 
-        tank: (
-            litres: 40.0,
-            at: 1.62, // m behind the front axle
-            height: 0.25, // m above the ground
-        ),
+        tank: "skerry.fuel-tank",
 
         bay: (
             place: "middle, longitudinal",
@@ -157,6 +153,7 @@ Chassis(
             RearKnuckles: (mount: "skerry.knuckle.rear"),
             RearSprings: (mount: "skerry.spring.rear"),
             RearDampers: (mount: "skerry.damper.rear"),
+            FuelTank: (mount: "skerry.fuel-tank"),
             MasterCylinder: (mount: "skerry.master-cylinder"),
             BrakeValve: (name: "Brake balance bar", mount: "skerry.balance-bar"),
             FrontBrakeDucts: (mount: "skerry.brake-ducts.front"),

@@ -32,6 +32,8 @@ Trim(
         RearCalipers: "tessel.brake.rear-drum.backing-plate",
         RearDiscs: "tessel.brake.rear-drum.drum",
         RearPads: "tessel.brake.rear-drum.shoes",
+        FuelTank: "tessel.fuel-tank",
+        FuelPump: "fuel-pump.60-l-h",
         MasterCylinder: "tessel.brake.master-cylinder",
         BrakeBooster: "tessel.brake.booster",
         FrontKnuckles: "tessel.knuckle.front",

@@ -716,18 +716,19 @@ engine_part!(
     )
 );
 
-/// Fuel injectors, a set for any engine: each one's flow held open (cc/min), and how long it
+/// Fuel injectors, a set for a family's rail: each one's flow held open (cc/min), and how long it
 /// takes to open (ms).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Injectors {
+    pub family: String,
     pub flow: f32,
     pub dead: f64,
 }
 engine_part!(
     Injectors,
     parts::INJECTORS,
-    |_| None,
+    |made| Some(made_for(&made.family, "injectors")),
     |made| vec![Effect::Injectors(Set {
         flow: made.flow,
         dead: ms(made.dead),

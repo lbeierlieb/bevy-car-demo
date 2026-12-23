@@ -23,6 +23,7 @@
     (name: "harlow.front-bumper", is: Pattern),
     (name: "harlow.front-lip", is: Pattern),
     (name: "harlow.front-subframe", is: Pattern),
+    (name: "harlow.fuel-tank", is: Pattern),
     (name: "harlow.hatch", is: Pattern),
     (name: "harlow.hub.front", is: Pattern),
     (name: "harlow.hub.rear", is: Pattern),

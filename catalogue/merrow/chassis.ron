@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.45, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 514.60004, // kg
+    mass: 500.2, // kg
     data: (
         class: "Roadster",
         about: "An early-nineties open two-seater built round an eight-litre V10: a long,
@@ -87,11 +87,7 @@ Chassis(
             support: (0.92, 0.66, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 85.0,
-            at: 2.15, // m behind the front axle
-            height: 0.35, // m above the ground
-        ),
+        tank: "merrow.fuel-tank",
 
         bay: (
             place: "front-mid, longitudinal",
@@ -158,6 +154,7 @@ Chassis(
             RearKnuckles: (mount: "merrow.knuckle.rear"),
             RearSprings: (mount: "merrow.spring.rear"),
             RearDampers: (mount: "merrow.damper.rear"),
+            FuelTank: (mount: "merrow.fuel-tank"),
             MasterCylinder: (mount: "merrow.master-cylinder"), BrakeBooster: (mount: "merrow.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "merrow.brake-ducts.front"),

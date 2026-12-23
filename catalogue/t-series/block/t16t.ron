@@ -35,7 +35,7 @@ Block(
             intake_manifold: "t-series.intake-manifold.t16t",
             throttle_body: "t-series.throttle-body.t16t",
             air_filter: "t-series.air-filter.t16t",
-            injectors: "injectors.630-cc-min",
+            injectors: "t-series.injectors.630-cc-min",
             // The exhaust side.
             exhaust_manifold: "t-series.exhaust-manifold.cast-turbo",
             turbo: "turbo.45-mm",

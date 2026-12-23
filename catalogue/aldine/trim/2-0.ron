@@ -33,6 +33,8 @@ Trim(
         RearCalipers: "aldine.brake.rear-disc.caliper",
         RearDiscs: "aldine.brake.rear-disc.disc",
         RearPads: "aldine.brake.rear-disc.pads",
+        FuelTank: "aldine.fuel-tank",
+        FuelPump: "fuel-pump.60-l-h",
         MasterCylinder: "aldine.brake.master-cylinder",
         BrakeBooster: "aldine.brake.booster",
         FrontKnuckles: "aldine.knuckle.front",

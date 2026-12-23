@@ -764,7 +764,7 @@ impl Connection {
     pub fn bake_for(&mut self, parts: &crate::physics::engine::parts::Parts) {
         self.baked_for = None;
         self.say(&ToServer::BakeFor {
-            parts: parts.clone(),
+            parts: Box::new(parts.clone()),
         });
     }
 

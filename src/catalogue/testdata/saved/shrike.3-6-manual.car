@@ -1,5 +1,5 @@
 # car-sim car
-version 15
+version 16
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -74,7 +74,7 @@ part	5	Cam phasers	s-series.cam-phasers.intake-50	-	0
 part	5	Intake manifold	s-series.intake-manifold.s36	-	0
 part	6	Throttle body	s-series.throttle-body.s36	-	0
 part	7	Air filter	s-series.air-filter.s36	-	0
-part	6	Injectors	injectors.350-cc-min	-	0
+part	6	Injectors	s-series.injectors.350-cc-min	-	0
 part	5	Exhaust manifold	s-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
@@ -101,6 +101,8 @@ part	1	Front top mounts	shrike.top-mounts.rubber	-	0
 part	1	Instrument cluster	cluster.sport-centre.300-9000-7500	-	0
 part	1	Brake master cylinder	shrike.brake.master-cylinder	-	0
 part	1	Brake booster	shrike.brake.booster	-	0
+part	1	Fuel tank	shrike.fuel-tank	-	0
+part	2	Fuel pump	fuel-pump.140-l-h	-	0
 cargo
 tune
 # car-sim ECU tune

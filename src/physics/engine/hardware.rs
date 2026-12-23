@@ -1,6 +1,7 @@
 //! The engine's parts, as a garage would change them.
 
 use crate::maths;
+use crate::physics::fuel::Pump;
 use std::f32::consts::PI;
 
 use super::ports::Ports;
@@ -75,6 +76,8 @@ pub struct EngineHardware {
     /// The fuel injectors, a set for all cylinders (none: a carburettor feeds it, or
     /// nothing does). Live, not in the maps' fingerprint.
     pub injectors: Option<Injectors>,
+    /// The pump in the tank; none: on a test bench, whose fuel is never short.
+    pub fuel_pump: Option<Pump>,
     /// A knock sensor on the block, for an ECU that can read it. Live.
     pub knock_sensor: bool,
     /// An EGT probe where the exhaust leaves the manifold (`Engine::egt`). Live.
@@ -718,6 +721,7 @@ impl Default for EngineHardware {
             // Big enough flat out (about 70 % at the most fuel).
             knock_sensor: false,
             egt_probe: false,
+            fuel_pump: None,
             injectors: Some(Injectors {
                 flow: 300.0,
                 dead: 0.9e-3,

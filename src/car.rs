@@ -24,6 +24,8 @@ use crate::storage::Folder;
 use crate::terrain::Terrain;
 use crate::wheels::{HUB_INERTIA, Wheel};
 
+/// What a shop puts into a tank where there was none (L).
+const SHOP_FUEL: f32 = 5.0;
 /// A tank with less than this in it (L) leaves a car stranded (`Car::stranded`).
 pub const STRANDED_LITRES: f32 = 0.5;
 
@@ -256,6 +258,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::MasterCylinder | Kind::Booster | Kind::BrakeValve => made.brakes_at[0],
                 Kind::BrakeDucts => axle(1),
                 Kind::Exhaust(_) => made.wheelbase / 2.0,
+                Kind::FuelTank => made.tank.at,
                 // Cooling (in the car).
                 Kind::EnginePart(s) => {
                     match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
@@ -472,10 +475,14 @@ impl CarSetup {
         let inertia = RigidBody::box_inertia(body_mass, size) + Vec3::new(spread, spread, 0.0);
 
         let tank = chassis.tank;
-        let tank_at = Vec3::new(0.0, tank.height - chassis.cg_height, front_z + tank.at);
+        let at = |tank: &Tank| Vec3::new(0.0, tank.height - chassis.cg_height, front_z + tank.at);
+        let tank_at = at(&tank);
         let body_offset = Vec3::new(0.0, -chassis.cg_height, front_z + chassis.wheelbase / 2.0);
         let driver_at = body_offset + driver_place(chassis);
         // Springs, tires and brakes are matched to the car with half a tank and its driver.
+        // (That's `tank`, the one it left the factory with.)
+        let fitted_tank = crate::items::fuel_parts(catalogue, &car).0;
+        let fitted_tank = fitted_tank.unwrap_or(tank.none());
         let fuel_mass = 0.5 * tank.litres * fuel::DENSITY;
         let laden = sprung_mass + fuel_mass + DRIVER_MASS;
         let front_share = (sprung_mass * rear_z
@@ -707,8 +714,8 @@ impl CarSetup {
             sprung_mass,
             inertia,
             driver_at,
-            tank,
-            tank_at,
+            tank: fitted_tank,
+            tank_at: at(&fitted_tank),
             front_z,
             rear_z,
             track,
@@ -1459,6 +1466,10 @@ impl Car {
             }
         }
         car.fuel = self.fuel;
+        // (Into a tank where there was none, the shop puts enough to drive to a gas station.)
+        if self.setup.tank.litres <= 0.0 {
+            car.fuel = Fuel::with(SHOP_FUEL, car.setup.engine.parts.octane());
+        }
         car.fuel.fit(&car.setup.tank);
         car.load_fuel();
         car.hold = self.hold;

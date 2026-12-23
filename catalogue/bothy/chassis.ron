@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.3, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 889.79993, // kg
+    mass: 878.29993, // kg
     data: (
         class: "Tall wagon",
         about: "A tall, square box on wheels from the early two-thousands: upright glass,
@@ -87,11 +87,7 @@ Chassis(
             support: (0.62, 0.34, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 60.0,
-            at: 2.0, // m behind the front axle
-            height: 0.38, // m above the ground
-        ),
+        tank: "bothy.fuel-tank",
 
         // Room for a K-series four with its gearbox across the car and long headers.
         bay: (
@@ -160,6 +156,7 @@ Chassis(
             RearKnuckles: (mount: "bothy.knuckle.rear"),
             RearSprings: (mount: "bothy.spring.rear"),
             RearDampers: (mount: "bothy.damper.rear"),
+            FuelTank: (mount: "bothy.fuel-tank"),
             MasterCylinder: (mount: "bothy.master-cylinder"), BrakeBooster: (mount: "bothy.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "bothy.brake-ducts.front"),

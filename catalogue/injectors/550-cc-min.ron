@@ -1,7 +1,0 @@
-Injectors(
-    maker: "engine-electronics",
-    name: "550 cc/min injectors",
-    packed: (0.3, 0.15, 0.1),
-    mass: 0.5,
-    data: (flow: 550.0, dead: 1.05),
-)

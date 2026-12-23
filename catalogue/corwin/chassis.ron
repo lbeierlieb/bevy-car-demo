@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.61, 1.71, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 486.7, // kg
+    mass: 472.8, // kg
     data: (
         class: "Coupé",
         about: "A sixties long-bonnet fastback with two seats in front and a small bench
@@ -94,11 +94,7 @@ Chassis(
             support: (0.86, 0.45, 0.1), // m: open so wide and high, the crash bar so far ahead
         ),
 
-        tank: (
-            litres: 61.0,
-            at: 3.15, // m behind the front axle
-            height: 0.45, // m above the ground
-        ),
+        tank: "corwin.fuel-tank",
 
         // Along the nose, the engine just behind the front axle.
         bay: (
@@ -166,6 +162,7 @@ Chassis(
             RearKnuckles: (mount: "corwin.knuckle.rear"),
             RearSprings: (mount: "corwin.spring.rear"),
             RearDampers: (mount: "corwin.damper.rear"),
+            FuelTank: (mount: "corwin.fuel-tank"),
             MasterCylinder: (mount: "corwin.master-cylinder"), BrakeBooster: (mount: "corwin.booster"),
             BrakeValve: (mount: "brake-valve"),
             FrontBrakeDucts: (mount: "corwin.brake-ducts.front"),

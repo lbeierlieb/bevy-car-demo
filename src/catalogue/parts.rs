@@ -26,14 +26,13 @@ pub const SUPERCHARGER: usize = 11;
 pub use super::DIVERTER;
 /// The EGT probe's slot (on the exhaust manifold).
 pub use super::EGT_PROBE;
-/// The radiator's slot (in the car).
-pub use super::RADIATOR;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
 pub use super::{FLYWHEEL, INTERCOOLER};
+/// The radiator's slot (in the car).
+pub use super::{INJECTORS, RADIATOR};
 /// The lambda sensor's slot (on the exhaust manifold).
 pub const LAMBDA_SENSOR: usize = 16;
 /// The injectors' slot (on the intake manifold).
-pub const INJECTORS: usize = 18;
 /// The knock sensor's slot (on the block).
 pub const KNOCK_SENSOR: usize = 19;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).

@@ -43,7 +43,7 @@ use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";

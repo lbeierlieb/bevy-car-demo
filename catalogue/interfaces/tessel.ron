@@ -20,6 +20,7 @@
     (name: "tessel.front-bumper", is: Pattern),
     (name: "tessel.front-lip", is: Pattern),
     (name: "tessel.front-subframe", is: Pattern),
+    (name: "tessel.fuel-tank", is: Pattern),
     (name: "tessel.hatch", is: Pattern),
     (name: "tessel.hub.front", is: Pattern),
     (name: "tessel.hub.rear", is: Pattern),
