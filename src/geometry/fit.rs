@@ -10,6 +10,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::exhaust;
+use super::intake;
 use super::suspension::{Fitted, bar_end, plated, room, top_mount};
 use super::{
     Collision, Geometry, Pieces, Point, Pose, Shape, Solid, apart, length, shafts, suspension,
@@ -18,7 +19,7 @@ use crate::car::CarSetup;
 use crate::catalogue::{Catalogue, Shared};
 use crate::items::{Does, Item, Kind};
 use crate::physics::drivetrain::PROP_SHAFT;
-use crate::physics::exhaust::{End, Inside, Stage};
+use crate::physics::exhaust::{End, Gap, Inside, Stage};
 use crate::physics::suspension::{AxleSetup, CornerPose, TRAVEL_LIMIT};
 
 /// How much deeper than before a part that didn't fit may be in the other for it to be the same
@@ -709,7 +710,10 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     // (They're on the engine, wherever they are by it.)
     let hardware = setup.map(|setup| (setup, setup.engine.parts.hardware()));
     let gathered = hardware.map_or(Vec::new(), |(setup, hardware)| {
-        exhaust::collectors(catalogue, setup.build.chassis(), car, &hardware)
+        let chassis = setup.build.chassis();
+        let mut all = exhaust::collectors(catalogue, chassis, car, &hardware);
+        all.extend(intake::housings(catalogue, chassis, car, &hardware));
+        all
     });
     let gathering = gathered.into_iter().map(|(item, name, solid)| Part {
         engine: block,
@@ -784,10 +788,18 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     let line = setup.and_then(|setup| setup.engine.parts.exhaust.as_ref());
     let unhung = line.is_some_and(|line| line.gaps.iter().all(|gap| gap.after.is_none()))
         && line.is_some_and(|line| line.open > 0.99);
+    // Nor are an inlet pipe and charge pipes that don't meet what the engine breathes by.
+    let breath = setup.and_then(|setup| setup.engine.parts.intake.as_ref());
+    let bare = |gaps: &[Gap]| gaps.iter().any(|gap| gap.after.is_none());
+    let aside = [
+        breath.is_none_or(|breath| bare(&breath.gaps)),
+        (breath.and_then(|breath| breath.charge.as_ref()))
+            .is_none_or(|charge| !charge.whole && (charge.gaps.is_empty() || bare(&charge.gaps))),
+    ];
     let piped = |a: &Part, b: &Part| {
         // (What the engine's own gas is gathered in goes round the engine.)
         let gathers = |part: &Part| {
-            let named = ["exhaust collector", "turbine housing"];
+            let named = ["exhaust collector", "turbine housing", intake::COMPRESSOR];
             (part.shapes.first()).is_some_and(|(name, ..)| named.contains(&name.as_str()))
         };
         // (A header made for the car is where its maker laid it: it minds the engine's block, the
@@ -806,11 +818,25 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         if gathers(a) && a.engine.is_some() && a.engine == b.engine {
             return !matches!(b.kind, Kind::DriveShafts | Kind::PropShaft);
         }
-        matches!(a.kind, Kind::Exhaust(_))
-            && match b.kind {
-                Kind::Exhaust(_) | Kind::Manifold | Kind::Turbo => true,
-                _ => a.kind == Kind::Exhaust(Stage::Front) && unhung && b.engine.is_some(),
-            }
+        let Kind::Piping(stage) = a.kind else {
+            return false;
+        };
+        // (The intake's go on the throttle, the compressors and the intercooler's tanks.)
+        if stage.takes_air() {
+            use crate::catalogue::{INTAKE_MANIFOLD, INTERCOOLER, SUPERCHARGER, THROTTLE_BODY};
+            return match b.kind {
+                Kind::Piping(other) => other.takes_air(),
+                Kind::Turbo => true,
+                Kind::EnginePart(INTERCOOLER) => stage.charged(),
+                Kind::EnginePart(INTAKE_MANIFOLD | THROTTLE_BODY | SUPERCHARGER) => true,
+                _ => aside[usize::from(stage.charged())] && b.engine.is_some(),
+            };
+        }
+        match b.kind {
+            Kind::Piping(other) => !other.takes_air(),
+            Kind::Manifold | Kind::Turbo => true,
+            _ => stage == Stage::Front && unhung && b.engine.is_some(),
+        }
     };
     let mut hits: Vec<Hit> = Vec::new();
     for (n, b) in parts.iter().enumerate() {
@@ -1196,7 +1222,7 @@ pub(super) fn low_down(catalogue: &Shared, car: &Item, under: f32) -> Vec<(Strin
     let mut all = Vec::new();
     for part in placed(catalogue, car) {
         let kind = part.item.def(catalogue).kind;
-        if !matches!(kind, Kind::Exhaust(_) | Kind::Manifold | Kind::Turbo) {
+        if !matches!(kind, Kind::Piping(_) | Kind::Manifold | Kind::Turbo) {
             for ((name, solid), made) in part.shapes().into_iter().zip(&part.geometry.shapes) {
                 all.push((name, solid, made.margin));
             }
@@ -1214,6 +1240,18 @@ pub(super) fn low_down(catalogue: &Shared, car: &Item, under: f32) -> Vec<(Strin
     }
     all.retain(|(_, solid, _)| solid.bounds()[0].y < under);
     all
+}
+
+/// The room `car`'s exhaust manifold takes, with what an intake has to keep from it.
+#[cfg(any(test, server))]
+pub(super) fn manifold(catalogue: &Shared, car: &Item) -> Vec<(Solid, f32)> {
+    (placed(catalogue, car).iter())
+        .filter(|part| part.item.def(catalogue).kind == Kind::Manifold)
+        .flat_map(|part| {
+            let margins = part.geometry.shapes.iter().map(|made| made.margin);
+            (part.shapes().into_iter().zip(margins)).map(|((_, solid), margin)| (solid, margin))
+        })
+        .collect()
 }
 
 /// Where the exhaust hangs on the shell of `car`, and which of them are by an opening for a tailpipe

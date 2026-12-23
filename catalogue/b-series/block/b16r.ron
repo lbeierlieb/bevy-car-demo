@@ -6,7 +6,7 @@ Block(
     maker: "cars-everyday",
     name: "1.6 DOHC four",
     packed: (0.58, 0.58, 0.63),
-    mass: 70.0,
+    mass: 71.0,
     data: (
         family: "b-series",
         code: "B16R",
@@ -18,6 +18,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1516.9429, catalyst: 1596.782, silencer: 1277.4256),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 1995.9775, duct: 1.596782),
         parts: (
             // In the block.
             crankshaft: "b-series.crankshaft.b16r",
@@ -33,7 +35,6 @@ Block(
             // The intake.
             intake_manifold: "b-series.intake-manifold.b16r",
             throttle_body: "b-series.throttle-body.b16r",
-            air_filter: "b-series.air-filter.b16r",
             injectors: "b-series.injectors.260-cc-min",
             // The exhaust side.
             exhaust_manifold: "b-series.exhaust-manifold.cast-4-2-1",

@@ -33,6 +33,7 @@ use crate::maths;
 use crate::physics::fuel::{DENSITY, Feed};
 use std::f32::consts::PI;
 
+use crate::physics::intake::bay_warmth;
 use damage::{Damage, Strain};
 use ecu::{Actuators, Ecu, EcuState, Sensors};
 use hardware::{EngineHardware, Intake, Intercooler};
@@ -402,6 +403,22 @@ impl Engine {
                 0.0
             };
         }
+        if self.unboosted(hardware) {
+            // The compressor blows into the open, heard as its valve would be.
+            self.compressor_flow = self.blown_away(hardware, rpm);
+            if hardware.turbo.is_some() {
+                self.diverted = self.compressor_flow;
+            }
+            let air = self.intake_air();
+            self.charge_temperature += (air - self.charge_temperature) * (dt / CHARGE_LAG).min(1.0);
+        } else {
+            let boost = self.boost_pressure - AMBIENT_PRESSURE;
+            for (popped, holds) in self.damage.popped.iter_mut().zip(hardware.intake.holds) {
+                if boost > holds {
+                    *popped = 1.0;
+                }
+            }
+        }
 
         let cycle = self.cycle(build, rpm);
         let cycles = rpm.abs() / 120.0;
@@ -423,6 +440,16 @@ impl Engine {
         }
         let outside = (self.air, self.airspeed);
         self.bay = manifold::step_bay(hardware, (flow, gas), outside, self.bay, dt);
+        // What it draws out of the bay itself is as warm as the engine makes it there.
+        let bay = if self.unboosted(hardware) {
+            1.0
+        } else {
+            hardware.intake.from_bay
+        };
+        if bay > 0.0 {
+            let warmth = bay_warmth(self.thermal.coolant, self.air, self.airspeed);
+            self.bay = self.bay.max(bay * warmth);
+        }
         self.exhaust_pressure = exhaust_pressure(hardware, flow, gas, self.wastegate);
         if let Some(turbo) = &hardware.turbo {
             self.step_turbo(turbo, hardware, flow, gas, dt);
@@ -474,6 +501,13 @@ impl Engine {
     /// by the diverter valve (both kg/s).
     fn tract_inflow(&self, hardware: &EngineHardware, pressure: f32, rpm: f32) -> (f32, f32) {
         let filter = hardware.intake.filter_area;
+        if self.unboosted(hardware) {
+            // (The pipe's end is as wide as the throttle.)
+            let bore = hardware.intake.throttle_diameter;
+            let end = THROTTLE_DISCHARGE * PI / 4.0 * bore * bore;
+            let air = self.intake_air();
+            return (orifice_flow(end, AMBIENT_PRESSURE, pressure, air), 0.0);
+        }
         if let Some(charger) = &hardware.supercharger {
             let (inlet, outlet) = self.compressor_pressures(hardware, pressure);
             let temperature = self.intake_air();
@@ -505,6 +539,30 @@ impl Engine {
         (flow * turbos, vented * turbos)
     }
 
+    /// The compressor's air doesn't get to the throttle: a charge pipe is missing or has come off. The
+    /// engine draws its air through the open end, out of the bay.
+    pub fn unboosted(&self, hardware: &EngineHardware) -> bool {
+        let popped = self.damage.popped.iter().any(|popped| *popped > 0.0);
+        (hardware.intake.open || popped) && hardware.has_charge_pipes()
+    }
+
+    /// The air (kg/s) the compressors move with nothing on their outlets, at `rpm`: with half of what
+    /// they moved last, as the filter's drop goes by it.
+    fn blown_away(&self, hardware: &EngineHardware, rpm: f32) -> f32 {
+        let (inlet, outlet) = self.compressor_pressures(hardware, AMBIENT_PRESSURE);
+        let air = self.intake_air();
+        let flow = match (&hardware.supercharger, &hardware.turbo) {
+            (Some(charger), _) => supercharger::point(charger, rpm.abs(), inlet, outlet, air).flow,
+            (_, Some(turbo)) => {
+                let compressor = &turbo.compressor;
+                turbo::compressor(compressor, self.turbo_speed, inlet, outlet, air).flow
+                    * hardware.turbo_count()
+            }
+            _ => 0.0,
+        };
+        (self.compressor_flow + flow) / 2.0
+    }
+
     /// What driving the supercharger takes at the crank at `rpm` (N·m; none without one).
     fn blower_torque(&self, hardware: &EngineHardware, rpm: f32) -> f32 {
         hardware.supercharger.map_or(0.0, |charger| {
@@ -520,6 +578,9 @@ impl Engine {
         let density = AMBIENT_PRESSURE / (R_AIR * self.intake_air());
         let drop = |area: f32| maths::powi(self.compressor_flow, 2) / (2.0 * density * area * area);
         let inlet = AMBIENT_PRESSURE - drop(hardware.intake.filter_area);
+        if self.unboosted(hardware) {
+            return (inlet, AMBIENT_PRESSURE);
+        }
         let cooler = hardware.intercooler.map_or(0.0, |cooler| drop(cooler.area));
         (inlet, pressure + cooler)
     }
@@ -563,6 +624,9 @@ impl Engine {
     /// `flow`, kg/s), through the intercooler with its heat soak if there is one, else
     /// more quickly.
     fn follow_compressor(&mut self, hardware: &EngineHardware, outlet: f32, flow: f32, dt: f32) {
+        if self.unboosted(hardware) {
+            return;
+        }
         let cooler = hardware.intercooler.as_ref();
         let cooled = Intercooler::cooled(cooler, outlet, self.air);
         let lag = if cooler.is_some() {
@@ -1358,6 +1422,8 @@ mod tests {
         (parts.intake_timing, parts.exhaust_timing) = timing;
         // (Big bore pipes, no catalyst and no silencer.)
         parts.flowing(1.37, None, None);
+        // (An open cone filter.)
+        parts.filtering(1.8);
         parts
     }
 
@@ -1374,7 +1440,6 @@ mod tests {
                 ("Camshafts", "Race"),
                 ("Porting", "Race, big valves"),
                 ("Cam phasers", "Intake and exhaust"),
-                ("Air filter", "Open cone"),
                 ("Throttle body", "Biggest"),
             ],
             "D23T",
@@ -1396,7 +1461,6 @@ mod tests {
                 ("Camshafts", "Race"),
                 ("Cam phasers", "Intake and exhaust"),
                 ("Intake manifold", "Long runners"),
-                ("Air filter", "Open cone"),
                 ("Throttle body", "Biggest"),
                 ("Porting", "Race, big valves"),
             ],

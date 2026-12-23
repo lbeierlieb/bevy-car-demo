@@ -5,7 +5,7 @@ Block(
     maker: "cars-everyday",
     name: "2.0 supercharged four",
     packed: (0.62, 0.62, 0.68),
-    mass: 80.5,
+    mass: 81.5,
     data: (
         family: "k-series",
         code: "K20S",
@@ -17,6 +17,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1900.0, catalyst: 2000.0, silencer: 1600.0),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 2500.0, duct: 2.0, charge: Some(1993.9267076551914)),
         parts: (
             // In the block.
             crankshaft: "k-series.crankshaft.k20",
@@ -32,7 +34,6 @@ Block(
             // The intake.
             intake_manifold: "k-series.intake-manifold.k20r",
             throttle_body: "k-series.throttle-body.k20",
-            air_filter: "k-series.air-filter.k20",
             injectors: "k-series.injectors.550-cc-min",
             // The exhaust side.
             exhaust_manifold: "k-series.exhaust-manifold.cast-4-2-1",

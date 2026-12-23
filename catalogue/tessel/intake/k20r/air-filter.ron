@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Tessel K20R air filter",
+    packed: (0.26, 0.21, 0.12),
+    mass: 1.8,
+    interfaces: ["tessel.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-394, 575, -1645), (-354, 575, -1645)],
+                bore: (64.0, 64.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(-354, 575, -1645), (-174, 575, -1645)],
+                bore: (64.0, 64.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (200.0, 120.0), flow: 3050.8474, holds: Some(1.6884266)),
+            ),
+        ],
+    ),
+)

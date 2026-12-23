@@ -325,7 +325,6 @@ pub fn made_facts(
     shape: &crate::physics::tubes::Shape,
     header: bool,
 ) -> Vec<(&'static str, String)> {
-    use crate::physics::exhaust::Boss;
     let mut rows = if header {
         let made = shape.gathers();
         let into = match made.outlets {
@@ -344,25 +343,33 @@ pub fn made_facts(
             ("Into", into),
         ]
     } else {
-        exhaust_facts(&shape.part)
+        piping_facts(&shape.part)
     };
     rows.push(("Made of", shape.metal.name().into()));
-    let bosses: Vec<&str> = [
-        (Boss::Lambda, "a lambda sensor"),
-        (Boss::Egt, "an EGT probe"),
-    ]
-    .into_iter()
-    .filter_map(|(boss, name)| shape.has(boss).then_some(name))
-    .collect();
+    let bosses: Vec<&str> = (BOSSES.into_iter())
+        .filter_map(|(boss, name)| shape.has(boss).then_some(name))
+        .collect();
     if header && !bosses.is_empty() {
         rows.push(("Bosses for", bosses.join(", ")));
     }
     rows
 }
 
-/// What an exhaust part is, as rows for people.
-fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static str, String)> {
-    use crate::physics::exhaust::{Boss, Inside};
+/// What a boss is for, for people.
+const BOSSES: [(crate::physics::exhaust::Boss, &str); 5] = {
+    use crate::physics::exhaust::Boss;
+    [
+        (Boss::Lambda, "a lambda sensor"),
+        (Boss::Egt, "an EGT probe"),
+        (Boss::AirTemperature, "an air temperature sensor"),
+        (Boss::Boost, "a boost line"),
+        (Boss::Valve, "a diverter valve"),
+    ]
+};
+
+/// What a part of the exhaust or the intake is, as rows for people.
+fn piping_facts(part: &crate::physics::exhaust::Piping) -> Vec<(&'static str, String)> {
+    use crate::physics::exhaust::Inside;
     let each = if part.inlets() > 1 { ", each side" } else { "" };
     let [from, to] = part.bores();
     let mut rows = vec![
@@ -385,6 +392,7 @@ fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static s
         (Inside::Catalyst, "a catalyst"),
         (Inside::Resonator, "a resonator"),
         (Inside::Silencer, "a silencer"),
+        (Inside::Filter, "an air filter"),
     ];
     let within: Vec<&str> = (within.into_iter())
         .filter_map(|(inside, name)| part.has(inside).then_some(name))
@@ -392,18 +400,18 @@ fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static s
     if !within.is_empty() {
         rows.push(("In it", within.join(", ")));
     }
-    let bosses: Vec<&str> = [
-        (Boss::Lambda, "a lambda sensor"),
-        (Boss::Egt, "an EGT probe"),
-    ]
-    .into_iter()
-    .filter_map(|(boss, name)| {
-        let has = (part.pipes.iter()).any(|pipe| pipe.bosses.iter().any(|(is, _)| *is == boss));
-        has.then_some(name)
-    })
-    .collect();
+    let bosses: Vec<&str> = (BOSSES.into_iter())
+        .filter_map(|(boss, name)| {
+            let has = (part.pipes.iter()).any(|pipe| pipe.bosses.iter().any(|(is, _)| *is == boss));
+            has.then_some(name)
+        })
+        .collect();
     if !bosses.is_empty() {
         rows.push(("Bosses for", bosses.join(", ")));
+    }
+    if let Some(holds) = crate::physics::intake::holds(part) {
+        let bar = holds / 1e5;
+        rows.push(("Its joints hold", format!("{bar:.1} bar of boost")));
     }
     rows
 }
@@ -429,7 +437,7 @@ fn cooling_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'stati
     use crate::physics::engine::parts::Effect;
     match effect {
         Effect::Radiator(radiator) => {
-            let cools = radiator.behind(STATED_OPENING).rejects(100.0 / 3.6) / 1000.0;
+            let cools = radiator.behind(STATED_OPENING).keeps_cool(100.0 / 3.6) / HORSEPOWER;
             vec![
                 ("Core", radiator.core.label()),
                 (
@@ -438,8 +446,11 @@ fn cooling_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'stati
                 ),
                 ("Holds", format!("{:.1} l of coolant", radiator.coolant())),
                 (
-                    "Cools",
-                    format!("{cools:.0} kW at 100 km/h behind {STATED_OPENING} m² of openings"),
+                    "Keeps cool",
+                    format!(
+                        "about {:.0} hp flat out at 100 km/h, behind {STATED_OPENING} m² of openings",
+                        (cools / 5.0).round() * 5.0
+                    ),
                 ),
             ]
         }
@@ -621,7 +632,7 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             })
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
-        Does::Exhaust(ref part) => exhaust_facts(part),
+        Does::Piping(ref part) => piping_facts(part),
         Does::MadePipe | Does::MadeHeader { .. } => {
             item.shape.as_deref().map_or(Vec::new(), |shape| {
                 made_facts(shape, item.header(catalogue).is_some())

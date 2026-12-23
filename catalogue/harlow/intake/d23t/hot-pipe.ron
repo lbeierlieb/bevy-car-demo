@@ -1,0 +1,35 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Harlow D23T hot charge pipe",
+    packed: (1.02, 0.47, 0.15),
+    mass: 0.8,
+    interfaces: ["harlow.intake"],
+    data: (
+        place: Hot,
+        pipes: [
+            (
+                path: [(294.03143, 614.8319, -1093.1256), (312.0388, 644.8442, -1093.1256)],
+                bore: (51.0, 58.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(312.0388, 644.8442, -1093.1256), (332, 679, -1124), (341, 686, -1163), (358, 533, -1520)],
+                bore: (58.0, 58.0), ends: (Weld, Weld),
+                bosses: [(Boost, 0.15)],
+            ),
+            (
+                path: [(358, 533, -1520), (366, 470, -1667)],
+                bore: (58.0, 58.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (70.0, 70.0), flow: 2642.1, holds: Some(0.61186635)),
+            ),
+            (
+                path: [(366, 470, -1667), (383, 317, -2024), (380, 285, -2050)],
+                bore: (58.0, 58.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(380, 285, -2050), (345, 285, -2050)],
+                bore: (58.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

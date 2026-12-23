@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -72,7 +72,6 @@ part	5	Valve springs	t-series.valve-springs.t15	-	0
 part	5	Cam phasers	t-series.cam-phasers.intake-40	-	0
 part	5	Intake manifold	t-series.intake-manifold.t15	-	0
 part	6	Throttle body	t-series.throttle-body.t15	-	0
-part	7	Air filter	t-series.air-filter.t15	-	0
 part	6	Injectors	t-series.injectors.260-cc-min	-	0
 part	5	Exhaust manifold	t-series.exhaust-manifold.cast-3-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -89,6 +88,8 @@ part	1	Catalyst	pipit.exhaust.t15.catalyst	-	0
 part	1	Middle pipe	pipit.exhaust.t15.middle-pipe	-	0
 part	1	Silencer	pipit.exhaust.t15.silencer	-	0
 part	1	Tailpipe	pipit.exhaust.t15.tailpipe	-	0
+part	1	Air filter	pipit.intake.t15.air-filter	-	0
+part	1	Inlet pipe	pipit.intake.t15.inlet-pipe	-	0
 part	1	Radiator	radiator.355x285x32-copper-brass	-	0
 part	2	Radiator fans	radiator-fans.270-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

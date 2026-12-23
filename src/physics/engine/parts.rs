@@ -18,6 +18,7 @@ use crate::catalogue::{Catalogue, Shared};
 use crate::physics::cooling::{Cooler, InCar, Radiator};
 use crate::physics::exhaust::Line;
 use crate::physics::fuel::Pump;
+use crate::physics::intake::Breath;
 
 /// A kind of part, and the parts there are of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -170,10 +171,8 @@ pub enum Field {
     SeatForce,
     SpringRate,
     ValveMass,
-    FilterArea,
     ThrottleDiameter,
     RunnerLength,
-    TractVolume,
     HeaderLength,
     IntercoolerEffectiveness,
     IntercoolerArea,
@@ -187,7 +186,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 25] = [
+    pub const ALL: [Field; 23] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodStrength,
@@ -200,10 +199,8 @@ impl Field {
         Field::SeatForce,
         Field::SpringRate,
         Field::ValveMass,
-        Field::FilterArea,
         Field::ThrottleDiameter,
         Field::RunnerLength,
-        Field::TractVolume,
         Field::HeaderLength,
         Field::IntercoolerEffectiveness,
         Field::IntercoolerArea,
@@ -232,12 +229,10 @@ impl Field {
             Field::SeatForce => &mut h.valves.seat_force,
             Field::SpringRate => &mut h.valves.rate,
             Field::ValveMass => &mut h.valves.mass,
-            Field::FilterArea => &mut h.intake.filter_area,
             Field::ThrottleDiameter => &mut h.intake.throttle_diameter,
             Field::IdleValveArea => &mut h.intake.idle_valve_area,
             Field::RunnerLength => &mut h.intake.runner_length,
             Field::PlenumVolume => &mut h.intake.plenum_volume,
-            Field::TractVolume => &mut h.intake.tract_volume,
             Field::HeaderLength => &mut h.exhaust.manifold.primary_length,
             Field::IntercoolerEffectiveness => &mut h.intercooler.as_mut()?.effectiveness,
             Field::IntercoolerArea => &mut h.intercooler.as_mut()?.area,
@@ -292,7 +287,7 @@ impl Regrind {
 /// How much bigger a turbo's piping, or a supercharger's, makes the volume ahead of the
 /// throttle than the air filter's duct alone.
 const TURBO_PIPING: f32 = 3.0;
-const ROOTS_PIPING: f32 = 1.5;
+pub(super) const ROOTS_PIPING: f32 = 1.5;
 const CENTRIFUGAL_PIPING: f32 = 2.5;
 
 /// A supercharger kit: its numbers are those of one for a 2-litre engine, made `size` times as
@@ -598,6 +593,8 @@ pub struct Parts {
     /// The exhaust after the manifold, as its car has it (its tree says it: not on the wire).
     /// None: on a test bench, whose exhaust is the block's.
     pub exhaust: Option<Line>,
+    /// The intake up to the throttle, the same way.
+    pub intake: Option<Breath>,
     /// The radiator, the fans and the intercooler in the air that gets to them in its car (its tree
     /// says it: not on the wire). None: on a test bench, where the block's own figures do.
     pub cooling: Option<InCar>,
@@ -627,6 +624,7 @@ impl Parts {
             ecu: preset.ecu,
             carburettor: Carburettor::FACTORY,
             exhaust: None,
+            intake: None,
             cooling: None,
             fuel_pump: None,
             fitted: Fitted::Whole,
@@ -709,6 +707,23 @@ impl Parts {
                 self.chosen[DIVERTER] = 0;
             }
         }
+        // (With its own pipes, as on a test bench.)
+        self.intake = None;
+    }
+
+    /// The bench's intake with a filter flowing `by` times as much.
+    #[cfg(test)]
+    pub fn filtering(&mut self, by: f32) {
+        self.intake = None;
+        let bench = self.hardware().intake;
+        self.intake = Some(Breath {
+            area: bench.filter_area * by,
+            duct: bench.tract_volume,
+            bay: 0.0,
+            unfiltered: 0.0,
+            gaps: Vec::new(),
+            charge: None,
+        });
     }
 
     /// The bench's exhaust with its pipe, catalyst and silencer flowing so many times as much
@@ -818,6 +833,7 @@ impl Parts {
     pub fn is_factory(&self) -> bool {
         let mut factory = Self {
             exhaust: self.exhaust.clone(),
+            intake: self.intake.clone(),
             cooling: self.cooling,
             fuel_pump: self.fuel_pump,
             ecu: self.ecu,
@@ -873,6 +889,9 @@ impl Parts {
         }
         if let Some(line) = &self.exhaust {
             hardware.exhaust.take(line);
+        }
+        if let Some(breath) = &self.intake {
+            hardware.breathe(breath, version.charge);
         }
         if let Some(cooling) = &self.cooling {
             cooling.fit(&mut hardware);

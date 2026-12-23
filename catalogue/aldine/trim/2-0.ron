@@ -63,6 +63,9 @@ Trim(
         MiddlePipe: "aldine.exhaust.k20.middle-pipe",
         Silencer: "aldine.exhaust.k20.silencer",
         Tailpipe: "aldine.exhaust.k20.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "aldine.intake.k20.air-filter",
+        InletPipe: "aldine.intake.k20.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.455x270x27-aluminium",
         RadiatorFans: "radiator-fans.2x220-mm",

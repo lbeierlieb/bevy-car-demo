@@ -3,7 +3,7 @@ Block(
     maker: "cars-everyday",
     name: "2.4 DOHC four",
     packed: (0.62, 0.62, 0.68),
-    mass: 80.5,
+    mass: 81.5,
     data: (
         family: "k-series",
         code: "K24",
@@ -15,6 +15,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 2238.37, catalyst: 2356.179, silencer: 1884.9431),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 2945.2236, duct: 2.356179),
         parts: (
             // In the block.
             crankshaft: "k-series.crankshaft.k24",
@@ -30,7 +32,6 @@ Block(
             // The intake.
             intake_manifold: "k-series.intake-manifold.k24",
             throttle_body: "k-series.throttle-body.k24",
-            air_filter: "k-series.air-filter.k24",
             injectors: "k-series.injectors.260-cc-min",
             // The exhaust side.
             exhaust_manifold: "k-series.exhaust-manifold.cast-4-into-1-k24",

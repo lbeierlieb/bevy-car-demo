@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Shrike S40 air filter",
+    packed: (0.38, 0.24, 0.17),
+    mass: 1.8,
+    interfaces: ["shrike.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(0, 591, 2207), (0, 591, 2167)],
+                bore: (103.0, 103.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(0, 591, 2167), (0, 591, 1887)],
+                bore: (103.0, 103.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (240.0, 170.0), flow: 7705.6594, holds: Some(3.1936507)),
+            ),
+        ],
+    ),
+)

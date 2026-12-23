@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Vireo B20 inlet pipe",
+    packed: (0.17, 0.07, 0.07),
+    mass: 0.6,
+    interfaces: ["vireo.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-168, 560, -1638), (-134.26668, 560, -1638), (-100.53334, 559.99994, -1638)],
+                bore: (64.0, 64.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-100.53334, 559.99994, -1638), (-66.80002, 559.99994, -1638)],
+                bore: (64.0, 55.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

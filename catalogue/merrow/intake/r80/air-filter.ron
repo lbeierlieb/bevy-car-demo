@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Merrow R80 air filter",
+    packed: (0.72, 0.68, 0.39),
+    mass: 1.8,
+    interfaces: ["merrow.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-620, 373, -1847), (-620, 373, -1812), (-566, 239, -1739), (-382, 236, -1651), (-309, 474, -1302), (-281, 491, -1279), (-246, 491, -1279)],
+                bore: (121.0, 121.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(-246, 491, -1279), (-6, 491, -1279)],
+                bore: (121.0, 121.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (170.0, 130.0), flow: 25726.85, holds: Some(4.731617)),
+            ),
+        ],
+    ),
+)

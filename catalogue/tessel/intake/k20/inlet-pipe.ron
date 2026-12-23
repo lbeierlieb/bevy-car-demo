@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Tessel K20 inlet pipe",
+    packed: (0.17, 0.07, 0.07),
+    mass: 0.6,
+    interfaces: ["tessel.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-174, 575, -1661), (-140.18668, 574.9167, -1661), (-106.37334, 574.8333, -1661)],
+                bore: (64.0, 64.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-106.37334, 574.8333, -1661), (-72.560005, 574.75, -1661)],
+                bore: (64.0, 55.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.78, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 758.3, // kg
+    mass: 755.9, // kg
     data: (
         class: "Coupé",
         about: "A modern long-bonnet fastback with two seats in front and two small ones
@@ -94,6 +94,14 @@ Chassis(
             radiator: (-0.61, 0.21, 0.0), // m: behind the front axle, above the ground, left
             support: (0.84, 0.45, 0.14), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.56, 0.61, -1.97), reach: 0.2), // beside the radiator
+            (at: (0.56, 0.61, -1.97), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.45, -2.22), reach: 0.35), // behind the grille
+        ],
 
         tank: "harlow.fuel-tank",
 
@@ -186,6 +194,11 @@ Chassis(
             MiddlePipe: (mount: "harlow.exhaust"),
             Silencer: (mount: "harlow.exhaust"),
             Tailpipe: (mount: "harlow.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "harlow.intake"),
+            InletPipe: (mount: "harlow.intake"),
+            HotPipe: (mount: "harlow.intake"),
+            ColdPipe: (mount: "harlow.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

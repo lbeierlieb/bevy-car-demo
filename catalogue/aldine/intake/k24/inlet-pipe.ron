@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Aldine K24 inlet pipe",
+    packed: (0.18, 0.08, 0.08),
+    mass: 0.6,
+    interfaces: ["aldine.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-173, 602, -1790), (-139.52, 602.0833, -1790), (-106.04001, 602.1667, -1790)],
+                bore: (70.0, 70.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-106.04001, 602.1667, -1790), (-72.560005, 602.25, -1790)],
+                bore: (70.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

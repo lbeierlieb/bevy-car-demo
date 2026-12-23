@@ -109,6 +109,7 @@ impl Judge<'_> {
                             is: Inside::Silencer,
                             size: sizes[body],
                             flow: 1.0,
+                            holds: None,
                         }),
                         bosses: Vec::new(),
                     }),
@@ -224,7 +225,7 @@ fn parts_of(
     ways: &[(Way, Opening)],
     more: [f64; 3],
     crossover: bool,
-) -> (Vec<(Stage, ExhaustPart)>, String) {
+) -> (Vec<(Stage, Piping)>, String) {
     let setup = CarSetup::looked_at(catalogue, &crate::catalogue::trim(catalogue, trim).car, &[]);
     let parts = &setup.unwrap().engine.parts;
     let own = &catalogue.families[parts.family].versions[parts.version]
@@ -239,8 +240,8 @@ fn parts_of(
     let flows = [catalyst, silencer].map(|area| (area * 1e6 / sides * 1e4).round() / 1e4);
     // (Each line's: the front pipe's, the middle pipe's before a crossover and after it, the tailpipe's.)
     let made = |ways: &[(Way, Opening)], bores: &[[f32; 4]], crossover: bool| {
-        let mut all: Vec<(Stage, ExhaustPart)> = (Stage::ALL.iter())
-            .map(|stage| (*stage, ExhaustPart { pipes: Vec::new() }))
+        let mut all: Vec<(Stage, Piping)> = (Stage::ALL.iter())
+            .map(|stage| (*stage, Piping { pipes: Vec::new() }))
             .collect();
         let mut crossings = Vec::new();
         for ((way, outlet), [front, middle, after, tail]) in ways.iter().zip(bores.iter().copied())
@@ -257,7 +258,14 @@ fn parts_of(
                     bosses,
                 });
             };
-            let shell = |is, size, flow| Some(Shell { is, size, flow });
+            let shell = |is, size, flow| {
+                Some(Shell {
+                    is,
+                    size,
+                    flow,
+                    holds: None,
+                })
+            };
             // (Out of the engine's outlet it widens to the front pipe's bore.)
             add(
                 0,
@@ -342,7 +350,7 @@ fn parts_of(
     let line = |ways: &[(Way, Opening)], bores: &[[f32; 4]], crossover: bool| {
         let outlets: Vec<Opening> = ways.iter().map(|(_, outlet)| *outlet).collect();
         let made = made(ways, bores, crossover);
-        let parts: Vec<&ExhaustPart> = made.iter().map(|(_, part)| part).collect();
+        let parts: Vec<&Piping> = made.iter().map(|(_, part)| part).collect();
         reduce(&outlets, &parts).unwrap()
     };
     let pipe = pipe as f32;
@@ -459,7 +467,16 @@ const NAMES: [(&str, &str, f32); 5] = [
 ];
 
 /// The text of the file of `part`, called `name`, for the chassis `car`.
-fn file(car: &str, name: &str, stage: Stage, mass: f32, about: &str, part: &ExhaustPart) -> String {
+/// (`kind`: what it is, what its mount and its test are called.)
+pub(in crate::geometry) fn file(
+    (kind, mount, test): (&str, &str, &str),
+    car: &str,
+    name: &str,
+    stage: Stage,
+    mass: f32,
+    about: &str,
+    part: &Piping,
+) -> String {
     let mut bounds = [Vec3::INFINITY, Vec3::NEG_INFINITY];
     for pipe in &part.pipes {
         let [low, high] = solid(pipe).bounds();
@@ -473,15 +490,17 @@ fn file(car: &str, name: &str, stage: Stage, mass: f32, about: &str, part: &Exha
     packed[0] = packed[0].min(1.5);
     let mut out = String::new();
     let point = |p: [f32; 3]| format!("({}, {}, {})", p[0], p[1], p[2]);
-    writeln!(out, "// {about}").unwrap();
+    if !about.is_empty() {
+        writeln!(out, "// {about}").unwrap();
+    }
     writeln!(
         out,
-        "// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm)."
+        "// Laid by the ignored test `{test}` (in the body's design frame, mm)."
     )
     .unwrap();
     writeln!(
         out,
-        "Exhaust(\n    maker: \"exhausts\",\n    name: \"{name}\","
+        "{kind}(\n    maker: \"exhausts\",\n    name: \"{name}\","
     )
     .unwrap();
     writeln!(
@@ -490,7 +509,7 @@ fn file(car: &str, name: &str, stage: Stage, mass: f32, about: &str, part: &Exha
         packed[0], packed[1], packed[2]
     )
     .unwrap();
-    writeln!(out, "    interfaces: [\"{car}.exhaust\"],").unwrap();
+    writeln!(out, "    interfaces: [\"{car}.{mount}\"],").unwrap();
     writeln!(
         out,
         "    data: (\n        place: {stage:?},\n        pipes: ["
@@ -510,11 +529,13 @@ fn file(car: &str, name: &str, stage: Stage, mass: f32, about: &str, part: &Exha
             is,
             size: [w, h],
             flow,
+            holds,
         }) = pipe.shell
         {
+            let holds = holds.map_or(String::new(), |l| format!(", holds: Some({l:?})"));
             writeln!(
                 out,
-                "                shell: (is: {is:?}, size: ({w:?}, {h:?}), flow: {flow:?}),"
+                "                shell: (is: {is:?}, size: ({w:?}, {h:?}), flow: {flow:?}{holds}),"
             )
             .unwrap();
         }
@@ -607,7 +628,8 @@ fn lay_the_factory_exhausts() {
             std::fs::create_dir_all(&folder).unwrap();
             for ((stage, part), (name, called, mass)) in made.iter().zip(NAMES) {
                 let title = format!("{} {} {called}", chassis.name, code.to_uppercase());
-                let text = file(lay.car, &title, *stage, mass, lay.about, part);
+                let from = ("Exhaust", "exhaust", "lay_the_factory_exhausts");
+                let text = file(from, lay.car, &title, *stage, mass, lay.about, part);
                 std::fs::write(format!("{folder}/{name}.ron"), text).unwrap();
             }
         }

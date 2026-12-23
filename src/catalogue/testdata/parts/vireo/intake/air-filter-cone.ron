@@ -1,0 +1,18 @@
+// An open cone in the bay's warm air.
+Intake(
+    maker: "induction",
+    name: "Open cone air filter",
+    packed: (0.2, 0.16, 0.16),
+    mass: 0.6,
+    interfaces: ["vireo.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-307, 548, -1634), (-167, 548, -1634)],
+                bore: (58.0, 58.0), ends: (Mouth, Coupler),
+                shell: (is: Filter, size: (140.0, 140.0), flow: 8000.0, holds: Some(0.3)),
+            ),
+        ],
+    ),
+)

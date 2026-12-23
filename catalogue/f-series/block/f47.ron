@@ -5,7 +5,7 @@ Block(
     maker: "cars-muscle",
     name: "4.7 V8",
     packed: (0.7, 0.66, 0.72),
-    mass: 150.5,
+    mass: 151.5,
     data: (
         family: "f-series",
         code: "F47",
@@ -17,6 +17,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 4495.761, catalyst: 4732.38, silencer: 3785.9038),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 5915.4746, duct: 4.73238),
         parts: (
             // In the block.
             crankshaft: "f-series.crankshaft.f47",
@@ -32,7 +34,6 @@ Block(
             // The intake.
             intake_manifold: "f-series.intake-manifold.f47",
             throttle_body: "f-series.throttle-body.f47",
-            air_filter: "f-series.air-filter.f47",
             // (No injectors: the carburettor feeds it.)
             // The exhaust side.
             exhaust_manifold: "f-series.exhaust-manifold.cast",

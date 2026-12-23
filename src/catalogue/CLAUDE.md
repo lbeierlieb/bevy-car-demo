@@ -137,11 +137,11 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   - **Every figure is one part's**, in its file, and absolute: the crankshaft the stroke;
     the rods their length and strength; the pistons the compression; the head the valves and
     ports; the camshafts their profiles, lift included; springs, phasers, intake manifold,
-    throttle body, air filter (with the duct), exhaust manifold, flywheel (with the
+    throttle body, exhaust manifold, flywheel (with the
     crankshaft's inertia) theirs; the block the bore, the capacities, the octane and the
     boost. `files/engines.rs` says each one's unit.
-  - **Exceptions**: the block's `exhaust` and `radiator` are what an engine runs with out of a car, on
-    the bench (in one the car's own pipes and cooling count: "Exhausts", "Cooling"); and a diverter valve is as big as its turbo's port
+  - **Exceptions**: the block's `exhaust`, `intake` and `radiator` are what an engine runs with out of a
+    car, on the bench (in one the car's own pipes and cooling count: "Exhausts", "Intakes", "Cooling"); and a diverter valve is as big as its turbo's port
     (`Turbo::diverter`), as it stays with the car in a swap.
   - **What goes where follows from the figures**: a part goes on its family's mount
     (`items::made_for`), a crankshaft into blocks of its `stroke`, rods onto cranks of theirs,
@@ -605,9 +605,9 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 
 ## Exhausts
 
-After the manifold or the turbo everything is the car's: five places (`Kind::Exhaust`, by `Stage`: front
+After the manifold or the turbo everything is the car's: five places (`Kind::Piping`, by `Stage`: front
 pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaust` mount, none required.
-- **A part is pipes** (`physics::exhaust::ExhaustPart`, `catalogue/<car>/exhaust/<engine>/`): each a path
+- **A part is pipes** (`physics::exhaust::Piping`, `catalogue/<car>/exhaust/<engine>/`): each a path
   in the body's frame, a bore at either end, how its ends are made (flange, V-band, slip, welded to the
   part's others, tip), maybe a body round it (a catalyst, resonator or silencer, with the area it
   flows) and sensors' bosses. What a part does follows from that, never from its place: a front pipe
@@ -628,12 +628,39 @@ pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaus
   are: mass, size in a trunk, restriction, and a header's primaries (`Gathers`: the bake has their length
   and width as they are; the bends only count in `Line`). Nobody sells one: `Supply::Made` has the shape,
   at a shop with `Job::Tubes`.
-  - `Shape::is_header`, `is_exhaust` bound what's read off the wire or a save, before anything is worked
+  - `Shape::is_header`, `is_pipe` bound what's read off the wire or a save, before anything is worked
     out of it: a new figure goes in there too. Others get `Shape::reduced`.
   - What a tube isn't (a cat, a silencer, a mount for a turbo) stays a bought part.
   - A header holds only sensors its shape has bosses for.
 - Factory parts are laid by a tool: "The exhaust" in `src/geometry/CLAUDE.md`. The layouts are guesses
   (`docs/backlog.md`). Others to try: `src/catalogue/testdata/parts/vireo/exhaust/`.
+
+## Intakes
+
+Up to the throttle the intake is the car's too: four places (`Stage::Filter`, `Inlet`, `Hot`, `Cold`, the
+last two only filled with a compressor), on the car's `<car>.intake` mount, none required. They're the
+exhaust's kind of part (`Piping`, "Exhausts"; `catalogue/<car>/intake/<engine>/`), made of tube the same way
+(but for the filter: nobody bends one). The throttle body and the intake manifold are the engine's.
+- **What's particular** (`physics::intake`): ends are couplers with clamps (a little out of line is all
+  right: `End::play`), plastic clips or an open mouth; a filter is a body with an area and its clean
+  side's volume, as wide as high it's a cone; bosses for the charge air's sensor and the boost line,
+  and the flange a diverter valve sits on: without one there's none.
+- **Reduced to a `Breath`** as the car is built, back from the throttle or the compressors: the area it
+  all flows, the duct's volume, how much of it is the bay's air and how much unfiltered; and to a `Charge`
+  from the compressors through the intercooler's cores to the throttle: what the pipes flow (counted
+  into the intercooler's area by how it differs from the block's own `charge`), what they hold, where
+  their joints let go. `EngineHardware::breathe` puts it into the figures the engine always ran on, so a
+  factory car's are the block's to the bit.
+- **Where a mouth breathes**: outside air near one of the car's `fresh` spots (`Chassis::fresh`: grille,
+  arch, scoop; guesses), else the bay's (`intake::bay_warmth`).
+- **Without a part** it runs on (`geometry::intake::gaps` says how): no filter, a little freer and
+  unfiltered (nothing wears by it); no inlet pipe, on bay air; no charge pipe, or one off its joints,
+  no boost (see "No boost" in `src/physics/engine/CLAUDE.md`). An engine swapped in, or a turbo put on
+  one, needs its pipes made.
+- **A joint lets go** at a boost that goes by its bore (`COUPLER_HOLDS`, `CLIP_HOLDS`), more than half again
+  over what any factory car overshoots to. The pipe is then off (`Wear::Coupler`, `Damage::popped`, the server's to
+  say) until a shop puts it back (`Work::PutBack`) or it's another.
+- Where the pipes run is laid by a tool ("The intake" in `src/geometry/CLAUDE.md`).
 
 ## Exhaust manifolds
 

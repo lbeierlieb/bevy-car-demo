@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	harlow	oxide-red	0
 part	1	Front bumper	harlow.front-bumper	oxide-red	0
@@ -72,7 +72,6 @@ part	5	Valve springs	h-series.valve-springs.h50	-	0
 part	5	Cam phasers	h-series.cam-phasers.intake-50-exhaust-50	-	0
 part	5	Intake manifold	h-series.intake-manifold.h50	-	0
 part	6	Throttle body	h-series.throttle-body.h50	-	0
-part	7	Air filter	h-series.air-filter.h50	-	0
 part	6	Injectors	h-series.injectors.350-cc-min	-	0
 part	5	Exhaust manifold	h-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -91,6 +90,8 @@ part	1	Catalyst	harlow.exhaust.h50.catalyst	-	0
 part	1	Middle pipe	harlow.exhaust.h50.middle-pipe	-	0
 part	1	Silencer	harlow.exhaust.h50.silencer	-	0
 part	1	Tailpipe	harlow.exhaust.h50.tailpipe	-	0
+part	1	Air filter	harlow.intake.h50.air-filter	-	0
+part	1	Inlet pipe	harlow.intake.h50.inlet-pipe	-	0
 part	1	Radiator	radiator.745x425x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x370-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

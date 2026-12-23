@@ -181,6 +181,7 @@ impl Wire for Parts {
             ecu: r.get()?,
             carburettor: Carburettor::from_knobs(r.get()?),
             exhaust: None,
+            intake: None,
             cooling: None,
             fuel_pump: None,
             fitted: crate::physics::engine::parts::Fitted::Whole,

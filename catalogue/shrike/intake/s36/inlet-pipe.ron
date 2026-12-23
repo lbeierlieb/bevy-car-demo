@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Shrike S36 inlet pipe",
+    packed: (0.2, 0.1, 0.09),
+    mass: 0.6,
+    interfaces: ["shrike.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(0, 591, 1887), (0, 590.9167, 1853.6133), (0, 590.8333, 1820.2267)],
+                bore: (87.0, 87.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(0, 590.8333, 1820.2267), (0, 590.75, 1786.84)],
+                bore: (87.0, 74.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

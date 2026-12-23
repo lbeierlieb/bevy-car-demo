@@ -70,6 +70,9 @@ Trim(
         MiddlePipe: "shrike.exhaust.s40.middle-pipe",
         Silencer: "shrike.exhaust.s40.silencer",
         Tailpipe: "shrike.exhaust.s40.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "shrike.intake.s40.air-filter",
+        InletPipe: "shrike.intake.s40.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.2x375x300x36-aluminium",
         RadiatorFans: "radiator-fans.2x290-mm-apart",

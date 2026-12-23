@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Aldine K20 air filter",
+    packed: (0.32, 0.28, 0.15),
+    mass: 1.8,
+    interfaces: ["aldine.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-453, 575, -1786), (-413, 575, -1786)],
+                bore: (64.0, 64.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(-413, 575, -1786), (-173, 575, -1786)],
+                bore: (64.0, 64.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (280.0, 150.0), flow: 3050.405, holds: Some(1.6914982)),
+            ),
+        ],
+    ),
+)

@@ -68,7 +68,9 @@ with options:
    7. cooling and the fuel system (built: "Cooling" and "The fuel system" in
       `src/catalogue/CLAUDE.md`, "Fuel pump" in `src/physics/engine/CLAUDE.md`; every factory car
       weighs, drives and keeps its temperatures as before to the bit);
-   8. intake and its missing parts;
+   8. intake and its missing parts (built: "Intakes" in `src/catalogue/CLAUDE.md`, "The intake" in
+      `src/geometry/CLAUDE.md`, "No boost" in `src/physics/engine/CLAUDE.md`; every factory car weighs
+      and drives as before to the bit);
    9. ECUs, pressure sensors, boost control and flashing;
    10. direct injection;
    11. E85 and flex fuel;

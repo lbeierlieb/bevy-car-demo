@@ -357,6 +357,23 @@ impl Builder {
         sides: usize,
         color: [f32; 3],
     ) {
+        self.round((a, b), radius, sides, [true; 2], color);
+    }
+
+    /// `cylinder` open at its ends: a stretch of a pipe that goes on in others.
+    pub(crate) fn tube(&mut self, a: Vec3, b: Vec3, radius: f32, sides: usize, color: [f32; 3]) {
+        self.round((a, b), radius, sides, [false; 2], color);
+    }
+
+    /// `cylinder` with its ends capped or not.
+    pub(crate) fn round(
+        &mut self,
+        (a, b): (Vec3, Vec3),
+        radius: f32,
+        sides: usize,
+        capped: [bool; 2],
+        color: [f32; 3],
+    ) {
         let along = (b - a).normalize_or_zero();
         if along == Vec3::ZERO {
             return;
@@ -370,8 +387,15 @@ impl Builder {
         for k in 0..sides {
             let (p, q) = (rim(k), rim(k + 1));
             self.quad(a + p, a + q, b + q, b + p, color);
-            self.triangle(a, a + q, a + p, color);
-            self.triangle(b, b + p, b + q, color);
+            // (A cap's a fan from its rim: two triangles fewer than from its middle.)
+            if k == 0 || k == sides - 1 {
+                continue;
+            }
+            for (capped, at, first, second) in [(capped[0], a, q, p), (capped[1], b, p, q)] {
+                if capped {
+                    self.triangle(at + rim(0), at + first, at + second, color);
+                }
+            }
         }
     }
 

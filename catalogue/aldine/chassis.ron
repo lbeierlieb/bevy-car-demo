@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.8, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 672.8, // kg
+    mass: 670.4, // kg
     data: (
         class: "Saloon",
         about: "A long, quiet four-door saloon from the early two-thousands: a low nose, a
@@ -85,6 +85,14 @@ Chassis(
             radiator: (-0.6, 0.25, 0.0), // m: behind the front axle, above the ground, left
             support: (0.62, 0.32, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.45, 0.52, -1.97), reach: 0.2), // beside the radiator
+            (at: (0.45, 0.52, -1.97), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.45, -2.22), reach: 0.35), // behind the grille
+        ],
 
         tank: "aldine.fuel-tank",
 
@@ -178,6 +186,11 @@ Chassis(
             MiddlePipe: (mount: "aldine.exhaust"),
             Silencer: (mount: "aldine.exhaust"),
             Tailpipe: (mount: "aldine.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "aldine.intake"),
+            InletPipe: (mount: "aldine.intake"),
+            HotPipe: (mount: "aldine.intake"),
+            ColdPipe: (mount: "aldine.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

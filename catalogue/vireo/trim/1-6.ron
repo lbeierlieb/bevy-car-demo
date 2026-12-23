@@ -63,6 +63,9 @@ Trim(
         MiddlePipe: "vireo.exhaust.b16.middle-pipe",
         Silencer: "vireo.exhaust.b16.silencer",
         Tailpipe: "vireo.exhaust.b16.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "vireo.intake.b16.air-filter",
+        InletPipe: "vireo.intake.b16.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.400x280x32-copper-brass",
         RadiatorFans: "radiator-fans.270-mm",

@@ -62,6 +62,9 @@ Trim(
         MiddlePipe: "corwin.exhaust.f47.middle-pipe",
         Silencer: "corwin.exhaust.f47.silencer",
         Tailpipe: "corwin.exhaust.f47.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "corwin.intake.f47.air-filter",
+        InletPipe: "corwin.intake.f47.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.775x425x32-copper-brass",
         RadiatorFans: "radiator-fans.2x370-mm",

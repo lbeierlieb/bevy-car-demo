@@ -588,7 +588,7 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
             })
         }
         Does::DriveShafts(_) | Does::PropShaft(_) => shafts::alone(&def.does),
-        Does::Exhaust(ref made) => Some(exhaust::geometry(made, def.kind)),
+        Does::Piping(ref made) => Some(exhaust::geometry(made, def.kind)),
         _ => None,
     }
 }

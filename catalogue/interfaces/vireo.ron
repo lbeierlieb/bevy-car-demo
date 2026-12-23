@@ -24,6 +24,7 @@
     (name: "vireo.hatch", is: Pattern),
     (name: "vireo.hub.front", is: Pattern),
     (name: "vireo.hub.rear", is: Pattern),
+    (name: "vireo.intake", is: Pattern),
     (name: "vireo.knuckle.front", is: Pattern),
     (name: "vireo.knuckle.rear", is: Pattern),
     (name: "vireo.master-cylinder", is: Pattern),

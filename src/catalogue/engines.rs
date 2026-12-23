@@ -12,7 +12,9 @@ use super::{Catalogue, EcuDef, Shared};
 use crate::items::pistons_for;
 use crate::physics::engine::ecu::Ecu;
 use crate::physics::engine::families::{Family, HeadDef, ManifoldDef, Version};
-use crate::physics::engine::hardware::{Collector, Cooling, EngineHardware, Exhaust, Manifold};
+use crate::physics::engine::hardware::{
+    Collector, Cooling, EngineHardware, Exhaust, Intake, Manifold,
+};
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Part, Parts, Preset, Slot};
 
@@ -44,7 +46,6 @@ macro_rules! each_engine_part {
         $each(&$contents.portings $(, $rest)*);
         $each(&$contents.intake_manifolds $(, $rest)*);
         $each(&$contents.throttle_bodies $(, $rest)*);
-        $each(&$contents.air_filters $(, $rest)*);
         $each(&$contents.injectors $(, $rest)*);
         $each(&$contents.turbos $(, $rest)*);
         $each(&$contents.superchargers $(, $rest)*);
@@ -281,6 +282,11 @@ fn version(
             oil_capacity: made.oil_capacity,
             ..Cooling::default()
         },
+        intake: Intake {
+            filter_area: files::mm2(made.intake.filter),
+            tract_volume: files::litres(made.intake.duct),
+            ..EngineHardware::default().intake
+        },
         injectors: None,
         ..EngineHardware::default()
     };
@@ -304,6 +310,7 @@ fn version(
             ecu,
         },
         octane: made.octane,
+        charge: made.intake.charge.map(files::mm2),
     })
 }
 

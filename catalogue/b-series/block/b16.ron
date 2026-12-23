@@ -3,7 +3,7 @@ Block(
     maker: "cars-everyday",
     name: "1.6 SOHC four",
     packed: (0.58, 0.58, 0.63),
-    mass: 70.0,
+    mass: 71.0,
     data: (
         family: "b-series",
         code: "B16",
@@ -15,6 +15,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1519.3357, catalyst: 1599.3007, silencer: 1279.4405),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 1999.1258, duct: 1.5993007),
         parts: (
             // In the block.
             crankshaft: "b-series.crankshaft.b16",
@@ -30,7 +32,6 @@ Block(
             // The intake.
             intake_manifold: "b-series.intake-manifold.b16",
             throttle_body: "b-series.throttle-body.b16",
-            air_filter: "b-series.air-filter.b16",
             injectors: "b-series.injectors.140-cc-min",
             // The exhaust side.
             exhaust_manifold: "b-series.exhaust-manifold.cast-4-into-1",

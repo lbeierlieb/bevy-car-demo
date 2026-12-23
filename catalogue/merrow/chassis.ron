@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.45, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 500.2, // kg
+    mass: 497.80002, // kg
     data: (
         class: "Roadster",
         about: "An early-nineties open two-seater built round an eight-litre V10: a long,
@@ -86,6 +86,15 @@ Chassis(
             leans: -57.0, // °: it lies back under the low bonnet
             support: (0.92, 0.66, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.6, 0.42, -1.7), reach: 0.2), // beside the radiator
+            (at: (0.6, 0.42, -1.7), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.4, -1.95), reach: 0.35), // behind the grille
+            (at: (0.0, 0.62, -1.62), reach: 0.22), // over the radiator, by its shroud
+        ],
 
         tank: "merrow.fuel-tank",
 
@@ -176,6 +185,11 @@ Chassis(
             MiddlePipe: (mount: "merrow.exhaust"),
             Silencer: (mount: "merrow.exhaust"),
             Tailpipe: (mount: "merrow.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "merrow.intake"),
+            InletPipe: (mount: "merrow.intake"),
+            HotPipe: (mount: "merrow.intake"),
+            ColdPipe: (mount: "merrow.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

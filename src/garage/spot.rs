@@ -173,9 +173,9 @@ fn route(looks: &Looks, motion: &Motion, path: &[u8], kind: Kind) -> Option<Rout
     };
     match (kind, does) {
         // (An empty place shows the rest of the line, to see where the gap is.)
-        (Kind::Exhaust(_), _) => {
-            let parts = exhaust::parts(catalogue, car);
-            let shown: Vec<_> = match there.and_then(|item| item.exhaust(catalogue)) {
+        (Kind::Piping(stage), _) => {
+            let parts = exhaust::piping(catalogue, car, stage.takes_air());
+            let shown: Vec<_> = match there.and_then(|item| item.piping(catalogue)) {
                 Some(part) => vec![part],
                 None => parts.iter().map(|(.., part)| *part).collect(),
             };
@@ -332,7 +332,7 @@ mod tests {
             let wheel = find(Kind::Wheel).flatten().expect("a wheel").middle;
             assert!(wheel.x < 0.0 && wheel.z < 0.0, "{}: {wheel}", trim.id);
             for kind in [
-                Kind::Exhaust(Stage::Front),
+                Kind::Piping(Stage::Front),
                 Kind::DriveShafts,
                 Kind::PropShaft,
                 Kind::AntiRollBar,
@@ -354,9 +354,9 @@ mod tests {
                     "{} {kind:?}",
                     trim.id
                 );
-                if kind == Kind::Exhaust(Stage::Front) {
+                if kind == Kind::Piping(Stage::Front) {
                     let first = route.lines[0][0];
-                    let tail = find(Kind::Exhaust(Stage::Tail)).flatten().unwrap();
+                    let tail = find(Kind::Piping(Stage::Tail)).flatten().unwrap();
                     let last = *tail.route.unwrap().lines[0].last().unwrap();
                     let near = first.distance(engine.middle) < 1.2;
                     assert!(near, "{}: {first} by {}", trim.id, engine.middle);

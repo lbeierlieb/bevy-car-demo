@@ -1,0 +1,56 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Shrike S37T hot charge pipe",
+    packed: (1.5, 0.48, 0.24),
+    mass: 0.8,
+    interfaces: ["shrike.intake"],
+    data: (
+        place: Hot,
+        pipes: [
+            (
+                path: [(-433.15274, 291.63525, 1590.4257), (-464.4577, 307.28772, 1590.4257)],
+                bore: (51.0, 59.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-464.4577, 307.28772, 1590.4257), (-657, 640, 1709), (-666, 644, 1711)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(-666, 644, 1711), (-736, 674, 1725)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (132.0, 132.0), flow: 2734.0, holds: Some(1.0601)),
+            ),
+            (
+                path: [(-736, 674, 1725), (-745, 678, 1727), (-780.5, 660, 1732.1057)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(-780.5, 660, 1732.1057), (-780.5, 625, 1732.1057)],
+                bore: (59.0, 60.0), ends: (Weld, Coupler),
+            ),
+            (
+                path: [(433.15274, 291.63525, 1590.4257), (464.4577, 307.28772, 1590.4257)],
+                bore: (51.0, 59.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(464.4577, 307.28772, 1590.4257), (659, 644, 1710), (668, 647, 1712)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+                bosses: [(Boost, 0.15)],
+            ),
+            (
+                path: [(668, 647, 1712), (736, 675, 1725)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (134.0, 134.0), flow: 2734.0, holds: Some(1.0601292)),
+            ),
+            (
+                path: [(736, 675, 1725), (745, 678, 1727), (780.5, 660, 1732.1057)],
+                bore: (59.0, 59.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(780.5, 660, 1732.1057), (780.5, 625, 1732.1057)],
+                bore: (59.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

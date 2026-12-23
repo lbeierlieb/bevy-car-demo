@@ -333,14 +333,6 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
             ],
         ),
         (
-            AIR_FILTER,
-            vec![
-                stock(),
-                part("Sport panel", &[times(FilterArea, 1.28, 0.0)]),
-                part("Open cone", &[times(FilterArea, 1.8, 0.0)]),
-            ],
-        ),
-        (
             THROTTLE_BODY,
             vec![
                 stock(),
@@ -608,7 +600,6 @@ pub fn defs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def
                         .into(),
                 ),
                 INTAKE_MANIFOLD => def.slots([THROTTLE_BODY, INJECTORS].map(in_engine).into()),
-                THROTTLE_BODY => def.slots(vec![in_engine(AIR_FILTER)]),
                 FLYWHEEL => def.slots(vec![super::items::slot("Clutch", Kind::Clutch, true)]),
                 HEAD_GASKET => def.wears(Wear::HeadGasket),
                 TURBO => def.wears(Wear::Turbo),

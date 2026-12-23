@@ -26,7 +26,7 @@ use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
 use crate::physics::drivetrain::{self, Coupler, MAX_GEARS, Slip};
-use crate::physics::exhaust::{ExhaustPart, Pipe, Stage};
+use crate::physics::exhaust::{Pipe, Piping, Stage};
 use crate::physics::springs::{self, Damper, Spring};
 use crate::physics::tire::Compound;
 use crate::shops::{PartsShop, ShopKind};
@@ -267,7 +267,6 @@ kinds! {
     Porting => portings,
     IntakeManifold => intake_manifolds,
     ThrottleBody => throttle_bodies,
-    AirFilter => air_filters,
     Injectors => injectors,
     ExhaustManifold => exhaust_manifolds,
     Turbo => turbos,
@@ -279,6 +278,7 @@ kinds! {
     KnockSensor => knock_sensors,
     EgtProbe => egt_probes,
     Exhaust => exhausts,
+    Intake => intakes,
     Radiator => radiators,
     Fans => fans,
     Ecu => ecus,
@@ -1248,16 +1248,38 @@ pub struct Exhaust {
 }
 
 impl Exhaust {
-    pub fn part(&self) -> ExhaustPart {
-        ExhaustPart {
+    pub fn part(&self) -> Piping {
+        Piping {
             pipes: self.pipes.clone(),
         }
     }
 }
 one_form!(Exhaust, |made| unless(
-    made.part().fine(),
+    made.part().fine() && !made.place.takes_air(),
     "an exhaust part is 1 to 12 pipes, each of 2 to 24 points within 5 m of the car's middle, 15 to \
      200 mm wide, a body on one 20 to 600 mm"
+));
+
+/// A part of the intake up to the throttle, made to be laid in one car (its `interfaces`): its air
+/// filter, the pipe from it, the charge pipes (`physics::intake`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Intake {
+    pub place: Stage,
+    pub pipes: Vec<Pipe>,
+}
+
+impl Intake {
+    pub fn part(&self) -> Piping {
+        Piping {
+            pipes: self.pipes.clone(),
+        }
+    }
+}
+one_form!(Intake, |made| unless(
+    made.part().fine() && made.place.takes_air(),
+    "an intake part is 1 to 12 pipes, each of 2 to 24 points within 5 m of the car's middle, 15 to \
+     200 mm wide, a box on one 20 to 600 mm"
 ));
 
 /// What `files` say.

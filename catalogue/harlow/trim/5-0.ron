@@ -64,6 +64,9 @@ Trim(
         MiddlePipe: "harlow.exhaust.h50.middle-pipe",
         Silencer: "harlow.exhaust.h50.silencer",
         Tailpipe: "harlow.exhaust.h50.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "harlow.intake.h50.air-filter",
+        InletPipe: "harlow.intake.h50.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.745x425x27-aluminium",
         RadiatorFans: "radiator-fans.2x370-mm",

@@ -197,6 +197,9 @@ pub struct Version {
     /// The fuel the factory calibrates it for and fills its cars with (RON): it knocks
     /// on less.
     pub octane: f32,
+    /// How much its own charge pipes flow (m²), which its intercooler is rated with; none without a
+    /// compressor.
+    pub charge: Option<f32>,
 }
 
 impl Family {

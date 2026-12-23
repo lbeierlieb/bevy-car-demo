@@ -2,6 +2,7 @@
 //! spring).
 
 use super::*;
+use crate::physics::exhaust::Stage;
 
 /// Whether `steers` turn the wheels further than `chassis`' own knuckles do.
 pub(super) fn more_lock(chassis: &crate::chassis::Chassis, steers: &crate::items::Steers) -> bool {
@@ -489,11 +490,17 @@ pub(super) fn cooling_rows(ui: &mut egui::Ui, bench: &Bench, kind: Kind, after: 
         }
         return;
     }
-    let kw = |watts: f32| format!("{:.0} kW", watts / 1000.0);
-    row("In this car", &|does| {
-        format!("{} at 100 km/h", kw(does.rejects(100.0 / 3.6)))
+    // (The engine it's enough for.)
+    let enough = |does: &crate::physics::cooling::InCar, speed: f32| {
+        let power = does.keeps_cool(speed) / crate::dyno::rollers::HORSEPOWER;
+        format!("about {:.0} hp", (power / 5.0).round() * 5.0)
+    };
+    row("Flat out at 100 km/h", &|does| {
+        format!("keeps {} cool", enough(does, 100.0 / 3.6))
     });
-    row("Standing", &|does| kw(does.rejects(0.0)));
+    row("Standing", &|does| {
+        format!("keeps {} cool", enough(does, 0.0))
+    });
     kit::info(ui, "Openings", &format!("{:.2} m²", openings.front));
     if parts.0.is_some() && parts.1.is_none() {
         kit::warning(ui, "Without fans the engine overheats standing.");
@@ -523,5 +530,35 @@ pub(super) fn cooling_with(ui: &mut egui::Ui, bench: &Bench, def: usize, path: &
     cooling_rows(ui, bench, catalogue.defs[def].kind, &after);
     if let Some(why) = crate::items::cooling_misfit(catalogue, &after) {
         kit::warning(ui, &format!("{why}."));
+    }
+}
+
+/// What the whole intake comes to in this car, on the screen of a part of it in `stage`'s place: where
+/// its air comes from and what it all flows, or what's between the compressor and the throttle.
+pub(super) fn intake_rows(ui: &mut egui::Ui, bench: &Bench, stage: Stage) {
+    let Some(breath) = bench.car.setup.engine.parts.intake.as_ref() else {
+        return;
+    };
+    if !stage.takes_air() {
+        return;
+    }
+    if !stage.charged() {
+        let from = match breath.bay {
+            0.0 => "outside".to_string(),
+            1.0 => "the engine bay, which is warmer".to_string(),
+            share => format!("outside, {:.0} % the engine bay", 100.0 * share),
+        };
+        kit::info(ui, "Its air is from", &from);
+        let flows = format!("as an open hole of {:.1} cm²", breath.area * 1e4);
+        kit::info(ui, "The whole intake flows", &flows);
+        let holds = format!("{:.1} l", breath.duct * 1e3);
+        kit::info(ui, "Between filter and engine", &holds);
+        return;
+    }
+    if let Some(charge) = breath.charge.as_ref().filter(|charge| charge.whole) {
+        let holds = format!("{:.1} l to fill with boost", charge.volume * 1e3);
+        kit::info(ui, "Up to the throttle", &holds);
+        let flows = format!("as an open hole of {:.1} cm²", charge.pipes * 1e4);
+        kit::info(ui, "Both pipes flow", &flows);
     }
 }

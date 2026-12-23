@@ -4,7 +4,7 @@ Block(
     maker: "cars-everyday",
     name: "2.0 SOHC four",
     packed: (0.58, 0.58, 0.63),
-    mass: 70.0,
+    mass: 71.0,
     data: (
         family: "b-series",
         code: "B20",
@@ -16,6 +16,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1875.8876, catalyst: 1974.6188, silencer: 1579.6948),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 2468.273, duct: 1.9746188),
         parts: (
             // In the block.
             crankshaft: "b-series.crankshaft.b20",
@@ -31,7 +33,6 @@ Block(
             // The intake.
             intake_manifold: "b-series.intake-manifold.b20",
             throttle_body: "b-series.throttle-body.b20",
-            air_filter: "b-series.air-filter.b20",
             injectors: "b-series.injectors.170-cc-min",
             // The exhaust side.
             exhaust_manifold: "b-series.exhaust-manifold.cast-4-into-1-b20",

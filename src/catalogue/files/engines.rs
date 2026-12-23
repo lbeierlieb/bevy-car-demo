@@ -58,10 +58,10 @@ pub fn mm(mm: f64) -> f32 {
 pub fn stroke(mm: f32) -> f32 {
     mm / 1e3
 }
-fn mm2(mm2: f64) -> f32 {
+pub fn mm2(mm2: f64) -> f32 {
     (mm2 / 1e6) as f32
 }
-fn litres(litres: f64) -> f32 {
+pub fn litres(litres: f64) -> f32 {
     (litres / 1e3) as f32
 }
 fn ms(ms: f64) -> f32 {
@@ -172,6 +172,7 @@ pub struct Block {
     #[serde(default = "usual_boost")]
     pub boost: f32,
     pub exhaust: ExhaustSize,
+    pub intake: IntakeSize,
     /// The radiator it's cooled by out of a car, on a test bench: its area (m²) and the share of the
     /// difference between the coolant's temperature and the air's it uses. In a car the cooling is
     /// the car's (`physics::cooling`).
@@ -192,6 +193,20 @@ pub struct ExhaustSize {
     pub pipe: f64,
     pub catalyst: f64,
     pub silencer: f64,
+}
+
+/// The intake it was measured with on the bench, up to the throttle or the compressors: how much it
+/// flows with its filter (effective area, mm²) and what the ducts past the filter hold (l); past a
+/// compressor the pipes hold a few times that. In a car the intake is the car's (`physics::intake`).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeSize {
+    pub filter: f64,
+    pub duct: f64,
+    /// How much its own charge pipes flow (mm²): what its intercooler's flow is rated with. Its factory
+    /// car's, measured (`geometry::intake`'s `laying` says it).
+    #[serde(default)]
+    pub charge: Option<f64>,
 }
 
 impl ExhaustSize {
@@ -220,7 +235,6 @@ pub struct FactoryParts {
     // The intake.
     pub intake_manifold: String,
     pub throttle_body: String,
-    pub air_filter: String,
     /// None for a carburettor.
     #[serde(default)]
     pub injectors: Option<String>,
@@ -259,7 +273,6 @@ impl FactoryParts {
             (parts::PORTING, Some(&self.porting)),
             (parts::INTAKE_MANIFOLD, Some(&self.intake_manifold)),
             (parts::THROTTLE_BODY, Some(&self.throttle_body)),
-            (parts::AIR_FILTER, Some(&self.air_filter)),
             (parts::INJECTORS, self.injectors.as_ref()),
             (parts::TURBO, self.turbo.as_ref()),
             (parts::LAMBDA_SENSOR, Some(&self.lambda_sensor)),
@@ -289,6 +302,14 @@ one_form!(
                 unless(
                     above_0(&block.exhaust.areas()),
                     "the exhaust lets something through",
+                )
+            })
+            .or_else(|| {
+                let made = &block.intake;
+                unless(
+                    above_0(&[mm2(made.filter), litres(made.duct)])
+                        && made.charge.is_none_or(|flows| flows > 0.0),
+                    "an intake lets air through into a duct",
                 )
             })
             .or_else(|| {
@@ -690,29 +711,6 @@ engine_part!(
     |made| unless(
         above_0(&[mm(made.diameter), mm2(made.idle_valve)]),
         "a throttle body has a bore and an idle valve"
-    )
-);
-
-/// An air filter in its box: its effective flow area (mm²), and the volume of the duct from it to
-/// the throttle or the compressor (l).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AirFilter {
-    pub family: String,
-    pub area: f64,
-    pub duct: f64,
-}
-engine_part!(
-    AirFilter,
-    parts::AIR_FILTER,
-    |made| Some(made_for(&made.family, "air filter")),
-    |made| vec![
-        set(Field::FilterArea, mm2(made.area)),
-        set(Field::TractVolume, litres(made.duct)),
-    ],
-    |made| unless(
-        above_0(&[mm2(made.area), litres(made.duct)]),
-        "an air filter lets air through into a duct"
     )
 );
 

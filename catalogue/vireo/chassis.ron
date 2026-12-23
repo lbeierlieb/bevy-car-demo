@@ -8,7 +8,7 @@ Chassis(
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was). To the bit
     // (`factory_bodies_weigh_what_the_shells_did`).
-    mass: 534.3, // kg
+    mass: 531.9, // kg
     data: (
         class: "Hatchback",
         about: "A light three-door hatch from the early nineties: low nose, long glass, a
@@ -87,6 +87,14 @@ Chassis(
             radiator: (-0.52, 0.23, 0.0), // m: behind the front axle, above the ground, left
             support: (0.6, 0.32, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.44, 0.5, -1.8), reach: 0.2), // beside the radiator
+            (at: (0.44, 0.5, -1.8), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.45, -2.05), reach: 0.35), // behind the grille
+        ],
 
         tank: "vireo.fuel-tank",
 
@@ -177,6 +185,11 @@ Chassis(
             MiddlePipe: (mount: "vireo.exhaust"),
             Silencer: (mount: "vireo.exhaust"),
             Tailpipe: (mount: "vireo.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "vireo.intake"),
+            InletPipe: (mount: "vireo.intake"),
+            HotPipe: (mount: "vireo.intake"),
+            ColdPipe: (mount: "vireo.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

@@ -367,6 +367,8 @@ pub struct Chassis {
     pub drag_area: f32,
     pub downforce_area: [f32; 2],
     pub cooling: CoolingPlaces,
+    /// Where outside air gets to by its engine, for an intake's mouth.
+    pub fresh: Vec<crate::physics::intake::Fresh>,
     /// The fuel tank.
     pub tank: Tank,
     pub bay: EngineBay,

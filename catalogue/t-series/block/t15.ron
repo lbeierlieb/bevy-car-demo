@@ -4,7 +4,7 @@ Block(
     maker: "cars-hatch-small",
     name: "1.5 DOHC triple",
     packed: (0.5, 0.6, 0.66),
-    mass: 61.6,
+    mass: 62.6,
     data: (
         family: "t-series",
         code: "T15",
@@ -16,6 +16,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1416.9713, catalyst: 1491.5488, silencer: 1193.239),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 1864.436, duct: 1.4915488),
         parts: (
             // In the block.
             crankshaft: "t-series.crankshaft.t15",
@@ -31,7 +33,6 @@ Block(
             // The intake.
             intake_manifold: "t-series.intake-manifold.t15",
             throttle_body: "t-series.throttle-body.t15",
-            air_filter: "t-series.air-filter.t15",
             injectors: "t-series.injectors.260-cc-min",
             // The exhaust side.
             exhaust_manifold: "t-series.exhaust-manifold.cast-3-into-1",

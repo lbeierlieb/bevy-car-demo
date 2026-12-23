@@ -68,6 +68,9 @@ Trim(
         MiddlePipe: "bothy.exhaust.k24.middle-pipe",
         Silencer: "bothy.exhaust.k24.silencer",
         Tailpipe: "bothy.exhaust.k24.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "bothy.intake.k24.air-filter",
+        InletPipe: "bothy.intake.k24.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.475x300x27-aluminium",
         RadiatorFans: "radiator-fans.2x230-mm",

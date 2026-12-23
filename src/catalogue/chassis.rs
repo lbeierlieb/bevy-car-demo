@@ -132,6 +132,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         drag_area: data.air.drag_area,
         downforce_area: data.air.downforce_area,
         cooling: data.cooling.clone(),
+        fresh: data.fresh.clone(),
         tank: (contents.fuel_tanks.iter())
             .find(|tank| tank.id == data.tank)
             .ok_or_else(|| lacks(&data.tank))?

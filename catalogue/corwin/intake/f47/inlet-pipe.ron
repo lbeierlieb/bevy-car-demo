@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Corwin F47 inlet pipe",
+    packed: (0.3, 0.12, 0.11),
+    mass: 0.6,
+    interfaces: ["corwin.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(0, 636, -1558), (0, 636, -1523), (-0, 641, -1483), (0, 652.27924, -1399.2401)],
+                bore: (99.0, 99.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(0, 652.27924, -1399.2401), (0, 652.27924, -1364.2401)],
+                bore: (99.0, 63.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

@@ -1,0 +1,18 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Skerry K20S air filter",
+    packed: (0.13, 0.12, 0.11),
+    mass: 1.8,
+    interfaces: ["skerry.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-400, 360, 593), (-300, 362, 593)],
+                bore: (60.0, 60.0), ends: (Mouth, Coupler),
+                shell: (is: Filter, size: (120.0, 120.0), flow: 3463.8366, holds: Some(2.0)),
+            ),
+        ],
+    ),
+)

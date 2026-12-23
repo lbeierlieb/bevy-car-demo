@@ -3,7 +3,7 @@ Block(
     maker: "cars-muscle",
     name: "5.0 DOHC V8",
     packed: (0.7, 0.8, 0.7),
-    mass: 140.0,
+    mass: 141.0,
     data: (
         family: "h-series",
         code: "H50",
@@ -15,6 +15,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 4789.9825, catalyst: 5042.087, silencer: 4033.6694),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 6302.608, duct: 5.042087),
         parts: (
             // In the block.
             crankshaft: "h-series.crankshaft.h50",
@@ -30,7 +32,6 @@ Block(
             // The intake.
             intake_manifold: "h-series.intake-manifold.h50",
             throttle_body: "h-series.throttle-body.h50",
-            air_filter: "h-series.air-filter.h50",
             injectors: "h-series.injectors.350-cc-min",
             // The exhaust side.
             exhaust_manifold: "h-series.exhaust-manifold.cast",

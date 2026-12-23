@@ -22,7 +22,7 @@ use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, S
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::hardware::Manifold;
 use crate::physics::engine::parts::{Effect, Fitted, Header, Parts};
-use crate::physics::exhaust::{Boss, ExhaustPart, Stage};
+use crate::physics::exhaust::{Boss, Piping, Stage};
 use crate::physics::fuel::{Pump, Tank};
 use crate::physics::tubes::Shape;
 use crate::physics::{shafts, springs};
@@ -271,7 +271,7 @@ pub enum Kind {
     /// the rear axle drive (a rear transaxle's to the front one), along the floor's tunnel.
     PropShaft,
     /// A part of the exhaust after the engine, made for its chassis, at its place along it.
-    Exhaust(Stage),
+    Piping(Stage),
     /// A pair of drive shafts: from the gearbox's differential to the front wheels (in the
     /// car, on a chassis whose gearbox sits across it), or from the rear axle drive (or a
     /// transaxle) to the rear wheels (in a rear subframe's slot).
@@ -397,7 +397,7 @@ pub enum Does {
         wider: f32,
     },
     PropShaft(shafts::PropShaft),
-    Exhaust(ExhaustPart),
+    Piping(Piping),
     /// A pipe made for one car (`physics::tubes`): what it does is its item's own shape's.
     MadePipe,
     /// A header made for one car, on the engine family's (by its place) exhaust ports.
@@ -1078,6 +1078,9 @@ pub enum Wear {
     /// A tire's cords under its worn-through tread (`Tread::cords`): at 1 it has popped.
     /// Never from mileage.
     Cords,
+    /// A charge pipe's couplers: at 1 it has come off (more boost than they hold), until it's put back
+    /// on. Never from mileage.
+    Coupler,
 }
 
 impl Wear {
@@ -1091,7 +1094,7 @@ impl Wear {
 }
 
 impl Wear {
-    pub const ALL: [Wear; 13] = [
+    pub const ALL: [Wear; 14] = [
         Wear::Pistons,
         Wear::Rods,
         Wear::Valves,
@@ -1105,6 +1108,7 @@ impl Wear {
         Wear::Shaft,
         Wear::Scuff,
         Wear::Cords,
+        Wear::Coupler,
     ];
 }
 
@@ -1474,16 +1478,22 @@ impl Item {
     pub fn shape_fits(&self, catalogue: &Catalogue) -> bool {
         let def = self.def(catalogue);
         match (&self.shape, &def.does) {
-            (Some(shape), Does::MadePipe) => shape.is_exhaust(),
+            // (Nobody's makes the intake's own mouth: that's a filter's.)
+            (Some(shape), Does::MadePipe) => {
+                let open = |pipe: &crate::physics::exhaust::Pipe| pipe.ends[1].open();
+                let air = matches!(def.kind, Kind::Piping(stage) if stage.takes_air());
+                shape.is_pipe() && !(air && shape.part.pipes.iter().any(open))
+            }
             (Some(shape), Does::MadeHeader { .. }) => shape.is_header(def.cylinders.into()),
             (shape, _) => shape.is_none() && !def.made(),
         }
     }
 
-    /// Its pipes, if it's a part of the exhaust after the manifold: its own or its definition's.
-    pub fn exhaust<'a>(&'a self, catalogue: &'a Catalogue) -> Option<&'a ExhaustPart> {
+    /// Its pipes, if it's a part of the exhaust after the manifold or of the intake: its own or its
+    /// definition's.
+    pub fn piping<'a>(&'a self, catalogue: &'a Catalogue) -> Option<&'a Piping> {
         match &self.def(catalogue).does {
-            Does::Exhaust(part) => Some(part),
+            Does::Piping(part) => Some(part),
             Does::MadePipe => self.shape.as_ref().map(|shape| &shape.part),
             _ => None,
         }
@@ -1844,6 +1854,7 @@ impl Item {
         let mut parts = build.install(parts)?;
         // The exhaust, as it's laid from this engine's outlets on.
         parts.exhaust = crate::geometry::exhaust::line(catalogue, made, self, &parts.hardware());
+        parts.intake = crate::geometry::intake::breath(catalogue, made, self, &parts.hardware());
         parts.cooling = Some(cooling(catalogue, self));
         parts.fuel_pump = fuel_parts(catalogue, self).1;
         Ok((build, parts))
@@ -3409,6 +3420,7 @@ mod tests {
         );
         let mut bench = Parts {
             exhaust: None,
+            intake: None,
             cooling: None,
             fuel_pump: None,
             ..parts
@@ -3577,6 +3589,7 @@ mod tests {
         assert_eq!(back.exhaust.as_ref().unwrap().open, 1.0);
         let bench = Parts {
             exhaust: None,
+            intake: None,
             cooling: None,
             fuel_pump: None,
             ..back
@@ -3621,6 +3634,10 @@ mod tests {
         let after = made.exhaust.take().unwrap();
         assert!(after.open == 1.0 && after.gaps[0].after.is_none());
         parts.exhaust = None;
+        // (Nor does its inlet pipe, and there are no charge pipes.)
+        let breath = made.intake.take().unwrap();
+        assert!(breath.bay == 1.0 && !breath.charge.unwrap().whole);
+        parts.intake = None;
         assert!(made.cooling.take().is_some());
         parts.cooling = None;
         assert!(made.fuel_pump.take().is_some());

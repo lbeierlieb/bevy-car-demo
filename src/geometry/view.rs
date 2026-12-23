@@ -12,7 +12,7 @@ use crate::items::{Item, Kind, Panel};
 /// How thick a wall is drawn (m).
 const THIN: f32 = 0.004;
 /// How many sides a round solid is drawn with.
-const SIDES: usize = 16;
+const SIDES: usize = 12;
 
 /// `solids` as one mesh in `color`, lighter above and darker below, so their shape shows without
 /// any light too (`through`).

@@ -27,6 +27,7 @@
     (name: "linnet.hatch", is: Pattern),
     (name: "linnet.hub.front", is: Pattern),
     (name: "linnet.hub.rear", is: Pattern),
+    (name: "linnet.intake", is: Pattern),
     (name: "linnet.knuckle.front", is: Pattern),
     (name: "linnet.knuckle.rear", is: Pattern),
     (name: "linnet.master-cylinder", is: Pattern),

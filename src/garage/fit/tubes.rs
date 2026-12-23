@@ -1,4 +1,4 @@
-//! A part made of tube for a place of the exhaust, or a header: the server lays it (`Connection::lay`),
+//! A part made of tube for a place of the exhaust or the intake, or a header: the server lays it (`Connection::lay`),
 //! and the player turns a few figures of the plan (`making::Plan`), seeing it in the car, what it
 //! would hit in red, and what it comes to. No coordinates.
 
@@ -9,6 +9,7 @@ use crate::geometry::Collision;
 use crate::geometry::exhaust::making::{HeaderPlan, PipePlan, Plan, Wanted, engine_pose};
 use crate::geometry::exhaust::{carried, solid};
 use crate::geometry::{Pose, Solid};
+use crate::physics::exhaust::Stage;
 use crate::physics::tubes::{Metal, Shape};
 
 /// How far a bend or a collector is moved from where it was laid (mm).
@@ -51,7 +52,11 @@ impl Making {
 
 /// Whether the part in a place of `kind` can be made of tube.
 pub(super) fn of_tube(kind: Kind) -> bool {
-    matches!(kind, Kind::Exhaust(_) | Kind::Manifold)
+    match kind {
+        // (Nobody bends a filter.)
+        Kind::Piping(stage) => stage != Stage::Filter,
+        kind => kind == Kind::Manifold,
+    }
 }
 
 /// The definition of what's made for the slot at `path`.
@@ -239,6 +244,9 @@ fn pipe_rows(ui: &mut egui::Ui, plan: &mut PipePlan, laid: &PipePlan, bend: &mut
             moved(ui, "Up", &mut at[1], was[1]);
             moved(ui, "Back", &mut at[2], was[2]);
         }
+    }
+    if plan.valve || laid.valve {
+        kit::toggle(ui, "Flange for a diverter valve", &mut plan.valve);
     }
     if let Some(joins) = &mut plan.joins {
         let first = plan.tubes[0].bends.len() as u8;

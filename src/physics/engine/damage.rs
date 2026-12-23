@@ -119,6 +119,8 @@ pub struct Damage {
     pub head_gasket: f32,
     pub bearings: f32,
     pub turbo: f32,
+    /// The hot and the cold charge pipe have come off their couplers (1; else 0).
+    pub popped: [f32; 2],
 }
 
 impl Damage {
@@ -267,6 +269,11 @@ impl Damage {
         if self.turbo_failed() {
             failures.push("turbo failed".to_string());
         }
+        for (popped, pipe) in self.popped.iter().zip(["hot", "cold"]) {
+            if *popped > 0.0 {
+                failures.push(format!("the {pipe} charge pipe has come off: no boost"));
+            }
+        }
         failures
     }
 
@@ -286,7 +293,8 @@ crate::snapshot::snapshot!(Damage {
     cylinders,
     head_gasket,
     bearings,
-    turbo
+    turbo,
+    popped
 });
 
 #[cfg(test)]

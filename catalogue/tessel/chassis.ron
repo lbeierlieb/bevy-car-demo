@@ -7,7 +7,7 @@ Chassis(
     packed: (4.15, 1.7, 1.4),
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was).
-    mass: 582.0, // kg
+    mass: 579.60004, // kg
     data: (
         class: "Hatchback",
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping
@@ -86,6 +86,14 @@ Chassis(
             radiator: (-0.52, 0.25, 0.0), // m: behind the front axle, above the ground, left
             support: (0.6, 0.3, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.44, 0.5, -1.8), reach: 0.2), // beside the radiator
+            (at: (0.44, 0.5, -1.8), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.45, -2.05), reach: 0.35), // behind the grille
+        ],
 
         tank: "tessel.fuel-tank",
 
@@ -179,6 +187,11 @@ Chassis(
             MiddlePipe: (mount: "tessel.exhaust"),
             Silencer: (mount: "tessel.exhaust"),
             Tailpipe: (mount: "tessel.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "tessel.intake"),
+            InletPipe: (mount: "tessel.intake"),
+            HotPipe: (mount: "tessel.intake"),
+            ColdPipe: (mount: "tessel.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

@@ -431,7 +431,7 @@ impl Ecu {
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
-            intake: hardware.intake,
+            intake: hardware.intake.calibrated(),
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -568,7 +568,7 @@ impl Ecu {
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
-            intake: hardware.intake,
+            intake: hardware.intake.calibrated(),
         }
     }
 

@@ -19,6 +19,7 @@ pub mod engine;
 pub mod exhaust;
 #[cfg(any(test, server))]
 pub mod fit;
+pub mod intake;
 pub mod shafts;
 pub mod suspension;
 pub mod view;
@@ -275,6 +276,7 @@ fn round_all(boxes: impl Iterator<Item = [Vec3; 2]>) -> [Vec3; 2] {
 
 /// A solid taken apart into its convex pieces, for many looks at what's near it (`fit::check`).
 #[cfg(any(test, server))]
+#[derive(Clone)]
 pub(crate) struct Pieces {
     all: Vec<(Convex, [Vec3; 2])>,
     /// The box round them.
@@ -334,6 +336,7 @@ pub(crate) fn columns(axes: &Mat3) -> [Vec3; 3] {
 
 /// A box of `half` its size along `axes`, with a disc across the first axis (`disc`, its
 /// radius: then it's a cylinder) or a ball (`ball`: then a rod round all over) rolled round it.
+#[derive(Clone)]
 pub(crate) struct Convex {
     centre: Vec3,
     axes: [Vec3; 3],
@@ -523,6 +526,20 @@ tagged!(Solid {
 });
 fields!(Collision { says as LongText, solids });
 fields!(Fit { hits, refused });
+
+/// Where the exhaust and the intake of `car`, which comes to `parts`, are open: the slot (of the car's)
+/// that's empty or holds the part that doesn't go on, and what to say there.
+pub fn open_places(
+    catalogue: &crate::catalogue::Catalogue,
+    car: &crate::items::Item,
+    parts: &crate::physics::engine::parts::Parts,
+) -> Vec<(Option<usize>, String)> {
+    let line = parts.exhaust.as_ref();
+    let breath = parts.intake.as_ref();
+    let mut open = line.map_or(Vec::new(), |line| exhaust::gaps(catalogue, car, line));
+    open.extend(breath.map_or(Vec::new(), |breath| intake::gaps(catalogue, car, breath)));
+    open
+}
 
 #[cfg(test)]
 mod tests {

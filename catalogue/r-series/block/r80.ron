@@ -3,7 +3,7 @@ Block(
     maker: "cars-roadster-v10",
     name: "8.0 V10",
     packed: (0.86, 0.78, 0.6),
-    mass: 210.0,
+    mass: 211.0,
     data: (
         family: "r-series",
         code: "R80",
@@ -15,6 +15,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 7600.8574, catalyst: 8000.903, silencer: 6400.7216),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 10001.128, duct: 8.000903),
         parts: (
             // In the block.
             crankshaft: "r-series.crankshaft.r80",
@@ -30,7 +32,6 @@ Block(
             // The intake.
             intake_manifold: "r-series.intake-manifold.r80",
             throttle_body: "r-series.throttle-body.r80",
-            air_filter: "r-series.air-filter.r80",
             injectors: "r-series.injectors.290-cc-min",
             // The exhaust side.
             exhaust_manifold: "r-series.exhaust-manifold.cast",

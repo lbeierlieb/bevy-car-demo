@@ -1066,6 +1066,7 @@ fn samples() -> Vec<Sample> {
         ("Tune", Work::Tune(Box::new(spec.ecu.clone()))),
         ("MakeWheel", Work::MakeWheel(Supply::Assembly(5))),
         ("Split", Work::Split { item: 6 }),
+        ("PutBack", Work::PutBack { at: path.clone() }),
         (
             "Rebore",
             Work::Rebore {

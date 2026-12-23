@@ -53,6 +53,12 @@ switching).
   slower the car goes, and `Engine::intake_air` draws from it: less charge, less knock margin. A
   supercharger works on; a turbo's compressor side is off with it, its oil and coolant lines aren't
   modelled. Test: `without_a_manifold_the_exhaust_blows_out_of_the_ports`.
+- **No boost** (`Engine::unboosted`: a charge pipe missing, not meeting the next, or off its joints): the
+  throttle draws the bay's air through its own open end, the engine runs as a naturally aspirated one of
+  its compression, on its own maps, the bypass and the intercooler out of it. The compressor blows into
+  the open, so the wastegate, which goes by the ducts' pressure, stays shut and the turbo runs up to
+  where its housing chokes: past its limit it wears as any overspeeding one. Tests:
+  `without_a_charge_pipe_theres_no_boost`, `a_charge_pipe_comes_off_at_too_much_boost`.
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries' length and bore, collector and how it is made, whether there is a turbo, the head's `Ports`,

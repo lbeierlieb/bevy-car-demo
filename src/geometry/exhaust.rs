@@ -16,7 +16,7 @@ use crate::physics::engine::hardware::{EngineHardware, Made, Manifold};
 use crate::physics::engine::ports::exhaust_bore;
 #[cfg(any(test, server))]
 use crate::physics::exhaust::Boss;
-use crate::physics::exhaust::{End, ExhaustPart, Inside, Line, Opening, Pipe, Stage, WALL, reduce};
+use crate::physics::exhaust::{End, Inside, Line, Opening, Pipe, Piping, Stage, WALL, reduce};
 use crate::physics::tubes::Shape;
 
 /// A turbo's turbine snail's radius over its turbine wheel's diameter, and its outlet's bore.
@@ -239,15 +239,16 @@ pub fn under_turbine(at: Vec3, radius: f32) -> Vec3 {
 
 /// What an engine's gas is gathered in, in its car: its manifold as a part and as it's made (none:
 /// its ports are open), or the header made for it; each bank's side; and where the engine is.
-struct Side<'a> {
+pub(super) struct Side<'a> {
     manifold: Option<(&'a Item, &'a ManifoldDef)>,
     header: Option<(&'a Item, &'a Shape)>,
-    placed: Pose,
-    banks: Vec<Gathered>,
+    pub(super) placed: Pose,
+    pub(super) banks: Vec<Gathered>,
+    pub(super) measured: Measured,
 }
 
 /// The exhaust side of the engine of `car`, whose engine comes to `hardware`. None without an engine.
-fn side<'a>(
+pub(super) fn side<'a>(
     catalogue: &'a Catalogue,
     chassis: &'a Chassis,
     car: &'a Item,
@@ -279,11 +280,12 @@ fn side<'a>(
         header,
         placed,
         banks,
+        measured,
     })
 }
 
 /// A header's `shape` with its engine at `placed`: its pipes in the body's design frame.
-pub fn carried(shape: &Shape, placed: &Pose) -> ExhaustPart {
+pub fn carried(shape: &Shape, placed: &Pose) -> Piping {
     let mut part = shape.part.clone();
     for point in part.pipes.iter_mut().flat_map(|pipe| &mut pipe.path) {
         *point = (placed.point(at(*point)) * 1000.0).to_array();
@@ -297,7 +299,7 @@ pub fn header<'a>(
     chassis: &'a Chassis,
     car: &'a Item,
     hardware: &EngineHardware,
-) -> Option<(&'a Item, ExhaustPart)> {
+) -> Option<(&'a Item, Piping)> {
     let side = side(catalogue, chassis, car, hardware)?;
     let (item, shape) = side.header?;
     Some((item, carried(shape, &side.placed)))
@@ -439,14 +441,26 @@ pub fn collectors<'a>(
 pub fn parts<'a>(
     catalogue: &'a Catalogue,
     car: &'a Item,
-) -> Vec<(Stage, usize, &'a Item, &'a ExhaustPart)> {
+) -> Vec<(Stage, usize, &'a Item, &'a Piping)> {
+    piping(catalogue, car, false)
+}
+
+/// The exhaust's parts on `car`, or (`air`) the intake's (`geometry::intake::parts`).
+pub fn piping<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+    air: bool,
+) -> Vec<(Stage, usize, &'a Item, &'a Piping)> {
     let slots = &car.def(catalogue).slots;
     let mut all: Vec<_> = (slots.iter().zip(&car.slots).enumerate())
         .filter_map(|(n, (slot, item))| {
-            let (Kind::Exhaust(stage), Some(item)) = (slot.kind, item) else {
+            let (Kind::Piping(stage), Some(item)) = (slot.kind, item) else {
                 return None;
             };
-            Some((stage, n, item, item.exhaust(catalogue)?))
+            if stage.takes_air() != air {
+                return None;
+            }
+            Some((stage, n, item, item.piping(catalogue)?))
         })
         .collect();
     all.sort_by_key(|(stage, n, ..)| (*stage, *n));
@@ -462,7 +476,7 @@ pub fn line(
     hardware: &EngineHardware,
 ) -> Option<Line> {
     let laid = parts(catalogue, car);
-    let laid: Vec<&ExhaustPart> = laid.iter().map(|(.., part)| *part).collect();
+    let laid: Vec<&Piping> = laid.iter().map(|(.., part)| *part).collect();
     let line = reduce(&outlets(catalogue, chassis, car, hardware), &laid)?;
     let header = (car.find(catalogue, Kind::Manifold)).and_then(|item| item.header(catalogue));
     Some(match header {
@@ -479,7 +493,7 @@ pub fn gaps(catalogue: &Catalogue, car: &Item, line: &Line) -> Vec<(Option<usize
     let manifold = |item: &Item| item.find(catalogue, Kind::Manifold).is_some();
     if line.gaps.iter().any(|gap| gap.after.is_none()) && !manifold(car) {
         let slots = &car.def(catalogue).slots;
-        let front = (slots.iter()).position(|slot| slot.kind == Kind::Exhaust(Stage::Front));
+        let front = (slots.iter()).position(|slot| slot.kind == Kind::Piping(Stage::Front));
         return vec![(front, OPEN_PORTS.into())];
     }
     let laid = parts(catalogue, car);
@@ -492,14 +506,15 @@ pub fn gaps(catalogue: &Catalogue, car: &Item, line: &Line) -> Vec<(Option<usize
         let from = after.map(|(stage, ..)| *stage);
         let to = next.map(|((stage, ..), _)| *stage);
         let missing = slots.iter().zip(&car.slots).position(|(slot, item)| {
-            matches!(slot.kind, Kind::Exhaust(stage)
+            matches!(slot.kind, Kind::Piping(stage)
                 if item.is_none()
+                    && !stage.takes_air()
                     && from.is_none_or(|from| stage > from)
                     && to.is_none_or(|to| stage < to))
         });
         match (missing, next) {
             (Some(slot), _) => {
-                let Kind::Exhaust(stage) = slots[slot].kind else {
+                let Kind::Piping(stage) = slots[slot].kind else {
                     unreachable!()
                 };
                 let says = format!("No {}: the exhaust is open there, and loud", stage.name());
@@ -533,7 +548,7 @@ pub fn path(pipe: &Pipe) -> Vec<Vec3> {
 }
 
 /// The ways `part`'s gas goes (m): its pipes that go on in one another as one.
-pub fn runs(part: &ExhaustPart) -> Vec<Vec<Vec3>> {
+pub fn runs(part: &Piping) -> Vec<Vec<Vec3>> {
     let mut runs: Vec<Vec<Vec3>> = Vec::new();
     for pipe in &part.pipes {
         let way = path(pipe);
@@ -568,7 +583,9 @@ pub fn solid(pipe: &Pipe) -> Solid {
             radius: wide / 2.0,
         };
     }
-    let pose = Pose::new((from + to) / 2.0, to - from, Vec3::Y).unwrap_or(Pose::HERE);
+    let middle = (from + to) / 2.0;
+    let pose = Pose::new(middle, to - from, Vec3::Y).or(Pose::new(middle, to - from, Vec3::Z));
+    let pose = pose.unwrap_or(Pose::HERE);
     Solid::Box {
         pose,
         size: Vec3::new(from.distance(to), high, wide),
@@ -578,9 +595,9 @@ pub fn solid(pipe: &Pipe) -> Solid {
 /// The points where `part` (of the `kind` it is) joins the next, its tips and its bosses, and the
 /// room it takes, in the body's design frame, where it's laid.
 #[cfg(any(test, server))]
-pub fn geometry(part: &ExhaustPart, kind: Kind) -> super::Geometry {
+pub fn geometry(part: &Piping, kind: Kind) -> super::Geometry {
     use super::Point;
-    let Kind::Exhaust(stage) = kind else {
+    let Kind::Piping(stage) = kind else {
         return super::Geometry::default();
     };
     let mut made = super::Geometry::default();
@@ -608,10 +625,12 @@ pub fn geometry(part: &ExhaustPart, kind: Kind) -> super::Geometry {
                 name: match boss {
                     Boss::Lambda => "lambda sensor's boss".into(),
                     Boss::Egt => "EGT probe's boss".into(),
+                    Boss::AirTemperature => "charge air temperature sensor's boss".into(),
+                    Boss::Boost => "boost hose's fitting".into(),
+                    Boss::Valve => "diverter valve's flange".into(),
                 },
                 interface: None,
-                pose: Pose::new(run[0].lerp(run[1], *along), Vec3::Y, Vec3::Z)
-                    .unwrap_or(Pose::HERE),
+                pose: Pose::shifted(self::along(&run, *along).0),
                 opening: None,
             });
         }
@@ -624,15 +643,39 @@ pub fn geometry(part: &ExhaustPart, kind: Kind) -> super::Geometry {
     made
 }
 
+/// Where a share `share` of the way along `path` is, and which way it goes there.
+pub fn along(path: &[Vec3], share: f32) -> (Vec3, Vec3) {
+    let long: f32 = path.windows(2).map(|p| p[0].distance(p[1])).sum();
+    let mut left = share.clamp(0.0, 1.0) * long;
+    for p in path.windows(2) {
+        let far = p[0].distance(p[1]);
+        if left <= far {
+            return (
+                p[0].lerp(p[1], left / far.max(1e-6)),
+                (p[1] - p[0]).normalize_or(Vec3::Z),
+            );
+        }
+        left -= far;
+    }
+    (path.last().copied().unwrap_or_default(), Vec3::Z)
+}
+
 /// What `pipe` is called, on a part of `stage`.
 pub fn name(stage: Stage, pipe: &Pipe) -> &'static str {
     match pipe.shell.map(|shell| shell.is) {
         Some(Inside::Catalyst) => "catalyst",
         Some(Inside::Resonator) => "resonator",
         Some(Inside::Silencer) => "silencer",
+        Some(Inside::Filter) if stage == Stage::Filter => match pipe.ends[0] {
+            End::Mouth => "air filter",
+            _ => "airbox",
+        },
+        Some(Inside::Filter) => "air filter",
+        Some(Inside::Cooler) => "intercooler",
         None => match stage {
             // (A pipe of a catalyst's or a silencer's own.)
             Stage::Catalyst | Stage::Silencer => "exhaust pipe",
+            Stage::Filter => "airbox's snorkel",
             stage => stage.name(),
         },
     }
@@ -659,7 +702,7 @@ pub mod routing;
 
 /// Laying the factory's exhausts (tests only: it writes their files).
 #[cfg(test)]
-mod laying;
+pub(in crate::geometry) mod laying;
 
 #[cfg(test)]
 mod tests {
@@ -721,7 +764,7 @@ mod tests {
                 let slots = &car.def(&catalogue).slots;
                 let slot = slots
                     .iter()
-                    .position(|slot| slot.kind == Kind::Exhaust(*stage));
+                    .position(|slot| slot.kind == Kind::Piping(*stage));
                 let slot = slot.unwrap();
                 car.slots[slot] = id.map(|id| {
                     let id = format!("vireo.exhaust.{id}");
@@ -770,7 +813,7 @@ mod tests {
             let mut car = crate::catalogue::trim(&catalogue, trim).car.clone();
             let other = &crate::catalogue::trim(&catalogue, from).car;
             for (slot, item) in car.def(&catalogue).slots.iter().zip(&mut car.slots) {
-                if matches!(slot.kind, Kind::Exhaust(_)) {
+                if matches!(slot.kind, Kind::Piping(_)) {
                     *item = other.fitted(&catalogue, slot.kind).next().cloned();
                 }
             }

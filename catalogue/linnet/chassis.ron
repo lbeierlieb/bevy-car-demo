@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (3.95, 1.675, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 359.1, // kg
+    mass: 356.7, // kg
     data: (
         class: "Roadster",
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
@@ -89,6 +89,14 @@ Chassis(
             radiator: (-0.569, 0.22, 0.0), // m: behind the front axle, above the ground, left
             support: (0.58, 0.22, 0.19), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.43, 0.39, -1.7), reach: 0.2), // beside the radiator
+            (at: (0.43, 0.39, -1.7), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.4, -1.95), reach: 0.35), // behind the grille
+        ],
 
         tank: "linnet.fuel-tank",
 
@@ -179,6 +187,11 @@ Chassis(
             MiddlePipe: (mount: "linnet.exhaust"),
             Silencer: (mount: "linnet.exhaust"),
             Tailpipe: (mount: "linnet.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "linnet.intake"),
+            InletPipe: (mount: "linnet.intake"),
+            HotPipe: (mount: "linnet.intake"),
+            ColdPipe: (mount: "linnet.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

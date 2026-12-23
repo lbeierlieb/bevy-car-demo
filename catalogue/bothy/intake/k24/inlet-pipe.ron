@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Bothy K24 inlet pipe",
+    packed: (0.18, 0.08, 0.08),
+    mass: 0.6,
+    interfaces: ["bothy.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-173, 652, -1677), (-139.52, 652.0833, -1677.1666), (-106.04001, 652.1667, -1677.3334)],
+                bore: (70.0, 70.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-106.04001, 652.1667, -1677.3334), (-72.560005, 652.25, -1677.5)],
+                bore: (70.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

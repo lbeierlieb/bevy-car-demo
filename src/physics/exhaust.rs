@@ -1,6 +1,7 @@
 //! The exhaust after the engine, as real parts: pipes laid in the car, each with its bore, its bends
 //! and its two ends, some with a body round them (a catalyst, a resonator, a silencer). A part is one
 //! or more of them (a pair for two banks, a merge), drawn, checked and reduced by the same figures.
+//! The intake's parts are made the same way, and come to what they do in `physics::intake`.
 //!
 //! What meets what follows from where the ends are (`meets`), so the parts of a car make a graph from
 //! the engine's outlets to the open air. It's worked out once, as a car is built (`reduce`), into the
@@ -12,8 +13,8 @@
 
 use std::f64::consts::PI;
 
-/// Where along the exhaust a part's place on the car is. Only which place it goes into: what it does
-/// there is its pipes' business (a front pipe may have the catalyst in it).
+/// Where along the exhaust or the intake a part's place on the car is. Only which place it goes into:
+/// what it does there is its pipes' business (a front pipe may have the catalyst in it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Stage {
@@ -22,6 +23,13 @@ pub enum Stage {
     Middle,
     Silencer,
     Tail,
+    /// The air filter, in its box or open.
+    Filter,
+    /// From the filter to the throttle, or to the compressor.
+    Inlet,
+    /// From the compressor to the intercooler, and on from it to the throttle.
+    Hot,
+    Cold,
 }
 
 impl Stage {
@@ -33,16 +41,41 @@ impl Stage {
             Stage::Middle => "middle pipe",
             Stage::Silencer => "silencer",
             Stage::Tail => "tailpipe",
+            Stage::Filter => "air filter",
+            Stage::Inlet => "inlet pipe",
+            Stage::Hot => "hot charge pipe",
+            Stage::Cold => "cold charge pipe",
         }
     }
 
-    pub const ALL: [Stage; 5] = [
+    pub const ALL: [Stage; 9] = [
+        Stage::Front,
+        Stage::Catalyst,
+        Stage::Middle,
+        Stage::Silencer,
+        Stage::Tail,
+        Stage::Filter,
+        Stage::Inlet,
+        Stage::Hot,
+        Stage::Cold,
+    ];
+    pub const EXHAUST: [Stage; 5] = [
         Stage::Front,
         Stage::Catalyst,
         Stage::Middle,
         Stage::Silencer,
         Stage::Tail,
     ];
+
+    /// It's a place of the intake, not of the exhaust.
+    pub fn takes_air(self) -> bool {
+        self >= Stage::Filter
+    }
+
+    /// It's between the compressor and the throttle.
+    pub fn charged(self) -> bool {
+        matches!(self, Stage::Hot | Stage::Cold)
+    }
 }
 
 /// How a pipe's end is made.
@@ -61,6 +94,13 @@ pub enum End {
     Tip,
     /// An engine's exhaust port: a header's primary starts on one, nothing else goes there.
     Port,
+    /// A plain pipe's end with a rubber or silicone coupler over it and what it goes onto, and a clamp
+    /// on each: the intake's usual joint.
+    Coupler,
+    /// A plastic pipe's quick connector, snapped on over a seal.
+    Clip,
+    /// Open, where the intake draws its air.
+    Mouth,
 }
 
 impl End {
@@ -70,7 +110,9 @@ impl End {
             End::Flange => 12.0,
             End::VBand => 6.0,
             End::Slip => 25.0,
-            End::Weld | End::Tip | End::Port => 0.0,
+            End::Coupler => 15.0,
+            End::Clip => 8.0,
+            End::Weld | End::Tip | End::Port | End::Mouth => 0.0,
         }
     }
 
@@ -82,7 +124,22 @@ impl End {
             End::Weld => "weld",
             End::Tip => "tip",
             End::Port => "port",
+            End::Coupler => "coupler",
+            End::Clip => "quick connector",
+            End::Mouth => "mouth",
         }
+    }
+
+    /// It's made to be open: a tip, or where the intake draws its air.
+    pub fn open(self) -> bool {
+        matches!(self, End::Tip | End::Mouth)
+    }
+
+    /// Whether the two go onto each other: made the same way, or a coupler or a quick connector over a
+    /// spigot of the other's kind.
+    fn takes(self, other: End) -> bool {
+        let spigot = |end| matches!(end, End::Coupler | End::Clip);
+        self == other || spigot(self) && spigot(other)
     }
 }
 
@@ -105,6 +162,9 @@ pub struct Shell {
     pub size: [f32; 2],
     /// Its effective flow area, measured (mm²): what the pipe in it gives counts for nothing.
     pub flow: f64,
+    /// What of it the gas fills (l), where that isn't all of it: a filter's clean side.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub holds: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +173,10 @@ pub enum Inside {
     Catalyst,
     Resonator,
     Silencer,
+    /// An air filter's element, in a box where it's one (as wide as high it's an open cone).
+    Filter,
+    /// An intercooler's core with its tanks (never a part's own: `geometry::intake`).
+    Cooler,
 }
 
 /// What a boss (a threaded hole) on a pipe is for.
@@ -121,6 +185,12 @@ pub enum Inside {
 pub enum Boss {
     Lambda,
     Egt,
+    /// The charge air's temperature sensor's, and the hose that takes the boost to the wastegate and
+    /// the ECU.
+    AirTemperature,
+    Boost,
+    /// The flange a diverter or a blow-off valve sits on.
+    Valve,
 }
 
 /// A pipe with its two ends.
@@ -144,14 +214,14 @@ pub struct Pipe {
     pub bosses: Vec<(Boss, f32)>,
 }
 
-/// An exhaust part.
+/// A part of the exhaust or the intake.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     any(test, server),
     derive(serde::Deserialize),
     serde(deny_unknown_fields)
 )]
-pub struct ExhaustPart {
+pub struct Piping {
     pub pipes: Vec<Pipe>,
 }
 
@@ -161,9 +231,9 @@ pub const WALL: f32 = 1.5;
 /// (mandrel bent), and how much is lost as the gas leaves into the open.
 const FRICTION: f64 = 0.018;
 const BEND: f64 = 0.15;
-const LEAVING: f64 = 1.0;
+pub(super) const LEAVING: f64 = 1.0;
 
-fn area(bore: f64) -> f64 {
+pub(super) fn area(bore: f64) -> f64 {
     PI / 4.0 * bore * bore
 }
 
@@ -197,6 +267,9 @@ impl Pipe {
 
     /// What it holds (l).
     pub fn volume(&self) -> f32 {
+        if let Some(holds) = self.shell.and_then(|shell| shell.holds) {
+            return holds;
+        }
         let across = match self.shell {
             Some(shell) => f64::from(shell.size[0]) * f64::from(shell.size[1]) * PI / 4.0,
             None => area(self.mean_bore()),
@@ -231,6 +304,18 @@ impl Pipe {
         lost / (area(bore) * area(bore))
     }
 
+    /// It with the gas going the other way through it.
+    pub fn back(&self) -> Self {
+        let mut back = self.clone();
+        back.path.reverse();
+        back.bore.reverse();
+        back.ends.reverse();
+        for (_, along) in &mut back.bosses {
+            *along = 1.0 - *along;
+        }
+        back
+    }
+
     pub fn end(&self, n: usize) -> Opening {
         let last = self.path.len() - 1;
         let (at, to) = match n {
@@ -249,6 +334,7 @@ impl Pipe {
         let shell = self.shell.is_none_or(|shell| {
             shell.size.iter().all(|mm| (20.0..=600.0).contains(mm))
                 && (10.0..=100_000.0).contains(&shell.flow)
+                && (shell.holds).is_none_or(|holds| (0.0..=100.0).contains(&holds))
         });
         (2..=24).contains(&self.path.len())
             && (self.path.iter().flatten()).all(|mm| mm.abs() <= 5000.0)
@@ -266,7 +352,7 @@ fn turned(cos: f64) -> f64 {
     (1.0 - cos).clamp(0.0, 2.0)
 }
 
-impl ExhaustPart {
+impl Piping {
     pub fn fine(&self) -> bool {
         let laid = |pipe: &Pipe| pipe.fine() && !pipe.ends.contains(&End::Port);
         (1..=12).contains(&self.pipes.len()) && self.pipes.iter().all(laid)
@@ -281,7 +367,7 @@ impl ExhaustPart {
 
     /// How many ends of it take gas in from another part.
     pub fn inlets(&self) -> usize {
-        let joined = |end: End| !matches!(end, End::Weld | End::Tip);
+        let joined = |end: End| !matches!(end, End::Weld | End::Tip | End::Mouth);
         self.pipes.iter().filter(|p| joined(p.ends[0])).count()
     }
 
@@ -303,6 +389,7 @@ impl ExhaustPart {
         match [of(0), of(1)].map(|end| end.map_or("nothing", End::name)) {
             [from, to] if from == to => format!("a {from} at both ends"),
             [from, "tip"] => format!("a {from}, open at its tip"),
+            ["mouth", to] => format!("open at its mouth, then a {to}"),
             [from, to] => format!("a {from}, then a {to}"),
         }
     }
@@ -321,10 +408,27 @@ impl ExhaustPart {
                 ..end
             })
             .collect();
-        let Some(line) = reduce(&inlets, &[self]) else {
+        // (One that draws its air itself: from where it gives it on.)
+        let line = if inlets.iter().all(|end| end.end == End::Mouth) {
+            let ends = self.pipes.iter().map(|pipe| pipe.end(1));
+            let outlets: Vec<Opening> = (ends.filter(|end| end.end != End::Weld))
+                .map(Opening::faced)
+                .collect();
+            let back: Vec<(usize, Pipe)> = self.pipes.iter().map(|pipe| (0, pipe.back())).collect();
+            solve(&outlets, &back, &[], LEAVING).map(|(line, _)| line)
+        } else {
+            reduce(&inlets, &[self])
+        };
+        let Some(line) = line else {
             return 0.0;
         };
-        let ends = self.pipes.iter().map(|pipe| pipe.end(1));
+        let ends = self
+            .pipes
+            .iter()
+            .flat_map(|pipe| [0, 1].map(|n| (n, pipe.end(n))));
+        let mouths = self.pipes.iter().any(|pipe| pipe.ends[0] == End::Mouth);
+        let last = if mouths { 0 } else { 1 };
+        let ends = ends.filter(|(n, _)| *n == last).map(|(_, end)| end);
         let out: f64 = (ends.filter(|end| end.end != End::Weld))
             .map(|end| area(f64::from(end.bore)))
             .sum();
@@ -358,11 +462,19 @@ pub enum Apart {
 }
 
 impl Opening {
+    /// What goes onto it there.
+    pub fn faced(self) -> Self {
+        Self {
+            to: self.to.map(|x| -x),
+            ..self
+        }
+    }
+
     pub fn meets(&self, other: &Opening) -> Result<(), Apart> {
         let far = long(sub(self.at, other.at));
         if far > self.end.play().min(other.end.play()) {
             Err(Apart::Far(far))
-        } else if self.end != other.end {
+        } else if !self.end.takes(other.end) {
             Err(Apart::Made(self.end, other.end))
         } else if (self.bore - other.bore).abs() > BORES {
             Err(Apart::Bores(self.bore, other.bore))
@@ -442,18 +554,35 @@ impl Line {
 
 /// The exhaust from the engine's `outlets` through `parts` (none where a place is empty). None without
 /// an outlet: there's no engine, or nothing on its ports.
-pub fn reduce(outlets: &[Opening], parts: &[&ExhaustPart]) -> Option<Line> {
+pub fn reduce(outlets: &[Opening], parts: &[&Piping]) -> Option<Line> {
+    let pipes: Vec<(usize, Pipe)> = (parts.iter().enumerate())
+        .flat_map(|(n, part)| part.pipes.iter().map(move |pipe| (n, pipe.clone())))
+        .collect();
+    solve(outlets, &pipes, &[], LEAVING).map(|(line, _)| line)
+}
+
+/// What the gas loses going into what takes it (1/mm⁴): next to nothing, that's the taker's own.
+const TAKEN: f64 = 1e-13;
+
+/// What `pipes` (each with its part) from `outlets` on come to, and how much of the gas goes through
+/// each: into what's to take it (`into`), and wherever it's open, where it loses `leaving` of its
+/// dynamic head.
+pub(super) fn solve(
+    outlets: &[Opening],
+    pipes: &[(usize, Pipe)],
+    into: &[Opening],
+    leaving: f64,
+) -> Option<(Line, Vec<f64>)> {
     if outlets.is_empty() {
         return None;
     }
-    let pipes: Vec<(usize, &Pipe)> = (parts.iter().enumerate())
-        .flat_map(|(n, part)| part.pipes.iter().map(move |pipe| (n, pipe)))
-        .collect();
     // Every end: the outlets', then two a pipe; and the place each is at, the ends that meet at one.
     let ends: Vec<(Option<usize>, Opening)> = (outlets.iter())
         .map(|outlet| (None, *outlet))
         .chain((pipes.iter()).flat_map(|(n, pipe)| [0, 1].map(|end| (Some(*n), pipe.end(end)))))
+        .chain(into.iter().map(|end| (None, *end)))
         .collect();
+    let takers = ends.len() - into.len();
     let mut place: Vec<usize> = (0..ends.len()).collect();
     let joined = |a: &(Option<usize>, Opening), b: &(Option<usize>, Opening)| match (a.0, b.0) {
         (None, None) => false,
@@ -512,12 +641,17 @@ pub fn reduce(outlets: &[Opening], parts: &[&ExhaustPart]) -> Option<Line> {
         .collect();
     for (n, (_, end)) in ends.iter().enumerate() {
         let alone = place.iter().filter(|p| **p == place[n]).count() == 1;
-        if reached[place[n]] && alone {
+        let taken = n >= takers;
+        if reached[place[n]] && (alone || taken) {
             let across = area(f64::from(end.bore));
             ways.push(Way {
                 from: place[n],
                 to: AIR,
-                resistance: LEAVING / (across * across),
+                resistance: if taken {
+                    TAKEN
+                } else {
+                    leaving / (across * across)
+                },
                 flow: 1.0,
                 pipe: None,
                 end: n,
@@ -585,7 +719,7 @@ pub fn reduce(outlets: &[Opening], parts: &[&ExhaustPart]) -> Option<Line> {
         (leaves.iter_mut().zip(at)).for_each(|(sum, x)| *sum += way.flow * f64::from(x) / 1e3);
     }
     let mut open: Vec<(&Way, Gap)> = out()
-        .filter(|way| ends[way.end].1.end != End::Tip)
+        .filter(|way| !ends[way.end].1.end.open() && way.end < takers)
         .map(|way| {
             let (after, end) = &ends[way.end];
             (
@@ -593,13 +727,19 @@ pub fn reduce(outlets: &[Opening], parts: &[&ExhaustPart]) -> Option<Line> {
                 Gap {
                     at: end.at,
                     after: *after,
-                    next: nearest(*after, end, &pipes),
+                    next: nearest(*after, end, pipes),
                 },
             )
         })
         .collect();
     open.sort_by(|a, b| b.0.flow.total_cmp(&a.0.flow));
-    Some(Line {
+    let mut through_each = vec![0.0; pipes.len()];
+    for way in &ways {
+        if let Some(pipe) = way.pipe {
+            through_each[pipe] = way.flow.abs();
+        }
+    }
+    let line = Line {
         pipe: to_m2(lost(&|way| inside(way).is_none())),
         catalyst: through(true),
         silencer: through(false),
@@ -616,15 +756,12 @@ pub fn reduce(outlets: &[Opening], parts: &[&ExhaustPart]) -> Option<Line> {
         leaves: leaves.map(|x| x as f32),
         open: open.iter().fold(0.0, |sum, (way, _)| sum + way.flow as f32),
         gaps: open.into_iter().map(|(_, gap)| gap).collect(),
-    })
+    };
+    Some((line, through_each))
 }
 
 /// The nearest end of another part than `after` that takes gas in, and why `end` doesn't meet it.
-fn nearest(
-    after: Option<usize>,
-    end: &Opening,
-    pipes: &[(usize, &Pipe)],
-) -> Option<(usize, Apart)> {
+fn nearest(after: Option<usize>, end: &Opening, pipes: &[(usize, Pipe)]) -> Option<(usize, Apart)> {
     (pipes.iter())
         .filter(|(part, pipe)| Some(*part) != after && pipe.ends[0] != End::Weld)
         .map(|(part, pipe)| (*part, pipe.end(0)))
@@ -677,6 +814,7 @@ mod tests {
                 is,
                 size: [120.0; 2],
                 flow,
+                holds: None,
             }),
             ..pipe(
                 &[[x, 0.0, z[0]], [x, 0.0, z[1]]],
@@ -695,12 +833,12 @@ mod tests {
         }
     }
 
-    fn part(pipes: Vec<Pipe>) -> ExhaustPart {
-        ExhaustPart { pipes }
+    fn part(pipes: Vec<Pipe>) -> Piping {
+        Piping { pipes }
     }
 
     /// A line at `x`: a front pipe of a metre, a catalyst, a tailpipe of a metre.
-    fn line(x: f32) -> [ExhaustPart; 3] {
+    fn line(x: f32) -> [Piping; 3] {
         let straight = |from: f32, to: f32, last| {
             part(vec![pipe(
                 &[[x, 0.0, from], [x, 0.0, to]],
@@ -729,8 +867,8 @@ mod tests {
         let lost = 1.0 + FRICTION * 2000.0 / 50.0;
         let expected = (across / lost.sqrt() / 1e6) as f32;
         assert!((one.pipe / expected - 1.0).abs() < 1e-6, "{one:?}");
-        let both: Vec<ExhaustPart> = [-200.0, 200.0].into_iter().flat_map(line).collect();
-        let both: Vec<&ExhaustPart> = both.iter().collect();
+        let both: Vec<Piping> = [-200.0, 200.0].into_iter().flat_map(line).collect();
+        let both: Vec<&Piping> = both.iter().collect();
         let two = reduce(&[outlet(-200.0), outlet(200.0)], &both).unwrap();
         assert!((two.pipe / one.pipe - 2.0).abs() < 1e-5, "{two:?}");
         assert!((two.catalyst.unwrap() - 4e-3).abs() < 1e-8);
@@ -764,8 +902,8 @@ mod tests {
             [End::Weld, End::Weld],
         );
         front.pipes.push(cross);
-        let rest: Vec<&ExhaustPart> = [1, 2, 4, 5].into_iter().map(|n| both[n]).collect();
-        let parts: Vec<&ExhaustPart> = std::iter::once(&front).chain(rest).collect();
+        let rest: Vec<&Piping> = [1, 2, 4, 5].into_iter().map(|n| both[n]).collect();
+        let parts: Vec<&Piping> = std::iter::once(&front).chain(rest).collect();
         let crossed = reduce(&[outlet(-200.0), outlet(200.0)], &parts).unwrap();
         assert!((crossed.pipe / two.pipe - 1.0).abs() < 1e-5, "{crossed:?}");
     }

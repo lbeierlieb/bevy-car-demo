@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -74,7 +74,6 @@ part	5	Valve springs	s-series.valve-springs.s40	-	0
 part	5	Cam phasers	s-series.cam-phasers.intake-50-exhaust-30	-	0
 part	5	Intake manifold	s-series.intake-manifold.s40	-	0
 part	6	Throttle body	s-series.throttle-body.big	-	0
-part	7	Air filter	s-series.air-filter.sport	-	0
 part	6	Injectors	s-series.injectors.550-cc-min	-	0
 part	5	Exhaust manifold	s-series.exhaust-manifold.long-tube	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -91,6 +90,8 @@ part	1	Catalyst	shrike.exhaust.s40.catalyst	-	0
 part	1	Middle pipe	shrike.exhaust.s40.middle-pipe	-	0
 part	1	Silencer	shrike.exhaust.s40.silencer	-	0
 part	1	Tailpipe	shrike.exhaust.s40.tailpipe	-	0
+part	1	Air filter	shrike.intake.s40.air-filter	-	0
+part	1	Inlet pipe	shrike.intake.s40.inlet-pipe	-	0
 part	1	Radiator	radiator.2x375x300x36-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x290-mm-apart	-	0
 part	1	Intercooler	intercooler.none	-	0

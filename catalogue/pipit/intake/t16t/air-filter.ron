@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Pipit T16T air filter",
+    packed: (0.24, 0.15, 0.12),
+    mass: 1.8,
+    interfaces: ["pipit.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(390, 663, -1676), (390, 663, -1636)],
+                bore: (58.0, 58.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(390, 663, -1636), (390, 663, -1476)],
+                bore: (58.0, 58.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (150.0, 110.0), flow: 2682.224, holds: Some(2.0)),
+            ),
+        ],
+    ),
+)

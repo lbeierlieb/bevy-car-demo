@@ -27,6 +27,7 @@
     (name: "merrow.hatch", is: Pattern),
     (name: "merrow.hub.front", is: Pattern),
     (name: "merrow.hub.rear", is: Pattern),
+    (name: "merrow.intake", is: Pattern),
     (name: "merrow.knuckle.front", is: Pattern),
     (name: "merrow.knuckle.rear", is: Pattern),
     (name: "merrow.master-cylinder", is: Pattern),

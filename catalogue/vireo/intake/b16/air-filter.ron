@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Vireo B16 air filter",
+    packed: (0.3, 0.21, 0.16),
+    mass: 1.8,
+    interfaces: ["vireo.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-427, 548, -1634), (-387, 548, -1634)],
+                bore: (58.0, 58.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(-387, 548, -1634), (-167, 548, -1634)],
+                bore: (58.0, 58.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (200.0, 160.0), flow: 2413.885, holds: Some(1.3477253)),
+            ),
+        ],
+    ),
+)

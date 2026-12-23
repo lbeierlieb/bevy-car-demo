@@ -24,6 +24,7 @@
     (name: "aldine.hatch", is: Pattern),
     (name: "aldine.hub.front", is: Pattern),
     (name: "aldine.hub.rear", is: Pattern),
+    (name: "aldine.intake", is: Pattern),
     (name: "aldine.knuckle.front", is: Pattern),
     (name: "aldine.knuckle.rear", is: Pattern),
     (name: "aldine.master-cylinder", is: Pattern),

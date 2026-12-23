@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.3, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 878.29993, // kg
+    mass: 875.8999, // kg
     data: (
         class: "Tall wagon",
         about: "A tall, square box on wheels from the early two-thousands: upright glass,
@@ -86,6 +86,14 @@ Chassis(
             radiator: (-0.49, 0.3, 0.0), // m: behind the front axle, above the ground, left
             support: (0.62, 0.34, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.45, 0.59, -1.78), reach: 0.2), // beside the radiator
+            (at: (0.45, 0.59, -1.78), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.5, -2.03), reach: 0.35), // behind the grille
+        ],
 
         tank: "bothy.fuel-tank",
 
@@ -178,6 +186,11 @@ Chassis(
             MiddlePipe: (mount: "bothy.exhaust"),
             Silencer: (mount: "bothy.exhaust"),
             Tailpipe: (mount: "bothy.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "bothy.intake"),
+            InletPipe: (mount: "bothy.intake"),
+            HotPipe: (mount: "bothy.intake"),
+            ColdPipe: (mount: "bothy.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

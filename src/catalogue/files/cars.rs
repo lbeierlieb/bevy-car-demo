@@ -190,6 +190,9 @@ pub struct Chassis {
     pub steering: Steering,
     pub air: Air,
     pub cooling: CoolingPlaces,
+    /// Where outside air gets to by its engine: an intake whose mouth is there draws that, else the
+    /// bay's warm air.
+    pub fresh: Vec<crate::physics::intake::Fresh>,
     /// The tank it left the factory with (its id).
     pub tank: String,
     pub bay: EngineBay,

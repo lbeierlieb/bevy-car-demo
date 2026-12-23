@@ -62,6 +62,9 @@ Trim(
         MiddlePipe: "tessel.exhaust.k20.middle-pipe",
         Silencer: "tessel.exhaust.k20.silencer",
         Tailpipe: "tessel.exhaust.k20.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "tessel.intake.k20.air-filter",
+        InletPipe: "tessel.intake.k20.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.455x270x27-aluminium",
         RadiatorFans: "radiator-fans.2x220-mm",

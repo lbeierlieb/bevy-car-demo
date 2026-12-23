@@ -223,7 +223,8 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::DriveShafts
         | Kind::Centre
         | Kind::EngineMounts => (2, "Drivetrain and mounts"),
-        Kind::Exhaust(_) | Kind::Fans => (4, "Exhaust and cooling"),
+        Kind::Piping(stage) if stage.takes_air() => (3, "Engine parts"),
+        Kind::Piping(_) | Kind::Fans => (4, "Exhaust and cooling"),
         Kind::EnginePart(slot) if [INTERCOOLER, RADIATOR, DIVERTER].contains(&slot) => {
             (4, "Exhaust and cooling")
         }
@@ -278,7 +279,7 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::LongBlock => "Engine blocks",
         Kind::Head => "Cylinder heads",
         Kind::EnginePart(slot) => {
-            // (The catalogue's slots are called by one of them: "Air filter".)
+            // (The catalogue's slots are called by one of them: "Throttle body".)
             let name = catalogue.slots.get(slot).map_or("Engine part", |s| &s.name);
             return match name.ends_with('s') || name.ends_with("ing") {
                 true => name.into(),
@@ -289,12 +290,16 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Turbo => "Turbos",
         Kind::RearSubframe => "Rear subframes",
         Kind::PropShaft => "Prop shafts",
-        Kind::Exhaust(stage) => match stage {
+        Kind::Piping(stage) => match stage {
             Stage::Front => "Front pipes and downpipes",
             Stage::Catalyst => "Catalysts",
             Stage::Middle => "Middle pipes",
             Stage::Silencer => "Silencers",
             Stage::Tail => "Tailpipes",
+            Stage::Filter => "Air filters",
+            Stage::Inlet => "Inlet pipes",
+            Stage::Hot => "Hot charge pipes",
+            Stage::Cold => "Cold charge pipes",
         },
         Kind::DriveShafts => "Drive shafts",
         Kind::Centre => "Centre couplings",

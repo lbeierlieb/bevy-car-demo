@@ -129,7 +129,7 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
             | Kind::EngineMounts,
             _,
         ) => Subject::Drive { def },
-        (Kind::Exhaust(_), _) => Subject::Exhaust { def },
+        (Kind::Piping(_), _) => Subject::Exhaust { def },
         (Kind::Chassis, _) => trim.map_or(none("It has no trims."), |trim| Subject::Car {
             trim,
             panels: true,
@@ -155,12 +155,7 @@ fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
         }
         Kind::EnginePart(slot) => {
             // (What `mechanicals` draws of an engine by what's fitted.)
-            let drawn = [
-                "intake-manifold",
-                "throttle-body",
-                "air-filter",
-                "supercharger",
-            ];
+            let drawn = ["intake-manifold", "throttle-body", "supercharger"];
             let role = catalogue.slots.get(slot).map(|slot| slot.role.as_str());
             match role.is_some_and(|role| drawn.contains(&role)) {
                 true => {
@@ -231,6 +226,10 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             "{}, as it's seen behind the wheel",
             catalogue.defs[*def].name
         ),
+        Subject::Exhaust { def } if matches!(catalogue.defs[*def].kind, Kind::Piping(stage) if stage.takes_air()) =>
+        {
+            format!("{}, turned as it is in the car", catalogue.defs[*def].name)
+        }
         Subject::Drive { def } | Subject::Exhaust { def } => {
             format!("{}, as it's seen under a car", catalogue.defs[*def].name)
         }

@@ -14,14 +14,13 @@ pub const HEAD_GASKET: usize = 3;
 pub const CAMSHAFTS: usize = 4;
 pub const VALVE_SPRINGS: usize = 5;
 pub const CAM_PHASERS: usize = 6;
-pub const PORTING: usize = 15;
-/// The intake manifold's, the air filter's and the throttle body's slots.
+pub const PORTING: usize = 14;
+/// The intake manifold's and the throttle body's slots.
 pub const INTAKE_MANIFOLD: usize = 7;
-pub const AIR_FILTER: usize = 8;
-pub const THROTTLE_BODY: usize = 9;
+pub use super::THROTTLE_BODY;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
-pub const TURBO: usize = 10;
-pub const SUPERCHARGER: usize = 11;
+pub const TURBO: usize = 9;
+pub const SUPERCHARGER: usize = 10;
 /// The diverter valve's slot: it only matters with a turbo.
 pub use super::DIVERTER;
 /// The EGT probe's slot (on the exhaust manifold).
@@ -31,15 +30,15 @@ pub use super::{FLYWHEEL, INTERCOOLER};
 /// The radiator's slot (in the car).
 pub use super::{INJECTORS, RADIATOR};
 /// The lambda sensor's slot (on the exhaust manifold).
-pub const LAMBDA_SENSOR: usize = 16;
+pub const LAMBDA_SENSOR: usize = 15;
 /// The injectors' slot (on the intake manifold).
 /// The knock sensor's slot (on the block).
-pub const KNOCK_SENSOR: usize = 19;
+pub const KNOCK_SENSOR: usize = 18;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
-pub const ROOTS_BLOWER: usize = 20;
+pub const ROOTS_BLOWER: usize = 19;
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 22] = [
+const PLACES: [(usize, &str); 21] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -48,7 +47,6 @@ const PLACES: [(usize, &str); 22] = [
     (VALVE_SPRINGS, "valve-springs"),
     (CAM_PHASERS, "cam-phasers"),
     (INTAKE_MANIFOLD, "intake-manifold"),
-    (AIR_FILTER, "air-filter"),
     (THROTTLE_BODY, "throttle-body"),
     (TURBO, "turbo"),
     (SUPERCHARGER, "supercharger"),
@@ -153,12 +151,6 @@ pub fn slots() -> Vec<Slot> {
             "Runner length tunes the intake: long runners fill best low, short ones \
              high",
             Readout::Runners,
-        ),
-        slot(
-            "air-filter",
-            "Air filter",
-            "Less restriction ahead of the throttle (or the compressor)",
-            Readout::Nothing,
         ),
         slot(
             "throttle-body",
@@ -291,7 +283,6 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         CAMSHAFTS => ([0.6, 0.1, 0.1], 4.0),
         VALVE_SPRINGS | CAM_PHASERS => ([0.3, 0.2, 0.1], 1.5),
         INTAKE_MANIFOLD => ([0.5, 0.3, 0.25], 4.0),
-        AIR_FILTER => ([0.3, 0.3, 0.2], 1.0),
         THROTTLE_BODY => ([0.15, 0.15, 0.15], 1.0),
         TURBO | SUPERCHARGER | ROOTS_BLOWER => ([0.35, 0.3, 0.3], 9.0),
         INTERCOOLER => ([0.7, 0.2, 0.1], 5.0),

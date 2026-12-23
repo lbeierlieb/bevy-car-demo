@@ -13,11 +13,13 @@ use crate::geometry::Pose;
 use crate::items::{Item, Kind};
 use crate::net::wire::{fields, tagged};
 use crate::physics::engine::hardware::EngineHardware;
-use crate::physics::exhaust::{Boss, End, ExhaustPart, Opening, Pipe, Stage};
+use crate::physics::exhaust::{Boss, End, Opening, Pipe, Piping, Stage};
 use crate::physics::tubes::{Metal, Shape};
 
 /// How far straight on a pipe goes from what's before it and to what's after it (mm).
-pub const LEAD: f32 = 60.0;
+const LEAD: f32 = 60.0;
+/// The same of an intake's, whose couplers may be right after a bend.
+const AIR_LEAD: f32 = 35.0;
 /// How far a primary goes straight out of its port at least, how high over the collector they come
 /// together, and how long the collector is (mm).
 const OUT: f32 = 35.0;
@@ -44,6 +46,8 @@ pub struct PipePlan {
     pub bore: f32,
     pub lambda: bool,
     pub egt: bool,
+    /// A flange for a diverter valve, with the charge air's sensor's boss by it.
+    pub valve: bool,
     pub metal: Metal,
 }
 
@@ -54,10 +58,19 @@ pub struct Joins {
     pub parts: bool,
 }
 
+/// Where a pipe on `end` first bends (mm).
+pub fn led(end: &Opening) -> Vec3 {
+    let lead = match end.end {
+        End::Coupler | End::Clip | End::Mouth => AIR_LEAD,
+        _ => LEAD,
+    };
+    Vec3::from(end.at) + Vec3::from(end.to) * lead
+}
+
 impl Tube {
     /// Its way with its leads.
     pub fn path(&self) -> Vec<[f32; 3]> {
-        let lead = |end: &Opening| (Vec3::from(end.at) + Vec3::from(end.to) * LEAD).to_array();
+        let lead = |end: &Opening| led(end).to_array();
         let mut path = vec![self.from.at, lead(&self.from)];
         path.extend(&self.bends);
         path.extend([lead(&self.to), self.to.at]);
@@ -128,12 +141,17 @@ impl PipePlan {
         }
         // (The bosses on the first tube's first stretch, one after the other.)
         if let Some(first) = pipes.get_mut(1) {
-            let bosses = [(self.lambda, Boss::Lambda, 0.7), (self.egt, Boss::Egt, 0.3)];
+            let bosses = [
+                (self.lambda, Boss::Lambda, 0.7),
+                (self.egt, Boss::Egt, 0.3),
+                (self.valve, Boss::Valve, 0.5),
+                (self.valve, Boss::AirTemperature, 0.8),
+            ];
             first.bosses = (bosses.into_iter())
                 .filter_map(|(there, boss, at)| there.then_some((boss, at)))
                 .collect();
         }
-        let part = ExhaustPart { pipes };
+        let part = Piping { pipes };
         let metal = self.metal;
         Shape { part, metal }
     }
@@ -311,7 +329,7 @@ impl HeaderPlan {
             });
         }
         Shape {
-            part: ExhaustPart { pipes },
+            part: Piping { pipes },
             metal: self.metal,
         }
     }
@@ -387,10 +405,13 @@ pub fn ends(
     hardware: &EngineHardware,
     stage: Stage,
 ) -> Result<(Vec<Opening>, Vec<Opening>), String> {
+    if stage.takes_air() {
+        return crate::geometry::intake::ends(catalogue, chassis, car, hardware, stage);
+    }
     let parts = super::parts(catalogue, car);
     let before = parts.iter().rev().find(|(at, ..)| *at < stage);
     let after = parts.iter().find(|(at, ..)| *at > stage);
-    let of = |part: &ExhaustPart, n: usize| -> Vec<Opening> {
+    let of = |part: &Piping, n: usize| -> Vec<Opening> {
         (part.pipes.iter().map(|pipe| pipe.end(n)))
             .filter(|end| !matches!(end.end, End::Weld | End::Tip | End::Port))
             .collect()
@@ -449,6 +470,7 @@ fields!(PipePlan {
     bore,
     lambda,
     egt,
+    valve,
     metal
 } check |plan| plan.sound());
 

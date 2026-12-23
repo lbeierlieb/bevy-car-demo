@@ -10,7 +10,7 @@
 
 use std::f64::consts::PI;
 
-use super::exhaust::{Boss, End, ExhaustPart, Opening, Pipe, WALL};
+use super::exhaust::{Boss, End, Opening, Pipe, Piping, WALL};
 
 /// What it's made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl Metal {
 /// A part's own shape.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
-    pub part: ExhaustPart,
+    pub part: Piping,
     pub metal: Metal,
 }
 
@@ -94,12 +94,16 @@ impl Shape {
         self.within(MOST_PRIMARIES)
     }
 
-    /// Whether it can be an exhaust part's.
-    pub fn is_exhaust(&self) -> bool {
+    /// Whether it can be a pipe's, of the exhaust or the intake.
+    pub fn is_pipe(&self) -> bool {
         self.within(MOST_PIPES)
             && self.part.fine()
             && self.part.pipes.iter().any(|p| p.ends[0] != End::Weld)
-            && self.part.pipes.iter().all(|p| p.ends[0] != End::Tip)
+            && self
+                .part
+                .pipes
+                .iter()
+                .all(|p| !p.ends[0].open() && p.ends[1] != End::Mouth)
     }
 
     /// Whether it can be a header's for an engine of `cylinders`: a primary on every port, each
@@ -129,7 +133,7 @@ impl Shape {
     pub fn fine(&self, cylinders: Option<usize>) -> bool {
         match cylinders {
             Some(cylinders) => self.is_header(cylinders),
-            None => self.is_exhaust(),
+            None => self.is_pipe(),
         }
     }
 
@@ -227,7 +231,12 @@ impl Shape {
                     .map(|(end, bore)| match end {
                         End::Flange | End::VBand => FLANGE * f64::from(bore) * PI / 1000.0,
                         End::Port => PORT_PLATE,
-                        End::Slip | End::Weld | End::Tip => 0.0,
+                        End::Slip
+                        | End::Weld
+                        | End::Tip
+                        | End::Coupler
+                        | End::Clip
+                        | End::Mouth => 0.0,
                     })
                     .sum();
                 tube * self.metal.density() + ends
@@ -316,7 +325,13 @@ impl Shape {
                 out += &format!(" {x},{y},{z}");
             }
             for (boss, at) in &pipe.bosses {
-                let boss = if *boss == Boss::Lambda { 'l' } else { 'e' };
+                let boss = match boss {
+                    Boss::Lambda => 'l',
+                    Boss::Egt => 'e',
+                    Boss::AirTemperature => 'a',
+                    Boss::Boost => 'b',
+                    Boss::Valve => 'v',
+                };
                 out += &format!(" {boss}{at}");
             }
         }
@@ -342,6 +357,9 @@ impl Shape {
                 let boss = match word.chars().next()? {
                     'l' => Some(Boss::Lambda),
                     'e' => Some(Boss::Egt),
+                    'a' => Some(Boss::AirTemperature),
+                    'b' => Some(Boss::Boost),
+                    'v' => Some(Boss::Valve),
                     _ => None,
                 };
                 if let Some(boss) = boss {
@@ -359,7 +377,7 @@ impl Shape {
                 bosses,
             });
         }
-        let part = ExhaustPart { pipes };
+        let part = Piping { pipes };
         Some(Self { part, metal })
     }
 }
@@ -372,6 +390,9 @@ fn letter(end: End) -> char {
         End::Weld => 'W',
         End::Tip => 'T',
         End::Port => 'P',
+        End::Coupler => 'C',
+        End::Clip => 'Q',
+        End::Mouth => 'M',
     }
 }
 
@@ -383,6 +404,9 @@ fn ending(letter: char) -> Option<End> {
         'W' => End::Weld,
         'T' => End::Tip,
         'P' => End::Port,
+        'C' => End::Coupler,
+        'Q' => End::Clip,
+        'M' => End::Mouth,
         _ => return None,
     })
 }
@@ -432,7 +456,7 @@ mod tests {
         collector.bosses.push((Boss::Lambda, 0.5));
         pipes.push(collector);
         Shape {
-            part: ExhaustPart { pipes },
+            part: Piping { pipes },
             metal: Metal::Stainless,
         }
     }
@@ -440,7 +464,7 @@ mod tests {
     #[test]
     fn a_header_comes_to_its_primaries_and_reads_back_as_it_was() {
         let shape = header();
-        assert!(shape.is_header(4) && !shape.is_header(6) && !shape.is_exhaust());
+        assert!(shape.is_header(4) && !shape.is_header(6) && !shape.is_pipe());
         let made = shape.gathers();
         assert!((0.49..0.53).contains(&made.length), "{made:?}");
         assert!((made.bore - 36.0).abs() < 1e-6 && made.outlets == 1 && !made.egt);
@@ -511,19 +535,19 @@ mod tests {
             s.part.pipes.extend(vec![s.part.pipes[4].clone(); 20]);
         }));
         let line = |long: f32| Shape {
-            part: ExhaustPart {
+            part: Piping {
                 pipes: vec![pipe(&[[0.0; 3], [0.0, 0.0, long]], 50.0, [End::Slip; 2])],
             },
             metal: Metal::Mild,
         };
-        assert!(line(2000.0).is_exhaust());
+        assert!(line(2000.0).is_pipe());
         let mut long = line(2000.0);
         let there = [[0.0; 3], [0.0, 0.0, 4900.0]];
         long.part.pipes[0].path = there.into_iter().cycle().take(5).collect();
-        assert!(!long.is_exhaust(), "{} mm", long.part.length());
+        assert!(!long.is_pipe(), "{} mm", long.part.length());
         let mut bent = line(2000.0);
         bent.part.pipes[0].ends[0] = End::Port;
-        assert!(!bent.is_exhaust());
+        assert!(!bent.is_pipe());
     }
 
     #[test]

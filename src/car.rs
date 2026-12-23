@@ -157,7 +157,7 @@ enum Hung {
 /// anti-roll bars, flares, the exhaust from the catalyst back, cooling, the ECU,
 /// gadgets). Counted elsewhere: seats, knuckles (with the brakes and wheels), and the engine and
 /// gearbox (`Family::built_mass`, the gearbox's own mass), with the intercooler where
-/// the engine's mass already has it (a supercharger's). An absent part ("None") weighs
+/// the engine's mass already has it (a supercharger's) and the charge pipes. An absent part ("None") weighs
 /// nothing. A group nothing of which is fitted isn't there.
 fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f32> {
     fn tree(catalogue: &Catalogue, item: &Item) -> f32 {
@@ -190,6 +190,8 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
         let group = match slot.kind {
             Kind::Seat(_) | Kind::Knuckle | Kind::Gearbox => continue,
             Kind::EnginePart(crate::catalogue::INTERCOOLER) if charged => continue,
+            // (So are the pipes between a compressor and the throttle, of any engine with one.)
+            Kind::Piping(stage) if stage.charged() => continue,
             Kind::RearSubframe => Hung::RearSubframe,
             Kind::DriveShafts => Hung::FrontShafts,
             Kind::PropShaft | Kind::Tunnel => Hung::Prop,
@@ -222,7 +224,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 /// Where a group of parts hung on the shell of `build`'s car sits, behind the front axle
 /// (m): the rear subframe and rear flares at the rear axle, front drive shafts, the front
 /// subframe and the fenders at the front axle, the prop shaft, side skirts and the exhaust
-/// from the catalyst back halfway along, engine mounts where the engine is; the front
+/// from the catalyst back halfway along, engine mounts and the air filter where the engine is; the front
 /// bumper and cooling at the nose, the bonnet over the shell's own engine bay (a rear-engined car's front lid at the front axle), doors,
 /// mirrors, the ECU and gadgets at the front seats, the horn at the nose, the brakes' master
 /// cylinder and booster where they bolt on, rear doors at the rear bench, the lid
@@ -257,7 +259,8 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::Flares => made.wheelbase,
                 Kind::MasterCylinder | Kind::Booster | Kind::BrakeValve => made.brakes_at[0],
                 Kind::BrakeDucts => axle(1),
-                Kind::Exhaust(_) => made.wheelbase / 2.0,
+                Kind::Piping(stage) if stage.takes_air() => build.bay().engine_at,
+                Kind::Piping(_) => made.wheelbase / 2.0,
                 Kind::FuelTank => made.tank.at,
                 // Cooling (in the car).
                 Kind::EnginePart(s) => {

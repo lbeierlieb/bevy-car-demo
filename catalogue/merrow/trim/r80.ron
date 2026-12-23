@@ -64,6 +64,9 @@ Trim(
         MiddlePipe: "merrow.exhaust.r80.middle-pipe",
         Silencer: "merrow.exhaust.r80.silencer",
         Tailpipe: "merrow.exhaust.r80.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "merrow.intake.r80.air-filter",
+        InletPipe: "merrow.intake.r80.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.820x655x27-aluminium",
         RadiatorFans: "radiator-fans.2x400-mm",

@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -78,7 +78,6 @@ part	5	Valve springs	s-series.valve-springs.s37t	-	0
 part	5	Cam phasers	s-series.cam-phasers.intake-50-exhaust-40	-	0
 part	5	Intake manifold	s-series.intake-manifold.s37t	-	0
 part	6	Throttle body	s-series.throttle-body.s37t	-	0
-part	7	Air filter	s-series.air-filter.s37t	-	0
 part	6	Injectors	s-series.injectors.750-cc-min	-	0
 part	5	Exhaust manifold	s-series.exhaust-manifold.cast-turbo	-	0
 part	6	Turbo, front	turbo.53-mm	-	0
@@ -98,6 +97,10 @@ part	1	Catalyst	shrike.exhaust.s37t.catalyst	-	0
 part	1	Middle pipe	shrike.exhaust.s37t.middle-pipe	-	0
 part	1	Silencer	shrike.exhaust.s37t.silencer	-	0
 part	1	Tailpipe	shrike.exhaust.s37t.tailpipe	-	0
+part	1	Air filter	shrike.intake.s37t.air-filter	-	0
+part	1	Inlet pipe	shrike.intake.s37t.inlet-pipe	-	0
+part	1	Hot charge pipe	shrike.intake.s37t.hot-pipe	-	0
+part	1	Cold charge pipe	shrike.intake.s37t.cold-pipe	-	0
 part	1	Radiator	radiator.2x375x300x36-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x290-mm-apart	-	0
 part	1	Intercooler	intercooler.side-2x300x150x60	-	0

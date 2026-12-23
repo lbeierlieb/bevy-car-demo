@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	merrow	dull-navy	0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
@@ -71,7 +71,6 @@ part	5	Valve springs	r-series.valve-springs.r80	-	0
 part	5	Cam phasers	r-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	r-series.intake-manifold.r80	-	0
 part	6	Throttle body	r-series.throttle-body.r80	-	0
-part	7	Air filter	r-series.air-filter.r80	-	0
 part	6	Injectors	r-series.injectors.290-cc-min	-	0
 part	5	Exhaust manifold	r-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -90,6 +89,8 @@ part	1	Catalyst	merrow.exhaust.r80.catalyst	-	0
 part	1	Middle pipe	merrow.exhaust.r80.middle-pipe	-	0
 part	1	Silencer	merrow.exhaust.r80.silencer	-	0
 part	1	Tailpipe	merrow.exhaust.r80.tailpipe	-	0
+part	1	Air filter	merrow.intake.r80.air-filter	-	0
+part	1	Inlet pipe	merrow.intake.r80.inlet-pipe	-	0
 part	1	Radiator	radiator.820x655x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x400-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

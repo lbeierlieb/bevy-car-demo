@@ -25,11 +25,9 @@ pub(super) fn slot_screen(
     let mounts = mounts(catalogue, bench.tree(), path);
     kit::section(ui, &slot_title(catalogue, bench.tree(), path));
     kit::info(ui, "Fitted", &fitted_name(catalogue, fitted));
-    if matches!(kind, Kind::Exhaust(_)) {
-        let line = bench.car.setup.engine.parts.exhaust.as_ref();
-        let gaps = line.map_or(Vec::new(), |line| {
-            crate::geometry::exhaust::gaps(catalogue, bench.worn, line)
-        });
+    if matches!(kind, Kind::Piping(_)) {
+        let parts = &bench.car.setup.engine.parts;
+        let gaps = crate::geometry::open_places(catalogue, bench.worn, parts);
         for (_, why) in gaps
             .iter()
             .filter(|(slot, _)| slot.map(|slot| slot as u8) == path.first().copied())
@@ -51,6 +49,9 @@ pub(super) fn slot_screen(
             "Mass",
             &format!("{:.1} kg", crate::cargo::mass(catalogue, item)),
         );
+        if let (Kind::Piping(stage), false) = (kind, loose(path)) {
+            intake_rows(ui, bench, stage);
+        }
         if let Some(route) = bench.route {
             let (long, across) = (route.length(), 2000.0 * route.radius);
             let what = match route.lines.len() {
@@ -61,6 +62,14 @@ pub(super) fn slot_screen(
         }
         if wears(catalogue, item) {
             kit::info(ui, "Condition", &crate::trade::condition(catalogue, item));
+        }
+        if crate::fitting::came_off(catalogue, item) {
+            kit::warning(ui, &format!("{CAME_OFF}."));
+            let work = Work::PutBack { at: path.clone() };
+            price_row(ui, bench, std::slice::from_ref(&work));
+            if kit::button(ui, "Put it back on").clicked() {
+                *ask = Some(work);
+            }
         }
         if matches!(kind, Kind::Caliper | Kind::Disc | Kind::Pads) && !loose(path) {
             brake_holds(ui, bench, path);

@@ -10,9 +10,9 @@ use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
-    AIR_FILTER, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL,
-    HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, SUPERCHARGER,
-    THROTTLE_BODY, VALVE_SPRINGS, rough_size,
+    CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL, HEAD_GASKET,
+    INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, SUPERCHARGER, THROTTLE_BODY,
+    VALVE_SPRINGS, rough_size,
 };
 use super::roles::{Role, on_shell};
 use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
@@ -351,16 +351,24 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
     }
 }
 
-/// The exhaust's parts after the engine, each made for a chassis.
+/// The exhaust's parts after the engine and the intake's before it, each made for a chassis.
 fn exhausts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     for product in &contents.exhausts {
-        let does = Does::Exhaust(product.data.part());
+        let does = Does::Piping(product.data.part());
         add(made(
             catalogue,
             product,
-            Kind::Exhaust(product.data.place),
+            Kind::Piping(product.data.place),
             does,
         ));
+    }
+    for product in &contents.intakes {
+        let does = Does::Piping(product.data.part());
+        let def = made(catalogue, product, Kind::Piping(product.data.place), does);
+        add(match product.data.place.charged() {
+            true => def.wears(Wear::Coupler),
+            false => def,
+        });
     }
 }
 
@@ -374,18 +382,20 @@ fn made_parts(catalogue: &Catalogue, add: &mut impl FnMut(Def)) {
             Stage::Front => "Made front pipe",
             Stage::Middle => "Made middle pipe",
             Stage::Tail => "Made tailpipe",
+            // (Nobody bends a filter.)
+            Stage::Filter => continue,
+            Stage::Inlet => "Made inlet pipe",
+            Stage::Hot => "Made hot charge pipe",
+            Stage::Cold => "Made cold charge pipe",
         };
         let id = format!("made.{}", stage.name().replace(' ', "-"));
         // (Its mass and its size are its shape's.)
-        let kind = Kind::Exhaust(stage);
-        add(Def::new(
-            &id,
-            name,
-            kind,
-            Does::MadePipe,
-            [1.0, 0.2, 0.2],
-            0.0,
-        ));
+        let kind = Kind::Piping(stage);
+        let def = Def::new(&id, name, kind, Does::MadePipe, [1.0, 0.2, 0.2], 0.0);
+        add(match stage.charged() {
+            true => def.wears(Wear::Coupler),
+            false => def,
+        });
     }
     for (f, family) in catalogue.families.iter().enumerate() {
         let id = format!("made.header.{}", family.id);
@@ -565,7 +575,8 @@ fn craft(kind: Kind) -> Craft {
         | Kind::RearSubframe => Craft::Drivetrain,
         Kind::LongBlock | Kind::EngineMounts => Craft::Engines,
         Kind::Head => Craft::EngineInsides,
-        Kind::Manifold | Kind::Turbo | Kind::Exhaust(_) => Craft::Exhaust,
+        Kind::Piping(stage) if stage.takes_air() => Craft::BoltOns,
+        Kind::Manifold | Kind::Turbo | Kind::Piping(_) => Craft::Exhaust,
         Kind::Fans => Craft::Cooling,
         Kind::FuelTank | Kind::FuelPump => Craft::BoltOns,
         Kind::EnginePart(slot) => match slot {
@@ -803,7 +814,7 @@ fn engine_part<K: EnginePart>(catalogue: &Catalogue, product: &Product<K>) -> De
 /// rods on it and the pistons on them, the head gasket and the head; in the head the ports' work,
 /// cams, springs and phasers; bolted onto the block the flywheel, with the clutch on it, a
 /// supercharger and the knock sensor; onto the head the intake manifold, with the injectors and
-/// the throttle body on it and the air filter on that, and the exhaust manifold, with its turbos
+/// the throttle body on it, and the exhaust manifold, with its turbos
 /// and sensors. The car has the rest: the exhaust from the catalyst back, cooling, the
 /// intercooler, the diverter valve, the ECU.
 fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
@@ -931,8 +942,7 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         add(engine_part(catalogue, product).slots(vec![throttle, injectors]));
     }
     for product in &contents.throttle_bodies {
-        let filter = mounted(in_engine(AIR_FILTER), &product.data.family);
-        add(engine_part(catalogue, product).slots(vec![filter]));
+        add(engine_part(catalogue, product));
     }
     for product in &contents.flywheels {
         // The clutch on the flywheel: it goes with the engine.

@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::Solid;
 use super::carried;
-use super::making::{HeaderPlan, Joins, LEAD, PipePlan, Plan, Tube, Wanted, ends, engine_pose};
+use super::making::{HeaderPlan, Joins, PipePlan, Plan, Tube, Wanted, ends, engine_pose, led};
 use crate::car::CarSetup;
 use crate::catalogue::Shared;
 use crate::geometry::Pieces;
@@ -28,32 +28,34 @@ const THEN: usize = 14_000;
 const STARTS: [f32; 3] = [0.0, -220.0, 220.0];
 
 /// What a pipe has to be clear of, and what holds it up.
-struct Around {
-    solids: Vec<(Pieces, f32)>,
-    hangers: Vec<Vec3>,
+pub(in crate::geometry) struct Around {
+    pub solids: Vec<(Pieces, f32)>,
+    pub hangers: Vec<Vec3>,
     /// It has to hang on one: it's long, and the engine doesn't hold it.
-    hangs: bool,
+    pub hangs: bool,
+    /// It's an intake's, over and round the engine; else it's kept low.
+    pub air: bool,
 }
 
 /// One tube being laid.
-struct Search<'a> {
-    around: &'a Around,
-    from: Opening,
-    to: Opening,
-    radius: f32,
+pub(in crate::geometry) struct Search<'a> {
+    pub around: &'a Around,
+    pub from: Opening,
+    pub to: Opening,
+    /// (m)
+    pub radius: f32,
 }
 
 impl Search<'_> {
-    fn path(&self, bends: &[Vec3]) -> Vec<Vec3> {
-        let lead = |end: &Opening| Vec3::from(end.at) + Vec3::from(end.to) * LEAD;
-        let mut path = vec![Vec3::from(self.from.at), lead(&self.from)];
+    pub fn path(&self, bends: &[Vec3]) -> Vec<Vec3> {
+        let mut path = vec![Vec3::from(self.from.at), led(&self.from)];
         path.extend(bends);
-        path.extend([lead(&self.to), Vec3::from(self.to.at)]);
+        path.extend([led(&self.to), Vec3::from(self.to.at)]);
         path
     }
 
     /// How far (mm, all together) `path` is into what it should be clear of.
-    fn into(&self, path: &[Vec3]) -> f32 {
+    pub fn in_the_way(&self, path: &[Vec3]) -> f32 {
         let mut cost = 0.0;
         for ends in path.windows(2) {
             let tube = Solid::Tube {
@@ -73,9 +75,9 @@ impl Search<'_> {
         cost
     }
 
-    fn cost(&self, bends: &[Vec3]) -> f32 {
+    pub fn cost(&self, bends: &[Vec3]) -> f32 {
         let path = self.path(bends);
-        let mut cost = 40.0 * self.into(&path);
+        let mut cost = 40.0 * self.in_the_way(&path);
         for p in path.windows(2) {
             cost += (40.0 - p[0].distance(p[1])).max(0.0) * 60.0;
             cost += 0.15 * p[0].distance(p[1]);
@@ -105,15 +107,20 @@ impl Search<'_> {
     }
 
     /// The bends of the best way found.
-    fn found(&self) -> Vec<Vec3> {
+    pub fn found(&self) -> Vec<Vec3> {
         let ends = self.path(&[]);
         let (from, to) = (ends[1], ends[2]);
-        let count = (1 + (from.distance(to) / 550.0) as usize).min(6);
+        let more = usize::from(self.around.air);
+        let count = (1 + more + (from.distance(to) / 550.0) as usize).min(6);
         let starts = STARTS.map(|aside| {
             let mut bends: Vec<Vec3> = (1..=count)
                 .map(|n| from.lerp(to, n as f32 / (count + 1) as f32))
                 .collect();
             for bend in &mut bends {
+                if self.around.air {
+                    bend.y += 0.7 * aside;
+                    continue;
+                }
                 bend.x += aside;
                 bend.y = bend.y.min(from.y.min(to.y)).max(LOW + 60.0);
             }
@@ -221,17 +228,17 @@ pub fn header(catalogue: &Shared, car: &Item, plan: &HeaderPlan) -> Result<Heade
 }
 
 /// Numbers at random, the same every time.
-pub(super) struct Dice(pub(super) u64);
+pub(in crate::geometry) struct Dice(pub(in crate::geometry) u64);
 
 impl Dice {
     /// -1 to 1, more often small.
-    pub(super) fn roll(&mut self) -> f32 {
+    pub(in crate::geometry) fn roll(&mut self) -> f32 {
         let x = self.even();
         x * x * x
     }
 
     /// -1 to 1.
-    pub(super) fn even(&mut self) -> f32 {
+    pub(in crate::geometry) fn even(&mut self) -> f32 {
         self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005))
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 40) as f32 / (1u64 << 23) as f32 - 1.0
@@ -263,7 +270,7 @@ pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<Pi
         return Err("Nobody bends a tube that wide or that narrow".into());
     }
     let place = car.def(catalogue).slots.get(slot).map(|slot| slot.kind);
-    let Some(Kind::Exhaust(stage)) = place else {
+    let Some(Kind::Piping(stage)) = place else {
         return Err("That's no place for a pipe".into());
     };
     let setup = CarSetup::looked_at(catalogue, car, &[]).ok_or("That isn't a whole car")?;
@@ -298,7 +305,7 @@ pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<Pi
         // (A body without one: out where the part there now ends, else straight back.)
         if to.is_empty() {
             let there = car.slots.get(slot).and_then(Option::as_ref);
-            let there = there.and_then(|item| item.exhaust(catalogue));
+            let there = there.and_then(|item| item.piping(catalogue));
             let tips = (there.iter().flat_map(|part| &part.pipes)).map(|pipe| pipe.end(1));
             to = tips.filter(|end| end.end == End::Tip).collect();
         }
@@ -324,12 +331,23 @@ pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<Pi
     let across = |a: &Opening, b: &Opening| a.at[0].total_cmp(&b.at[0]);
     from.sort_by(across);
     to.sort_by(across);
+    let mut solids: Vec<(Pieces, f32)> = (low_down(catalogue, car, UP_TO).into_iter())
+        .filter_map(|(name, solid, margin)| {
+            let solid = match stage.takes_air() {
+                true => crate::geometry::intake::round(&name, solid)?,
+                false => solid,
+            };
+            Some((Pieces::of(&solid), margin))
+        })
+        .collect();
+    solids.extend(crate::geometry::intake::beside(
+        catalogue, chassis, car, &hardware, stage,
+    ));
     let around = Around {
-        solids: (low_down(catalogue, car, UP_TO).into_iter())
-            .map(|(_, solid, margin)| (Pieces::of(&solid), margin))
-            .collect(),
+        solids,
         hangers: points.iter().map(|(at, _)| *at * 1000.0).collect(),
-        hangs: stage != Stage::Front,
+        hangs: stage != Stage::Front && !stage.takes_air(),
+        air: stage.takes_air(),
     };
     let radius = (bore / 2.0 + WALL) / 1000.0;
     let tube = |from: Opening, to: Opening| {
@@ -379,14 +397,13 @@ pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<Pi
         bore,
         lambda: first,
         egt: false,
+        valve: stage == Stage::Cold && hardware.turbo.is_some(),
         metal: Metal::Stainless,
     })
 }
 
 fn at_lead(end: &Opening) -> [f32; 3] {
-    (Vec3::from(end.at) + Vec3::from(end.to) * LEAD)
-        .round()
-        .to_array()
+    led(end).round().to_array()
 }
 
 /// The bend `bend` of `main` as an end for another tube to go onto: halfway between its two ways, so
@@ -448,6 +465,60 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// In every factory car a pipe for each place of its intake (but the filter's), that meets both its
+    /// ends and hits nothing; on most of them, as wide as the car's own is.
+    #[test]
+    fn a_pipe_is_laid_into_every_factory_intake() {
+        let catalogue = builtin();
+        let mut wrong = Vec::new();
+        for trim in &catalogue.trims {
+            for (slot, place) in trim.car.def(&catalogue).slots.iter().enumerate() {
+                let Kind::Piping(stage) = place.kind else {
+                    continue;
+                };
+                let Some(there) = &trim.car.slots[slot] else {
+                    continue;
+                };
+                if !stage.takes_air() || stage == Stage::Filter {
+                    continue;
+                }
+                let began = std::time::Instant::now();
+                let bores = there
+                    .piping(&catalogue)
+                    .unwrap()
+                    .pipes
+                    .iter()
+                    .flat_map(|p| p.bore);
+                let own = bores.fold(f32::INFINITY, f32::min);
+                let plan = match laid(&catalogue, &trim.car, slot, own) {
+                    Ok(plan) => plan,
+                    Err(why) => {
+                        wrong.push(format!("{} {}: {why}", trim.id, place.name));
+                        continue;
+                    }
+                };
+                let took = began.elapsed().as_secs_f32();
+                let shape = plan.shape();
+                assert!(shape.is_pipe(), "{} {}: {shape:?}", trim.id, place.name);
+                let def = (catalogue.defs.iter())
+                    .position(|def| def.made() && def.kind == place.kind)
+                    .unwrap();
+                let mut car = trim.car.clone();
+                car.slots[slot] = Some(Item::made(&catalogue, def, shape));
+                let setup = CarSetup::looked_at(&catalogue, &car, &[]).unwrap();
+                let breath = setup.engine.parts.intake.as_ref().unwrap();
+                println!("{} {}: {own} mm, {took:.1} s", trim.id, place.name);
+                if !breath.gaps.is_empty() || breath.charge.as_ref().is_some_and(|c| !c.whole) {
+                    wrong.push(format!("{} {}: {breath:?}", trim.id, place.name));
+                }
+                for hit in check(&catalogue, &car) {
+                    wrong.push(format!("{} {}: {}", trim.id, place.name, hit.says()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     /// In every factory car, a pipe for each place of its exhaust that goes there, meets both its ends
     /// and hits nothing.
     #[test]
@@ -457,17 +528,18 @@ mod tests {
         let mut wrong = Vec::new();
         for trim in catalogue.trims.iter().filter(|trim| trim.base) {
             for (slot, place) in trim.car.def(&catalogue).slots.iter().enumerate() {
-                let Kind::Exhaust(stage) = place.kind else {
+                let Kind::Piping(stage) = place.kind else {
                     continue;
                 };
-                if trim.car.slots[slot].is_none() || stage == Stage::Middle {
+                // (An intake's: `a_pipe_is_laid_into_every_factory_intake`.)
+                if trim.car.slots[slot].is_none() || stage == Stage::Middle || stage.takes_air() {
                     continue;
                 }
                 let began = std::time::Instant::now();
                 let plan = laid(&catalogue, &trim.car, slot, 57.0).unwrap();
                 slowest = slowest.max(began.elapsed().as_secs_f32());
                 let shape = plan.shape();
-                assert!(shape.is_exhaust(), "{} {}: {shape:?}", trim.id, place.name);
+                assert!(shape.is_pipe(), "{} {}: {shape:?}", trim.id, place.name);
                 let def = (catalogue.defs.iter())
                     .position(|def| def.made() && def.kind == place.kind)
                     .unwrap();
@@ -504,7 +576,7 @@ mod tests {
                 .map(|hit| hit.says())
                 .collect()
         };
-        let front = Kind::Exhaust(Stage::Front);
+        let front = Kind::Piping(Stage::Front);
         let slot = (car.def(&catalogue).slots.iter())
             .position(|slot| slot.kind == front)
             .unwrap();

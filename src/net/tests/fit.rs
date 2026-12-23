@@ -345,7 +345,7 @@ fn a_pipe_is_laid_made_and_fitted_at_a_fabrication_shop() {
     use crate::geometry::exhaust::making::Wanted;
     use crate::physics::exhaust::Stage;
     let catalogue = crate::catalogue::builtin();
-    let kind = Kind::Exhaust(Stage::Front);
+    let kind = Kind::Piping(Stage::Front);
     let made = |anna: &mut App| {
         let tree = car(anna).setup.car.clone();
         tree.find(&catalogue, kind)

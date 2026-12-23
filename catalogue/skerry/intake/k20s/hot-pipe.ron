@@ -1,0 +1,35 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Skerry K20S hot charge pipe",
+    packed: (0.32, 0.22, 0.14),
+    mass: 0.8,
+    interfaces: ["skerry.intake"],
+    data: (
+        place: Hot,
+        pipes: [
+            (
+                path: [(-220, 488, 408.67993), (-220, 523, 408.67993)],
+                bore: (48.0, 42.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-220, 523, 408.67993), (-238, 522, 353), (-260, 277, 353), (-260, 277, 358)],
+                bore: (42.0, 42.0), ends: (Weld, Weld),
+                bosses: [(Boost, 0.15)],
+            ),
+            (
+                path: [(-260, 277, 358), (-268, 273, 505)],
+                bore: (42.0, 42.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (78.0, 78.0), flow: 1385.4, holds: Some(0.709297)),
+            ),
+            (
+                path: [(-268, 273, 505), (-268, 272.49997, 510)],
+                bore: (42.0, 42.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(-268, 272.49997, 510), (-303, 272.49997, 510)],
+                bore: (42.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

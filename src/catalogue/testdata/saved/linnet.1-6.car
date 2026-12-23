@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
@@ -71,7 +71,6 @@ part	5	Valve springs	n-series.valve-springs.n16	-	0
 part	5	Cam phasers	n-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	n-series.intake-manifold.n16	-	0
 part	6	Throttle body	n-series.throttle-body.n16	-	0
-part	7	Air filter	n-series.air-filter.n16	-	0
 part	6	Injectors	n-series.injectors.190-cc-min	-	0
 part	5	Exhaust manifold	n-series.exhaust-manifold.cast-4-into-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -90,6 +89,8 @@ part	1	Catalyst	linnet.exhaust.n16.catalyst	-	0
 part	1	Middle pipe	linnet.exhaust.n16.middle-pipe	-	0
 part	1	Silencer	linnet.exhaust.n16.silencer	-	0
 part	1	Tailpipe	linnet.exhaust.n16.tailpipe	-	0
+part	1	Air filter	linnet.intake.n16.air-filter	-	0
+part	1	Inlet pipe	linnet.intake.n16.inlet-pipe	-	0
 part	1	Radiator	radiator.490x205x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x200-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

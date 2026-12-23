@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	bothy	khaki	0
 part	1	Front bumper	bothy.front-bumper	khaki	0
@@ -74,7 +74,6 @@ part	5	Valve springs	k-series.valve-springs.k24	-	0
 part	5	Cam phasers	k-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	k-series.intake-manifold.k24	-	0
 part	6	Throttle body	k-series.throttle-body.k24	-	0
-part	7	Air filter	k-series.air-filter.k24	-	0
 part	6	Injectors	k-series.injectors.260-cc-min	-	0
 part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1-k24	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -96,6 +95,8 @@ part	1	Catalyst	bothy.exhaust.k24.catalyst	-	0
 part	1	Middle pipe	bothy.exhaust.k24.middle-pipe	-	0
 part	1	Silencer	bothy.exhaust.k24.silencer	-	0
 part	1	Tailpipe	bothy.exhaust.k24.tailpipe	-	0
+part	1	Air filter	bothy.intake.k24.air-filter	-	0
+part	1	Inlet pipe	bothy.intake.k24.inlet-pipe	-	0
 part	1	Radiator	radiator.475x300x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x230-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

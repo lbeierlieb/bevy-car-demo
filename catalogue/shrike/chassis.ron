@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.52, 1.852, 1.4),
     // The bare shell, without the seats and the parts on it.
-    mass: 724.80005, // kg
+    mass: 722.4001, // kg
     data: (
         class: "Sports car",
         about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the
@@ -94,9 +94,15 @@ Chassis(
         cooling: (
             openings: (0.0, 0.07), // m²: the front bumper has those to the radiators; the flanks' are a guess
             radiator: (-0.67, 0.22, 0.0), // m: behind the front axle, above the ground, left
-            // In the flanks ahead of the rear wheels, behind their inlets: a guess.
-            side: (1.86, 0.4, 0.0),
+            // In the rear quarters behind the wheels, by the engine and its turbos: a guess.
+            side: (3.1, 0.46, 0.0),
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (0.0, 0.75, 2.0), reach: 0.4), // under the engine lid's grille
+        ],
 
         tank: "shrike.fuel-tank",
 
@@ -197,6 +203,11 @@ Chassis(
             MiddlePipe: (mount: "shrike.exhaust"),
             Silencer: (mount: "shrike.exhaust"),
             Tailpipe: (mount: "shrike.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "shrike.intake"),
+            InletPipe: (mount: "shrike.intake"),
+            HotPipe: (mount: "shrike.intake"),
+            ColdPipe: (mount: "shrike.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

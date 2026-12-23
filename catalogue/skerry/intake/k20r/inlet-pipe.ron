@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Skerry K20R inlet pipe",
+    packed: (0.18, 0.15, 0.14),
+    mass: 0.6,
+    interfaces: ["skerry.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-287, 398, 351), (-287, 398, 316), (-266, 426, 288), (-235, 476, 296), (-220, 502.75003, 327.43994)],
+                bore: (64.0, 64.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-220, 502.75003, 327.43994), (-220, 502.75003, 362.43994)],
+                bore: (64.0, 55.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

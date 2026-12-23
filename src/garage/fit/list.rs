@@ -228,7 +228,7 @@ pub(super) fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             )
         }
         Does::DriveShafts(ref shafts) => format!("Take {:.0} N·m each", shafts.torque),
-        Does::Exhaust(ref part) => {
+        Does::Piping(ref part) => {
             let [from, to] = part.bores();
             let bore = match from == to {
                 true => format!("{from:.0} mm"),

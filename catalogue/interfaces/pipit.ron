@@ -27,6 +27,7 @@
     (name: "pipit.hatch", is: Pattern),
     (name: "pipit.hub.front", is: Pattern),
     (name: "pipit.hub.rear", is: Pattern),
+    (name: "pipit.intake", is: Pattern),
     (name: "pipit.knuckle.front", is: Pattern),
     (name: "pipit.knuckle.rear", is: Pattern),
     (name: "pipit.master-cylinder", is: Pattern),

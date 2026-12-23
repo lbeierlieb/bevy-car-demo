@@ -7,7 +7,7 @@ Block(
     maker: "cars-muscle",
     name: "2.3 turbo four",
     packed: (0.66, 0.62, 0.7),
-    mass: 88.9,
+    mass: 89.9,
     data: (
         family: "d-series",
         code: "D23T",
@@ -20,6 +20,8 @@ Block(
         boost: 1.0, // bar, where the wastegate opens
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 2149.8203, catalyst: 2262.9688, silencer: 1810.375),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 2828.711, duct: 2.2629688, charge: Some(3062.1958430856466)),
         parts: (
             // In the block.
             crankshaft: "d-series.crankshaft.d23t",
@@ -35,7 +37,6 @@ Block(
             // The intake.
             intake_manifold: "d-series.intake-manifold.d23t",
             throttle_body: "d-series.throttle-body.d23t",
-            air_filter: "d-series.air-filter.d23t",
             injectors: "d-series.injectors.630-cc-min",
             // The exhaust side.
             exhaust_manifold: "d-series.exhaust-manifold.cast-turbo",

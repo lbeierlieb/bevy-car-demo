@@ -57,6 +57,11 @@ Trim(
         MiddlePipe: "skerry.exhaust.k20s.middle-pipe",
         Silencer: "skerry.exhaust.k20s.silencer",
         Tailpipe: "skerry.exhaust.k20s.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "skerry.intake.k20s.air-filter",
+        InletPipe: "skerry.intake.k20s.inlet-pipe",
+        HotPipe: "skerry.intake.k20s.hot-pipe",
+        ColdPipe: "skerry.intake.k20s.cold-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.2x195x315x27-aluminium",
         RadiatorFans: "radiator-fans.2x190-mm-apart",

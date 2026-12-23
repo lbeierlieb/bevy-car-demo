@@ -375,7 +375,7 @@ fn show(
             one(commands, mesh, meshes, MeshMaterial3d(material))
         }
         Subject::Exhaust { def } => {
-            let (items::Kind::Exhaust(stage), items::Does::Exhaust(part)) =
+            let (items::Kind::Piping(stage), items::Does::Piping(part)) =
                 (catalogue.defs[*def].kind, &catalogue.defs[*def].does)
             else {
                 return nothing;

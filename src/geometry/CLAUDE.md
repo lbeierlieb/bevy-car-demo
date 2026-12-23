@@ -122,6 +122,18 @@ takes, as simple solids. What a car is like to drive never depends on it.
     ignored `lay_the_factory_exhausts` (`exhaust/laying.rs`, `LAY` for one car's) pushes them clear of
     everything, finds bores that flow what the engine's own exhaust did **to the bit** (some handling
     tests turn over at the last digit) and writes the parts' files. Never edit those by hand.
+- **The intake** (`intake.rs`; what its parts are: "Intakes" in `src/catalogue/CLAUDE.md`) goes the same
+  ways: `intake::mouths` says where the throttle's mouth and the compressors' inlets and outlets are,
+  `intake::cores` the intercooler's ports, of the engine's and the cooler's figures; what's drawn, checked
+  and reduced goes by them.
+  - Throttle bodies and compressors' housings are checked with the engine (`intake::housings`). A
+    compressor's housing goes by the turbine's radius, not its own wheel's.
+  - An intake pipe isn't checked against what it goes onto (the throttle, the manifold, the turbo, the
+    tanks), nor against the engine at all if it meets nothing there (an engine swapped).
+  - The factory's are laid by the ignored `lay_the_factory_intakes` (`intake/laying.rs`, `LAY` for a trim's):
+    boxes by dice near the throttle and outside air, pipes by the exhaust's search, a resonator and the
+    filter's own figures for the block's volume and area **to the bit**. It prints `charge`, which goes into the block's
+    `intake` by hand after laying a charged one again. Never edit its files by hand.
 - **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`), each
   taken apart once (`Pieces`) and only the pieces near each other measured. What it takes:
   the ignored `how_long_a_check_takes`; a new shape adds to every step of a dragged alignment slider.

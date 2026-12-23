@@ -6,7 +6,7 @@ Block(
     maker: "cars-hatch-small",
     name: "1.6 turbo triple",
     packed: (0.5, 0.6, 0.66),
-    mass: 61.6,
+    mass: 62.6,
     data: (
         family: "t-series",
         code: "T16T",
@@ -19,6 +19,8 @@ Block(
         boost: 1.0, // bar, where the wastegate opens
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1538.6082, catalyst: 1619.5877, silencer: 1295.67),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 2024.4843, duct: 1.6195877, charge: Some(2474.4817055761814)),
         parts: (
             // In the block.
             crankshaft: "t-series.crankshaft.t16t",
@@ -34,7 +36,6 @@ Block(
             // The intake.
             intake_manifold: "t-series.intake-manifold.t16t",
             throttle_body: "t-series.throttle-body.t16t",
-            air_filter: "t-series.air-filter.t16t",
             injectors: "t-series.injectors.630-cc-min",
             // The exhaust side.
             exhaust_manifold: "t-series.exhaust-manifold.cast-turbo",

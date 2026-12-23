@@ -19,6 +19,7 @@
     (name: "skerry.fuel-tank", is: Pattern),
     (name: "skerry.hub.front", is: Pattern),
     (name: "skerry.hub.rear", is: Pattern),
+    (name: "skerry.intake", is: Pattern),
     (name: "skerry.knuckle.front", is: Pattern),
     (name: "skerry.knuckle.rear", is: Pattern),
     (name: "skerry.master-cylinder", is: Pattern),

@@ -52,6 +52,10 @@ const NO_AIR: f32 = 0.01;
 /// The coolant's temperature over the air's a radiator's power is stated at (K): a hot engine on a
 /// warm day.
 pub const HOT: f32 = 70.0;
+/// How much heat goes into the coolant for the power an engine makes at full throttle near the top of
+/// its revs, as our engines are (`sim::intakes` shows it: 0.6 to 0.9, the old V8 1.05): a radiator is
+/// told by the engine it's enough for.
+const COOLANT_HEAT: f32 = 0.75;
 /// The openings a radiator's power is stated behind, out of a car (m²).
 pub const STATED_OPENING: f32 = 0.1;
 
@@ -427,6 +431,11 @@ impl InCar {
     pub fn rejects(&self, speed: f32) -> f32 {
         let air = thermal::RAM_SHARE * speed + self.fan_speed;
         HOT * thermal::radiator_heat(self.area, self.effectiveness, air)
+    }
+
+    /// The power (W) of the engine it keeps cool at full throttle, driving at `speed` (m/s).
+    pub fn keeps_cool(&self, speed: f32) -> f32 {
+        self.rejects(speed) / COOLANT_HEAT
     }
 
     /// The engine has this cooling.

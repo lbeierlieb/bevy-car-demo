@@ -73,6 +73,11 @@ Trim(
         MiddlePipe: "pipit.exhaust.t16t.middle-pipe",
         Silencer: "pipit.exhaust.t16t.silencer",
         Tailpipe: "pipit.exhaust.t16t.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "pipit.intake.t16t.air-filter",
+        InletPipe: "pipit.intake.t16t.inlet-pipe",
+        HotPipe: "pipit.intake.t16t.hot-pipe",
+        ColdPipe: "pipit.intake.t16t.cold-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.475x275x27-aluminium",
         RadiatorFans: "radiator-fans.2x200-mm",

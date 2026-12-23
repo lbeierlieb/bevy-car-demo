@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
@@ -68,7 +68,6 @@ part	5	Valve springs	k-series.valve-springs.k20r	-	0
 part	5	Cam phasers	k-series.cam-phasers.intake-50	-	0
 part	5	Intake manifold	k-series.intake-manifold.k20r	-	0
 part	6	Throttle body	k-series.throttle-body.k20	-	0
-part	7	Air filter	k-series.air-filter.k20	-	0
 part	6	Injectors	k-series.injectors.550-cc-min	-	0
 part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-2-1	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -84,6 +83,10 @@ part	1	Catalyst	skerry.exhaust.k20s.catalyst	-	0
 part	1	Middle pipe	skerry.exhaust.k20s.middle-pipe	-	0
 part	1	Silencer	skerry.exhaust.k20s.silencer	-	0
 part	1	Tailpipe	skerry.exhaust.k20s.tailpipe	-	0
+part	1	Air filter	skerry.intake.k20s.air-filter	-	0
+part	1	Inlet pipe	skerry.intake.k20s.inlet-pipe	-	0
+part	1	Hot charge pipe	skerry.intake.k20s.hot-pipe	-	0
+part	1	Cold charge pipe	skerry.intake.k20s.cold-pipe	-	0
 part	1	Radiator	radiator.2x195x315x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x190-mm-apart	-	0
 part	1	Intercooler	intercooler.side-210x325x84	-	0

@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -73,7 +73,6 @@ part	5	Valve springs	b-series.valve-springs.b20	-	0
 part	5	Cam phasers	b-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	b-series.intake-manifold.b20	-	0
 part	6	Throttle body	b-series.throttle-body.b20	-	0
-part	7	Air filter	b-series.air-filter.b20	-	0
 part	6	Injectors	b-series.injectors.170-cc-min	-	0
 part	5	Exhaust manifold	b-series.exhaust-manifold.cast-4-into-1-b20	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -90,6 +89,8 @@ part	1	Catalyst	vireo.exhaust.b20.catalyst	-	0
 part	1	Middle pipe	vireo.exhaust.b20.middle-pipe	-	0
 part	1	Silencer	vireo.exhaust.b20.silencer	-	0
 part	1	Tailpipe	vireo.exhaust.b20.tailpipe	-	0
+part	1	Air filter	vireo.intake.b20.air-filter	-	0
+part	1	Inlet pipe	vireo.intake.b20.inlet-pipe	-	0
 part	1	Radiator	radiator.505x305x27-aluminium	-	0
 part	2	Radiator fans	radiator-fans.2x220-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

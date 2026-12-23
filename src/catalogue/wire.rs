@@ -33,8 +33,9 @@ use crate::physics::engine::parts::{
     Change, Effect, Field, Needs, Part, Porting, Preset, Readout, Regrind, Slot, SuperchargerKit,
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
-use crate::physics::exhaust::{Boss, End, ExhaustPart, Inside, Pipe, Shell, Stage};
+use crate::physics::exhaust::{Boss, End, Inside, Pipe, Piping, Shell, Stage};
 use crate::physics::fuel::{Pump, Tank};
+use crate::physics::intake::Fresh;
 use crate::physics::shafts::{AxleCase, AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
@@ -250,6 +251,7 @@ fields!(Chassis {
     drag_area,
     downforce_area,
     cooling,
+    fresh,
     tank,
     bay,
     seats,
@@ -346,6 +348,9 @@ fields!(Intake {
     runner_length,
     plenum_volume,
     tract_volume,
+    from_bay,
+    holds,
+    open,
 });
 fields!(Compressor {
     diameter,
@@ -458,7 +463,7 @@ fields!(Preset {
     boost,
     ecu
 });
-fields!(Version { code as LongText, name as LongText, block, preset, octane }
+fields!(Version { code as LongText, name as LongText, block, preset, octane, charge }
     check |version| (80.0..=110.0).contains(&version.octane));
 fields!(Family {
     id as LongText,
@@ -612,7 +617,7 @@ tagged!(Kind {
     45 => Fans,
     46 => FuelTank,
     47 => FuelPump,
-    44 => Exhaust(stage),
+    44 => Piping(stage),
     31 => Gadget(gadget),
     32 => Horn,
     33 => Deadening,
@@ -658,7 +663,7 @@ tagged!(Does {
     40 => Booster(booster),
     41 => BrakeValve,
     42 => BrakeDucts(more: non_negative),
-    43 => Exhaust(part),
+    43 => Piping(part),
     46 => Fans(fans),
     47 => FuelTank(tank),
     48 => FuelPump(pump),
@@ -763,17 +768,31 @@ tagged!(End {
     3 => Weld,
     4 => Tip,
     5 => Port,
+    6 => Coupler,
+    7 => Clip,
+    8 => Mouth,
 });
 tagged!(Inside {
     0 => Catalyst,
     1 => Resonator,
     2 => Silencer,
+    3 => Filter,
+    4 => Cooler,
 });
 tagged!(Boss {
     0 => Lambda,
     1 => Egt,
+    2 => AirTemperature,
+    3 => Boost,
+    4 => Valve,
 });
-fields!(Shell { is, size, flow });
+fields!(Shell {
+    is,
+    size,
+    flow,
+    holds
+});
+fields!(Fresh { at, reach });
 fields!(Pipe {
     path,
     bore,
@@ -782,7 +801,7 @@ fields!(Pipe {
     bosses
 });
 // (Whether its pipes can be a part's is its definition's or its item's to say.)
-fields!(ExhaustPart { pipes });
+fields!(Piping { pipes });
 listed!(Metal, Metal::ALL);
 fields!(crate::physics::exhaust::Opening { at, to, bore, end });
 fields!(Shape { part, metal } check |shape| shape.bounded());
@@ -1070,7 +1089,7 @@ impl Catalogue {
             Does::EnginePart { slot, part } => {
                 (self.slots.get(slot)).is_some_and(|s| part < s.parts.len())
             }
-            Does::Exhaust(ref part) => part.fine(),
+            Does::Piping(ref part) => part.fine(),
             Does::MadeHeader { family } => family < self.families.len(),
             Does::Manifold { family, manifold } => {
                 (self.families.get(family)).is_some_and(|f| manifold < f.manifolds.len())

@@ -1,0 +1,34 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Shrike S37T cold charge pipe",
+    packed: (1.3, 0.31, 0.17),
+    mass: 0.8,
+    interfaces: ["shrike.intake"],
+    data: (
+        place: Cold,
+        pipes: [
+            (
+                path: [(-615.50006, 625, 2017.894), (-615.50006, 660, 2017.894)],
+                bore: (60.0, 62.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-615.50006, 660, 2017.894), (-587, 681, 1997), (-549, 686, 1984), (-60, 590, 1936.84), (0, 590, 1936.84)],
+                bore: (62.0, 62.0), ends: (Weld, Weld),
+                bosses: [(Valve, 0.6), (AirTemperature, 0.8)],
+            ),
+            (
+                path: [(615.50006, 625, 2017.894), (615.50006, 660, 2017.894)],
+                bore: (60.0, 62.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(615.50006, 660, 2017.894), (587, 681, 1997), (549, 686, 1985), (60, 590, 1936.84), (0, 590, 1936.84)],
+                bore: (62.0, 62.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(0, 590, 1936.84), (0, 590, 1786.84)],
+                bore: (75.0, 75.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

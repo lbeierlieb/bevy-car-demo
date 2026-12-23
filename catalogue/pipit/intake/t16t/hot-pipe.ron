@@ -1,0 +1,26 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Pipit T16T hot charge pipe",
+    packed: (0.71, 0.42, 0.16),
+    mass: 0.8,
+    interfaces: ["pipit.intake"],
+    data: (
+        place: Hot,
+        pipes: [
+            (
+                path: [(302.82022, 616.9187, -1184.2418), (302.82022, 651.9187, -1184.2418)],
+                bore: (42.0, 50.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(302.82022, 651.9187, -1184.2418), (314, 678, -1213), (346, 675, -1311), (405, 344, -1805), (380, 325, -1830)],
+                bore: (50.0, 50.0), ends: (Weld, Weld),
+                bosses: [(Boost, 0.15)],
+            ),
+            (
+                path: [(380, 325, -1830), (345, 325, -1830)],
+                bore: (50.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

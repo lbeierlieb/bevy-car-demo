@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Pipit T15 inlet pipe",
+    packed: (0.17, 0.06, 0.06),
+    mass: 0.6,
+    interfaces: ["pipit.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-142, 588, -1630), (-108.293335, 588.1, -1630), (-74.58667, 588.2, -1630)],
+                bore: (56.0, 56.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-74.58667, 588.2, -1630), (-40.88, 588.3, -1630)],
+                bore: (56.0, 47.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

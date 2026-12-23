@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.2, 0.92, 1.4),
     // The bare shell, without the seat and the parts on it: the tub, floor and sidepods.
-    mass: 99.6, // kg
+    mass: 97.2, // kg
     data: (
         class: "Formula",
         about: "A single-seat formula car of the early nineties, the size of the junior
@@ -86,9 +86,16 @@ Chassis(
         cooling: (
             openings: (0.07, 0.07), // m², the sidepods': a guess
             radiator: (1.46, 0.2, 0.0), // m: behind the front axle, above the ground, left
-            // In the right pod, ahead of its radiator.
-            side: (1.2, 0.2, -0.35),
+            // In the left pod, beside the engine.
+            side: (1.765, 0.11, 0.36),
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (0.0, 0.8, 0.15), reach: 0.25), // under the scoop over the seat
+            (at: (-0.4, 0.36, 0.58), reach: 0.13), // behind louvres in the left pod's flank
+        ],
 
         tank: "skerry.fuel-tank",
 
@@ -170,6 +177,11 @@ Chassis(
             MiddlePipe: (mount: "skerry.exhaust"),
             Silencer: (mount: "skerry.exhaust"),
             Tailpipe: (mount: "skerry.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "skerry.intake"),
+            InletPipe: (mount: "skerry.intake"),
+            HotPipe: (mount: "skerry.intake"),
+            ColdPipe: (mount: "skerry.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

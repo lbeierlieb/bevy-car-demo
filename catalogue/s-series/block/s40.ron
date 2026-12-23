@@ -6,7 +6,7 @@ Block(
     maker: "cars-rear-engined",
     name: "4.0 DOHC flat six",
     packed: (0.64, 0.88, 0.56),
-    mass: 126.0,
+    mass: 127.0,
     data: (
         family: "s-series",
         code: "S40",
@@ -18,6 +18,8 @@ Block(
         octane: 98.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 3799.3342, catalyst: 3999.2994, silencer: 3199.4393),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 6398.878, duct: 3.9992994),
         parts: (
             // In the block.
             crankshaft: "s-series.crankshaft.s36",
@@ -33,7 +35,6 @@ Block(
             // The intake.
             intake_manifold: "s-series.intake-manifold.s40",
             throttle_body: "s-series.throttle-body.big",
-            air_filter: "s-series.air-filter.sport",
             injectors: "s-series.injectors.550-cc-min",
             // The exhaust side.
             exhaust_manifold: "s-series.exhaust-manifold.long-tube",

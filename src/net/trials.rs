@@ -44,6 +44,7 @@ fn trial_hardware(spec: Option<&CarSpec>, parts: &Parts) -> Result<EngineHardwar
     same.boost = fitted.boost;
     same.carburettor = fitted.carburettor;
     same.exhaust = fitted.exhaust.clone();
+    same.intake = fitted.intake.clone();
     same.cooling = fitted.cooling;
     same.fuel_pump = fitted.fuel_pump;
     if same != *fitted {
@@ -51,6 +52,7 @@ fn trial_hardware(spec: Option<&CarSpec>, parts: &Parts) -> Result<EngineHardwar
     }
     let mut parts = parts.clone();
     parts.exhaust = fitted.exhaust.clone();
+    parts.intake = fitted.intake.clone();
     parts.cooling = fitted.cooling;
     parts.fuel_pump = fitted.fuel_pump;
     Ok(parts.hardware())

@@ -4,7 +4,7 @@ Block(
     maker: "cars-roadster-small",
     name: "1.6 DOHC four",
     packed: (0.6, 0.6, 0.66),
-    mass: 75.6,
+    mass: 76.6,
     data: (
         family: "n-series",
         code: "N16",
@@ -16,6 +16,8 @@ Block(
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1519.3357, catalyst: 1599.3007, silencer: 1279.4405),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 1999.1258, duct: 1.5993007),
         parts: (
             // In the block.
             crankshaft: "n-series.crankshaft.n16",
@@ -31,7 +33,6 @@ Block(
             // The intake.
             intake_manifold: "n-series.intake-manifold.n16",
             throttle_body: "n-series.throttle-body.n16",
-            air_filter: "n-series.air-filter.n16",
             injectors: "n-series.injectors.190-cc-min",
             // The exhaust side.
             exhaust_manifold: "n-series.exhaust-manifold.cast-4-into-1",

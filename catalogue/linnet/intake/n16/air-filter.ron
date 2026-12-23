@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Linnet N16 air filter",
+    packed: (0.42, 0.25, 0.19),
+    mass: 1.8,
+    interfaces: ["linnet.intake"],
+    data: (
+        place: Filter,
+        pipes: [
+            (
+                path: [(-317, 454, -1576), (-317, 454, -1541), (-288, 476, -1525), (-253, 504, -1520), (-225, 527, -1503), (-225, 527, -1468)],
+                bore: (58.0, 58.0), ends: (Mouth, Weld),
+            ),
+            (
+                path: [(-225, 527, -1468), (-225, 527, -1188)],
+                bore: (58.0, 58.0), ends: (Weld, Coupler),
+                shell: (is: Filter, size: (240.0, 170.0), flow: 2698.4733, holds: Some(1.344262)),
+            ),
+        ],
+    ),
+)

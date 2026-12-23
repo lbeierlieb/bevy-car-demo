@@ -2,8 +2,7 @@
 //! off, what goes on with it; at a shop that only sells, where it's sent.
 
 use super::*;
-use crate::geometry::exhaust;
-use crate::physics::exhaust::Line;
+use crate::physics::engine::parts::Parts;
 
 /// The fitting dialog for a new part `ware` (from the parts list, or the slot `from`'s
 /// screen): where it goes, its size and paint, what it is; what's on the part fitted
@@ -102,7 +101,7 @@ pub(super) fn ware_screen(
                 | Does::FuelTank(_)
                 | Does::FuelPump(_)
                 | Does::PropShaft(_)
-                | Does::Exhaust(_)
+                | Does::Piping(_)
                 | Does::EnginePart {
                     slot: crate::catalogue::FLYWHEEL | crate::catalogue::INJECTORS,
                     ..
@@ -1010,7 +1009,7 @@ pub(super) fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: 
 
 /// Whether the gearbox still bolts to the engine with the new part at `path` fitted
 /// (`after`, keeping the old one's as asked; `items::drivetrain_misfit`), and the clutch and the
-/// shafts go on it, and whether the exhaust stays in one piece: if not, says why.
+/// shafts go on it, and whether the exhaust and the intake stay in one piece: if not, says why.
 /// Fitting it stays possible: a gearbox that doesn't bolt only keeps the car from driving,
 /// so a swap goes a part at a time.
 pub(super) fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after: Option<&Item>) {
@@ -1030,21 +1029,28 @@ pub(super) fn bolting_rows(ui: &mut egui::Ui, bench: &Bench, path: &Path, after:
     for why in odd(after).iter().filter(|why| !before.contains(why)) {
         kit::warning(ui, &format!("{why}. Fitted, it turns nothing."));
     }
-    // Where the exhaust would let its gas out before its tips.
+    // Where the exhaust would let its gas out before its tips, or the intake draw or lose its air.
     let kind = bench.kinds(path).map(|(kind, _)| kind);
+    use crate::catalogue::{INTERCOOLER, SUPERCHARGER, THROTTLE_BODY};
     if !matches!(
         kind,
-        Some(Kind::Exhaust(_) | Kind::Manifold | Kind::Turbo | Kind::LongBlock)
+        Some(
+            Kind::Piping(_)
+                | Kind::Manifold
+                | Kind::Turbo
+                | Kind::LongBlock
+                | Kind::EnginePart(INTERCOOLER | SUPERCHARGER | THROTTLE_BODY)
+        )
     ) {
         return;
     }
-    let gaps = |line: Option<&Line>, car: &Item| {
-        line.map_or(Vec::new(), |line| exhaust::gaps(bench.catalogue, car, line))
+    let open =
+        |car: &Item, parts: &Parts| crate::geometry::open_places(bench.catalogue, car, parts);
+    let before = open(bench.worn, &bench.car.setup.engine.parts);
+    let Ok((_, parts)) = after.resolve(bench.catalogue) else {
+        return;
     };
-    let before = gaps(bench.car.setup.engine.parts.exhaust.as_ref(), bench.worn);
-    let made = after.resolve(bench.catalogue).ok();
-    let line = made.and_then(|(_, parts)| parts.exhaust);
-    for (_, why) in gaps(line.as_ref(), after) {
+    for (_, why) in open(after, &parts) {
         if !before.iter().any(|(_, old)| *old == why) {
             kit::warning(ui, &format!("{why}."));
         }

@@ -27,6 +27,7 @@
     (name: "corwin.hatch", is: Pattern),
     (name: "corwin.hub.front", is: Pattern),
     (name: "corwin.hub.rear", is: Pattern),
+    (name: "corwin.intake", is: Pattern),
     (name: "corwin.knuckle.front", is: Pattern),
     (name: "corwin.knuckle.rear", is: Pattern),
     (name: "corwin.master-cylinder", is: Pattern),

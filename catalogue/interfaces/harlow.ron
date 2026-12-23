@@ -27,6 +27,7 @@
     (name: "harlow.hatch", is: Pattern),
     (name: "harlow.hub.front", is: Pattern),
     (name: "harlow.hub.rear", is: Pattern),
+    (name: "harlow.intake", is: Pattern),
     (name: "harlow.knuckle.front", is: Pattern),
     (name: "harlow.knuckle.rear", is: Pattern),
     (name: "harlow.master-cylinder", is: Pattern),

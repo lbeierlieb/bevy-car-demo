@@ -37,13 +37,14 @@ use crate::physics::drivetrain::{FRONT_SHAFTS, MAX_GEARS, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::damage::Damage;
 use crate::physics::engine::ecu::Ecu;
 use crate::physics::engine::parts::Effect;
+use crate::physics::exhaust::Stage;
 use crate::physics::fuel::Fuel;
 use crate::physics::tire::RIBS;
 use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 16;
+const VERSION: u32 = 17;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -120,6 +121,7 @@ impl Condition {
         let damage = &self.damage;
         each_mut(car, &mut |item| {
             let def = item.def(catalogue);
+            let cold = usize::from(def.kind == Kind::Piping(Stage::Cold));
             // Treads, pads and shafts by the corner or the shaft's place (below).
             let placed =
                 |wear: &Wear| matches!(wear, Wear::Tread | Wear::Cords | Wear::Pads | Wear::Shaft);
@@ -139,6 +141,7 @@ impl Condition {
                 Wear::Turbo => vec![damage.turbo],
                 Wear::Clutch => vec![self.clutch],
                 Wear::Gears => self.gears.to_vec(),
+                Wear::Coupler => vec![damage.popped[cold]],
                 Wear::Tread | Wear::Cords | Wear::Pads | Wear::Shaft => Vec::new(),
             });
         });
@@ -190,6 +193,10 @@ impl Condition {
                     Wear::Turbo => damage.turbo = damage.turbo.max(at(0)),
                     Wear::Clutch => clutch = at(0),
                     Wear::Gears => gears = std::array::from_fn(at),
+                    Wear::Coupler => {
+                        let cold = usize::from(def.kind == Kind::Piping(Stage::Cold));
+                        damage.popped[cold] = at(0);
+                    }
                     _ => {}
                 }
             }
@@ -831,6 +838,11 @@ mod tests {
                         &spec.parts,
                     )
                     .unwrap();
+                    // (Its injection's throttle is wider than the carburettor's: the inlet
+                    // pipe that's in the car doesn't meet it.)
+                    let (_, resolved) = spec.car.resolve(&catalogue).unwrap();
+                    spec.parts.intake = resolved.intake;
+                    spec.ecu.intake = spec.parts.hardware().intake.calibrated();
                     spec.ecu.rev_limit -= 123.5;
                     spec.ecu.spark.set_cell(&[3, 4], 17.25);
                 }

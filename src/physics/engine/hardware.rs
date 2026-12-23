@@ -275,6 +275,13 @@ pub struct Intake {
     /// Volume of the ducts ahead of the throttle (m³): after the air filter, or after the
     /// compressor (with the intercooler) on a turbo engine.
     pub tract_volume: f32,
+    /// The share of its air drawn out of the engine bay, not from outside (`physics::intake`).
+    pub from_bay: f32,
+    /// The boost (Pa) at which the hot and the cold charge pipe's joints let go.
+    pub holds: [f32; 2],
+    /// The compressor's air doesn't get to the throttle: a charge pipe's missing, or doesn't meet the
+    /// next.
+    pub open: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -521,6 +528,63 @@ impl Default for Cooling {
     }
 }
 
+impl Intake {
+    /// As an ECU is calibrated for it: what's past its throttle and its ducts, not where in a car the air
+    /// comes from nor how well the pipes hold.
+    pub fn calibrated(self) -> Self {
+        Self {
+            from_bay: 0.0,
+            holds: [NEVER; 2],
+            open: false,
+            ..self
+        }
+    }
+}
+
+/// The boost (Pa) of what never lets go.
+pub const NEVER: f32 = 1e9;
+
+impl EngineHardware {
+    /// It has a compressor whose air goes through charge pipes (not a Roots blower's).
+    pub fn has_charge_pipes(&self) -> bool {
+        self.turbo.is_some() || self.supercharger.is_some_and(|charger| !charger.roots)
+    }
+
+    /// It draws its air as `breath` says. `usual`: what its own charge pipes flow, which its
+    /// intercooler is rated with (m²).
+    pub fn breathe(&mut self, breath: &crate::physics::intake::Breath, usual: Option<f32>) {
+        use crate::physics::intake::Charge;
+        self.intake.filter_area = breath.area;
+        self.intake.from_bay = breath.bay;
+        if !self.has_charge_pipes() {
+            let roots = self.supercharger.is_some();
+            let piping = if roots {
+                super::parts::ROOTS_PIPING
+            } else {
+                1.0
+            };
+            self.intake.tract_volume = breath.duct * piping;
+            return;
+        }
+        let none = Charge::NONE;
+        let charge = breath.charge.as_ref().unwrap_or(&none);
+        self.intake.open = !charge.whole;
+        self.intake.holds = charge.holds;
+        if charge.whole {
+            self.intake.tract_volume = charge.volume;
+            if let Some(cooler) = &mut self.intercooler {
+                cooler.area = charge.with_cooler(cooler.area, usual);
+            }
+        }
+        // (A valve sits on its flange or nowhere.)
+        if !charge.valve
+            && let Some(turbo) = &mut self.turbo
+        {
+            turbo.diverter = None;
+        }
+    }
+}
+
 impl Exhaust {
     /// The exhaust after the manifold is `line`.
     pub fn take(&mut self, line: &crate::physics::exhaust::Line) {
@@ -694,6 +758,9 @@ impl Default for EngineHardware {
                 runner_length: 0.35,
                 plenum_volume: 3.0e-3,
                 tract_volume: 2.0e-3,
+                from_bay: 0.0,
+                holds: [NEVER; 2],
+                open: false,
             },
             turbo: None,
             turbos: 0,

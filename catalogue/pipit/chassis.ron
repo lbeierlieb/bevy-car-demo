@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.0, 1.75, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 461.7, // kg
+    mass: 459.30002, // kg
     data: (
         class: "Hatchback",
         about: "A small three-door hatch of the twenty-twenties: short and tall, a steep
@@ -93,6 +93,14 @@ Chassis(
             support: (0.58, 0.3, 0.2), // m: open so wide and high, the crash bar so far ahead
             top: (0.05, 0.78, 0.0),
         ),
+
+        // Where outside air gets to for an intake (m, right, up and back of the middle between the
+        // axles, and how far round it).
+        fresh: [
+            (at: (-0.44, 0.5, -1.78), reach: 0.2), // beside the radiator
+            (at: (0.44, 0.5, -1.78), reach: 0.2), // beside the radiator
+            (at: (0.0, 0.45, -2.03), reach: 0.35), // behind the grille
+        ],
 
         tank: "pipit.fuel-tank",
 
@@ -185,6 +193,11 @@ Chassis(
             MiddlePipe: (mount: "pipit.exhaust"),
             Silencer: (mount: "pipit.exhaust"),
             Tailpipe: (mount: "pipit.exhaust"),
+            // The intake up to the engine.
+            AirFilter: (mount: "pipit.intake"),
+            InletPipe: (mount: "pipit.intake"),
+            HotPipe: (mount: "pipit.intake"),
+            ColdPipe: (mount: "pipit.intake"),
             // The engine's parts that stay with the car.
             Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),

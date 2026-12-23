@@ -143,6 +143,8 @@ pub enum Work {
     /// A new part (`Supply::Part` or `Assembly`, one the shop sells) bought, not fitted:
     /// into the trunk, held here, or shipped (see `Dest`). Tuning shops only sell so.
     Buy { supply: Supply, to: Dest },
+    /// The charge pipe at `at`, which came off its joints, put back on them.
+    PutBack { at: Path },
 }
 
 /// The kind of slot at `path` in `car` (or a loose part), and the kind of what holds it
@@ -810,6 +812,21 @@ pub fn path_of(catalogue: &Catalogue, item: &Item, kind: Kind) -> Option<Path> {
     None
 }
 
+/// Whether `item` is a charge pipe that has come off its joints.
+pub fn came_off(catalogue: &Catalogue, item: &Item) -> bool {
+    let off = item.wear_of(item.def(catalogue), crate::items::Wear::Coupler);
+    off.iter().any(|off| *off > 0.0)
+}
+
+/// Puts `item` back on its joints, if it had come off them.
+fn put_back(catalogue: &Catalogue, item: &mut Item) -> bool {
+    let off = came_off(catalogue, item);
+    if off {
+        item.wear.clear();
+    }
+    off
+}
+
 /// What a shop of `kind` asks for `works` (cents), by its file: the new parts and the work. A
 /// setting costs nothing.
 pub fn price(catalogue: &Catalogue, kind: &ShopKind, works: &[Work]) -> i64 {
@@ -847,6 +864,7 @@ pub fn price(catalogue: &Catalogue, kind: &ShopKind, works: &[Work]) -> i64 {
         }
         Work::Buy { supply, .. } | Work::MakeWheel(supply) => new(catalogue, prices, supply),
         Work::Remove { .. } => prices.taking_off.into(),
+        Work::PutBack { .. } => prices.fitting.into(),
         Work::Split { .. } => prices.wheel.into(),
         Work::Rebore { .. } => prices.rebore.into(),
         Work::Knob { .. } | Work::Paint { .. } | Work::Tune(_) => 0,
@@ -971,6 +989,19 @@ impl<'a> Bench<'a> {
                     *place = Some(Item::new(catalogue, nothing, 0));
                 }
                 self.off.push(old);
+            }
+            Work::PutBack { at } => {
+                let slot_def = self.slot_def(at).ok_or("No such place on the car")?;
+                if kind.only_sells() {
+                    return Err(self.only_sells());
+                }
+                if !fits_into(kind, slot_def) {
+                    return Err(format!("{} don't do that", kind.plural()));
+                }
+                let item = item_mut(&mut self.car, at).ok_or("Nothing's fitted there")?;
+                if !put_back(catalogue, item) {
+                    return Err("That hasn't come off".into());
+                }
             }
             Work::Knob { at, knob, value } => {
                 let item = item_mut(&mut self.car, at).ok_or("Nothing's fitted there")?;
@@ -1608,6 +1639,7 @@ tagged!(Work {
     6 => Split { item },
     7 => Rebore { at: read_path, size },
     8 => Buy { supply, to },
+    9 => PutBack { at: read_path },
 });
 
 tagged!(Dest {
@@ -1719,7 +1751,53 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
             })
             .unwrap();
     }
-    bench.finish().unwrap().spec
+    let mut spec = bench.finish().unwrap().spec;
+    if !charger.contains("roots") {
+        // (Its pipes: the car's own went straight to the throttle.)
+        spec.car = plumbed(catalogue, &spec.car);
+        let (build, parts) = spec.car.resolve(catalogue).unwrap();
+        (spec.build, spec.parts) = (build, parts);
+    }
+    spec
+}
+
+/// `car` with an inlet pipe to its compressor and one charge pipe from that to the throttle, as short as
+/// can be and minding nothing in the way, with a flange for a valve.
+#[cfg(test)]
+pub fn plumbed(catalogue: &Shared, car: &Item) -> Item {
+    use crate::geometry::intake::ends;
+    use crate::physics::exhaust::{Boss, End, Pipe, Piping, Stage};
+    use crate::physics::tubes::{Metal, Shape};
+    let mut car = car.clone();
+    for stage in [Stage::Inlet, Stage::Hot] {
+        let (build, parts) = car.resolve(catalogue).unwrap();
+        let (from, to) = ends(catalogue, build.chassis(), &car, &parts.hardware(), stage).unwrap();
+        let on = |end: &crate::physics::exhaust::Opening| -> [f32; 3] {
+            std::array::from_fn(|n| end.at[n] + 40.0 * end.to[n])
+        };
+        let pipes = (from.iter().zip(to.iter().cycle()))
+            .map(|(from, to)| Pipe {
+                path: vec![from.at, on(from), on(to), to.at],
+                bore: [from.bore, to.bore],
+                ends: [End::Coupler; 2],
+                shell: None,
+                bosses: match stage {
+                    Stage::Hot => vec![(Boss::Valve, 0.5)],
+                    _ => Vec::new(),
+                },
+            })
+            .collect();
+        let shape = Shape {
+            part: Piping { pipes },
+            metal: Metal::ALL[0],
+        };
+        let kind = Kind::Piping(stage);
+        let def = (catalogue.defs.iter()).position(|def| def.made() && def.kind == kind);
+        let slots = &car.def(catalogue).slots;
+        let place = slots.iter().position(|slot| slot.kind == kind).unwrap();
+        car.slots[place] = Some(Item::made(catalogue, def.unwrap(), shape));
+    }
+    car
 }
 
 /// `trim`'s stock car with the new part `id` fitted in its slot of `kind` at a car workshop
@@ -3013,6 +3091,7 @@ mod tests {
         let mut old = crate::physics::engine::parts::Parts::turbo();
         old.chosen[crate::catalogue::PISTONS] = 0;
         old.exhaust = done.spec.parts.exhaust.clone();
+        old.intake = done.spec.parts.intake.clone();
         old.cooling = done.spec.parts.cooling;
         old.fuel_pump = done.spec.parts.fuel_pump;
         let mut kitted = done.spec.parts.clone();
@@ -3340,6 +3419,31 @@ mod tests {
             size: 3,
         };
         assert_eq!(decode::<Work>(&encode(&work)), Some(work));
+    }
+
+    /// A charge pipe that came off its joints is put back on them at a workshop, and only one that did.
+    #[test]
+    fn a_charge_pipe_that_came_off_is_put_back() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "pipit.1-6-r4").unwrap();
+        let mut before = CarSpec::of(&setup);
+        let kind = Kind::Piping(crate::physics::exhaust::Stage::Hot);
+        let at = path_of(&catalogue, &before.car, kind).unwrap();
+        let back = Work::PutBack { at: at.clone() };
+        let workshop = shop(ShopKind::named("car"), &["*"]);
+        let why = run(&catalogue, &workshop, &before, std::slice::from_ref(&back)).unwrap_err();
+        assert_eq!(why, "That hasn't come off");
+        let mut condition = crate::saved::Condition::of_parts(&catalogue, &before.car, 30.0, 95.0);
+        condition.damage.popped[0] = 1.0;
+        condition.put_on(&catalogue, &mut before.car);
+        assert!(came_off(&catalogue, item_at(&before.car, &at).unwrap()));
+        let paint = shop(ShopKind::Paint, &["*"]);
+        assert!(run(&catalogue, &paint, &before, std::slice::from_ref(&back)).is_err());
+        let done = run(&catalogue, &workshop, &before, std::slice::from_ref(&back)).unwrap();
+        assert!(!came_off(&catalogue, item_at(&done.spec.car, &at).unwrap()));
+        let after = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
+        assert_eq!(after.damage.popped, [0.0; 2]);
+        assert_eq!(decode::<Work>(&encode(&back)), Some(back));
     }
 
     /// A stroker crank goes in with new rods of the old ones' kind (as the window asks):

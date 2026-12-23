@@ -64,6 +64,9 @@ Trim(
         MiddlePipe: "linnet.exhaust.n16.middle-pipe",
         Silencer: "linnet.exhaust.n16.silencer",
         Tailpipe: "linnet.exhaust.n16.tailpipe",
+        // The intake up to the engine.
+        AirFilter: "linnet.intake.n16.air-filter",
+        InletPipe: "linnet.intake.n16.inlet-pipe",
         // The engine's parts that stay with the car.
         Radiator: "radiator.490x205x27-aluminium",
         RadiatorFans: "radiator-fans.2x200-mm",

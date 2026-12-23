@@ -1,5 +1,5 @@
 # car-sim car
-version 16
+version 17
 fuel 21.5 95
 part	0	-	corwin	faded-olive	0
 part	1	Front bumper	corwin.front-bumper	faded-olive	0
@@ -71,7 +71,6 @@ part	5	Valve springs	f-series.valve-springs.f47	-	0
 part	5	Cam phasers	f-series.cam-phasers.sprockets	-	0
 part	5	Intake manifold	f-series.intake-manifold.f47	-	0
 part	6	Throttle body	f-series.throttle-body.f47	-	0
-part	7	Air filter	f-series.air-filter.f47	-	0
 part	6	Injectors	injectors.none	-	0
 part	5	Exhaust manifold	f-series.exhaust-manifold.cast	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
@@ -90,6 +89,8 @@ part	1	Catalyst	corwin.exhaust.f47.catalyst	-	0
 part	1	Middle pipe	corwin.exhaust.f47.middle-pipe	-	0
 part	1	Silencer	corwin.exhaust.f47.silencer	-	0
 part	1	Tailpipe	corwin.exhaust.f47.tailpipe	-	0
+part	1	Air filter	corwin.intake.f47.air-filter	-	0
+part	1	Inlet pipe	corwin.intake.f47.inlet-pipe	-	0
 part	1	Radiator	radiator.775x425x32-copper-brass	-	0
 part	2	Radiator fans	radiator-fans.2x370-mm	-	0
 part	1	Intercooler	intercooler.none	-	0

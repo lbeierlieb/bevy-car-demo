@@ -42,6 +42,11 @@ fn without(trim: &str, slots: &[&str]) -> CarSpec {
     changed(trim, |catalogue, car| fit(catalogue, car, slots, None))
 }
 
+/// Trim `trim` as it comes.
+fn stock(trim: &str) -> CarSpec {
+    CarSpec::of(&CarSetup::of_trim(&builtin(), trim).unwrap())
+}
+
 /// `spec`'s car standing on flat ground, parking brake off, rolling at `speed` (m/s), with
 /// the starter held if `crank` and the gas at `throttle` in first gear (an automatic in D),
 /// after `seconds`; whether its engine ran at any time. Its state loads to the bit then.
@@ -657,4 +662,195 @@ fn without_a_piece_of_the_drive_the_engine_runs_alone() {
     let line = crate::items::driveline(&spec.build.catalogue, &spec.car);
     assert!(line.driven && line.drive == Drive::Rear);
     assert!(line.problem.unwrap().contains("front axle drive"));
+}
+
+/// `trim`'s engine on `spec`'s hardware, held flat out at `rpm` for `seconds` from light load.
+fn flat_out(spec: &CarSpec, rpm: f32, seconds: f32) -> (crate::physics::engine::Engine, f32) {
+    let setup = spec.setup();
+    let build = &setup.engine.build;
+    let mut engine = crate::physics::engine::Engine::default();
+    engine.airspeed = 20.0;
+    for _ in 0..(3.0 / STEP) as usize {
+        engine.step(build, 0.12, rpm, true, STEP);
+    }
+    for _ in 0..(seconds / STEP) as usize {
+        engine.step(build, 1.0, rpm, true, STEP);
+    }
+    let torque = engine.torque(build, rpm);
+    (engine, torque)
+}
+
+/// Without its filter an engine breathes a little more freely, unfiltered; without the inlet pipe too it
+/// draws the bay's warm air.
+#[test]
+fn without_an_air_filter_or_an_inlet_pipe_it_breathes_the_bays_air() {
+    let catalogue = builtin();
+    for (trim, rpm) in [("vireo.1-6", 5500.0), ("pipit.1-6-r4", 5500.0)] {
+        let stock = stock(trim);
+        let bare = without(trim, &["Air filter"]);
+        let none = without(trim, &["Air filter", "Inlet pipe"]);
+        let breath = |spec: &CarSpec| spec.parts.intake.clone().unwrap();
+        assert_eq!((breath(&stock).bay, breath(&stock).unfiltered), (0.0, 0.0));
+        assert!(breath(&bare).area > breath(&stock).area && breath(&bare).unfiltered == 1.0);
+        assert_eq!(breath(&none).bay, 1.0);
+        let [(cold, all), (_, freer), (warm, less)] =
+            [&stock, &bare, &none].map(|spec| flat_out(spec, rpm, 30.0));
+        println!(
+            "{trim}: {all:.0} N·m, without a filter {freer:.0}, without an inlet pipe {less:.0}"
+        );
+        assert!(
+            (0.93..1.06).contains(&(freer / all)),
+            "{trim}: {freer} {all}"
+        );
+        assert!(less < all && less > 0.8 * all, "{trim}: {less} {all}");
+        assert!(warm.intake_air() > cold.intake_air() + 2.0);
+        let open = crate::geometry::open_places(&catalogue, &none.car, &none.parts);
+        assert!(
+            open.iter().any(|(_, why)| why.contains("No inlet pipe")),
+            "{open:?}"
+        );
+        let open = crate::geometry::open_places(&catalogue, &bare.car, &bare.parts);
+        assert!(
+            open.iter().any(|(_, why)| why.contains("No air filter")),
+            "{open:?}"
+        );
+    }
+}
+
+/// Without a charge pipe, or with one come off, no boost gets to the engine: it runs on air at ambient
+/// pressure and gets the car home, while the turbo blows into the open with nothing to hold it.
+#[test]
+fn without_a_charge_pipe_theres_no_boost() {
+    use crate::physics::engine::AMBIENT_PRESSURE;
+    let catalogue = builtin();
+    for trim in [
+        "harlow.2-3t",
+        "pipit.1-6-r4",
+        "shrike.3-7-tt",
+        "skerry.2-0s",
+    ] {
+        let (whole, all) = flat_out(&stock(trim), 4500.0, 6.0);
+        assert!(whole.damage.popped == [0.0; 2] && whole.boost_pressure > AMBIENT_PRESSURE + 2e4);
+        for slots in [
+            &["Hot charge pipe"][..],
+            &["Cold charge pipe"],
+            &["Hot charge pipe", "Cold charge pipe"],
+        ] {
+            let spec = without(trim, slots);
+            let (engine, torque) = flat_out(&spec, 4500.0, 6.0);
+            let max = spec
+                .parts
+                .hardware()
+                .turbo
+                .map_or(f32::INFINITY, |turbo| turbo.max_speed());
+            println!(
+                "{trim} without {slots:?}: {torque:.0} of {all:.0} N·m, boost {:.0} Pa, turbo at {:.2}, wear {:.3}",
+                engine.boost_pressure - AMBIENT_PRESSURE,
+                engine.turbo_speed / max,
+                engine.damage.turbo,
+            );
+            assert!(engine.boost_pressure <= AMBIENT_PRESSURE + 1.0);
+            assert!((0.25..0.95).contains(&(torque / all)));
+            let open = crate::geometry::open_places(&catalogue, &spec.car, &spec.parts);
+            assert!(
+                open.iter()
+                    .any(|(_, why)| why.contains("no boost gets to the engine")),
+                "{open:?}"
+            );
+        }
+    }
+    // And the car gets home.
+    let (car, ran) = run(
+        &without("harlow.2-3t", &["Cold charge pipe"]),
+        0.0,
+        true,
+        1.0,
+        8.0,
+    );
+    assert!(ran && car.forward_speed() > 12.0, "{}", car.forward_speed());
+}
+
+/// A charge pipe comes off its joints at more boost than they hold, and stays off, saved and in the
+/// snapshot, until it's put back at a shop. The factory's hold twice what their cars make at the most.
+#[test]
+fn a_charge_pipe_comes_off_at_too_much_boost() {
+    use crate::physics::engine::AMBIENT_PRESSURE;
+    let catalogue = builtin();
+    for trim in &catalogue.trims {
+        let setup = CarSetup::of_trim(&catalogue, &trim.id).unwrap();
+        let hardware = &setup.engine.build.hardware;
+        if !hardware.has_charge_pipes() {
+            continue;
+        }
+        let mut engine = crate::physics::engine::Engine::default();
+        let mut most = 0.0_f32;
+        let redline = hardware.redline();
+        // (On and off the gas at every speed, for what it overshoots.)
+        for step in 0..(60.0 / STEP) as usize {
+            let t = step as f32 * STEP;
+            let rpm = redline * (0.4 + 0.6 * (t % 12.0) / 12.0);
+            engine.step(
+                &setup.engine.build,
+                if t % 3.0 < 2.4 { 1.0 } else { 0.0 },
+                rpm,
+                true,
+                STEP,
+            );
+            most = most.max(engine.boost_pressure - AMBIENT_PRESSURE);
+        }
+        let holds = hardware.intake.holds;
+        println!(
+            "{}: most {:.2} bar, held to {:.2} and {:.2}",
+            trim.id,
+            most / 1e5,
+            holds[0] / 1e5,
+            holds[1] / 1e5
+        );
+        assert!(
+            holds.iter().all(|holds| *holds > 1.8 * most),
+            "{}: {most}",
+            trim.id
+        );
+        assert_eq!(engine.damage.popped, [0.0; 2]);
+    }
+    let mut setup = CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+    setup.engine.build.hardware.intake.holds[1] = 0.6e5;
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(setup, &terrain);
+    car.drivetrain.automatic = true;
+    car.drivetrain.shift_to(&car.setup.engine, 1);
+    car.controls.throttle = 1.0;
+    for _ in 0..(10.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
+    }
+    let engine = &car.drivetrain.engine;
+    assert_eq!(engine.damage.popped, [0.0, 1.0]);
+    let says = engine.damage.failures(4);
+    assert!(
+        says.iter()
+            .any(|why| why.contains("cold charge pipe has come off")),
+        "{says:?}"
+    );
+    assert!(engine.boost_pressure <= AMBIENT_PRESSURE + 1.0 && car.forward_speed() > 12.0);
+    crate::snapshot::assert_drives_on(&car, &terrain);
+    // On the part, and off it again at a shop.
+    let mut tree = car.setup.car.clone();
+    crate::saved::Condition::of(&car).put_on(&catalogue, &mut tree);
+    let kind = Kind::Piping(crate::physics::exhaust::Stage::Cold);
+    let pipe = tree.find(&catalogue, kind).unwrap();
+    assert!(crate::fitting::came_off(&catalogue, pipe));
+}
+
+/// Without a throttle body or an intake manifold an engine can't run, and the shop says why.
+#[test]
+fn without_a_throttle_body_or_an_intake_manifold_it_cant_run() {
+    let catalogue = builtin();
+    for trim in ["vireo.1-6", "pipit.1-6-r4"] {
+        for slot in ["Throttle body", "Intake manifold"] {
+            let spec = without(trim, &[slot]);
+            assert!(!spec.parts.runs(), "{trim} without its {slot}");
+            let why = crate::items::engine_lacks(&catalogue, &spec.car).unwrap();
+            assert!(why.to_lowercase().contains(&slot.to_lowercase()), "{why}");
+        }
+    }
 }

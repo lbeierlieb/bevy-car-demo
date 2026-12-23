@@ -1,0 +1,22 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Harlow D23T cold charge pipe",
+    packed: (0.84, 0.36, 0.22),
+    mass: 0.8,
+    interfaces: ["harlow.intake"],
+    data: (
+        place: Cold,
+        pipes: [
+            (
+                path: [(-345, 285, -2050), (-380, 285, -2050), (-389, 315, -2025), (-307, 478, -1705), (-234.99998, 572.5, -1310.44)],
+                bore: (60.0, 60.0), ends: (Coupler, Weld),
+                bosses: [(Valve, 0.6), (AirTemperature, 0.8)],
+            ),
+            (
+                path: [(-234.99998, 572.5, -1310.44), (-234.99998, 572.5, -1275.44)],
+                bore: (60.0, 59.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

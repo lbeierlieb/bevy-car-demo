@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Harlow D23T inlet pipe",
+    packed: (0.53, 0.23, 0.18),
+    mass: 0.6,
+    interfaces: ["harlow.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(396, 601, -1607), (396, 601, -1572), (317, 636, -1469), (278, 623, -1400), (246.13228, 535, -1191.7784)],
+                bore: (68.0, 68.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(246.13228, 535, -1191.7784), (246.13228, 535, -1156.7784)],
+                bore: (68.0, 64.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

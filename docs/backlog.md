@@ -560,6 +560,13 @@ Engines and parts:
   (a new body comes later).
 - Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
   their hangers, wear; the volume (`Line::volume`) is worked out and used by nothing.
+- The factory intakes' layouts are Claude's guesses too (`src/geometry/intake/laying.rs` lays them): where a
+  car's boxes are, where outside air gets into its bay (`fresh` in its `chassis.ron`), the bores, how
+  big a compressor's housing is and which way its outlet points, the parts' masses (the same for every
+  car), at what boost couplers let go. The Shrike TT's intercoolers stand behind its rear wheels, the Skerry's in its left pod.
+- Intakes: unfiltered air wears nothing; a pipe near the exhaust isn't warmed by it; heat soak of the charge pipes;
+  a hiss from a gap or a pipe come off, a cone's or an open inlet's louder roar; a coupler lets go all at once,
+  never by age.
 - Made of tube ("Made of tube" in `src/garage/CLAUDE.md`): one already made can't be changed, only made
   anew; bends are moved by sliders, not dragged on the car; no primary is laid on its own, so they
   aren't of equal length where the ports are far apart; no headers for an engine that's out of the

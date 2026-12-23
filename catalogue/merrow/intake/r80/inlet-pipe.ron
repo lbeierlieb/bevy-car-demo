@@ -1,0 +1,21 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Merrow R80 inlet pipe",
+    packed: (0.3, 0.26, 0.18),
+    mass: 0.6,
+    interfaces: ["merrow.intake"],
+    data: (
+        place: Inlet,
+        pipes: [
+            (
+                path: [(-6, 491, -1279), (29, 491, -1279), (50, 524, -1269), (40, 583, -1232), (0, 621.2797, -1140.8)],
+                bore: (121.0, 121.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(0, 621.2797, -1140.8), (0, 621.2797, -1105.8)],
+                bore: (121.0, 110.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)
