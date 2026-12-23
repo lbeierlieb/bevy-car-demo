@@ -921,10 +921,10 @@ pub(crate) enum Layer {
     /// material; they cast shadows.
     Panels,
     SimpleHouses,
-    /// They cast no shadows: `HouseCasters` does for them.
+    /// They cast no shadows, nor do the simple ones beside them: `HouseCasters` does.
     DetailedHouses,
     /// The detailed houses' shells with their chimneys and dormers, drawn only into the
-    /// shadow map (`SHADOW_LAYER`), where the detailed houses are drawn.
+    /// shadow map (`SHADOW_LAYER`), at any distance.
     HouseCasters,
     Posts,
     Reflectors,
@@ -1137,9 +1137,6 @@ fn spawn_chunk(
     let detailed = scenery.detail == Detail::Detailed;
     let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
     let fine_range = VisibilityRange::abrupt(0.0, FINE_RANGE);
-    // The stand-ins cast until the simple houses have fully come in (no dithered,
-    // discarding variant of the shadow pass for them).
-    let casters_range = VisibilityRange::abrupt(0.0, DETAILED_RANGE.end);
     let origin = built.origin;
     // Its global transform too: spawned after this frame's propagation.
     let placed = (
@@ -1192,6 +1189,7 @@ fn spawn_chunk(
                 MeshMaterial3d(scenery.house_material.clone()),
                 placed,
                 far.clone(),
+                NotShadowCaster,
             )),
             Layer::SimpleHouses => {
                 commands.spawn((mesh, MeshMaterial3d(scenery.house_material.clone()), placed))
@@ -1207,7 +1205,6 @@ fn spawn_chunk(
                 mesh,
                 standard(&scenery.object_material),
                 placed,
-                casters_range.clone(),
                 RenderLayers::layer(SHADOW_LAYER),
             )),
             Layer::Posts => commands.spawn((

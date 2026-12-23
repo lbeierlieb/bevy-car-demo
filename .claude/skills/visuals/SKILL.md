@@ -295,8 +295,8 @@ its early and late halves (occlusion culling), the late one empty.
   chimney and dormers (`HouseCasters`, `House::roof_details`), drawn only into the shadow
   map: on `scenery::SHADOW_LAYER`, a render layer the sun has and no camera. The frames,
   sills, beams and gutters' shadows are lost; they were most of a village's casters.
-  The stand-ins' range is abrupt (to the end of the houses' crossfade, so the shadows
-  stay whole while the simple houses fade in): a crossfading range gives the shadow pass
+  The stand-ins cast at any distance, for the simple houses beyond too: with the objects'
+  material they go into those draws, and a crossfading range would give the shadow pass
   a dithering variant that discards.
 - Cascades (`graphics::cascades`, the map's size `shadow_map_size`): one on Low, more
   on Medium and High, the first small. The first holds the car and the street round it
