@@ -277,6 +277,7 @@ kinds! {
     LambdaSensor => lambda_sensors,
     KnockSensor => knock_sensors,
     EgtProbe => egt_probes,
+    MapSensor => map_sensors,
     Exhaust => exhausts,
     Intake => intakes,
     Radiator => radiators,

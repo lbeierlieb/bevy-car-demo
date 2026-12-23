@@ -126,6 +126,8 @@ pub enum Effect {
     KnockSensor,
     /// An EGT probe at the turbine's inlet (or the headers' collector).
     EgtProbe,
+    /// An intake pressure sensor that reads up to this (Pa, absolute).
+    MapSensor(f32),
     /// Work on the head's ports and valves (see `Porting`).
     Porting(Porting),
 }
@@ -399,6 +401,7 @@ impl Effect {
             Effect::Injectors(injectors) => h.injectors = Some(*injectors),
             Effect::KnockSensor => h.knock_sensor = true,
             Effect::EgtProbe => h.egt_probe = true,
+            Effect::MapSensor(range) => h.map_sensor = Some(*range),
             Effect::Porting(porting) => porting.apply(h),
         }
     }
@@ -427,10 +430,12 @@ pub enum Readout {
     FlowBench,
     /// An injector's flow and dead time, as on its box.
     Injectors,
+    /// How far the intake pressure sensor reads.
+    MapSensor,
 }
 
 impl Readout {
-    pub const ALL: [Readout; 14] = [
+    pub const ALL: [Readout; 15] = [
         Readout::Nothing,
         Readout::Compression,
         Readout::Crank,
@@ -445,6 +450,7 @@ impl Readout {
         Readout::Flywheel,
         Readout::FlowBench,
         Readout::Injectors,
+        Readout::MapSensor,
     ];
 
     /// E.g. "92 mm, 2.1 l" for a crank.
@@ -496,8 +502,17 @@ impl Readout {
                 Some(injectors) => injectors_label(&injectors),
                 None => "none".to_string(),
             },
+            Readout::MapSensor => match h.map_sensor {
+                Some(range) => format!("up to {}", bar(range)),
+                None => String::new(),
+            },
         }
     }
+}
+
+/// A pressure (Pa) as people say it, with no more decimals than it needs: "2.5 bar".
+pub fn bar(pressure: f32) -> String {
+    format!("{} bar", (pressure / 1e3).round() / 100.0)
 }
 
 /// What's on an injector's box: "440 cc/min, 1.00 ms dead time".
@@ -694,7 +709,8 @@ impl Parts {
 
     /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with the small intercooler
     /// and a recirculating diverter valve where those slots hold "None" (as a player fits
-    /// them at a shop, each a part of its own): the tests' turbo engines.
+    /// them at a shop, each a part of its own), and an intake pressure sensor that reads the
+    /// boost: the tests' turbo engines.
     #[cfg(test)]
     pub fn fit_turbo(&mut self, turbo: usize) {
         use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, TURBO};
@@ -706,6 +722,7 @@ impl Parts {
             if self.chosen[DIVERTER] == NO_DIVERTER {
                 self.chosen[DIVERTER] = 0;
             }
+            self.fit("map-sensor.kit-3-bar");
         }
         // (With its own pipes, as on a test bench.)
         self.intake = None;
@@ -1014,7 +1031,7 @@ mod tests {
         assert_eq!(stock.name, "B16 1.6 SOHC four");
         let (family, version) = builtin().find_engine("B16").unwrap();
         let block = &builtin().families[family].versions[version].block;
-        // The block with its factory injectors and the small radiator (about its own).
+        // The block with its factory injectors, its pressure sensor and the small radiator (about its own).
         let injectors = Injectors {
             flow: 140.0,
             dead: 0.9e-3,
@@ -1025,6 +1042,7 @@ mod tests {
             EngineHardware {
                 name: stock.name.clone(),
                 injectors: Some(injectors),
+                map_sensor: Some(105e3),
                 cooling: super::super::hardware::Cooling {
                     radiator_area: 0.24,
                     ..block.cooling

@@ -36,9 +36,10 @@ pub const LAMBDA_SENSOR: usize = 15;
 pub const KNOCK_SENSOR: usize = 18;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
 pub const ROOTS_BLOWER: usize = 19;
+pub use super::MAP_SENSOR;
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 21] = [
+const PLACES: [(usize, &str); 22] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -60,6 +61,7 @@ const PLACES: [(usize, &str); 21] = [
     (KNOCK_SENSOR, "knock-sensor"),
     (ROOTS_BLOWER, "roots-blower"),
     (EGT_PROBE, "egt-probe"),
+    (MAP_SENSOR, "map-sensor"),
 ];
 
 /// The slot known as `role`, without parts yet.
@@ -234,8 +236,8 @@ pub fn slots() -> Vec<Slot> {
             "The fuel injectors, a set for all cylinders: each flows so much held open \
              (cc/min) and takes so long to open (dead time). Past a whole cycle open \
              they can't give more, and the engine runs lean. The ECU works its pulses \
-             out from the injectors it's told of: a stock ECU always thinks its \
-             engine's factory set is fitted, a programmable one is told in its tune",
+             out from the injectors it's told of: until a dyno tells it of others, it \
+             thinks its engine's factory set is fitted",
             Readout::Injectors,
         ),
         none(
@@ -264,6 +266,16 @@ pub fn slots() -> Vec<Slot> {
              programmable one, or a turbo engine's own) richens and then trims the \
              boost when the turbine gets too hot",
             Readout::Nothing,
+        ),
+        none(
+            "map-sensor",
+            "Intake pressure sensor",
+            "On the engine, with a hose to the intake manifold: the ECU works the fuel and \
+             the spark out from the pressure it reads. It reads only so far; with more \
+             pressure than that its reading sticks and the engine runs lean. The ECU has to \
+             know the sensor's range (a dyno tells it): told of another one, it reads \
+             everything wrong. A carburettor needs none",
+            Readout::MapSensor,
         ),
     ];
     let places = slots.iter().map(|slot| slot.role.as_str()).enumerate();
@@ -294,6 +306,7 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         INJECTORS => ([0.3, 0.15, 0.1], 0.5),
         KNOCK_SENSOR => ([0.06, 0.04, 0.04], 0.1),
         EGT_PROBE => ([0.15, 0.03, 0.03], 0.1),
+        MAP_SENSOR => ([0.06, 0.04, 0.04], 0.05),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }
 }

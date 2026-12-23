@@ -64,6 +64,11 @@ pub const UNTOLD_INJECTORS: Injectors = Injectors {
 /// The injectors an ECU can be told of: flow (cc/min) and dead time (s).
 pub const INJECTOR_FLOWS: std::ops::RangeInclusive<f32> = 50.0..=3000.0;
 pub const INJECTOR_DEAD_TIMES: std::ops::RangeInclusive<f32> = 0.0..=3e-3;
+/// How far the intake pressure sensors read that there are, and that an ECU can be told of
+/// (Pa, absolute); and what one calibrated on an engine without any (a carburettor's) takes to
+/// be fitted: an unboosted engine's.
+pub const MAP_SENSORS: std::ops::RangeInclusive<f32> = 100e3..=500e3;
+pub const UNTOLD_MAP_SENSOR: f32 = 105e3;
 /// Knock control: it pulls again at most this often while it hears knock, and gives back
 /// after this long without (s); the engine's own noise at 7000 rpm, as degrees of knock.
 const KNOCK_REACTION: f32 = 0.1;
@@ -205,8 +210,10 @@ impl Default for EcuModel {
 #[derive(Clone, Copy, Debug)]
 pub struct Sensors {
     pub rpm: f32,
-    /// Intake manifold pressure (Pa).
+    /// Intake manifold pressure (Pa), as it is: what a carburettor goes by; and how far the
+    /// intake pressure sensor reads, if one is fitted (`Ecu::reads`).
     pub map: f32,
+    pub map_sensor: Option<f32>,
     /// Throttle position (0 closed, 1 wide open).
     pub throttle: f32,
     /// Air the cylinders draw, each per cycle (kg): what a carburettor's venturis meter
@@ -258,6 +265,8 @@ pub struct Actuators {
     /// if the boost were this much higher).
     pub protecting: f32,
     pub boost_cut: f32,
+    /// The intake manifold's pressure as the ECU has it (Pa, `Ecu::reads`).
+    pub reads: f32,
 }
 
 /// EGT protection (`EcuModel::egt`, with an EGT probe fitted): while the probe reads over
@@ -360,7 +369,7 @@ const TABLES: [Held; 8] = [
     ("lambda_high", 0.5..=2.0),
     ("spark_high", -40.0..=80.0),
 ];
-const SETTINGS: [Held; 13] = [
+const SETTINGS: [Held; 14] = [
     ("displacement", 1e-4..=2e-2),
     ("idle_rpm", 300.0..=3000.0),
     ("rev_limit", 1000.0..=20_000.0),
@@ -374,6 +383,7 @@ const SETTINGS: [Held; 13] = [
     ("knock_recovery", KnockControl::RECOVERIES),
     ("knock_most", KnockControl::MOSTS),
     ("egt_limit", EgtProtection::LIMITS),
+    ("map_sensor", MAP_SENSORS),
 ];
 
 impl EcuModel {
@@ -416,6 +426,8 @@ pub struct Ecu {
     /// The injectors the ECU works its pulses out for: a stock ECU's the factory's, a
     /// programmable one's what its tune says (right or not).
     pub injectors: Injectors,
+    /// How far the intake pressure sensor reads the ECU takes to be fitted (Pa), right or not.
+    pub sensor: f32,
     /// Knock control, used if the model has it and a knock sensor is fitted.
     pub knock: KnockControl,
     /// EGT protection, used if the model has it and an EGT probe is fitted.
@@ -544,6 +556,7 @@ impl Ecu {
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
+            sensor: hardware.map_sensor.unwrap_or(UNTOLD_MAP_SENSOR),
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
             intake: hardware.intake.calibrated(),
@@ -563,7 +576,8 @@ impl Ecu {
     /// it runs λ = 1 at part load and richer towards full load, and the spark just short
     /// of MBT or of the knock limit on `octane` fuel (with the charge as hot as the turbo's
     /// or supercharger's compressor leaves it), whichever comes first. With a turbo or a
-    /// supercharger, the maps reach 300 kPa and go richer still on boost; with a turbo
+    /// supercharger, the maps reach 300 kPa (further with a sensor that reads further, on an ECU
+    /// whose maps do) and go richer still on boost; with a turbo
     /// richer again where the
     /// turbine inlet would come near its limit (`TURBINE_MARGIN`). With cam control, it switches
     /// cams where the second profile breathes better, and phases the cams for the most air
@@ -579,7 +593,10 @@ impl Ecu {
         let top = (if boosted { 30 } else { 11 }).min(model.pressure / 10);
         let axes = || {
             let rpm = (0..19).map(|i| i as f32 * 500.0).collect();
-            let map = (1..=top).map(|i| i as f32 * 10e3).collect();
+            let further = (1..=5).map(|i| 300e3 + i as f32 * 25e3);
+            let far = (hardware.map_sensor.unwrap_or(0.0)).min(model.pressure as f32 * 1e3);
+            let further = further.filter(|&map| boosted && far > 300e3 && map <= far);
+            let map = (1..=top).map(|i| i as f32 * 10e3).chain(further).collect();
             vec![rpm, map]
         };
         let lambda = |map: f32| {
@@ -682,6 +699,7 @@ impl Ecu {
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
+            sensor: hardware.map_sensor.unwrap_or(UNTOLD_MAP_SENSOR),
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
             intake: hardware.intake.calibrated(),
@@ -736,6 +754,25 @@ impl Ecu {
         (fine.then_some(())).ok_or_else(|| "The tune's settings are out of range".into())
     }
 
+    /// The intake manifold's pressure as the ECU has it (Pa), with it at `map`: what the sensor
+    /// `fitted` reads (up to `fitted`; more pressure than that reads the same), taken for the
+    /// one the ECU is told of. Without a sensor what its own model of the intake has (`state`),
+    /// which knows nothing of boost.
+    fn reads(&self, state: &EcuState, map: f32, fitted: Option<f32>) -> f32 {
+        match fitted {
+            Some(range) => {
+                let seen = map.min(range);
+                // (Told right, exactly what the sensor reads.)
+                match self.sensor == range {
+                    true => seen,
+                    false => seen * self.sensor / range,
+                }
+            }
+            None if state.manifold > 0.0 => state.manifold,
+            None => AMBIENT_PRESSURE,
+        }
+    }
+
     /// The fuel (VE), target λ and spark maps on cam profile `profile`.
     pub fn maps_on(&self, profile: usize) -> (&Table, &Table, &Table) {
         if profile > 0 {
@@ -751,18 +788,20 @@ impl Ecu {
     /// as its `ve` table says, stepped as the engine steps its intake. Its pressures run on
     /// by themselves, never set from the sensor, so a steady engine gets nothing however
     /// well the model matches it; it knows nothing of a turbo's compressor (no boost comes
-    /// of it: the sensor sees boost build).
+    /// of it: the sensor sees boost build). It starts from `reads`, what the ECU has the
+    /// manifold at.
     fn manifold_ahead(
         &self,
         state: &mut EcuState,
         ve: &Table,
         sensors: &Sensors,
+        reads: f32,
         idle_valve: f32,
         dt: f32,
     ) -> f32 {
         let (rpm, temperature) = (sensors.rpm.abs(), sensors.intake_temperature);
         if state.manifold <= 0.0 {
-            (state.tract, state.manifold) = (AMBIENT_PRESSURE, sensors.map);
+            (state.tract, state.manifold) = (AMBIENT_PRESSURE, reads);
         }
         let before = state.manifold;
         let intake = &self.intake;
@@ -813,6 +852,7 @@ impl Ecu {
         let Sensors {
             rpm,
             map,
+            map_sensor,
             throttle,
             air: drawn,
             intake_temperature,
@@ -822,6 +862,12 @@ impl Ecu {
             knock_sensor,
             egt,
         } = *sensors;
+        // (A carburettor feels the pressure itself.)
+        let map = match carburettor {
+            Some(_) => map,
+            None => self.reads(state, map, map_sensor),
+        };
+        let reads = map;
         // Rev limiter: a cut starts at the limit; after it the fuel comes back for a moment
         // even if the revs haven't dropped (in gear they barely do), unless the engine is
         // well over the limit.
@@ -873,7 +919,7 @@ impl Ecu {
         let map = match carburettor {
             Some(_) => map,
             None => {
-                let ahead = self.manifold_ahead(state, ve, sensors, idle_valve, dt);
+                let ahead = self.manifold_ahead(state, ve, sensors, reads, idle_valve, dt);
                 (map + ahead).max(MAP_LEAST)
             }
         };
@@ -986,6 +1032,7 @@ impl Ecu {
             heard,
             protecting,
             boost_cut,
+            reads,
         }
     }
 }
@@ -1069,6 +1116,88 @@ macro_rules! by_key {
             }
         }
     };
+}
+
+/// What of the engine the ECU doesn't read or drive, or has wrong, and what an engine makes of
+/// that, in plain sentences: for the dyno, the laptop and the shops. `name` is the ECU's. Nothing
+/// on a factory car.
+pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<String> {
+    use super::parts::bar;
+    let model = &ecu.model;
+    let mut said = Vec::new();
+    let mut say = |so: bool, what: &dyn Fn() -> String| {
+        if so {
+            said.push(what());
+        }
+    };
+    say(hardware.wideband && !model.wideband, &|| {
+        format!(
+            "The {name} can't read a wideband lambda sensor: it only takes it for rich or lean."
+        )
+    });
+    say(hardware.knock_sensor && !model.knock, &|| {
+        format!("The {name} doesn't read a knock sensor: the one on the block does nothing for it.")
+    });
+    say(hardware.egt_probe && !model.egt, &|| {
+        format!("The {name} doesn't read an EGT probe: only a gauge shows what it reads.")
+    });
+    say(hardware.cams.len() > 1 && !model.switching, &|| {
+        format!("The {name} doesn't switch cams: the engine stays on its mild profile.")
+    });
+    let phased = hardware.intake_phasing > 0.0 || hardware.exhaust_phasing > 0.0;
+    say(phased && !model.phasers, &|| {
+        format!("The {name} doesn't drive cam phasers: the cams stay at rest.")
+    });
+    if model.carburettor {
+        return said;
+    }
+    let Some(range) = hardware.map_sensor else {
+        said.push(format!(
+            "No intake pressure sensor: the {name} guesses the pressure from the throttle and the \
+             revs. It knows nothing of boost, and runs lean on it."
+        ));
+        return said;
+    };
+    say(ecu.sensor != range, &|| {
+        let way = if ecu.sensor < range { "lean" } else { "rich" };
+        format!(
+            "The {name} is told of an intake pressure sensor up to {}, the one fitted reads up to \
+             {}: it gets every pressure wrong and runs {way}.",
+            bar(ecu.sensor),
+            bar(range)
+        )
+    });
+    // The boost its wastegate lets a turbo make, if the turbo can.
+    if let Some(turbo) = &hardware.turbo {
+        let gate = &turbo.wastegate;
+        let boost = AMBIENT_PRESSURE + gate.spring + gate.span;
+        said.extend(short_of(ecu, range, boost, name));
+    }
+    said
+}
+
+/// What a manifold at `pressure` (Pa) is too much for: the sensor (which reads up to `range`),
+/// else the maps.
+pub fn short_of(ecu: &Ecu, range: f32, pressure: f32, name: &str) -> Option<String> {
+    use super::parts::bar;
+    let reach = ecu.ve.axes().get(1).and_then(|axis| axis.last()).copied();
+    if range < pressure {
+        Some(format!(
+            "The intake pressure sensor reads up to {}, the boost takes the manifold to {}: past \
+             what it reads the engine runs lean. It needs one that reads further.",
+            bar(range),
+            bar(pressure)
+        ))
+    } else if reach.is_some_and(|reach| reach < pressure) {
+        Some(format!(
+            "The {name}'s maps end at {}, the boost takes the manifold to {}: past them the spark \
+             and the mixture are those of the last row.",
+            bar(reach.unwrap_or(0.0)),
+            bar(pressure)
+        ))
+    } else {
+        None
+    }
 }
 
 /// Tunes as text: a comment, `engine <name>` (the build it was made for), `ecu <name>` (the
@@ -1179,6 +1308,7 @@ impl Ecu {
         knock.recovery = within(knock.recovery, KnockControl::RECOVERIES);
         knock.most = within(knock.most, KnockControl::MOSTS);
         self.egt.limit = within(self.egt.limit, EgtProtection::LIMITS);
+        self.sensor = within(self.sensor, MAP_SENSORS);
         // (And maps only as far as this ECU's reach.)
         let model = self.model;
         for (name, axes, values) in tables {
@@ -1192,7 +1322,7 @@ impl Ecu {
         origin
     }
 
-    by_key!(settings, setting, f32, 13, {
+    by_key!(settings, setting, f32, 14, {
         "displacement" => displacement,
         "idle_rpm" => idle_rpm,
         "rev_limit" => rev_limit,
@@ -1206,6 +1336,7 @@ impl Ecu {
         "knock_recovery" => knock.recovery,
         "knock_most" => knock.most,
         "egt_limit" => egt.limit,
+        "map_sensor" => sensor,
     });
 
     by_key!(tables, table, Table, 8, {
@@ -1249,6 +1380,7 @@ crate::snapshot::snapshot!(Actuators {
     heard,
     protecting,
     boost_cut,
+    reads,
 });
 
 #[cfg(test)]
@@ -1315,6 +1447,7 @@ mod tests {
             let sensors = Sensors {
                 rpm,
                 map,
+                map_sensor: Some(300e3),
                 throttle: 1.0,
                 air: 0.0,
                 intake_temperature: 300.0,

@@ -1385,6 +1385,8 @@ mod pops;
 #[cfg(test)]
 mod same_bits;
 #[cfg(test)]
+mod sensors;
+#[cfg(test)]
 mod shifting;
 #[cfg(test)]
 mod spins;

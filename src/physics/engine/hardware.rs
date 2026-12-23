@@ -78,6 +78,10 @@ pub struct EngineHardware {
     pub injectors: Option<Injectors>,
     /// The pump in the tank; none: on a test bench, whose fuel is never short.
     pub fuel_pump: Option<Pump>,
+    /// The intake pressure sensor: the most it reads (Pa, absolute), where its reading stays
+    /// put above. None: an injected engine's ECU guesses (`Ecu::step`), a carburettor needs
+    /// none. Live.
+    pub map_sensor: Option<f32>,
     /// A knock sensor on the block, for an ECU that can read it. Live.
     pub knock_sensor: bool,
     /// An EGT probe where the exhaust leaves the manifold (`Engine::egt`). Live.
@@ -785,6 +789,7 @@ impl Default for EngineHardware {
             cooling: Cooling::default(),
             inertia: 0.18,
             carburettor: None,
+            map_sensor: Some(300e3),
             // Big enough flat out (about 70 % at the most fuel).
             knock_sensor: false,
             egt_probe: false,

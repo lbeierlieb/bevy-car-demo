@@ -42,6 +42,7 @@ Block(
             flywheel: "k-series.flywheel.k20r",
             supercharger: "supercharger.centrifugal",
             knock_sensor: "knock-sensor.piezo",
+            map_sensor: "map-sensor.2.5-bar",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.k20s",
             intercooler: "intercooler.side-210x325x84",

@@ -42,6 +42,7 @@ Block(
             // On the block.
             flywheel: "s-series.flywheel.s36",
             knock_sensor: "knock-sensor.piezo",
+            map_sensor: "map-sensor.2.5-bar",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.s37t",
             intercooler: "intercooler.side-2x300x150x60",

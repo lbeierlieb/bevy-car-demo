@@ -40,6 +40,24 @@ pub(super) fn slot_screen(
     {
         kit::info(ui, "A turbo here is sized for", &litres);
     }
+    // What the ECU makes of the sensors and the engine's controls, where they are.
+    let electric = match kind {
+        Kind::Ecu => true,
+        Kind::EnginePart(s) => (catalogue.slots.get(s)).is_some_and(|slot| {
+            [
+                "map-sensor",
+                "knock-sensor",
+                "lambda-sensor",
+                "egt-probe",
+                "cam-phasers",
+            ]
+            .contains(&slot.role.as_str())
+        }),
+        _ => false,
+    };
+    if electric && !loose(path) && bench.car.setup.engine.parts.runs() {
+        crate::ecu_ui::mismatches(ui, bench.car);
+    }
     if let Some(item) = fitted.filter(|item| !item.def(catalogue).absent) {
         for (what, value) in crate::owned::facts(catalogue, item) {
             kit::info(ui, what, &value);

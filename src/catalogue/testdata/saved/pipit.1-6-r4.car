@@ -1,5 +1,5 @@
 # car-sim car
-version 18
+version 19
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -85,6 +85,7 @@ part	4	Gearbox	gearbox.t-6-speed-awd-transverse	-	0
 part	5	Differential	differential.t-series.viscous	-	0
 part	5	Centre coupling	centre.t-series	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
+part	4	Intake pressure sensor	map-sensor.2.5-bar	-	0
 part	1	Rear subframe	pipit.rear-subframe.wide	-	0
 part	2	Rear axle drive	pipit.rear-axle-drive	-	3.94:1
 part	3	Differential	pipit.differential.rear.open	-	0
@@ -136,6 +137,7 @@ knock_step 3
 knock_recovery 1
 knock_most 10
 egt_limit 1303
+map_sensor 250000
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000 120000 130000 140000 150000 160000 170000 180000 190000 200000 210000 220000 230000 240000 250000 260000 270000 280000 290000 300000

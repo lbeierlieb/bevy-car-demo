@@ -440,6 +440,7 @@ fields!(EngineHardware {
     fuel_pump,
     knock_sensor,
     egt_probe,
+    map_sensor,
 });
 fields!(Injectors { flow, dead });
 fields!(EgtProtection { on, limit });
@@ -566,6 +567,7 @@ tagged!(Effect {
     13 => Cams { mild, wild },
     14 => Cooler(cooler),
     15 => Radiator(radiator),
+    16 => MapSensor(range),
 });
 
 fields!(Part { id as LongText, name as LongText, effects });

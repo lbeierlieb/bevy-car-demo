@@ -1,0 +1,10 @@
+// What the boosted factory engines have: a margin over their boost, with what it overshoots by.
+MapSensor(
+    maker: "engine-electronics",
+    name: "Intake pressure sensor, 2.5 bar",
+    packed: (0.06, 0.04, 0.04),
+    mass: 0.05,
+    data: (
+        range: 2.5, // bar absolute
+    ),
+)

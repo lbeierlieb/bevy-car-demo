@@ -1696,7 +1696,7 @@ pub fn read_works(r: &mut Reader) -> Option<Vec<Work>> {
 /// the blower manifold, or `supercharger.centrifugal-supercharger`) fitted at a car workshop
 /// as a player would, a factory turbo taken off first, and the ECU `ecu` in place of its own
 /// if one is named: for tests, on a catalogue with those parts
-/// (`catalogue::with_every_variant`).
+/// (`catalogue::with_every_variant`). It gets an intake pressure sensor for the boost.
 #[cfg(test)]
 pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&str>) -> CarSpec {
     let setup = crate::car::CarSetup::of_trim(catalogue, trim).expect("a trim");
@@ -1769,7 +1769,16 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
             })
             .unwrap();
     }
+    // An intake pressure sensor that reads the boost, the ECU told of it.
+    bench
+        .work(&Work::Fit {
+            slots: vec![at(Kind::EnginePart(crate::catalogue::MAP_SENSOR))],
+            supply: new("map-sensor.3-bar"),
+            keep: Vec::new(),
+        })
+        .unwrap();
     let mut spec = bench.finish().unwrap().spec;
+    spec.ecu.sensor = 300e3;
     if !charger.contains("roots") {
         // (Its pipes: the car's own went straight to the throttle.)
         spec.car = plumbed(catalogue, &spec.car);
@@ -3156,7 +3165,7 @@ mod tests {
         let hardware = done.spec.parts.hardware();
         let turbo = hardware.turbo.as_ref().expect("a turbo");
         assert!(turbo.diverter.is_none() && hardware.intercooler.is_none());
-        // With them (the small intercooler), the tests' turbo engine.
+        // With them (the small intercooler) and a sensor for the boost, the tests' turbo engine.
         let mut old = crate::physics::engine::parts::Parts::turbo();
         old.chosen[crate::catalogue::PISTONS] = 0;
         old.exhaust = done.spec.parts.exhaust.clone();
@@ -3165,6 +3174,7 @@ mod tests {
         old.fuel_pump = done.spec.parts.fuel_pump;
         let mut kitted = done.spec.parts.clone();
         (kitted.chosen[INTERCOOLER], kitted.chosen[DIVERTER]) = (NO_INTERCOOLER + 1, 0);
+        kitted.fit("map-sensor.kit-3-bar");
         assert_eq!(kitted.hardware(), old.hardware());
     }
 

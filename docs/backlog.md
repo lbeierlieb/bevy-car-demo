@@ -323,7 +323,8 @@ settled with the user.
   catch grip while traction control has the gas shut ("Cars").
 - The Corwin's automatic held in first, floored, without traction control spins the car
   round (`factory_cars_keep_their_shafts`).
-- Superchargers: on a stock ECU (its maps end just over ambient) a blown engine knocks
+- Superchargers: on a stock ECU (its maps end just over ambient, its pressure sensor reads no
+  boost) a blown engine runs lean and knocks
   until retuned by hand at a dyno; past the redline with floating valves a Roots blower
   piles the intake up to the model's pressure limit
   (`supercharged_cars_through_the_gears`; "Parts with physics").
@@ -607,6 +608,8 @@ Engines and parts:
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
   carburetted engines ("ECUs", "ECU logs"). Until one is sold, only a dyno changes a tune and
   nobody can log or tune from the laptop.
+- Intake pressure sensors for more boost (3 and 4 bar, the tests' own now:
+  `testdata/parts/map-sensor`) ("ECUs").
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
 - A flashed tune is the car's, not the box's (`CarSpec::ecu`): a factory ECU taken off and put

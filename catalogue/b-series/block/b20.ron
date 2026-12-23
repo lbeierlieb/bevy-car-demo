@@ -39,6 +39,7 @@ Block(
             lambda_sensor: "lambda-sensor.narrowband",
             // On the block.
             flywheel: "b-series.flywheel.b20",
+            map_sensor: "map-sensor.1-bar",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.b20",
         ),

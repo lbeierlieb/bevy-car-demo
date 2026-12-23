@@ -128,12 +128,13 @@ enum Hint {
     Pads,
     Slipping,
     Synchro,
+    SensorStuck,
     TurboHot,
     TurboFast,
 }
 
 impl Hint {
-    const ALL: [Hint; 25] = [
+    const ALL: [Hint; 26] = [
         Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
@@ -157,6 +158,7 @@ impl Hint {
         Hint::Pads,
         Hint::Slipping,
         Hint::Synchro,
+        Hint::SensorStuck,
         Hint::TurboHot,
         Hint::TurboFast,
     ];
@@ -198,6 +200,8 @@ const STANDING: f32 = 1.0;
 /// share of its speed limit.
 const TURBO_HOT_MARGIN: f32 = 30.0;
 const TURBO_FAST_SHARE: f32 = 0.98;
+/// So much more pressure than the intake pressure sensor reads counts (Pa).
+const SENSOR_PAST: f32 = 3e3;
 /// The rev limiter counts from this far below its limit (rpm): it cuts and lets the revs
 /// drop a little each time.
 const LIMITER_BAND: f32 = 250.0;
@@ -278,6 +282,12 @@ fn hints(
         && drivetrain.engine.exhaust_metal > damage::TURBINE_LIMIT - TURBO_HOT_MARGIN;
     let turbo_fast = turbo
         .is_some_and(|turbo| drivetrain.engine.turbo_speed > TURBO_FAST_SHARE * turbo.max_speed());
+    // More boost than the intake pressure sensor reads: the engine runs lean.
+    let hardware = &engine.build.hardware;
+    let sensor_stuck = running
+        && hardware.carburettor.is_none()
+        && (hardware.map_sensor)
+            .is_some_and(|range| drivetrain.engine.intake_pressure > range + SENSOR_PAST);
     // A broken shaft on the way to an axle the car drives.
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
@@ -322,6 +332,7 @@ fn hints(
         Hint::Pads => pads,
         Hint::Slipping => slipping,
         Hint::Synchro => synchro,
+        Hint::SensorStuck => sensor_stuck,
         Hint::TurboHot => turbo_hot,
         Hint::TurboFast => turbo_fast,
     };
@@ -631,6 +642,12 @@ fn text(
             "The turbo is nearly too hot".into(),
             "Ease off: past its limit the turbine wears. A richer mixture or less boost \
              keeps it cooler."
+                .into(),
+        ),
+        Hint::SensorStuck => (
+            "The engine runs lean: more boost than its pressure sensor reads".into(),
+            "Ease off: it knocks and wears. It needs an intake pressure sensor that reads further, \
+             and a dyno to tell the ECU of it."
                 .into(),
         ),
         Hint::TurboFast => (

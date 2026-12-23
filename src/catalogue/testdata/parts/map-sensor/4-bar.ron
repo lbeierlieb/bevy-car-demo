@@ -1,0 +1,10 @@
+// For much more boost than the factory's.
+MapSensor(
+    maker: "engine-electronics",
+    name: "Intake pressure sensor, 4 bar",
+    packed: (0.06, 0.04, 0.04),
+    mass: 0.05,
+    data: (
+        range: 4.0, // bar absolute
+    ),
+)

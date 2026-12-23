@@ -63,7 +63,7 @@ switching).
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries' length and bore, collector and how it is made, whether there is a turbo, the head's `Ports`,
   the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors, the fuel pump,
-  the lambda and knock sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
+  the lambda, knock and intake pressure sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
   valvetrain's friction, everything on the turbo's side.
 - **Re-bake rule**: any edit to `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`
   outside their tests (a format change too: their text is in the fingerprint), or to a
@@ -135,6 +135,17 @@ switching).
     runs rich or lean. With the two the same, the cylinders get exactly `Actuators::fuel`,
     to the bit: factory engines' numbers don't depend on their injectors. Factory sets
     have room to spare (`factory_engines_have_injectors_to_spare`).
+  - **The intake pressure sensor** (`EngineHardware::map_sensor`, how far it reads;
+    `Ecu::sensor`, how far the ECU takes it to; `Ecu::reads`, what comes of both,
+    `Actuators::reads`): the ECU goes by what it reads, never by `Engine::intake_pressure`; past
+    the range the reading sticks and the engine runs lean. Told right and within the range the
+    reading is the pressure to the bit. Without a sensor the ECU goes by its own model of the
+    intake, which knows no boost (never let the true pressure leak into it). A carburettor needs
+    none. The maps end at their last row, nothing else caps the reading. A test that puts boost on
+    an engine by hand fits a sensor for it (`Parts::fit_turbo` does).
+  - What the ECU doesn't read or drive, or has wrong, `ecu::mismatches` says in plain sentences,
+    at the dyno, on the laptop and in the shops; no factory car has any
+    (`mismatches_are_told`).
   - **Fuel pump** (`EngineHardware::fuel_pump`, `fuel::Pump`, `Engine::fed`): it delivers less the
     more pressure it works against, the rail's and the boost over it. Asked for more, the rail's
     pressure falls until what goes through the injectors is what comes, and the engine runs lean,

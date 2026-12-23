@@ -456,6 +456,13 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
             EGT_PROBE,
             vec![part("None", &[]), part("Thermocouple", &[Effect::EgtProbe])],
         ),
+        (
+            MAP_SENSOR,
+            vec![
+                part("None", &[]),
+                part("Kit, 3 bar", &[Effect::MapSensor(300e3)]),
+            ],
+        ),
     ]
 }
 

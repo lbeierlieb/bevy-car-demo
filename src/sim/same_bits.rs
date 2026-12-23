@@ -17,10 +17,10 @@ use crate::terrain::{Spawn, Terrain};
 /// The hash of every step's state in `drive`, the same on every platform. Any change to
 /// what a car does moves it: take the new one from the native run (it prints it), and the
 /// web's run must then agree.
-const HASH: u64 = 0x536d_4438_89cd_0395;
+const HASH: u64 = 0x6ea9_cfa9_804e_bc86;
 /// The same in the rain on a cold morning (`sim::weather::held`): the climate's clock,
 /// the wetness and the temperatures in the step.
-const RAIN_HASH: u64 = 0xe877_bb63_06cd_667d;
+const RAIN_HASH: u64 = 0x7c60_fe39_33c9_795d;
 
 /// Steps driven: 30 s.
 const STEPS: usize = 3600;

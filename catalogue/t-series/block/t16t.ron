@@ -44,6 +44,7 @@ Block(
             // On the block.
             flywheel: "t-series.flywheel.t16t",
             knock_sensor: "knock-sensor.piezo",
+            map_sensor: "map-sensor.2.5-bar",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.t16t",
             intercooler: "intercooler.front-600x150x60",

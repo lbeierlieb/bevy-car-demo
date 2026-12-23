@@ -130,6 +130,8 @@ mod tests {
         }
         // (The B16's own injectors run out on boost.)
         parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("240 cc/min");
+        // (Nor does its pressure sensor see any.)
+        parts.fit("map-sensor.kit-3-bar");
         parts
     }
 

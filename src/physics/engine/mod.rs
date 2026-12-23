@@ -323,6 +323,15 @@ impl Engine {
         &self.ecu
     }
 
+    /// The intake manifold's pressure as the ECU has it (Pa; the true one until it first ran): what
+    /// it looks up its maps at.
+    pub fn ecu_reads(&self) -> f32 {
+        match self.actuators.reads > 0.0 {
+            true => self.actuators.reads,
+            false => self.intake_pressure,
+        }
+    }
+
     /// Cranking with the starter pumps the intake manifold down before the engine fires.
     pub fn start(&mut self) {
         self.intake_pressure = self.intake_pressure.min(CRANKED_PRESSURE);
@@ -350,6 +359,7 @@ impl Engine {
         let sensors = Sensors {
             rpm,
             map: self.intake_pressure,
+            map_sensor: hardware.map_sensor,
             throttle,
             air,
             intake_temperature: self.charge_temperature,

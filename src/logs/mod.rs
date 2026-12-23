@@ -80,13 +80,16 @@ pub enum Channel {
     /// gives at it.
     FuelPressure = 33,
     PumpShare = 34,
+    /// The intake manifold's pressure as the ECU has it (its sensor's, which may stick or be
+    /// taken for another).
+    PressureRead = 35,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 35] = [
+    pub const ALL: [Channel; 36] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -122,6 +125,7 @@ impl Channel {
         Channel::TurboShare,
         Channel::FuelPressure,
         Channel::PumpShare,
+        Channel::PressureRead,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -165,6 +169,7 @@ impl Channel {
             Channel::TurboShare => "Turbo speed of its limit",
             Channel::FuelPressure => "Fuel pressure",
             Channel::PumpShare => "Fuel pump of its limit",
+            Channel::PressureRead => "Intake pressure read",
         }
     }
 
@@ -179,7 +184,7 @@ impl Channel {
             | Channel::TurboShare
             | Channel::PumpShare => "%",
             Channel::FuelPressure => "bar",
-            Channel::IntakePressure => "kPa",
+            Channel::IntakePressure | Channel::PressureRead => "kPa",
             Channel::Boost => "kPa",
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil | Channel::Egt => "°C",
             Channel::InjectorPulse => "ms",
@@ -207,7 +212,7 @@ impl Channel {
     /// The group it's listed in (in `GROUPS`).
     pub fn group(self) -> usize {
         match self as u8 {
-            0..=5 => 0,
+            0..=5 | 35 => 0,
             6..=11 | 30 | 31 | 33 | 34 => 1,
             12..=16 | 28 | 29 => 2,
             _ => 3,
@@ -235,7 +240,7 @@ impl Channel {
             Channel::TurboShare => (0.0, 150.0),
             Channel::FuelPressure => (0.0, 10.0),
             Channel::PumpShare => (0.0, 300.0),
-            Channel::IntakePressure => (0.0, 500.0),
+            Channel::IntakePressure | Channel::PressureRead => (0.0, 500.0),
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil => (-50.0, 250.0),
             Channel::InjectorPulse => (0.0, 120.0),
             Channel::InjectorDuty => (0.0, 300.0),
@@ -353,7 +358,7 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::InjectorDuty => duty(actuators.pulse, rpm) * 100.0,
         Channel::TargetLambda => {
             let (_, lambda, _) = build.ecu.maps_on(actuators.cam_profile);
-            lambda.get(&[rpm.abs(), map])
+            lambda.get(&[rpm.abs(), engine.ecu_reads()])
         }
         Channel::Wideband | Channel::Narrowband => actuators.lambda_sensor,
         Channel::Trim => actuators.trim * 100.0,
@@ -385,6 +390,7 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::PumpShare => engine
             .fed(build, rpm)
             .map_or(0.0, |feed| feed.of_limit() * 100.0),
+        Channel::PressureRead => engine.ecu_reads() / 1000.0,
     }
 }
 
@@ -797,7 +803,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::PumpShare as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::PressureRead as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

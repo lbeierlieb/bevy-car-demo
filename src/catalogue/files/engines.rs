@@ -21,7 +21,7 @@ use crate::catalogue::items::{
 };
 use crate::items::{Size, pistons_for};
 use crate::physics::engine::damage::MAX_CYLINDERS;
-use crate::physics::engine::ecu::{EcuModel, Injection};
+use crate::physics::engine::ecu::{EcuModel, Injection, MAP_SENSORS};
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::hardware::{
     CamDrive, CamProfile, Compressor, Diverter, Injectors as Set, Made, Turbine, Turbo as Fitted,
@@ -250,6 +250,9 @@ pub struct FactoryParts {
     pub supercharger: Option<String>,
     #[serde(default)]
     pub knock_sensor: Option<String>,
+    /// None for a carburettor.
+    #[serde(default)]
+    pub map_sensor: Option<String>,
     // What it's tuned with, but is the car's (a trim lists its own).
     pub ecu: String,
     #[serde(default)]
@@ -279,6 +282,7 @@ impl FactoryParts {
             (parts::FLYWHEEL, Some(&self.flywheel)),
             (parts::SUPERCHARGER, self.supercharger.as_ref()),
             (parts::KNOCK_SENSOR, self.knock_sensor.as_ref()),
+            (parts::MAP_SENSOR, self.map_sensor.as_ref()),
             (parts::INTERCOOLER, self.intercooler.as_ref()),
             (parts::DIVERTER, self.diverter_valve.as_ref()),
         ];
@@ -972,6 +976,26 @@ engine_part!(
     |_| None,
     |_| vec![Effect::EgtProbe],
     |_| None
+);
+
+/// An intake pressure sensor for any engine: how far it reads (bar absolute).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapSensor {
+    pub range: f64,
+}
+engine_part!(
+    MapSensor,
+    parts::MAP_SENSOR,
+    |_| None,
+    |sensor| vec![Effect::MapSensor((sensor.range * 1e5) as f32)],
+    |sensor| {
+        let range = (sensor.range * 1e5) as f32;
+        unless(
+            MAP_SENSORS.contains(&range),
+            "an intake pressure sensor reads up to 1 to 5 bar absolute",
+        )
+    }
 );
 
 /// A radiator for any engine (`physics::cooling::Radiator`).

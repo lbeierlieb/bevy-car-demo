@@ -310,6 +310,7 @@ pub fn tuning(
     } else {
         readings(ui, car);
     }
+    kit::scoped(ui, "mismatches", |ui| mismatches(ui, car));
     let ecu = car.setup.engine.parts.ecu_def();
     if ecu.model.flashed && panel.laptop {
         kit::note(
@@ -342,9 +343,57 @@ pub fn tuning(
     // Each part in an id scope of its own (`kit::scoped`): a row that comes and goes in one (a
     // warning, a status) doesn't shift the ids of the widgets after it.
     kit::scoped(ui, "injectors", |ui| ecu_injectors(ui, car));
+    kit::scoped(ui, "sensor", |ui| pressure_sensor(ui, car));
     kit::scoped(ui, "maps", |ui| map_editor(ui, panel, car));
     kit::scoped(ui, "settings", |ui| settings(ui, car));
     kit::scoped(ui, "tunes", |ui| saved_tunes(ui, panel, car, connection));
+}
+
+/// What the car's ECU doesn't read or drive of its engine, or has wrong (`ecu::mismatches`), and
+/// whether the intake pressure sensor is at its end now.
+pub fn mismatches(ui: &mut egui::Ui, car: &Car) {
+    let build = &car.setup.engine.build;
+    let name = &car.setup.engine.parts.ecu_def().name;
+    let engine = &car.drivetrain.engine;
+    let stuck = (build.hardware.map_sensor).is_some_and(|range| {
+        build.hardware.carburettor.is_none() && engine.intake_pressure > range
+    });
+    if stuck {
+        kit::warning(
+            ui,
+            "The intake pressure sensor is at the end of what it reads: the engine runs lean now.",
+        );
+    }
+    for what in crate::physics::engine::ecu::mismatches(&build.hardware, &build.ecu, name) {
+        kit::warning(ui, &what);
+    }
+}
+
+/// Telling the ECU how far the intake pressure sensor reads that's fitted (an injected engine).
+fn pressure_sensor(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::ecu::MAP_SENSORS;
+    use crate::physics::engine::parts::bar;
+    let build = &mut car.setup.engine.build;
+    if build.hardware.carburettor.is_some() {
+        return;
+    }
+    kit::section(ui, "Intake pressure sensor");
+    let fitted = build.hardware.map_sensor;
+    let reads = fitted.map_or("none".into(), |range| format!("reads up to {}", bar(range)));
+    kit::info(ui, "Fitted", &reads);
+    let mut told = build.ecu.sensor / 1e5;
+    let (lo, hi) = (MAP_SENSORS.start() / 1e5, MAP_SENSORS.end() / 1e5);
+    let slider = kit::slider(ui, "The ECU is told", &mut told, lo..=hi, 0.05, |v| {
+        format!("up to {v:.2} bar")
+    });
+    if slider.changed() {
+        build.ecu.sensor = (told * 100.0).round() * 1e3;
+    }
+    if let Some(range) = fitted.filter(|&range| range != build.ecu.sensor)
+        && kit::button(ui, "Tell it the fitted sensor's range").clicked()
+    {
+        build.ecu.sensor = range;
+    }
 }
 
 /// How wide `tuning` is (points).
@@ -354,12 +403,17 @@ pub const WIDTH: f32 = LABEL_WIDTH + 19.0 * CELL.x + 8.0;
 pub fn readings(ui: &mut egui::Ui, car: &Car) {
     let (drivetrain, build) = (&car.drivetrain, &car.setup.engine.build);
     let engine = &drivetrain.engine;
-    let (rpm, map) = (drivetrain.rpm, engine.intake_pressure);
+    let (rpm, map, reads) = (drivetrain.rpm, engine.intake_pressure, engine.ecu_reads());
     let cycle = engine.cycle(build, rpm);
-    let target = (build.ecu.maps_on(engine.actuators.cam_profile).1).get(&[rpm, map]);
+    let target = (build.ecu.maps_on(engine.actuators.cam_profile).1).get(&[rpm, reads]);
+    // (A step apart, they're never quite the same.)
+    let told = match (map - reads).abs() > 5e3 && drivetrain.running {
+        true => format!(" (the ECU reads {:.0})", reads / 1000.0),
+        false => String::new(),
+    };
     kit::info(
         ui,
-        &format!("{rpm:.0} rpm    {:.0} kPa", map / 1000.0),
+        &format!("{rpm:.0} rpm    {:.0} kPa{told}", map / 1000.0),
         &format!("intake {:.0} °C", engine.charge_temperature - 273.15),
     );
     let lambda = if cycle.lambda.is_finite() && build.hardware.carburettor.is_some() {
@@ -417,7 +471,7 @@ fn ecu_readings(ui: &mut egui::Ui, car: &Car) {
     let (drivetrain, build) = (&car.drivetrain, &car.setup.engine.build);
     let engine = &drivetrain.engine;
     let actuators = &engine.actuators;
-    let (rpm, map) = (drivetrain.rpm, engine.intake_pressure);
+    let (rpm, map) = (drivetrain.rpm, engine.ecu_reads());
     let target = (build.ecu.maps_on(actuators.cam_profile).1).get(&[rpm, map]);
     kit::info(
         ui,
@@ -944,7 +998,7 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
         });
     }
     let high_cam = per_cam && panel.high_cam;
-    let (rpm, map) = (car.drivetrain.rpm, car.drivetrain.engine.intake_pressure);
+    let (rpm, map) = (car.drivetrain.rpm, car.drivetrain.engine.ecu_reads());
     // What "Correct VE" goes by: the true λ at the dyno; on the laptop, a wideband sensor
     // the ECU reads (none otherwise).
     let build = &car.setup.engine.build;

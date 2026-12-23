@@ -1,0 +1,10 @@
+// For an engine that draws its air: no intake manifold has more than the air outside.
+MapSensor(
+    maker: "engine-electronics",
+    name: "Intake pressure sensor, 1 bar",
+    packed: (0.06, 0.04, 0.04),
+    mass: 0.05,
+    data: (
+        range: 1.05, // bar absolute
+    ),
+)

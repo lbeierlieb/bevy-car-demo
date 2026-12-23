@@ -79,6 +79,8 @@ pub const DIVERTER: usize = 16;
 pub const INJECTORS: usize = 17;
 /// And for a header's exhaust gas temperature probe.
 pub const EGT_PROBE: usize = 20;
+/// And for the intake pressure sensor (on the engine).
+pub const MAP_SENSOR: usize = 21;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]

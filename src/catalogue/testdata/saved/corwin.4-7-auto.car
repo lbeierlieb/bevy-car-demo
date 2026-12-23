@@ -1,5 +1,5 @@
 # car-sim car
-version 18
+version 19
 fuel 21.5 95
 part	0	-	corwin	faded-olive	0
 part	1	Front bumper	corwin.front-bumper	faded-olive	0
@@ -79,6 +79,7 @@ part	4	Flywheel	f-series.flywheel.f47	-	0
 part	5	Clutch	torque-converter.f-series	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.none	-	0
+part	4	Intake pressure sensor	map-sensor.none	-	0
 part	1	Rear subframe	corwin.rear-subframe	-	0
 part	2	Rear axle drive	corwin.rear-axle-drive	-	2.80:1
 part	3	Differential	corwin.differential.rear.viscous	-	0
@@ -126,6 +127,7 @@ knock_step 3
 knock_recovery 1
 knock_most 10
 egt_limit 1303
+map_sensor 105000
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000

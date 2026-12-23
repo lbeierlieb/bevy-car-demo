@@ -11,8 +11,8 @@ use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
     CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL, HEAD_GASKET,
-    INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, SUPERCHARGER, THROTTLE_BODY,
-    VALVE_SPRINGS, rough_size,
+    INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, MAP_SENSOR, PISTONS, PORTING, SUPERCHARGER,
+    THROTTLE_BODY, VALVE_SPRINGS, rough_size,
 };
 use super::roles::{Role, on_shell};
 use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
@@ -853,6 +853,7 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
             &bellhousing_mount(&made_of.bellhousing),
         ));
         slots.push(in_engine(KNOCK_SENSOR));
+        slots.push(in_engine(MAP_SENSOR));
         let does = Does::Block {
             family: f,
             version: v,

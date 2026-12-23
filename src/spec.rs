@@ -11,7 +11,7 @@ use crate::net::wire::{Reader, Wire, fields, tagged};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{
-    CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS, Injection,
+    CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS, Injection, MAP_SENSORS,
 };
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Header, Parts};
@@ -249,6 +249,7 @@ fields!(Ecu {
     trim_limit,
     cams,
     injectors,
+    sensor,
     knock,
     egt,
     intake,
@@ -271,6 +272,7 @@ fields!(Ecu {
         && ecu.rev_limit > ecu.idle_rpm
         && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
         && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
+        && MAP_SENSORS.contains(&ecu.sensor)
         && ecu.knock.fine()
         && ecu.intake.plenum_volume > 0.0
 });
