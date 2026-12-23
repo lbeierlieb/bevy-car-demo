@@ -564,6 +564,10 @@ Engines and parts:
   car's boxes are, where outside air gets into its bay (`fresh` in its `chassis.ron`), the bores, how
   big a compressor's housing is and which way its outlet points, the parts' masses (the same for every
   car), at what boost couplers let go. The Shrike TT's intercoolers stand behind its rear wheels, the Skerry's in its left pod.
+- The Merrow's crash bar leans with its radiator and stands over the nose (`geometry::cooling::support`): it isn't
+  drawn there, but the check has it.
+- The formula car's pods and flanks aren't in its room (`catalogue/skerry/space.ron`), so pipes made for it may show
+  through them.
 - Intakes: unfiltered air wears nothing; a pipe near the exhaust isn't warmed by it; heat soak of the charge pipes;
   a hiss from a gap or a pipe come off, a cone's or an open inlet's louder roar; a coupler lets go all at once,
   never by age.

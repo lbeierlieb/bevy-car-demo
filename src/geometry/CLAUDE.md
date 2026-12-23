@@ -126,6 +126,8 @@ takes, as simple solids. What a car is like to drive never depends on it.
   ways: `intake::mouths` says where the throttle's mouth and the compressors' inlets and outlets are,
   `intake::cores` the intercooler's ports, of the engine's and the cooler's figures; what's drawn, checked
   and reduced goes by them.
+  - A corner cooler's pipes go on top of its tanks; a formula car's, in its pod, towards the engine
+    (over them they'd stand out of the bodywork, which the check doesn't know there).
   - Throttle bodies and compressors' housings are checked with the engine (`intake::housings`). A
     compressor's housing goes by the turbine's radius, not its own wheel's.
   - An intake pipe isn't checked against what it goes onto (the throttle, the manifold, the turbo, the

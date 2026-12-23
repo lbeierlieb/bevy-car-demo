@@ -656,7 +656,7 @@ exhaust's kind of part (`Piping`, "Exhausts"; `catalogue/<car>/intake/<engine>/`
 - **Without a part** it runs on (`geometry::intake::gaps` says how): no filter, a little freer and
   unfiltered (nothing wears by it); no inlet pipe, on bay air; no charge pipe, or one off its joints,
   no boost (see "No boost" in `src/physics/engine/CLAUDE.md`). An engine swapped in, or a turbo put on
-  one, needs its pipes made.
+  one, needs its pipes made; so does injection in a carburettor's place (its throttle is wider).
 - **A joint lets go** at a boost that goes by its bore (`COUPLER_HOLDS`, `CLIP_HOLDS`), more than half again
   over what any factory car overshoots to. The pipe is then off (`Wear::Coupler`, `Damage::popped`, the server's to
   say) until a shop puts it back (`Work::PutBack`) or it's another.

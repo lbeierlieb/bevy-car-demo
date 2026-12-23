@@ -211,6 +211,10 @@ out).
     (`Fitter::drawn`, `bay::show_made`); what it hits is the server's word (`try_out`), the last one
     staying while the next is on its way. Only the shape is asked for (`Supply::Made`). A plan is for
     the car as it stood: any change of the car lays it afresh.
+  - **A charge pipe that came off** its joints ("Intakes" in `src/catalogue/CLAUDE.md`) is marked in the
+    tree and put back on from its screen for the fitting's price (`Work::PutBack`, `fitting::came_off`).
+  - A radiator's cooling is told as the engine power it keeps cool (`InCar::keeps_cool`, by the model's own
+    heat into the coolant, `COOLANT_HEAT`): its kilowatts read wrong beside a real engine's.
   - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
     named at the top of the window (what was just refused over the list, `Panel::notice`, however far
     down that's scrolled) and drawn in red on the car on the lift, whose lids come off

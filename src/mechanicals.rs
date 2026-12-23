@@ -583,6 +583,10 @@ fn drive_line(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &I
 fn cooling(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) {
     let (made, wheelbase) = (&chassis.cooling, chassis.wheelbase);
     for shape in cooling::support(made, wheelbase) {
+        // (Ahead of a radiator lying back it would stand over the nose.)
+        if made.leans != 0.0 && shape.name == "crash bar" {
+            continue;
+        }
         view::draw(b, &shape.solid, DARK);
     }
     let (radiator, fans, cooler) = crate::items::cooling_parts(catalogue, car);
