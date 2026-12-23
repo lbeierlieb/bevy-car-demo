@@ -125,7 +125,7 @@ const SEAM_OVERLAP: f32 = 0.03;
 const KERB_BEVEL: f32 = 0.03;
 /// How far a kerb's face reaches down below the sidewalk (m), under the road's edge.
 const KERB_FACE: f32 = 0.2;
-const KERB_COLOR: [f32; 4] = [0.58, 0.57, 0.55, 1.0];
+const KERB_COLOR: [f32; 4] = [0.33, 0.326, 0.317, 1.0];
 
 /// A road's segment reaching furthest over a point among its road's (`ground_and_roads`),
 /// and its reckoning there.

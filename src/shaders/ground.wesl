@@ -52,11 +52,11 @@ const SOFT: f32 = 0.35;
 // Each class's colour (linear), flat as the land use classes'.
 fn palette(kind: u32) -> vec3<f32> {
     switch kind {
-        case ASPHALT: { return vec3(0.29, 0.29, 0.30); }
-        case PAVERS: { return vec3(0.47, 0.42, 0.38); }
-        case GRAVEL: { return vec3(0.58, 0.53, 0.45); }
+        case ASPHALT: { return vec3(0.15, 0.15, 0.155); }
+        case PAVERS: { return vec3(0.205, 0.191, 0.178); }
+        case GRAVEL: { return vec3(0.25, 0.237, 0.214); }
         case LAWN: { return vec3(0.33, 0.52, 0.24); }
-        case SOIL: { return vec3(0.42, 0.33, 0.25); }
+        case SOIL: { return vec3(0.23, 0.187, 0.145); }
         default: { return vec3(0.0); }
     }
 }
@@ -181,7 +181,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let code = u32(round(in.color.a * 255.0));
     if code > NONE && code < COUNT {
         let cell = vec2<i32>(floor((p.xz - ground.grid.xy) * ground.grid.w / 4.0));
-        color = palette(code) + (hash(cell) - 0.5) * 0.04;
+        color = palette(code) + (hash(cell) - 0.5) * 0.025;
     }
     let tag = get_tag(in.instance_index);
     if (tag & 255u) != 0u {

@@ -100,6 +100,11 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
 The ground is flat-shaded, vertex-coloured triangles (`FlatMesh`), each coloured by its
 cell's land use class (`ground_color`: a colour per class, a small grey jitter per cell,
 steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunks' too).
+- The hard ground is mid-dark, about as real asphalt and gravel are (the day's sun is
+  strong: from some 0.35 up it's nearly white): the roads darkest (`RoadKind::color`, so the
+  markings stand out), then the villages' asphalt, pavers and gravel (`palette` in
+  `ground.wesl`, `YARD` and `PAVED` in `ground_color`: keep them alike), sidewalks and
+  drives a little lighter. The map (M) draws the roads in the same colours.
 - **The tint** (user's decision: facts and a subtle tint, no photo textures): each cell
   drawn as its own class is tinted by the aerial photo (`mesh::tinted`): brighter or
   darker by a share of the photo's difference from its class's mean (`TINT_LIGHT`, at

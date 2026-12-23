@@ -31,17 +31,17 @@ impl DriveKind {
     /// reads as one from above and from the street.
     pub fn color(self) -> [f32; 4] {
         match self {
-            Self::Pavers => [0.66, 0.40, 0.28, 1.0],
-            Self::Concrete => [0.80, 0.79, 0.74, 1.0],
-            Self::Path => [0.72, 0.67, 0.58, 1.0],
+            Self::Pavers => [0.31, 0.215, 0.17, 1.0],
+            Self::Concrete => [0.33, 0.326, 0.31, 1.0],
+            Self::Path => [0.29, 0.278, 0.252, 1.0],
         }
     }
 
     /// The colour of the kerb stones along a drive's sides and end (a path has none).
     pub fn edge_color(self) -> [f32; 4] {
         match self {
-            Self::Pavers => [0.78, 0.77, 0.73, 1.0],
-            _ => [0.42, 0.41, 0.40, 1.0],
+            Self::Pavers => [0.36, 0.355, 0.34, 1.0],
+            _ => [0.24, 0.236, 0.228, 1.0],
         }
     }
 
