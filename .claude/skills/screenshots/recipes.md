@@ -156,8 +156,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   own (`CATALOGUE`): a copy with `src/catalogue/testdata/parts/tessel/engine-mounts/h-series.ron` in
   `tessel/engine-mounts/`, then `TRIM=2,0
   FITIDS="tessel.engine-mounts.h-series,engine.h50,ecu.h50" PLACE="-1566,-1329,150"
-  TAPS="Enter@200"`, 240 frames (a V8 across the hatch; without the engine in `FITIDS`, fitted from
-  the parts list, it's refused).
+  TAPS="Enter@200"`, 240 frames (a V8 across the hatch). Before it's asked for: only the mounts in `FITIDS`, 31 `ArrowDown`s
+  3 frames apart from 216 (the engine's row in the tree), `Enter`, `Enter` 16 frames on (the V8's
+  dialog, which says and shows what it would hit), 80 frames more.
 - A part looked at closer, how a tube runs: the tree's row (the ignored `rows_of_the_tree` says how
   many presses down), then `Enter` and 50 frames for the camera to get there. `TRIM=5,1
   PLACE="-1566,-1329,150"`: the prop shaft 34 presses, the silencer 37 (36 in the Vireo; the exhaust's line), the

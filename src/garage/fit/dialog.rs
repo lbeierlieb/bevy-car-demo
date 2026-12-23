@@ -457,7 +457,7 @@ pub(super) fn ware_screen(
         && let Some((Some(why), hits)) = bench.connection.try_out(&works)
         && !hits.is_empty()
     {
-        kit::warning(ui, &format!("It won't go on alone: {why}."));
+        kit::warning(ui, &format!("As the car is, it won't go on. {why}."));
         fitter.would.clone_from(hits);
     }
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
