@@ -158,6 +158,10 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   "Buy it and drive it", the trade-in, "Start it".
 - Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost, injectors and
   knock), "Hold" the third; a hold needs ~200 frames more to settle.
+- The ECU page with an aftermarket ECU's sensor and boost settings: a `CATALOGUE` with the tests'
+  `ecu/`, `map-sensor/` and `boost-control/` (`src/catalogue/testdata/parts`) added, `TRIM=5,0
+  STEP=0.05 PLACE="-2601,-3784,150" FITIDS="map-sensor.3-bar,boost-control.solenoid,ecu.programmable-4"
+  TAPS="Enter@230;ArrowRight@300;ArrowDown*10@310"`, 390 frames.
 - The dyno waiting for the server's maps of a cam change: `STEP=0.05
   PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowRight@236;ArrowRight@240"
   LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").
