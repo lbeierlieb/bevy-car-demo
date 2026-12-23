@@ -174,7 +174,7 @@ impl Eaves {
             / 2.0;
         // Per edge: which way is out of the face, and how far it hangs over.
         let sloped = (0.2..0.97).contains(&normal.y) && area.abs() > SMALL;
-        let edges: Vec<(Vec2, f32, bool)> = (0..n)
+        let mut edges: Vec<(Vec2, f32, bool)> = (0..n)
             .map(|i| {
                 let j = (i + 1) % n;
                 let e = flat[j] - flat[i];
@@ -188,7 +188,6 @@ impl Eaves {
                 };
                 let away = (axis * o.x + up * o.y).xz().normalize_or_zero();
                 let free = sloped
-                    && e.length() > 0.8
                     && away != Vec2::ZERO
                     && [0.1, 0.5, 0.9]
                         .iter()
@@ -196,6 +195,32 @@ impl Eaves {
                 (o, if free { reach } else { 0.0 }, level)
             })
             .collect();
+        // Edges in one line hang over all as far, or none (else the roof's edge would run
+        // askew), and none too short a line.
+        let turn = |a: Vec2, b: Vec2| a.perp_dot(b).abs() >= 0.2 || a.dot(b) < 0.0;
+        if let Some(first) = (0..n).find(|&i| turn(edges[(i + n - 1) % n].0, edges[i].0)) {
+            let mut start = 0;
+            while start < n {
+                let at = |k: usize| (first + k) % n;
+                let mut end = start + 1;
+                while end < n && !turn(edges[at(end - 1)].0, edges[at(end)].0) {
+                    end += 1;
+                }
+                let run = start..end;
+                let length: f32 = (run.clone())
+                    .map(|k| flat[at(k)].distance(flat[at(k + 1)]))
+                    .sum();
+                let reach = (run.clone())
+                    .map(|k| edges[at(k)].1)
+                    .fold(f32::MAX, f32::min);
+                let level = (run.clone()).all(|k| edges[at(k)].2);
+                for k in run {
+                    edges[at(k)].1 = if length > 0.8 { reach } else { 0.0 };
+                    edges[at(k)].2 = level;
+                }
+                start = end;
+            }
+        }
         // Each point to where its two edges' moved lines meet.
         let moved = |i: usize| -> Vec2 {
             let ((o0, w0, _), (o1, w1, _)) = (edges[(i + n - 1) % n], edges[i]);

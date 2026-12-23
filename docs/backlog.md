@@ -289,7 +289,8 @@ settled with the user.
 - Houses: ground-floor windows follow the highest corner, so on a slope they float on
   the low side (`buildings.rs`).
 - Houses: roofs and walls don't look wet in rain; flat roofs are one light tone; dormers'
-  and porches' small roofs don't hang over (`surface::SMALL`).
+  and porches' small roofs don't hang over (`surface::SMALL`); a low neighbour against part
+  of an eave takes the whole one's overhang and gutter (`Neighbours::built` knows no height).
 - Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
