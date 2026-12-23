@@ -68,8 +68,9 @@ pub use {
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
 pub const INTERCOOLER: usize = 11;
-/// And for the throttle body.
+/// And for the throttle body and the supercharger.
 pub const THROTTLE_BODY: usize = 8;
+pub const SUPERCHARGER: usize = 10;
 pub const RADIATOR: usize = 12;
 /// Its slot for the flywheel, which the clutch is on.
 pub const FLYWHEEL: usize = 13;
@@ -83,7 +84,7 @@ pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]
 pub use parts::{
     CONNECTING_RODS, CRANKSHAFT, HEAD_GASKET, INTAKE_MANIFOLD, KNOCK_SENSOR, PISTONS, ROOTS_BLOWER,
-    SUPERCHARGER, TURBO,
+    TURBO,
 };
 #[cfg(test)]
 pub use tuning::{

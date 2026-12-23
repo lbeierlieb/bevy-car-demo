@@ -20,11 +20,11 @@ pub const INTAKE_MANIFOLD: usize = 7;
 pub use super::THROTTLE_BODY;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
 pub const TURBO: usize = 9;
-pub const SUPERCHARGER: usize = 10;
 /// The diverter valve's slot: it only matters with a turbo.
 pub use super::DIVERTER;
 /// The EGT probe's slot (on the exhaust manifold).
 pub use super::EGT_PROBE;
+pub use super::SUPERCHARGER;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
 pub use super::{FLYWHEEL, INTERCOOLER};
 /// The radiator's slot (in the car).
