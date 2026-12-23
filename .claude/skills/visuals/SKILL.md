@@ -350,7 +350,11 @@ decision): `Look::ungraded`.
   bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
   barely softer. Much below a quarter its first pass skips texels and small lights
   flicker.
-- In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
+- The ambient light alone lights the shade (`grade::AMBIENT` times the look's share):
+  strong enough by day that shaded walls keep their colours (user's decision), without
+  touching the grade. A change to it means looking at overcast and rain too
+  (`look::weathered` adds to it there) and at the car's cabin.
+- In a shop's scene (`car::Away`) it's always day, with less ambient light (`Look::ROOM`). The sun's direction doesn't move.
 
 ## Sky (`src/sky.rs`, `src/shaders/sky.wesl`)
 
@@ -377,7 +381,7 @@ and taken up only once it has drifted a step (`look::STEP`), so the sky's and th
 water's materials aren't written every frame for it;
 shots hold a state with `SKY` (`look::Held`). It goes over the time of day's
 `grade::Look` (`look::weathered`): cloud, rain and fog weaken the sun and grey its
-colour (its shadows fade against the sky light, which grows a little), grey the
+colour (its shadows fade against the sky light), grey the
 ambient light, darken the sky, and flatten and desaturate the grade. The lamps'
 `Darkness` comes from the time of day's own sun (an overcast noon doesn't light every
 window), raised a little by rain and fog (`look::darkness`). The haze, the fog's colour

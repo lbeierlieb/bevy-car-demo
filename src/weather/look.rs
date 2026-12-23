@@ -142,7 +142,8 @@ pub fn weathered(look: Look, c: &Conditions) -> Look {
     let strength = look.sun.w * (1.0 - 0.82 * clouds - 0.08 * rain) * (1.0 - 0.75 * fog);
     look.sun = sun.extend(strength.max(0.0));
     let ambient = look.ambient.truncate().lerp(grey, 0.5 * veiled);
-    look.ambient = ambient.extend(look.ambient.w * (1.0 + 0.45 * clouds - 0.2 * rain + 0.15 * fog));
+    look.ambient =
+        ambient.extend(look.ambient.w * (1.0 + 0.05 * clouds - 0.25 * rain + 0.05 * fog));
     let sky = greyed(look.sky.truncate(), 0.8 * veiled) * (1.0 - 0.2 * clouds - 0.25 * rain);
     look.sky = sky.extend(look.sky.w);
     let g = &mut look.grade;
