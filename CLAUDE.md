@@ -10,7 +10,8 @@ belongs here.
   uncommitted files around.
 - Run `bash tools/dev/check.sh` before every commit (formatters, lints, the notes' lint,
   clippy native, wasm, with `--features shot` and `profile`, all tests; its header says
-  what each mode does). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix` runs the
+  what each mode does; `check.sh host` runs the same in Nix builds, in the host's memory, while
+  something else builds here). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix` runs the
   formatters. On a failure it says which check and how to fix it. Git hooks can't be
   used in this sandbox, so the script is run by hand.
 - Look at `check.sh`'s own exit status: piping it through `tail` hides a failure.

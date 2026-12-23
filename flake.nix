@@ -66,6 +66,16 @@
               ./build.rs
             ];
           };
+          # What the tests need beyond it (all targets' lints too).
+          checkSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              (lib.fileset.fromSource src)
+              ./catalogue
+              ./map/gerach.chunks
+              ./tools/dev/wheel-config
+            ];
+          };
           # The dependencies' builds (`buildDepsOnly`) get crane's dummy sources, but the
           # vendored crates (`vendor/`, a `[patch]` in `Cargo.toml`) are dependencies:
           # their real sources. Copied from a source of `vendor/` alone: from `src` the
@@ -120,6 +130,20 @@
             buildInputs = buildLibs ++ runtimeLibs;
           };
           nativeDeps = craneLib.buildDepsOnly nativeArgs;
+
+          # The tests as `check.sh` runs them, in the Nix build (on the host, for a sandbox
+          # short of memory): the dev shell's profile, our crate whole each time.
+          testArgs = nativeArgs // {
+            src = checkSrc;
+            CARGO_PROFILE = "release-dev";
+            CARGO_INCREMENTAL = "0";
+          };
+          webTestArgs = wasmArgs // {
+            src = checkSrc;
+            CARGO_PROFILE = "release-dev";
+            CARGO_INCREMENTAL = "0";
+          };
+          testDeps = craneLib.buildDepsOnly (testArgs // { cargoExtraArgs = "--locked"; });
 
           # The packages' profile (`Cargo.toml`): our crate in 16 codegen units, quick to
           # rebuild on deploys. "release" (one unit) runs a few percent faster but builds
@@ -317,14 +341,17 @@
             exec ${toolchain}/bin/cargo "$@"
           '';
 
-          # `cargo clippy` for one target and extra flags (e.g. features), failing on any warning.
+          # `cargo clippy` for one target and extra flags (targets, features), failing on any
+          # warning. Keeps no build results: every change to the code would leave some in the store.
           clippy =
             args: deps: flags:
             craneLib.cargoClippy (
               args
               // {
+                src = checkSrc;
                 cargoArtifacts = deps;
-                cargoClippyExtraArgs = "--all-targets ${flags} -- --deny warnings";
+                doInstallCargoArtifacts = false;
+                cargoClippyExtraArgs = "${flags} -- --deny warnings";
               }
             );
 
@@ -462,11 +489,38 @@
             # Packaging steps clippy doesn't exercise: linking, wasm-bindgen, wasm-opt.
             inherit native wasm;
             fmt = craneLib.cargoFmt { inherit pname version src; };
-            clippy-native = clippy nativeArgs nativeDeps "";
+            clippy-native = clippy nativeArgs nativeDeps "--all-targets";
             # The screenshot hook (`src/shot.rs`), native only, so it can't rot unseen.
-            clippy-shot = clippy nativeArgs nativeDeps "--features shot";
-            clippy-wasm = clippy wasmArgs wasmDeps "";
+            clippy-shot = clippy nativeArgs nativeDeps "--all-targets --features shot";
+            clippy-wasm = clippy wasmArgs wasmDeps "--all-targets";
+            clippy-profile = clippy nativeArgs nativeDeps "--lib --features profile";
+            # The game as packaged: no server's side.
+            clippy-game = clippy nativeArgs nativeDeps "--no-default-features --bin car-sim";
             inherit server;
+            tests = craneLib.cargoTest (
+              testArgs
+              // {
+                cargoArtifacts = testDeps;
+                doCheck = true;
+                doInstallCargoArtifacts = false;
+                RUST_TEST_THREADS = "8";
+              }
+            );
+            # The physics' bits on the web, under node.
+            same-bits-web = craneLib.cargoTest (
+              webTestArgs
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly (webTestArgs // { cargoExtraArgs = "--locked"; });
+                doCheck = true;
+                doInstallCargoArtifacts = false;
+                cargoTestExtraArgs = "--lib same_bits";
+                CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner";
+                nativeBuildInputs = [
+                  wasm-bindgen-cli
+                  pkgs.nodejs-slim
+                ];
+              }
+            );
           }
           // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             nixos-module = moduleCheck;
