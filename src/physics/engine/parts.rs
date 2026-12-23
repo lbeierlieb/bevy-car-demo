@@ -128,6 +128,8 @@ pub enum Effect {
     EgtProbe,
     /// An intake pressure sensor that reads up to this (Pa, absolute).
     MapSensor(f32),
+    /// A boost control solenoid.
+    BoostSolenoid,
     /// Work on the head's ports and valves (see `Porting`).
     Porting(Porting),
 }
@@ -402,6 +404,7 @@ impl Effect {
             Effect::KnockSensor => h.knock_sensor = true,
             Effect::EgtProbe => h.egt_probe = true,
             Effect::MapSensor(range) => h.map_sensor = Some(*range),
+            Effect::BoostSolenoid => h.boost_solenoid = true,
             Effect::Porting(porting) => porting.apply(h),
         }
     }

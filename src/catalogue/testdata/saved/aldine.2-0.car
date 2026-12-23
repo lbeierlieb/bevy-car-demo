@@ -1,5 +1,5 @@
 # car-sim car
-version 19
+version 20
 fuel 21.5 95
 part	0	-	aldine	slate	0
 part	1	Front bumper	aldine.front-bumper	slate	0
@@ -85,6 +85,7 @@ part	4	Gearbox	gearbox.k-5-speed-long-transverse	-	0
 part	5	Differential	differential.k-series.open	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	4	Intake pressure sensor	map-sensor.1-bar	-	0
+part	4	Boost control solenoid	boost-control.none	-	0
 part	1	Rear subframe	aldine.rear-subframe	-	0
 part	1	Front pipe	aldine.exhaust.k20.front-pipe	-	0
 part	1	Catalyst	aldine.exhaust.k20.catalyst	-	0
@@ -129,6 +130,7 @@ knock_recovery 1
 knock_most 10
 egt_limit 1303
 map_sensor 105000
+boost_spring 0
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -305,4 +307,16 @@ values 56.288826 51.544155 44.3933 39.456768 36.05982 33.580536 31.734428 30.384
 values 56.66018 57.043232 52.484695 47.216354 42.800392 39.662827 37.46835 35.793755 34.586906 33.783623 32.994892
 values 56.948494 57.25833 53.5695 48.591846 44.250694 41.09934 38.91284 37.34405 36.202126 35.400513 34.6234
 values 57.344074 57.54432 53.866905 48.614105 43.833866 40.775097 38.65953 37.156906 36.068836 35.30796 34.566135
+table boost_target
+axis 1000 2000 3000 4000 5000 6000 7000 8000 9000
+axis 1 2 3 4 5 6
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
 intake 0.0025 0.055 0.00012 0.43 0.003 0.002

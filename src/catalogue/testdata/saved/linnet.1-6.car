@@ -1,5 +1,5 @@
 # car-sim car
-version 19
+version 20
 fuel 21.5 95
 part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
@@ -80,6 +80,7 @@ part	5	Clutch	clutch.n-series	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.none	-	0
 part	4	Intake pressure sensor	map-sensor.1-bar	-	0
+part	4	Boost control solenoid	boost-control.none	-	0
 part	1	Rear subframe	linnet.rear-subframe	-	0
 part	2	Rear axle drive	linnet.rear-axle-drive	-	4.30:1
 part	3	Differential	linnet.differential.rear.open	-	0
@@ -128,6 +129,7 @@ knock_recovery 1
 knock_most 10
 egt_limit 1303
 map_sensor 105000
+boost_spring 0
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -304,4 +306,16 @@ values 56.60886 49.53285 40.87729 35.126003 31.531487 29.024702 27.19048 25.8453
 values 57.984142 56.600952 49.86212 42.70537 38.015102 34.69931 32.34309 30.68015 29.555 28.592155 27.799454
 values 57.984142 57.984142 55.55314 49.403683 44.077366 40.31335 37.4888 35.469173 34.05337 33.17402 32.318184
 values 57.984142 57.98414 56.836716 52.54917 47.094593 43.02955 40.01907 37.905777 36.36553 34.58951 32.876244
+table boost_target
+axis 1000 2000 3000 4000 5000 6000 7000 8000 9000
+axis 1 2 3 4 5 6
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
 intake 0.0019991258 0.049 0.000095958036 0.4 0.002398951 0.0015993007

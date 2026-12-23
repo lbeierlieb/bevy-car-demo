@@ -218,15 +218,17 @@ enum MapKind {
     Spark,
     IntakeCam,
     ExhaustCam,
+    Boost,
 }
 
 impl MapKind {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Fuel,
         Self::Lambda,
         Self::Spark,
         Self::IntakeCam,
         Self::ExhaustCam,
+        Self::Boost,
     ];
 
     fn name(self) -> &'static str {
@@ -236,12 +238,31 @@ impl MapKind {
             Self::Spark => "Spark °",
             Self::IntakeCam => "Intake cam °",
             Self::ExhaustCam => "Exhaust cam °",
+            Self::Boost => "Boost (bar)",
         }
     }
 
-    /// The ECU has this map: the cam maps are the phasers'.
-    fn available(self, model: EcuModel) -> bool {
-        !matches!(self, Self::IntakeCam | Self::ExhaustCam) || model.phasers
+    /// The ECU has this map: the cam maps are the phasers', the boost's is boost control's (on a
+    /// `turbo` engine).
+    fn available(self, model: EcuModel, turbo: bool) -> bool {
+        match self {
+            Self::IntakeCam | Self::ExhaustCam => model.phasers,
+            Self::Boost => model.boost && turbo,
+            _ => true,
+        }
+    }
+
+    /// Fuel, λ and spark: by manifold pressure, for each cam profile.
+    fn by_cam(self) -> bool {
+        matches!(self, Self::Fuel | Self::Lambda | Self::Spark)
+    }
+
+    /// A row's name: its manifold pressure (Pa), or its gear.
+    fn row(self, value: f32) -> String {
+        match self {
+            Self::Boost => format!("gear {value:.0}"),
+            _ => format!("{:.0} kPa", value / 1000.0),
+        }
     }
 
     /// The map, on the second cam profile if `high`.
@@ -255,12 +276,17 @@ impl MapKind {
             Self::Spark => &mut ecu.spark,
             Self::IntakeCam => &mut ecu.cams.intake_phase,
             Self::ExhaustCam => &mut ecu.cams.exhaust_phase,
+            Self::Boost => &mut ecu.boost.target,
         }
     }
 
-    /// Shown value per stored value: VE shows in percent.
+    /// Shown value per stored value: VE shows in percent, boost in bar.
     fn scale(self) -> f32 {
-        if self == Self::Fuel { 100.0 } else { 1.0 }
+        match self {
+            Self::Fuel => 100.0,
+            Self::Boost => 1e-5,
+            _ => 1.0,
+        }
     }
 
     /// One step of the +/- buttons, as shown.
@@ -270,13 +296,14 @@ impl MapKind {
             Self::Lambda => 0.01,
             Self::Spark => 0.5,
             Self::IntakeCam | Self::ExhaustCam => 1.0,
+            Self::Boost => 0.05,
         }
     }
 
     fn decimals(self) -> usize {
         match self {
             Self::Fuel => 0,
-            Self::Lambda => 2,
+            Self::Lambda | Self::Boost => 2,
             Self::Spark => 1,
             Self::IntakeCam | Self::ExhaustCam => 0,
         }
@@ -289,6 +316,7 @@ impl MapKind {
             Self::Lambda => (0.6, 1.5),
             Self::Spark => (-10.0, 60.0),
             Self::IntakeCam | Self::ExhaustCam => (0.0, 60.0),
+            Self::Boost => (0.0, crate::physics::engine::ecu::MOST_BOOST),
         }
     }
 }
@@ -345,6 +373,7 @@ pub fn tuning(
     kit::scoped(ui, "injectors", |ui| ecu_injectors(ui, car));
     kit::scoped(ui, "sensor", |ui| pressure_sensor(ui, car));
     kit::scoped(ui, "maps", |ui| map_editor(ui, panel, car));
+    kit::scoped(ui, "boost", |ui| boost(ui, car));
     kit::scoped(ui, "settings", |ui| settings(ui, car));
     kit::scoped(ui, "tunes", |ui| saved_tunes(ui, panel, car, connection));
 }
@@ -394,6 +423,48 @@ fn pressure_sensor(ui: &mut egui::Ui, car: &mut Car) {
     {
         build.ecu.sensor = range;
     }
+}
+
+/// Boost control, on an ECU that has it and a turbo engine: what it does now, and telling it the
+/// wastegate's spring. (Its targets are a map: `MapKind::Boost`.)
+fn boost(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::AMBIENT_PRESSURE;
+    use crate::physics::engine::parts::bar;
+    let engine = &car.drivetrain.engine;
+    let (actuators, pressure) = (engine.actuators, engine.boost_pressure);
+    let build = &mut car.setup.engine.build;
+    let Some(turbo) = build.hardware.turbo.filter(|_| build.ecu.model.boost) else {
+        return;
+    };
+    kit::section(ui, "Boost control");
+    let now = match actuators.boost_duty > 0.0 {
+        true => format!(
+            "after {:.2} bar, at {:.2}, solenoid {:.0} %",
+            actuators.boost_target / 1e5,
+            (pressure - AMBIENT_PRESSURE) / 1e5,
+            actuators.boost_duty * 100.0
+        ),
+        false if build.hardware.boost_solenoid => "the wastegate's spring sets the boost".into(),
+        false => "no solenoid: the wastegate's spring sets the boost".into(),
+    };
+    kit::info(ui, "Now", &now);
+    let (spring, told) = (turbo.wastegate.spring, build.ecu.boost.spring);
+    kit::info(ui, "Wastegate's spring", &bar(spring));
+    if (spring - told).abs() > 500.0 {
+        kit::warning(
+            ui,
+            &format!("The ECU is told of a spring of {}.", bar(told)),
+        );
+        if kit::button(ui, "Tell it the wastegate's spring").clicked() {
+            build.ecu.boost.spring = spring;
+        }
+    }
+    kit::note(
+        ui,
+        "The boost map says how much boost to make in each gear, by the revs. Only the solenoid \
+         makes more than the spring does, up to about twice as much; what asks for less leaves \
+         the spring to it.",
+    );
 }
 
 /// How wide `tuning` is (points).
@@ -968,25 +1039,26 @@ fn saved_tunes(
 fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let model = car.setup.engine.build.ecu.model;
     if let Some((_, _, high)) = panel.jump {
-        if matches!(panel.map, MapKind::IntakeCam | MapKind::ExhaustCam) {
+        if !panel.map.by_cam() {
             panel.map = MapKind::Fuel;
         }
         panel.high_cam = high;
     }
-    if !panel.map.available(model) {
+    let turbo = car.setup.engine.build.hardware.turbo.is_some();
+    if !panel.map.available(model, turbo) {
         panel.map = MapKind::Fuel;
     }
     let kinds: Vec<MapKind> = MapKind::ALL
         .into_iter()
-        .filter(|kind| kind.available(model))
+        .filter(|kind| kind.available(model, turbo))
         .collect();
     kit::pick(ui, "Map", &mut panel.map, &kinds, |kind| {
         kind.name().to_string()
     });
     let kind = panel.map;
     // Switching cams have maps for each profile.
-    let switching = model.cam_control() && car.setup.engine.build.hardware.cams.len() > 1;
-    let per_cam = switching && !matches!(kind, MapKind::IntakeCam | MapKind::ExhaustCam);
+    let switching = model.switching && car.setup.engine.build.hardware.cams.len() > 1;
+    let per_cam = switching && kind.by_cam();
     if per_cam {
         kit::pick(ui, "Cam", &mut panel.high_cam, &[false, true], |high| {
             if high {
@@ -1015,7 +1087,10 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let table = kind.table(ecu, high_cam);
     let (low, high) = kind.range();
 
-    let operating = [rpm, map];
+    let operating = match kind {
+        MapKind::Boost => [rpm, f32::from(car.drivetrain.gear.max(1))],
+        _ => [rpm, map],
+    };
     // A point of a log to show: the cell nearest it, selected.
     if let Some((rpm, map, _)) = panel.jump.take() {
         let nearest = |axis: &[f32], value: f32| {
@@ -1227,7 +1302,7 @@ fn grid(
         painter.text(
             label,
             Align2::RIGHT_CENTER,
-            format!("{:.0} kPa", maps[j] / 1000.0),
+            kind.row(maps[j]),
             font.clone(),
             text_color,
         );

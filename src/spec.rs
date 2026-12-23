@@ -218,6 +218,7 @@ fields!(EcuModel {
     carburettor,
     knock,
     egt,
+    boost,
     pressure,
     revs,
     logging,
@@ -252,6 +253,7 @@ fields!(Ecu {
     sensor,
     knock,
     egt,
+    boost,
     intake,
 } check |ecu| {
     // The tables' axes are rpm and pressure, so more than two is nonsense.
@@ -264,6 +266,7 @@ fields!(Ecu {
         &ecu.cams.ve,
         &ecu.cams.lambda,
         &ecu.cams.spark,
+        &ecu.boost.target,
     ];
     tables.iter().all(|table| table.axes().len() <= 2)
         && ecu.displacement > 0.0

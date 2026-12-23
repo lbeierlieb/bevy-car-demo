@@ -463,6 +463,7 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
                 part("Kit, 3 bar", &[Effect::MapSensor(300e3)]),
             ],
         ),
+        (BOOST_CONTROL, vec![part("None", &[])]),
     ]
 }
 

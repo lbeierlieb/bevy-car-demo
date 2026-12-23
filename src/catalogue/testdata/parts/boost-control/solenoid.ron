@@ -1,0 +1,8 @@
+// For more boost than the wastegate's spring makes, with an ECU that drives it.
+BoostSolenoid(
+    maker: "engine-electronics",
+    name: "Boost control solenoid",
+    packed: (0.08, 0.05, 0.05),
+    mass: 0.2,
+    data: (),
+)

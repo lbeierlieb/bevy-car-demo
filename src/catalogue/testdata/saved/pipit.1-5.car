@@ -1,5 +1,5 @@
 # car-sim car
-version 19
+version 20
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -83,6 +83,7 @@ part	4	Gearbox	gearbox.t-6-speed-transverse	-	0
 part	5	Differential	differential.t-series.open	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	4	Intake pressure sensor	map-sensor.1-bar	-	0
+part	4	Boost control solenoid	boost-control.none	-	0
 part	1	Rear subframe	pipit.rear-subframe	-	0
 part	1	Front pipe	pipit.exhaust.t15.front-pipe	-	0
 part	1	Catalyst	pipit.exhaust.t15.catalyst	-	0
@@ -127,6 +128,7 @@ knock_recovery 1
 knock_most 10
 egt_limit 1303
 map_sensor 105000
+boost_spring 0
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -303,4 +305,16 @@ values 54.93941 41.3163 34.947914 31.659824 29.39497 27.804876 28.281073 26.4619
 values 56.193676 48.11016 41.034084 37.29674 34.562035 32.514977 30.943466 29.726425 28.767735 27.825378 27.285364
 values 56.462387 55.86213 49.34928 44.694305 41.114944 38.46656 36.446045 34.886333 33.757793 32.69832 31.84665
 values 56.7115 56.544197 51.523964 46.936287 43.14087 40.376347 38.26515 36.652283 35.56959 34.577824 33.734108
+table boost_target
+axis 1000 2000 3000 4000 5000 6000 7000 8000 9000
+axis 1 2 3 4 5 6
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
 intake 0.001864436 0.047 0.000089492925 0.4 0.0022373232 0.0014915488

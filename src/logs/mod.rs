@@ -83,13 +83,16 @@ pub enum Channel {
     /// The intake manifold's pressure as the ECU has it (its sensor's, which may stick or be
     /// taken for another).
     PressureRead = 35,
+    /// Boost control: the boost it's after, and the solenoid's duty.
+    BoostTarget = 36,
+    BoostDuty = 37,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 36] = [
+    pub const ALL: [Channel; 38] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -126,6 +129,8 @@ impl Channel {
         Channel::FuelPressure,
         Channel::PumpShare,
         Channel::PressureRead,
+        Channel::BoostTarget,
+        Channel::BoostDuty,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -170,6 +175,8 @@ impl Channel {
             Channel::FuelPressure => "Fuel pressure",
             Channel::PumpShare => "Fuel pump of its limit",
             Channel::PressureRead => "Intake pressure read",
+            Channel::BoostTarget => "Boost target",
+            Channel::BoostDuty => "Boost solenoid duty",
         }
     }
 
@@ -182,10 +189,11 @@ impl Channel {
             | Channel::IdleValve
             | Channel::EgtProtection
             | Channel::TurboShare
-            | Channel::PumpShare => "%",
+            | Channel::PumpShare
+            | Channel::BoostDuty => "%",
             Channel::FuelPressure => "bar",
             Channel::IntakePressure | Channel::PressureRead => "kPa",
-            Channel::Boost => "kPa",
+            Channel::Boost | Channel::BoostTarget => "kPa",
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil | Channel::Egt => "°C",
             Channel::InjectorPulse => "ms",
             Channel::TargetLambda | Channel::Wideband => "λ",
@@ -235,7 +243,10 @@ impl Channel {
     pub fn range(self) -> (f32, f32) {
         match self {
             Channel::Rpm => (0.0, 13_000.0),
-            Channel::Throttle | Channel::IdleValve | Channel::EgtProtection => (0.0, 100.0),
+            Channel::Throttle
+            | Channel::IdleValve
+            | Channel::EgtProtection
+            | Channel::BoostDuty => (0.0, 100.0),
             Channel::Egt => (0.0, 1600.0),
             Channel::TurboShare => (0.0, 150.0),
             Channel::FuelPressure => (0.0, 10.0),
@@ -252,7 +263,7 @@ impl Channel {
             Channel::CamProfile => (0.0, 3.0),
             Channel::IntakeCam | Channel::ExhaustCam => (-10.0, 90.0),
             Channel::RevLimiter | Channel::OverrunCut | Channel::KnockHeard => (0.0, 1.0),
-            Channel::Boost => (-110.0, 400.0),
+            Channel::Boost | Channel::BoostTarget => (-110.0, 400.0),
             Channel::TurboSpeed => (0.0, 400.0),
             Channel::Gear => (-2.0, 12.0),
             Channel::Speed
@@ -322,6 +333,9 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
             Channel::Egt => hardware.egt_probe,
             Channel::EgtProtection => model.egt && hardware.egt_probe,
             Channel::TurboShare => hardware.turbo.is_some(),
+            Channel::BoostTarget | Channel::BoostDuty => {
+                model.boost && hardware.boost_solenoid && hardware.turbo.is_some()
+            }
             Channel::FuelPressure | Channel::PumpShare => hardware.fuel_pump.is_some(),
             _ => true,
         })
@@ -391,6 +405,8 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
             .fed(build, rpm)
             .map_or(0.0, |feed| feed.of_limit() * 100.0),
         Channel::PressureRead => engine.ecu_reads() / 1000.0,
+        Channel::BoostTarget => actuators.boost_target / 1000.0,
+        Channel::BoostDuty => actuators.boost_duty * 100.0,
     }
 }
 
@@ -803,7 +819,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::PressureRead as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::BoostDuty as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

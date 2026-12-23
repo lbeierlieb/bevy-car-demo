@@ -212,6 +212,8 @@ pub struct Engine {
     pub thermal: Thermal,
     /// Speed of the air the car drives through (m/s), for the radiator; set by the car.
     pub airspeed: f32,
+    /// The gear the gearbox is in, for boost control; set by the drivetrain.
+    pub gear: i8,
     /// Wear and failures of the parts.
     pub damage: Damage,
     /// Highest cylinder pressure, averaged over `PEAK_LAG` (Pa).
@@ -295,6 +297,7 @@ impl Default for Engine {
             firing: true,
             thermal: Thermal::warm(),
             airspeed: 0.0,
+            gear: 0,
             damage: Damage::default(),
             peak_pressure: AMBIENT_PRESSURE,
             fuel_supply: 1.0,
@@ -369,6 +372,8 @@ impl Engine {
             knock: self.knock,
             knock_sensor: hardware.knock_sensor,
             egt: hardware.egt_probe.then_some(self.egt),
+            gear: self.gear,
+            solenoid: hardware.boost_solenoid && hardware.turbo.is_some(),
         };
         self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
         self.throttle = throttle;
@@ -621,10 +626,13 @@ impl Engine {
             (speed + net / turbo.inertia * dt).clamp(0.0, limit)
         };
 
-        let target = turbo::wastegate_opening(
-            &turbo.wastegate,
-            self.boost_pressure - AMBIENT_PRESSURE + self.actuators.boost_cut,
-        );
+        // (The solenoid keeps some of the boost from the actuator.)
+        let boost = self.boost_pressure - AMBIENT_PRESSURE;
+        let felt = match self.actuators.boost_duty {
+            duty if duty > 0.0 => boost * (1.0 - ecu::SOLENOID_SHARE * duty),
+            _ => boost,
+        };
+        let target = turbo::wastegate_opening(&turbo.wastegate, felt + self.actuators.boost_cut);
         self.wastegate += (target - self.wastegate) * (dt / WASTEGATE_LAG).min(1.0);
         let flow = compressor.flow * hardware.turbo_count();
         self.follow_compressor(hardware, compressor.temperature, flow, dt);
@@ -906,6 +914,7 @@ crate::snapshot::snapshot!(Engine {
     firing,
     thermal,
     airspeed,
+    gear,
     damage,
     peak_pressure,
     fuel_supply,

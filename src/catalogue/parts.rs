@@ -36,10 +36,10 @@ pub const LAMBDA_SENSOR: usize = 15;
 pub const KNOCK_SENSOR: usize = 18;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
 pub const ROOTS_BLOWER: usize = 19;
-pub use super::MAP_SENSOR;
+pub use super::{BOOST_CONTROL, MAP_SENSOR};
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 22] = [
+const PLACES: [(usize, &str); 23] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -62,6 +62,7 @@ const PLACES: [(usize, &str); 22] = [
     (ROOTS_BLOWER, "roots-blower"),
     (EGT_PROBE, "egt-probe"),
     (MAP_SENSOR, "map-sensor"),
+    (BOOST_CONTROL, "boost-control"),
 ];
 
 /// The slot known as `role`, without parts yet.
@@ -277,6 +278,18 @@ pub fn slots() -> Vec<Slot> {
              everything wrong. A carburettor needs none",
             Readout::MapSensor,
         ),
+        Slot {
+            needs: Needs::Turbo,
+            ..none(
+                "boost-control",
+                "Boost control solenoid",
+                "A valve in the hose to the wastegate that keeps some of the boost from it, so it \
+                 opens later: an ECU that drives it makes more boost than the wastegate's spring \
+                 alone, as much as its tune says for the revs and the gear, up to about twice the \
+                 spring's. Without such an ECU it does nothing",
+                Readout::Nothing,
+            )
+        },
     ];
     let places = slots.iter().map(|slot| slot.role.as_str()).enumerate();
     assert!(places.eq(PLACES), "a slot isn't where its constant says");
@@ -306,6 +319,7 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         INJECTORS => ([0.3, 0.15, 0.1], 0.5),
         KNOCK_SENSOR => ([0.06, 0.04, 0.04], 0.1),
         EGT_PROBE => ([0.15, 0.03, 0.03], 0.1),
+        BOOST_CONTROL => ([0.08, 0.05, 0.05], 0.2),
         MAP_SENSOR => ([0.06, 0.04, 0.04], 0.05),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }

@@ -82,6 +82,9 @@ pub struct EngineHardware {
     /// put above. None: an injected engine's ECU guesses (`Ecu::step`), a carburettor needs
     /// none. Live.
     pub map_sensor: Option<f32>,
+    /// A boost control solenoid in the hose to the wastegates' actuators, for an ECU that
+    /// drives it (`Engine::step_turbo`). Live.
+    pub boost_solenoid: bool,
     /// A knock sensor on the block, for an ECU that can read it. Live.
     pub knock_sensor: bool,
     /// An EGT probe where the exhaust leaves the manifold (`Engine::egt`). Live.
@@ -790,6 +793,7 @@ impl Default for EngineHardware {
             inertia: 0.18,
             carburettor: None,
             map_sensor: Some(300e3),
+            boost_solenoid: false,
             // Big enough flat out (about 70 % at the most fuel).
             knock_sensor: false,
             egt_probe: false,

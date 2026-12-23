@@ -71,7 +71,8 @@ with options:
    8. intake and its missing parts (built: "Intakes" in `src/catalogue/CLAUDE.md`, "The intake" in
       `src/geometry/CLAUDE.md`, "No boost" in `src/physics/engine/CLAUDE.md`; every factory car weighs
       and drives as before to the bit);
-   9. ECUs, pressure sensors, boost control and flashing;
+   9. ECUs, pressure sensors, boost control and flashing (built: "ECUs" in
+      `src/catalogue/CLAUDE.md`, "Engine model" in `src/physics/engine/CLAUDE.md`);
    10. direct injection;
    11. E85 and flex fuel;
    12. body, aero, seats and mirrors.

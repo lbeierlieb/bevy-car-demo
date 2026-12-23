@@ -837,6 +837,8 @@ carries it, so the web client needn't bake.
   ones, whose range has a good margin over their boost with its overshoot; the F47's carburettor
   has none. A sensor swapped isn't told to the ECU: a dyno (or the laptop) does. See "Engine
   model".
+- **Boost control solenoids** (`BOOST_CONTROL`, on the block, needs a turbo): only the tests have
+  one (`testdata/parts/boost-control`), the programmable ECUs drive it (`EcuModel::boost`).
 - **EGT probes** (`EGT_PROBE`, on the exhaust manifold after its lambda sensor, so it
   comes off with it; tuning shops sell them): no factory engine has one. The turbo
   engines' stock ECUs and the programmable ones have `EcuModel::egt`: with a probe they

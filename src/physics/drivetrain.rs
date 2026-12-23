@@ -932,6 +932,7 @@ impl Drivetrain {
     /// A step of the engine at the pedal's `throttle`, `firing` or only turning, with
     /// what its cylinders filled with and its load.
     fn run_engine(&mut self, build: &EngineBuild, throttle: f32, firing: bool, dt: f32) {
+        self.engine.gear = self.gear;
         self.engine
             .step(build, throttle_plate(throttle), self.rpm, firing, dt);
         let cycle = self.engine.cycle(build, self.rpm);

@@ -278,6 +278,7 @@ kinds! {
     KnockSensor => knock_sensors,
     EgtProbe => egt_probes,
     MapSensor => map_sensors,
+    BoostSolenoid => boost_solenoids,
     Exhaust => exhausts,
     Intake => intakes,
     Radiator => radiators,

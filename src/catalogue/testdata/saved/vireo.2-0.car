@@ -1,5 +1,5 @@
 # car-sim car
-version 19
+version 20
 fuel 21.5 95
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
@@ -84,6 +84,7 @@ part	4	Gearbox	gearbox.5-speed-transverse	-	0
 part	5	Differential	differential.b-series.viscous	-	0
 part	4	Knock sensor	knock-sensor.none	-	0
 part	4	Intake pressure sensor	map-sensor.1-bar	-	0
+part	4	Boost control solenoid	boost-control.none	-	0
 part	1	Rear subframe	vireo.rear-subframe	-	0
 part	1	Front pipe	vireo.exhaust.b20.front-pipe	-	0
 part	1	Catalyst	vireo.exhaust.b20.catalyst	-	0
@@ -128,6 +129,7 @@ knock_recovery 1
 knock_most 10
 egt_limit 1303
 map_sensor 105000
+boost_spring 0
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -304,4 +306,16 @@ values 57.427113 57.427113 57.642128 56.388412 54.027863 50.965267 47.73566 45.8
 values 57.81807 57.81807 57.87953 57.984142 57.98414 56.878166 54.403713 52.192753 50.229378 48.631058 47.69329
 values 57.984142 57.984142 57.984146 57.984142 57.984146 56.91265 54.68107 52.652752 51.006237 49.53518 48.593155
 values 57.984142 57.984142 57.98414 57.984142 57.984146 57.748505 56.100193 54.525875 52.961807 51.43834 50.285263
+table boost_target
+axis 1000 2000 3000 4000 5000 6000 7000 8000 9000
+axis 1 2 3 4 5 6
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
 intake 0.002468273 0.055 0.00011847711 0.44 0.0029619278 0.0019746188

@@ -610,6 +610,8 @@ Engines and parts:
   nobody can log or tune from the laptop.
 - Intake pressure sensors for more boost (3 and 4 bar, the tests' own now:
   `testdata/parts/map-sensor`) ("ECUs").
+- A boost control solenoid (the tests' own now: `testdata/parts/boost-control`), sold with an ECU
+  that drives it ("ECUs").
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
 - A flashed tune is the car's, not the box's (`CarSpec::ecu`): a factory ECU taken off and put

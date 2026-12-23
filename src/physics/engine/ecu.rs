@@ -104,6 +104,8 @@ pub struct EcuModel {
     /// It reads an EGT probe, if one is fitted, and protects the turbine
     /// (`EgtProtection`): the programmable ECUs and the turbo engines' own.
     pub egt: bool,
+    /// It drives a boost control solenoid (`BoostControl`).
+    pub boost: bool,
     /// The manifold pressure (kPa) and the revs (rpm) its maps reach; its rev limiter goes no
     /// higher either.
     pub pressure: u32,
@@ -152,6 +154,7 @@ impl EcuModel {
         carburettor: false,
         knock: false,
         egt: false,
+        boost: false,
         pressure: 300,
         revs: 9500,
         logging: false,
@@ -167,6 +170,7 @@ impl EcuModel {
         wideband: true,
         knock: true,
         egt: true,
+        boost: true,
         logging: true,
         ..Self::STOCK
     };
@@ -185,6 +189,7 @@ impl EcuModel {
         };
         [
             some(&[
+                (!self.carburettor, "intake pressure sensor"),
                 (self.wideband, "wideband lambda sensor"),
                 (self.knock, "knock sensor"),
                 (self.egt, "EGT probe"),
@@ -193,6 +198,7 @@ impl EcuModel {
             some(&[
                 (self.switching, "cam switching"),
                 (self.phasers, "cam phasers"),
+                (self.boost, "boost control solenoid"),
                 (self.launch, "launch control"),
                 (self.flat_shift, "flat-shift cut"),
             ]),
@@ -232,6 +238,10 @@ pub struct Sensors {
     pub knock_sensor: bool,
     /// What the EGT probe reads (K), if one is fitted.
     pub egt: Option<f32>,
+    /// The forward gear it's in (below 1: as in first), and whether there's a turbo with a boost
+    /// control solenoid on its wastegate.
+    pub gear: i8,
+    pub solenoid: bool,
 }
 
 /// What the ECU commands.
@@ -267,6 +277,65 @@ pub struct Actuators {
     pub boost_cut: f32,
     /// The intake manifold's pressure as the ECU has it (Pa, `Ecu::reads`).
     pub reads: f32,
+    /// Boost control (`BoostControl`): what boost it's after (Pa; 0 while it leaves the wastegate
+    /// to its spring), and how much of the time it holds the solenoid open (0..1).
+    pub boost_target: f32,
+    pub boost_duty: f32,
+}
+
+/// Boost control (`EcuModel::boost`, with a boost control solenoid fitted and an intake pressure
+/// sensor to see the boost by): with the pedal down it makes the boost its targets say for the
+/// revs and the gear. The solenoid keeps up to `SOLENOID_SHARE` of the boost from the wastegate's
+/// actuator, so it only ever adds to what the spring makes. The duty is worked out from the
+/// spring (what the target would take) and learnt from how far off the boost reads. The targets are
+/// held to what the ECU's sensor reads less `BOOST_MARGIN`, so it always sees where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoostControl {
+    /// Where the wastegate's spring opens it, as the ECU is told (Pa of boost).
+    pub spring: f32,
+    /// Boost (Pa) by rpm and gear.
+    pub target: Table,
+}
+
+/// The most of the boost a solenoid keeps from the wastegate's actuator.
+pub const SOLENOID_SHARE: f32 = 0.5;
+/// Boost control's targets stay this far under what the intake pressure sensor reads (Pa).
+pub const BOOST_MARGIN: f32 = 10e3;
+/// The throttle over which boost control comes in, from the spring's boost to the target.
+const BOOST_THROTTLE: [f32; 2] = [0.5, 0.9];
+/// How far past its spring's boost the actuator is at the opening that holds a boost, roughly: half
+/// its travel (Pa).
+const HALF_OPEN: f32 = 6e3;
+/// Boost control's gains on how far the boost is off (duty per Pa, and per Pa·s), how near the
+/// target it learns (Pa), and the most it learns (duty). The spring answers to the boost by
+/// itself, at high boost so sharply that it hunts; the first gain takes some of that back, so a
+/// boost under the target has *less* duty at once, and more as it learns.
+const BOOST_EASES: f32 = 2e-6;
+const BOOST_LEARNING: f32 = 5e-6;
+const BOOST_NEAR: f32 = 20e3;
+const BOOST_LEARNS: f32 = 0.3;
+/// The gears the targets are for, and the most a tune asks for (Pa).
+const BOOST_GEARS: usize = 6;
+pub const MOST_BOOST: f32 = 250e3;
+
+impl BoostControl {
+    /// The factory's: the spring's boost everywhere, which it makes by itself.
+    fn of(hardware: &EngineHardware) -> Self {
+        let spring = hardware.turbo.as_ref().map_or(0.0, |t| t.wastegate.spring);
+        let axes = vec![
+            (1..=9).map(|i| i as f32 * 1000.0).collect(),
+            (1..=BOOST_GEARS).map(|gear| gear as f32).collect(),
+        ];
+        Self {
+            spring,
+            target: Table::bake(axes, |_| spring),
+        }
+    }
+
+    /// The highest boost it asks for.
+    pub fn most(&self) -> f32 {
+        self.target.values().iter().copied().fold(0.0, f32::max)
+    }
 }
 
 /// EGT protection (`EcuModel::egt`, with an EGT probe fitted): while the probe reads over
@@ -359,7 +428,7 @@ const MOST_ROWS: usize = 40;
 /// What the cells of a tune's maps hold, in the order of `Ecu::tables`, and its settings in
 /// that of `Ecu::settings`: what's past them is no tune.
 type Held = (&'static str, std::ops::RangeInclusive<f32>);
-const TABLES: [Held; 8] = [
+const TABLES: [Held; 9] = [
     ("ve", 0.0..=3.0),
     ("lambda", 0.5..=2.0),
     ("spark", -40.0..=80.0),
@@ -368,8 +437,9 @@ const TABLES: [Held; 8] = [
     ("ve_high", 0.0..=3.0),
     ("lambda_high", 0.5..=2.0),
     ("spark_high", -40.0..=80.0),
+    ("boost_target", 0.0..=MOST_BOOST),
 ];
-const SETTINGS: [Held; 14] = [
+const SETTINGS: [Held; 15] = [
     ("displacement", 1e-4..=2e-2),
     ("idle_rpm", 300.0..=3000.0),
     ("rev_limit", 1000.0..=20_000.0),
@@ -384,17 +454,22 @@ const SETTINGS: [Held; 14] = [
     ("knock_most", KnockControl::MOSTS),
     ("egt_limit", EgtProtection::LIMITS),
     ("map_sensor", MAP_SENSORS),
+    ("boost_spring", 0.0..=MOST_BOOST),
 ];
 
 impl EcuModel {
-    /// Whether `table` is one its maps can be: by rpm and manifold pressure, as far as they
-    /// reach and with only so many cells.
-    fn reaches(&self, table: &Table) -> bool {
+    /// Whether `table` is one its map `name` can be: by rpm and manifold pressure (boost
+    /// targets: gear), as far as they reach and with only so many cells.
+    fn reaches(&self, name: &str, table: &Table) -> bool {
+        let up = match name {
+            "boost_target" => 12.0,
+            _ => self.pressure as f32 * 1e3,
+        };
         let within = |axis: &[f32], most: f32| {
             axis.len() <= MOST_ROWS && axis.iter().all(|x| (0.0..=most).contains(x))
         };
         matches!(table.axes(), [rpm, map]
-            if within(rpm, self.revs as f32) && within(map, self.pressure as f32 * 1e3))
+            if within(rpm, self.revs as f32) && within(map, up))
     }
 }
 
@@ -432,6 +507,8 @@ pub struct Ecu {
     pub knock: KnockControl,
     /// EGT protection, used if the model has it and an EGT probe is fitted.
     pub egt: EgtProtection,
+    /// Boost control, used if the model has it and a solenoid is fitted.
+    pub boost: BoostControl,
     /// The intake behind the throttle as the ECU was calibrated for it (throttle and idle
     /// valve sizes, plenum volume): its model of how the manifold fills (`manifold_ahead`).
     pub intake: Intake,
@@ -498,6 +575,8 @@ pub struct EcuState {
     /// (`Ecu::manifold_ahead`).
     tract: f32,
     manifold: f32,
+    /// What boost control has learnt the solenoid's duty needs over what it reckons.
+    boost: f32,
 }
 
 impl Default for EcuState {
@@ -516,6 +595,7 @@ impl Default for EcuState {
             protecting: 0.0,
             tract: 0.0,
             manifold: 0.0,
+            boost: 0.0,
         }
     }
 }
@@ -560,6 +640,7 @@ impl Ecu {
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
             intake: hardware.intake.calibrated(),
+            boost: BoostControl::of(hardware),
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -702,6 +783,7 @@ impl Ecu {
             sensor: hardware.map_sensor.unwrap_or(UNTOLD_MAP_SENSOR),
             knock: KnockControl::FACTORY,
             egt: EgtProtection::FACTORY,
+            boost: BoostControl::of(hardware),
             intake: hardware.intake.calibrated(),
         }
     }
@@ -711,12 +793,18 @@ impl Ecu {
     pub fn fine(&self) -> Result<(), String> {
         let model = &self.model;
         for ((name, table), (_, values)) in self.tables().into_iter().zip(TABLES) {
-            if !model.reaches(table) {
-                return Err(format!(
-                    "The tune's {name} map isn't one this ECU holds: it takes maps of up to \
+            if !model.reaches(name, table) {
+                return Err(match name {
+                    "boost_target" => format!(
+                        "The tune's boost targets aren't by rpm (up to {}) and gear",
+                        model.revs
+                    ),
+                    _ => format!(
+                        "The tune's {name} map isn't one this ECU holds: it takes maps of up to \
                      {MOST_ROWS} by {MOST_ROWS} cells, to {} rpm and {} kPa",
-                    model.revs, model.pressure
-                ));
+                        model.revs, model.pressure
+                    ),
+                });
             }
             if !table.values().iter().all(|value| values.contains(value)) {
                 return Err(format!(
@@ -771,6 +859,41 @@ impl Ecu {
             None if state.manifold > 0.0 => state.manifold,
             None => AMBIENT_PRESSURE,
         }
+    }
+
+    /// The boost asked for (Pa) with the `throttle` open so far, and the solenoid's duty for it
+    /// (`BoostControl`), with the manifold read at `reads` (Pa) and `cut` (Pa) taken off by EGT
+    /// protection. Neither where the spring makes that much by itself.
+    fn control_boost(
+        &self,
+        state: &mut EcuState,
+        (rpm, gear): (f32, i8),
+        throttle: f32,
+        reads: f32,
+        cut: f32,
+        dt: f32,
+    ) -> (f32, f32) {
+        let control = &self.boost;
+        let spring = control.spring;
+        let seen = self.sensor - AMBIENT_PRESSURE - BOOST_MARGIN;
+        let asked = (control.target.get(&[rpm, f32::from(gear)])).min(seen) - cut;
+        let [from, to] = BOOST_THROTTLE;
+        let pressed = ((throttle - from) / (to - from)).clamp(0.0, 1.0);
+        let goal = spring + (asked - spring) * pressed;
+        if goal <= spring || spring <= 0.0 {
+            state.boost = 0.0;
+            return (0.0, 0.0);
+        }
+        // What it takes for the actuator to feel just what holds it half open at the goal.
+        let reckoned = (1.0 - (spring + HALF_OPEN) / goal) / SOLENOID_SHARE;
+        let off = goal - (reads - AMBIENT_PRESSURE);
+        let wanted = reckoned - BOOST_EASES * off + state.boost;
+        // Learning only near the goal and while the duty can still follow.
+        if off.abs() < BOOST_NEAR && (0.0..=1.0).contains(&wanted) {
+            state.boost =
+                (state.boost + BOOST_LEARNING * off * dt).clamp(-BOOST_LEARNS, BOOST_LEARNS);
+        }
+        (goal, wanted.clamp(0.0, 1.0))
     }
 
     /// The fuel (VE), target λ and spark maps on cam profile `profile`.
@@ -861,6 +984,8 @@ impl Ecu {
             knock: heard_knock,
             knock_sensor,
             egt,
+            gear,
+            solenoid,
         } = *sensors;
         // (A carburettor feels the pressure itself.)
         let map = match carburettor {
@@ -939,6 +1064,11 @@ impl Ecu {
         let richer = 1.0 - EGT_RICHER * (2.0 * protecting).min(1.0);
         let boost_cut = EGT_BOOST_CUT * (2.0 * protecting - 1.0).max(0.0);
         let target = lambda.get(&point) * richer;
+        let boosts = self.model.boost && solenoid && map_sensor.is_some() && carburettor.is_none();
+        let (boost_target, boost_duty) = match boosts && !cut {
+            true => self.control_boost(state, (rpm, gear), throttle, reads, boost_cut, dt),
+            false => (0.0, 0.0),
+        };
 
         // The lambda sensor follows the exhaust. Only at part throttle does the loop close:
         // with a wideband sensor (and an ECU that reads one) to any target; with a
@@ -1033,6 +1163,8 @@ impl Ecu {
             protecting,
             boost_cut,
             reads,
+            boost_target,
+            boost_duty,
         }
     }
 }
@@ -1148,8 +1280,45 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
     say(phased && !model.phasers, &|| {
         format!("The {name} doesn't drive cam phasers: the cams stay at rest.")
     });
+    let gate = hardware.turbo.as_ref().map(|turbo| turbo.wastegate);
+    say(hardware.boost_solenoid && !model.boost, &|| {
+        format!(
+            "The {name} doesn't drive a boost control solenoid: the wastegate's spring alone sets \
+             the boost."
+        )
+    });
     if model.carburettor {
         return said;
+    }
+    let most = ecu.boost.most();
+    if let Some(gate) = gate.filter(|gate| model.boost && most > gate.spring + 1e3) {
+        let (asked, held) = (bar(most), bar(gate.spring));
+        if !hardware.boost_solenoid {
+            say(true, &|| {
+                format!(
+                    "The tune asks for up to {asked} of boost, but there's no boost control solenoid: \
+                 the wastegate's spring holds it at {held}."
+                )
+            });
+        } else if most * (1.0 - SOLENOID_SHARE) > gate.spring {
+            let reach = bar(gate.spring / (1.0 - SOLENOID_SHARE));
+            say(true, &|| {
+                format!(
+                    "The tune asks for up to {asked} of boost: with the wastegate's spring at {held} \
+                 the solenoid gets about {reach} at most."
+                )
+            });
+        }
+        let seen = ecu.sensor - AMBIENT_PRESSURE - BOOST_MARGIN;
+        if hardware.boost_solenoid && hardware.map_sensor.is_some() && most > seen {
+            say(true, &|| {
+                format!(
+                    "The tune asks for up to {asked} of boost, more than the {name} can see with its \
+                 intake pressure sensor: it holds it to {}.",
+                    bar(seen.max(gate.spring))
+                )
+            });
+        }
     }
     let Some(range) = hardware.map_sensor else {
         said.push(format!(
@@ -1168,9 +1337,12 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
         )
     });
     // The boost its wastegate lets a turbo make, if the turbo can.
-    if let Some(turbo) = &hardware.turbo {
-        let gate = &turbo.wastegate;
-        let boost = AMBIENT_PRESSURE + gate.spring + gate.span;
+    if let Some(gate) = gate {
+        let controlled = match hardware.boost_solenoid && model.boost {
+            true => most.min(ecu.sensor - AMBIENT_PRESSURE - BOOST_MARGIN),
+            false => 0.0,
+        };
+        let boost = AMBIENT_PRESSURE + (gate.spring + gate.span).max(controlled);
         said.extend(short_of(ecu, range, boost, name));
     }
     said
@@ -1206,7 +1378,7 @@ pub fn short_of(ecu: &Ecu, range: f32, pressure: f32, name: &str) -> Option<Stri
 /// that have it.
 impl Ecu {
     pub fn to_text(&self, engine: &str, ecu: &str) -> String {
-        self.write_text(engine, ecu, self.model.cam_control())
+        self.write_text(engine, ecu, self.model.cam_control(), self.model.boost)
     }
 
     /// As `to_text`, with the cam control's settings and maps whatever the ECU, and the
@@ -1222,10 +1394,10 @@ impl Ecu {
             intake.tract_volume,
         ];
         let words: Vec<String> = figures.iter().map(f32::to_string).collect();
-        self.write_text(engine, "", true) + &format!("intake {}\n", words.join(" "))
+        self.write_text(engine, "", true, true) + &format!("intake {}\n", words.join(" "))
     }
 
-    fn write_text(&self, engine: &str, ecu: &str, cams: bool) -> String {
+    fn write_text(&self, engine: &str, ecu: &str, cams: bool, boost: bool) -> String {
         let mut text = format!("# car-sim ECU tune\nengine {engine}\n");
         if !ecu.is_empty() {
             text += &format!("ecu {ecu}\n");
@@ -1236,12 +1408,20 @@ impl Ecu {
         text += &format!("knock_control {}\n", u8::from(self.knock.on));
         text += &format!("egt_protection {}\n", u8::from(self.egt.on));
         for (key, value) in self.settings() {
-            if cams || !key.starts_with("cam_") {
+            let there = match key {
+                "boost_spring" => boost,
+                _ => cams || !key.starts_with("cam_"),
+            };
+            if there {
                 text += &format!("{key} {value}\n");
             }
         }
         for (name, table) in self.tables() {
-            if cams || !(name.ends_with("_phase") || name.ends_with("_high")) {
+            let there = match name {
+                "boost_target" => boost,
+                _ => cams || !(name.ends_with("_phase") || name.ends_with("_high")),
+            };
+            if there {
                 table::write_table(&mut text, name, table);
             }
         }
@@ -1314,7 +1494,7 @@ impl Ecu {
         for (name, axes, values) in tables {
             if let (Some(target), Some(table)) = (
                 self.table(&name),
-                Table::from_parts(axes, values).filter(|table| model.reaches(table)),
+                Table::from_parts(axes, values).filter(|table| model.reaches(&name, table)),
             ) {
                 *target = table;
             }
@@ -1322,7 +1502,7 @@ impl Ecu {
         origin
     }
 
-    by_key!(settings, setting, f32, 14, {
+    by_key!(settings, setting, f32, 15, {
         "displacement" => displacement,
         "idle_rpm" => idle_rpm,
         "rev_limit" => rev_limit,
@@ -1337,9 +1517,10 @@ impl Ecu {
         "knock_most" => knock.most,
         "egt_limit" => egt.limit,
         "map_sensor" => sensor,
+        "boost_spring" => boost.spring,
     });
 
-    by_key!(tables, table, Table, 8, {
+    by_key!(tables, table, Table, 9, {
         "ve" => ve,
         "lambda" => lambda,
         "spark" => spark,
@@ -1348,6 +1529,7 @@ impl Ecu {
         "ve_high" => cams.ve,
         "lambda_high" => cams.lambda,
         "spark_high" => cams.spark,
+        "boost_target" => boost.target,
     });
 }
 
@@ -1364,7 +1546,8 @@ crate::snapshot::snapshot!(EcuState {
     quiet,
     protecting,
     tract,
-    manifold
+    manifold,
+    boost
 });
 crate::snapshot::snapshot!(Actuators {
     fuel,
@@ -1381,6 +1564,8 @@ crate::snapshot::snapshot!(Actuators {
     protecting,
     boost_cut,
     reads,
+    boost_target,
+    boost_duty,
 });
 
 #[cfg(test)]
@@ -1456,6 +1641,8 @@ mod tests {
                 knock: 0.0,
                 knock_sensor: false,
                 egt: None,
+                gear: 1,
+                solenoid: false,
             };
             ecu.step(&mut state, &sensors, None, 0.01)
         };

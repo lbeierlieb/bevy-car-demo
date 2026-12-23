@@ -81,6 +81,9 @@ pub const INJECTORS: usize = 17;
 pub const EGT_PROBE: usize = 20;
 /// And for the intake pressure sensor (on the engine).
 pub const MAP_SENSOR: usize = 21;
+/// And for the boost control solenoid (there too).
+#[cfg(any(test, server))]
+pub const BOOST_CONTROL: usize = 22;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]

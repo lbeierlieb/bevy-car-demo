@@ -10,6 +10,7 @@ Ecu(
         wideband: true,
         knock: true,
         egt: true,
+        boost: true,
         pressure: 4.0, // bar absolute
         revs: 9500,
         logging: true,

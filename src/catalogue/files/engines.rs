@@ -998,6 +998,18 @@ engine_part!(
     }
 );
 
+/// A boost control solenoid for any turbo engine's wastegates.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoostSolenoid {}
+engine_part!(
+    BoostSolenoid,
+    parts::BOOST_CONTROL,
+    |_| None,
+    |_| vec![Effect::BoostSolenoid],
+    |_| None
+);
+
 /// A radiator for any engine (`physics::cooling::Radiator`).
 pub use crate::physics::cooling::Radiator;
 engine_part!(
@@ -1043,6 +1055,9 @@ pub struct Ecu {
     /// Protects a turbine by an EGT probe.
     #[serde(default)]
     pub egt: bool,
+    /// Drives a boost control solenoid.
+    #[serde(default)]
+    pub boost: bool,
     /// It's a carburettor and distributor, set by its jets and advance.
     #[serde(default)]
     pub carburettor: bool,
@@ -1081,6 +1096,7 @@ impl Ecu {
             carburettor: self.carburettor,
             knock: self.knock,
             egt: self.egt,
+            boost: self.boost,
             pressure: (self.pressure * 100.0).round() as u32,
             revs: self.revs,
             logging: self.logging,

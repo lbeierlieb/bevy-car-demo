@@ -143,6 +143,16 @@ switching).
     intake, which knows no boost (never let the true pressure leak into it). A carburettor needs
     none. The maps end at their last row, nothing else caps the reading. A test that puts boost on
     an engine by hand fits a sensor for it (`Parts::fit_turbo` does).
+  - **Boost control** (`ecu::BoostControl`, `Ecu::control_boost`; `EngineHardware::boost_solenoid`,
+    `EcuModel::boost`): the solenoid keeps up to `SOLENOID_SHARE` of the boost from the
+    wastegate's actuator, so it only adds to what the spring makes. Closed loop by the pressure
+    the ECU reads: the duty the target needs by the told spring and a slowly
+    learnt one (`EcuState::boost`, only near the target), eased where the spring by itself would
+    hunt (`BOOST_EASES`: a usual proportional gain makes that worse). Targets by rpm and gear
+    (`Engine::gear`, set by the drivetrain) are held to `BOOST_MARGIN` under the sensor's range;
+    EGT protection's `boost_cut` comes off the target. No target over the spring, no sensor or no
+    solenoid: duty 0, exactly the spring's boost. The factory turbo cars have no solenoid: their
+    curves are their springs' (Claude's choice).
   - What the ECU doesn't read or drive, or has wrong, `ecu::mismatches` says in plain sentences,
     at the dyno, on the laptop and in the shops; no factory car has any
     (`mismatches_are_told`).

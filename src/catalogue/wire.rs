@@ -22,7 +22,7 @@ use crate::physics::cooling::{
 };
 use crate::physics::drivetrain::{Coupler, Differential, Drive, Facing, MAX_GEARS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::ecu::{EgtProtection, KnockControl};
+use crate::physics::engine::ecu::{BoostControl, EgtProtection, KnockControl};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -441,9 +441,11 @@ fields!(EngineHardware {
     knock_sensor,
     egt_probe,
     map_sensor,
+    boost_solenoid,
 });
 fields!(Injectors { flow, dead });
 fields!(EgtProtection { on, limit });
+fields!(BoostControl { spring, target });
 fields!(KnockControl {
     on,
     sensitivity,
@@ -568,6 +570,7 @@ tagged!(Effect {
     14 => Cooler(cooler),
     15 => Radiator(radiator),
     16 => MapSensor(range),
+    17 => BoostSolenoid,
 });
 
 fields!(Part { id as LongText, name as LongText, effects });

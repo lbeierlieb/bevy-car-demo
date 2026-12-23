@@ -1,5 +1,5 @@
 # car-sim car
-version 19
+version 20
 fuel 21.5 95
 part	0	-	harlow	oxide-red	0
 part	1	Front bumper	harlow.front-bumper	oxide-red	0
@@ -81,6 +81,7 @@ part	5	Clutch	clutch.h-d-series	-	0
 part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	4	Intake pressure sensor	map-sensor.1-bar	-	0
+part	4	Boost control solenoid	boost-control.none	-	0
 part	1	Rear subframe	harlow.rear-subframe	-	0
 part	2	Rear axle drive	harlow.rear-axle-drive	-	3.55:1
 part	3	Differential	harlow.differential.rear.viscous	-	0
@@ -129,6 +130,7 @@ knock_recovery 1
 knock_most 10
 egt_limit 1303
 map_sensor 105000
+boost_spring 0
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -305,4 +307,16 @@ values 54.6978 47.17903 40.571983 37.125526 34.831932 33.12689 31.775665 30.7594
 values 55.47223 53.838287 48.712833 44.661488 41.959396 39.870895 38.167587 36.881557 35.541588 34.438915 33.689198
 values 55.697487 55.189537 52.124287 48.013023 45.232613 43.02208 41.204292 39.745796 38.379612 37.219025 36.458023
 values 55.991745 55.47797 52.538715 48.05167 44.977955 42.53482 40.63631 39.30236 37.94788 36.78131 36.02703
+table boost_target
+axis 1000 2000 3000 4000 5000 6000 7000 8000 9000
+axis 1 2 3 4 5 6
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
+values 0 0 0 0 0 0
 intake 0.006302608 0.087 0.00030252518 0.42 0.00756313 0.005042087

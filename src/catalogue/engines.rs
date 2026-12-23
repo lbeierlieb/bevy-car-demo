@@ -5,8 +5,8 @@
 use super::files::{self, Contents, EnginePart, Product};
 use super::items::{crank_mount, made_for, rods_mount};
 use super::parts::{
-    DIVERTER, EGT_PROBE, INJECTORS, INTERCOOLER, KNOCK_SENSOR, LAMBDA_SENSOR, MAP_SENSOR, RADIATOR,
-    ROOTS_BLOWER, SUPERCHARGER, TURBO,
+    BOOST_CONTROL, DIVERTER, EGT_PROBE, INJECTORS, INTERCOOLER, KNOCK_SENSOR, LAMBDA_SENSOR,
+    MAP_SENSOR, RADIATOR, ROOTS_BLOWER, SUPERCHARGER, TURBO,
 };
 use super::{Catalogue, EcuDef, Shared};
 use crate::items::pistons_for;
@@ -20,7 +20,7 @@ use crate::physics::engine::parts::{Part, Parts, Preset, Slot};
 
 /// The slots of what's bolted onto an engine, only watches it, or is the car's: `Version::block`
 /// is without.
-const NOT_IN_THE_BLOCK: [usize; 11] = [
+const NOT_IN_THE_BLOCK: [usize; 12] = [
     RADIATOR,
     TURBO,
     SUPERCHARGER,
@@ -32,6 +32,7 @@ const NOT_IN_THE_BLOCK: [usize; 11] = [
     ROOTS_BLOWER,
     EGT_PROBE,
     MAP_SENSOR,
+    BOOST_CONTROL,
 ];
 
 /// Calls `$each` with the products of each kind of engine part in `$contents` (and the rest).
@@ -57,6 +58,7 @@ macro_rules! each_engine_part {
         $each(&$contents.knock_sensors $(, $rest)*);
         $each(&$contents.egt_probes $(, $rest)*);
         $each(&$contents.map_sensors $(, $rest)*);
+        $each(&$contents.boost_solenoids $(, $rest)*);
         $each(&$contents.radiators $(, $rest)*);
     };
 }
