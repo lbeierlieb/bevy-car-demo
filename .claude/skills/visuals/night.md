@@ -115,9 +115,25 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   in an old core (`looks`; the bake's `Building::core`: near a church). Every choice is
   hashed from the OSM id (`roll`). A shape is drawn by its own building
   (`Shape::building`); the others it stands for draw nothing.
+- Walls and roofs have a surface, drawn by `house.wesl` (`surface::HouseMaterial`, both
+  levels, every preset and the web): no picture, all worked out from the vertices. The
+  colour's alpha is what it's made of (`surface::Skin`; `wall_skin` and `roof_skin`
+  choose; 1, as a detail has: plain), the two UVs where on it the point is (`place_wall`:
+  over the floor, the ground and under the roof's edges; a roof's along, up and below its
+  top), as `Snorm16x2` shares of `REACH`. Add walls and roofs with `HouseMesh::surface`;
+  whatever else goes through the `FlatMesh` it derefs to.
+- What a pattern draws keeps its mean (`lines`, each line by its share of the pixel) or
+  fades out before it's finer than a pixel (`shown`): nothing flickers, and the simple
+  houses far off are the same colour. Keep it so with a new pattern, and `fwidth` out of
+  the branches.
+- Roofs hang over (`surface::Eaves`): a face's free edges (nothing of any building beyond
+  them, `Neighbours::built`) moved out in its own plane, in both levels and the shadows'
+  stand-ins, so without more triangles; the boards and soffits under them only in the
+  detailed one (from below the simple one's overhang isn't there: back faces). What hangs
+  on an eave (gutters) starts from `Eaves::eaves`, not the wall's top.
 - On a shape the details go on any wall's polygon (`Shaped`): windows in rows per storey
   where they fit with `MARGIN` (a row's stretch spread evenly, so gables get theirs
-  under the roof), the door on the footed wall facing the road, beams and battens
+  under the roof), the door on the footed wall facing the road, beams
   clipped to the wall, gutters along the sloped faces' eaves, a chimney on the biggest
   face; a wall's stretch against another building (terraces, a shape's parts) none.
   No code dormers or church towers on shapes: the survey has them.

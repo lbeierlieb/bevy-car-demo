@@ -51,6 +51,18 @@ struct Roof {
     points: Vec<Vec3>,
     normal: Vec3,
     triangles: Vec<[u16; 3]>,
+    /// As drawn: out over the walls (the same points and triangles, some moved).
+    drawn: Eaves,
+}
+
+/// A part's wall face for the shell: its points (world, feet lowered) and where each is on
+/// the wall (`place_wall`), its normal, its part and face.
+struct WallFace {
+    points: Vec<Vec3>,
+    places: Vec<Vec4>,
+    normal: Vec3,
+    part: usize,
+    face: usize,
 }
 
 struct Window {
@@ -72,8 +84,7 @@ pub(super) struct Shaped<'a> {
     timbered: bool,
     parts: Vec<Placed>,
     walls: Vec<Wall>,
-    /// Per part, its wall faces' points (world, feet lowered) and normals, for the shell.
-    shell_walls: Vec<(Vec<Vec3>, Vec3, usize, usize)>,
+    shell_walls: Vec<WallFace>,
     roofs: Vec<Roof>,
     windows: Vec<Window>,
     /// The door: its wall, where along it, its sill (y).
@@ -84,7 +95,7 @@ pub(super) struct Shaped<'a> {
 }
 
 /// A polygon's normal (Newell's method).
-fn newell(points: &[Vec3]) -> Vec3 {
+pub(super) fn newell(points: &[Vec3]) -> Vec3 {
     let mut n = Vec3::ZERO;
     for i in 0..points.len() {
         let (a, b) = (points[i], points[(i + 1) % points.len()]);
@@ -95,6 +106,50 @@ fn newell(points: &[Vec3]) -> Vec3 {
         );
     }
     n
+}
+
+/// Where each of a wall face's `points` is on it (`place_wall`): over the base strip's top
+/// (`floor`), over the ground under it, and with a sloped roof (`sloped`) how far under
+/// the roof's edges: the wall's two longest top edges, of those the whole wall is under
+/// (each as a line, so it's true all over the face however it's cut into triangles).
+fn wall_places(
+    terrain: &Terrain,
+    points: &[Vec3],
+    out: Vec2,
+    floor: f32,
+    sloped: bool,
+) -> Vec<Vec4> {
+    let along = out.perp();
+    let poly: Vec<Vec2> = (points.iter())
+        .map(|p| Vec2::new((p.xz() - points[0].xz()).dot(along), p.y - floor))
+        .collect();
+    let mut lines: [Option<(f32, Vec2, f32)>; 2] = [None; 2];
+    if sloped {
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            let length = a.distance(b);
+            // Upwards off the edge.
+            let up = (b - a).perp() / length.max(1e-3);
+            let up = if up.y < 0.0 { -up } else { up };
+            let d = up.dot(a);
+            let top = length > 0.5 && up.y > 0.3 && poly.iter().all(|p| up.dot(*p) < d + 0.05);
+            if !top {
+                continue;
+            }
+            let line = Some((length, up, d));
+            if lines[0].is_none_or(|l| length > l.0) {
+                lines = [line, lines[0]];
+            } else if lines[1].is_none_or(|l| length > l.0) {
+                lines[1] = line;
+            }
+        }
+    }
+    (points.iter().zip(&poly))
+        .map(|(p, q)| {
+            let under = lines.map(|l| l.map_or(FAR, |(_, up, d)| d - up.dot(*q)));
+            place_wall(p.y, floor, terrain.sample(p.x, p.z).0, under)
+        })
+        .collect()
 }
 
 /// Whether `p` is inside a ring.
@@ -191,7 +246,7 @@ impl Neighbours {
     }
 
     /// Whether `p` is inside a building or a shape's part.
-    fn built(&self, terrain: &Terrain, p: Vec2) -> bool {
+    pub(super) fn built(&self, terrain: &Terrain, p: Vec2) -> bool {
         let cell = (
             (p.x / NEAR_CELL).floor() as i32,
             (p.y / NEAR_CELL).floor() as i32,
@@ -229,6 +284,10 @@ impl<'a> Shaped<'a> {
         };
         for (k, part) in shape.parts.iter().enumerate() {
             let placed = place(terrain, part);
+            // The ground floor at about the mean ground (the survey's ground is its
+            // lowest): the base strip's top too.
+            let floor = placed.ground.max(placed.base) + 0.3;
+            let sloped = placed.top - placed.eave > 0.5;
             for (f, face) in part.faces.iter().enumerate() {
                 let points: Vec<Vec3> = (face.points.iter())
                     .map(|p| {
@@ -246,15 +305,23 @@ impl<'a> Shaped<'a> {
                         normal = -normal;
                     }
                     roofs.push(Roof {
+                        drawn: Eaves::of(&points, normal, &built),
                         points,
                         normal,
                         triangles: face.triangles.clone(),
                     });
                     continue;
                 }
-                shell_walls.push((points.clone(), normal, k, f));
                 let out = normal.xz().normalize_or_zero();
-                if normal.y.abs() > 0.3 || out == Vec2::ZERO {
+                let upright = normal.y.abs() <= 0.3 && out != Vec2::ZERO;
+                shell_walls.push(WallFace {
+                    places: wall_places(terrain, &points, out, floor, upright && sloped),
+                    points: points.clone(),
+                    normal,
+                    part: k,
+                    face: f,
+                });
+                if !upright {
                     continue;
                 }
                 let along = out.perp();
@@ -290,8 +357,6 @@ impl<'a> Shaped<'a> {
                 });
             }
             // Storeys: tagged, else as many of about `STOREY` as fit under the eave.
-            // The ground floor at about the mean ground (the survey's ground is its lowest).
-            let floor = placed.ground.max(placed.base) + 0.3;
             let height = (placed.eave - floor).max(STOREY);
             let storeys = if building.levels > 0.0 {
                 building.levels.round().max(1.0)
@@ -485,12 +550,17 @@ impl<'a> Shaped<'a> {
     }
 
     /// The walls and roof faces: the simple level (and the base of the detailed).
-    pub(super) fn shell(&self, mesh: &mut FlatMesh) {
-        for (points, normal, k, f) in &self.shell_walls {
-            let face = &self.shape.parts[*k].faces[*f];
-            for t in &face.triangles {
-                let t = t.map(|i| points[usize::from(i)]);
-                mesh.facing(t, self.wall, *normal);
+    pub(super) fn shell(&self, mesh: &mut HouseMesh) {
+        let skin = wall_skin(self.building);
+        for wall in &self.shell_walls {
+            for t in &self.shape.parts[wall.part].faces[wall.face].triangles {
+                mesh.surface(
+                    t.map(|i| wall.points[usize::from(i)]),
+                    t.map(|i| wall.places[usize::from(i)]),
+                    self.wall,
+                    skin,
+                    wall.normal,
+                );
             }
         }
         let tagged = self.building.roof_colour.is_some();
@@ -501,8 +571,13 @@ impl<'a> Shaped<'a> {
                 self.roof
             };
             for t in &roof.triangles {
-                let t = t.map(|i| roof.points[usize::from(i)]);
-                mesh.facing(t, colour, roof.normal);
+                mesh.surface(
+                    t.map(|i| roof.drawn.points[usize::from(i)]),
+                    t.map(|i| roof.drawn.places[usize::from(i)]),
+                    colour,
+                    roof_skin(self.building, roof.normal.y),
+                    roof.normal,
+                );
             }
         }
     }
@@ -680,11 +755,12 @@ impl<'a> Shaped<'a> {
         if self.timbered {
             self.beams(mesh);
         }
-        if kind == BuildingKind::Barn {
-            self.battens(mesh);
-        }
-        if self.pitched_house() {
-            self.gutters(mesh);
+        let trim = pick(&TRIM, roll(b, 25));
+        for roof in &self.roofs {
+            roof.drawn.edges(mesh, roof.normal, trim);
+            if self.pitched_house() {
+                gutters(mesh, &roof.drawn);
+            }
         }
         self.roof_details(mesh);
     }
@@ -757,62 +833,6 @@ impl<'a> Shaped<'a> {
                         Self::bar(mesh, wall, a, b, T, BEAM, 0.04);
                     }
                 }
-            }
-        }
-    }
-
-    /// A barn's boards: battens a metre apart, clipped to each wall.
-    fn battens(&self, mesh: &mut FlatMesh) {
-        for wall in &self.walls {
-            let n = wall.length as usize;
-            for i in 1..n {
-                for (v0, v1) in spans(&wall.poly, i as f32, true) {
-                    Self::bar(
-                        mesh,
-                        wall,
-                        Vec2::new(i as f32, v0),
-                        Vec2::new(i as f32, v1),
-                        0.1,
-                        shade(self.wall, 0.75),
-                        0.02,
-                    );
-                }
-            }
-        }
-    }
-
-    /// Gutters along the sloped faces' eaves (their lowest level edges).
-    fn gutters(&self, mesh: &mut FlatMesh) {
-        for roof in self
-            .roofs
-            .iter()
-            .filter(|r| (0.2..0.97).contains(&r.normal.y))
-        {
-            let low = roof.points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
-            let out = roof.normal.xz().normalize_or_zero();
-            let n = roof.points.len();
-            for i in 0..n {
-                let (a, b) = (roof.points[i], roof.points[(i + 1) % n]);
-                let length = a.xz().distance(b.xz());
-                if (a.y - low).abs() > 0.05 || (b.y - low).abs() > 0.05 || length < 1.0 {
-                    continue;
-                }
-                let along = (b.xz() - a.xz()) / length;
-                if along.dot(out).abs() > 0.2 {
-                    continue;
-                }
-                let c = (a.xz() + b.xz()) / 2.0 + out * 0.08;
-                slab(
-                    mesh,
-                    c,
-                    along,
-                    out,
-                    low - 0.12,
-                    length / 2.0,
-                    0.14,
-                    0.12,
-                    GUTTER,
-                );
             }
         }
     }

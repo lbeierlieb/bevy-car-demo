@@ -44,7 +44,7 @@ use bevy::render::renderer::RenderDevice;
 use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
-use crate::buildings::{Buildings, HouseMeshes};
+use crate::buildings::{Buildings, HouseLook, HouseMaterial, HouseMesh, HouseMeshes};
 use crate::delineators::Delineators;
 use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
@@ -109,7 +109,11 @@ impl Plugin for SceneryPlugin {
         }
         bevy::asset::embedded_asset!(app, "shaders/ground.wesl");
         bevy::asset::embedded_asset!(app, "shaders/wet_road.wesl");
-        app.add_plugins(MaterialPlugin::<RoadMaterial>::default());
+        bevy::asset::embedded_asset!(app, "shaders/house.wesl");
+        app.add_plugins((
+            MaterialPlugin::<RoadMaterial>::default(),
+            MaterialPlugin::<HouseMaterial>::default(),
+        ));
         ground::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
@@ -331,6 +335,8 @@ struct Scenery {
     /// The road markings' (its own, so night or wet looks can change it alone).
     paint_material: Handle<RoadMaterial>,
     object_material: Handle<StandardMaterial>,
+    /// The houses' walls and roofs (`shaders/house.wesl`), near and far.
+    house_material: Handle<HouseMaterial>,
     window_material: Handle<StandardMaterial>,
     panel_material: Handle<StandardMaterial>,
     reflector_material: Handle<StandardMaterial>,
@@ -391,12 +397,14 @@ struct Fill {
     worst: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
     terrain: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut ground_materials: ResMut<Assets<ground::GroundMaterial>>,
     mut road_materials: ResMut<Assets<RoadMaterial>>,
+    mut house_materials: ResMut<Assets<HouseMaterial>>,
     mut images: ResMut<Assets<Image>>,
     builders: Option<Res<Builders>>,
 ) {
@@ -444,6 +452,13 @@ fn setup(
         object_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.85,
             ..default()
+        }),
+        house_material: house_materials.add(ExtendedMaterial {
+            base: StandardMaterial {
+                perceptual_roughness: 0.85,
+                ..default()
+            },
+            extension: HouseLook::default(),
         }),
         window_material: window.clone(),
         // Glass over the cells: a sheen of the sky and the sun.
@@ -972,7 +987,8 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let (mut paint, mut small, mut fine, mut panels) = Default::default();
-    let (mut simple, mut detailed, mut casters) = Default::default();
+    let (mut simple, mut detailed, mut casters): (HouseMesh, HouseMesh, HouseMesh) =
+        Default::default();
     // Where crops are drawn, their fields are grass but for the soil under the crops,
     // following the canopy's outline.
     parts
@@ -1060,9 +1076,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
         (Layer::Fine, fine),
         (Layer::Panels, panels),
         (Layer::Windows, windows),
-        (Layer::SimpleHouses, simple),
-        (Layer::DetailedHouses, detailed),
-        (Layer::HouseCasters, casters),
+        (Layer::HouseCasters, casters.into_flat()),
         (Layer::Posts, posts),
         (Layer::Reflectors, reflectors),
     ] {
@@ -1071,12 +1085,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
         }
         let placed = matches!(
             layer,
-            Layer::Fine
-                | Layer::SimpleHouses
-                | Layer::DetailedHouses
-                | Layer::HouseCasters
-                | Layer::Posts
-                | Layer::Reflectors
+            Layer::Fine | Layer::HouseCasters | Layer::Posts | Layer::Reflectors
         );
         let mesh = if placed {
             mesh.build_around(origin)
@@ -1084,6 +1093,14 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             mesh.build()
         };
         meshes.push((layer, mesh));
+    }
+    for (layer, mesh) in [
+        (Layer::SimpleHouses, simple),
+        (Layer::DetailedHouses, detailed),
+    ] {
+        if !mesh.is_empty() {
+            meshes.push((layer, mesh.build_surfaces(origin)));
+        }
     }
     if !trees.is_empty() {
         meshes.push((Layer::Trees, trees.build()));
@@ -1172,16 +1189,16 @@ fn spawn_chunk(
             Layer::Panels => commands.spawn((mesh, standard(&scenery.panel_material))),
             Layer::SimpleHouses if detailed => commands.spawn((
                 mesh,
-                standard(&scenery.object_material),
+                MeshMaterial3d(scenery.house_material.clone()),
                 placed,
                 far.clone(),
             )),
             Layer::SimpleHouses => {
-                commands.spawn((mesh, standard(&scenery.object_material), placed))
+                commands.spawn((mesh, MeshMaterial3d(scenery.house_material.clone()), placed))
             }
             Layer::DetailedHouses => commands.spawn((
                 mesh,
-                standard(&scenery.object_material),
+                MeshMaterial3d(scenery.house_material.clone()),
                 placed,
                 near.clone(),
                 NotShadowCaster,
@@ -1796,6 +1813,7 @@ mod tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<ground::GroundMaterial>()
             .init_asset::<RoadMaterial>()
+            .init_asset::<HouseMaterial>()
             .add_message::<Reload>()
             .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))
@@ -2141,11 +2159,22 @@ mod tests {
             lap(8, &mut times);
             let mut built = Vec::new();
             for mesh in [
-                ground, road, paint, objects, small, fine, panels, windows, simple, detailed,
-                casters, posts, reflectors,
+                ground,
+                road,
+                paint,
+                objects,
+                small,
+                fine,
+                panels,
+                windows,
+                HouseMesh::into_flat(casters),
+                posts,
+                reflectors,
             ] {
                 built.push(mesh.build_around(Vec3::ZERO));
             }
+            built.push(HouseMesh::build_surfaces(simple, Vec3::ZERO));
+            built.push(HouseMesh::build_surfaces(detailed, Vec3::ZERO));
             built.push(trees.build());
             built.push(canopy.build());
             built.push(surface.build_around(Vec3::ZERO));
